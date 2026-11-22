@@ -14,7 +14,8 @@ static uint32_t finish(bc_engine *e,bc_engine_ticket ticket,uint32_t result){
  /* Admission already authenticated this synchronous no-callback operation.
     No second lock acquisition can strand an already committed operation. */
  if((uint64_t)GetCurrentThreadId()!=ticket.owner.thread){return 10;}
- uint32_t s=B3(&e->f_0,ticket.owner.thread,ticket.owner.lifetime,ticket.epoch);return s?s:result;
+ uint32_t s=B3(&e->f_0,&e->f_9,&e->f_10,&e->f_12,&e->f_11,ticket.owner.thread,ticket.owner.lifetime,ticket.epoch);
+ return s?s:result;
 }
 static void reset_closed(bc_engine *e,uint32_t operation,uint32_t status){
  if(!status && operation==4){e->f_1=B6(e->f_1);e->f_2=B6(e->f_2);e->f_3=B7(e->f_3);e->f_4=B12(e->f_4);e->f_5=B12(e->f_5);e->f_6=B17(e->f_6);e->f_7=B17(e->f_7);e->f_8=B37(e->f_8);e->f_10=B43(e->f_10);e->f_9=B46(e->f_9);e->f_12=B57(e->f_12);}
@@ -181,7 +182,8 @@ uint32_t bc_runtime_engine_call(void *raw,uint32_t operation,uintptr_t id,uintpt
  uint32_t s=bc_abi_guard_enter(&owner);if(s)return s;
  s=B2(&e->f_0,owner.thread,owner.lifetime);
  if(s==8||s==14){
-  s=B8(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,owner.thread,owner.lifetime,operation,id,argument);
+  s=B8(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,
+       &e->f_9,&e->f_10,&e->f_12,&e->f_11,owner.thread,owner.lifetime,operation,id,argument);
   reset_closed(e,operation,s);uint32_t end=bc_abi_guard_leave(owner);return end?end:s;
  }
  if(!s){ticket.owner=owner;ticket.epoch=e->f_0.f_3;}

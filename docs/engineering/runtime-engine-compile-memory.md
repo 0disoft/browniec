@@ -766,18 +766,22 @@ compile steps, earlier lowering stages and final admission remain open.
 
 ## Reclaiming active compilation after Engine poison
 
-If cleanup poisons the Engine while a compile is in proof, the next compile
-step uses the guarded termination path. It records Failed with status 14,
-releases the charged source and proof backing, preserves the batch count
-and publishes no Program. Cancellation retains the recorded failure and
-the caller can detach the terminal job.
+The Engine fails an active compile before returning from the operation that
+poisons it. Ticket completion and guarded maintenance after epoch exhaustion
+both use the existing compile termination paths. They release the charged
+source and proof backing, record Failed with status 14, preserve the batch
+count and publish no Program. A compile status query can read the result
+immediately. Repeated step and cancellation calls retain it until detach.
 
-Windows development and /O2 exercised both ordinary source and shared-byte
-input/output compile jobs. Both profiles verified the exact backing refund,
-stable failure on repeated cancellation, successful detach and zero live
-SDK allocations at exit. The default stacks and compiler settings were
-used. Command: `python -B tools/verify-runtime-engine.py`. Local receipt:
-`build/runtime-engine/20261122T161747884246Z/receipt.json`.
+Windows development and /O2 exercised an ordinary compile in proof during
+an Instance step and a shared-byte input/output compile in proof during
+Instance cancellation after epoch exhaustion. The tests reconciled the
+exact compile and Instance refunds against the Engine ledger and SDK heap,
+preserved prior Instance outcomes and measured zero SDK allocation attempts
+during fault handling. Both processes exited 0 with zero live SDK allocations
+under default compiler settings. Verification used
+`python -B tools/verify-runtime-engine.py`. Local receipt
+`build/runtime-engine/20261122T165443845216Z/receipt.json`.
 
 ## Executed verification and remaining work
 

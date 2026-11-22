@@ -32,6 +32,7 @@ unsafe extern C fn usize probe_live();
 unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
+unsafe extern C fn void bc_runtime_engine_test_seed(ptr mut void owner,u32 kind);
 unsafe extern C fn void bc_runtime_engine_test_proof_begin();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_proof(usize deadline);
 unsafe extern C fn void bc_runtime_engine_test_expire_in_output_prepare(usize deadline,u8 stage);
@@ -1640,7 +1641,15 @@ fn Result<usize,u8> cleanup_fault_quarantines_engine(bool through_cancel){
     let engine::CompileStatus compile_ready=prepare_compile(ref mut e,job)?;
     let engine::CompileStatus compile_lowered=lower_compile(ref mut e,job,compile_ready)?;
     let engine::CompileStatus compile_pending=start_proof(ref mut e,job,compile_lowered)?;
-    assert(retained(ref e).compile_source_bytes>0);
+    let usize compile_bytes=retained(ref e).compile_source_bytes;
+    assert(compile_bytes>0);
+    if(through_cancel){
+        unsafe{bc_runtime_engine_test_seed(ref mut e as ptr mut void,2)};
+        counts(ref mut e,1,4,4);
+        rejected(engine::step_instance(ref mut e,ready,1),8);
+    }
+    let Heap before_fault=heap();
+    let memory::Observation before_bytes=retained(ref e);
     let usize attempts=unsafe{probe_attempts()};
     unsafe{bc_runtime_engine_test_inject_cleanup_fault()};
     var engine::Event done=event(engine::observe(ref mut e,retiring));
@@ -1662,12 +1671,16 @@ fn Result<usize,u8> cleanup_fault_quarantines_engine(bool through_cancel){
     rejected(engine::step_instance(ref mut e,ready,1),14);
     rejected(engine::execute_once(ref mut e,ready),14);
     rejected(engine::prepare_instance(ref mut e,ready),14);
-    let usize compile_bytes=retained(ref e).compile_source_bytes;
-    let Heap before_compile_end=heap();
-    let engine::CompileStatus failed_compile=compile_status(engine::step_compile(ref mut e,job))?;
+    let engine::CompileStatus failed_compile=compile_status(engine::observe_compile(ref e,job))?;
     assert(compile_state(failed_compile.state)==3 && failed_compile.failure.status==14);
     assert(failed_compile.program==0 && failed_compile.batches==compile_pending.batches);
-    assert(retained(ref e).compile_source_bytes==0 && unsafe{probe_live_bytes()}+compile_bytes==before_compile_end.bytes);
+    let memory::Observation after_bytes=retained(ref e);
+    assert(after_bytes.compile_source_bytes==0 && after_bytes.external_bytes<before_bytes.external_bytes);
+    let usize instance_refund=before_bytes.external_bytes-after_bytes.external_bytes;
+    assert(unsafe{probe_live_bytes()}+instance_refund+compile_bytes==before_fault.bytes);
+    assert(after_bytes.tracked_bytes+instance_refund+compile_bytes==before_bytes.tracked_bytes);
+    let engine::CompileStatus stepped=compile_status(engine::step_compile(ref mut e,job))?;
+    assert(compile_state(stepped.state)==3 && stepped.failure.status==14 && stepped.batches==failed_compile.batches);
     let engine::CompileStatus repeated=compile_status(engine::cancel_compile(ref mut e,job))?;
     assert(compile_state(repeated.state)==3 && repeated.failure.status==14 && repeated.batches==failed_compile.batches);
     assert(engine::detach_compile(ref mut e,job).is_ok && !engine::observe_compile(ref e,job).is_ok);

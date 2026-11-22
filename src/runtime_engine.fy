@@ -313,12 +313,7 @@ pub fn Result<CompileStatus,Error> observe_compile(ref Engine e,usize id){
 pub fn Result<CompileStatus,Error> step_compile(ref mut Engine e,usize id){
     let CompileStatus before=observe_compile(e,id)?;
     if(!compile_live(before.state)){return .ok(before);}
-    // A poisoned Engine denies ordinary admission. End the job through the
-    // control route so its source and proof storage are still reclaimed.
-    let u32 status=unsafe{
-        if(e.meta.poisoned){end_compile_raw(e as ptr mut void,id,0)}
-        else{step_compile_raw(e as ptr mut void,id)}
-    };
+    let u32 status=unsafe{step_compile_raw(e as ptr mut void,id)};
     if(status!=0){return .err(error(status));}
     return .ok(observed_compile(e));
 }
@@ -1475,9 +1470,21 @@ fn u32 begin_inner(ref mut Meta m,usize thread,usize lifetime){
     if(m.poisoned){return failed(m,14);}if(m.admission==0){return failed(m,8);}
     m.active=m.admission;m.admission=if(m.admission==18446744073709551615){0}else{m.admission+1};return 0;
 }
-fn u32 end_inner(ref mut Meta m,usize thread,usize lifetime,usize epoch){
+// Both ticket completion and exhausted-epoch maintenance can latch poison.
+fn void settle_poisoned_compile(ref mut Meta m,ref mut vec::Vec<CompileWork> jobs,ref mut vec::Vec<entries::Entry> selected,
+    ref mut vec::Vec<input_entries::InputEntry> input,ref mut vec::Vec<programs::Lowered> candidate){
+    if(!m.poisoned || m.programs.compile_source==0){return;}
+    let ref mut CompileWork job=vec::at_mut<CompileWork>(jobs,0);
+    if(job.input){discard stop_compile_input(m,job,input,candidate,error(14));}
+    else{discard stop_compile(m,job,selected,candidate,error(14));}
+}
+fn u32 end_inner(ref mut Meta m,ref mut vec::Vec<CompileWork> jobs,ref mut vec::Vec<entries::Entry> selected,
+    ref mut vec::Vec<input_entries::InputEntry> input,ref mut vec::Vec<programs::Lowered> candidate,
+    usize thread,usize lifetime,usize epoch){
     if(m.thread!=thread || m.lifetime!=lifetime || thread==0 || lifetime==0){return 10;}
-    if(epoch==0 || m.active!=epoch){return 7;}m.active=0;return 0;
+    if(epoch==0 || m.active!=epoch){return 7;}
+    settle_poisoned_compile(m,jobs,selected,input,candidate);
+    m.active=0;return 0;
 }
 fn usize program_variants(ref Program program){
     return vec::len<host_program::Program>(ref program.host)+vec::len<programs::Program>(ref program.code)+
@@ -3058,14 +3065,18 @@ fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Ve
 // compilation/guest code; existing results and owning teardown remain available.
 fn u32 maintenance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Program> scratch,
     ref mut vec::Vec<Instance> v,ref mut vec::Vec<BoundInput> inputs,ref mut vec::Vec<BoundInput> input_scratch,
-    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,usize thread,usize lifetime,u32 operation,usize id,usize argument){
+    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,ref mut vec::Vec<CompileWork> jobs,
+    ref mut vec::Vec<entries::Entry> selected,ref mut vec::Vec<input_entries::InputEntry> input,
+    ref mut vec::Vec<programs::Lowered> candidate,usize thread,usize lifetime,u32 operation,usize id,usize argument){
     if(m.thread!=thread || m.lifetime!=lifetime || thread==0 || lifetime==0){return 10;}
     if(m.active!=0){return 3;}if(m.closed){return failed(m,2);}
     if(m.admission!=0 && !m.poisoned){return failed(m,7);}
     if(operation!=2 && operation!=3 && operation!=4 && operation!=6 && operation!=7 && operation!=8 && operation!=13){
         let u32 unavailable=if(m.poisoned){14}else{8};return failed(m,unavailable);
     }
-    return dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument);
+    let u32 status=dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument);
+    settle_poisoned_compile(m,jobs,selected,input,candidate);
+    return status;
 }
 fn vec::Vec<Program> reset_program_storage(vec::Vec<Program> v){assert(vec::len<Program>(ref v)==0);return vec::empty<Program>();}
 fn vec::Vec<Instance> reset_instance_storage(vec::Vec<Instance> v){assert(vec::len<Instance>(ref v)==0);return vec::empty<Instance>();}
@@ -3159,10 +3170,16 @@ pub fn void retain_native_bindings(){
     var vec::Vec<Output> outputs=vec::empty<Output>();var vec::Vec<Output> output_scratch=vec::empty<Output>();
     unsafe{binding_raw(1)};discard bind_inner(ref mut m,1,1);
     unsafe{binding_raw(2)};discard begin_inner(ref mut m,1,1);
-    unsafe{binding_raw(3)};discard end_inner(ref mut m,1,1,1);
+    {
+        var vec::Vec<CompileWork> jobs=vec::empty<CompileWork>();
+        var vec::Vec<input_entries::InputEntry> selected=vec::empty<input_entries::InputEntry>();
+        var vec::Vec<programs::Lowered> candidate=vec::empty<programs::Lowered>();
+        unsafe{binding_raw(3)};discard end_inner(ref mut m,ref mut jobs,ref mut input,ref mut selected,ref mut candidate,1,1,1);
+        unsafe{binding_raw(8)};discard maintenance_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,
+            ref mut bound_scratch,ref mut outputs,ref mut output_scratch,ref mut jobs,ref mut input,ref mut selected,ref mut candidate,1,1,8,0,0);
+    }
     unsafe{binding_raw(4)};discard compile_inner(ref mut m,ref mut p,ref mut input,0,0);
     unsafe{binding_raw(5)};discard dispatch_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,8,0,0);
-    unsafe{binding_raw(8)};discard maintenance_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,1,1,8,0,0);
     unsafe{binding_raw(21)};discard compile_preflight_inner(ref mut m,ref p,0,0,0);
     unsafe{binding_raw(6)};let vec::Vec<Program> empty_programs=reset_program_storage(p);
     unsafe{binding_raw(7)};let vec::Vec<Instance> empty_instances=reset_instance_storage(v);
