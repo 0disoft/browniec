@@ -1635,6 +1635,12 @@ fn Result<usize,u8> cleanup_fault_quarantines_engine(bool through_cancel){
     let engine::Event sibling_cause=status_event(ref e,stopping,.Stopping);
     assert(event(engine::cancel_ready(ref mut e,retiring)).kind==4);
     let engine::Event trigger=status_event(ref e,retiring,.Stopping);
+    let usize job=id(if(through_cancel){engine::begin_compile_input_output(ref mut e,selected_input(source)?,65536)}
+        else{engine::begin_compile(ref mut e,selected(b"module app;pub fn i32 chosen(){return 77;}")?,65536)});
+    let engine::CompileStatus compile_ready=prepare_compile(ref mut e,job)?;
+    let engine::CompileStatus compile_lowered=lower_compile(ref mut e,job,compile_ready)?;
+    let engine::CompileStatus compile_pending=start_proof(ref mut e,job,compile_lowered)?;
+    assert(retained(ref e).compile_source_bytes>0);
     let usize attempts=unsafe{probe_attempts()};
     unsafe{bc_runtime_engine_test_inject_cleanup_fault()};
     var engine::Event done=event(engine::observe(ref mut e,retiring));
@@ -1656,6 +1662,15 @@ fn Result<usize,u8> cleanup_fault_quarantines_engine(bool through_cancel){
     rejected(engine::step_instance(ref mut e,ready,1),14);
     rejected(engine::execute_once(ref mut e,ready),14);
     rejected(engine::prepare_instance(ref mut e,ready),14);
+    let usize compile_bytes=retained(ref e).compile_source_bytes;
+    let Heap before_compile_end=heap();
+    let engine::CompileStatus failed_compile=compile_status(engine::step_compile(ref mut e,job))?;
+    assert(compile_state(failed_compile.state)==3 && failed_compile.failure.status==14);
+    assert(failed_compile.program==0 && failed_compile.batches==compile_pending.batches);
+    assert(retained(ref e).compile_source_bytes==0 && unsafe{probe_live_bytes()}+compile_bytes==before_compile_end.bytes);
+    let engine::CompileStatus repeated=compile_status(engine::cancel_compile(ref mut e,job))?;
+    assert(compile_state(repeated.state)==3 && repeated.failure.status==14 && repeated.batches==failed_compile.batches);
+    assert(engine::detach_compile(ref mut e,job).is_ok && !engine::observe_compile(ref e,job).is_ok);
     switch(engine::create_instance(ref mut e,p,16000000)){
         case .ok(_):{assert(false);}case .err(err):{assert(err.status==14);}
     };

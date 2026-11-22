@@ -313,7 +313,12 @@ pub fn Result<CompileStatus,Error> observe_compile(ref Engine e,usize id){
 pub fn Result<CompileStatus,Error> step_compile(ref mut Engine e,usize id){
     let CompileStatus before=observe_compile(e,id)?;
     if(!compile_live(before.state)){return .ok(before);}
-    let u32 status=unsafe{step_compile_raw(e as ptr mut void,id)};
+    // A poisoned Engine denies ordinary admission. End the job through the
+    // control route so its source and proof storage are still reclaimed.
+    let u32 status=unsafe{
+        if(e.meta.poisoned){end_compile_raw(e as ptr mut void,id,0)}
+        else{step_compile_raw(e as ptr mut void,id)}
+    };
     if(status!=0){return .err(error(status));}
     return .ok(observed_compile(e));
 }

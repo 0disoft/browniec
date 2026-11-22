@@ -764,6 +764,21 @@ live SDK allocations. Local receipt:
 The owning adapters still drain the cursor synchronously. Caller-visible host
 compile steps, earlier lowering stages and final admission remain open.
 
+## Reclaiming active compilation after Engine poison
+
+If cleanup poisons the Engine while a compile is in proof, the next compile
+step uses the guarded termination path. It records Failed with status 14,
+releases the charged source and proof backing, preserves the batch count
+and publishes no Program. Cancellation retains the recorded failure and
+the caller can detach the terminal job.
+
+Windows development and /O2 exercised both ordinary source and shared-byte
+input/output compile jobs. Both profiles verified the exact backing refund,
+stable failure on repeated cancellation, successful detach and zero live
+SDK allocations at exit. The default stacks and compiler settings were
+used. Command: `python -B tools/verify-runtime-engine.py`. Local receipt:
+`build/runtime-engine/20261122T161747884246Z/receipt.json`.
+
 ## Executed verification and remaining work
 
 [Windows evidence](../evidence/runtime-engine-compile-memory-windows-20261107.json)
