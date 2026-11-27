@@ -97,10 +97,13 @@ def smoke(directory):
         payload = json.loads(result.stdout)
         if (not isinstance(payload, dict) or payload.get("schema") != "browniec.result/v1"
                 or payload.get("command") != command or payload.get("status") != status
-                or "error" not in payload or payload["error"] is not None):
+                or payload.get("profile") != "brownie.m1-scalar/1"
+                or "error" not in payload or payload["error"] is not None
+                or "return_i32" not in payload):
             raise ValueError(f"Unexpected packaged {command}: {payload}")
-        value = payload.get("return_i32")
-        if command == "run" and (type(value) is not int or value != 77):
+        value = payload["return_i32"]
+        if (command == "check" and value is not None
+                or command == "run" and (type(value) is not int or value != 77)):
             raise ValueError(f"Unexpected packaged {command}: {payload}")
 
 
