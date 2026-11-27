@@ -109,10 +109,38 @@ fn void typed_deadline(){
     assert(engine::release_program(ref mut e,id).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+unsafe extern C fn void bc_typed_test_expire_on_read(usize deadline,usize reads);
+unsafe extern C fn void bc_typed_test_restore_clock();
+
+fn void typed_deadline_inside_batch(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize program=checked_id(engine::retain_values(ref mut e,verified_value_program()));
+    let usize timed=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize control=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize deadline=clock::now()+100000000;
+    let engine::Event initial=checked_event(engine::prepare_value_instance_until(ref mut e,timed,1048576,deadline));
+    assert(checked_event(engine::prepare_value_instance(ref mut e,control,1048576)).remaining==initial.remaining);
+    let engine::Event one=checked_event(engine::step_instance(ref mut e,control,1));
+    assert(one.kind==4 && one.remaining<initial.remaining);
+    let usize reserved=instance_bytes(ref e);
+    // First check at step entry, second before the first visit, third before the second visit.
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let engine::Event expired=checked_event(engine::step_instance(ref mut e,timed,4096));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired.kind==2 && expired.value==0 && expired.diagnostic.code.kind==errors::deadline_kind());
+    assert(expired.remaining==one.remaining && instance_bytes(ref e)==reserved/2);
+    assert(checked_event(engine::cancel_ready(ref mut e,timed)).diagnostic.code.kind==errors::deadline_kind());
+    let engine::Event completed=checked_event(engine::step_instance(ref mut e,control,64));
+    assert(completed.kind==1 && completed.value==42 && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,timed).is_ok && engine::destroy_instance(ref mut e,control).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
     typed_deadline();
+    typed_deadline_inside_batch();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};

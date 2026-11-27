@@ -28,6 +28,9 @@ def verify():
         (project / name).write_text(json.dumps(value) + '\n', encoding='utf-8', newline='\n')
 
     source = 'native/windows-runtime-engine.c'
+    engine_source = project / source
+    clock = (ROOT / 'tools/windows-engine-build/test-clock.inc').read_bytes()
+    engine_source.write_bytes(clock + engine_source.read_bytes())
     bindings = re.findall(r'^#define B\d+ fy_private_fn_([0-9a-f]+) /\* (\S+) \*/$',
                           (ROOT / source).read_text(encoding='utf-8'), re.MULTILINE)
     assert len(bindings) == len({name for _, name in bindings})
@@ -65,7 +68,7 @@ def verify():
         run(f'{profile}-build', COMPILER, 'build', '--locked', *flags)
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', timeout=30)
-        print(f'PASS {profile}: Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
+        print(f'PASS {profile}: typed batch deadline, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
 if __name__ == '__main__':

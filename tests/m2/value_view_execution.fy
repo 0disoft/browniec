@@ -543,7 +543,7 @@ fn usize run_batches(ref programs::Program p,usize quantum,usize allowance,bool 
             ref mut cells,ref mut encoded,ref mut place_state,p,ref mut states,ref mut stores,
             ref mut data,ref mut scratch,ref mut backing,ref mut rs,ref mut pools,budget.values,
             ref mut records_state,ref mut registers,ref mut returns,ref mut dests,ref mut functions,
-            ref mut cursor,quantum,allowance)){
+            ref mut cursor,quantum,allowance,0)){
             case .ok(result):{switch(result){case .none:{}case .some(value):{returned=true;assert(value==42);}};}
             case .err(_):{assert(false);return 0;}
         };

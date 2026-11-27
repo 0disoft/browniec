@@ -2,6 +2,7 @@ module vm_execution;
 
 import ir as ir;
 import errors as errors;
+import runtime_clock as clock;
 import types as types;
 import tagged as tagged;
 import arithmetic as arithmetic;
@@ -189,7 +190,7 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
         switch(run_batch(p,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,sites,
             list_cells,list_scratch,place_state,admitted,value_states,owner_states,value_data,value_scratch,value_buffers,
             root_scratch,view_pools,limits,ref mut records,ref mut registers,ref mut return_pcs,ref mut return_dsts,
-            ref mut functions,ref mut cursor,4096,256)?){
+            ref mut functions,ref mut cursor,4096,256,0)?){
             case .none:{}case .some(value):{return .ok(value);}
         };
     }
@@ -209,7 +210,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
     ref mut vec::Vec<bytes::Buffer> value_scratch,ref mut vec::Vec<bytes::Buffer> value_buffers,
     ref mut vec::Vec<bytes::Buffer> root_scratch,ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,
     ref mut struct_vm::State records,ref mut i64[] registers,ref mut usize[] return_pcs,ref mut usize[] return_dsts,
-    ref mut usize[] functions,ref mut Cursor cursor,usize visits,usize scan_allowance){
+    ref mut usize[] functions,ref mut Cursor cursor,usize visits,usize scan_allowance,usize deadline){
     if(cursor.done || visits==0 || visits>4096 || scan_allowance==0 || registers.len!=4096 ||
         return_pcs.len!=32 || return_dsts.len!=32 || functions.len!=32){
         return .err(errors::make(5,0));
@@ -219,6 +220,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
     var usize pc=cursor.pc;var usize frame=cursor.frame;
     var usize visited=0;
     while (visited<visits) {
+        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if(pc>=p.count || frame>=32){return .err(errors::make(5,0));}
         visited+=1;
         let usize at = pc * 8;

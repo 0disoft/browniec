@@ -213,8 +213,14 @@ event. Expiration discards the invocation with its remaining Fuel and
 refunds the reservation. Repeated cancellation preserves the terminal
 cause already stored on the Instance.
 
-Byte-input admission and interruption within an individual dispatch batch
-remain open.
+Timed batches also check the clock before each instruction visit and each
+resumed predicate chunk. Expiry runs the same typed cleanup and preserves Fuel
+charged by completed work. The focused Windows Engine fixture expires the
+clock after one visit in a 4096-visit step and compares that balance with a
+one-visit control sharing the same Program.
+
+Byte-input admission and interruption within other single-visit bulk
+instructions remain open.
 
 ## Verification and follow-up
 

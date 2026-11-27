@@ -141,7 +141,7 @@ unsafe extern C fn u32 call_until_raw(ptr mut void owner,u32 operation,usize id,
 @link_name("bc_runtime_engine_output_fact") unsafe extern C fn usize output_fact_raw(ptr void source,u32 fact);
 @link_name("bc_runtime_engine_take_output") unsafe extern C fn u32 take_output_raw(ptr mut void owner,usize instance,ptr mut void outgoing);
 @link_name("bc_runtime_engine_drive_values")
-unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usize quantum,
+unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usize quantum,usize deadline,
     ptr mut void outcome,ptr mut usize remaining);
 @link_name("bc_runtime_engine_step_output") unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
 @link_name("bc_runtime_engine_cancel_output") unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
@@ -3061,12 +3061,12 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
     {
         let ref mut Output owner=vec::at_mut<Output>(owners,oi);
         let ref value_programs::Program retained=ref program.values;
-        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,if(expired){0}else{quantum},
+        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,if(expired){0}else{quantum},before.deadline,
             ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
         if((outcome.phase==0 || outcome.phase==1) && value_deadline_reached(before.deadline)){
             expired=true;
             if(outcome.phase==0){
-                unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,0,
+                unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,0,0,
                     ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
             }
         }

@@ -194,7 +194,7 @@ pub fn Result<Invocation,errors::Error> prepare(ref programs::Program program,
 // The sidecar only projects disjoint field addresses. Policy, dispatch, and
 // cleanup run in Fairy C. The immutable snapshot must remain pinned on resume.
 @link_name("bc_value_invocation_drive")
-unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,ptr mut void result);
+unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
 
 pub struct Outcome { u8 phase; i64 value; errors::Error error; }
 // phase: 0 pending, 1 returned, 2 guest failure, 3 cancelled, 4 invalid request.
@@ -205,17 +205,17 @@ pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,us
     if(state.cursor.done || visits==0 || visits>4096 || allowance==0 || !programs::present(program)){
         return outcome(4,0,errors::make(5,0));
     }
-    return drive(state,program,visits,allowance);
+    return drive(state,program,visits,allowance,0);
 }
 pub fn Outcome cancel(ref mut Invocation state,ref programs::Program program){
     if(state.cursor.done || !programs::present(program)){return outcome(4,0,errors::make(5,0));}
-    return drive(state,program,0,0);
+    return drive(state,program,0,0,0);
 }
-fn Outcome drive(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
+fn Outcome drive(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance,usize deadline){
     let ref ir::Program body=ref programs::code(program).body;
     if(unsafe{(body as ptr void)!=state.program}){return outcome(4,0,errors::make(5,0));}
     var Outcome result=outcome(4,0,errors::make(5,0));
-    unsafe{drive_raw(state as ptr mut void,program as ptr void,visits,allowance,ref mut result as ptr mut void);};
+    unsafe{drive_raw(state as ptr mut void,program as ptr void,visits,allowance,deadline,ref mut result as ptr mut void);};
     return result;
 }
 
@@ -232,7 +232,7 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     ref mut vec::Vec<frames::State> frames,ref mut vec::Vec<roots::State> roots,
     ref mut vec::Vec<bytes::Buffer> frame_data,ref mut vec::Vec<bytes::Buffer> frame_scratch,
     ref mut vec::Vec<bytes::Buffer> root_data,ref mut vec::Vec<bytes::Buffer> root_scratch,
-    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,ptr void saved_program,ref mut Outcome result){
+    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,usize deadline,ptr void saved_program,ref mut Outcome result){
     // Retain the typed transport witness outside the valid quantum range.
     if(visits>4096){unsafe{binding_raw(64)};return;}
     if(cursor.done || !programs::present(program)){*result=outcome(4,0,errors::make(5,0));return;}
@@ -244,7 +244,7 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     let Result<Option<i64>,errors::Error> executed=if(visits==0){.err(errors::absent(errors::cancelled_kind(),0))}
         else{dispatch(program,cursor,*limits,arena,payload,loan,borrowed_frames,auth,calls,children,records,
             registers,return_pcs,return_dsts,functions,list_cells,list_scratch,place_state,
-            frames,roots,frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance)};
+            frames,roots,frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance,deadline)};
     var Outcome terminal=outcome(0,0,errors::make(0,0));
     switch(executed){
         case .err(e):{terminal=outcome(if(visits==0){3}else{2},0,e);}
@@ -302,7 +302,7 @@ pub fn void retain_native_binding(){
         ref mut borrows,ref mut auth,ref mut call_sites,ref mut child_sites,ref mut records,ref mut registers,
         ref mut return_pcs,ref mut return_dsts,ref mut functions,ref mut list_cells,ref mut list_scratch,
         ref mut place_state,ref mut frames,ref mut roots,ref mut frame_data,ref mut frame_scratch,
-        ref mut root_data,ref mut root_scratch,ref mut views,4097,0,null,ref mut result);
+        ref mut root_data,ref mut root_scratch,ref mut views,4097,0,0,null,ref mut result);
 }
 
 fn Result<Option<i64>,errors::Error> dispatch(ref programs::Program program,ref mut execution::Cursor cursor,
@@ -314,11 +314,11 @@ fn Result<Option<i64>,errors::Error> dispatch(ref programs::Program program,ref 
     ref mut bytes::Buffer list_scratch,ref mut vec::Vec<usize> place_state,ref mut vec::Vec<frames::State> frames,
     ref mut vec::Vec<roots::State> roots,ref mut vec::Vec<bytes::Buffer> frame_data,ref mut vec::Vec<bytes::Buffer> frame_scratch,
     ref mut vec::Vec<bytes::Buffer> root_data,ref mut vec::Vec<bytes::Buffer> root_scratch,
-    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance){
+    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,usize deadline){
     var mutable::Frame[1] unused=[mutable::empty();1];
     return execution::run_batch(ref programs::code(program).body,arena,payload,loan,borrows,ref mut unused[..0],
         vec::view_mut<authority::State>(auth),vec::view_mut<calls::Bindings>(calls),vec::view_mut<children::Bindings>(children),
         programs::loans(program),list_cells,list_scratch,place_state,program,frames,roots,frame_data,frame_scratch,
         root_data,root_scratch,views,limits,vec::at_mut<records::State>(records,0),vec::view_mut_i64(registers),
-        vec::view_mut_usize(return_pcs),vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance);
+        vec::view_mut_usize(return_pcs),vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance,deadline);
 }
