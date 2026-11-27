@@ -765,7 +765,8 @@ remain open.
 A [terminal slice lower endpoint](../engineering/value-terminal-operands.md)
 now checks an explicit upper bound in a separate compiler candidate. Terminal
 view receivers use the same candidate to check explicit indices and bounds.
-Other nonfinal operands remain open.
+Terminal Buffer write indices check the following byte with the receiver loan
+still active in the private candidate. Other nonfinal operands remain open.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted

@@ -41,6 +41,7 @@ CHECKS = (
     'terminal_slice_with_omitted_bounds_uses_existing_exit',
     'terminal_lower_endpoint_checks_the_upper_bound_without_emitting_it',
     'terminal_view_receiver_checks_explicit_indices_and_ranges',
+    'terminal_buffer_write_index_checks_byte_without_writing',
     'readonly_buffer_methods_reuse_namespace_operations',
     'readonly_buffer_methods_validate_arguments_and_receivers',
     'buffer_methods_with_arguments_reuse_namespace_operations',

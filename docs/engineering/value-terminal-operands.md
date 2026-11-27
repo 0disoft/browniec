@@ -23,6 +23,7 @@ exact types on every continuing operand.
 | --- | --- |
 | Sole `ref` receiver of len/copy/view | Require `)`; do not begin a receiver loan or allocate a result/view. |
 | Final read index, push byte or reserve count | Require `)`; retain prior receiver evaluation, omit the operation. |
+| Write index | Check the following byte as `u8` with the existing receiver loan in a private candidate. Preserve the original exit and omit WRITE. |
 | Final write byte | Preserve receiver/index evaluation; require `)`, omit WRITE. |
 | Final append `ref` source | Preserve the destination loan/effects; require `)`, do not begin another loan or APPEND. |
 | View index or range upper endpoint | Preserve receiver capture and any lower endpoint. Require `]` and omit READ/RANGE. |
@@ -51,7 +52,8 @@ from before its postfix expression. A terminal slice lower endpoint checks
 an explicit upper endpoint with the bindings from before the lower endpoint.
 The temporary candidate owns its IR, binding, branch and loop state. Calls or
 loop transfers in a checked operand cannot change the emitted program or the
-already recorded exit. A terminal write index still needs this checking path.
+already recorded exit. The write byte uses the same checking path with the
+bindings and receiver loan from before the index.
 Early bottom cannot repair a missing argument, wrong arity or closing delimiter.
 Ordinary void CALLs remain distinct from bottom. Missing reference prefixes,
 immutable mutation, pins, overlapping loans and unhandled Results still reject.
@@ -107,8 +109,8 @@ Local receipt: `build/value-bottom-smoke/20261127T125915Z-tvsr39sa/receipt.json`
 
 ## Remaining work
 
-General unreachable checking, bottom conditions and subjects, terminal write
-indices, nonfinal CALL arguments and arbitrary reference composition
+General unreachable checking, bottom conditions and subjects, nonfinal CALL
+arguments and arbitrary reference composition
 remain open. Fresh loop-carried owners, general aggregates/modules/public
 admission, methods/public AllocError and the runtime/host/isolation/embed/platform
 inventory remain open. No public CLI, cross-platform, allocation-failure or full

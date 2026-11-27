@@ -267,6 +267,24 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
         i+=1;
     }
 }
+@test fn void terminal_buffer_write_index_checks_byte_without_writing(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn u8 byte(u8 n){return n+1;}fn i32 main(){var b=bytes::empty();let u8 n=7;bytes::write(ref mut b,if(true){return 42;}else{return 0;},byte(n));}",
+            b"module main;fn u8 byte(u8 n){return n+1;}fn i32 main(){var b=bytes::empty();let u8 n=7;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(40);var i=0;while(i<2){i+=1;b.write(if(i==1){continue;}else{break;},if(true){i+=100;continue;}else{break;});}if(b.read(0)!=40){return 0;}b.write(0,42);if(i==2 && b.read(0)==42){return 42;}return 0;}",
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(40);var i=0;while(i<2){i+=1;_ = if(i==1){continue;}else{break;};}if(b.read(0)!=40){return 0;}b.write(0,42);if(i==2 && b.read(0)==42){return 42;}return 0;}",raw);
+        tail_error(b"module main;fn i32 main(){var b=bytes::empty();bytes::write(ref mut b,if(true){return 42;}else{return 0;},false);}",raw,3,111);
+        tail_error(b"module main;fn i32 main(){var b=bytes::empty();b.write(if(true){return 42;}else{return 0;});}",raw,2,90);
+        tail_error(b"module main;fn i32 main(){var b=bytes::empty();b.write(if(true){return 42;}else{return 0;},);}",raw,2,91);
+        tail_error(b"module main;fn i32 main(){var b=bytes::empty();b.write(if(true){return 42;}else{return 0;},1,2);}",raw,2,92);
+        i+=1;
+    }
+}
+
 @test fn void terminal_view_receiver_checks_explicit_indices_and_ranges(){
     var usize i=0;
     while(i<2){

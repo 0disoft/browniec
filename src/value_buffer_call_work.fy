@@ -6,7 +6,7 @@ import lexer as lexer;
 import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
-// Requests: expression, type, first/second loan, scalar, shadow lookup,
+// Requests: expression, type, first/second loan, scalar, dead write byte, shadow lookup,
 // view capture, view copy, finalization and empty construction. No IR publication.
 pub struct State { tokens::State token; context::Value child; buffers::Reference first; buffers::Reference second;
     usize at; usize prefix_at; usize exact; usize depth; usize type; usize expected; usize number; usize index; usize value;
@@ -51,10 +51,18 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==23){if(w.child.bottom){return take(s,w,41,90);}return ask(w,4,24);}
     if(phase==24){return take(s,w,41,70);}
     if(phase==25 || phase==31){w.expected=w.number;return ask(w,1,if(phase==25){26}else{32});}
-    if(phase==26 || phase==32){if(w.child.bottom){if(phase==26 && w.op==101){return .err(errors::make(3,w.at));}return take(s,w,41,90);}return ask(w,5,if(phase==26){27}else{33});}
+    if(phase==26 || phase==32){
+        if(w.child.bottom){
+            if(phase==26 && w.op==101){return take(s,w,44,34);}
+            return take(s,w,41,90);
+        }
+        return ask(w,5,if(phase==26){27}else{33});
+    }
     if(phase==27){let u8 op=w.op;if(op==100 || op==101){w.index=w.number;}else{w.value=w.number;}return take(s,w,if(op==101){44}else{41},if(op==101){30}else{70});}
     if(phase==30){w.kind=1;w.tag=10;return ask(w,2,31);}
     if(phase==33){w.value=w.number;return take(s,w,41,70);}
+    if(phase==34){return ask(w,6,35);}
+    if(phase==35){return take(s,w,41,90);}
     if(phase==60){return ask(w,8,61);}if(phase==61){return ask(w,9,81);}
     if(phase==70){return ask(w,10,81);}if(phase==80){return ask(w,11,81);}
     if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
