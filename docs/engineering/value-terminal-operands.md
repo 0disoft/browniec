@@ -22,7 +22,7 @@ exact types on every continuing operand.
 | Position | Terminal behavior |
 | --- | --- |
 | Sole `ref` receiver of len/copy/view | Require `)`; do not begin a receiver loan or allocate a result/view. |
-| Namespace receiver of read/write/push/reserve/append | Check the remaining arguments at their exact types in a private candidate. Preserve the original exit without opening a receiver loan. |
+| Namespace or method receiver of read/write/push/reserve/append | Check the remaining arguments at their exact types in a private candidate. Preserve the original exit without opening a receiver loan. |
 | Final read index, push byte or reserve count | Require `)`; retain prior receiver evaluation, omit the operation. |
 | Write index | Check the following byte as `u8` with the existing receiver loan in a private candidate. Preserve the original exit and omit WRITE. |
 | Final write byte | Preserve receiver/index evaluation; require `)`, omit WRITE. |
@@ -54,7 +54,7 @@ an explicit upper endpoint with the bindings from before the lower endpoint.
 The temporary candidate owns its IR, binding, branch and loop state. Calls or
 loop transfers in a checked operand cannot change the emitted program or the
 already recorded exit. The write byte uses the same checking path with the
-bindings and receiver loan from before the index. If a namespace receiver
+bindings and receiver loan from before the index. If a namespace or method receiver
 terminates first, checking starts before the receiver with no receiver loan.
 Append still checks the source's shared `ref` prefix and Buffer loan.
 Early bottom cannot repair a missing argument, wrong arity or closing delimiter.

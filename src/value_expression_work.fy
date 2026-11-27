@@ -96,10 +96,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         return take(s,w,scratch,40,57);
     }
     if(phase==57){
-        if(buffers::has_arguments(w.operation)){
-            if(w.left.bottom){return .err(errors::make(3,w.at));}
-            return ask(w,21,45);
-        }
+        if(buffers::has_arguments(w.operation)){return ask(w,21,45);}
         let u8 next=if(w.left.bottom){43}else{58};return take(s,w,scratch,41,next);
     }
     if(phase==58){return ask(w,21,45);}

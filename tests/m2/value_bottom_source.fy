@@ -345,6 +345,39 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
     }
 }
 
+@test fn void terminal_buffer_method_receivers_check_arguments(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=1;_ = (if(true){return 42;}else{return 0;}).read(n);}",
+            b"module main;fn i32 main(){let usize n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let u8 n=1;_ = (if(true){return 42;}else{return 0;}).push(n);}",
+            b"module main;fn i32 main(){let u8 n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=1;_ = (if(true){return 42;}else{return 0;}).reserve(n);}",
+            b"module main;fn i32 main(){let usize n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref b);}",
+            b"module main;fn i32 main(){let b=bytes::empty();_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let u8 n=7;(if(true){return 42;}else{return 0;}).write(if(true){return 0;}else{return 0;},n);}",
+            b"module main;fn i32 main(){let u8 n=7;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn Buffer make(i32 n){return bytes::empty();}fn i32 main(){let usize n=1;_ = make(if(true){return 42;}else{return 0;}).read(n);}",
+            b"module main;fn Buffer make(i32 n){return bytes::empty();}fn i32 main(){let usize n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();_ = v[if(true){return 42;}else{return 0;}].len.reserve(0);}",
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();_ = v[if(true){return 42;}else{return 0;}];}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;}).write(0,false);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;}).read();}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){let b=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(b);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;}).push(1,2);}",raw);
+        i+=1;
+    }
+}
+
 @test fn void terminal_view_receiver_checks_explicit_indices_and_ranges(){
     var usize i=0;
     while(i<2){

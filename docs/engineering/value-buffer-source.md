@@ -65,8 +65,9 @@ temporary-owner cleanup follow the namespace call contract.
 
 A terminal final argument ends the pending method and retains the original
 control edge without emitting the operation. A terminal write index checks its
-byte in a private candidate with the receiver loan still active. Terminal
-method receivers with explicit arguments remain open.
+byte in a private candidate with the receiver loan still active. A terminal
+method receiver checks its explicit arguments from the receiver's entry
+bindings without opening a receiver loan or publishing the operation.
 
 Both Windows profiles passed the 17-check smoke fixture. For both source
 lowerers it compares method and namespace execution result (42), total
