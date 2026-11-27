@@ -320,6 +320,21 @@ fn void tail_error(ref u8[] input,bool raw,u8 kind,usize at){
         i+=1;
     }
 }
+@test fn void terminal_standalone_block_tails_use_the_outer_scope(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        tail_error(b"module main;fn i32 main(){let i32 n=42;{return n;}let i32 unreachable=n;}",raw,2,50);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;{{return n;}}let bool unreachable=n;}",raw,3,74);
+        tail_error(b"module main;fn i32 main(){{let i32 inner=42;return inner;}_ = inner;}",raw,3,62);
+        tail_error(b"module main;fn i32 main(){while(true){let i32 n=42;{break;}let bool unreachable=n;}return 42;}",raw,3,81);
+        tail_error(b"module main;fn i32 main(){{return false;}let bool unreachable=1;}",raw,3,39);
+        tail_error(b"module main;fn i32 main(){{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{return 42;}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",raw,4,58);
+        discard terminal_counts(b"module main;fn i32 main(){{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{return 42;}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",raw);
+        discard terminal_counts(b"module main;fn i32 main(){var n=1;{n=42;}return n;}",raw);
+        i+=1;
+    }
+}
 @test fn void independent_cfg_proof_still_rejects_tampered_returns(){
     var values::Program p=compiled(b"module main;fn i32 main(){return if(true){return 42;}else{return 0;};}");
     assert(verifier::inspect_values(ref p).is_ok);

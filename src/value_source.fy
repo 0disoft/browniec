@@ -616,6 +616,27 @@ fn Result<usize,errors::Error> diagnose_after_transfer(ref u8[] source,ref mut l
     return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
 fn bool has_statement_tail(ref lexer::State s){return s.kind!=125 && s.kind!=0;}
+fn Result<bool,errors::Error> standalone_block(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,
+    ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
+    let usize at=s.begin;
+    discard lexer::punctuation(source,s,123)?;
+    // Keep the snapshot off recursive parser frames and out of the loop's
+    // pending-exit pool. A standalone block needs at most one entry.
+    var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
+    if(diagnose_tail){
+        if(!vec::reserve<bindings::Snapshot>(ref mut saved,1).is_ok){return .err(errors::make(15,at));}
+        discard branches::save(ref mut saved,state,at)?;
+    }
+    let bool terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
+    discard lexer::punctuation(source,s,125)?;
+    if(diagnose_tail && terminal && has_statement_tail(s)){
+        discard branches::select(unit,state,ref saved,0,at)?;
+        discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+    }
+    return .ok(terminal);
+}
 // The caller has restored compiler bindings for diagnostics on a rejected unit.
 fn Result<usize,errors::Error> diagnose_unreachable_tail(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
@@ -679,8 +700,7 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
             if(value.bottom){terminal=true;continue;}
             let usize dropped=context::discard_value(unit,state,value,at)?;
         }else if(s.kind==123){
-            let usize open=lexer::next(source,s)?;terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-            let usize close=lexer::punctuation(source,s,125)?;
+            terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
         }else{
             let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
             let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
@@ -751,8 +771,7 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
             if(value.bottom){terminal=true;return .ok(walk::outcome(terminal,false));}
             let usize dropped=context::discard_value(unit,state,value,at)?;
         }else if(s.kind==123){
-            let usize open=lexer::next(source,s)?;terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-            let usize close=lexer::punctuation(source,s,125)?;
+            terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail)?;
         }else{
             let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
             let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;

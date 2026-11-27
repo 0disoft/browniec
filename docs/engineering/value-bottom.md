@@ -79,9 +79,12 @@ of the condition or subject. It retires the anonymous switch subject and uses
 the outer scope, so case payloads and arm-local bindings cannot leak into the
 tail. An `else if` chain checks the tail from the outermost entry.
 
-Tail diagnostics after an operand that is itself terminal or a terminal
-standalone block remain open. Nonfinal expression operands still need their
-own checking path.
+A terminal standalone block checks its following statements with the
+bindings visible at the opening brace. Braces that enclose a continuing
+path preserve all ordinary ownership and assignment effects.
+
+Tail diagnostics after an operand that is itself terminal and checking
+nonfinal expression operands remain open.
 
 ## Verification
 
