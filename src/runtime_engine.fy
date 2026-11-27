@@ -737,6 +737,23 @@ fn Result<usize,Error> value_compile_deadline(ref Engine e,usize requested){
     if(ceiling==0 || (requested!=0 && requested<ceiling)){return .ok(requested);}
     return .ok(ceiling);
 }
+fn Result<usize,Error> check_value_tokens(ref Engine e,ref u8[] source,usize deadline){
+    if(!e.meta.configured){return .ok(0);}
+    let usize limit=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).tokens;
+    if(source.len<=limit){return .ok(0);}
+    var lexer::State cursor=lexer::empty();
+    var usize fuel=metadata_budget::unlimited();
+    while(true){
+        switch(lexer::next_metered(source,ref mut cursor,deadline,ref mut fuel)){
+            case .ok(_):{}case .err(e):{return .err(value_source_error(e));}
+        };
+        if(cursor.kind==0){break;}
+        if(cursor.tokens>limit){
+            return .err(Error{.status=8,.diagnostic=diagnostics::absent(errors::make(4,cursor.begin))});
+        }
+    }
+    return .ok(0);
+}
 fn Result<usize,Error> check_value_image(ref Engine e,ref ir::Program body){
     if(!e.meta.configured){return .ok(body.count);}
     let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
@@ -745,6 +762,7 @@ fn Result<usize,Error> check_value_image(ref Engine e,ref ir::Program body){
 fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
+    discard check_value_tokens(e,source,deadline)?;
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
@@ -774,6 +792,7 @@ pub fn Result<usize,Error> compile_values_until(ref mut Engine e,ref u8[] source
 fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input,usize requested){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,requested)?;
+    discard check_value_tokens(e,source,deadline)?;
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };

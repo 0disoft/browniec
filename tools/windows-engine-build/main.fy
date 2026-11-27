@@ -202,6 +202,39 @@ fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize millisecond
     assert(next==first+1 && engine::release_program(e,next).is_ok && retained_bytes(e)==0);
 }
 
+fn void expect_token_limit(Result<usize,engine::Error> result,usize at){
+    assert(switch(result){
+        case .ok(_):{false}
+        case .err(e):{e.status==8 && e.diagnostic.code.kind==4 && e.diagnostic.code.offset==at}
+    });
+}
+
+@effects(filesystem)
+fn void typed_policy_token_limit(){
+    let policies::Policy policy=switch(config::read_policy(5)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let usize deadline=100000000+policies::compile_limits(ref policy).deadline_ms*10000;
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] plain=b"module main;fn i32 main(){return (42+0+0);}";
+    let ref u8[] over=b"module main;fn i32 main(ref u8[] data){return -42;}";
+    expect_token_limit(engine::check_values(ref e,plain),plain.len-1);
+    expect_token_limit(engine::compile_values(ref mut e,plain),plain.len-1);
+    expect_token_limit(engine::check_value_input(ref e,over),over.len-1);
+    expect_token_limit(engine::compile_value_input(ref mut e,over),over.len-1);
+    unsafe{bc_typed_test_advance_on_read(100000000,deadline,2);};
+    expect_compile_timeout(engine::compile_value_input(ref mut e,over));
+    unsafe{bc_typed_test_restore_clock();};
+    let memory::Observation usage=switch(engine::program_memory(ref e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(usage.program_bytes==0 && usage.program_peak==0 && instance_bytes(ref e)==0);
+    let ref u8[] exact=b"module main; /* ignored */ fn i32 main(ref u8[] data){return 42;}";
+    assert(checked_id(engine::check_value_input(ref e,exact))>0);
+    let usize saved=checked_id(engine::compile_value_input(ref mut e,exact));
+    assert(saved==1 && engine::release_program(ref mut e,saved).is_ok);
+    let ref u8[] scalar=b"module main;fn i32 main(){return -(42+0);}";
+    assert(checked_id(engine::check_values(ref e,scalar))>0);
+    let usize next=checked_id(engine::compile_values(ref mut e,scalar));
+    assert(next==saved+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_deadline_inside_batch(){
     var engine::Engine e=owner_with_program_limit(8388608);
     let usize program=checked_id(engine::retain_values(ref mut e,verified_value_program()));
@@ -345,6 +378,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 
 @effects(filesystem)
 fn i32 main(){
+    typed_policy_token_limit();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

@@ -193,8 +193,11 @@ body-lowering steps, during canonical verification and before retaining the
 Program in the registry. Expiry drops the candidate without charging retained
 Program memory. For an Engine created with a policy, both entry modes use
 `compile.deadline_ms` for checking and compiling. An explicit earlier
-deadline narrows that ceiling. Source size and emitted instruction, function
-and register limits are also checked against the policy. Individual lowering
+deadline narrows that ceiling. The Engine checks source size, lexical token count,
+and emitted instruction, function and register counts against the policy.
+The token check shares the compile deadline, excludes comments, whitespace and
+EOF, and reports the first excess token before lowering. It skips the extra scan
+when the source byte count already bounds the token count. Individual lowering
 requests remain synchronous. Full typed compile work accounting remains open.
 
 The private Engine can adopt an independently verified typed Program. Its
