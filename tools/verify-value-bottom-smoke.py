@@ -23,6 +23,7 @@ from types import MappingProxyType
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = 'tools/verify-value-bottom-smoke.py'
 CLOCK = 'native/runtime-engine/clock.inc'
+INVOCATION_BRIDGE = 'native/windows-value-invocation.c'
 TEST = 'tests/m2/value_bottom_source.fy'
 MODULE = 'tests::m2::value_bottom_source'
 DRIVER = 'bottom_smoke_selected_checks'
@@ -158,14 +159,17 @@ def append_driver(original, windows):
     return original + driver, driver
 
 
-def snapshot(run, env):
+def snapshot(run, env, selection='bottom'):
     require(not any(env.get(name) for name in ('CL', '_CL_', 'LINK')),
             'Remove CL/_CL_/LINK overrides; smoke uses default compiler/linker stacks')
     sources = source_paths()
     require(bool(sources), 'No production sources found')
     windows = os.name == 'nt'
+    invocation = selection == 'invocation'
+    require(windows or not invocation, 'The invocation projector requires Windows')
+    native_inputs = ([CLOCK] if windows else []) + ([INVOCATION_BRIDGE] if invocation else [])
     paths = sorted(sources + ['fairy.toml', 'fairy.lock', 'toolchain.json', TEST, TOOL] +
-                   ([CLOCK] if windows else []))
+                   native_inputs)
     blobs = {name: (ROOT / name).read_bytes() for name in paths}
     require(source_paths() == sources and all((ROOT / name).read_bytes() == data for name, data in blobs.items()),
             'Inputs changed while freezing; no native work started')
@@ -193,10 +197,12 @@ def snapshot(run, env):
     if windows:
         project_files['src/main.fy'] = generated
         project_files['smoke-clock.c'] = project_files.pop(CLOCK)
-        project_files['fairy.windows.json'] = json.dumps({
-            'schema': 'fairyc.windows-build/v1', 'subsystem': 'console',
-            'sources': ['smoke-clock.c'],
-        }).encode() + b'\n'
+        build = {'schema': 'fairyc.windows-build/v1', 'subsystem': 'console',
+                 'sources': ['smoke-clock.c']}
+        if invocation:
+            build['sources'].append(INVOCATION_BRIDGE)
+            build['privateFunctions'] = ['value_invocation::drive_inner']
+        project_files['fairy.windows.json'] = json.dumps(build).encode() + b'\n'
         del project_files['fairy.lock']
     else:
         project_files[TEST] = generated
@@ -335,7 +341,14 @@ def verify_profile(profile, run, frozen, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
+    parser.add_argument('--selection', choices=['bottom', 'invocation'], default='bottom')
     args = parser.parse_args()
+    if args.selection == 'invocation':
+        global TEST, MODULE, IDENTITY, CHECKS
+        TEST = 'tools/runtime-engine/value_invocation_tests.fy'
+        MODULE = 'tests::m2::value_invocation'
+        IDENTITY = MODULE + '::' + DRIVER
+        CHECKS = ('value_invocations_share_code_and_isolate_pending_scans',)
     profiles = ['development', 'release'] if args.profile == 'all' else [args.profile]
     base = ROOT / 'build/value-bottom-smoke'
     base.mkdir(parents=True, exist_ok=True)
@@ -356,7 +369,7 @@ def main():
     print('SMOKE evidence: ' + str(run), flush=True)
     try:
         env = dict(os.environ)
-        frozen = snapshot(run, env)
+        frozen = snapshot(run, env, args.selection)
         result.update(inputs=frozen['rows'], compilerSha256=frozen['compilerSha'],
                       driverSha256=sha(frozen['driver']))
         write(run / 'receipt.json', result)

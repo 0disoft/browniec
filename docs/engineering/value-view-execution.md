@@ -147,6 +147,29 @@ passed four selected checks, including success after an insufficient-Fuel run
 of the same Program, repeated bounded dispatch and legacy admission checks.
 Local receipt: `build/value-bottom-smoke/20261127T162639Z-hty36jfi/receipt.json`.
 
+### Owning invocation
+
+The private Windows [invocation](../../src/value_invocation.fy) owns the VM
+banks, scratch, frames, roots, leases and cursor between calls. Multiple
+invocations borrow the same pinned Program snapshot. An advance using a
+different snapshot is rejected before dispatch. Cancellation drains private
+place, view and ordinary authority metadata before returning a terminal
+outcome. The caller drops the terminal invocation to release its other SDK
+backing. The [Windows projector](../../native/windows-value-invocation.c)
+only supplies separate field addresses to Fairy C.
+
+`python -B tools/verify-value-bottom-smoke.py --selection invocation` exercises
+the projector using the private fixture manifest. Windows development and /O2
+passed the single inspection and execution fixture. One invocation correctly
+finished with 42 while another paused inside equality. Cancelling the paused
+instance after a second scan advance prevented any result or further resume.
+The fixture verifies exact Fuel across visit sizes and rejection of a different
+snapshot. Local receipt:
+`build/value-bottom-smoke/20261127T163433Z-sf77d_v6/receipt.json`.
+
+Engine publication, ownership accounting, deadline integration, and exact
+remaining Fuel on guest failure are still open.
+
 ## Verification and follow-up
 
 The focused runner is `python -B tools/verify-value-view-execution.py`, with
