@@ -285,6 +285,34 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
     }
 }
 
+fn void terminal_call_rejected(ref u8[] input,bool raw){
+    assert(switch(if(raw){source::compile_raw(input)}else{source::compile(input)}){
+        case .ok(_):{false}case .err(e):{e.offset<input.len}
+    });
+}
+
+@test fn void nonfinal_call_bottom_checks_remaining_arguments(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 next(i32 n){return n+1;}fn i32 sink(i32 a,i32 b,ref u8[] v){return a+b;}fn i32 main(){let i32 n=7;let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},next(n),ref b.view());}",
+            b"module main;fn i32 next(i32 n){return n+1;}fn i32 sink(i32 a,i32 b,ref u8[] v){return a+b;}fn i32 main(){let i32 n=7;let b=bytes::empty();return if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn void sink(i32 a,i32 b,i32 c){}fn i32 main(){var n=0;while(n<2){n+=1;sink(if(n==1){continue;}else{break;},if(true){n+=100;break;}else{continue;},n);}if(n==2){return 42;}return 0;}",
+            b"module main;fn void sink(i32 a,i32 b,i32 c){}fn i32 main(){var n=0;while(n<2){n+=1;_ = if(n==1){continue;}else{break;};}if(n==2){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 sink(Buffer b,i32 n,i32 end){return n;}fn i32 other(Buffer b,i32 n){return n;}fn i32 main(){let b=bytes::empty();return sink(b,if(true){return 42;}else{return 0;},7);}",
+            b"module main;fn i32 sink(Buffer b,i32 n,i32 end){return n;}fn i32 other(Buffer b,i32 n){return n;}fn i32 main(){let b=bytes::empty();return other(b,if(true){return 42;}else{return 0;});}",raw);
+        terminal_call_rejected(b"module main;fn i32 sink(i32 a,ref u8[] b){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b.view());}",raw);
+        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},false);}",raw);
+        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;});}",raw);
+        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},1,2);}",raw);
+        terminal_call_rejected(b"module main;fn i32 sink(i32 a,Buffer b,Buffer c){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b,b);}",raw);
+        i+=1;
+    }
+}
+
 @test fn void terminal_view_receiver_checks_explicit_indices_and_ranges(){
     var usize i=0;
     while(i<2){

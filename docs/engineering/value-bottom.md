@@ -28,9 +28,12 @@ The parser uses reserved declaration result 64 and assignment result 256, outsid
 the corresponding binding and instruction namespaces.
 
 Parentheses, unary operands, constructor payloads, ordinary binary right operands
-and final CALL arguments propagate bottom. Earlier arguments have already been
-evaluated once; their real terminal edge performs checked cleanup. The enclosing
-CALL is not emitted. Existing Result obligations still apply to those captures.
+and CALL arguments propagate bottom. Earlier arguments evaluate once, and the
+terminal edge performs checked cleanup with the existing Result obligations.
+For a nonfinal terminal argument, the compiler validates the remaining argument
+list in a private candidate. Type, arity, reference prefixes and ordered
+captures are checked there. The emitted program contains neither the outer CALL
+nor work from the later arguments.
 
 For `&&` and `||`, a terminal right operand terminates only the evaluated path.
 The skip path restores its binding state and reads the already initialized
@@ -60,8 +63,9 @@ view indices and range upper endpoints. A terminal receiver checks an explicit
 index or slice bound in a private candidate. A terminal lower endpoint uses the
 same path for an explicit upper endpoint. A terminal Buffer write index checks
 the byte argument in a private candidate before preserving the original exit.
-Bottom in control conditions, switch subjects, other nonfinal byte operands, a binary left operand
-followed by more operators and non-final CALL arguments still rejects. Classic for headers retain their existing pure-expression restriction.
+Bottom in control conditions, switch subjects, other nonfinal byte operands
+and a binary left operand followed by more operators still rejects. Classic for
+headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 

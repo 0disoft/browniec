@@ -25,7 +25,13 @@ pub fn Result<bool,errors::Error> advance_arguments(ref u8[] source,ref mut lexe
     if(w.phase==2){w.exact=plan.parameters[target*8+row]-1;if(w.exact==65){if(!word(source,s,b"ref")){return .err(errors::make(2,s.begin));}return arg_take(s,w,0,3);}w.phase=4;return .ok(false);}
     if(w.phase==3){if(word(source,s,b"mut")){return .err(errors::make(3,s.begin));}w.phase=4;return .ok(false);}
     if(w.phase==4){w.request=1;w.phase=5;return .ok(false);}
-    if(w.phase==5){if(w.value.bottom){if(row+1!=table.arities[target]){return .err(errors::make(3,s.begin));}return arg_take(s,w,41,9);}w.request=2;w.phase=6;return .ok(false);}
+    if(w.phase==5){
+        if(w.value.bottom){
+            if(row+1==table.arities[target]){return arg_take(s,w,41,9);}
+            w.request=4;w.phase=9;return .ok(false);
+        }
+        w.request=2;w.phase=6;return .ok(false);
+    }
     if(w.phase==6){let usize id=w.number;if(w.exact==65){w.arguments[row]=224+id;w.captures[row]=17+id;w.extended=true;}
         else if(unit.catalog.nodes[w.exact].kind==1){w.arguments[row]=id;}else{w.arguments[row]=208+id;w.captures[row]=id;w.extended=true;}w.row+=1;w.phase=1;return .ok(false);}
     if(w.phase==8){w.request=3;w.phase=10;return .ok(false);}if(w.phase==9 || w.phase==10){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));

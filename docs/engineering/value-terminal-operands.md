@@ -109,8 +109,8 @@ Local receipt: `build/value-bottom-smoke/20261127T125915Z-tvsr39sa/receipt.json`
 
 ## Remaining work
 
-General unreachable checking, bottom conditions and subjects, nonfinal CALL
-arguments and arbitrary reference composition
+General unreachable checking, bottom conditions and subjects, and arbitrary
+reference composition
 remain open. Fresh loop-carried owners, general aggregates/modules/public
 admission, methods/public AllocError and the runtime/host/isolation/embed/platform
 inventory remain open. No public CLI, cross-platform, allocation-failure or full
