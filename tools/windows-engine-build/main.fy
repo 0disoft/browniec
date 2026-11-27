@@ -15,6 +15,8 @@ import runtime_clock as clock;
 import errors as errors;
 import functions as signatures;
 import value_properties as properties;
+import value_type_source as annotations;
+import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
 import verifier as verifier;
@@ -413,6 +415,39 @@ fn void typed_nested_lowering_fuel(){
     assert(false);
 }
 
+fn void typed_annotation_fuel(){
+    let ref u8[] annotation=b"  Result<i32,Option<i32>> value";
+    var lexer::State initial=lexer::empty();
+    assert(lexer::next(annotation,ref mut initial).is_ok && initial.begin==2);
+    var lexer::State cursor=initial;
+    var properties::Catalog catalog=properties::empty();
+    let usize allowance=10000000;
+    var usize remaining=allowance;
+    assert(annotations::parse_metered(annotation,ref mut cursor,ref mut catalog,3,0,ref mut remaining).is_ok);
+    let usize cost=allowance-remaining;
+    assert(cost>budget::limit() && cost%budget::limit()==0 && catalog.count==3 && cursor.begin==26);
+
+    cursor=initial;catalog=properties::empty();
+    var usize short=cost-1;
+    assert(switch(annotations::parse_metered(annotation,ref mut cursor,ref mut catalog,3,0,ref mut short)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==initial.begin}
+    });
+    assert(short==budget::limit()-1 && catalog.count==0 && cursor.begin==initial.begin && cursor.cursor==initial.cursor);
+
+    let usize deadline=100000000;
+    var usize exact=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,cost/budget::limit());};
+    let Result<usize,errors::Error> expired=annotations::parse_metered(annotation,ref mut cursor,ref mut catalog,3,deadline,ref mut exact);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    });
+    assert(exact==budget::limit() && catalog.count==0 && cursor.begin==initial.begin && cursor.cursor==initial.cursor);
+    exact=cost;
+    assert(annotations::parse_metered(annotation,ref mut cursor,ref mut catalog,3,0,ref mut exact).is_ok);
+    assert(exact==0 && catalog.count==3 && cursor.begin==26);
+}
+
 fn void typed_retention_fuel(){
     let values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -628,6 +663,7 @@ fn i32 main(){
     typed_origin_fuel();
     typed_retention_fuel();
     typed_nested_lowering_fuel();
+    typed_annotation_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

@@ -7,6 +7,7 @@ import struct_source as structs;
 import std::num as num;
 import value_type_work as staged;
 import metadata_budget as budget;
+import runtime_clock as clock;
 
 // Private source-to-canonical-DAG helper. No legacy type encoding or compiler
 // integration here. The caller supplies the current token, as with types::parse.
@@ -138,12 +139,18 @@ pub fn Result<usize,errors::Error> parse_raw(ref u8[] source,ref mut lexer::Stat
 
 // Synchronous compatibility adapter; originals publish only after all children.
 pub fn Result<usize,errors::Error> parse(ref u8[] source,ref mut lexer::State cursor,ref mut properties::Catalog catalog){
-    return parse_limited(source,cursor,catalog,0);
-}
-pub fn Result<usize,errors::Error> parse_limited(ref u8[] source,ref mut lexer::State cursor,ref mut properties::Catalog catalog,usize max_depth){
     if(source.len>4096){return parse_raw(source,cursor,catalog);}
+    var usize fuel=budget::unlimited();
+    return parse_metered(source,cursor,catalog,0,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> parse_metered(ref u8[] source,ref mut lexer::State cursor,
+    ref mut properties::Catalog catalog,usize max_depth,usize deadline,ref mut usize fuel){
+    if(source.len>4096){return .err(errors::make(4,4096));}
     var properties::Catalog candidate=properties::empty();var staged::State w=staged::begin(*cursor);var budget::State meter=budget::empty();
-    while(!w.done){let usize allowance=budget::reset(ref mut meter,cursor.begin)?;
-        let bool done=staged::advance_limited(source,catalog,ref mut candidate,ref mut w,max_depth,ref mut meter)?;}
+    while(!w.done){
+        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset_metered(ref mut meter,fuel,cursor.begin)?;
+        discard staged::advance_limited(source,catalog,ref mut candidate,ref mut w,max_depth,ref mut meter)?;
+    }
     let usize id=staged::prepared(ref w)?;*cursor=staged::observed(ref w);*catalog=candidate;return .ok(id);
 }

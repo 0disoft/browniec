@@ -49,7 +49,8 @@ def verify():
     write('token-policy.json', {**policy, 'compile': {**policy['compile'], 'tokens': 18}})
     write('type-policy.json', {**policy, 'compile': {**policy['compile'], 'types': 3}})
     write('fuel-policy.json', {**policy, 'compile': {**policy['compile'], 'fuel': 4096}})
-    write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3}})
+    # Leave room for the multiple compound annotations in the depth fixture.
+    write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3, 'fuel': 20000000}})
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,

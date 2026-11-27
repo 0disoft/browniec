@@ -633,7 +633,11 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
             let usize annotation_at=s.begin;
             type=view_source::annotation(source,s)?;
             if(max_depth==1){return .err(errors::make(errors::compile_depth_kind(),annotation_at));}
-        }else{type=annotations::parse_limited(source,s,ref mut unit.catalog,max_depth)?;}
+        }else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
+        else{
+            let usize deadline=compile_budget.deadline;
+            type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;
+        }
     }
     if(s.kind!=2 || !lexer::simple(source,s.begin,s.end) || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
     let usize begin=s.begin;let usize end=s.end;

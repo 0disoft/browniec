@@ -230,6 +230,9 @@ one Fuel unit per byte of each visited body, including the closing brace.
 A fixed-point revisit charges the body again. The staged lowering drivers for
 nested scopes, expressions, cast lookahead, arguments, constructors, Buffer
 calls and view indexing also prepay each existing batch and check the deadline.
+Explicit owning local type annotations use that balance for their parser and
+catalog work, in 4,096-unit batches checked against the deadline. Fuel exhaustion
+or expiry discards the candidate catalog without publishing the parser cursor.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.
