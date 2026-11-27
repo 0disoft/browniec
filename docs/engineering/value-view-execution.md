@@ -208,8 +208,10 @@ The proof prepays its fixed header preparation, uses the canonical verifier's
 existing charges and debits each instruction visit in the typed ownership and
 byte-view proofs. The typed visits also check the compile deadline. Exhaustion
 during proof leaves the Program registry and retained memory untouched.
-Individual lowering requests remain synchronous. Lowering and retention work
-still need to debit the shared balance.
+Signature scanning, typed function-plan preparation and the top-level lowering
+walk each prepay their existing 4,096-unit batch from the same balance. Returned
+view origin inference checks the deadline between function walks. Origin walks,
+nested semantic lowering and Program retention still need Fuel accounting.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.

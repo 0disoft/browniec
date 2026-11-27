@@ -1285,23 +1285,25 @@ fn Result<usize,errors::Error> compile_checkpoint(usize deadline){
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program unit,bool staged,bool input,usize deadline){
+fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program unit,bool staged,bool input,
+    usize deadline,ref mut usize fuel){
     discard compile_checkpoint(deadline)?;
     if(!staged || source.len>4096){
         let usize lowered=lower_raw(source,unit,false,input)?;
         discard compile_checkpoint(deadline)?;
         return .ok(lowered);
     }
-    var signatures::Table table=scan_entry(source,ref mut unit.catalog,input)?;table.reference_returns=true;
+    var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,deadline,fuel)?;
+    table.reference_returns=true;
     discard compile_checkpoint(deadline)?;
-    let usize inferred=reference_origins::infer(source,ref mut table)?;
+    let usize inferred=reference_origins::infer_until(source,ref mut table,deadline)?;
     discard compile_checkpoint(deadline)?;
-    let functions::Plan plan=functions::prepare(ref unit.catalog,ref table)?;
+    let functions::Plan plan=functions::prepare_metered(ref unit.catalog,ref table,deadline,fuel)?;
     var bindings::State state=bindings::empty();var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var looping::State flow=looping::empty();var lexer::State cursor=lexer::empty();
     var walk::Program w=walk::program();var budget::State meter=budget::empty();
     while(!w.done){discard compile_checkpoint(deadline)?;
-        let usize allowance=budget::reset(ref mut meter,cursor.begin)?;
+        discard budget::reset_metered(ref mut meter,fuel,cursor.begin)?;
         let bool done=walk::advance_program(source,unit,ref table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
         if(w.request==1){let usize enforced=bindings::enable_results(unit,ref mut state,0)?;let usize resumed=walk::resume_program(ref mut w,1,false)?;}
         else if(w.request==2){let usize begun=functions::begin(unit,ref mut state,source,ref table,ref plan,w.row)?;let usize resumed=walk::resume_program(ref mut w,2,false)?;}
@@ -1324,8 +1326,12 @@ pub fn Result<values::Program,errors::Error> compile_entry(ref u8[] source,bool 
     return compile_entry_until(source,input,0);
 }
 pub fn Result<values::Program,errors::Error> compile_entry_until(ref u8[] source,bool input,usize deadline){
+    var usize fuel=budget::unlimited();
+    return compile_entry_metered(source,input,deadline,ref mut fuel);
+}
+pub fn Result<values::Program,errors::Error> compile_entry_metered(ref u8[] source,bool input,usize deadline,ref mut usize fuel){
     var values::Program unit=empty_candidate();
-    let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true,input,deadline);
+    let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true,input,deadline,fuel);
     return publish_candidate(ref unit,lowered);
 }
 // Construction scratch must return before recursive control/type lowering.
@@ -1346,7 +1352,10 @@ pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
 }
 
 // Mutated candidates are observable only to private regression checks.
-pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){return lower(source,unit,staged,false,0);}
+pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){
+    var usize fuel=budget::unlimited();
+    return lower(source,unit,staged,false,0,ref mut fuel);
+}
 
 fn Result<context::Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){

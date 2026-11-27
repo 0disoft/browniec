@@ -776,7 +776,7 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(value_source::compile_entry_until(source,input,deadline)){
+    let unit=switch(value_source::compile_entry_metered(source,input,deadline,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
@@ -806,7 +806,7 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,requested)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(value_source::compile_entry_until(source,input,deadline)){
+    let unit=switch(value_source::compile_entry_metered(source,input,deadline,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;

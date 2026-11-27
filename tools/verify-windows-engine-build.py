@@ -78,7 +78,7 @@ def verify():
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
             'token-policy.json', 'type-policy.json', 'fuel-policy.json', timeout=30)
-        print(f'PASS {profile}: typed compile token, type and proof Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
+        print(f'PASS {profile}: typed compile token, type and lowering Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
 if __name__ == '__main__':

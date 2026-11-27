@@ -271,7 +271,9 @@ fn void typed_policy_compile_fuel(){
     var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let ref u8[] guest=b"module main;fn i32 main(){return 42;}";
     let ref u8[] input=b"module main;fn i32 main(ref u8[] data){return 42;}";
-    // The source fits 4096 units, but the first proof reservation no longer fits.
+    // The source debit leaves less than the signature scanner's first batch.
+    // Even an invalid first token cannot reach the scanner at this budget.
+    expect_compile_fuel_limit(engine::check_values(ref e,b"@"));
     expect_compile_fuel_limit(engine::check_values(ref e,guest));
     expect_compile_fuel_limit(engine::compile_values(ref mut e,guest));
     expect_compile_fuel_limit(engine::check_value_input(ref e,input));

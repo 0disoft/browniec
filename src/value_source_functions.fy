@@ -11,6 +11,7 @@ import types as scalar;
 import errors as errors;
 import value_catalog_work as staged;
 import metadata_budget as budget;
+import runtime_clock as clock;
 
 // Compile-only forward metadata. Entries are exact canonical node ID + 1;
 // only a void result is zero; 66 denotes readonly ref u8[]. No runtime authority.
@@ -171,7 +172,16 @@ pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref bindi
 
 // Drain bounded canonical mapping; no plan is published before all checks.
 pub fn Result<Plan,errors::Error> prepare(ref properties::Catalog catalog,ref functions::Table signatures){
+    var usize fuel=budget::unlimited();
+    return prepare_metered(catalog,signatures,0,ref mut fuel);
+}
+pub fn Result<Plan,errors::Error> prepare_metered(ref properties::Catalog catalog,ref functions::Table signatures,
+    usize deadline,ref mut usize fuel){
     var staged::State w=staged::empty();var budget::State meter=budget::empty();
-    while(!w.done){let usize allowance=budget::reset(ref mut meter,0)?;let bool done=staged::advance(catalog,signatures,ref mut w,ref mut meter)?;}
+    while(!w.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset_metered(ref mut meter,fuel,0)?;
+        discard staged::advance(catalog,signatures,ref mut w,ref mut meter)?;
+    }
     return staged::prepared(ref w);
 }
