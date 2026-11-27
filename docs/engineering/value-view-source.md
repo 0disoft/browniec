@@ -227,3 +227,20 @@ objective; this slice does not establish them.
 Successor: [Buffer view copying](value-view-copy.md) now copies a selected readonly
 window into an independent owning Result. Its new112/kernel/source evidence is
 recorded separately; the verification counts above retain their historical scope.
+
+## UTF-8 predicate
+
+The private retained-value compiler lowers `text::valid_utf8(view)` to
+[VIEW_UTF8](value-view-execution.md#utf-8-validation). The operand must be
+`ref u8[]`. The predicate evaluates it once, checks only the selected window,
+and returns a bool. Named views keep their original lease. An anonymous
+operand closes immediately after its scan so the next operation can acquire
+the root when no other aliases remain. An argument that exits control flow
+emits no scan and uses the existing exit cleanup.
+
+Windows development and /O2 passed three selected source checks in one native
+image each. They cover valid, invalid, truncated and empty windows, staged and
+raw compilation, loops and calls, terminal arguments, temporary lease cleanup
+and typed rejection. The smoke driver adds diagnostics only on assertion
+failure. Local receipt:
+`build/value-bottom-smoke/20261127T152222Z-d66ll7dv/receipt.json`.

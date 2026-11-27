@@ -20,6 +20,7 @@ import value_source_headers as headers;
 import functions as signatures;
 import slice_result_source_origins as reference_origins;
 import lexer as lexer;
+import text_source as text_source;
 import locals as locals;
 import ir as ir;
 import types as types;
@@ -1460,6 +1461,16 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref u8[] source,ref mut 
     if(w.request==5){
         if(s.kind==2 && (word(source,s,b"bytes") || word(source,s,b"brownie"))){var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
             if(look.kind==58){let usize at=s.begin;return buffer_call_staged(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),0,at);}}
+        if(word(source,s,b"text")){
+            var lexer::State look=lexer::snapshot(s);
+            discard lexer::next(source,ref mut look)?;
+            if(look.kind==58){
+                let usize at=text_source::begin(source,s)?;
+                let context::Value input=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,w.depth+1,0,true,scratch)?;
+                discard lexer::punctuation(source,s,41)?;
+                return view_source::validate_utf8(unit,state,input,w.exact,at);
+            }
+        }
         return primary_raw(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
     if(w.request==14){return view_index(source,s,unit,state,table,plan,paths,flow,w.left,w.depth,true,receiver_entry);}
     if(w.request==21){
@@ -1507,6 +1518,12 @@ fn Result<context::Value,errors::Error> primary_raw(ref u8[] source,ref mut lexe
     if(s.kind==2 && !word(source,s,b"ref") && !word(source,s,b"if") && !word(source,s,b"switch") && !word(source,s,b"true") && !word(source,s,b"false")){
         var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
         if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+        if(look.kind==58 && word(source,s,b"text")){
+            let usize at=text_source::begin(source,s)?;
+            let context::Value input=expression(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,staged)?;
+            discard lexer::punctuation(source,s,41)?;
+            return view_source::validate_utf8(unit,state,input,exact,at);
+        }
         if(look.kind==40){let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
             let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};
             return call(source,s,unit,state,table,plan,paths,flow,target,begin,depth,staged);}

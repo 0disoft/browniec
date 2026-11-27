@@ -20,6 +20,7 @@ spec.loader.exec_module(runner)
 def discover():
     runner.MODULES = {
         'value_view_source': None,
+        'value_view_utf8_source': None,
         'value_buffer_copy': None,
         'value_buffer_source': None,
         'value_view_execution': None,
@@ -31,7 +32,8 @@ def discover():
     assert sum('::value_buffer_copy::' in name for name in expected) == 3
     assert sum('::value_buffer_source::' in name for name in expected) == 3
     assert sum('::value_view_execution::' in name for name in expected) == 10
-    assert len(expected) == 25
+    assert sum('::value_view_utf8_source::' in name for name in expected) == 3
+    assert len(expected) == 28
     return expected
 
 

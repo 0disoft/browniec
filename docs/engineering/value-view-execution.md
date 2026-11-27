@@ -85,8 +85,8 @@ VM publishes the bool only after the scanner reaches a terminal status.
 The operation adds no payload storage and uses the existing read lease.
 
 The synchronous retained-value VM drains the cursor in advances of up to
-256 bytes. Engine step scheduling, guest source lowering and input-backed
-scans are separate integration work.
+256 bytes. [Guest source lowering](value-view-source.md#utf-8-predicate)
+uses this instruction. Engine step scheduling and input-backed scans remain open.
 
 Windows development and /O2 passed four selected checks in one native image
 each, including valid, truncated and empty windows, the exact Fuel boundary,

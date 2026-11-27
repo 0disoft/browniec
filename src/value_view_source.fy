@@ -90,6 +90,17 @@ pub fn Result<context::Value,errors::Error> length_raw(ref u8[] source,ref mut l
     if(input.binding==64){let usize closed=bindings::close_view(unit,state,input.value,at)?;}
     let usize type=context::intern(unit,1,12,0,at)?;return .ok(context::scalar(type,result));
 }
+pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Program unit,
+    ref mut bindings::State state,context::Value input,usize exact,usize at){
+    let usize type=context::intern(unit,1,2,0,at)?;
+    if(input.bottom){return .ok(context::bottom_with_type(type));}
+    if(!reference(input)){return .err(wrong(at));}
+    discard context::expected(context::scalar(type,0),exact,at)?;
+    discard bindings::authenticate(unit,state,at)?;
+    let usize result=views::scalar(unit,ref state.views,127,input.value,0,at)?;
+    if(input.binding==64){discard bindings::close_view(unit,state,input.value,at)?;}
+    return .ok(context::scalar(type,result));
+}
 pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program unit,ref mut bindings::State state,
     usize receiver,usize lo,usize hi,bool range,usize at){
     let usize authenticated=bindings::authenticate(unit,state,at)?;
