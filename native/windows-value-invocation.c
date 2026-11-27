@@ -1,8 +1,23 @@
+#ifndef BC_VALUE_TRANSPORT
 #define FY_PROJECT_PRIVATE_BINDINGS
 #include "fy_project.h"
-
 typedef fy_private_type_76616c75655f696e766f636174696f6e3a3a496e766f636174696f6e bc_value_invocation;
 #define drive_inner fy_private_fn_76616c75655f696e766f636174696f6e3a3a64726976655f696e6e6572
+#else
+#define drive_inner B64
+#endif
+#include <stddef.h>
+#include <string.h>
+
+uintptr_t bc_value_invocation_width(void) { return sizeof(bc_value_invocation); }
+
+/* All std::vec descriptors share this field across element types. */
+uintptr_t bc_value_invocation_element_width(const void *raw) {
+    typedef __typeof__(((bc_value_invocation *)0)->f_3) bc_std_vec;
+    uintptr_t width;
+    memcpy(&width, (const unsigned char *)raw + offsetof(bc_std_vec, f_4), sizeof(width));
+    return width;
+}
 
 /* Project disjoint fields from one live Fairy-owned invocation. */
 void bc_value_invocation_drive(void *raw, const void *program, uintptr_t visits,
@@ -13,5 +28,16 @@ void bc_value_invocation_drive(void *raw, const void *program, uintptr_t visits,
         &owner->f_10, &owner->f_11, &owner->f_12, &owner->f_13, &owner->f_14,
         &owner->f_15, &owner->f_16, &owner->f_17, &owner->f_18, &owner->f_19,
         &owner->f_20, &owner->f_21, &owner->f_22, &owner->f_23, &owner->f_24,
-        visits, allowance, result);
+        visits, allowance, owner->f_0, result);
 }
+
+/* The Engine owns a one-element typed backing vector after preparation. */
+#ifdef BC_VALUE_ENGINE_OWNER
+void bc_runtime_engine_drive_values(void *raw, const void *program, uintptr_t quantum,
+                                    void *result, uintptr_t *remaining) {
+    bc_engine_output *output = raw;
+    bc_value_invocation *owner = output->f_4.f_0;
+    bc_value_invocation_drive(owner, program, quantum, 4096, result);
+    *remaining = owner->f_1.f_2;
+}
+#endif

@@ -23,6 +23,15 @@ fn value_program::Program verified_value_program(){
 fn usize retained_bytes(ref engine::Engine e){
     return switch(engine::program_memory(e)){case .ok(v):{v.program_bytes}case .err(_):{assert(false);0}};
 }
+fn usize instance_bytes(ref engine::Engine e){
+    return switch(engine::instance_memory(e)){case .ok(v):{v.current}case .err(_):{assert(false);0}};
+}
+fn engine::Event checked_event(Result<engine::Event,engine::Error> value){
+    return switch(value){
+        case .ok(v):{v}
+        case .err(_):{assert(false);checked_event(value)}
+    };
+}
 fn usize checked_id(Result<usize,engine::Error> value){
     return switch(value){case .ok(v):{v}case .err(_):{assert(false);0}};
 }
@@ -43,6 +52,20 @@ fn void retained_value_ownership(){
     assert(first!=second && retained_bytes(ref e)==charged);
     assert(engine::release_program(ref mut e,id).is_ok);
     assert(!engine::create_instance(ref mut e,id,4000000).is_ok);
+    assert(!engine::prepare_value_instance(ref mut e,first,1).is_ok && instance_bytes(ref e)==0);
+    let engine::Event first_ready=checked_event(engine::prepare_value_instance(ref mut e,first,1048576));
+    let usize reserved=instance_bytes(ref e);
+    assert(reserved>1048576 && first_ready.kind==4 && first_ready.fuel_known);
+    assert(checked_event(engine::prepare_value_instance(ref mut e,second,1048576)).remaining==first_ready.remaining);
+    assert(instance_bytes(ref e)==2*reserved);
+    let engine::Event first_pending=checked_event(engine::step_instance(ref mut e,first,1));
+    assert(first_pending.kind==4 && first_pending.value==0);
+    let engine::Event second_returned=checked_event(engine::step_instance(ref mut e,second,64));
+    assert(second_returned.kind==1 && second_returned.value==42 && instance_bytes(ref e)==reserved);
+    assert(checked_event(engine::observe(ref mut e,first)).remaining==first_pending.remaining);
+    let engine::Event cancelled=checked_event(engine::cancel_ready(ref mut e,first));
+    assert(cancelled.kind==3 && cancelled.value==0 && cancelled.remaining==first_pending.remaining);
+    assert(!engine::step_instance(ref mut e,first,1).is_ok && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,second).is_ok && retained_bytes(ref e)==charged);
     assert(engine::destroy_instance(ref mut e,first).is_ok && retained_bytes(ref e)==0);
     assert(engine::destroy(ref mut e).is_ok);

@@ -74,7 +74,8 @@ def main():
     write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
     write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
           '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
-          '#include "bridge.inc"\n#include "preview.inc"\n')
+          '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+          '#include "windows-value-invocation.c"\n#include "preview.inc"\n')
 
     registry = out / 'registry'
     (registry / 'src').mkdir(parents=True)

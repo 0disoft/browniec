@@ -19,12 +19,15 @@ def project_layouts(t, c, *, host_compile=True):
     reply_block=re.search(r'^'+reply_target+r':\n((?:    [^\n]*\n)+)',reply_body,re.M).group(1)
     c['bindings']['40']=re.search(r'\b(fy_fn_\d+)\(',reply_block).group(1)
     definitions=list(re.finditer(r'^static [^\n]+\b(fy_fn_\d+)\([^\n]*\) \{',t,re.M))
-    marked=[]
-    for i,match in enumerate(definitions):
-     block=t[match.end():definitions[i+1].start() if i+1<len(definitions) else len(t)]
-     if 'bc_runtime_engine_binding(UINT32_C(29));' in block:marked.append(match.group(1))
-    assert len(marked)==1,marked
-    c['bindings']['29']=marked[0]
+    for number in (29, 64):
+        marker = f'bc_runtime_engine_binding(UINT32_C({number}));'
+        marked = []
+        for i, match in enumerate(definitions):
+            end = definitions[i+1].start() if i+1<len(definitions) else len(t)
+            if marker in t[match.end():end]:
+                marked.append(match.group(1))
+        assert len(marked)==1, (number, marked)
+        c['bindings'][str(number)] = marked[0]
     def decl(n):return re.search(r'^static [^\n]+\b'+c['bindings'][str(n)]+r'\([^\n]*\);$',t,re.M).group()
     c['reviewedDeclarations']={n:decl(n) for n in c['bindings']}
     def arg(n,i):
@@ -43,6 +46,15 @@ def project_layouts(t, c, *, host_compile=True):
      matches=set(re.findall(r'^static (?:const )?(fy_(?:struct|resource)_\d+) \* fy_fn_\d+\((?:const )?'+re.escape(vector)+r' \* [^,]+, uintptr_t [^;]+;',t,re.M))
      assert len(matches)==1,(vector,matches)
      return matches.pop()
+    c['valueInvocationVectorType']=field_type(c['outputType'],4)
+    invocation_vector=c['valueInvocationVectorType']
+    invocation_types=set(re.findall(r'^static fy_tagged_\d+ fy_fn_\d+\('+re.escape(invocation_vector)+r' \* [^,]+, (fy_resource_\d+) [^;]+;',t,re.M))
+    assert len(invocation_types)==1,invocation_types
+    c['valueInvocationType']=invocation_types.pop()
+    c['valueInvocationCursorType']=arg(64,1)
+    assert arg(64,0)==field_type(c['programType'],10)
+    for field in range(1,25):
+        assert arg(64,field)==field_type(c['valueInvocationType'],field)
     c['sourceIndexType']=field_type(c['entryTypes']['ordinary'],0)
     c['sourceIndexVectorType']=field_type(c['sourceIndexType'],0)
     c['sourceIndexStoredType']=vector_element(c['sourceIndexVectorType'])
@@ -162,14 +174,14 @@ def project_layouts(t, c, *, host_compile=True):
     types['capturePlanType']=c['capturePlanType']
     for key in ['hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
         if key in c:types[key]=c[key]
-    types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType']})
+    types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==63 and len(c['reviewedLayouts'])==54+host_compile
+    assert len(c['bindings'])==64 and len(c['reviewedLayouts'])==57+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
-    assert len(c['reviewedLayouts'])==71+host_compile
+    assert len(c['reviewedLayouts'])==74+host_compile
 
 
 def bindings_header(contract):
@@ -205,5 +217,6 @@ def bindings_header(contract):
     if 'hostIRType' in contract:
         bindings += f'typedef {contract["hostIRType"]} bc_host_ir;\n'
     bindings += f'typedef {contract["hostExchangeType"]} bc_host_exchange;\n'
+    bindings += f'typedef {contract["valueInvocationType"]} bc_value_invocation;\n'
     bindings += '\n'.join(f'#define B{key} {value}' for key, value in contract['bindings'].items()) + '\n'
     return bindings

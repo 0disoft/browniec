@@ -189,8 +189,24 @@ Instance destruction drops the snapshot and refunds its backing.
 
 The standard Windows Engine fixture exercises two pins, release-before-destroy,
 exact and one-byte-short retained limits, and a zero retained balance after
-destruction. Engine-owned Instance invocation stepping and deadlines remain
-open.
+destruction.
+
+### Engine-owned invocation
+
+A trusted unconfigured Engine can prepare a typed Instance with an explicit
+typed heap ceiling. The Engine reserves the native vector backing and a
+conservative ceiling for dynamic frame and Buffer storage before preparation.
+The native projector lends the sole saved invocation to Fairy C. Each
+`step_instance` or cancellation reacquires the pinned Program and
+authenticates the snapshot before dispatch.
+
+Pending, returned, trapped and cancelled events carry the remaining Fuel.
+Terminal execution discards the owner and refunds its reservation. Destruction
+reclaims a paused owner before releasing its Program pin. The Windows Engine
+fixture interleaves two Instances after releasing their shared Program, then
+checks a return of 42, independent cancellation, and a zero Instance reservation.
+
+Timed execution and byte-input admission for typed Instances remain open.
 
 ## Verification and follow-up
 

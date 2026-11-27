@@ -60,6 +60,67 @@ pub fn Progress observe(ref Invocation state){
         .scanning=state.cursor.predicate.op!=0,.done=state.cursor.done};
 }
 
+// Empty SDK vectors expose their generated element width through the native
+// projector. Capacity is computed here using the pinned Vec reserve contract.
+@link_name("bc_value_invocation_element_width")
+unsafe extern C fn usize element_width_raw(ptr void owner);
+
+fn usize vector_bytes(ptr void empty,usize count){
+    if(count==0){return 0;}
+    let usize width=unsafe{element_width_raw(empty)};
+    var usize capacity=8;
+    while(capacity<count){capacity*=2;}
+    return capacity*width;
+}
+
+fn usize place_words(ref places::Requirement place){
+    if(place.width==0){return 0;}
+    if(place.aggregate){return 3+32*(18*place.width+1);}
+    if(place.records){return 2+32*(14*place.width+1);}
+    if(place.slices){return 1+32*(14*place.width+1);}
+    return 32*(9*place.width+1);
+}
+
+@link_name("bc_value_invocation_width")
+unsafe extern C fn usize width_raw();
+pub fn usize owner_vector_bytes(){return 8*unsafe{width_raw()};}
+
+// Reserve all eagerly allocated backing plus the maximum typed heap. The typed
+// quota includes metadata charges, the array arena, and transient Buffer growth.
+// The fixed term charges actual vector backing independently of guest Fuel.
+pub fn Result<usize,errors::Error> reservation(ref programs::Program program,usize array_limit,
+    growth::Limits limits){
+    if(!programs::present(program)){return .err(errors::make(5,0));}
+    let ref ir::Program body=ref programs::code(program).body;
+    let usize arena=if(body.arrays.count!=0 || body.records.count!=0){array_limit}else{0};
+    discard values::budget(program,arena,limits,18446744073709551615)?;
+    let lists::Requirement list=lists::requirement(body)?;
+    let places::Requirement place=places::requirement(body)?;
+    let vec::Vec<arrays::State> empty_arrays_State=vec::empty<arrays::State>();
+    let vec::Vec<slices::State> empty_slices_State=vec::empty<slices::State>();
+    let vec::Vec<borrowed::Frames> empty_borrowed_Frames=vec::empty<borrowed::Frames>();
+    let vec::Vec<authority::State> empty_authority_State=vec::empty<authority::State>();
+    let vec::Vec<calls::Bindings> empty_calls_Bindings=vec::empty<calls::Bindings>();
+    let vec::Vec<children::Bindings> empty_children_Bindings=vec::empty<children::Bindings>();
+    let vec::Vec<records::State> empty_records_State=vec::empty<records::State>();
+    let vec::Vec<i64> empty_i64=vec::empty<i64>();
+    let vec::Vec<usize> empty_usize=vec::empty<usize>();
+    let vec::Vec<frames::State> empty_frames_State=vec::empty<frames::State>();
+    let vec::Vec<roots::State> empty_roots_State=vec::empty<roots::State>();
+    let vec::Vec<bytes::Buffer> empty_bytes_Buffer=vec::empty<bytes::Buffer>();
+    let vec::Vec<views::Pool> empty_views_Pool=vec::empty<views::Pool>();
+    let usize fixed=vector_bytes(unsafe{ref empty_arrays_State as ptr void},1)+vector_bytes(unsafe{ref empty_slices_State as ptr void},1)+
+        vector_bytes(unsafe{ref empty_borrowed_Frames as ptr void},1)+vector_bytes(unsafe{ref empty_authority_State as ptr void},1)+
+        vector_bytes(unsafe{ref empty_calls_Bindings as ptr void},1)+vector_bytes(unsafe{ref empty_children_Bindings as ptr void},1)+vector_bytes(unsafe{ref empty_records_State as ptr void},1)+
+        vector_bytes(unsafe{ref empty_i64 as ptr void},4096)+3*vector_bytes(unsafe{ref empty_usize as ptr void},32)+vector_bytes(unsafe{ref empty_i64 as ptr void},list.length)+list.bytes+
+        vector_bytes(unsafe{ref empty_usize as ptr void},place_words(ref place))+vector_bytes(unsafe{ref empty_frames_State as ptr void},1)+vector_bytes(unsafe{ref empty_roots_State as ptr void},1)+
+        vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},32)+vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},1)+2*vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},16)+
+        vector_bytes(unsafe{ref empty_views_Pool as ptr void},if(view_runtime::present(body)){1}else{0});
+    let usize cap=if(limits.instance<limits.engine){limits.instance}else{limits.engine};
+    if(cap>18446744073709551615-fixed){return .err(errors::make(13,0));}
+    return .ok(fixed+cap);
+}
+
 fn Result<vec::Vec<usize>,errors::Error> frame_words(usize first){
     var vec::Vec<usize> cells=vec::empty<usize>();
     if(!vec::reserve<usize>(ref mut cells,32).is_ok){return .err(errors::make(15,0));}
@@ -158,6 +219,8 @@ fn Outcome drive(ref mut Invocation state,ref programs::Program program,usize vi
     return result;
 }
 
+@link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
+
 fn void drive_inner(ref programs::Program program,ref mut execution::Cursor cursor,
     ref growth::Limits limits,ref mut vec::Vec<arrays::State> arrays,ref mut bytes::Buffer payload,
     ref mut vec::Vec<slices::State> loans,ref mut vec::Vec<borrowed::Frames> borrows,
@@ -169,7 +232,12 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     ref mut vec::Vec<frames::State> frames,ref mut vec::Vec<roots::State> roots,
     ref mut vec::Vec<bytes::Buffer> frame_data,ref mut vec::Vec<bytes::Buffer> frame_scratch,
     ref mut vec::Vec<bytes::Buffer> root_data,ref mut vec::Vec<bytes::Buffer> root_scratch,
-    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,ref mut Outcome result){
+    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,ptr void saved_program,ref mut Outcome result){
+    // Retain the typed transport witness outside the valid quantum range.
+    if(visits>4096){unsafe{binding_raw(64)};return;}
+    if(cursor.done || !programs::present(program)){*result=outcome(4,0,errors::make(5,0));return;}
+    let ref ir::Program body=ref programs::code(program).body;
+    if(unsafe{(body as ptr void)!=saved_program}){*result=outcome(4,0,errors::make(5,0));return;}
     let ref mut arrays::State arena=vec::at_mut<arrays::State>(arrays,0);
     let ref mut slices::State loan=vec::at_mut<slices::State>(loans,0);
     let ref mut borrowed::Frames borrowed_frames=vec::at_mut<borrowed::Frames>(borrows,0);
@@ -199,6 +267,42 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
         case .err(e):{outcome(4,0,e)}
         case .ok(_):{terminal}
     };
+}
+
+// The emitted-C fixture keeps the same typed function as the Windows binding.
+pub fn void retain_native_binding(){
+    let programs::Program program=programs::absent();
+    var execution::Cursor cursor=execution::Cursor{.pc=0,.frame=0,.remaining=0,
+        .predicate=view_runtime::idle_predicate(),.done=false};
+    let growth::Limits limits=growth::Limits{.object=0,.instance=0,.engine=0};
+    var vec::Vec<arrays::State> arrays=vec::empty<arrays::State>();
+    var bytes::Buffer payload=bytes::empty();
+    var vec::Vec<slices::State> loans=vec::empty<slices::State>();
+    var vec::Vec<borrowed::Frames> borrows=vec::empty<borrowed::Frames>();
+    var vec::Vec<authority::State> auth=vec::empty<authority::State>();
+    var vec::Vec<calls::Bindings> call_sites=vec::empty<calls::Bindings>();
+    var vec::Vec<children::Bindings> child_sites=vec::empty<children::Bindings>();
+    var vec::Vec<records::State> records=vec::empty<records::State>();
+    var vec::Vec<i64> registers=vec::empty<i64>();
+    var vec::Vec<usize> return_pcs=vec::empty<usize>();
+    var vec::Vec<usize> return_dsts=vec::empty<usize>();
+    var vec::Vec<usize> functions=vec::empty<usize>();
+    var vec::Vec<i64> list_cells=vec::empty<i64>();
+    var bytes::Buffer list_scratch=bytes::empty();
+    var vec::Vec<usize> place_state=vec::empty<usize>();
+    var vec::Vec<frames::State> frames=vec::empty<frames::State>();
+    var vec::Vec<roots::State> roots=vec::empty<roots::State>();
+    var vec::Vec<bytes::Buffer> frame_data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> frame_scratch=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> root_data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
+    var vec::Vec<views::Pool> views=vec::empty<views::Pool>();
+    var Outcome result=outcome(4,0,errors::make(5,0));
+    drive_inner(ref program,ref mut cursor,ref limits,ref mut arrays,ref mut payload,ref mut loans,
+        ref mut borrows,ref mut auth,ref mut call_sites,ref mut child_sites,ref mut records,ref mut registers,
+        ref mut return_pcs,ref mut return_dsts,ref mut functions,ref mut list_cells,ref mut list_scratch,
+        ref mut place_state,ref mut frames,ref mut roots,ref mut frame_data,ref mut frame_scratch,
+        ref mut root_data,ref mut root_scratch,ref mut views,4097,0,null,ref mut result);
 }
 
 fn Result<Option<i64>,errors::Error> dispatch(ref programs::Program program,ref mut execution::Cursor cursor,

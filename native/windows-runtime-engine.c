@@ -29,11 +29,8 @@ typedef fy_private_type_6d6f64756c655f6f75747075745f70726f6772616d3a3a50726f6772
 typedef fy_private_type_6d6f64756c655f70726f6772616d3a3a53746f726564 bc_ordinary_stored; /* module_program::Stored */
 typedef fy_private_type_6d6f64756c655f696e7075745f70726f6772616d3a3a53746f726564 bc_input_stored; /* module_input_program::Stored */
 typedef fy_private_type_6d6f64756c655f6f75747075745f70726f6772616d3a3a53746f726564 bc_output_stored; /* module_output_program::Stored */
-typedef fy_private_type_77696e646f77735f656e67696e655f62696e64696e67733a3a496e636f6d696e67 bc_windows_incoming; /* windows_engine_bindings::Incoming */
-
-typedef __typeof__(((bc_windows_incoming *)0)->f_0) bc_engine_input;
-typedef __typeof__(((bc_windows_incoming *)0)->f_1) bc_engine_input_entry;
-typedef __typeof__(((bc_windows_incoming *)0)->f_2) bc_engine_snapshots;
+typedef __typeof__(((bc_engine *)0)->f_10) bc_engine_input;
+typedef __typeof__(((bc_engine *)0)->f_12) bc_engine_input_entry;
 typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 
 #define B1 fy_private_fn_72756e74696d655f656e67696e653a3a62696e645f696e6e6572 /* runtime_engine::bind_inner */
@@ -101,6 +98,8 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B63 fy_private_fn_72756e74696d655f656e67696e653a3a7365616c5f686f73745f6f776e6572 /* runtime_engine::seal_host_owner */
 
 #include "native/runtime-engine/bridge.inc"
+#define BC_VALUE_ENGINE_OWNER
+#include "native/windows-value-invocation.c"
 
 /* Existing Engine witnesses are retained only by the evidence harness. */
 void bc_runtime_engine_binding(uint32_t number){(void)number;}

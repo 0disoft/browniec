@@ -492,6 +492,7 @@ def main():
                   'tools/verify-runtime-store-probe.py', 'tools/compiler_scratch_layouts.py',
                   'tools/runtime_engine_transport.py', 'tools/runtime-engine/test-host.inc',
                   'native/runtime-engine/bridge.inc', 'native/runtime-engine/clock.inc', 'native/runtime-engine/transport.json',
+                  'native/windows-value-invocation.c',
                   'native/abi_thread_identity.c', 'native/abi_thread_identity.h',
                   'tools/runtime-engine/heap-observer.c', 'tools/runtime-engine/compile-test-host.inc',
                   'tools/runtime-engine/adapter-fixture.c'] + os_sources
@@ -558,7 +559,7 @@ def main():
         for variant, types in contract['programVariants'].items():
             layout_types.update({variant + '_' + role: name for role, name in types.items()})
         layout_types.update({key + '_entry': name for key, name in contract['entryTypes'].items()})
-        for key in ['valueProgramType','valueSnapshotVectorType','policyType','policyVectorType','hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
+        for key in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType','policyType','policyVectorType','hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
             layout_types[key]=contract[key]
         layout_types['compileWorkType']=contract['compileWorkType']
         layout_types['compileWorkVectorType']=contract['compileWorkVectorType']
@@ -574,6 +575,7 @@ def main():
         need(cached_field is not None and cached_field.group(1)==contract['preparationType'],
              'Output Program preparation projection differs')
         for owner,field,key in [('programType',10,'valueProgramType'),('valueProgramType',0,'valueSnapshotVectorType'),
+                                ('outputType',4,'valueInvocationVectorType'),('valueInvocationType',1,'valueInvocationCursorType'),
                                 ('programType',9,'hostProgramVectorType'),('outputType',3,'hostExchangeVectorType'),('outputType',1,'executionType'),('outputType',2,'pendingVectorType'),
                                 ('preparationType',8,'capturePlanType'),
                                 ('executionType',0,'completionType'),('executionType',1,'publishedVectorType'),
@@ -630,6 +632,7 @@ def main():
         write(output / 'adapter-fixture.c', inputs['tools/runtime-engine/adapter-fixture.c'])
         write(output / 'bridge.inc', inputs['native/runtime-engine/bridge.inc'])
         write(output / 'clock.inc', inputs['native/runtime-engine/clock.inc'])
+        write(output / 'windows-value-invocation.c', inputs['native/windows-value-invocation.c'])
         write(output / 'test-host.inc', inputs['tools/runtime-engine/test-host.inc'])
         write(output / 'compile-test-host.inc', inputs['tools/runtime-engine/compile-test-host.inc'])
         write(output / 'transport.c', '#define main generated_main\n#include "generated.c"\n#undef main\n' +
@@ -638,7 +641,8 @@ def main():
               '#include <windows.h>\n'
               'static void bc_test_interrupt_time(PULONGLONG now);\n'
               '#define BC_ENGINE_INTERRUPT_TIME bc_test_interrupt_time\n'
-              '#include "bridge.inc"\n#include "test-host.inc"\n#include "compile-test-host.inc"\n')
+              '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+              '#include "windows-value-invocation.c"\n#include "test-host.inc"\n#include "compile-test-host.inc"\n')
         repository = (args.fairyc_repository or ROOT / toolchain['source']['localRepository']).resolve()
         runtime = [inputs['tools/runtime-engine/heap-observer.c'].decode('utf-8')]
         for row in contract['runtimeInputs']:

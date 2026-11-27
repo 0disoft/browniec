@@ -36,7 +36,7 @@ def verify():
     assert source in manifest['sources']
     engine_bindings = [name for name in manifest['privateFunctions']
                        if not name.startswith(('worker_scalar_', 'worker_project_'))]
-    assert engine_bindings == [name for _, name in bindings] + ['windows_engine_bindings::incoming']
+    assert engine_bindings == [name for _, name in bindings] + ['value_invocation::drive_inner']
     write('fairy.windows.json', manifest)
 
     policy = json.loads((ROOT / 'tools/runtime-policy/reference/policy.output.json').read_bytes())

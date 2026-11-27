@@ -20,6 +20,7 @@ on:
       - 'fairy.toml'
       - 'fairy.windows.json'
       - 'native/windows-runtime-engine.c'
+      - 'native/windows-value-invocation.c'
       - 'native/windows-scalar-*'
       - 'native/restricted_worker*'
       - 'native/runtime-engine/bridge.inc'

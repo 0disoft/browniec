@@ -200,6 +200,7 @@ def snapshot(run, env, selection='bottom'):
         build = {'schema': 'fairyc.windows-build/v1', 'subsystem': 'console',
                  'sources': ['smoke-clock.c']}
         if invocation:
+            project_files['smoke-clock.c'] += b'\nvoid bc_runtime_engine_binding(uint32_t number) {(void)number;}\n'
             build['sources'].append(INVOCATION_BRIDGE)
             build['privateFunctions'] = ['value_invocation::drive_inner']
         project_files['fairy.windows.json'] = json.dumps(build).encode() + b'\n'

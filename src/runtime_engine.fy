@@ -45,6 +45,8 @@ import host_exchange as host;
 import host_program as host_program;
 import ir as ir;
 import value_program as value_programs;
+import value_invocation as value_invocations;
+import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
 import module_source_work as source_work;
 import literal_collection_work as literal_work;
@@ -94,7 +96,7 @@ resource Program {
 }
 struct Instance { usize id; usize program; usize fuel; u8 phase; bool output_owned; Event event; usize output_limit; bool output_allowed; bool input_bound; usize input_bytes; usize output_bytes; host::ScalarEvent host_terminal; usize deadline; }
 resource BoundInput { usize instance; input_bytes::Snapshot input; cleanup { } }
-pub resource Output { usize instance; output_programs::Execution run; vec::Vec<machines::Machine> pending; vec::Vec<host::Exchange> host; cleanup { } }
+pub resource Output { usize instance; output_programs::Execution run; vec::Vec<machines::Machine> pending; vec::Vec<host::Exchange> host; vec::Vec<value_invocations::Invocation> values; cleanup { } }
 pub resource Engine {
     Meta meta; vec::Vec<Program> programs; vec::Vec<Program> scratch;
     vec::Vec<Instance> instances; vec::Vec<BoundInput> inputs;
@@ -103,7 +105,6 @@ pub resource Engine {
     vec::Vec<input_entries::InputEntry> compile_input_entry; cleanup { }
 }
 @link_name("bc_runtime_engine_input_preflight") unsafe extern C fn u32 input_preflight_raw(ptr mut void owner,usize program,usize budget,ptr void input,u32 output,usize limit,u32 allowed);
-@link_name("bc_runtime_engine_input_fact") unsafe extern C fn usize input_fact_raw(ptr void source,u32 fact);
 @link_name("bc_runtime_engine_compile_preflight") unsafe extern C fn u32 compile_preflight_raw(ptr mut void owner,u32 mode,ptr void selected);
 @link_name("bc_runtime_engine_compile_fact") unsafe extern C fn usize compile_fact_raw(ptr void source,u32 kind,u32 fact);
 @link_name("bc_runtime_engine_policy_slot_bytes") unsafe extern C fn usize policy_slot_bytes_raw();
@@ -137,6 +138,9 @@ unsafe extern C fn u32 begin_compile_input_raw(ptr mut void owner,ptr mut void i
 @link_name("bc_runtime_engine_output_preflight") unsafe extern C fn u32 output_preflight_raw(ptr mut void owner,usize instance);
 @link_name("bc_runtime_engine_output_fact") unsafe extern C fn usize output_fact_raw(ptr void source,u32 fact);
 @link_name("bc_runtime_engine_take_output") unsafe extern C fn u32 take_output_raw(ptr mut void owner,usize instance,ptr mut void outgoing);
+@link_name("bc_runtime_engine_drive_values")
+unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usize quantum,
+    ptr mut void outcome,ptr mut usize remaining);
 @link_name("bc_runtime_engine_step_output") unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
 @link_name("bc_runtime_engine_cancel_output") unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
 // Retention markers are used only by the dedicated native transport fixture.
@@ -1281,6 +1285,12 @@ fn Result<Event,Error> prepare_instance_limits(ref mut Engine e,usize instance,p
     let u32 s=unsafe{call_raw(e as ptr mut void,9,instance,argument)};
     let usize completed=result(e,s)?;return .ok(e.meta.event);
 }
+// Unconfigured typed Programs use an explicit private heap ceiling.
+pub fn Result<Event,Error> prepare_value_instance(ref mut Engine e,usize instance,usize bytes){
+    let u32 s=unsafe{call_raw(e as ptr mut void,14,instance,bytes)};
+    discard result(e,s)?;
+    return .ok(e.meta.event);
+}
 pub fn Result<Event,Error> step_instance(ref mut Engine e,usize instance,usize quantum){
     let u32 s=unsafe{call_raw(e as ptr mut void,10,instance,quantum)};
     let usize completed=result(e,s)?;return .ok(e.meta.event);
@@ -2353,7 +2363,7 @@ fn u32 prepare_host_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec
         }
     }else{output_programs::vacant(limits.fuel)};
     assert(vec::push<Output>(outputs,Output{.instance=id,.run=slot,
-        .pending=vec::empty<machines::Machine>(),.host=saved}).is_ok);
+        .pending=vec::empty<machines::Machine>(),.host=saved,.values=vec::empty<value_invocations::Invocation>()}).is_ok);
     assert(vec::push<Instance>(v,Instance{.id=id,.program=code,.fuel=limits.fuel,.phase=4,.output_owned=true,.event=ready(limits.fuel),
         .output_limit=0,.output_allowed=emits,.input_bound=false,.input_bytes=0,.output_bytes=charge,.host_terminal=host::empty_scalar_event(),.deadline=0}).is_ok);
     commit_payload(m,ref reservation);
@@ -2515,7 +2525,7 @@ fn u32 output_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut 
     if(vec::len<input_bytes::Snapshot>(incoming)!=if(input){1}else{0}){return failed(m,1);}
     if(!input_admission_intact(m,v,inputs,input)){return contain_execution_fault(m,p,v,outputs);}
     let usize capacity=if(input){input_bytes::capacity(vec::at<input_bytes::Snapshot>(incoming,0))}else{0};
-    let usize transport=unsafe{input_fact_raw(incoming as ptr void,1)};
+    let usize transport=vec::capacity<input_bytes::Snapshot>(incoming)*unsafe{program_width_raw(6)};
     let live::Plan storage=switch(prepare_payload(m,0,capacity,transport)){
         case .ok(v):{v}case .err(status):{return failed(m,status);}
     };
@@ -2634,7 +2644,7 @@ fn u32 input_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut v
     if(vec::len<input_bytes::Snapshot>(incoming)!=1){return failed(m,1);}
     if(!input_admission_intact(m,v,inputs,true)){return contain_execution_fault(m,p,v,outputs);}
     let usize capacity=input_bytes::capacity(vec::at<input_bytes::Snapshot>(incoming,0));
-    let live::Plan storage=switch(prepare_payload(m,0,capacity,unsafe{input_fact_raw(incoming as ptr void,1)})){
+    let live::Plan storage=switch(prepare_payload(m,0,capacity,vec::capacity<input_bytes::Snapshot>(incoming)*unsafe{program_width_raw(6)})){
         case .ok(v):{v}case .err(status):{return failed(m,status);}
     };
     let usize id=m.next;let input_bytes::Snapshot snapshot=pop_snapshot(incoming);
@@ -2761,7 +2771,7 @@ fn u32 destroy_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut
 fn u32 execute_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
     let Instance current=*vec::at<Instance>(v,ii);
-    if(current.phase==1 || current.phase==3 || current.phase==4){return failed(m,3);}if(current.phase==2){return failed(m,11);}
+    if(current.phase==1 || current.phase==3 || current.phase==4 || current.phase==6){return failed(m,3);}if(current.phase==2){return failed(m,11);}
     let usize pi=switch(program_index(p,current.program,false)){
         case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}
     };
@@ -2893,7 +2903,7 @@ fn u32 prepare_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec
     if(state.phase!=1 || state.stats.dispatched!=0){return contain_execution_fault(m,p,v,outputs);}
     assert(vec::push<machines::Machine>(ref mut saved,machine).is_ok);
     let Event event=Event{.kind=4,.value=0,.diagnostic=absent(),.remaining=state.remaining,.fuel_known=true};
-    assert(vec::push<Output>(outputs,Output{.instance=id,.run=slot,.pending=saved,.host=vec::empty<host::Exchange>()}).is_ok);
+    assert(vec::push<Output>(outputs,Output{.instance=id,.run=slot,.pending=saved,.host=vec::empty<host::Exchange>(),.values=vec::empty<value_invocations::Invocation>()}).is_ok);
     {let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.phase=3;target.event=event;target.output_bytes=charge;target.output_owned=true;}
     commit_payload(m,ref ownership);m.event=event;return success(m,id);
 }
@@ -2913,7 +2923,7 @@ fn u32 publish_output_run(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Ve
     };
     let Event event=Event{.kind=if(completed.success){1}else{2},.value=completed.value,
         .diagnostic=completed.diagnostic,.remaining=completed.remaining,.fuel_known=true};
-    assert(vec::push<Output>(outputs,Output{.instance=id,.run=run,.pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>()}).is_ok);
+    assert(vec::push<Output>(outputs,Output{.instance=id,.run=run,.pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>(),.values=vec::empty<value_invocations::Invocation>()}).is_ok);
     {let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.event=event;target.phase=2;target.output_bytes=bytes;target.output_owned=true;}
     commit_payload(m,ref ownership);
     m.event=event;return success(m,id);
@@ -2973,6 +2983,90 @@ fn u32 cancel_output_owner(ref mut vec::Vec<machines::Machine> saved,usize deadl
         case .ok(v):{if(v.phase==1){12}else if(v.phase==3 || v.lifecycle.cleanup_failed){13}else{0}}case .err(_):{7}
     };
 }
+fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
+    ref mut vec::Vec<Output> owners,usize id,usize bytes){
+    if(m.configured || bytes==0 || bytes>m.heap.instance_limit){return failed(m,1);}
+    let usize ii=switch(instance_index(instances,id)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
+    let Instance before=*vec::at<Instance>(instances,ii);
+    if(before.phase!=0){return failed(m,3);}
+    let usize pi=switch(program_index(programs,before.program,false)){
+        case .ok(i):{i}case .err(_):{return contain_execution_fault(m,programs,instances,owners);}
+    };
+    let ref Program program=vec::at<Program>(programs,pi);
+    if(!value_programs::present(ref program.values) || before.input_bound){return failed(m,1);}
+    if(program.pins==0 || program_variants(program)!=1 || before.output_owned ||
+        before.output_bytes!=0 || output_index(owners,id).is_ok || !instance_payload_intact(m,ref before) ||
+        vec::len<Output>(owners)>=vec::capacity<Output>(owners)){
+        return contain_execution_fault(m,programs,instances,owners);
+    }
+    let value_growth::Limits limits=value_growth::Limits{.object=bytes,.instance=bytes,.engine=bytes};
+    let usize dynamic=switch(value_invocations::reservation(ref program.values,65536,limits)){
+        case .ok(v):{v}case .err(e):{m.error=Error{.status=8,.diagnostic=diagnostics::absent(e)};return 8;}
+    };
+    let usize charge=dynamic+value_invocations::owner_vector_bytes();
+    let live::Plan plan=switch(prepare_payload(m,0,charge,0)){
+        case .ok(v):{v}case .err(s):{return failed(m,s);}
+    };
+    var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
+    if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return failed(m,6);}
+    let value_invocations::Invocation invocation=switch(value_invocations::prepare(ref program.values,before.fuel,65536,limits)){
+        case .ok(v):{v}case .err(e):{
+            if(e.kind==15){return failed(m,6);}
+            m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return 4;
+        }
+    };
+    let usize remaining=value_invocations::observe(ref invocation).remaining;
+    assert(vec::push<value_invocations::Invocation>(ref mut saved,invocation).is_ok);
+    assert(vec::push<Output>(owners,Output{.instance=id,.run=output_programs::vacant(0),
+        .pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>(),.values=saved}).is_ok);
+    let Event event=Event{.kind=4,.value=0,.diagnostic=absent(),.remaining=remaining,.fuel_known=true};
+    {let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
+        target.phase=6;target.event=event;target.output_bytes=charge;target.output_owned=true;}
+    commit_payload(m,ref plan);
+    m.event=event;return success(m,id);
+}
+
+fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
+    ref mut vec::Vec<Output> owners,ref mut vec::Vec<Output> scratch,usize ii,usize quantum){
+    let Instance before=*vec::at<Instance>(instances,ii);
+    let usize id=before.id;
+    let usize pi=switch(program_index(programs,before.program,false)){
+        case .ok(v):{v}case .err(_):{return contain_execution_fault(m,programs,instances,owners);}
+    };
+    let usize oi=switch(output_index(owners,id)){
+        case .ok(v):{v}case .err(_):{return contain_execution_fault(m,programs,instances,owners);}
+    };
+    let ref Program program=vec::at<Program>(programs,pi);
+    if(program.pins==0 || !value_programs::present(ref program.values) || !before.output_owned ||
+        !instance_payload_intact(m,ref before) || vec::len<Output>(scratch)!=0 ||
+        vec::capacity<Output>(scratch)<vec::len<Output>(owners)-oi-1 ||
+        vec::len<value_invocations::Invocation>(ref vec::at<Output>(owners,oi).values)!=1){
+        return contain_execution_fault(m,programs,instances,owners);
+    }
+    var usize remaining=before.event.remaining;
+    var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.value=0,.error=errors::make(5,0)};
+    {
+        let ref mut Output owner=vec::at_mut<Output>(owners,oi);
+        let ref value_programs::Program retained=ref program.values;
+        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,quantum,
+            ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
+    }
+    let u8 kind=if(outcome.phase==0){4}else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
+    let bool poisoned=outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
+    let diagnostics::Error diagnostic=if(poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
+        else if(kind==2){diagnostics::absent(outcome.error)}else{absent()};
+    let Event event=Event{.kind=kind,.value=outcome.value,.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
+    if(kind!=4){
+        remove_output_at(owners,scratch,oi);
+        release_payload(m,before.output_bytes);
+    }
+    {let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
+        target.event=event;
+        if(kind!=4){target.phase=2;target.output_bytes=0;target.output_owned=false;}
+    }
+    if(poisoned){poison_children(m,programs,instances,owners);}
+    m.event=event;return success(m,id);
+}
 fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
     ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> scratch,usize id,usize quantum){
     if(quantum==0 || quantum>4096){return failed(m,1);}
@@ -2980,6 +3074,7 @@ fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::V
     let Instance before=*vec::at<Instance>(v,ii);
     if(before.phase==2){return failed(m,11);}
     if(before.phase==4){return drive_host(m,p,v,outputs,scratch,ii,0,quantum,0,0,0,b"",0);}
+    if(before.phase==6){return drive_value_inner(m,p,v,outputs,scratch,ii,quantum);}
     if(before.phase!=3){return failed(m,3);}
     let usize pi=switch(program_index(p,before.program,false)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
     let ref Program code=vec::at<Program>(p,pi);
@@ -3057,6 +3152,7 @@ fn u32 cancel_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Inst
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
     let Instance before=*vec::at<Instance>(v,ii);
     if(before.phase==4){return drive_host(m,p,v,outputs,scratch,ii,1,1,0,0,0,b"",0);}
+    if(before.phase==6){return drive_value_inner(m,p,v,outputs,scratch,ii,0);}
     if(before.phase==3){
         let usize oi=switch(output_index(outputs,id)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
         if(!instance_payload_intact(m,ref before)){return contain_execution_fault(m,p,v,outputs);}
@@ -3124,6 +3220,7 @@ fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Ve
     if(operation==11){return claim_host_inner(m,p,v,outputs,output_scratch,id,argument);}
     if(operation==12){return reserve_control_inner(m,argument);}
     if(operation==13){return release_control_inner(m,argument);}
+    if(operation==14){return prepare_value_inner(m,p,v,outputs,id,argument);}
     return failed(m,1);
 }
 // After the last epoch, only bounded owner maintenance may run, under the
@@ -3223,6 +3320,7 @@ fn void retain_compile_input_bindings(ref mut Meta m){
     unsafe{binding_raw(57)};let vec::Vec<input_entries::InputEntry> cleared=reset_compile_input_storage(selected);
 }
 pub fn void retain_native_bindings(){
+    value_invocations::retain_native_binding();
     let control::Budget storage=switch(control::create(1,0)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let memory::Budget retained_storage=switch(memory::create(memory::defaults(),0)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let live::Budget payloads=switch(live::create(live::Limits{.instance=268435456,.instances=536870912})){
@@ -3280,7 +3378,7 @@ pub fn void retain_native_bindings(){
     let Program program_witness=Program{.id=0,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
         .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=0,.execution_scratch=0,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()};
     unsafe{binding_raw(25)};discard program_identity(ref program_witness);
-    let Output output_witness=Output{.instance=0,.run=output_programs::vacant(0),.pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>()};
+    let Output output_witness=Output{.instance=0,.run=output_programs::vacant(0),.pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>(),.values=vec::empty<value_invocations::Invocation>()};
     unsafe{binding_raw(30)};discard output_identity(ref output_witness);
     unsafe{binding_raw(37)};let vec::Vec<policy::Policy> cleared=reset_policy_storage(owned);
     let vec::Vec<host_program::Program> host_incoming=vec::empty<host_program::Program>();
