@@ -810,10 +810,19 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
-    let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,ref mut fuel)){
+    let usize publication_work=value_publication_work()?;
+    let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,publication_work,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
     return publish_values(e,retained,deadline);
+}
+
+fn Result<usize,Error> value_publication_work(){
+    let value_programs::Program empty=value_programs::absent();
+    let usize width=unsafe{compile_fact_raw(ref empty as ptr void,2,0)};
+    if(width==0){return .err(error(7));}
+    // One vector allocation, one copy rounded to 64-byte blocks, one registry row.
+    return .ok(3+(width-1)/64);
 }
 
 // Adopt an already proved immutable typed Program into the same registry as

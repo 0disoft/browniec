@@ -6,6 +6,7 @@ import slice_reborrow_ir as reborrows;
 import errors as errors;
 import ir as ir;
 import metadata_budget as budget;
+import runtime_clock as clock;
 import std::vec as vec;
 
 pub struct Error { bool layout; errors::Error code; }
@@ -44,25 +45,39 @@ pub fn Result<Program,Error> retain_entry(ref values::Program unit,bool input){
 }
 pub fn Result<Program,Error> retain_entry_until(ref values::Program unit,bool input,usize deadline){
     var usize fuel=budget::unlimited();
-    return retain_entry_metered(unit,input,deadline,ref mut fuel);
+    return retain_entry_metered(unit,input,deadline,0,ref mut fuel);
 }
-pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool input,usize deadline,ref mut usize fuel){
+fn Result<usize,Error> check_deadline(usize deadline){
+    if(clock::expired(deadline)){
+        return .err(Error{.layout=false,.code=errors::absent(errors::deadline_kind(),0)});
+    }
+    return .ok(0);
+}
+pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool input,usize deadline,
+    usize publication_work,ref mut usize fuel){
     let reborrows::Sites loans=inspect(unit,input,deadline,fuel)?;
+    discard check_deadline(deadline)?;
+    switch(budget::charge(fuel,budget::limit()+publication_work,0)){
+        case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
+    };
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count)){
-        case .ok(layout):{seal(unit,layout,loans)}
+        case .ok(layout):{seal(unit,layout,loans,deadline)}
         case .err(_):{.err(Error{.layout=true,.code=errors::make(5,0)})}
     };
 }
-fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans){
+fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,usize deadline){
+    discard check_deadline(deadline)?;
     var vec::Vec<Snapshot> snapshots=vec::empty<Snapshot>();
     if(!vec::reserve<Snapshot>(ref mut snapshots,1).is_ok){
         return .err(Error{.layout=false,.code=errors::make(15,0)});
     }
+    discard check_deadline(deadline)?;
     switch(vec::push<Snapshot>(ref mut snapshots,Snapshot{.code=*unit,.layout=layout,.loans=loans})){
         case .ok(_):{}case .err(_):{return .err(Error{.layout=false,.code=errors::make(15,0)});}
     };
+    discard check_deadline(deadline)?;
     return .ok(Program{.snapshots=snapshots});
 }
 pub fn ref values::Program code(ref Program p){

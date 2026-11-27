@@ -294,6 +294,10 @@ uintptr_t bc_runtime_engine_program_layout(uint32_t kind){
 /* Actual SDK byte counts and emitted type widths only; Fairy checks the sums.
    source is an authentic typed Fairy owner, never an arbitrary public pointer. */
 uintptr_t bc_runtime_engine_compile_fact(const void *source,uint32_t kind,uint32_t fact){
+ if(kind==2 && fact==0 && source){
+  typedef __typeof__(((bc_engine_program *)0)->f_10) bc_value_program;
+  return ((const bc_value_program *)source)->f_0.f_4; /* Vec<Snapshot>.element_size */
+ }
  if(kind>1)return 0;
  if(fact==0)return kind?sizeof(bc_input_entry):sizeof(bc_ordinary_entry);
  if(fact==3)return 8*sizeof(bc_source_index_stored);

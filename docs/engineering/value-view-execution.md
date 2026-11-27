@@ -212,8 +212,15 @@ Signature scanning, typed function-plan preparation and the top-level lowering
 walk each prepay their existing 4,096-unit batch from the same balance. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.
-A fixed-point revisit charges the body again. Nested semantic lowering and
-Program retention still need Fuel accounting.
+A fixed-point revisit charges the body again. Nested semantic lowering still
+needs Fuel accounting.
+
+After verification, compilation prepays a 4,096-unit layout batch, one
+allocation, one unit per 64-byte block of the native snapshot, and one Engine
+registry row. The native bridge reads the initialized snapshot vector's element
+width before it allocates backing storage. The deadline is checked around
+layout preparation, snapshot allocation and copy, and again at Engine admission.
+Fuel exhaustion at this boundary leaves the snapshot unallocated.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.

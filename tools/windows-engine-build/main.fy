@@ -16,6 +16,12 @@ import errors as errors;
 import functions as signatures;
 import value_properties as properties;
 import slice_result_source_origins as origins;
+import value_ir as values;
+import verifier as verifier;
+import metadata_budget as budget;
+
+@link_name("bc_runtime_engine_compile_fact")
+unsafe extern C fn usize compile_fact(ptr void owner,u32 kind,u32 fact);
 
 
 fn ref u8[] value_guest(){
@@ -272,6 +278,30 @@ fn ref u8[] returned_view_guest(){
     return b"module main;fn ref u8[] same(ref u8[] p){return ref p;}fn i32 main(ref u8[] data){let ref u8[] v=same(ref data);return v[0] as i32;}";
 }
 
+fn void typed_retention_fuel(){
+    let values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let value_program::Program empty=value_program::absent();
+    let usize width=unsafe{compile_fact(ref empty as ptr void,2,0)};
+    assert(width>0);
+    let usize publication=3+(width-1)/64;
+    let usize allowance=1000000;
+    var usize remaining=allowance;
+    assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut remaining).is_ok);
+    let usize proof=allowance-remaining;
+    var usize short=proof+budget::limit()+publication-1;
+    assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
+        case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
+    });
+    assert(short==budget::limit()+publication-1);
+    var usize exact=short+proof+1;
+    let value_program::Program retained=switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exact)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(exact==0 && value_program::present(ref retained));
+}
+
 fn void typed_origin_fuel(){
     let ref u8[] guest=returned_view_guest();
     var properties::Catalog catalog=properties::empty();
@@ -456,6 +486,7 @@ fn i32 main(){
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();
+    typed_retention_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();
