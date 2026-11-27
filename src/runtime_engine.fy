@@ -3069,7 +3069,7 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
     if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return failed(m,6);}
     let value_invocations::Invocation invocation=switch(if(has_input){
-        value_invocations::prepare_input(ref program.values,before.fuel,65536,limits,input)
+        value_invocations::prepare_input(ref program.values,before.fuel,65536,limits,input,deadline)
     }else{value_invocations::prepare(ref program.values,before.fuel,65536,limits)}){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return failed(m,6);}

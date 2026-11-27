@@ -237,8 +237,11 @@ A trusted unconfigured Engine can also retain a verified byte-input Program.
 Each prepared Instance copies up to 1 MiB once into its own charged readonly
 root. The entry receives a view of that root. Ranges and scans use the
 existing view registry, and cancellation or destruction releases the backing.
-Preparation is synchronous and checks its deadline before publishing the
-Instance. Interruption within single-visit bulk instructions remains open.
+Preparation is synchronous. With a deadline, the input copy checks the clock
+before each chunk of up to 4 KiB and the Engine checks again before publishing
+the Instance. The copy reserves its backing once. Expiry between chunks drops
+the unpublished prefix without attaching a root, descriptor or Instance
+reservation. Interruption within other single-visit bulk operations remains open.
 
 ## Verification and follow-up
 

@@ -68,7 +68,7 @@ def verify():
         run(f'{profile}-build', COMPILER, 'build', '--locked', *flags)
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', timeout=30)
-        print(f'PASS {profile}: typed input check and execution, typed batch deadline, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
+        print(f'PASS {profile}: typed input check, execution and copy deadline, typed batch deadline, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
 if __name__ == '__main__':

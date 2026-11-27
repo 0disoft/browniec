@@ -53,10 +53,10 @@ pub fn Result<usize,frames::Error> setup(ref ir::Program p,ref mut vec::Vec<view
     };return .ok(0);
 }
 // The retained entry's sole formal authorizes a view, never a Buffer owner.
-pub fn Result<usize,frames::Error> bind_input(usize destination,ref u8[] input,
+pub fn Result<bool,frames::Error> bind_input(usize destination,ref u8[] input,
     ref mut vec::Vec<views::Pool> pools,ref vec::Vec<frames::State> states,
     ref mut vec::Vec<roots::State> owners,ref mut vec::Vec<bytes::Buffer> data,
-    ref mut vec::Vec<bytes::Buffer> scratch,growth::Limits limits,ref mut usize fuel){
+    ref mut vec::Vec<bytes::Buffer> scratch,growth::Limits limits,ref mut usize fuel,usize deadline){
     if(destination>=16 || vec::len<views::Pool>(pools)!=1 ||
         vec::len<frames::State>(states)!=1 || vec::len<roots::State>(owners)!=1){return .err(.State);}
     let growth::Limits remaining=switch(meter::remaining(vec::at<frames::State>(states,0).used,limits)){
@@ -64,15 +64,20 @@ pub fn Result<usize,frames::Error> bind_input(usize destination,ref u8[] input,
     };
     let ref mut roots::State store=vec::at_mut<roots::State>(owners,0);
     let usize binding=roots::input_binding();
-    let usize serial=switch(roots::insert(store,data,scratch,binding,input,remaining,fuel)){
+    let Option<usize> inserted=switch(roots::insert_until(store,data,scratch,binding,input,remaining,fuel,deadline)){
         case .ok(v):{v}case .err(e):{return .err(switch(e){
             case .Fuel:{.Fuel}case .Quota:{.Quota}case .Allocation:{.Allocation}case .Bounds:{.Bounds}
             case .State:{.State}case .Binding:{.Owner}case .Serial:{.Owner}case .Owners:{.Quota}
         });}
     };
-    return switch(views::begin(vec::at_mut<views::Pool>(pools,0),store,data,scratch,serial,binding,
-        destination,0,input.len,fuel)){
-        case .ok(_):{.ok(0)}case .err(e):{.err(failure(e))}
+    return switch(inserted){
+        case .none:{.ok(false)}
+        case .some(serial):{
+            switch(views::begin(vec::at_mut<views::Pool>(pools,0),store,data,scratch,serial,binding,
+                destination,0,input.len,fuel)){
+                case .ok(_):{.ok(true)}case .err(e):{.err(failure(e))}
+            }
+        }
     };
 }
 // A caller's bindings survive ordinary calls. The departing activation must

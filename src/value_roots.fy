@@ -11,6 +11,7 @@ import buffer_append as buffer_append;
 import buffer_write as buffer_write;
 import buffer_replacement as replacement;
 import buffer_utf8_scan as utf8;
+import runtime_clock as clock;
 
 // Trusted native invocation state, not guest authority. Its coordinator owns
 // the two vectors for this exact lifetime and never transplants their contents
@@ -250,6 +251,14 @@ pub fn Result<EqualStatus,Error> equal_windows(ref State s,ref vec::Vec<bytes::B
 pub fn Result<usize,Error> insert(ref mut State s,ref mut vec::Vec<bytes::Buffer> roots,
     ref mut vec::Vec<bytes::Buffer> scratch,usize binding,ref u8[] input,
     growth::Limits limits,ref mut usize fuel){
+    return switch(insert_until(s,roots,scratch,binding,input,limits,fuel,0)?){
+        case .some(serial):{.ok(serial)}case .none:{.err(.State)}
+    };
+}
+
+pub fn Result<Option<usize>,Error> insert_until(ref mut State s,ref mut vec::Vec<bytes::Buffer> roots,
+    ref mut vec::Vec<bytes::Buffer> scratch,usize binding,ref u8[] input,
+    growth::Limits limits,ref mut usize fuel,usize deadline){
     let usize cost=create_cost(input.len)?;let usize paid=pay(cost,fuel)?;
     let usize count=ready(s,roots,scratch)?;if(!available(s,roots,binding)){return .err(.Binding);}
     if(count==16){return .err(.Owners);}if(s.next==0){return .err(.Serial);}
@@ -264,8 +273,19 @@ pub fn Result<usize,Error> insert(ref mut State s,ref mut vec::Vec<bytes::Buffer
                 case .Quota:{.Quota}case .State:{.State}case .Overflow:{.Bounds}
                 case .NoGrowth:{.State}case .Provider:{.State}});}
         };
-        if(!growth::commit(bytes::capacity(ref root),ref mut ledger).is_ok ||
-            !bytes::append(ref mut root,input).is_ok){return .err(.State);}
+        if(!growth::commit(bytes::capacity(ref root),ref mut ledger).is_ok){return .err(.State);}
+        if(deadline==0){
+            if(!bytes::append(ref mut root,input).is_ok){return .err(.State);}
+        }else{
+            var usize offset=0;
+            while(offset<input.len){
+                if(clock::expired(deadline)){return .ok(.none);}
+                let usize remaining=input.len-offset;
+                let usize end=offset+if(remaining<4096){remaining}else{4096};
+                if(!bytes::append(ref mut root,input[offset..end]).is_ok){return .err(.State);}
+                offset=end;
+            }
+        }
         table.slots[token.slot].length=bytes::len(ref root);
         table.slots[token.slot].capacity=bytes::capacity(ref root);
     }
@@ -278,7 +298,7 @@ pub fn Result<usize,Error> insert(ref mut State s,ref mut vec::Vec<bytes::Buffer
     };
     let usize serial=s.next;s.rows[count]=Row{.serial=serial,.binding=binding,.slot=token.slot,.generation=token.generation};
     s.table=table;s.ledger=ledger;s.next=if(serial==18446744073709551615){0}else{serial+1};
-    return .ok(serial);
+    return .ok(.some(serial));
 }
 // Both vectors were pre-reserved. These internal transfers cannot allocate.
 fn void push(ref mut vec::Vec<bytes::Buffer> target,bytes::Buffer root){
