@@ -202,8 +202,14 @@ counts distinct types before verification and retention. It merges the interned
 typed catalog with ordinary instruction metadata, counts shared byte views once,
 and includes their u8 element type. The scan uses the same deadline and fixed
 scratch storage, and skips policies that already cover the image's upper bound.
-Individual lowering requests remain synchronous. Full typed compile work
-accounting remains open.
+Both entry modes debit one compile Fuel unit per source byte, then share the
+remaining policy balance across the token scan, type scan and independent proof.
+The proof prepays its fixed header preparation, uses the canonical verifier's
+existing charges and debits each instruction visit in the typed ownership and
+byte-view proofs. The typed visits also check the compile deadline. Exhaustion
+during proof leaves the Program registry and retained memory untouched.
+Individual lowering requests remain synchronous. Lowering and retention work
+still need to debit the shared balance.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.

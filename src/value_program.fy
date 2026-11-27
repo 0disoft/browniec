@@ -5,6 +5,7 @@ import value_frame_layout as frames;
 import slice_reborrow_ir as reborrows;
 import errors as errors;
 import ir as ir;
+import metadata_budget as budget;
 import std::vec as vec;
 
 pub struct Error { bool layout; errors::Error code; }
@@ -26,8 +27,8 @@ pub fn bool present(ref Program p){return vec::len<Snapshot>(ref p.snapshots)==1
 // No caller-supplied proof or runtime backing participates in admission. Typed
 // instructions use the complete value verifier, without a legacy opcode gate.
 // Finish the large verifier result before introducing owning return slots.
-fn Result<reborrows::Sites,Error> inspect(ref values::Program unit,bool input,usize deadline){
-    return switch(verifier::inspect_value_entry_until(unit,input,deadline)){
+fn Result<reborrows::Sites,Error> inspect(ref values::Program unit,bool input,usize deadline,ref mut usize fuel){
+    return switch(verifier::inspect_value_entry_metered(unit,input,deadline,fuel)){
         case .ok(proof):{.ok(proof.loans)}
         case .err(e):{.err(Error{.layout=false,.code=e})}
     };
@@ -42,7 +43,11 @@ pub fn Result<Program,Error> retain_entry(ref values::Program unit,bool input){
     return retain_entry_until(unit,input,0);
 }
 pub fn Result<Program,Error> retain_entry_until(ref values::Program unit,bool input,usize deadline){
-    let reborrows::Sites loans=inspect(unit,input,deadline)?;
+    var usize fuel=budget::unlimited();
+    return retain_entry_metered(unit,input,deadline,ref mut fuel);
+}
+pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool input,usize deadline,ref mut usize fuel){
+    let reborrows::Sites loans=inspect(unit,input,deadline,fuel)?;
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count)){

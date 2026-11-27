@@ -2,6 +2,7 @@ module value_view_flow;
 import value_ir as values;
 import ir as ir;
 import errors as errors;
+import metadata_budget as budget;
 import value_flow_pending as queue;
 
 // Independent origin sets, never guest encodings: low bits0..15 identify local
@@ -31,7 +32,8 @@ fn Result<usize,errors::Error> merge(ref mut usize[] states,ref mut bool[] seen,
     }
     seen[target]=true;if(changed){queue::add(pending,target);}return .ok(target);
 }
-fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Prepared proof,usize f){
+fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Prepared proof,usize f,
+    usize deadline,ref mut usize fuel){
     let ref ir::Program p=ref unit.body;let usize start=p.starts[f];let usize end=p.ends[f];
     // 32KiB states plus bounded worklist flags; no recursion/native stack override.
     var usize[4096] states=[0;4096];var bool[256] seen=[false;256];
@@ -48,6 +50,7 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         var usize next=queue::take(ref mut pending,pc,end);
         if(next==256){next=queue::take(ref mut pending,start,end);}
         if(next==256){break;}pc=next;
+        discard budget::visit(fuel,deadline,pc)?;
         steps+=1;if(steps>98560){return .err(invalid(pc));} // 256*(1+16*24)
         let usize at=pc*8;let u8 op=p.code[at];
         let usize dst=p.code[at+1] as usize;let usize a=p.code[at+2] as usize;
@@ -120,10 +123,17 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
     return .ok(end-start);
 }
 pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::Prepared proof){
+    var usize fuel=budget::unlimited();
+    return inspect_metered(unit,proof,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> inspect_metered(ref values::Program unit,ref values::Prepared proof,
+    usize deadline,ref mut usize fuel){
     // Guest bytes name slots/ordinals, never masks. Validate every extended
     // encoding before following edges, including unreachable malformed sites.
     var usize check_f=0;while(check_f<unit.body.function_count){var check_pc=unit.body.starts[check_f];
-        while(check_pc<unit.body.ends[check_f]){let u8 op=unit.body.code[check_pc*8];
+        while(check_pc<unit.body.ends[check_f]){
+            discard budget::visit(fuel,deadline,check_pc)?;
+            let u8 op=unit.body.code[check_pc*8];
             if(values::operation(op)){let usize checked=values::instruction(unit,proof,check_pc,check_f)?;}
             else if(op==9){let usize checked=values::call(unit,proof,check_pc,check_f)?;}check_pc+=1;
         }check_f+=1;
@@ -133,7 +143,9 @@ pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::
         var usize arg=0;while(arg<unit.body.arities[f]){
             if(unit.parameters[unit.body.register_starts[f]+arg]>=17){needed=true;}arg+=1;
         }
-        while(pc<unit.body.ends[f]){let usize at=pc*8;let u8 op=unit.body.code[at];
+        while(pc<unit.body.ends[f]){
+            discard budget::visit(fuel,deadline,pc)?;
+            let usize at=pc*8;let u8 op=unit.body.code[at];
             if(values::view_operation(op)){needed=true;break;}
             if(op==9 || op==93){let usize map=unit.body.code[at+3] as usize;arg=0;
                 while(arg<unit.body.call_arities[map] as usize){
@@ -141,7 +153,7 @@ pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::
                 }
             }pc+=1;
         }
-        if(needed){let usize checked=function(unit,proof,f)?;}f+=1;
+        if(needed){let usize checked=function(unit,proof,f,deadline,fuel)?;}f+=1;
     }
     return .ok(unit.body.count);
 }

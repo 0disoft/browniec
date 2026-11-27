@@ -261,6 +261,27 @@ fn void typed_policy_type_limit(){
     assert(next==first+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void expect_compile_fuel_limit(Result<usize,engine::Error> result){
+    assert(switch(result){case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==4}});
+}
+
+@effects(filesystem)
+fn void typed_policy_compile_fuel(){
+    let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] guest=b"module main;fn i32 main(){return 42;}";
+    let ref u8[] input=b"module main;fn i32 main(ref u8[] data){return 42;}";
+    // The source fits 4096 units, but the first proof reservation no longer fits.
+    expect_compile_fuel_limit(engine::check_values(ref e,guest));
+    expect_compile_fuel_limit(engine::compile_values(ref mut e,guest));
+    expect_compile_fuel_limit(engine::check_value_input(ref e,input));
+    expect_compile_fuel_limit(engine::compile_value_input(ref mut e,input));
+    let engine::Snapshot state=switch(engine::inspect(ref mut e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let memory::Observation usage=switch(engine::program_memory(ref e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(state.programs==0 && state.instances==0 && usage.program_bytes==0 && usage.program_peak==0);
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_deadline_inside_batch(){
     var engine::Engine e=owner_with_program_limit(8388608);
     let usize program=checked_id(engine::retain_values(ref mut e,verified_value_program()));
@@ -406,6 +427,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 fn i32 main(){
     typed_policy_token_limit();
     typed_policy_type_limit();
+    typed_policy_compile_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

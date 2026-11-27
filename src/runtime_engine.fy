@@ -738,14 +738,22 @@ fn Result<usize,Error> value_compile_deadline(ref Engine e,usize requested){
     if(ceiling==0 || (requested!=0 && requested<ceiling)){return .ok(requested);}
     return .ok(ceiling);
 }
-fn Result<usize,Error> check_value_tokens(ref Engine e,ref u8[] source,usize deadline){
-    if(!e.meta.configured){return .ok(0);}
-    let usize limit=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).tokens;
+fn Result<usize,Error> value_compile_fuel(ref Engine e,ref u8[] source,usize deadline){
+    if(!e.meta.configured){return .ok(metadata_budget::unlimited());}
+    let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
+    var usize fuel=limits.fuel;
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    switch(metadata_budget::charge(ref mut fuel,source.len,0)){
+        case .ok(_):{}case .err(e):{return .err(value_source_error(e));}
+    };
+    discard check_value_tokens(source,limits.tokens,deadline,ref mut fuel)?;
+    return .ok(fuel);
+}
+fn Result<usize,Error> check_value_tokens(ref u8[] source,usize limit,usize deadline,ref mut usize fuel){
     if(source.len<=limit){return .ok(0);}
     var lexer::State cursor=lexer::empty();
-    var usize fuel=metadata_budget::unlimited();
     while(true){
-        switch(lexer::next_metered(source,ref mut cursor,deadline,ref mut fuel)){
+        switch(lexer::next_metered(source,ref mut cursor,deadline,fuel)){
             case .ok(_):{}case .err(e):{return .err(value_source_error(e));}
         };
         if(cursor.kind==0){break;}
@@ -755,11 +763,11 @@ fn Result<usize,Error> check_value_tokens(ref Engine e,ref u8[] source,usize dea
     }
     return .ok(0);
 }
-fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit,usize deadline){
+fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit,usize deadline,ref mut usize fuel){
     if(!e.meta.configured){return .ok(unit.body.count);}
     let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
     let usize count=check_compile_image(ref unit.body,limits)?;
-    return switch(compile_types::fits_values(unit,limits.types,deadline)){
+    return switch(compile_types::fits_values(unit,limits.types,deadline,fuel)){
         case .ok(fits):{if(fits){.ok(count)}else{.err(error(8))}}
         case .err(e):{.err(value_source_error(e))}
     };
@@ -767,12 +775,12 @@ fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit
 fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
-    discard check_value_tokens(e,source,deadline)?;
+    var usize fuel=value_compile_fuel(e,source,deadline)?;
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    discard check_value_image(e,ref unit,deadline)?;
-    return switch(verifier::inspect_value_entry_until(ref unit,input,deadline)){
+    discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
+    return switch(verifier::inspect_value_entry_metered(ref unit,input,deadline,ref mut fuel)){
         case .ok(_):{.ok(unit.body.count)}
         case .err(e):{.err(value_source_error(e))}
     };
@@ -797,12 +805,12 @@ pub fn Result<usize,Error> compile_values_until(ref mut Engine e,ref u8[] source
 fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input,usize requested){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,requested)?;
-    discard check_value_tokens(e,source,deadline)?;
+    var usize fuel=value_compile_fuel(e,source,deadline)?;
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    discard check_value_image(e,ref unit,deadline)?;
-    let value_programs::Program retained=switch(value_programs::retain_entry_until(ref unit,input,deadline)){
+    discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
+    let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
     return publish_values(e,retained,deadline);

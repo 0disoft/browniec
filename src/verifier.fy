@@ -506,13 +506,19 @@ pub fn Result<ValueProof,errors::Error> inspect_value_entry(ref value_ir::Progra
     return inspect_value_entry_until(unit,input,0);
 }
 pub fn Result<ValueProof,errors::Error> inspect_value_entry_until(ref value_ir::Program unit,bool input,usize deadline){
+    var usize fuel=budget::unlimited();
+    return inspect_value_entry_metered(unit,input,deadline,ref mut fuel);
+}
+pub fn Result<ValueProof,errors::Error> inspect_value_entry_metered(ref value_ir::Program unit,bool input,
+    usize deadline,ref mut usize fuel){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard budget::prepay(fuel,0)?;
     let value_ir::Prepared values=value_ir::prepare_entry(unit,input)?;
-    let usize flow=value_flow::inspect(unit,ref values)?;
+    let usize flow=value_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     let statics::Sites statics=statics::empty();
-    let reborrows::Sites loans=validate_values_mode(ref unit.body,true,4,ref statics,ref values.sites,
-        if(input){4}else{0},false,deadline)?;
-    let usize views=value_view_flow::inspect(unit,ref values)?;
+    let reborrows::Sites loans=validate_values_metered(ref unit.body,true,4,ref statics,ref values.sites,
+        if(input){4}else{0},false,deadline,fuel)?;
+    let usize views=value_view_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(ValueProof{.values=values,.loans=loans});
 }

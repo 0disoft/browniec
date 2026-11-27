@@ -2,6 +2,7 @@ module value_flow;
 import value_ir as values;
 import ir as ir;
 import errors as errors;
+import metadata_budget as budget;
 
 // Independent definitely/possibly initialized planes over the canonical CFG.
 // Only exact Buffer nodes may be uncertain at CFG joins. Scalar definitions,
@@ -51,7 +52,7 @@ fn Result<usize,errors::Error> merge(ref mut usize[] definite,ref mut usize[] po
     return .ok(target);
 }
 fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Prepared proof,
-    usize f){
+    usize f,usize deadline,ref mut usize fuel){
     let ref ir::Program p=ref unit.body;let usize start=p.starts[f];let usize end=p.ends[f];
     var usize[256] definite=[0;256];var usize[256] possible=[0;256];
     var bool[256] seen=[false;256];var bool[256] pending=[false;256];var usize initial=0;var usize buffers=0;var usize i=0;
@@ -61,7 +62,9 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
     definite[start]=initial;possible[start]=initial;seen[start]=true;pending[start]=true;var usize pc=start;
     var bool again=true;var usize steps=0;
     while(again){again=false;pc=start;
-    while(pc<end){if(!pending[pc]){pc+=1;continue;}pending[pc]=false;again=true;
+    while(pc<end){
+        discard budget::visit(fuel,deadline,pc)?;
+        if(!pending[pc]){pc+=1;continue;}pending[pc]=false;again=true;
         steps+=1;if(steps>8448){return .err(invalid(pc));} // 256*(1+2*16)
         let usize at=pc*8;let u8 op=p.code[at];let usize dst=p.code[at+1] as usize;
         let usize a=p.code[at+2] as usize;let usize b=p.code[at+3] as usize;
@@ -120,22 +123,30 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
     return .ok(end-start);
 }
 pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::Prepared proof){
+    var usize fuel=budget::unlimited();
+    return inspect_metered(unit,proof,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> inspect_metered(ref values::Program unit,ref values::Prepared proof,
+    usize deadline,ref mut usize fuel){
     // Validate every extended instruction and call descriptor before following
     // any edge. Unreachable code cannot hide malformed reserved bytes or maps.
     var usize f=0;while(f<unit.body.function_count){var usize pc=unit.body.starts[f];
-        while(pc<unit.body.ends[f]){let u8 op=unit.body.code[pc*8];
+        while(pc<unit.body.ends[f]){
+            discard budget::visit(fuel,deadline,pc)?;
+            let u8 op=unit.body.code[pc*8];
             if(values::operation(op)){let usize checked=values::instruction(unit,proof,pc,f)?;}
             else if(op==9){let usize checked=values::call(unit,proof,pc,f)?;}pc+=1;
         }f+=1;
     }
     var bool[32] used=[false;32];f=0;
     while(f<unit.body.function_count){var usize pc=unit.body.starts[f];while(pc<unit.body.ends[f]){
+        discard budget::visit(fuel,deadline,pc)?;
         let u8 op=unit.body.code[pc*8];if(op==9 || op==93 || op==114){
             let usize map=unit.body.code[pc*8+3] as usize;
             if(map>=32 || used[map]){return .err(invalid(pc));}used[map]=true;
         }pc+=1;}f+=1;}
     f=0;
-    while(f<unit.body.function_count){let usize checked=function(unit,proof,f)?;f+=1;}
+    while(f<unit.body.function_count){let usize checked=function(unit,proof,f,deadline,fuel)?;f+=1;}
     var usize i=0;while(i<unit.body.call_count){if(!used[i]){return .err(invalid(0));}i+=1;}
     return .ok(unit.body.count);
 }

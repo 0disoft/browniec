@@ -100,17 +100,16 @@ pub fn Result<bool,errors::Error> fits(ref ir::Program code,ref u8[] reference_r
 }
 // The typed source lowerer interns its catalog in dependency order. Scalar,
 // array and nominal identities can also appear in the ordinary instruction bank.
-pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize limit,usize deadline){
+pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize limit,usize deadline,ref mut usize fuel){
     let ref ir::Program code=ref unit.body;
     let ref properties::Catalog exact=ref unit.catalog;
     if(limit>=upper_bound(code)+exact.count+exact.records.count){return .ok(true);}
     var Count count=Count{.seen=[false;143],.used=0,.views=0};
-    var usize fuel=budget::unlimited();
-    if(!(image_types(ref mut count,code,ref unit.results,b"",deadline,ref mut fuel)?)){return .ok(false);}
-    discard record_types(ref mut count,ref exact.records,code.records.layouts.count,deadline,ref mut fuel)?;
+    if(!(image_types(ref mut count,code,ref unit.results,b"",deadline,fuel)?)){return .ok(false);}
+    discard record_types(ref mut count,ref exact.records,code.records.layouts.count,deadline,fuel)?;
     var usize i=0;
     while(i<exact.count){
-        discard budget::visit(ref mut fuel,deadline,0)?;
+        discard budget::visit(fuel,deadline,0)?;
         let properties::Node node=exact.nodes[i];
         if(node.kind==1){add(ref mut count,node.first);}
         else if(node.kind==2){
@@ -118,7 +117,7 @@ pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize lim
             let usize n=code.arrays.count;
             var usize j=0;
             while(j<n){
-                discard budget::visit(ref mut fuel,deadline,0)?;
+                discard budget::visit(fuel,deadline,0)?;
                 if(code.arrays.elements[j]==node.first && code.arrays.lengths[j]==node.extent){break;}
                 j+=1;
             }
@@ -126,7 +125,7 @@ pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize lim
         }else if(node.kind>=4){count.used+=1;}
         i+=1;
     }
-    if(typed_byte_view(unit,deadline,ref mut fuel)?){slice_type(ref mut count,10,false);}
+    if(typed_byte_view(unit,deadline,fuel)?){slice_type(ref mut count,10,false);}
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(count.used<=limit);
 }
