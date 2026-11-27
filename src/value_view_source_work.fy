@@ -22,7 +22,7 @@ pub fn Index index(context::Value input,usize depth,usize at){return Index{.toke
 fn Result<bool,errors::Error> ask(ref mut Index w,u8 request,u8 phase){w.request=request;w.phase=phase;return .ok(false);}
 fn Result<bool,errors::Error> take(ref lexer::State s,ref mut Index w,u8 kind,u8 phase){if(kind!=0 && s.kind!=kind){return .err(errors::make(2,s.begin));}w.token=tokens::begin(*s);w.lexing=true;w.phase=phase;return .ok(false);}
 pub fn Result<usize,errors::Error> resume_index(ref mut Index w,u8 request,context::Value child,usize number){if(w.done || request==0 || request!=w.request){return .err(errors::make(5,w.at));}w.child=child;w.number=number;w.request=0;return .ok(number);}
-pub fn Result<context::Value,errors::Error> index_result(ref Index w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.child);}
+pub fn Result<context::Value,errors::Error> index_result(ref Index w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(if(w.child.bottom){context::bottom()}else{w.child});}
 pub fn Result<bool,errors::Error> advance_index(ref u8[] source,ref mut lexer::State s,ref mut Index w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0 || w.request!=0){return .ok(false);}
     if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}

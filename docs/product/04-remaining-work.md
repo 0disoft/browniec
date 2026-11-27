@@ -775,8 +775,10 @@ if conditions check their arms from the condition-entry bindings. Terminal
 while conditions check the body in a private candidate and use only real
 break edges for continuation. Terminal binary operands check the remaining
 precedence chain in a private candidate. Terminal switch subjects check
-exhaustive arms that discard their payloads in a private candidate. Named
-payload typing for these subjects remains open.
+exhaustive arms in a private candidate. A call with a declared Option or
+Result return type supports named patterns when its argument terminates.
+Other terminal subjects without an established wrapper type can discard
+payloads only.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted

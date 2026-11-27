@@ -465,6 +465,23 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
     }
 }
 
+@test fn void terminal_switch_call_subjects_check_declared_payload_types(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn Option<Buffer> pick(i32 n){return .none;}fn i32 main(){switch((pick(if(true){return 42;}else{return 0;}))){case .some(b):{_ = b.len();}case .none:{}}}",
+            b"module main;fn Option<Buffer> pick(i32 n){return .none;}fn i32 main(){_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn Result<i32,bool> pick(i32 n){return .ok(n);}fn i32 main(){return switch(pick(if(false){return 0;}else{return 42;})){case .ok(n):{n+1}case .err(flag):{if(flag){1}else{0}}};}",
+            b"module main;fn Result<i32,bool> pick(i32 n){return .ok(n);}fn i32 main(){_ = if(false){return 0;}else{return 42;};}",raw);
+        rejected_by_lowerer(b"module main;fn Option<bool> pick(i32 n){return .none;}fn i32 main(){switch(pick(if(true){return 42;}else{return 0;})){case .some(flag):{let i32 n=flag;}case .none:{}}}",raw);
+        rejected_by_lowerer(b"module main;fn Option<bool> pick(i32 n){return .none;}fn i32 main(){switch(pick(if(true){return 42;}else{return 0;})){case .ok(_):{}case .err(_):{}}}",raw);
+        rejected_by_lowerer(b"module main;fn Option<bool> pick(i32 n){return .none;}fn i32 main(){switch(pick(if(true){return 42;}else{return 0;}).is_some){case .some(flag):{}case .none:{}}}",raw);
+        i+=1;
+    }
+}
+
 @test fn void terminal_binary_operands_check_the_remaining_precedence_chain(){
     var usize i=0;
     while(i<2){

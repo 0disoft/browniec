@@ -55,7 +55,7 @@ pub fn Result<bool,errors::Error> advance_constructor(ref u8[] source,ref mut le
     if(w.phase==2){if(w.none){w.request=4;w.phase=9;return .ok(false);}return ctor_take(s,w,40,3);}
     if(w.phase==3){w.expected=if(exact==64){64}else if(w.err){unit.catalog.nodes[exact].second as usize}else{unit.catalog.nodes[exact].first as usize};w.request=1;w.phase=4;return .ok(false);}
     if(w.phase==4){return ctor_take(s,w,41,5);}
-    if(w.phase==5){if(w.value.bottom){w.done=true;return .ok(true);}if(exact==64){w.request=2;w.phase=6;return .ok(false);}w.phase=7;return .ok(false);}
+    if(w.phase==5){if(w.value.bottom){w.value=context::bottom();w.done=true;return .ok(true);}if(exact==64){w.request=2;w.phase=6;return .ok(false);}w.phase=7;return .ok(false);}
     if(w.phase==6){w.wrapper=w.number;w.phase=7;return .ok(false);}
     if(w.phase==7){w.request=3;w.phase=8;return .ok(false);}
     if(w.phase==8){w.payload=w.number;w.request=4;w.phase=9;return .ok(false);}

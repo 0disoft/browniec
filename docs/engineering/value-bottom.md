@@ -78,8 +78,11 @@ its constraints from the operator, the integer context if available, and the
 right operand. No operator or short-circuit guard from the checked suffix is
 published. When a terminal switch subject has no payload type, an exhaustive
 pair of Option or Result patterns may discard the payloads. Both arms are
-checked in a private candidate using the bindings from before the subject. A
-named payload requires a subject type and remains unsupported in this case.
+checked in a private candidate using the bindings from before the subject.
+When an argument terminates a call with a declared Option or Result return
+type, the arms may bind and check named payloads against that signature. The
+type is diagnostic metadata on the terminal edge and the candidate emits
+neither a guest CALL nor CASE instructions into the retained Program.
 Classic for headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.

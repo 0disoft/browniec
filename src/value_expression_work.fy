@@ -61,7 +61,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==22){w.left=w.child;w.phase=23;return .ok(false);}
     if(phase==23){if(!word(source,s,b"as")){let context::Value result=w.left;return finish(w,result);}w.at=s.begin;return take(s,w,scratch,0,24);}
     if(phase==24){scratch.annotation=annotations::begin(*s);w.typing=true;w.phase=25;return .ok(false);}
-    if(phase==25){if(!types::scalar(w.tag)){return .err(errors::make(3,w.at));}if(w.left.bottom){w.phase=23;return .ok(false);}return ask(w,8,26);}
+    if(phase==25){if(!types::scalar(w.tag)){return .err(errors::make(3,w.at));}if(w.left.bottom){w.left=context::bottom();w.phase=23;return .ok(false);}return ask(w,8,26);}
     if(phase==26){w.a=ir::widen(ref mut unit.body,w.number,w.tag,w.at)?;return ask(w,9,29);}
     if(phase==29){w.left=context::scalar(w.number,w.a);w.phase=23;return .ok(false);}
     if(phase==40){return ask(w,7,41);}
@@ -73,6 +73,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(s.kind==91){return ask(w,14,45);}
         if(w.left.bottom){
             w.at=s.begin;
+            w.left=context::bottom();
             if(s.kind==63){return ask(w,20,54);}
             return take(s,w,scratch,46,52);
         }
@@ -109,14 +110,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==62){w.left=w.child;return take(s,w,scratch,41,63);}
     if(phase==63){let context::Value result=w.left;return finish(w,result);}
     if(phase==64){if(word(source,s,b"mut")){return .err(errors::make(3,w.at));}return child(w,2,65,1,depth+1,65);}
-    if(phase==65){let context::Value result=context::expected(w.child,exact,w.at)?;return finish(w,result);}
+    if(phase==65){let context::Value input=if(w.child.bottom){context::bottom()}else{w.child};let context::Value result=context::expected(input,exact,w.at)?;return finish(w,result);}
     if(phase==66){if(w.operation==45 && s.kind==1){let u8 tag=if(exact<unit.catalog.count && unit.catalog.nodes[exact].kind==1){unit.catalog.nodes[exact].first}else{1};
             if(!types::signed(tag)){return .err(errors::make(3,w.at));}
             if(s.min_magnitude || s.value==2147483648){if(s.min_magnitude && tag!=9){return .err(errors::make(3,w.at));}
                 w.a=ir::integer(ref mut unit.body,if(s.min_magnitude){-9223372036854775808}else{-2147483648},tag,w.at)?;w.tag=tag;return ask(w,9,68);}}
         return child(w,2,exact,1,depth+1,70);}
     if(phase==68){w.left=context::scalar(w.number,w.a);return take(s,w,scratch,0,63);}
-    if(phase==70){if(w.child.bottom){let context::Value result=w.child;return finish(w,result);}return ask(w,8,71);}
+    if(phase==70){if(w.child.bottom){return finish(w,context::bottom());}return ask(w,8,71);}
     if(phase==71){let u8 tag=unit.body.types[w.number];if((w.operation==33 && tag!=2) || (w.operation==45 && !types::signed(tag)) || (w.operation==126 && !types::integer(tag))){return .err(errors::make(3,w.at));}
         let usize result=ir::emit(ref mut unit.body,if(w.operation==45){7}else if(w.operation==33){10}else{27},w.number,0,w.at)?;let context::Value value=context::scalar(w.child.exact,result);return finish(w,value);}
     if(phase==73){let context::Value result=w.child;return finish(w,result);}return .err(errors::make(5,s.begin));

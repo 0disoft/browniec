@@ -18,7 +18,9 @@ pub struct Value { usize exact; usize value; bool typed; bool nothing; bool bott
 pub fn Value scalar(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=false,.nothing=false,.bottom=false,.binding=64};}
 pub fn Value owned(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=true,.nothing=false,.bottom=false,.binding=64};}
 // Bottom has no value, binding, owner or destination. It is not a void call.
-pub fn Value bottom(){return Value{.exact=64,.value=256,.typed=false,.nothing=false,.bottom=true,.binding=64};}
+pub fn Value bottom(){return bottom_with_type(64);}
+// An established type is available for diagnostics only.
+pub fn Value bottom_with_type(usize exact){return Value{.exact=exact,.value=256,.typed=false,.nothing=false,.bottom=true,.binding=64};}
 pub fn Value nothing(){return Value{.exact=64,.value=256,.typed=false,.nothing=true,.bottom=false,.binding=64};}
 
 // A bottom receiver supplies no type or value. Admit only a plain property

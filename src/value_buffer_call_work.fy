@@ -26,7 +26,7 @@ fn Result<bool,errors::Error> take(ref lexer::State s,ref mut State w,u8 kind,u8
     w.token=tokens::begin(*s);w.lexing=true;w.phase=phase;return .ok(false);}
 pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,context::Value value,usize number){
     if(w.done || request==0 || request!=w.request){return .err(errors::make(5,w.at));}w.request=0;w.child=value;w.number=number;return .ok(number);}
-pub fn Result<context::Value,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.child);}
+pub fn Result<context::Value,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(if(w.child.bottom){context::bottom()}else{w.child});}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0 || w.request!=0){return .ok(false);}
     if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
