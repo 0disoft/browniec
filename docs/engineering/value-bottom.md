@@ -48,9 +48,11 @@ native stack setting changes. Public Fuel default 256 and ceiling 16000000 remai
 Both source lowerers accept `.len`, `.is_some`, `.is_none`, `.is_ok`
 and `.is_err` after a terminal receiver. They validate each property name
 and carry the same terminal edge through the chain. A `?` anywhere in that
-chain still requires an Option or Result enclosing function. The compiler
-emits no length read, tag test, result slot, CASE, return or cleanup for
-these suffixes. [Read-only Buffer methods](value-buffer-source.md#read-only-methods)
+chain still requires an Option or Result enclosing function. When the terminal
+operand has a known type, propagation also checks the wrapper family and exact
+Result error type using the normal propagation rules. The success payload type
+remains available for further suffixes and switch patterns. The compiler emits
+no length read, tag test, result slot, CASE, return or cleanup for these suffixes. [Read-only Buffer methods](value-buffer-source.md#read-only-methods)
 also propagate a terminal receiver after checking the empty argument list.
 Unknown properties and ordinary void receivers still reject.
 

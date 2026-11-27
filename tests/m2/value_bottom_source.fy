@@ -542,6 +542,23 @@ fn void tail_error(ref u8[] input,bool raw,u8 kind,usize at){
         i+=1;
     }
 }
+@test fn void terminal_propagation_uses_declared_wrapper_types(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn Option<Option<i32>> pick(i32 n){return .some(.some(n));}fn Option<i32> wrap(){switch(pick(if(true){return .some(42);}else{return .none;})?){case .some(n):{return .some(n);}case .none:{return .none;}}}fn i32 main(){switch(wrap()){case .some(n):{return n;}case .none:{return 0;}}}",
+            b"module main;fn Option<Option<i32>> pick(i32 n){return .some(.some(n));}fn Option<i32> wrap(){_ = if(true){return .some(42);}else{return .none;};}fn i32 main(){switch(wrap()){case .some(n):{return n;}case .none:{return 0;}}}",raw);
+        terminal_equivalent(
+            b"module main;fn Result<i64,bool> pick(i32 n){return .err(false);}fn Result<i32,bool> wrap(){_ = pick(if(true){return .ok(42);}else{return .err(false);})?;}fn i32 main(){switch(wrap()){case .ok(n):{return n;}case .err(_):{return 0;}}}",
+            b"module main;fn Result<i64,bool> pick(i32 n){return .err(false);}fn Result<i32,bool> wrap(){_ = if(true){return .ok(42);}else{return .err(false);};}fn i32 main(){switch(wrap()){case .ok(n):{return n;}case .err(_):{return 0;}}}",raw);
+        tail_error(b"module main;fn Result<i32,u8> pick(i32 n){return .ok(n);}fn Result<i32,bool> wrap(){_ = pick(if(true){return .ok(42);}else{return .err(false);})?;}fn i32 main(){return 42;}",raw,3,144);
+        tail_error(b"module main;fn Option<i32> pick(i32 n){return .some(n);}fn Result<i32,u8> wrap(){_ = pick(if(true){return .ok(42);}else{return .err(0);})?;}fn i32 main(){return 42;}",raw,3,137);
+        tail_error(b"module main;fn Option<i32> pick(i32 n){return .some(n);}fn Option<i32> wrap(){_ = pick(if(true){return .some(42);}else{return .none;})??;}fn i32 main(){return 42;}",raw,3,135);
+        i+=1;
+    }
+}
+
 @test fn void explicit_return_tail_checks_types_and_preserves_the_original_exit_error(){
     var usize i=0;
     while(i<2){

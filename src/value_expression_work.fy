@@ -73,8 +73,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(s.kind==91){return ask(w,14,45);}
         if(w.left.bottom){
             w.at=s.begin;
-            w.left=context::bottom();
             if(s.kind==63){return ask(w,20,54);}
+            w.left=context::bottom();
             return take(s,w,scratch,46,52);
         }
         if(s.kind==46){
@@ -103,7 +103,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         let u8 next=if(w.left.bottom){43}else{58};return take(s,w,scratch,41,next);
     }
     if(phase==58){return ask(w,21,45);}
-    if(phase==54){return take(s,w,scratch,63,43);}
+    if(phase==54){w.left=context::bottom_with_type(w.number);return take(s,w,scratch,63,43);}
     if(phase==60){if(word(source,s,b"ref")){return take(s,w,scratch,0,64);}if(s.kind==40){return take(s,w,scratch,0,61);}
         if(s.kind==45 || s.kind==33 || s.kind==126){w.operation=s.kind;return take(s,w,scratch,0,66);}return ask(w,5,73);}
     if(phase==61){return child(w,0,exact,1,depth+1,62);}

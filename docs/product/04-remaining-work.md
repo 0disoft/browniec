@@ -777,8 +777,9 @@ break edges for continuation. Terminal binary operands check the remaining
 precedence chain in a private candidate. Terminal switch subjects check
 exhaustive arms in a private candidate. A call with a declared Option or
 Result return type supports named patterns when its argument terminates.
-Other terminal subjects without an established wrapper type can discard
-payloads only.
+Propagation on a terminal operand with a known type checks wrapper and error
+compatibility and retains the success type for subsequent checks. Terminal
+subjects without an established wrapper type can discard payloads only.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted

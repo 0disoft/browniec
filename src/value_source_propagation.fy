@@ -12,13 +12,24 @@ import value_view_bindings as views;
 pub struct Expanded { usize payload; usize exact; }
 fn usize function(ref bindings::State state){let ref locals::Table names=ref state.names;return names.function;}
 
-// A terminal operand has no wrapper value or failure payload. The enclosing
-// declaration still has to permit the propagation suffix.
-pub fn Result<usize,errors::Error> terminal(ref values::Program unit,usize result_type,usize at){
+fn Result<usize,errors::Error> propagated_type(ref values::Program unit,usize operand,usize result_type,usize at){
+    if(operand>=unit.catalog.count){return .err(errors::make(3,at));}
+    let u8 family=unit.catalog.nodes[operand].kind;
+    if((family!=5 && family!=6) || unit.catalog.nodes[result_type].kind!=family ||
+        (family==6 && unit.catalog.nodes[operand].second!=unit.catalog.nodes[result_type].second)){
+        return .err(errors::make(3,at));
+    }
+    return .ok(unit.catalog.nodes[operand].first as usize);
+}
+
+// A terminal operand can supply a declared type for diagnostics without
+// creating a wrapper value or a failure payload.
+pub fn Result<usize,errors::Error> terminal(ref values::Program unit,usize operand,usize result_type,usize at){
     if(result_type>=unit.catalog.count){return .err(errors::make(3,at));}
+    if(operand!=64){return propagated_type(unit,operand,result_type,at);}
     let u8 kind=unit.catalog.nodes[result_type].kind;
     if(kind!=5 && kind!=6){return .err(errors::make(3,at));}
-    return .ok(0);
+    return .ok(64);
 }
 
 // Return cleanup includes anonymous captures/constructor children, not just
@@ -110,13 +121,7 @@ pub fn Result<Expanded,errors::Error> lower(ref mut values::Program unit,ref mut
     let usize one=1;
     if((state.live&(one<<subject))==0){return .err(errors::make(3,at));}
     let usize operand=values::type_id(unit,subject);
-    if(operand>=unit.catalog.count){return .err(errors::make(3,at));}
-    let u8 family=unit.catalog.nodes[operand].kind;
-    if((family!=5 && family!=6) || unit.catalog.nodes[result_type].kind!=family ||
-        (family==6 && unit.catalog.nodes[operand].second!=unit.catalog.nodes[result_type].second)){
-        return .err(errors::make(3,at));
-    }
-    let usize exact=unit.catalog.nodes[operand].first as usize;
+    let usize exact=propagated_type(unit,operand,result_type,at)?;
     let usize mark=branches::mark(paths);
     // Scoped snapshots are released on either outcome; callers still discard
     // the whole Program/State candidate if any instruction emission failed.

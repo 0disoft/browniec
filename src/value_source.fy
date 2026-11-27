@@ -895,6 +895,8 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref u8[] source,ref mut lex
     let usize at=s.begin;
     discard lexer::punctuation(source,s,123)?;
     let bool unknown=subject_type==64;
+    if(!unknown && (subject_type>=unit.catalog.count ||
+        (unit.catalog.nodes[subject_type].kind!=5 && unit.catalog.nodes[subject_type].kind!=6))){return .err(wrong(at));}
     let bool option=if(unknown){dead_switch_is_option(source,s)?}else{false};
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
@@ -1483,7 +1485,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref u8[] source,ref mut lexe
                     ir::emit(ref mut unit.body,17,w.pending.slot,0,w.at)?}
                 else if(request==13){if(view_source::range_ahead(source,s)?){1}else{0}}
                 else if(request==16 || request==20){let usize f=function_id(state);let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
-                    if(request==20){propagation::terminal(unit,result,w.at)?}
+                    if(request==20){propagation::terminal(unit,w.left.exact,result,w.at)?}
                     else{w.expanded=propagation::lower(unit,state,paths,w.a,result,w.at)?;0}}
                 else if(request==17){context::as_value(unit,state,w.left,w.at)?}
                 else if(request==18){ops::scalar_read(unit,state,w.expanded.payload,w.at)?}
@@ -1605,9 +1607,9 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref m
             let usize at=s.begin;
             let usize f=function_id(state);
             let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
-            discard propagation::terminal(unit,result,at)?;
+            let usize exact=propagation::terminal(unit,value.exact,result,at)?;
             discard lexer::punctuation(source,s,63)?;
-            value=context::bottom();
+            value=context::bottom_with_type(exact);
             continue;
         }
         if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}
