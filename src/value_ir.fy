@@ -83,6 +83,9 @@ fn bool equivalent(properties::Node a,properties::Node b,ref usize[] classes){
     return a.first==b.first && a.second==b.second;
 }
 pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
+    return prepare_entry(unit,false);
+}
+pub fn Result<Prepared,errors::Error> prepare_entry(ref Program unit,bool input){
     let ref ir::Program p=ref unit.body;
     if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
@@ -137,8 +140,14 @@ pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
             code=p.ends[f];registers=p.register_ends[f];
         }f+=1;
     }
-    if(code!=p.count || registers!=p.registers || p.arities[p.entry]!=0 || p.return_types[p.entry]!=1 ||
-        unit.results[p.entry]!=0){return .err(invalid(0));}
+    if(code!=p.count || registers!=p.registers || p.return_types[p.entry]!=1 ||
+        unit.results[p.entry]!=0 || p.arities[p.entry]!=(if(input){1}else{0})){
+        return .err(invalid(0));
+    }
+    if(input){
+        let usize formal=unit.parameters[p.register_starts[p.entry]] as usize;
+        if(formal<17 || formal>32){return .err(invalid(0));}
+    }
     i=p.registers;while(i<128){if(unit.parameters[i]!=0){return .err(invalid(0));}i+=1;}
     i=0;while(i<32){
         let usize count=p.call_arities[i] as usize;

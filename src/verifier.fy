@@ -444,6 +444,9 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
         let usize first=p.register_starts[p.entry];
         if(p.arities[p.entry]!=1 || first>=p.registers){return .err(errors::absent(5,0));}
         if(entry_kind==1 && static_sites.parameters[first]!=3){return .err(errors::absent(5,0));}
+        if(entry_kind==4 && (value_sites.parameters[first]<17 || value_sites.parameters[first]>32)){
+            return .err(errors::absent(5,0));
+        }
         if(entry_kind==3 && (p.types[first]!=14 || p.array_parameters[first]!=0 ||
             p.record_parameters[first]!=0 || p.slice_parameters[first]!=0)){return .err(errors::absent(5,0));}
         if(entry_kind==2 && (p.types[first]!=1 || p.array_parameters[first]!=0 || p.record_parameters[first]!=0 ||
@@ -494,10 +497,17 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
 // owner/loan/CALL and pending-place proof. No retained or executable admission.
 pub struct ValueProof { value_ir::Prepared values; reborrows::Sites loans; }
 pub fn Result<ValueProof,errors::Error> inspect_values(ref value_ir::Program unit){
-    let value_ir::Prepared values=value_ir::prepare(unit)?;
+    return inspect_value_entry(unit,false);
+}
+pub fn Result<ValueProof,errors::Error> inspect_input_values(ref value_ir::Program unit){
+    return inspect_value_entry(unit,true);
+}
+fn Result<ValueProof,errors::Error> inspect_value_entry(ref value_ir::Program unit,bool input){
+    let value_ir::Prepared values=value_ir::prepare_entry(unit,input)?;
     let usize flow=value_flow::inspect(unit,ref values)?;
     let statics::Sites statics=statics::empty();
-    let reborrows::Sites loans=validate_values(ref unit.body,true,4,ref statics,ref values.sites)?;
+    let reborrows::Sites loans=validate_values_mode(ref unit.body,true,4,ref statics,ref values.sites,
+        if(input){4}else{0},false,0)?;
     let usize views=value_view_flow::inspect(unit,ref values)?;
     return .ok(ValueProof{.values=values,.loans=loans});
 }

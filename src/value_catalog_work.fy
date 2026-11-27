@@ -54,7 +54,7 @@ pub fn Result<bool,errors::Error> advance(ref properties::Catalog catalog,ref fu
     }
     if(w.phase==4){if(w.row==catalog.count){return .err(wrong(w.at));}let usize i=w.row;let properties::Node node=catalog.nodes[i];w.visits+=1;
         if(node.kind==w.kind && node.first as usize==w.first && node.second==0 && node.extent==w.extent){publish(w,i+1);}else{w.row+=1;}return .ok(false);}
-    if(w.phase==5){let usize entry=table.entry;if(table.arities[entry]!=0 || table.return_types[entry]!=1 || table.return_lengths[entry]!=0 || table.return_records[entry]!=0){return .err(wrong(table.begins[entry]));}
+    if(w.phase==5){discard functions::verify_main(table,table.entry)?;
         w.done=true;return .ok(true);}
     return .err(errors::make(5,0));
 }

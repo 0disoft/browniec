@@ -110,9 +110,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
     if(w.phase==16){let usize f=w.function;
         if(w.result.slice && table.return_slice_candidates[f]==0 && !(table.reference_returns && w.result.element==10)){
             return .err(errors::make(3,table.begins[f]));}
-        if(w.main && (w.arity!=0 || w.result.tag!=1 || w.result.length!=0 || w.result.record!=0 || w.result.slice)){
-            return .err(errors::make(3,table.begins[f]));}
-        if(w.main){table.entry=f;}table.arities[f]=w.arity;
+        table.arities[f]=w.arity;
+        if(w.main){discard functions::verify_main(table,f)?;table.entry=f;}
         if(w.token.kind!=41){return .err(errors::make(2,w.token.begin));}next(w,17);return .ok(false);}
     if(w.phase==17){if(w.token.kind!=123){return .err(errors::make(2,w.token.begin));}next(w,18);return .ok(false);}
     if(w.phase==18){let usize f=w.function;table.bodies[f]=w.token.begin;let lexer::State current=w.token;

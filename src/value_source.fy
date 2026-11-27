@@ -1248,8 +1248,12 @@ fn Result<bool,errors::Error> scope(ref u8[] source,ref mut lexer::State s,ref m
             let usize resumed=walk::resume_scope(ref mut w,2,walk::outcome(false,false))?;}
     }return walk::scope_result(ref w);
 }
-fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program unit,bool staged){
-    var signatures::Table table=signatures::scan_values(source,ref mut unit.catalog)?;
+fn Result<signatures::Table,errors::Error> scan_entry(ref u8[] source,ref mut properties::Catalog catalog,bool input){
+    if(input){return signatures::scan_input_values(source,catalog);}
+    return signatures::scan_values(source,catalog);
+}
+fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program unit,bool staged,bool input){
+    var signatures::Table table=scan_entry(source,ref mut unit.catalog,input)?;
     table.reference_returns=true;
     let usize inferred=reference_origins::infer(source,ref mut table)?;
     let functions::Plan plan=functions::prepare(ref unit.catalog,ref table)?;
@@ -1275,9 +1279,9 @@ fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program
     }
     return .ok(position(unit));
 }
-fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program unit,bool staged){
-    if(!staged || source.len>4096){return lower_raw(source,unit,false);}
-    var signatures::Table table=signatures::scan_values(source,ref mut unit.catalog)?;table.reference_returns=true;
+fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program unit,bool staged,bool input){
+    if(!staged || source.len>4096){return lower_raw(source,unit,false,input);}
+    var signatures::Table table=scan_entry(source,ref mut unit.catalog,input)?;table.reference_returns=true;
     let usize inferred=reference_origins::infer(source,ref mut table)?;
     let functions::Plan plan=functions::prepare(ref unit.catalog,ref table)?;
     var bindings::State state=bindings::empty();var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
@@ -1295,8 +1299,14 @@ fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program uni
     }return .ok(position(unit));
 }
 pub fn Result<values::Program,errors::Error> compile(ref u8[] source){
+    return compile_entry(source,false);
+}
+pub fn Result<values::Program,errors::Error> compile_input(ref u8[] source){
+    return compile_entry(source,true);
+}
+fn Result<values::Program,errors::Error> compile_entry(ref u8[] source,bool input){
     var values::Program unit=empty_candidate();
-    let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true);
+    let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true,input);
     return publish_candidate(ref unit,lowered);
 }
 // Construction scratch must return before recursive control/type lowering.
@@ -1313,11 +1323,11 @@ fn Result<values::Program,errors::Error> publish_candidate(ref values::Program u
 pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
-    let usize lowered=lower_raw(source,ref mut unit,false)?;return .ok(unit);
+    let usize lowered=lower_raw(source,ref mut unit,false,false)?;return .ok(unit);
 }
 
 // Mutated candidates are observable only to private regression checks.
-pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){return lower(source,unit,staged);}
+pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){return lower(source,unit,staged,false);}
 
 fn Result<context::Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){

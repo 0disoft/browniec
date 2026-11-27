@@ -28,6 +28,7 @@ pub struct Table {
     bool reference_returns;
     bool output;
     bool scalar_host_calls;
+    bool value_input;
     usize[16] begins;
     usize[16] ends;
     usize[16] bodies;
@@ -63,7 +64,7 @@ pub struct Table {
     usize semantic_depth;
 }
 pub fn Table empty() {
-    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
+    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false, .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
         .body_ends = [0; 16], .arities = [0; 16], .return_lengths = [0; 16], .return_records = [0; 16],
         .return_slice_elements = [0; 16], .return_slice_inputs = [0; 16], .return_slice_candidates = [0; 16], .param_begins = [0; 128],
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
@@ -105,9 +106,12 @@ fn Result<value_types::Type,errors::Error> annotation(ref u8[] source,ref mut le
 // Typed signature candidates do not enable body compilation or VM admission.
 // Copy back the complete catalog only after every source declaration succeeds.
 pub fn Result<Table,errors::Error> scan_values_raw(ref u8[] source,ref mut value_properties::Catalog catalog){
+    return scan_values_raw_mode(source,catalog,false);
+}
+fn Result<Table,errors::Error> scan_values_raw_mode(ref u8[] source,ref mut value_properties::Catalog catalog,bool input){
     var value_properties::Catalog prepared=value_properties::empty();
     {let structs::Table records=structs::scan(source)?;prepared.records=records.layouts;}
-    let Table table=scan_mode(source,false,true,ref mut prepared)?;
+    let Table table=scan_mode(source,false,true,input,ref mut prepared)?;
     *catalog=prepared;return .ok(table);
 }
 fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State s, ref mut Table t,
@@ -199,9 +203,11 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         if (s.kind == 41) { return .err(errors::make(2, s.begin)); }
     }
     if (result_slice && t.return_slice_candidates[f] == 0 && !(t.reference_returns && result_element==10)) { return .err(errors::make(3, t.begins[f])); }
-    if (main && (arity != 0 || result_type != 1 || result_length != 0 || result_record != 0 || result_slice)) { return .err(errors::make(3, t.begins[f])); }
-    if (main) { t.entry = f; }
     t.arities[f] = arity;
+    if(main){
+        discard verify_main(t,f)?;
+        t.entry=f;
+    }
     let usize close = lexer::punctuation(source, s, 41)?;
     let usize body = lexer::punctuation(source, s, 123)?;
     t.bodies[f] = s.begin;
@@ -217,12 +223,26 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
     t.count += 1;
     return .ok(f);
 }
+// Signature readers and the typed body planner share the exact entry grammar.
+pub fn Result<usize,errors::Error> verify_main(ref Table table,usize f){
+    if(f>=16){return .err(errors::absent(5,0));}
+    let usize first=f*8;
+    let bool signature=if(table.value_input){
+        table.arities[f]==1 && table.param_slices[first] && table.param_slice_elements[first]==10 &&
+            table.param_types[first]==0 && table.param_lengths[first]==0 && table.param_records[first]==0
+    }else{table.arities[f]==0};
+    if(!signature || table.return_types[f]!=1 || table.return_lengths[f]!=0 ||
+        table.return_records[f]!=0 || table.return_slice_elements[f]!=0){
+        return .err(errors::make(3,table.begins[f]));
+    }
+    return .ok(f);
+}
 // Independent untyped signature oracle for staged lowering comparisons.
 pub fn Result<usize,errors::Error> signature_untyped_raw(ref u8[] source,ref mut lexer::State s,ref mut Table t){
     var value_properties::Catalog unused=value_properties::empty();return signature(source,s,t,false,ref mut unused);
 }
-fn Result<Table, errors::Error> scan_mode(ref u8[] source,bool returns,bool values,ref mut value_properties::Catalog catalog) {
-    var Table t = empty();t.reference_returns=returns;
+fn Result<Table, errors::Error> scan_mode(ref u8[] source,bool returns,bool values,bool input,ref mut value_properties::Catalog catalog) {
+    var Table t = empty();t.reference_returns=returns;t.value_input=input;
     var lexer::State s = lexer::empty();
     let usize first = lexer::next(source, ref mut s)?;
     let usize module_word = lexer::word(source, ref mut s, b"module")?;
@@ -281,7 +301,7 @@ fn Result<Table,errors::Error> scan_index(ref u8[] source,ref context::Table sco
 
 // Complete raw untyped scan oracles; owning adapters remain separate.
 pub fn Result<Table,errors::Error> scan_single_untyped_raw(ref u8[] source,bool returns){
-    var value_properties::Catalog unused=value_properties::empty();return scan_mode(source,returns,false,ref mut unused);
+    var value_properties::Catalog unused=value_properties::empty();return scan_mode(source,returns,false,false,ref mut unused);
 }
 pub fn Result<Table,errors::Error> scan_index_untyped_raw(ref u8[] source,ref context::Table scope,ref modules::Index index,usize selected,bool returns){
     return scan_index_raw(source,scope,index,selected,returns);
@@ -289,8 +309,15 @@ pub fn Result<Table,errors::Error> scan_index_untyped_raw(ref u8[] source,ref co
 
 // Complete private typed signatures; source and original catalog stay pinned.
 pub fn Result<Table,errors::Error> scan_values(ref u8[] source,ref mut value_properties::Catalog catalog){
-    if(source.len>4096){return scan_values_raw(source,catalog);}
-    var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty();var budget::State meter=budget::empty();
+    return scan_values_mode(source,catalog,false);
+}
+pub fn Result<Table,errors::Error> scan_input_values(ref u8[] source,ref mut value_properties::Catalog catalog){
+    return scan_values_mode(source,catalog,true);
+}
+fn Result<Table,errors::Error> scan_values_mode(ref u8[] source,ref mut value_properties::Catalog catalog,bool input){
+    if(source.len>4096){return scan_values_raw_mode(source,catalog,input);}
+    var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty();
+    w.functions.result.value_input=input;var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,0)?;let bool done=value_staged::advance(source,ref mut candidate,ref mut w,ref mut meter)?;}
     let Table table=value_staged::prepared(ref w)?;*catalog=candidate;return .ok(table);
 }

@@ -88,10 +88,7 @@ pub fn Result<Plan,errors::Error> prepare_raw(ref properties::Catalog catalog,re
             }i+=1;
         }f+=1;
     }
-    let usize entry=signatures.entry;
-    if(signatures.arities[entry]!=0 || signatures.return_types[entry]!=1 ||
-        signatures.return_lengths[entry]!=0 || signatures.return_records[entry]!=0){
-        return .err(invalid(signatures.begins[entry]));}
+    discard functions::verify_main(signatures,signatures.entry)?;
     return .ok(plan);
 }
 // Values written below are bounded to <=128 by the small-header preflight.

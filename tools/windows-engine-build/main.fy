@@ -136,11 +136,26 @@ fn void typed_deadline_inside_batch(){
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void typed_input_check(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let ref u8[] valid=b"module main;fn i32 main(ref u8[] data){_ = data[0];return 42;}";
+    assert(engine::check_value_input(ref e,valid).is_ok);
+    assert(!value_source::compile(valid).is_ok);
+    assert(!engine::check_value_input(ref e,b"module main;fn i32 main(){return 0;}").is_ok);
+    assert(!engine::check_value_input(ref e,b"module main;fn i32 main(ref mut u8[] data){return 0;}").is_ok);
+    assert(!engine::check_value_input(ref e,b"module main;fn i32 main(ref i32[] data){return 0;}").is_ok);
+    assert(!engine::check_value_input(ref e,b"module main;fn i32 main(ref u8[] a,ref u8[] b){return 0;}").is_ok);
+    assert(!engine::check_value_input(ref e,b"module main;fn i32 main(ref u8[] a){return true;}").is_ok);
+    assert(retained_bytes(ref e)==0 && instance_bytes(ref e)==0);
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
     typed_deadline();
     typed_deadline_inside_batch();
+    typed_input_check();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};

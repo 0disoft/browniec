@@ -45,6 +45,8 @@ import host_exchange as host;
 import host_program as host_program;
 import ir as ir;
 import value_program as value_programs;
+import value_source as value_source;
+import verifier as verifier;
 import value_invocation as value_invocations;
 import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
@@ -701,6 +703,31 @@ fn Result<usize,Error> check_compile_image(ref ir::Program code,policy_limits::C
         f+=1;
     }
     return .ok(code.count);
+}
+
+// Check-only entry admission. Input bytes and executable ownership are outside
+// this operation. It cannot allocate an Instance or dispatch an instruction.
+pub fn Result<usize,Error> check_value_input(ref Engine e,ref u8[] source){
+    let u32 access=unsafe{control_access_raw(e as ptr void)};
+    if(access!=0){return .err(error(access));}
+    if(e.meta.closed){return .err(error(2));}
+    if(e.meta.poisoned){return .err(error(14));}
+    if(e.meta.configured){return .err(error(5));}
+    if(source.len>sources::source_limit()){return .err(error(8));}
+    return prove_value_input(source);
+}
+fn Result<usize,Error> prove_value_input(ref u8[] source){
+    let unit=switch(value_source::compile_input(source)){
+        case .ok(v):{v}case .err(e):{return .err(value_input_error(e));}
+    };
+    return switch(verifier::inspect_input_values(ref unit)){
+        case .ok(_):{.ok(unit.body.count)}
+        case .err(e):{.err(value_input_error(e))}
+    };
+}
+fn Error value_input_error(errors::Error e){
+    if(e.kind==15){return error(6);}
+    return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 
 // Adopt an already proved immutable typed Program into the same registry as

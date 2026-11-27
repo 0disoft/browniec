@@ -219,7 +219,12 @@ charged by completed work. The focused Windows Engine fixture expires the
 clock after one visit in a 4096-visit step and compares that balance with a
 one-visit control sharing the same Program.
 
-Byte-input admission and interruption within other single-visit bulk
+The private Engine check accepts an in-memory source with exactly
+`fn i32 main(ref u8[] data)`. Lowering and the independent verifier both
+check the entry shape and prove its body. Check opens no guest input file,
+retains no Program, creates no Instance, and dispatches no guest instruction.
+
+Input-backed typed execution and interruption within other single-visit bulk
 instructions remain open.
 
 ## Verification and follow-up
