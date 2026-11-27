@@ -47,6 +47,7 @@ CHECKS = (
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',
     'explicit_return_tail_checks_types_and_preserves_the_original_exit_error',
     'loop_transfer_tail_checks_types_and_preserves_the_original_exit_error',
+    'terminal_control_tail_uses_bindings_from_before_the_arms',
     'independent_cfg_proof_still_rejects_tampered_returns',
 )
 LIMITS = ('Smoke only: extra call frame, shared process/allocator state, fail-fast; '

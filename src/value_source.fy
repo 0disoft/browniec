@@ -415,19 +415,19 @@ fn Result<bool,errors::Error> block(ref u8[] source,ref mut lexer::State s,ref m
 }
 fn Result<bool,errors::Error> selection(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged){
-    var context::Join unused=context::joining(64);return selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged);
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged,bool diagnose_tail){
+    var context::Join unused=context::joining(64);return selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged,diagnose_tail);
 }
 fn Result<context::Value,errors::Error> switch_value(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize at=s.begin;let usize f=function_id(state);var context::Join output=context::joining(exact);
-    let bool terminal=selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged)?;
+    let bool terminal=selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged,false)?;
     if(terminal){return .ok(context::bottom());}
     return context::joined(unit,state,ref output,at);
 }
 fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged){
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
     let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
@@ -445,7 +445,7 @@ fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s
     var bool terminal=false;
     if(word(source,s,b"else")){
         let usize otherwise=lexer::next(source,s)?;
-        if(word(source,s,b"if")){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;}
+        if(word(source,s,b"if")){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged,false)?;}
         else{let usize open_else=lexer::punctuation(source,s,123)?;
             terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
             let usize end_else=lexer::punctuation(source,s,125)?;
@@ -453,6 +453,9 @@ fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s
     }
     let branches::Exit right=exit_arm(unit,state,paths,terminal,at)?;
     let bool result=branches::join(unit,state,paths,ref left,ref right,at)?;
+    if(result && diagnose_tail && has_statement_tail(s)){
+        discard branches::select(unit,state,paths,entry,at)?;
+    }
     let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
 }
 struct Arm { branches::Exit exit; usize instruction; u8 variant; }
@@ -491,7 +494,7 @@ fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s
     return .ok(Arm{.exit=exit,.instruction=branch.instruction,.variant=variant});
 }
 fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
     let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
@@ -509,6 +512,11 @@ fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::Sta
     let usize failure=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize failed=ops::patch_case(unit,second.instruction,failure,at)?;
     let bool result=branches::join(unit,state,paths,ref first.exit,ref second.exit,at)?;
+    if(result && diagnose_tail && has_statement_tail(s)){
+        discard branches::select(unit,state,paths,entry,at)?;
+        discard bindings::handle(unit,state,subject,at)?;
+        discard bindings::drop(unit,state,subject,at)?;
+    }
     let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
 }
 fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -596,21 +604,23 @@ fn Result<usize,errors::Error> diagnose_after_return(ref u8[] source,ref mut lex
     usize result,context::Value value,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
     discard emit_return(unit,state,result,value,at)?;
-    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,ref before,at);
+    discard bindings::select_path(unit,state,ref before,at)?;
+    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
 fn Result<usize,errors::Error> diagnose_after_transfer(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool leave,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
     discard looping::transfer(unit,state,paths,flow,leave,at)?;
-    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,ref before,at);
+    discard bindings::select_path(unit,state,ref before,at)?;
+    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
+fn bool has_statement_tail(ref lexer::State s){return s.kind!=125 && s.kind!=0;}
+// The caller has restored compiler bindings for diagnostics on a rejected unit.
 fn Result<usize,errors::Error> diagnose_unreachable_tail(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
-    ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
-    ref bindings::Snapshot before,usize at){
+    ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     let usize unreachable=s.begin;
-    discard bindings::select_path(unit,state,before,at)?;
     while(s.kind!=125 && s.kind!=0){
         let walk::Outcome statement=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,false)?;
         if(statement.terminal || statement.produced){break;}
@@ -629,13 +639,23 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
-            if(s.kind!=125 && s.kind!=0){
+            if(has_statement_tail(s)){
                 discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
-        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}
-        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}
+        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
+            terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
+            if(terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
+        }
+        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
+            terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
+            if(terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
+        }
         else if(context::assignment_ahead(source,s)?){let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;terminal=assigned==256;}
         else if(word(source,s,b"return")){
             state.reads=0;state.writes=0;
@@ -647,7 +667,7 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
             }
             let usize semi=lexer::punctuation(source,s,59)?;
             if(value.bottom){terminal=true;continue;}
-            if(s.kind!=125 && s.kind!=0){
+            if(has_statement_tail(s)){
                 discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,result,value,at)?;
             }
             discard emit_return(unit,state,result,value,at)?;
@@ -691,13 +711,23 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
-            if(diagnose_tail && s.kind!=125 && s.kind!=0){
+            if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
-        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}
-        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}
+        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
+            terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
+            if(diagnose_tail && terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
+        }
+        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
+            terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
+            if(diagnose_tail && terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
+        }
         else if(context::assignment_ahead(source,s)?){let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;terminal=assigned==256;}
         else if(word(source,s,b"return")){
             state.reads=0;state.writes=0;
@@ -709,7 +739,7 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
             }
             let usize semi=lexer::punctuation(source,s,59)?;
             if(value.bottom){terminal=true;return .ok(walk::outcome(terminal,false));}
-            if(diagnose_tail && s.kind!=125 && s.kind!=0){
+            if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
             }
             discard emit_return(unit,state,result,value,at)?;

@@ -305,6 +305,21 @@ fn void tail_error(ref u8[] input,bool raw,u8 kind,usize at){
         i+=1;
     }
 }
+@test fn void terminal_control_tail_uses_bindings_from_before_the_arms(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        tail_error(b"module main;fn i32 main(){let i32 n=42;if(true){return n;}else{return 0;}let i32 unreachable=n;}",raw,2,73);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;if(false){return 0;}else if(true){return n;}else{return 0;}let bool unreachable=n;}",raw,3,120);
+        tail_error(b"module main;fn i32 main(){if(true){return 42;}else{let i32 local=0;return local;}_ = local;}",raw,3,85);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;switch(.some(n)){case .some(k):{return k;}case .none:{return 0;}}let bool unreachable=n;}",raw,3,126);
+        tail_error(b"module main;fn i32 main(){switch(.some(42)){case .none:{return 0;}case .some(k):{return k;}}_ = k;}",raw,3,96);
+        tail_error(b"module main;fn i32 main(){let Result<i32,u8> r=.ok(42);switch(r){case .ok(k):{return k;}case .err(_):{return 0;}}return 1;}",raw,2,113);
+        tail_error(b"module main;fn i32 main(){while(true){let i32 n=42;if(true){break;}else{continue;}let i32 unreachable=n;}return 42;}",raw,2,82);
+        tail_error(b"module main;fn i32 main(){switch(.some(42)){case .some(k):{return k;}case .some(_):{return 0;}}let bool unreachable=1;}",raw,3,26);
+        i+=1;
+    }
+}
 @test fn void independent_cfg_proof_still_rejects_tampered_returns(){
     var values::Program p=compiled(b"module main;fn i32 main(){return if(true){return 42;}else{return 0;};}");
     assert(verifier::inspect_values(ref p).is_ok);

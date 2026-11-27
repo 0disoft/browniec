@@ -186,7 +186,7 @@ inputs and scopes.
 ## Optional bottom smoke
 
 `python tools/verify-value-bottom-smoke.py` runs development/release concurrently,
-each as one native image calling 19 selected checks. The Windows fixture links
+each as one native image calling 20 selected checks. The Windows fixture links
 the production clock and builds under its own verified lock. The smoke check
 shares a process and timeout across the checks and adds a call frame. Keep the
 isolated depth, process, I/O and leak checks.

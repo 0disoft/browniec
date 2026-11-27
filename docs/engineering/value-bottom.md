@@ -73,9 +73,15 @@ that tail, or a syntax error at the first unreachable statement if checking
 reaches the closing brace, another terminal statement or a checked value tail.
 Any provisional instructions and metadata belong to the rejected candidate.
 
-Tail diagnostics after an operand that is itself terminal and after
-all-terminal control statements remain open. Nonfinal expression
-operands still need their own checking path.
+Statement `if` and exhaustive `switch` use the same checker when every arm
+terminates. The diagnostic starts from the arm-entry bindings, after evaluation
+of the condition or subject. It retires the anonymous switch subject and uses
+the outer scope, so case payloads and arm-local bindings cannot leak into the
+tail. An `else if` chain checks the tail from the outermost entry.
+
+Tail diagnostics after an operand that is itself terminal or a terminal
+standalone block remain open. Nonfinal expression operands still need their
+own checking path.
 
 ## Verification
 
