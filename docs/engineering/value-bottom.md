@@ -56,9 +56,10 @@ Unknown properties and ordinary void receivers still reject.
 This is a bounded bottom-expression increment. The
 [terminal-operand successor](value-terminal-operands.md) now propagates final
 Buffer/view operands, including sole len/copy/view receivers, final byte arguments,
-view indices and range upper endpoints. Slices with omitted bounds also carry
-bottom through a whole-range receiver or a lower endpoint with no upper
-expression. Bottom in control conditions, switch subjects, receivers followed
+view indices and range upper endpoints. Slices also carry bottom through a
+whole-range receiver with omitted bounds or a lower endpoint. An explicit
+upper endpoint is checked in a private candidate. Bottom in control
+conditions, switch subjects, receivers followed
 by an explicit index or bound, nonfinal byte operands, a binary left operand
 followed by more operators and non-final CALL arguments still rejects. Classic for headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private

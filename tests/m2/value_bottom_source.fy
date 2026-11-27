@@ -249,9 +249,22 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
             b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;} ..];}",
             b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;}];}",raw);
         let ref u8[] malformed=b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[.];}";
-        let ref u8[] explicit=b"module main;fn i32 main(){_ = bytes::view(ref bytes::empty())[if(true){return 42;}else{return 0;} .. 1];}";
         terminal_slice_rejected(malformed,raw);
-        terminal_slice_rejected(explicit,raw);
+        i+=1;
+    }
+}
+@test fn void terminal_lower_endpoint_checks_the_upper_bound_without_emitting_it(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn usize bound(usize n){return n+1;}fn i32 main(){let usize n=7;let b=bytes::empty();let v=b.view();_ = v[1 + if(true){return 42;}else{return 0;} .. bound(n)];}",
+            b"module main;fn usize bound(usize n){return n+1;}fn i32 main(){let usize n=7;let b=bytes::empty();let v=b.view();_ = v[1 + if(true){return 42;}else{return 0;} ..];}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();while(true){_ = v[if(true){break;}else{continue;} .. if(true){break;}else{continue;}];}return 42;}",
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();while(true){_ = v[if(true){break;}else{continue;} ..];}return 42;}",raw);
+        tail_error(b"module main;fn i32 main(){let b=bytes::empty();_ = b.view()[if(true){return 42;}else{return 0;} .. false];}",raw,3,104);
+        terminal_slice_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.view()[if(true){return 42;}else{return 0;} .. 1 2];}",raw);
         i+=1;
     }
 }

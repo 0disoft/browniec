@@ -28,6 +28,7 @@ exact types on every continuing operand.
 | View index or range upper endpoint | Preserve receiver capture and any lower endpoint. Require `]` and omit READ/RANGE. |
 | Slice receiver with both bounds omitted | Require `[..]` without capturing a receiver or emitting a range. |
 | Slice lower endpoint with the upper bound omitted | Preserve receiver capture. Require `..]` without computing the default length or emitting a range. |
+| Slice lower endpoint followed by an explicit upper bound | Type-check the upper endpoint as `usize` in a private compiler candidate. Keep the original terminal edge and omit every upper-endpoint instruction. |
 
 Prior receivers, captures, scalar work and effects are real and evaluate once.
 Their function/loop cleanup already knows the active values and views. A terminal
@@ -44,9 +45,12 @@ Buffer mutation observes that those transient loans/views have ended.
 
 ## Grammar and rejection
 
-Terminal receivers with an explicit index or bound, a terminal write index,
-and a terminal lower endpoint followed by an explicit upper bound still
-require the remaining unreachable-source checker.
+Terminal receivers with an explicit index or bound and a terminal write index
+still require the remaining unreachable-source checker. A terminal slice
+lower endpoint checks an explicit upper endpoint with the bindings from
+before the lower endpoint. The temporary candidate owns its IR, binding,
+branch and loop state, so nested control in the upper endpoint cannot change
+the emitted program or the already recorded exit.
 Early bottom cannot repair a missing argument, wrong arity or closing delimiter.
 Ordinary void CALLs remain distinct from bottom. Missing reference prefixes,
 immutable mutation, pins, overlapping loans and unhandled Results still reject.
@@ -92,6 +96,13 @@ selected opcode counts. Malformed delimiters and an explicit upper bound after
 a terminal lower endpoint are rejected. The development fixture records
 comparison counts from one Program at a time to fit the default stack.
 Local receipts: `build/terminal-slice-nyerjpva/{development,release}/receipt.json`.
+
+The explicit-upper successor passed 22 smoke checks in both Windows profiles.
+Both lowerers independently verify and execute the explicit and omitted forms
+to 42 with equal instruction, register and selected opcode counts. The upper
+bound can use an outer local, call a function or contain checked loop transfers.
+An invalid bound reports its own type or delimiter error.
+Local receipt: `build/value-bottom-smoke/20261127T125915Z-tvsr39sa/receipt.json`.
 
 ## Remaining work
 

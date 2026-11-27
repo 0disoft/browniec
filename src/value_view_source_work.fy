@@ -33,7 +33,7 @@ pub fn Result<bool,errors::Error> advance_index(ref u8[] source,ref mut lexer::S
     if(phase==5){w.lo=w.number;w.phase=7;return .ok(false);}
     if(phase==6 || phase==13){
         if(w.child.bottom){
-            if(phase==6 && s.kind==46){return take(s,w,46,92);}
+            if(phase==6 && s.kind==46){return take(s,w,46,95);}
             return take(s,w,93,90);
         }
         return ask(w,6,if(phase==6){8}else{14});
@@ -44,6 +44,9 @@ pub fn Result<bool,errors::Error> advance_index(ref u8[] source,ref mut lexer::S
     if(phase==12 || phase==14){w.hi=w.number;return take(s,w,93,20);}if(phase==20){return ask(w,8,81);}
     if(phase==91 || phase==92){return take(s,w,46,phase+1);}
     if(phase==93){return take(s,w,93,90);}
+    if(phase==95){return take(s,w,46,96);}
+    if(phase==96){if(s.kind!=93){return ask(w,9,97);}return take(s,w,93,90);}
+    if(phase==97){return take(s,w,93,90);}
     if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
 }
 // Modes: Buffer loan to whole view, .len suffix, index/range result.

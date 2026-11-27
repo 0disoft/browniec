@@ -39,6 +39,7 @@ CHECKS = (
     'final_properties_of_terminal_receivers_validate_without_reading_values',
     'final_propagation_of_terminal_receivers_uses_existing_exit',
     'terminal_slice_with_omitted_bounds_uses_existing_exit',
+    'terminal_lower_endpoint_checks_the_upper_bound_without_emitting_it',
     'readonly_buffer_methods_reuse_namespace_operations',
     'readonly_buffer_methods_validate_arguments_and_receivers',
     'buffer_methods_with_arguments_reuse_namespace_operations',

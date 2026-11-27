@@ -762,6 +762,10 @@ tail with the arm-entry bindings. Terminal standalone blocks use their
 outer bindings. Terminal operand tails and nonfinal expression operands
 remain open.
 
+A [terminal slice lower endpoint](../engineering/value-terminal-operands.md)
+now checks an explicit upper bound in a separate compiler candidate. Terminal
+receivers with explicit bounds and other nonfinal operands remain open.
+
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted
 in an Option or Result function. Both Windows profiles verified that the chains
