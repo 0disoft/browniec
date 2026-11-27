@@ -2,6 +2,7 @@ module value_expression_work;
 import value_source_context as context;
 import value_source_boolean as boolean;
 import value_source_propagation as propagation;
+import value_buffer_source as buffers;
 import value_ir as values;
 import types as types;
 import type_parse_work as annotations;
@@ -73,14 +74,29 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
             if(s.kind==63){return ask(w,20,54);}
             return take(s,w,scratch,46,52);
         }
-        if(s.kind==46){return ask(w,15,45);}w.at=s.begin;return take(s,w,scratch,0,46);}
+        if(s.kind==46){
+            if(buffers::receiver(unit,w.left)){w.at=s.begin;return take(s,w,scratch,46,52);}
+            return ask(w,15,45);
+        }w.at=s.begin;return take(s,w,scratch,0,46);}
     if(phase==45){w.left=w.child;w.phase=43;return .ok(false);}
     if(phase==46){if(w.left.nothing || !w.left.typed){return .err(errors::make(3,w.at));}return ask(w,17,47);}
     if(phase==47){w.a=w.number;return ask(w,16,48);}
     if(phase==48){if(unit.catalog.nodes[w.expanded.exact].kind==1){return ask(w,18,49);}w.left=context::owned(w.expanded.exact,w.expanded.payload);w.phase=43;return .ok(false);}
     if(phase==49){w.a=w.number;return ask(w,19,51);}
     if(phase==51){w.left=context::scalar(w.expanded.exact,w.a);w.phase=43;return .ok(false);}
-    if(phase==52){discard context::terminal_property(source,s,w.at)?;return take(s,w,scratch,2,43);}
+    if(phase==52){
+        w.operation=buffers::method(source,s);
+        if(w.operation!=0){return take(s,w,scratch,2,56);}
+        if(!w.left.bottom){return .err(errors::make(3,s.begin));}
+        discard context::terminal_property(source,s,w.at)?;
+        return take(s,w,scratch,2,43);
+    }
+    if(phase==56){
+        if(w.left.bottom && w.operation==99 && s.kind!=40){w.phase=43;return .ok(false);}
+        return take(s,w,scratch,40,57);
+    }
+    if(phase==57){let u8 next=if(w.left.bottom){43}else{58};return take(s,w,scratch,41,next);}
+    if(phase==58){return ask(w,21,45);}
     if(phase==54){return take(s,w,scratch,63,43);}
     if(phase==60){if(word(source,s,b"ref")){return take(s,w,scratch,0,64);}if(s.kind==40){return take(s,w,scratch,0,61);}
         if(s.kind==45 || s.kind==33 || s.kind==126){w.operation=s.kind;return take(s,w,scratch,0,66);}return ask(w,5,73);}

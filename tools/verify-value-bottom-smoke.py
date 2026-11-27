@@ -39,6 +39,8 @@ CHECKS = (
     'final_properties_of_terminal_receivers_validate_without_reading_values',
     'final_propagation_of_terminal_receivers_uses_existing_exit',
     'terminal_slice_with_omitted_bounds_uses_existing_exit',
+    'readonly_buffer_methods_reuse_namespace_operations',
+    'readonly_buffer_methods_validate_arguments_and_receivers',
     'all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations',
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',
     'independent_cfg_proof_still_rejects_tampered_returns',

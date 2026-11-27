@@ -2,8 +2,8 @@
 
 The private typed-source implementation lowers namespace calls to the existing
 Buffer value instructions. The integration is implemented and
-verified in the focused Windows native profiles below. Public Buffer source admission,
-methods, compiler/CLI routes and capability gates remain closed. These calls do
+verified in the focused Windows native profiles below. Public Buffer source
+admission and CLI capability gates remain closed. These calls do
 not introduce general references, native views/slices or a public AllocError.
 
 ## Call contract
@@ -33,6 +33,26 @@ uses error byte `1` for allocator failure; bounds, Fuel and hard-quota failures
 remain execution errors. See [Buffer execution](value-buffer-execution.md) for
 native ownership, publication and Fuel details; this source layer adds no opcode
 or Fuel schedule.
+
+## Read-only methods
+
+The private source accepts `b.len()`, `b.view()` and `b.copy()` on an exact
+`Buffer`, including grouped receivers and owned temporaries. All three require
+empty parentheses and evaluate their receiver once. They share the same loan,
+operation and cleanup as `bytes::len(ref b)`, `bytes::view(ref b)` and
+`bytes::copy(ref b)`. `view()` retains the selected root and accepts the existing
+view suffixes. `copy()` keeps the source live and returns the same must-use
+`Result<Buffer,u8>`. A terminal receiver validates the method and its empty
+argument list while carrying forward the existing terminal control edge.
+
+Windows development and /O2 verified all three methods and their namespace
+counterparts through both source lowerers. Independent verification and VM
+execution returned 42 for each pair, with matching instruction, register and
+selected opcode counts. Rejection cases cover extra arguments, missing
+parentheses, a view receiver, discarded Result obligations, an overlapping
+exclusive loan and malformed terminal method syntax. Both smoke images passed
+15 checks. Local receipt:
+`build/value-bottom-smoke/20261127T120647Z-8b_hcmxu/receipt.json`.
 
 ## Argument lifetime and ownership
 
@@ -121,8 +141,8 @@ native lowering helpers and direct ownership handoff before any publication.
 Successor: [owned copy](value-buffer-copy.md) now connects `bytes::copy` through
 the same private source/owner rules. Its evidence is recorded separately.
 
-Remaining work: Buffer view/method syntax and copy-from-view, first-class references/native
-views/slices, public AllocError and intentional public source/CLI/capability
+Remaining work includes Buffer methods with arguments, first-class references,
+public AllocError and intentional public source/CLI/capability
 admission, text/I/O and broader host/runtime composition. Actual allocator/OOM
 failure injection, full language/public CLI/native Fuel matrices, Linux, general
 performance and clean-machine delivery were not run. Existing opcode prices and

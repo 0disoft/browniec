@@ -839,7 +839,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
                 parents[level]=w;level+=1;w=evaluation::begin(child_exact,child_minimum,depth,child_mode);continue;}
             let context::Value value=evaluate_inner(source,s,unit,state,table,plan,paths,flow,w.expected,w.child_minimum,w.child_depth,w.child_mode,true,scratch)?;
             let usize resumed=evaluation::resume_value(ref mut w,request,value)?;}
-        else if(request==5 || request==14 || request==15){let context::Value value=evaluation_leaf(source,s,unit,state,table,plan,paths,flow,ref w,scratch)?;
+        else if(request==5 || request==14 || request==15 || request==21){let context::Value value=evaluation_leaf(source,s,unit,state,table,plan,paths,flow,ref w,scratch)?;
             let usize resumed=evaluation::resume_value(ref mut w,request,value)?;}
         else if(request!=0){let usize result=evaluation_ownership(source,s,unit,state,table,plan,paths,flow,ref mut w)?;
             let usize resumed=evaluation::resume_scalar(ref mut w,request,result)?;}
@@ -891,6 +891,7 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref u8[] source,ref mut 
             if(look.kind==58){return buffer_call_staged(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch);}}
         return primary_raw(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
     if(w.request==14){return view_index(source,s,unit,state,table,plan,paths,flow,w.left,w.depth,true);}
+    if(w.request==21){return finish_buffer_method(unit,state,paths,flow,w.left,w.operation,w.at,true);}
     if(view_source::reference(w.left)){return view_source::length(source,s,unit,state,w.left);}return context::predicate(source,s,unit,state,w.left);
 }
 fn Result<usize,errors::Error> evaluation_ownership(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -977,23 +978,51 @@ fn Result<context::Value,errors::Error> raw_cast_suffix(ref u8[] source,ref mut 
     }
     return .ok(value);
 }
+fn Result<context::Value,errors::Error> finish_buffer_method(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value receiver,u8 op,usize at,bool staged){
+    let buffers::Reference loan=buffers::begin(unit,state,receiver,false,at)?;
+    if(staged){
+        if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at);}
+        if(op==106){return view_source::begin(unit,state,loan,64,at);}
+        return buffers::finish(unit,state,op,loan,buffers::none(),0,0,64,at);
+    }
+    if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at);}
+    if(op==106){return view_source::begin_raw(unit,state,loan,64,at);}
+    return buffers::finish_raw(unit,state,op,loan,buffers::none(),0,0,64,at);
+}
+fn Result<u8,errors::Error> parse_buffer_method_raw(ref u8[] source,ref mut lexer::State s,bool bottom){
+    let usize at=s.begin;
+    discard lexer::punctuation(source,s,46)?;
+    let u8 op=buffers::method(source,s);
+    if(op==0){
+        if(!bottom){return .err(wrong(s.begin));}
+        discard context::terminal_property(source,s,at)?;
+        discard lexer::next(source,s)?;
+        return .ok(0);
+    }
+    discard lexer::next(source,s)?;
+    if(bottom && op==99 && s.kind!=40){return .ok(0);}
+    discard lexer::punctuation(source,s,40)?;
+    discard lexer::punctuation(source,s,41)?;
+    return .ok(op);
+}
 fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value input,usize depth,bool staged){
     var context::Value value=input;
     while(s.kind==46 || s.kind==63 || s.kind==91){
         if(s.kind==46 && view_source::range_ahead_raw(source,s)?){break;}
         if(s.kind==91){value=view_index(source,s,unit,state,table,plan,paths,flow,value,depth,staged)?;continue;}
+        if(s.kind==46 && (value.bottom || buffers::receiver(unit,value))){
+            let usize at=s.begin;
+            let u8 op=parse_buffer_method_raw(source,s,value.bottom)?;
+            if(!value.bottom){value=finish_buffer_method(unit,state,paths,flow,value,op,at,false)?;}
+            continue;
+        }
         if(value.bottom){
             let usize at=s.begin;
-            if(s.kind==63){
-                let usize f=function_id(state);
-                let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
-                discard propagation::terminal(unit,result,at)?;
-                discard lexer::punctuation(source,s,63)?;
-                continue;
-            }
-            let usize dot=lexer::punctuation(source,s,46)?;
-            discard context::terminal_property(source,s,at)?;
-            let usize member=lexer::next(source,s)?;
+            let usize f=function_id(state);
+            let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
+            discard propagation::terminal(unit,result,at)?;
+            discard lexer::punctuation(source,s,63)?;
             continue;
         }
         if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}

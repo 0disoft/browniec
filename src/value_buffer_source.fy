@@ -16,6 +16,15 @@ fn bool word(ref u8[] source,ref lexer::State s,ref u8[] value){return s.kind==2
 fn errors::Error wrong(usize at){return errors::make(3,at);}
 fn usize bit(usize id){let usize one=1;return one<<id;}
 pub fn Reference none(){return Reference{.slot=16,.temporary=false,.writing=false,.reads=0,.writes=0};}
+pub fn bool receiver(ref values::Program unit,context::Value value){
+    return value.typed && value.exact<context::catalog_count(unit) && context::catalog_node(unit,value.exact).kind==4;
+}
+pub fn u8 method(ref u8[] source,ref lexer::State s){
+    if(word(source,s,b"len")){return 99;}
+    if(word(source,s,b"copy")){return 105;}
+    if(word(source,s,b"view")){return 106;}
+    return 0;
+}
 pub fn Result<u8,errors::Error> operation(ref u8[] source,ref mut lexer::State s,ref bindings::State state){
     let usize at=s.begin;
     if(locals::find(source,ref state.names,s.begin,s.end)!=64){return .err(wrong(at));}

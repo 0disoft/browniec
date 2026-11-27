@@ -113,7 +113,7 @@ fn values::Program lowered(ref u8[] input,bool raw){
     };
 }
 
-struct TerminalCounts { usize instructions; usize registers; usize[7] operations; }
+struct TerminalCounts { usize instructions; usize registers; usize[9] operations; }
 fn TerminalCounts terminal_counts(ref u8[] input,bool raw){
     let values::Program p=lowered(input,raw);
     assert(verifier::inspect_values(ref p).is_ok);
@@ -121,7 +121,7 @@ fn TerminalCounts terminal_counts(ref u8[] input,bool raw){
     assert(switch(vm::run_values(ref p,10000000,0,limits)){case .ok(v):{v==42}case .err(_):{false}});
     return TerminalCounts{.instructions=p.body.count,.registers=p.body.registers,
         .operations=[count(ref p,90),count(ref p,92),count(ref p,94),count(ref p,98),
-            count(ref p,106),count(ref p,110),count(ref p,111)]};
+            count(ref p,99),count(ref p,104),count(ref p,106),count(ref p,110),count(ref p,111)]};
 }
 
 fn void terminal_equivalent(ref u8[] input,ref u8[] baseline,bool raw){
@@ -129,7 +129,45 @@ fn void terminal_equivalent(ref u8[] input,ref u8[] baseline,bool raw){
     let TerminalCounts expected=terminal_counts(baseline,raw);
     assert(actual.instructions==expected.instructions && actual.registers==expected.registers);
     var usize i=0;
-    while(i<7){assert(actual.operations[i]==expected.operations[i]);i+=1;}
+    while(i<9){assert(actual.operations[i]==expected.operations[i]);i+=1;}
+}
+
+@test fn void readonly_buffer_methods_reuse_namespace_operations(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn Buffer make(){return bytes::empty();}fn i32 main(){if((make()).len()==0){return 42;}return 0;}",
+            b"module main;fn Buffer make(){return bytes::empty();}fn i32 main(){if(bytes::len(ref (make()))==0){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,42);if(b.view()[0]==42){return 42;}return 0;}",
+            b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,42);if(bytes::view(ref b)[0]==42){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,42);let r=b.copy();bytes::write(ref mut b,0,0);switch(r){case .ok(c):{if(c.view()[0]==42){return 42;}return 0;}case .err(_):{return 0;}}}",
+            b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,42);let r=bytes::copy(ref b);bytes::write(ref mut b,0,0);switch(r){case .ok(c):{if(bytes::view(ref c)[0]==42){return 42;}return 0;}case .err(_):{return 0;}}}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();_ = (if(true){return 42;}else{return 0;}).copy().view().len();}",
+            b"module main;fn i32 main(){let b=bytes::empty();_ = if(true){return 42;}else{return 0;};}",raw);
+        i+=1;
+    }
+}
+fn void method_rejected(ref u8[] input,bool raw){
+    assert(switch(if(raw){source::compile_raw(input)}else{source::compile(input)}){
+        case .ok(_):{false}case .err(e):{e.offset<input.len}
+    });
+}
+@test fn void readonly_buffer_methods_validate_arguments_and_receivers(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.len(1);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.copy;return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.view().len();return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();let unused=b.copy();return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::reserve(ref mut b,b.len());return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;}).view(1);}",raw);
+        i+=1;
+    }
 }
 
 fn void propagation_rejected(ref u8[] input,bool raw){
