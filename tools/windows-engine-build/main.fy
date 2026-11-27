@@ -120,6 +120,7 @@ fn void typed_deadline(){
 }
 
 unsafe extern C fn void bc_typed_test_expire_on_read(usize deadline,usize reads);
+unsafe extern C fn void bc_typed_test_advance_on_read(usize before,usize after,usize reads);
 unsafe extern C fn void bc_typed_test_restore_clock();
 unsafe extern C fn usize bc_typed_test_clock_reads();
 
@@ -150,6 +151,55 @@ fn void typed_compile_deadline(){
     let usize input=checked_id(engine::compile_values_until(ref mut e,
         b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}",true,clock::now()+100000000));
     assert(engine::release_program(ref mut e,input).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
+fn void expect_compile_timeout(Result<usize,engine::Error> result){
+    assert(switch(result){
+        case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==errors::deadline_kind()}
+    });
+}
+
+fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize milliseconds){
+    let usize start=100000000;
+    let usize deadline=start+milliseconds*10000;
+    let ref u8[] guest=value_guest();
+    let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    assert(checked_id(engine::check_values(e,guest))>0);
+    let usize check_reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_advance_on_read(start,deadline,check_reads);};
+    expect_compile_timeout(engine::check_values(e,guest));
+    unsafe{bc_typed_test_advance_on_read(start,deadline,2);};
+    expect_compile_timeout(engine::check_value_input(e,input_guest));
+    unsafe{bc_typed_test_advance_on_read(start,deadline,2);};
+    expect_compile_timeout(engine::compile_value_input(e,input_guest));
+    unsafe{bc_typed_test_advance_on_read(start,deadline,2);};
+    expect_compile_timeout(engine::compile_values_until(e,guest,false,deadline+10000));
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    expect_compile_timeout(engine::compile_values_until(e,guest,false,deadline-1));
+    unsafe{bc_typed_test_restore_clock();};
+    let memory::Observation before=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(before.program_bytes==0 && before.program_peak==0 && instance_bytes(e)==0);
+    assert(!engine::retain_values(e,verified_value_program()).is_ok);
+
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    let usize first=checked_id(engine::compile_values(e,guest));
+    let usize compile_reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(first==1 && retained_bytes(e)>0 && engine::release_program(e,first).is_ok);
+    unsafe{bc_typed_test_advance_on_read(start,deadline,compile_reads);};
+    expect_compile_timeout(engine::compile_values(e,guest));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(retained_bytes(e)==0 && instance_bytes(e)==0);
+
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    assert(checked_id(engine::check_value_input(e,input_guest))>0);
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    let usize next=checked_id(engine::compile_value_input(e,input_guest));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(next==first+1 && engine::release_program(e,next).is_ok && retained_bytes(e)==0);
 }
 
 fn void typed_deadline_inside_batch(){
@@ -261,7 +311,9 @@ fn i32 main(){
     typed_input_deadline_during_copy();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
+    let usize compile_ms=policies::compile_limits(ref ceiling).deadline_ms;
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};
+    typed_policy_compile_deadline(ref mut e,compile_ms);
     var u8[3072] path=[0;3072];
     let usize length=switch(process::arg(3,ref mut path)){case .ok(v):{v}case .err(_):{return 4;}};
     var u8[2048] raw=[0;2048];

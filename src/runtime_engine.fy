@@ -722,16 +722,31 @@ fn Result<usize,Error> admit_value_source(ref Engine e,ref u8[] source){
     if(access!=0){return .err(error(access));}
     if(e.meta.closed){return .err(error(2));}
     if(e.meta.poisoned){return .err(error(14));}
-    if(e.meta.configured){return .err(error(5));}
     if(source.len>sources::source_limit()){return .err(error(8));}
+    if(e.meta.configured){
+        let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
+        if(source.len>limits.source_bytes){return .err(error(8));}
+    }
     return .ok(0);
+}
+fn Result<usize,Error> value_compile_deadline(ref Engine e,usize requested){
+    let usize ceiling=compile_deadline(e,0)?;
+    if(ceiling==0 || (requested!=0 && requested<ceiling)){return .ok(requested);}
+    return .ok(ceiling);
+}
+fn Result<usize,Error> check_value_image(ref Engine e,ref ir::Program body){
+    if(!e.meta.configured){return .ok(body.count);}
+    let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
+    return check_compile_image(body,limits);
 }
 fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input){
     discard admit_value_source(e,source)?;
-    let unit=switch(value_source::compile_entry(source,input)){
+    let usize deadline=value_compile_deadline(e,0)?;
+    let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    return switch(verifier::inspect_value_entry(ref unit,input)){
+    discard check_value_image(e,ref unit.body)?;
+    return switch(verifier::inspect_value_entry_until(ref unit,input,deadline)){
         case .ok(_):{.ok(unit.body.count)}
         case .err(e):{.err(value_source_error(e))}
     };
@@ -753,11 +768,13 @@ pub fn Result<usize,Error> compile_values_until(ref mut Engine e,ref u8[] source
     return compile_value_entry(e,source,input,deadline);
 }
 
-fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input,usize deadline){
+fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input,usize requested){
     discard admit_value_source(e,source)?;
+    let usize deadline=value_compile_deadline(e,requested)?;
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
+    discard check_value_image(e,ref unit.body)?;
     let value_programs::Program retained=switch(value_programs::retain_entry_until(ref unit,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
@@ -2358,7 +2375,7 @@ fn u32 publish_output_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
 fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_programs::Program owned,usize bytes){
-    if(m.configured || !value_programs::present(ref owned) || bytes==0){return failed(m,1);}
+    if(!value_programs::present(ref owned) || bytes==0){return failed(m,1);}
     if(m.next==0 || vec::len<Program>(v)>=m.limits.programs){return failed(m,8);}
     if(vec::len<Program>(v)>=vec::capacity<Program>(v)){return failed(m,7);}
     if(!memory::publish(ref mut m.programs,bytes).is_ok){return failed(m,8);}
@@ -2372,6 +2389,7 @@ fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec
     usize program_stride,usize ir_stride,usize deadline,value_programs::Program values,usize value_bytes){
     if(value_programs::present(ref values)){
         if(vec::len<host_program::Program>(ref incoming)!=0){return failed(m,7);}
+        if(m.configured && deadline==0){return failed(m,1);}
         if(deadline!=0 && clock::expired(deadline)){return compile_timed_out(m);}
         return publish_values_inner(m,v,values,value_bytes);
     }
