@@ -503,12 +503,17 @@ pub fn Result<ValueProof,errors::Error> inspect_input_values(ref value_ir::Progr
     return inspect_value_entry(unit,true);
 }
 pub fn Result<ValueProof,errors::Error> inspect_value_entry(ref value_ir::Program unit,bool input){
+    return inspect_value_entry_until(unit,input,0);
+}
+pub fn Result<ValueProof,errors::Error> inspect_value_entry_until(ref value_ir::Program unit,bool input,usize deadline){
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     let value_ir::Prepared values=value_ir::prepare_entry(unit,input)?;
     let usize flow=value_flow::inspect(unit,ref values)?;
     let statics::Sites statics=statics::empty();
     let reborrows::Sites loans=validate_values_mode(ref unit.body,true,4,ref statics,ref values.sites,
-        if(input){4}else{0},false,0)?;
+        if(input){4}else{0},false,deadline)?;
     let usize views=value_view_flow::inspect(unit,ref values)?;
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(ValueProof{.values=values,.loans=loans});
 }
 

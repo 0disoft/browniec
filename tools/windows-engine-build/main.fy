@@ -121,6 +121,36 @@ fn void typed_deadline(){
 
 unsafe extern C fn void bc_typed_test_expire_on_read(usize deadline,usize reads);
 unsafe extern C fn void bc_typed_test_restore_clock();
+unsafe extern C fn usize bc_typed_test_clock_reads();
+
+fn void typed_compile_deadline(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let ref u8[] guest=value_guest();
+    let usize deadline=clock::now()+100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let usize program=checked_id(engine::compile_values_until(ref mut e,guest,false,deadline));
+    let usize total=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(total>2 && total<100000);
+    assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
+    // Expire after signature scanning and at the last checkpoint before publication.
+    var usize i=0;
+    while(i<2){
+        let usize stop=if(i==0){2}else{total};
+        unsafe{bc_typed_test_expire_on_read(deadline,stop);};
+        let Result<usize,engine::Error> result=engine::compile_values_until(ref mut e,guest,false,deadline);
+        let usize seen=unsafe{bc_typed_test_clock_reads()};
+        unsafe{bc_typed_test_restore_clock();};
+        assert(switch(result){
+            case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==errors::deadline_kind()}
+        });
+        assert(retained_bytes(ref e)==0 && instance_bytes(ref e)==0 && seen>=stop);
+        i+=1;
+    }
+    let usize input=checked_id(engine::compile_values_until(ref mut e,
+        b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}",true,clock::now()+100000000));
+    assert(engine::release_program(ref mut e,input).is_ok && engine::destroy(ref mut e).is_ok);
+}
 
 fn void typed_deadline_inside_batch(){
     var engine::Engine e=owner_with_program_limit(8388608);
@@ -223,6 +253,7 @@ fn void typed_input_deadline_during_copy(){
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
+    typed_compile_deadline();
     typed_deadline();
     typed_deadline_inside_batch();
     typed_input_check();

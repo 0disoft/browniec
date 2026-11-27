@@ -187,6 +187,12 @@ The trusted unconfigured Engine accepts single-module typed source directly.
 Engine registry. The byte-input counterparts require `i32 main(ref u8[] data)`.
 Both entry modes share source-size admission and independent verification.
 
+`compile_values_until` accepts an absolute monotonic deadline for either entry
+shape. The compiler checks it around signature and origin analysis, between
+body-lowering steps, during canonical verification and before retaining the
+Program in the registry. Expiry drops the candidate without charging retained
+Program memory. Individual lowering requests remain synchronous.
+
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.
 The Engine's preallocated registry accounts for the inline owner. Instances pin

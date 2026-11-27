@@ -206,7 +206,7 @@ uint32_t bc_runtime_engine_call(void *raw,uint32_t operation,uintptr_t id,uintpt
 }
 
 #ifndef BC_ENGINE_SCALAR_PREVIEW
-uint32_t bc_runtime_engine_retain_values(void *raw,void *incoming,const void *empty,const void *host_empty){
+uint32_t bc_runtime_engine_retain_values(void *raw,void *incoming,const void *empty,const void *host_empty,uintptr_t deadline){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
  typedef __typeof__(((bc_engine_program *)0)->f_10) bc_value_program;
  bc_value_program *source=incoming;
@@ -214,7 +214,7 @@ uint32_t bc_runtime_engine_retain_values(void *raw,void *incoming,const void *em
  *source=*(const bc_value_program *)empty;
  /* The single typed snapshot vector holds all Program-owned heap backing. */
  typedef __typeof__(((bc_engine_program *)0)->f_9) bc_host_programs;
- s=B38(&e->f_0,&e->f_1,*(const bc_host_programs *)host_empty,0,0,0,owned,owned.f_0.f_1);
+ s=B38(&e->f_0,&e->f_1,*(const bc_host_programs *)host_empty,0,0,deadline,owned,owned.f_0.f_1);
  return finish(e,ticket,s);
 }
 

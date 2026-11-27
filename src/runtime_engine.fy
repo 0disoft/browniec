@@ -115,7 +115,7 @@ pub resource Engine {
 @link_name("bc_runtime_engine_drive_host") unsafe extern C fn u32 drive_host_raw(ptr mut void owner,u32 mode,usize argument,usize run,usize request,u8 kind,ptr u8 data,usize length,ptr mut void transition,usize offset);
 @link_name("bc_runtime_engine_seal_host") unsafe extern C fn u32 seal_host_raw(ptr mut void owner);
 @link_name("bc_runtime_engine_retain_values")
-unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty);
+unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty,usize deadline);
 @link_name("bc_runtime_engine_retain_host") unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline,ptr void values_empty);
 @link_name("bc_runtime_engine_program_layout") unsafe extern C fn usize program_width_raw(u32 kind);
 @link_name("bc_runtime_engine_bind") unsafe extern C fn u32 bind_raw(ptr mut void owner);
@@ -742,33 +742,40 @@ fn Error value_source_error(errors::Error e){
 }
 
 pub fn Result<usize,Error> compile_values(ref mut Engine e,ref u8[] source){
-    return compile_value_entry(e,source,false);
+    return compile_value_entry(e,source,false,0);
 }
 
 pub fn Result<usize,Error> compile_value_input(ref mut Engine e,ref u8[] source){
-    return compile_value_entry(e,source,true);
+    return compile_value_entry(e,source,true,0);
 }
 
-fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input){
+pub fn Result<usize,Error> compile_values_until(ref mut Engine e,ref u8[] source,bool input,usize deadline){
+    return compile_value_entry(e,source,input,deadline);
+}
+
+fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input,usize deadline){
     discard admit_value_source(e,source)?;
-    let unit=switch(value_source::compile_entry(source,input)){
+    let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    let value_programs::Program retained=switch(value_programs::retain_entry(ref unit,input)){
+    let value_programs::Program retained=switch(value_programs::retain_entry_until(ref unit,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
-    return retain_values(e,retained);
+    return publish_values(e,retained,deadline);
 }
 
 // Adopt an already proved immutable typed Program into the same registry as
 // the other executable variants. The default Engine does not infer authority
 // for any configured run from this native caller-owned Program.
 pub fn Result<usize,Error> retain_values(ref mut Engine e,value_programs::Program program){
+    return publish_values(e,program,0);
+}
+fn Result<usize,Error> publish_values(ref mut Engine e,value_programs::Program program,usize deadline){
     if(!value_programs::present(ref program)){return .err(error(1));}
     var value_programs::Program incoming=program;
     let value_programs::Program empty=value_programs::absent();
     let vec::Vec<host_program::Program> host_empty=vec::empty<host_program::Program>();
-    let u32 status=unsafe{retain_values_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,ref host_empty as ptr void)};
+    let u32 status=unsafe{retain_values_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,ref host_empty as ptr void,deadline)};
     return result(e,status);
 }
 // Trusted internal IR admission. The Engine retains the resulting verified owner.
@@ -2365,6 +2372,7 @@ fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec
     usize program_stride,usize ir_stride,usize deadline,value_programs::Program values,usize value_bytes){
     if(value_programs::present(ref values)){
         if(vec::len<host_program::Program>(ref incoming)!=0){return failed(m,7);}
+        if(deadline!=0 && clock::expired(deadline)){return compile_timed_out(m);}
         return publish_values_inner(m,v,values,value_bytes);
     }
     if(clock::expired(deadline)){return compile_timed_out(m);}
