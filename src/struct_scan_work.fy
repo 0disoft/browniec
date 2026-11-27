@@ -26,15 +26,22 @@ fn State seed(u8 mode){return State{.result=blank(),.fields=fields::begin(0),.de
     .state=states::begin(0),.check=checking::empty(),.layout=planning::empty(),.scan=tokens::begin(lexer::empty()),
     .token=lexer::empty(),.saved=lexer::empty(),.record=0,.row=0,.spelling=0,.width=0,.compared=0,.visits=0,
     .max_depth=16,.mode=mode,.phase=0,.resume=0,.waiting=false,.skipping=false,.new_record=false,.resolving=false,.planning=false,.done=false};}
-pub fn State single(){return seed(0);}
+pub fn State single(){return single_limited(0);}
+pub fn State single_limited(usize max_depth){
+    var State w=seed(0);
+    if(max_depth!=0 && max_depth<16){w.max_depth=max_depth;}
+    return w;
+}
 pub fn State scoped(){return seed(1);}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}
 fn bool name(ref u8[] source,ref lexer::State s){return s.kind==2 && !locals::reserved(source[s.begin..s.end]);}
 fn void next(ref mut State w,u8 phase){let lexer::State current=w.token;w.scan=tokens::begin(current);w.waiting=true;w.resume=phase;}
 fn errors::Error layout_error(ref State w,layouts::Error e){
-    let u8 kind=switch(e){case .Depth:{4}case .Overflow:{4}case .Quota:{4}case .Limit:{4}
+    let bool policy_depth=w.mode==0 && w.max_depth<16;
+    let u8 kind=switch(e){case .Depth:{if(policy_depth){errors::compile_depth_kind()}else{4}}case .Overflow:{4}case .Quota:{4}case .Limit:{4}
         case .Fields:{3}case .Type:{3}case .Metadata:{3}case .Cycle:{3}};
-    let usize at=if(w.mode==0){w.result.begins[0]}
+    let usize at=if(kind==errors::compile_depth_kind()){w.result.begins[w.layout.records[w.layout.depth-1]]}
+        else if(w.mode==0){w.result.begins[0]}
         else if(kind==4 && w.layout.depth!=0){w.result.begins[w.layout.records[w.layout.depth-1]]}
         else if(w.layout.phase>=2){w.result.begins[w.layout.root]}else{0};
     return errors::make(kind,at);

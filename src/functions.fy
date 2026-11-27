@@ -322,7 +322,7 @@ fn Result<Table,errors::Error> scan_values_mode(ref u8[] source,ref mut value_pr
 }
 pub fn Result<Table,errors::Error> scan_values_metered(ref u8[] source,ref mut value_properties::Catalog catalog,
     bool input,usize deadline,usize max_depth,ref mut usize fuel){
-    var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty();
+    var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty_limited(max_depth);
     w.functions.result.value_input=input;var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}

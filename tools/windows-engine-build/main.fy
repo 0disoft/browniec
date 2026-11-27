@@ -338,6 +338,26 @@ fn void typed_policy_leaf_depth(){
     assert(first==1 && engine::release_program(ref mut e,first).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+@effects(filesystem)
+fn void typed_policy_record_depth(){
+    let policies::Policy policy=switch(config::read_policy(8)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] prefix=b"module main;struct Leaf{i32 x;}struct Pair{Leaf leaf;}struct Tree{Pair pair;}struct ";
+    let ref u8[] over=b"module main;struct Leaf{i32 x;}struct Pair{Leaf leaf;}struct Tree{Pair pair;}struct Outer{Tree tree;}fn i32 main(){return 42;}";
+    expect_source_limit(engine::check_values(ref e,over),prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,over),prefix.len);
+    let ref u8[] forward_prefix=b"module main;struct ";
+    let ref u8[] forward=b"module main;struct Outer{Tree tree;}struct Tree{Pair pair;}struct Pair{Leaf leaf;}struct Leaf{i32 x;}fn i32 main(ref u8[] data){return 42;}";
+    expect_source_limit(engine::check_value_input(ref e,forward),forward_prefix.len);
+    expect_source_limit(engine::compile_value_input(ref mut e,forward),forward_prefix.len);
+    assert(retained_bytes(ref e)==0);
+
+    let ref u8[] exact=b"module main;struct Tree{Pair pair;}struct Pair{Leaf leaf;}struct Leaf{i32 x;}fn i32 main(){return 42;}";
+    assert(checked_id(engine::check_values(ref e,exact))>0);
+    let usize first=checked_id(engine::compile_values(ref mut e,exact));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 fn void expect_type_limit(Result<usize,engine::Error> result){
     assert(switch(result){case .ok(_):{false}case .err(e):{e.status==8}});
 }
@@ -602,6 +622,7 @@ fn i32 main(){
     typed_policy_semantic_depth();
     typed_policy_annotation_depth();
     typed_policy_leaf_depth();
+    typed_policy_record_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();

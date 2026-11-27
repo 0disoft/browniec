@@ -11,7 +11,8 @@ import metadata_budget as budget;
 // private canonical catalog, then share the single-source signature coordinator.
 // Caller catalog remains separate; only success publishes both candidates.
 pub struct State { records::State records; scanning::State functions; annotations::State annotation; usize row; u8 phase; bool done; }
-pub fn State empty(){return State{.records=records::single(),.functions=scanning::single(false),.annotation=annotations::begin(lexer::empty()),.row=0,.phase=0,.done=false};}
+pub fn State empty(){return empty_limited(0);}
+pub fn State empty_limited(usize max_depth){return State{.records=records::single_limited(max_depth),.functions=scanning::single(false),.annotation=annotations::begin(lexer::empty()),.row=0,.phase=0,.done=false};}
 pub fn Result<functions::Table,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,0));}return scanning::prepared(ref w.functions);}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut properties::Catalog candidate,ref mut State w,ref mut budget::State meter){
     return advance_limited(source,candidate,w,0,meter);

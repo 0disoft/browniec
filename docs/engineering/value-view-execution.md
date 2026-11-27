@@ -208,8 +208,11 @@ local annotations also use the policy depth. Scalar and nominal names are
 leaves of depth one. Each Option, Result, array or shared byte slice adds one
 layer over its deepest child. Rejection points to the first layer that would
 exceed the limit. The built-in ceiling of four Option/Result wrappers still
-applies. Nominal record layout depth is checked separately by the record
-compiler. The image check also
+applies. The same policy also narrows the record layout compiler's ceiling
+of 16. A scalar-only record has depth one. Each nominal field adds one layer
+over its child layout. The existing layout walk checks each declaration,
+including unused records, and reports a policy denial at the name of the
+record whose layout exceeds the limit. The image check also
 counts distinct types before verification and retention. It merges the interned
 typed catalog with ordinary instruction metadata, counts shared byte views once,
 and includes their u8 element type. The scan uses the same deadline and fixed
