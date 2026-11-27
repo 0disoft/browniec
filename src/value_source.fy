@@ -643,9 +643,10 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     if(s.kind!=2 || !lexer::simple(source,s.begin,s.end) || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
     let usize begin=s.begin;let usize end=s.end;
     if(locals::find(source,ref state.names,begin,end)!=64){return .err(wrong(begin));}
-    let usize name=lexer::next(source,s)?;let usize equal=lexer::punctuation(source,s,61)?;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,61,deadline,ref mut compile_budget.fuel)?;
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
-    let usize terminator=lexer::punctuation(source,s,59)?;
+    discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
     if(value.bottom){return .ok(64);}
     if(view_source::reference(value)){
         let usize id=view_source::capture(unit,state,value,begin)?;

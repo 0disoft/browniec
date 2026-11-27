@@ -416,6 +416,31 @@ fn void typed_nested_lowering_fuel(){
     assert(false);
 }
 
+fn void typed_declaration_terminator_fuel(){
+    let ref u8[] guest=b"module main;fn i32 main(){return 42;}fn void helper(){let local=42; /* counted trivia */ }";
+    let ref u8[] before_semi=b"module main;fn i32 main(){return 42;}fn void helper(){let local=42";
+    let usize allowance=10000000;
+    var usize remaining=allowance;
+    assert(value_source::compile_entry_metered(guest,false,0,ref mut remaining).is_ok);
+    let usize cost=allowance-remaining;
+    var usize exact=cost;
+    assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
+
+    // After this token the remaining work consists of whole metadata batches.
+    // Remove them until the lexer falls one unit short while leaving the semicolon.
+    var usize offered=cost-1;
+    while(offered>=budget::limit()){
+        var usize short=offered;
+        let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut short)){
+            case .ok(_):{assert(false);return;}case .err(e):{e}
+        };
+        assert(stopped.kind==4);
+        if(stopped.offset==before_semi.len && short==0){return;}
+        offered-=budget::limit();
+    }
+    assert(false);
+}
+
 fn void typed_annotation_fuel(){
     let ref u8[] annotation=b"  Result<i32,Option<i32>> value";
     var lexer::State initial=lexer::empty();
@@ -699,6 +724,7 @@ fn i32 main(){
     typed_origin_fuel();
     typed_retention_fuel();
     typed_nested_lowering_fuel();
+    typed_declaration_terminator_fuel();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();
