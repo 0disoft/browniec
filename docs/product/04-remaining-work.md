@@ -773,8 +773,9 @@ arguments in the same kind of private candidate. Terminal statement and value
 if conditions check their arms from the condition-entry bindings. Terminal
 while conditions check the body in a private candidate and use only real
 break edges for continuation. Terminal binary operands check the remaining
-precedence chain in a private candidate. Terminal switch subjects and statement
-tails after terminal operands remain open.
+precedence chain in a private candidate. Terminal switch subjects check
+exhaustive arms that discard their payloads in a private candidate. Named
+payload typing and statement tails after terminal operands remain open.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted

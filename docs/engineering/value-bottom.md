@@ -76,8 +76,11 @@ in a private candidate. An operator with an available scalar operand type
 keeps that type requirement. A terminal left operand with no such type gets
 its constraints from the operator, the integer context if available, and the
 right operand. No operator or short-circuit guard from the checked suffix is
-published. Switch subjects still need terminal handling. Classic for headers
-retain their existing pure-expression restriction.
+published. When a terminal switch subject has no payload type, an exhaustive
+pair of Option or Result patterns may discard the payloads. Both arms are
+checked in a private candidate using the bindings from before the subject. A
+named payload requires a subject type and remains unsupported in this case.
+Classic for headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 

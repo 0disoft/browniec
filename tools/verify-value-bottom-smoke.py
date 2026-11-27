@@ -51,6 +51,7 @@ CHECKS = (
     'buffer_methods_with_arguments_require_ordered_loans_and_exact_types',
     'terminal_if_conditions_check_unreached_arms',
     'terminal_while_conditions_use_only_real_loop_exits',
+    'terminal_switch_subject_checks_discarded_payload_arms',
     'terminal_binary_operands_check_the_remaining_precedence_chain',
     'all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations',
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',

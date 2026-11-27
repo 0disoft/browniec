@@ -442,6 +442,29 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
     }
 }
 
+@test fn void terminal_switch_subject_checks_discarded_payload_arms(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;switch(if(true){return 42;}else{return 0;}){case .none:{_ = later(n);}case .some(_):{_ = n;}}}",
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let i32 n=7;return switch(if(false){return 0;}else{return 42;}){case .err(_):{n}case .ok(_):{n+1}};}",
+            b"module main;fn i32 main(){let i32 n=7;return if(false){return 0;}else{return 42;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;switch(if(n==1){continue;}else{break;}){case .some(_):{n+=100;break;}case .none:{continue;}}}if(n==2){return 42;}return 0;}",
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = if(n==1){continue;}else{break;};}if(n==2){return 42;}return 0;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){return switch(if(true){return 42;}else{return 0;}){case .some(_):{1}case .none:{false}};}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .some(_):{}case .some(_):{}}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .ok(_):{}case .none:{}}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .some(n):{}case .none:{}}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .some:{ }case .none:{}}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .none:{}}}",raw);
+        i+=1;
+    }
+}
+
 @test fn void terminal_binary_operands_check_the_remaining_precedence_chain(){
     var usize i=0;
     while(i<2){

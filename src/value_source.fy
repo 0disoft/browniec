@@ -803,7 +803,7 @@ fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s
 }
 struct Arm { branches::Exit exit; usize instruction; u8 variant; }
 fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,ref mut context::Join output,bool yields,bool staged){
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,ref mut context::Join output,bool yields,bool staged,bool discard_payload){
     let usize at=s.begin;let usize mark=name_count(state);
     let usize keyword=lexer::word(source,s,b"case")?;let usize dot=lexer::punctuation(source,s,46)?;
     let bool option=unit.catalog.nodes[values::type_id(unit,subject)].kind==5;
@@ -819,7 +819,7 @@ fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s
         if(word(source,s,b"_")){let usize handled=bindings::handle(unit,state,branch.payload,at)?;
             let usize dropped=bindings::drop(unit,state,branch.payload,at)?;}
         else{
-            if(locals::reserved(source[begin..end]) || locals::find(source,ref state.names,begin,end)!=64){return .err(wrong(begin));}
+            if(discard_payload || locals::reserved(source[begin..end]) || locals::find(source,ref state.names,begin,end)!=64){return .err(wrong(begin));}
             let usize type=values::type_id(unit,branch.payload);
             if(unit.catalog.nodes[type].kind==1){
                 let usize value=ops::scalar_read(unit,state,branch.payload,at)?;
@@ -840,16 +840,33 @@ fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::Sta
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
+    var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
+    let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+    if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
     let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+    if(value.bottom){
+        discard lexer::punctuation(source,s,41)?;
+        discard check_dead_switch_arms(source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,output.exact,yields,staged)?;
+        if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
+        return .ok(true);
+    }
     if(value.nothing || value.exact>=unit.catalog.count ||
         (unit.catalog.nodes[value.exact].kind!=5 && unit.catalog.nodes[value.exact].kind!=6)){return .err(wrong(at));}
     let usize subject=context::as_value(unit,state,value,at)?;
-    let usize close=lexer::punctuation(source,s,41)?;let usize brace=lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation(source,s,41)?;
+    discard lexer::punctuation(source,s,123)?;
+    return selection_arms(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
+}
+
+fn Result<bool,errors::Error> selection_arms(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,
+    ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,bool discard_payload,usize at){
     let usize pool_mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
-    let Arm first=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged)?;
+    let Arm first=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     let usize reset=branches::select(unit,state,paths,entry,at)?;
     let usize next=position(unit);let usize patched=ops::patch_case(unit,first.instruction,next,at)?;
-    let Arm second=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged)?;
+    let Arm second=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     if(first.variant==second.variant){return .err(wrong(at));}
     let usize end=lexer::punctuation(source,s,125)?;
     let usize failure=ir::raw(ref mut unit.body,25,0,0,0,at)?;
@@ -862,6 +879,41 @@ fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::Sta
     }
     let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
 }
+fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::State s){
+    var lexer::State look=lexer::snapshot(s);
+    discard lexer::word(source,ref mut look,b"case")?;
+    discard lexer::punctuation(source,ref mut look,46)?;
+    if(word(source,ref look,b"some") || word(source,ref look,b"none")){return .ok(true);}
+    if(word(source,ref look,b"ok") || word(source,ref look,b"err")){return .ok(false);}
+    return .err(wrong(look.begin));
+}
+
+fn Result<bool,errors::Error> check_dead_switch_arms(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+    ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize f,usize depth,usize exact,bool yields,bool staged){
+    let usize at=s.begin;
+    discard lexer::punctuation(source,s,123)?;
+    let bool option=dead_switch_is_option(source,s)?;
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
+    // Pattern tags identify the wrapper family. The payload shape is used
+    // only by the discarded CASE path and can never become a lexical name.
+    let u8 payload=context::byte(context::intern(candidate,1,1,0,at)?);
+    let usize type=context::intern(candidate,if(option){5}else{6},payload,if(option){0}else{payload},at)?;
+    let usize subject=bindings::allocate(candidate,ref mut candidate_state,type,at)?;
+    discard bindings::initialize(candidate,ref mut candidate_state,subject,at)?;
+    var context::Join output=context::joining(exact);
+    return selection_arms(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
+        f,depth,subject,ref mut output,yields,staged,false,true,at);
+}
+
 fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
