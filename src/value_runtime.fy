@@ -88,12 +88,12 @@ fn frames::Address at(frames::Token frame,usize slot){return frames::Address{.fr
 pub fn Result<bool,errors::Error> advance_predicate(ref programs::Program program,usize pc,usize frame,
     ref vec::Vec<frames::State> states,ref vec::Vec<owners::State> owner_states,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,
-    ref vec::Vec<view_pool::Pool> pools,ref mut i64[] registers,usize allowance,
+    ref vec::Vec<view_pool::Pool> pools,ref mut i64[] registers,ref mut usize allowance,
     ref mut views::Predicate pending,ref mut usize fuel){
     let ref ir::Program body=ref programs::code(program).body;
     let usize at=pc*8;let u8 op=body.code[at];let usize offset=body.offsets[pc];
     if((op!=127 && op!=128) || vec::len<owners::State>(owner_states)!=1 ||
-        registers.len!=128 || allowance==0){return .err(errors::make(5,offset));}
+        registers.len!=128 || *allowance==0){return .err(errors::make(5,offset));}
     let frames::Token current=token(states,frame,offset)?;
     let ref owners::State store=vec::at<owners::State>(owner_states,0);
     if(pending.op==0){
@@ -105,9 +105,18 @@ pub fn Result<bool,errors::Error> advance_predicate(ref programs::Program progra
         };
     }
     if(pending.op!=op || pending.destination!=body.code[at+1] as usize){return .err(errors::make(5,offset));}
-    return switch(views::step_predicate(pending,current,pools,store,roots,scratch,registers,allowance)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(failure(e,offset))}
+    let usize start=if(op==127){pending.utf8.progress.offset}else{pending.equality.offset};
+    let usize length=if(op==127){pending.utf8.source.length}else{pending.equality.left.length};
+    if(start>length){return .err(errors::make(5,offset));}
+    let usize chunk=if(*allowance<256){*allowance}else{256};
+    // Reserve the full offered span even if invalid UTF-8 or a mismatch ends it early.
+    let usize work=if(op==128 && length!=pending.equality.right.length){0}
+        else if(length-start<chunk){length-start}else{chunk};
+    let bool complete=switch(views::step_predicate(pending,current,pools,store,roots,scratch,registers,chunk)){
+        case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
     };
+    *allowance-=work;
+    return .ok(complete);
 }
 pub fn Result<Step,errors::Error> instruction(ref programs::Program program,usize pc,usize frame,
     ref mut vec::Vec<frames::State> states,ref mut vec::Vec<owners::State> owner_states,

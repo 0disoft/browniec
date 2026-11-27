@@ -218,7 +218,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
     let bool typed=value_program::present(admitted);
     // Keep admitted debits in the cursor even when an instruction traps.
     var usize pc=cursor.pc;var usize frame=cursor.frame;
-    var usize visited=0;
+    var usize visited=0;var usize scan_left=scan_allowance;
     while (visited<visits) {
         if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if(pc>=p.count || frame>=32){return .err(errors::make(5,0));}
@@ -230,11 +230,12 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         let usize b = p.code[at + 3] as usize;
         if(op==127 || op==128){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}
+            if(scan_left==0){break;}
             let usize base=frame*128;
             var usize fuel=cursor.remaining;
             let Result<bool,errors::Error> scanned=values::advance_predicate(admitted,pc,frame,
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,
-                registers[base..base+128],scan_allowance,ref mut cursor.predicate,ref mut fuel);
+                registers[base..base+128],ref mut scan_left,ref mut cursor.predicate,ref mut fuel);
             cursor.remaining=fuel;
             if(scanned?){
                 pc+=1;

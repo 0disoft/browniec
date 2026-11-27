@@ -94,3 +94,16 @@ fn usize failed_balance(ref programs::Program p,usize visits,u8 kind,usize debit
         assert(failed_balance(ref p,1,14,256)==failed_balance(ref p,64,14,256));
     }
 }
+
+@test fn void predicates_share_one_scan_allowance_per_batch(){
+    let programs::Program p=admitted(b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(65);_ = b.push(66);_ = b.push(67);let v=b.view();if(!text::valid_utf8(v)){return 0;}if(!text::equal(v,v)){return 0;}return 42;}");
+    var invocation::Invocation limited=prepared(ref p);
+    var invocation::Invocation control=prepared(ref p);
+    let invocation::Outcome first=invocation::advance(ref mut limited,ref p,64,4);
+    let invocation::Progress held=invocation::observe(ref limited);
+    assert(first.phase==0 && first.value==0 && held.scanning && !held.done);
+    assert(programs::code(ref p).body.code[held.pc*8]==128);
+    let invocation::Outcome second=invocation::advance(ref mut limited,ref p,64,2);
+    assert(second.phase==1 && second.value==42 && !invocation::observe(ref limited).scanning);
+    assert(invocation::observe(ref limited).remaining==run_until_return(ref mut control,ref p,64));
+}

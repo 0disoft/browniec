@@ -219,6 +219,15 @@ charged by completed work. The focused Windows Engine fixture expires the
 clock after one visit in a 4096-visit step and compares that balance with a
 one-visit control sharing the same Program.
 
+Each batch also shares one scan allowance among UTF-8 and equality instructions.
+The Engine supplies 4,096 work units per step. An advance reserves up to 256
+bytes or byte pairs from that allowance, limited by the remaining window.
+Unequal-length equality reads no payload and consumes no scan units. Invalid
+UTF-8 and an early byte mismatch consume the offered span. Exhaustion defers
+the next scan advance with its PC and cursor intact. Ordinary instruction
+visits retain their separate limit. Guest Fuel still follows the full
+instruction price charged at scan start.
+
 The private Engine check accepts an in-memory source with exactly
 `fn i32 main(ref u8[] data)`. Lowering and the independent verifier both
 check the entry shape and prove its body. Check opens no guest input file,
