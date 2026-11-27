@@ -9,7 +9,7 @@ python tools/verify-value-bottom-smoke.py --profile release
 ```
 
 The default runs development and release concurrently in disjoint locked native
-mirrors. Each profile builds one native image that runs 28 selected checks in
+mirrors. Each profile builds one native image that runs 29 selected checks in
 order. The receipt records the image count and the number of checks completed.
 
 ## Frozen inputs and selection
@@ -40,7 +40,7 @@ pass with empty process output and no native trap.
 ## Execution limits
 
 This is an optional fail-fast smoke check. It shares process/allocator state,
-adds a call frame and shares one 60-second execution timeout across all 28
+adds a call frame and shares one 60-second execution timeout across all 29
 checks. A failed or interrupted run does not claim a completed-check count.
 The separate 900-second compiler-command ceiling includes compilation.
 
@@ -49,6 +49,14 @@ not replace `tools/verify-value-bottom.py`, the default-stack 32/33 fixture or
 full-profile/platform conformance.
 
 ## Executed evidence
+
+Both Windows profiles passed 29 checks. The terminal while-condition regression
+compares both lowerers against equivalent terminal baselines, including
+condition return, continue and break, surviving view use and invalid dead
+bodies. Four additional loop-origin checks passed in each profile, covering
+existing while and for edges, widening, zero trips and retained-root cleanup.
+Local receipts: `build/value-bottom-smoke/20261127T135321Z-8l2v8zo7/receipt.json`
+and `build/value-bottom-smoke/20261127T135406Z-gsad66q5/receipt.json`.
 
 Both Windows profiles passed 28 checks. The terminal if-condition regression
 covers statement and value arms, loop transfers, and type and syntax errors.

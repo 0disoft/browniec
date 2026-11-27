@@ -422,6 +422,26 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
     }
 }
 
+@test fn void terminal_while_conditions_use_only_real_loop_exits(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=42;while(if(true){return n;}else{return 0;}){_ = later(n);break;}}",
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=42;_ = if(true){return n;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var n=0;while(if(n==0){n+=1;continue;}else{n+=41;break;}){n+=100;continue;}return n;}",
+            b"module main;fn i32 main(){var n=0;while(if(n==0){n+=1;continue;}else{n+=41;break;}){}return n;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(42);let v=b.view();var n=0;while(if(n==0){n+=1;continue;}else{break;}){_ = v[0];}if(v[0]==42 && n==1){return 42;}return 0;}",
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(42);let v=b.view();var n=0;while(if(n==0){n+=1;continue;}else{break;}){}if(v[0]==42 && n==1){return 42;}return 0;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){while(if(true){return 42;}else{return 0;}){let i32 bad=false;}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){while(if(true){return 42;}else{return 0;}){break;}return 1;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){var b=bytes::empty();let v=b.view();while(if(true){return 42;}else{return 0;}){b.write(0,1);}}",raw);
+        i+=1;
+    }
+}
+
 @test fn void all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations(){
     value(b"module main;fn i32 main(){var n=0;while(n<2){let dead=if(n==0){n+=1;continue;}else{n+=41;break;};}return n;}");
     value(b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,7);var n=0;while(n<2){let v=bytes::view(ref b);let dead=if(n==0){n+=1;continue;}else{break;};}bytes::write(ref mut b,0,42);if(bytes::read(ref b,0)==42){return 42;}return 0;}");

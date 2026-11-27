@@ -67,9 +67,12 @@ That candidate also checks explicit arguments after a terminal namespace or
 method receiver. A terminal condition in statement or value `if` leaves the
 condition's control edge intact and checks both arms in a private candidate.
 The arms use the bindings from before the condition. Their guards, calls and
-join destinations stay in the candidate. While conditions, switch subjects
-and some binary left operands still need terminal handling. Classic for
-headers retain their existing pure-expression restriction.
+join destinations stay in the candidate. A terminal `while` condition
+checks the body in a private candidate with the loop in scope. In emitted IR,
+a condition `continue` reaches the header and a condition `break` reaches the
+continuation. With no break, the whole loop is terminal. Switch subjects and
+some binary left operands still need terminal handling. Classic for headers
+retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 

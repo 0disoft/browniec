@@ -770,9 +770,29 @@ fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State
     let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,41,staged)?;
     return headers::rewind(unit,before,at);
 }
+fn Result<usize,errors::Error> check_dead_while_body(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+    ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
+    ref looping::State flow,usize f,usize depth,bool staged,usize at){
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    let usize entry=candidate_flow.frames[candidate_flow.depth-1].entry;
+    discard branches::select(candidate,ref mut candidate_state,ref fork_paths,entry,at)?;
+    discard lexer::punctuation(source,s,123)?;
+    let bool terminal=block(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,f,depth+1,staged)?;
+    discard lexer::punctuation(source,s,125)?;
+    if(!terminal){discard looping::transfer(candidate,ref mut candidate_state,ref mut fork_paths,candidate_flow,false,at)?;}
+    return .ok(0);
+}
+
 fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool classic,bool staged){
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool classic,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}
     let usize at=s.begin;let usize outer=name_count(state);let usize pool=branches::mark(paths);
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
@@ -787,12 +807,28 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
             let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;
         }
     }
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    if(!classic && diagnose_tail){
+        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        if(needs_entry){discard branches::save(ref mut entry,state,s.begin)?;}
+    }
     let usize head=position(unit);let usize level=looping::begin(unit,state,paths,flow,head,classic,at)?;
     if(classic){let usize pure=headers::pure(source,s,59)?;}
-    let usize test=if(classic && s.kind==59){ir::boolean(ref mut unit.body,true,at)?}else{
+    var usize test=0;
+    if(classic && s.kind==59){test=ir::boolean(ref mut unit.body,true,at)?;}
+    else{
         let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-        context::as_scalar(unit,state,condition,at)?
-    };
+        if(condition.bottom){
+            discard lexer::punctuation(source,s,41)?;
+            discard check_dead_while_body(source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
+            discard looping::infer(unit,paths,flow,128,256,at)?;
+            let bool continues=looping::finish(unit,state,paths,flow,128,256,at)?;
+            discard looping::release(paths,flow,pool,at)?;
+            if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref entry,0,at)?;}
+            return .ok(!continues);
+        }
+        test=context::as_scalar(unit,state,condition,at)?;
+    }
     if(register_type(unit,test)!=2){return .err(wrong(at));}
     let usize separator=lexer::punctuation(source,s,if(classic){59}else{41})?;
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
@@ -815,7 +851,7 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
         }
     }
     let usize inferred=looping::infer(unit,paths,flow,condition,guard,at)?;
-    let usize completed=looping::finish(unit,state,paths,flow,condition,guard,at)?;
+    discard looping::finish(unit,state,paths,flow,condition,guard,at)?;
     let usize released=looping::release(paths,flow,pool,at)?;
     if(classic){let usize dropped=bindings::leave_scope(unit,state,outer,at)?;}
     return .ok(false);
@@ -896,7 +932,11 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
         let usize at=s.begin;if(terminal || s.kind==0){return .err(errors::make(2,at));}
         if(word(source,s,b"let") || word(source,s,b"var")){let usize named=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;terminal=named==64;}
         else if(word(source,s,b"while") || word(source,s,b"for")){
-            let bool classic=word(source,s,b"for");terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged)?;
+            let bool classic=word(source,s,b"for");
+            terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,true)?;
+            if(terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
@@ -967,7 +1007,11 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
     let usize at=s.begin;var bool terminal=false;
         if(word(source,s,b"let") || word(source,s,b"var")){let usize named=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;terminal=named==64;}
         else if(word(source,s,b"while") || word(source,s,b"for")){
-            let bool classic=word(source,s,b"for");terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged)?;
+            let bool classic=word(source,s,b"for");
+            terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,diagnose_tail)?;
+            if(diagnose_tail && terminal && has_statement_tail(s)){
+                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+            }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;

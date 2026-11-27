@@ -331,10 +331,12 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
 }
 pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
     ref mut vec::Vec<bindings::Snapshot> paths,ref State loops,usize condition,usize guard,usize at){
-    if(loops.depth==0 || loops.depth>32 || condition>=branches::mark(paths)){return .err(invalid(at));}
+    if(loops.depth==0 || loops.depth>32){return .err(invalid(at));}
     let Frame frame=loops.frames[loops.depth-1];let usize head=frame.head;let usize end=position(unit);
-    if(frame.entry>=branches::mark(paths) || head>=end || end>256 || guard<head || guard>=end ||
-        unit.body.function_count>16 || unit.body.call_count>32 || unit.body.code[guard*8]!=20){return .err(invalid(at));}
+    if(frame.entry>=branches::mark(paths) || head>=end || end>256 ||
+        unit.body.function_count>16 || unit.body.call_count>32){return .err(invalid(at));}
+    if(guard!=256 && (condition>=branches::mark(paths) || guard<head || guard>=end ||
+        unit.body.code[guard*8]!=20)){return .err(invalid(at));}
     let ref views::State entry=ref vec::at<bindings::Snapshot>(paths,frame.entry).state.views;
     let usize authenticated=views::authenticate(unit,entry,at)?;
     // No header descriptor can evolve when all are Dead. Ordinary lexical view
@@ -385,9 +387,11 @@ pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
             let usize source=unit.body.code[pc*8+2] as usize;
             if(selected<17 || selected>24 || row.roots[source]!=bit(selected-1)){return .err(invalid(at));}}
     }pc+=1;}
-    if(!seen[guard]){return .err(invalid(at));}
-    let usize inferred=infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,condition),
-        vec::at<Origins>(ref states,guard-head),at)?;
+    if(guard!=256){
+        if(!seen[guard]){return .err(invalid(at));}
+        discard infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,condition),
+            vec::at<Origins>(ref states,guard-head),at)?;
+    }
     pc=head;while(pc<end){if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
         let usize path=loops.paths[pc];
         if(!seen[pc] || path==0 || path>branches::mark(paths)){return .err(invalid(at));}
@@ -407,22 +411,29 @@ fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut binding
 // H = initial pending OR generated at any backedge. There are no cross-bit
 // dependencies: every new Result evaluation generates its own obligation.
 // Exit(p) = generated OR (p AND NOT kills), so this is the least fixed point.
-pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,
+pub fn Result<bool,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize condition,usize guard,usize at){
-    if(loops.depth==0 || loops.depth>32 || condition>=branches::mark(paths)){return .err(invalid(at));}
+    if(loops.depth==0 || loops.depth>32 || (guard!=256 && condition>=branches::mark(paths))){return .err(invalid(at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
     if(frame.entry>=branches::mark(paths)){return .err(invalid(at));}
     let usize pending=vec::at<bindings::Snapshot>(paths,frame.entry).state.pending|frame.generated;
     if((pending&state.required)!=0){return .err(errors::make(18,at));}
-    let usize end=position(unit);var usize common=vec::at<bindings::Snapshot>(paths,condition).state.live;
+    let usize end=position(unit);
+    var usize common=if(guard==256){65535}else{vec::at<bindings::Snapshot>(paths,condition).state.live};
     var usize pc=0;while(pc<end){if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
         let usize path=loops.paths[pc];if(path==0 || path>branches::mark(paths)){return .err(invalid(at));}
         common&=vec::at<bindings::Snapshot>(paths,path-1).state.live;
     }pc+=1;}
     var usize[256] jumps=[256;256];var usize count=0;var usize merged=128;
-    // The condition-false edge is always retained for zero-trip completeness.
+    // A condition that can yield keeps its false edge for zero-trip entry.
+    // A terminal condition can reach the continuation only through a break.
     var usize path=condition;var usize jump=guard;pc=0;
     while(true){
+        if(jump==256){
+            while(pc<end && (loops.owners[pc]!=loops.depth || !loops.leaves[pc])){pc+=1;}
+            if(pc==end){break;}
+            path=loops.paths[pc]-1;jump=pc;loops.owners[pc]=0;loops.paths[pc]=0;pc+=1;
+        }
         let usize selected=branches::select(unit,state,paths,path,at)?;
         state.pending=state.generated|(pending^(pending&state.kills));
         let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
@@ -436,10 +447,9 @@ pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut b
         }
         if(count>=256){return .err(errors::make(4,at));}
         jumps[count]=ir::raw(ref mut unit.body,19,0,0,0,at)?;count+=1;
-        while(pc<end && (loops.owners[pc]!=loops.depth || !loops.leaves[pc])){pc+=1;}
-        if(pc==end){break;}
-        path=loops.paths[pc]-1;jump=pc;loops.owners[pc]=0;loops.paths[pc]=0;pc+=1;
+        jump=256;
     }
+    if(count==0){loops.depth-=1;return .ok(false);}
     let usize target=position(unit);var usize i=0;while(i<count){let usize patched=ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
     let usize selected=branches::select(unit,state,paths,merged,at)?;
     let usize kills=state.kills;let usize generated=state.generated|(frame.generated^(frame.generated&kills));
@@ -449,5 +459,5 @@ pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut b
         state.generated=generated|(frame.outer_generated^(frame.outer_generated&kills));
         state.required=frame.outer_required|(required^(required&frame.outer_kills));
     }else{state.tracking=false;state.kills=0;state.generated=0;state.required=0;}
-    loops.depth-=1;return .ok(common);
+    loops.depth-=1;return .ok(true);
 }

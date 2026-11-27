@@ -770,8 +770,10 @@ still active in the private candidate. [Nonfinal CALL arguments](../engineering/
 check the rest of the argument list with ordered captures in a private candidate.
 Terminal receivers in both namespace and method Buffer calls check all explicit
 arguments in the same kind of private candidate. Terminal statement and value
-if conditions check their arms from the condition-entry bindings. Other
-expression positions still need terminal handling.
+if conditions check their arms from the condition-entry bindings. Terminal
+while conditions check the body in a private candidate and use only real
+break edges for continuation. Other expression positions still need terminal
+handling.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted
