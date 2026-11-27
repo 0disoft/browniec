@@ -107,6 +107,7 @@ pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program u
         let usize id=ops::grow(unit,state,op,type,first.slot,if(op==104){second.slot}else{value},at)?;
         result=context::owned(type,id);
     }
+    if(op==112){discard bindings::close_view(unit,state,value,at)?;}
     if(op==104 && second.temporary){let usize dropped=bindings::drop(unit,state,second.slot,at)?;}
     if(first.temporary){let usize dropped=bindings::drop(unit,state,first.slot,at)?;}
     return if(op==99 || op==100){.ok(result)}else{context::expected(result,exact,at)};
@@ -134,7 +135,11 @@ pub fn Result<bool,errors::Error> service_finish(ref mut values::Program unit,re
     if(phase==7){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=11;w.request=0;return .ok(false);}
     if(phase==10){let usize id=construction::empty_buffer(unit,state,w.type,at)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}
     if(phase==11){let usize id=ops::grow(unit,state,w.op,w.type,w.first.slot,if(w.op==104){w.second.slot}else{w.value},at)?;w.result=context::owned(w.type,id);w.phase=8;w.request=0;return .ok(false);}
-    if(phase==8){if(w.op==104 && w.second.temporary){let usize dropped=bindings::drop(unit,state,w.second.slot,at)?;}w.phase=9;w.request=0;return .ok(false);}
+    if(phase==8){
+        if(w.op==112){discard bindings::close_view(unit,state,w.value,at)?;}
+        if(w.op==104 && w.second.temporary){discard bindings::drop(unit,state,w.second.slot,at)?;}
+        w.phase=9;w.request=0;return .ok(false);
+    }
     if(phase==9){if(w.first.temporary){let usize dropped=bindings::drop(unit,state,w.first.slot,at)?;}w.phase=12;w.request=0;return .ok(false);}
     if(phase==12){if(w.op!=99 && w.op!=100){w.result=context::expected(w.result,w.exact,at)?;}w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,at));
 }

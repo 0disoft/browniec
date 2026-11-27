@@ -48,6 +48,7 @@ CHECKS = (
     'readonly_buffer_methods_reuse_namespace_operations',
     'readonly_buffer_methods_validate_arguments_and_receivers',
     'buffer_methods_with_arguments_reuse_namespace_operations',
+    'buffer_append_accepts_readonly_byte_views',
     'buffer_methods_with_arguments_require_ordered_loans_and_exact_types',
     'terminal_if_conditions_check_unreached_arms',
     'terminal_while_conditions_use_only_real_loop_exits',

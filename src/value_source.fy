@@ -95,9 +95,14 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
     if(buffers::has_arguments(op)){
         if(!method){let usize comma=lexer::punctuation(source,s,44)?;}
         if(op==104){
-            let usize borrowed=buffers::prefix(source,s,false)?;
-            let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
-            if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
+            discard buffers::prefix(source,s,false)?;
+            let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,64,1,depth+1,staged)?;
+            if(argument.bottom){discard lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
+            if(view_source::reference(argument)){
+                discard lexer::punctuation(source,s,41)?;
+                let usize view=view_source::capture(unit,state,argument,at)?;
+                return buffers::finish_raw(unit,state,112,first,buffers::none(),0,view,exact,at);
+            }
             second=buffers::begin(unit,state,argument,false,at)?;
         }else{
             let usize scalar=context::intern(unit,1,if(op==102){10}else{12},0,at)?;
@@ -465,10 +470,12 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref u8[] source,ref m
     discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
     if(op==104){
         discard buffers::prefix(source,s,false)?;
-        let usize type=context::intern(candidate,4,0,0,at)?;
         let context::Value argument=expression(source,s,candidate,ref mut candidate_state,table,plan,
-            ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
-        if(!argument.bottom){discard buffers::begin(candidate,ref mut candidate_state,argument,false,at)?;}
+            ref mut fork_paths,candidate_flow,64,1,depth,staged)?;
+        if(!argument.bottom){
+            if(view_source::reference(argument)){discard view_source::capture(candidate,ref mut candidate_state,argument,at)?;}
+            else{discard buffers::begin(candidate,ref mut candidate_state,argument,false,at)?;}
+        }
         return .ok(0);
     }
     let usize scalar=context::intern(candidate,1,if(op==102){10}else{12},0,at)?;

@@ -7,7 +7,7 @@ import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
 // Requests: expression, type, first/second loan, scalar, dead write byte, shadow lookup,
-// view capture, view copy, finalization, empty construction and dead receiver arguments.
+// view capture for copy or append, view copy, finalization, empty construction and dead receiver arguments.
 // No IR publication.
 pub struct State { tokens::State token; context::Value child; buffers::Reference first; buffers::Reference second;
     usize at; usize prefix_at; usize exact; usize depth; usize type; usize expected; usize number; usize index; usize value;
@@ -54,8 +54,12 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     }
     if(phase==16){if(!buffers::has_arguments(w.op)){return take(s,w,41,70);}return take(s,w,44,20);}
     if(phase==20){if(w.op==104){w.phase=21;return .ok(false);}w.kind=1;w.tag=if(w.op==102){10}else{12};return ask(w,2,25);}
-    if(phase==22){if(word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}w.expected=w.type;return ask(w,1,23);}
-    if(phase==23){if(w.child.bottom){return take(s,w,41,90);}return ask(w,4,24);}
+    if(phase==22){if(word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}w.expected=64;return ask(w,1,23);}
+    if(phase==23){
+        if(w.child.bottom){return take(s,w,41,90);}
+        if(views::reference(w.child)){return take(s,w,41,62);}
+        return ask(w,4,24);
+    }
     if(phase==24){return take(s,w,41,70);}
     if(phase==25 || phase==31){w.expected=w.number;return ask(w,1,if(phase==25){26}else{32});}
     if(phase==26 || phase==32){
@@ -72,6 +76,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==35){return take(s,w,41,90);}
     if(phase==36){return ask(w,12,35);}
     if(phase==60){return ask(w,8,61);}if(phase==61){return ask(w,9,81);}
+    if(phase==62){return ask(w,8,63);}
+    if(phase==63){w.op=112;w.value=w.number;return ask(w,10,81);}
     if(phase==70){return ask(w,10,81);}if(phase==80){return ask(w,11,81);}
     if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
 }

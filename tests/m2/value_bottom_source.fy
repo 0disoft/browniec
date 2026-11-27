@@ -191,6 +191,30 @@ fn void method_rejected(ref u8[] input,bool raw){
     }
 }
 
+fn void append_view_once(ref u8[] input,bool raw){
+    let values::Program p=lowered(input,raw);
+    assert(count(ref p,112)==1 && count(ref p,104)==0);
+    assert(verifier::inspect_values(ref p).is_ok);
+    let growth::Limits limits=growth::Limits{.object=4096,.instance=1048576,.engine=1048576};
+    assert(switch(vm::run_values(ref p,10000000,0,limits)){case .ok(v):{v==42}case .err(_):{false}});
+}
+
+@test fn void buffer_append_accepts_readonly_byte_views(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        append_view_once(b"module main;fn i32 main(){var b=bytes::empty();var s=bytes::empty();_ = b.push(40);_ = s.push(9);_ = s.push(2);let v=s.view()[1..];let r=bytes::append(ref mut b,ref v);switch(r){case .ok(n):{if(n==2 && b.read(0)==40 && b.read(1)==2 && v[0]==2 && s.len()==2){return 42;}return 0;}case .err(_):{return 0;}}}",raw);
+        append_view_once(b"module main;fn Buffer make(){var s=bytes::empty();_ = s.push(42);return s;}fn i32 main(){var b=bytes::empty();let r=b.append(ref make().view());if(r.is_ok && b.read(0)==42){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view());}",
+            b"module main;fn i32 main(){let s=bytes::empty();_ = if(true){return 42;}else{return 0;};}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();_ = b.append(ref b.view());return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let v=b.view();_ = bytes::append(ref mut b,ref v);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let s=bytes::empty();_ = b.append(ref mut s.view());return 42;}",raw);
+        i+=1;
+    }
+}
+
 @test fn void buffer_methods_with_arguments_require_ordered_loans_and_exact_types(){
     var usize i=0;
     while(i<2){

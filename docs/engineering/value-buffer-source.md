@@ -23,7 +23,7 @@ Reference prefixes are required source syntax, not first-class reference values.
 | `bytes::write(ref mut b, i, v)` | `void` (no value) | Write initialized byte; WRITE101. |
 | `bytes::push(ref mut b, v)` | `Result<usize,u8>` | New length on success; PUSH102. |
 | `bytes::reserve(ref mut b, n)` | `Result<usize,u8>` | Actual capacity on success, length unchanged; RESERVE103. |
-| `bytes::append(ref mut b, ref s)` | `Result<usize,u8>` | New destination length on success; preserve source; APPEND104. |
+| `bytes::append(ref mut b, ref s)` | `Result<usize,u8>` | New destination length on success. A Buffer source uses APPEND104. A readonly `ref u8[]` source uses APPEND_VIEW112. Both preserve the source. |
 
 Types use canonical exact catalog nodes. Scalar operands must have the stated
 types; contextual integer literals do not authorize conversion of an already
@@ -77,12 +77,26 @@ temporary receiver/source cleanup, terminal final arguments and rejections
 for conflicting loans, invalid arity/types and unused Results. Local receipt:
 `build/value-bottom-smoke/20261127T121509Z-b_sh_xjx/receipt.json`.
 
+## Appending a readonly byte view
+
+The namespace call and `b.append(ref view)` accept the same readonly byte
+view expressions, including ranges and views over temporary Buffers. The
+destination loan opens before the source expression runs. The existing
+APPEND_VIEW112 instruction copies exactly the selected window and reports
+the destination's new length on success. The compiler closes the temporary
+view capture after append. Named source views stay usable, and an anonymous
+source owner is dropped when its last capture closes. The destination and
+any possible source root must be distinct, even for an empty source window.
+The operation reuses the existing instruction's allocator, quota and Fuel
+contract.
+
 ## Argument lifetime and ownership
 
 Arguments evaluate once, left to right. After evaluating the receiver, lowering
 opens its shared or exclusive loan before evaluating any later argument. Append
-then evaluates and loans its source. Loans close in reverse order immediately
+then evaluates its source. Buffer loans close in reverse order immediately
 before instruction emission, restoring the enclosing loan masks exactly.
+A captured readonly view stays live through APPEND_VIEW112.
 
 `State.reads` and `State.writes` are compiler-only masks over live exact Buffer
 slots. Shared loans can nest on the same slot; an exclusive loan conflicts with
