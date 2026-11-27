@@ -186,12 +186,11 @@ inputs and scopes.
 ## Optional bottom smoke
 
 `python tools/verify-value-bottom-smoke.py` runs development/release concurrently,
-each as one native image calling ten reviewed checks. Tool `9981a13` passed both
-profiles in 43.897 seconds including locked preparation, with 221 inputs matching
-checkout and Git raw bytes. This is fail-fast smoke with a shared process/timeout
-and an extra call frame; keep isolated depth/process/I/O/leak checks. See
-[usage and limits](docs/engineering/value-bottom-smoke.md) and
-[Windows evidence](docs/evidence/value-bottom-smoke-windows-20261107.json).
+each as one native image calling 13 selected checks. The Windows fixture links
+the production clock and builds under its own verified lock. The smoke check
+shares a process and timeout across the checks and adds a call frame. Keep the
+isolated depth, process, I/O and leak checks.
+[Usage and results](docs/engineering/value-bottom-smoke.md).
 
 - Predecessor native view-call checkpoint (2026-11-07): [Shared Buffer view CALL/RETURN](docs/engineering/value-view-calls.md) now
   publishes up to eight argument aliases atomically and returns only a window

@@ -1,4 +1,4 @@
-"""Optional bottom smoke: one fail-fast native image calls 10 reviewed checks.
+"""Optional bottom smoke: one fail-fast native image calls the reviewed checks.
 
 Install as tools/verify-value-bottom-smoke.py. This adds a call frame, shares
 process state and one 60-second timeout; it never replaces isolated depth,
@@ -22,6 +22,7 @@ from types import MappingProxyType
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOL = 'tools/verify-value-bottom-smoke.py'
+CLOCK = 'native/runtime-engine/clock.inc'
 TEST = 'tests/m2/value_bottom_source.fy'
 MODULE = 'tests::m2::value_bottom_source'
 DRIVER = 'bottom_smoke_selected_checks'
@@ -35,12 +36,15 @@ CHECKS = (
     'owned_and_view_return_contexts_preserve_real_terminal_cleanup',
     'operand_and_last_call_argument_bottom_skip_enclosing_work',
     'short_circuit_bottom_keeps_skip_edge_and_never_replays_effects',
+    'final_properties_of_terminal_receivers_validate_without_reading_values',
+    'final_propagation_of_terminal_receivers_uses_existing_exit',
+    'terminal_slice_with_omitted_bounds_uses_existing_exit',
     'all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations',
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',
     'independent_cfg_proof_still_rejects_tampered_returns',
 )
 LIMITS = ('Smoke only: extra call frame, shared process/allocator state, fail-fast; '
-          'one default 60-second native timeout for all 10 checks. Never a substitute '
+          'one default 60-second native timeout for all selected checks. Never a substitute '
           'for isolated depth/process/IO/leak tests. No timing speedup claim.')
 
 
@@ -105,23 +109,30 @@ def code_only(data):
     return ''.join(result)
 
 
-def append_driver(original):
-    require(len(CHECKS) == 10 and len(set(CHECKS)) == 10, 'Missing/duplicate smoke selections')
+def append_driver(original, windows):
+    require(CHECKS and len(set(CHECKS)) == len(CHECKS), 'Missing/duplicate smoke selections')
     code = code_only(original)
     modules = re.findall(r'\bmodule\s+([\w:]+)\s*;', code)
     require(modules == [MODULE], 'Unexpected bottom module declaration')
     require(not re.search(r'@\s*effects\b', code), 'Effects annotations are not allowed in the smoke module')
     require(not re.search(r'\b' + re.escape(DRIVER) + r'\b', code), 'Smoke driver collision')
     declarations = re.findall(r'@\s*test\s+fn\s+void\s+([A-Za-z_]\w*)\s*\(\s*\)\s*\{', code)
-    annotations = re.findall(r'@\s*test\b', code)
+    annotations = list(re.finditer(r'@\s*test\b', code))
     require(len(declarations) == len(annotations), 'Unsupported @test declaration shape')
     require(len(declarations) == len(set(declarations)), 'Duplicate test declarations')
-    require(set(declarations) == set(CHECKS), 'Missing or unreviewed bottom tests; update the explicit allowlist only after review')
+    require(set(CHECKS).issubset(declarations), 'Missing selected bottom tests')
     all_functions = re.findall(r'\bfn\s+(?:[\w:<>\[\],]+\s+)+([A-Za-z_]\w*)\s*\(', code)
     require(all(all_functions.count(name) == 1 for name in CHECKS), 'Missing/duplicate selected functions')
-    driver = ('\n// Optional smoke only: one image, 10 checks, fail-fast.\n'
-              '@test fn void ' + DRIVER + '(){\n' +
-              ''.join('    ' + name + '();\n' for name in CHECKS) + '}\n').encode('utf-8')
+    calls = ''.join(f'    {name}();\n' for name in CHECKS)
+    if windows:
+        header = f'module {MODULE};'.encode()
+        require(original.startswith(header) and 'main' not in all_functions, 'Cannot generate fixture entry')
+        driver = ('\nfn i32 main(){\n' + calls + '    return 0;\n}\n').encode()
+        body = original.decode('utf-8')
+        for annotation in reversed(annotations):
+            body = body[:annotation.start()] + body[annotation.end():]
+        return b'module main;' + body.encode('utf-8')[len(header):] + driver, driver
+    driver = ('\n@test fn void ' + DRIVER + '(){\n' + calls + '}\n').encode()
     return original + driver, driver
 
 
@@ -130,14 +141,16 @@ def snapshot(run, env):
             'Remove CL/_CL_/LINK overrides; smoke uses default compiler/linker stacks')
     sources = source_paths()
     require(bool(sources), 'No production sources found')
-    paths = sorted(sources + ['fairy.toml', 'fairy.lock', 'toolchain.json', TEST, TOOL])
+    windows = os.name == 'nt'
+    paths = sorted(sources + ['fairy.toml', 'fairy.lock', 'toolchain.json', TEST, TOOL] +
+                   ([CLOCK] if windows else []))
     blobs = {name: (ROOT / name).read_bytes() for name in paths}
     require(source_paths() == sources and all((ROOT / name).read_bytes() == data for name, data in blobs.items()),
             'Inputs changed while freezing; no native work started')
-    generated, driver = append_driver(blobs[TEST])
+    generated, driver = append_driver(blobs[TEST], windows)
     machine = platform.machine().lower()
     require(machine in ('amd64', 'x86_64'), 'Only pinned amd64 native platforms are supported')
-    if os.name == 'nt':
+    if windows:
         target, native_target, executable = 'windows/amd64', 'x86_64-windows-msvc', 'fairyc.exe'
     else:
         require(sys.platform == 'linux', 'Only Windows/Linux native platforms are supported')
@@ -154,7 +167,19 @@ def snapshot(run, env):
         path.chmod(stat.S_IREAD | (stat.S_IRGRP | stat.S_IROTH if os.name != 'nt' else 0))
     write(run / 'inputs.json', dict(inputs=rows, sourceCount=len(sources),
                                    rootAtCompletionCompared=False))
-    return dict(blobs=MappingProxyType(blobs), rows=rows, generated=generated,
+    project_files = dict(blobs)
+    if windows:
+        project_files['src/main.fy'] = generated
+        project_files['smoke-clock.c'] = project_files.pop(CLOCK)
+        project_files['fairy.windows.json'] = json.dumps({
+            'schema': 'fairyc.windows-build/v1', 'subsystem': 'console',
+            'sources': ['smoke-clock.c'],
+        }).encode() + b'\n'
+        del project_files['fairy.lock']
+    else:
+        project_files[TEST] = generated
+    return dict(projectFiles=MappingProxyType(project_files), windows=windows,
+                blobs=MappingProxyType(blobs), rows=rows, generated=generated,
                 driver=driver, compiler=compiler, compilerSha=compiler_sha,
                 compilerRevision=pin['compiler']['revision'], nativeTarget=native_target)
 
@@ -165,19 +190,15 @@ def verify_hashes(run, mirror, frozen):
     snapshot_paths = {p.relative_to(run / 'snapshot').as_posix()
                       for p in (run / 'snapshot').rglob('*') if p.is_file()}
     require(snapshot_paths == expected_paths, 'Frozen input inventory changed')
-    for folder, expected in [('src', {name for name in expected_paths if name.startswith('src/')}),
-                             ('tests', {TEST})]:
-        actual_paths = {p.relative_to(mirror).as_posix() for p in (mirror / folder).rglob('*') if p.is_file()}
-        require(actual_paths == expected, 'Mirror source/test inventory changed: ' + folder)
+    for folder in ('src', 'tests'):
+        expected = {name for name in frozen['projectFiles'] if name.startswith(folder + '/')}
+        actual = {p.relative_to(mirror).as_posix() for p in (mirror / folder).rglob('*') if p.is_file()}
+        require(actual == expected, 'Mirror source/test inventory changed: ' + folder)
     for row in frozen['rows']:
-        name = row['path']
-        original = (run / 'snapshot' / name).read_bytes()
-        require(len(original) == row['bytes'] and sha(original) == row['sha256'], 'Frozen input changed: ' + name)
-        actual = (mirror / name).read_bytes()
-        expected = frozen['generated'] if name == TEST else original
-        require(sha(actual) == sha(expected), 'Final mirror input changed: ' + name)
-        if name == TEST:
-            require(actual[:len(original)] == original, 'Original test prefix changed')
+        original = (run / 'snapshot' / row['path']).read_bytes()
+        require(len(original) == row['bytes'] and sha(original) == row['sha256'], 'Frozen input changed: ' + row['path'])
+    for name, expected in frozen['projectFiles'].items():
+        require(sha((mirror / name).read_bytes()) == sha(expected), 'Final mirror input changed: ' + name)
     require(sha(frozen['compiler'].read_bytes()) == frozen['compilerSha'], 'Compiler changed during smoke')
 
 
@@ -191,35 +212,35 @@ def verify_profile(profile, run, frozen, env):
     try:
         receipt.update(inputs=frozen['rows'], compiler=str(frozen['compiler']),
                        compilerSha256=frozen['compilerSha'], selectedChecks=list(CHECKS),
-                       driverIdentity=IDENTITY, driverSha256=sha(frozen['driver']),
+                       driverIdentity='main' if frozen['windows'] else IDENTITY, driverSha256=sha(frozen['driver']),
                        originalTestSha256=sha(frozen['blobs'][TEST]),
                        originalTestBytes=len(frozen['blobs'][TEST]),
                        generatedModuleSha256=sha(frozen['generated']))
         write(receipt_path, receipt)
         mirror.mkdir()
-        for name, original in frozen['blobs'].items():
+        for name, data in frozen['projectFiles'].items():
             destination = mirror / name
             destination.parent.mkdir(parents=True, exist_ok=True)
-            destination.write_bytes(frozen['generated'] if name == TEST else original)
+            destination.write_bytes(data)
             destination.chmod(stat.S_IREAD | (stat.S_IRGRP | stat.S_IROTH if os.name != 'nt' else 0))
         (output / 'driver.fy').write_bytes(frozen['driver'])
         ready = True
         verify_hashes(run, mirror, frozen)
 
-        def command(args, name):
+        def command(argv, name, timeout=900):
             require(sha(frozen['compiler'].read_bytes()) == frozen['compilerSha'], 'Compiler changed before command')
-            argv = [str(frozen['compiler']), *args]
-            record = dict(argv=argv, cwd=str(mirror), timeoutSeconds=900, expectedExit=0)
+            argv = list(map(str, argv))
+            record = dict(argv=argv, cwd=str(mirror), timeoutSeconds=timeout, expectedExit=0)
             receipt['commands'].append(record)
             write(receipt_path, receipt)
             begin = time.perf_counter()
             try:
                 done = subprocess.run(argv, cwd=mirror, env=env, stdin=subprocess.DEVNULL,
-                                      capture_output=True, timeout=900)
+                                      capture_output=True, timeout=timeout)
                 stdout, stderr, code = done.stdout, done.stderr, done.returncode
             except subprocess.TimeoutExpired as error:
                 stdout, stderr, code = error.stdout or b'', error.stderr or b'', None
-                record['error'] = 'Compiler command exceeded 900 seconds; native execution has its own default 60-second timeout'
+                record['error'] = f'{name} exceeded {timeout} seconds'
             (output / (name + '.stdout')).write_bytes(stdout)
             (output / (name + '.stderr')).write_bytes(stderr)
             record.update(exit=code, elapsedSeconds=round(time.perf_counter()-begin, 3),
@@ -229,32 +250,52 @@ def verify_profile(profile, run, frozen, env):
             require(code is not None, record.get('error', 'Command did not finish'))
             return code, stdout, stderr
 
-        code, version, errors = command(['--version'], 'compiler-version')
+        compiler = frozen['compiler']
+        code, version, errors = command([compiler, '--version'], 'compiler-version')
         require(code == 0 and not errors, 'Compiler version command failed; see retained logs')
         receipt['compilerVersion'] = version.decode('utf-8')
         require('revision: ' + frozen['compilerRevision'] in receipt['compilerVersion'].splitlines(), 'Compiler revision mismatch')
-        code, _, errors = command(['check', '--locked'], 'check')
+        if frozen['windows']:
+            code, _, errors = command([compiler, 'check'], 'prepare-lock')
+            require(code == 0 and not errors, 'Fixture lock preparation failed; see retained logs')
+        lock = mirror / 'fairy.lock'
+        lock_hash = sha(lock.read_bytes())
+        code, _, errors = command([compiler, 'check', '--locked'], 'check')
         require(code == 0 and not errors, 'Locked check failed; see retained logs')
-        args = ['test', '--native', '--capture-output', '--json', '--locked', '--exact', IDENTITY]
-        if profile == 'release':
-            args.append('--release')
-        receipt['nativeCommandAttempted'] = True
-        code, raw, errors = command(args, 'native')
-        (output / 'native.json').write_bytes(raw)
-        report = json.loads(raw)
-        receipt.update(nativeReport=report, nativeReportSha256=sha(raw))
-        require(report['schemaVersion'] == 'fairyc.test-report/v4' and report['engine'] == 'native', 'Unexpected report schema/engine')
-        require(report['target'] == frozen['nativeTarget'] and report['profile'] == profile and report['lock'] == 'verified', 'Unexpected report target/profile/lock')
-        require(type(report['count']) is int and report['count'] == 1 and len(report['tests']) == 1, 'Smoke requires exactly one reported native group')
-        row = report['tests'][0]
-        require(row['identity'] == IDENTITY, 'Unexpected native driver identity')
-        require(type(report['passed']) is int and type(report['failed']) is int and
-                report['passed'] + report['failed'] == 1, 'Invalid native report totals')
-        receipt['nativeImagesReported'] = 1
-        require(code == 0 and not errors and report['status'] == 'ok' and
-                report['passed'] == 1 and report['failed'] == 0 and row['outcome'] == 'passed', 'Smoke failed; see native report and logs')
-        require(row['trapCategory'] is None and row['stdoutBase64'] == '' and row['stderrBase64'] == '', 'Smoke produced a trap or process output')
-        receipt.update(status='pass', checksCompleted=10)
+        if frozen['windows']:
+            args = [compiler, 'build', '--locked']
+            if profile == 'release':
+                args.append('--release')
+            code, _, errors = command(args, 'build')
+            require(code == 0 and not errors, 'Fixture build failed; see retained logs')
+            image = mirror / 'build/browniec.exe'
+            receipt['nativeImageSha256'] = sha(image.read_bytes())
+            receipt['nativeCommandAttempted'] = True
+            code, stdout, errors = command([image], 'native', timeout=60)
+            receipt['nativeImagesReported'] = 1
+            require(code == 0 and not stdout and not errors, f'Fixture exited {code}; see retained logs')
+        else:
+            args = ['test', '--native', '--capture-output', '--json', '--locked', '--exact', IDENTITY]
+            if profile == 'release':
+                args.append('--release')
+            receipt['nativeCommandAttempted'] = True
+            code, raw, errors = command([compiler, *args], 'native')
+            (output / 'native.json').write_bytes(raw)
+            report = json.loads(raw)
+            receipt.update(nativeReport=report, nativeReportSha256=sha(raw))
+            require(report['schemaVersion'] == 'fairyc.test-report/v4' and report['engine'] == 'native', 'Unexpected report schema/engine')
+            require(report['target'] == frozen['nativeTarget'] and report['profile'] == profile and report['lock'] == 'verified', 'Unexpected report target/profile/lock')
+            require(type(report['count']) is int and report['count'] == 1 and len(report['tests']) == 1, 'Smoke requires exactly one reported native group')
+            row = report['tests'][0]
+            require(row['identity'] == IDENTITY, 'Unexpected native driver identity')
+            require(type(report['passed']) is int and type(report['failed']) is int and
+                    report['passed'] + report['failed'] == 1, 'Invalid native report totals')
+            receipt['nativeImagesReported'] = 1
+            require(code == 0 and not errors and report['status'] == 'ok' and
+                    report['passed'] == 1 and report['failed'] == 0 and row['outcome'] == 'passed', 'Smoke failed; see native report and logs')
+            require(row['trapCategory'] is None and row['stdoutBase64'] == '' and row['stderrBase64'] == '', 'Smoke produced a trap or process output')
+        require(sha(lock.read_bytes()) == lock_hash, 'Fixture lock changed during verification')
+        receipt.update(status='pass', checksCompleted=len(CHECKS), fixtureLockSha256=lock_hash)
     except Exception as error:
         receipt.update(status='error', error=str(error))
     finally:
@@ -282,8 +323,8 @@ def main():
                   recordedAt=datetime.now(timezone.utc).isoformat(), runDirectory=str(run),
                   profiles=profiles, limits=LIMITS, smokeOnly=True, nativeOverrides=False,
                   stack='toolchain default; CL/_CL_/LINK overrides rejected',
-                  nativeTimeoutSeconds=60, plannedImagesPerProfile=1, checksPerImage=10,
-                  accounting='1 native image / 10 ordered checks per profile; fail-fast, not 10 native groups')
+                  nativeTimeoutSeconds=60, plannedImagesPerProfile=1, checksPerImage=len(CHECKS),
+                  accounting='One fail-fast native image per profile')
     for profile in profiles:
         output = run / profile
         output.mkdir()
@@ -317,7 +358,7 @@ def main():
         write(run / 'receipt.json', result)
     for profile in profiles:
         receipt = json.loads((run / profile / 'receipt.json').read_bytes())
-        detail = '1 native image / 10 checks; fail-fast' if receipt['status'] == 'pass' else 'see receipt; completed checks unknown'
+        detail = f'1 native image / {len(CHECKS)} checks; fail-fast' if receipt['status'] == 'pass' else 'see receipt; completed checks unknown'
         print(f'SMOKE {profile}: {receipt["status"]}; {detail}', flush=True)
     return 0 if result['status'] == 'pass' else 1
 

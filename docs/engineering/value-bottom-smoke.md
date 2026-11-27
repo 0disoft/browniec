@@ -9,9 +9,8 @@ python tools/verify-value-bottom-smoke.py --profile release
 ```
 
 The default runs development and release concurrently in disjoint locked native
-mirrors. Each profile builds **one native image calling ten reviewed bottom
-checks in order**, instead of ten isolated images. Native accounting remains one
-passed driver with ten completed checks; it does not report ten native groups.
+mirrors. Each profile builds one native image that runs 13 selected checks in
+order. The receipt records the image count and the number of checks completed.
 
 ## Frozen inputs and selection
 
@@ -20,11 +19,16 @@ The tool snapshots current production sources, `fairy.toml`, `fairy.lock`,
 pinned compiler checksum, uses default stacks and rejects CL/_CL_/LINK overrides.
 Production inventory is discovered from that snapshot rather than a fixed count.
 
-The ten check names form an explicit allowlist. Missing/duplicate tests, effects
-annotations and driver collisions reject before native work; new tests need an
-intentional selection review. Comments and quoted guest programs cannot spoof
-test declarations. Original test bytes remain an exact prefix; only an ordinary
-same-module driver calling the selected functions is appended.
+The explicit allowlist controls which checks run. Missing selected tests,
+duplicate declarations, effects annotations and driver collisions reject before
+building. Later tests can coexist with the allowlist and run only after explicit
+selection. Declaration checks ignore comments and quoted guest programs.
+
+On Windows the tool freezes the production clock companion and generates an
+ordinary fixture executable so Fairy C's Windows build can link it. The fixture
+rewrites the test module header, removes test annotations from declarations and
+appends the selected calls. The original test remains intact in the snapshot.
+The generated project receives its own lock before the locked build.
 
 Each invocation creates a fresh directory under `build/value-bottom-smoke/`.
 Read-only inputs, manifests, compiler identity, generated-driver hashes, exact
@@ -36,18 +40,22 @@ pass with empty process output and no native trap.
 ## Execution limits
 
 This is an optional fail-fast smoke check. It shares process/allocator state,
-adds a call frame and applies one default 60-second execution timeout to all ten
+adds a call frame and shares one 60-second execution timeout across all 13
 checks. A failed or interrupted run does not claim a completed-check count.
 The separate 900-second compiler-command ceiling includes compilation.
 
 Keep isolated depth, process, I/O, timeout and leak checks. This command does
 not replace `tools/verify-value-bottom.py`, the default-stack 32/33 fixture or
-full-profile/platform conformance. Build/execution invocations decrease from
-ten to one per profile (90% fewer); no same-workload timing speedup was measured.
+full-profile/platform conformance. One image per profile runs the 13 checks.
 
 ## Executed evidence
 
-Tool `9981a13` passed development and release on the current
+Windows development and /O2 each built a locked fixture with the production
+clock companion and completed all 13 checks with exit 0 and empty process
+output. The receipts record input, lock and executable hashes.
+Local receipt: `build/value-bottom-smoke/20261127T104916Z-xwhjkjyk/receipt.json`.
+
+The earlier tool `9981a13` passed development and release on the current
 loop-integrated source. Each profile executed one driver and all ten checks;
 the concurrent invocation took 43.897 seconds including locked preparation.
 All 221 inputs match checkout and Git raw bytes. A separate tiny native fixture
