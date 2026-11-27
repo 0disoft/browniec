@@ -17,6 +17,7 @@ import functions as signatures;
 import value_properties as properties;
 import value_type_source as annotations;
 import value_view_source as view_source;
+import value_source_headers as headers;
 import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
@@ -429,7 +430,7 @@ fn void typed_nested_lowering_fuel(){
     assert(false);
 }
 
-fn void typed_statement_terminator_fuel(ref u8[] guest,usize semicolon){
+fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator){
     let usize allowance=10000000;
     var usize remaining=allowance;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut remaining).is_ok);
@@ -438,7 +439,7 @@ fn void typed_statement_terminator_fuel(ref u8[] guest,usize semicolon){
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
 
     // After this token the remaining work consists of whole metadata batches.
-    // Remove them until the lexer falls one unit short while leaving the semicolon.
+    // Remove them until the lexer falls one unit short while leaving the terminator.
     var usize offered=cost-1;
     while(offered>=budget::limit()){
         var usize short=offered;
@@ -446,7 +447,7 @@ fn void typed_statement_terminator_fuel(ref u8[] guest,usize semicolon){
             case .ok(_):{assert(false);return;}case .err(e):{e}
         };
         assert(stopped.kind==4);
-        if(stopped.offset==semicolon && short==0){return;}
+        if(stopped.offset==terminator && short==0){return;}
         offered-=budget::limit();
     }
     assert(false);
@@ -464,6 +465,39 @@ fn void typed_statement_fuel(){
     let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
     typed_statement_terminator_fuel(returned,returned.len-tail.len);
     typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
+}
+
+fn void typed_loop_compile_budget(){
+    let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(source,ref mut cursor).is_ok);
+    let usize start=cursor.cursor;
+    let usize allowance=4096;var usize remaining=allowance;
+    let usize deadline=100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let Result<usize,errors::Error> result=headers::pure_with_budget(source,ref cursor,41,deadline,ref mut remaining);
+    let usize checkpoints=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(result){case .ok(at):{at==source.len-1}case .err(_):{false}});
+    let usize cost=allowance-remaining;
+    assert(cost>0 && checkpoints>0 && cursor.begin==0 && cursor.cursor==start);
+    var usize short=cost-1;
+    assert(switch(headers::pure_with_budget(source,ref cursor,41,0,ref mut short)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(short==0 && cursor.begin==0 && cursor.cursor==start);
+    var usize exact=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints);};
+    let Result<usize,errors::Error> expired=headers::pure_with_budget(source,ref cursor,41,deadline,ref mut exact);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(cursor.begin==0 && cursor.cursor==start);
+    exact=cost;
+    assert(headers::pure_with_budget(source,ref cursor,41,0,ref mut exact).is_ok && exact==0);
+
+    let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
+    let ref u8[] tail=b"} /* counted trivia */ }";
+    typed_statement_terminator_fuel(loop,loop.len-tail.len);
 }
 
 fn void typed_annotation_fuel(){
@@ -750,6 +784,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
+    typed_loop_compile_budget();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();

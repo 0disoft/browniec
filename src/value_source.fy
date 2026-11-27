@@ -947,8 +947,8 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
 fn Result<usize,errors::Error> checked_post(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
-    let usize at=s.begin;let usize checked=headers::pure(source,s,41)?;
-    let usize deadline=compile_budget.deadline;
+    let usize at=s.begin;let usize deadline=compile_budget.deadline;
+    discard headers::pure_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     if(!context::assignment_ahead_with_budget(source,s,deadline,ref mut compile_budget.fuel)?){return .err(errors::make(2,at));}
     let usize index=locals::find(source,ref state.names,s.begin,s.end);
     if(index==64 || state.bindings[index]!=0){return .err(wrong(at));}
@@ -959,6 +959,7 @@ fn Result<usize,errors::Error> checked_post(ref mut LowerBudget compile_budget,r
 fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,usize f,usize depth,bool staged,usize at){
+    let usize deadline=compile_budget.deadline;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
@@ -969,9 +970,9 @@ fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile
     var bindings::State candidate_state=*state;
     let usize entry=candidate_flow.frames[candidate_flow.depth-1].entry;
     discard branches::select(candidate,ref mut candidate_state,ref fork_paths,entry,at)?;
-    discard lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=block(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,f,depth+1,staged)?;
-    discard lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(!terminal){discard looping::transfer(candidate,ref mut candidate_state,ref mut fork_paths,candidate_flow,false,at)?;}
     return .ok(0);
 }
@@ -981,10 +982,12 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool classic,bool staged,bool diagnose_tail){
     discard check_depth(compile_budget,depth,s.begin)?;
     let usize at=s.begin;let usize outer=name_count(state);let usize pool=branches::mark(paths);
-    let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
+    let usize deadline=compile_budget.deadline;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
     if(classic){
-        let usize checked=headers::pure(source,s,59)?;
-        if(s.kind==59){let usize empty=lexer::next(source,s)?;}
+        discard headers::pure_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
+        if(s.kind==59){discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
         else if(word(source,s,b"let") || word(source,s,b"var")){
             let usize declared=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?;
             if(state.bindings[declared]!=0){return .err(wrong(at));}
@@ -999,13 +1002,13 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         if(needs_entry){discard branches::save(ref mut entry,state,s.begin)?;}
     }
     let usize head=position(unit);let usize level=looping::begin(unit,state,paths,flow,head,classic,at)?;
-    if(classic){let usize pure=headers::pure(source,s,59)?;}
+    if(classic){discard headers::pure_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;}
     var usize test=0;
     if(classic && s.kind==59){test=ir::boolean(ref mut unit.body,true,at)?;}
     else{
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
         if(condition.bottom){
-            discard lexer::punctuation(source,s,41)?;
+            discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
             discard looping::infer(unit,paths,flow,128,256,at)?;
             let bool continues=looping::finish(unit,state,paths,flow,128,256,at)?;
@@ -1016,17 +1019,17 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         test=context::as_scalar(unit,state,condition,at)?;
     }
     if(register_type(unit,test)!=2){return .err(wrong(at));}
-    let usize separator=lexer::punctuation(source,s,if(classic){59}else{41})?;
+    discard lexer::punctuation_with_budget(source,s,if(classic){59}else{41},deadline,ref mut compile_budget.fuel)?;
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize condition=branches::save(paths,state,at)?;
     let bool has_post=classic && s.kind!=41;let lexer::State post=lexer::snapshot(s);
     if(classic){
         if(has_post){let usize checked=checked_post(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?;}
-        else{let usize empty=lexer::next(source,s)?;}
+        else{discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
     }
-    let usize brace=lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-    let usize close=lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(!terminal){let usize repeated=looping::transfer(unit,state,paths,flow,false,at)?;}
     if(classic){
         let bool reachable=looping::post(unit,state,paths,flow,at)?;

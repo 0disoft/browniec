@@ -4,11 +4,17 @@ import lexer as lexer;
 import value_probe_work as probes;
 import ir as ir;
 import errors as errors;
+import metadata_budget as budget;
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}
 // Match the existing pure scalar classic-for contract before emitting anything.
 // Nested parentheses are permitted; source control, calls and typed projections
 // are not. This lookahead validates no IR and never grants source authority.
 pub fn Result<usize,errors::Error> pure_raw(ref u8[] source,ref lexer::State cursor,u8 terminator){
+    var usize fuel=budget::unlimited();
+    return pure_with_budget(source,cursor,terminator,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> pure_with_budget(ref u8[] source,ref lexer::State cursor,
+    u8 terminator,usize deadline,ref mut usize fuel){
     var lexer::State look=lexer::snapshot(cursor);var usize parens=0;var bool name=false;
     while(look.kind!=0){
         if(parens==0 && look.kind==terminator){return .ok(look.begin);}
@@ -20,7 +26,7 @@ pub fn Result<usize,errors::Error> pure_raw(ref u8[] source,ref lexer::State cur
         }
         if(look.kind==40){if(name){return .err(errors::make(3,look.begin));}parens+=1;}
         else if(look.kind==41){if(parens==0){return .err(errors::make(2,look.begin));}parens-=1;}
-        name=look.kind==2;let usize next=lexer::next(source,ref mut look)?;
+        name=look.kind==2;discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
     }return .err(errors::make(2,look.begin));
 }
 pub struct Scratch { usize code; usize registers; usize constants; }

@@ -240,7 +240,10 @@ its cursor only after all four tokens have been accepted. Assignment lookahead,
 operators and terminators use the same metered lexer for scalar, owning and
 view destinations, including assignments in loop headers. Return, discard and
 expression statements also meter their consumed keywords and punctuation,
-including trivia following the statement terminator.
+including trivia following the statement terminator. Classic for-header
+lookahead charges each lexer visit across the initializer, condition and
+post-expression. While and for lowering use the same balance for header and
+body delimiters, including validation of a body reached only for diagnostics.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.
