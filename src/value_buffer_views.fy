@@ -62,7 +62,7 @@ fn Result<usize,Error> header(ref Pool pool){
     let usize one=1;var u8 index=0;
     while(index<32){let Row row=get(pool,index as usize);
         if(row.live){
-            if(row.generation==0 || row.binding>=512 || row.serial==0 || row.owner_binding>=512 ||
+            if(row.generation==0 || row.binding>=512 || row.serial==0 || row.owner_binding>roots::input_binding() ||
                 row.owner_slot>=16 || row.owner_generation==0){return .err(.State);}
             let usize word=row.binding/64;let usize bit=one<<(row.binding%64);
             if((bindings[word]&bit)!=0){return .err(.State);}bindings[word]|=bit;

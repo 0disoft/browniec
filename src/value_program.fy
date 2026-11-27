@@ -26,14 +26,20 @@ pub fn bool present(ref Program p){return vec::len<Snapshot>(ref p.snapshots)==1
 // No caller-supplied proof or runtime backing participates in admission. Typed
 // instructions use the complete value verifier, without a legacy opcode gate.
 // Finish the large verifier result before introducing owning return slots.
-fn Result<reborrows::Sites,Error> inspect(ref values::Program unit){
-    return switch(verifier::inspect_values(unit)){
+fn Result<reborrows::Sites,Error> inspect(ref values::Program unit,bool input){
+    return switch(if(input){verifier::inspect_input_values(unit)}else{verifier::inspect_values(unit)}){
         case .ok(proof):{.ok(proof.loans)}
         case .err(e):{.err(Error{.layout=false,.code=e})}
     };
 }
 pub fn Result<Program,Error> retain(ref values::Program unit){
-    let reborrows::Sites loans=inspect(unit)?;
+    return retain_entry(unit,false);
+}
+pub fn Result<Program,Error> retain_input(ref values::Program unit){
+    return retain_entry(unit,true);
+}
+fn Result<Program,Error> retain_entry(ref values::Program unit,bool input){
+    let reborrows::Sites loans=inspect(unit,input)?;
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count)){
@@ -53,6 +59,11 @@ fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,rebor
 }
 pub fn ref values::Program code(ref Program p){
     let ref Snapshot snapshot=vec::at<Snapshot>(ref p.snapshots,0);return ref snapshot.code;
+}
+pub fn bool accepts_input(ref Program p){
+    if(!present(p)){return false;}
+    let ref ir::Program body=ref code(p).body;
+    return body.arities[body.entry]==1;
 }
 pub fn ref frames::Plan layout(ref Program p){
     let ref Snapshot snapshot=vec::at<Snapshot>(ref p.snapshots,0);return ref snapshot.layout;

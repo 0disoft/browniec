@@ -137,6 +137,8 @@ unsafe extern C fn u32 begin_compile_input_raw(ptr mut void owner,ptr mut void i
 @link_name("bc_runtime_engine_call") unsafe extern C fn u32 call_raw(ptr mut void owner,u32 operation,usize id,usize argument);
 @link_name("bc_runtime_engine_call_until")
 unsafe extern C fn u32 call_until_raw(ptr mut void owner,u32 operation,usize id,usize argument,usize deadline);
+@link_name("bc_runtime_engine_prepare_value_input")
+unsafe extern C fn u32 prepare_value_input_raw(ptr mut void owner,usize id,usize bytes,usize deadline,ptr u8 data,usize length);
 @link_name("bc_runtime_engine_compile_output") unsafe extern C fn u32 compile_output_raw(ptr mut void owner,ptr mut void incoming,usize limit,u32 mode,usize deadline);
 @link_name("bc_runtime_engine_instance_output") unsafe extern C fn u32 instance_output_raw(ptr mut void owner,usize program,ptr mut void input,usize budget,usize limit,u32 allowed,usize deadline);
 @link_name("bc_runtime_engine_output_preflight") unsafe extern C fn u32 output_preflight_raw(ptr mut void owner,usize instance);
@@ -708,13 +710,17 @@ fn Result<usize,Error> check_compile_image(ref ir::Program code,policy_limits::C
 // Check-only entry admission. Input bytes and executable ownership are outside
 // this operation. It cannot allocate an Instance or dispatch an instruction.
 pub fn Result<usize,Error> check_value_input(ref Engine e,ref u8[] source){
+    discard admit_value_input(e,source)?;
+    return prove_value_input(source);
+}
+fn Result<usize,Error> admit_value_input(ref Engine e,ref u8[] source){
     let u32 access=unsafe{control_access_raw(e as ptr void)};
     if(access!=0){return .err(error(access));}
     if(e.meta.closed){return .err(error(2));}
     if(e.meta.poisoned){return .err(error(14));}
     if(e.meta.configured){return .err(error(5));}
     if(source.len>sources::source_limit()){return .err(error(8));}
-    return prove_value_input(source);
+    return .ok(0);
 }
 fn Result<usize,Error> prove_value_input(ref u8[] source){
     let unit=switch(value_source::compile_input(source)){
@@ -728,6 +734,17 @@ fn Result<usize,Error> prove_value_input(ref u8[] source){
 fn Error value_input_error(errors::Error e){
     if(e.kind==15){return error(6);}
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
+}
+
+pub fn Result<usize,Error> compile_value_input(ref mut Engine e,ref u8[] source){
+    discard admit_value_input(e,source)?;
+    let unit=switch(value_source::compile_input(source)){
+        case .ok(v):{v}case .err(e):{return .err(value_input_error(e));}
+    };
+    let value_programs::Program retained=switch(value_programs::retain_input(ref unit)){
+        case .ok(v):{v}case .err(e):{return .err(value_input_error(e.code));}
+    };
+    return retain_values(e,retained);
 }
 
 // Adopt an already proved immutable typed Program into the same registry as
@@ -1321,6 +1338,12 @@ pub fn Result<Event,Error> prepare_value_instance(ref mut Engine e,usize instanc
 // Zero disables the deadline. Nonzero values use the OS monotonic tick domain.
 pub fn Result<Event,Error> prepare_value_instance_until(ref mut Engine e,usize instance,usize bytes,usize deadline){
     let u32 s=unsafe{call_until_raw(e as ptr mut void,14,instance,bytes,deadline)};
+    discard result(e,s)?;
+    return .ok(e.meta.event);
+}
+// Copy the input once into the invocation before returning to the host.
+pub fn Result<Event,Error> prepare_value_input(ref mut Engine e,usize instance,usize bytes,usize deadline,ref u8[] data){
+    let u32 s=unsafe{prepare_value_input_raw(e as ptr mut void,instance,bytes,deadline,data as ptr u8,data.len)};
     discard result(e,s)?;
     return .ok(e.meta.event);
 }
@@ -3017,7 +3040,7 @@ fn u32 cancel_output_owner(ref mut vec::Vec<machines::Machine> saved,usize deadl
     };
 }
 fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
-    ref mut vec::Vec<Output> owners,usize id,usize bytes,usize deadline){
+    ref mut vec::Vec<Output> owners,usize id,usize bytes,usize deadline,bool has_input,ref u8[] input){
     if(m.configured || bytes==0 || bytes>m.heap.instance_limit){return failed(m,1);}
     let usize ii=switch(instance_index(instances,id)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let Instance before=*vec::at<Instance>(instances,ii);
@@ -3026,7 +3049,9 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
         case .ok(i):{i}case .err(_):{return contain_execution_fault(m,programs,instances,owners);}
     };
     let ref Program program=vec::at<Program>(programs,pi);
-    if(!value_programs::present(ref program.values) || before.input_bound){return failed(m,1);}
+    if(!value_programs::present(ref program.values) || before.input_bound ||
+        value_programs::accepts_input(ref program.values)!=has_input){return failed(m,1);}
+    if(input.len>input_bytes::hard_limit()){return failed(m,8);}
     if(program.pins==0 || program_variants(program)!=1 || before.output_owned ||
         before.output_bytes!=0 || output_index(owners,id).is_ok || !instance_payload_intact(m,ref before) ||
         vec::len<Output>(owners)>=vec::capacity<Output>(owners)){
@@ -3043,7 +3068,9 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
     };
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
     if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return failed(m,6);}
-    let value_invocations::Invocation invocation=switch(value_invocations::prepare(ref program.values,before.fuel,65536,limits)){
+    let value_invocations::Invocation invocation=switch(if(has_input){
+        value_invocations::prepare_input(ref program.values,before.fuel,65536,limits,input)
+    }else{value_invocations::prepare(ref program.values,before.fuel,65536,limits)}){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return failed(m,6);}
             m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return 4;
@@ -3253,7 +3280,7 @@ fn u32 release_control_inner(ref mut Meta m,usize bytes){
 }
 fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Program> scratch,
     ref mut vec::Vec<Instance> v,ref mut vec::Vec<BoundInput> inputs,ref mut vec::Vec<BoundInput> input_scratch,
-    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,u32 operation,usize id,usize argument,usize deadline){
+    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,u32 operation,usize id,usize argument,usize deadline,ref u8[] input){
     if(operation==1){return instance_inner(m,p,v,id,argument);}
     if(operation==2){return release_inner(m,p,scratch,v,outputs,id);}
     if(operation==3){return destroy_instance_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,id);}
@@ -3267,7 +3294,7 @@ fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Ve
     if(operation==11){return claim_host_inner(m,p,v,outputs,output_scratch,id,argument);}
     if(operation==12){return reserve_control_inner(m,argument);}
     if(operation==13){return release_control_inner(m,argument);}
-    if(operation==14){return prepare_value_inner(m,p,v,outputs,id,argument,deadline);}
+    if(operation==14 || operation==15){return prepare_value_inner(m,p,v,outputs,id,argument,deadline,operation==15,input);}
     return failed(m,1);
 }
 // After the last epoch, only bounded owner maintenance may run, under the
@@ -3284,7 +3311,7 @@ fn u32 maintenance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec:
     if(operation!=2 && operation!=3 && operation!=4 && operation!=6 && operation!=7 && operation!=8 && operation!=13){
         let u32 unavailable=if(m.poisoned){14}else{8};return failed(m,unavailable);
     }
-    let u32 status=dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument,0);
+    let u32 status=dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument,0,b"");
     settle_poisoned_compile(m,jobs,selected,input,candidate);
     return status;
 }
@@ -3390,7 +3417,7 @@ pub fn void retain_native_bindings(){
             ref mut bound_scratch,ref mut outputs,ref mut output_scratch,ref mut jobs,ref mut input,ref mut selected,ref mut candidate,1,1,8,0,0);
     }
     unsafe{binding_raw(4)};discard compile_inner(ref mut m,ref mut p,ref mut input,0,0);
-    unsafe{binding_raw(5)};discard dispatch_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,8,0,0,0);
+    unsafe{binding_raw(5)};discard dispatch_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,8,0,0,0,b"");
     unsafe{binding_raw(21)};discard compile_preflight_inner(ref mut m,ref p,0,0,0);
     unsafe{binding_raw(6)};let vec::Vec<Program> empty_programs=reset_program_storage(p);
     unsafe{binding_raw(7)};let vec::Vec<Instance> empty_instances=reset_instance_storage(v);

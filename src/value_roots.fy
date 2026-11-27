@@ -28,6 +28,8 @@ pub enum EqualStatus { Pending; Equal; Different; }
 pub struct Snapshot { usize count; usize used; usize peak; usize next; bool closed; }
 // Logical policy charges, not native sizeof/RAM. Setup includes bounded failure
 // sweeping of all sixteen roots, without guest code or further Fuel admission.
+// Frame bindings use 0..511. The one native input root is separate.
+pub fn usize input_binding(){return 512;}
 pub fn usize metadata_charge(){return 4096;}
 pub fn usize setup_cost(){return 32768;}
 pub fn usize move_cost(){return 1024;}
@@ -79,7 +81,7 @@ fn Result<usize,Error> ready(ref State s,ref vec::Vec<bytes::Buffer> roots,ref v
     var usize occupied=0;var usize i=0;let usize one=1;
     while(i<16){let Row row=s.rows[i];
         if(i<count){
-            if(row.serial==0 || row.binding>=512 || row.slot>=16 || row.generation==0 ||
+            if(row.serial==0 || row.binding>input_binding() || row.slot>=16 || row.generation==0 ||
                 (s.next!=0 && row.serial>=s.next) || (occupied&(one<<row.slot))!=0){return .err(.State);}
             // accounted authenticated every table slot above. Immutable s and
             // synchronous checks keep that proof valid throughout this scan;
@@ -122,7 +124,7 @@ pub fn Result<usize,Error> release_metadata(ref mut State s,ref vec::Vec<bytes::
     s.ledger=ledger;s.external-=charge;return .ok(used);
 }
 fn bool available(ref State s,ref vec::Vec<bytes::Buffer> roots,usize binding){
-    if(binding>=512){return false;}var usize i=0;while(i<vec::len<bytes::Buffer>(roots)){
+    if(binding>input_binding()){return false;}var usize i=0;while(i<vec::len<bytes::Buffer>(roots)){
         if(s.rows[i].binding==binding){return false;}i+=1;
     }return true;
 }
@@ -135,7 +137,7 @@ fn Result<usize,Error> resolve_mode(ref State s,ref vec::Vec<bytes::Buffer> root
 // and vectors. Reuse only across synchronous lookups, before any mutation.
 fn Result<usize,Error> resolve_prepared(ref State s,ref vec::Vec<bytes::Buffer> roots,
     usize count,usize serial,usize binding,bool writing){
-    if(serial==0 || binding>=512){return .err(.Binding);}
+    if(serial==0 || binding>input_binding()){return .err(.Binding);}
     var usize i=0;while(i<count){let Row row=s.rows[i];
         if(row.serial==serial){
             if(row.binding!=binding){return .err(.Binding);}
@@ -143,7 +145,7 @@ fn Result<usize,Error> resolve_prepared(ref State s,ref vec::Vec<bytes::Buffer> 
             // Unchanged state/vectors keep that proof local to these lookups;
             // retain the additional writable gate and actual backing checks.
             let owners::Owner owner=s.table.slots[row.slot];
-            if(writing && owner.reading){return .err(.State);}
+            if(writing && (owner.reading || binding==input_binding())){return .err(.State);}
             let ref bytes::Buffer root=vec::at<bytes::Buffer>(roots,i);
             if(bytes::len(root)!=owner.length || bytes::capacity(root)!=owner.capacity){return .err(.State);}
             return .ok(i);
@@ -500,7 +502,7 @@ pub fn Result<usize,Error> append_from(ref mut State s,ref mut vec::Vec<bytes::B
 pub fn Result<usize,Error> move(ref mut State s,ref mut vec::Vec<bytes::Buffer> roots,
     ref mut vec::Vec<bytes::Buffer> scratch,usize serial,usize source,usize destination,ref mut usize fuel){
     let usize paid=pay(move_cost(),fuel)?;let usize i=resolve(s,roots,scratch,serial,source)?;
-    if(!available(s,roots,destination)){return .err(.Binding);}
+    if(destination>=input_binding() || !available(s,roots,destination)){return .err(.Binding);}
     let bytes::Buffer root=take(roots,scratch,i);var usize handoff_fuel=transfer::cost();
     var bool accepted=true;
     let bytes::Buffer moved=switch(transfer::handoff(root,owners::Token{.slot=s.rows[i].slot,.generation=s.rows[i].generation},ref s.table,ref s.ledger,ref s.closing,ref mut handoff_fuel)){
@@ -549,7 +551,7 @@ pub fn Result<usize,Error> drain(ref mut State s,ref mut vec::Vec<bytes::Buffer>
 pub fn Result<usize,Error> rebind_read(ref mut State s,ref vec::Vec<bytes::Buffer> roots,
     ref vec::Vec<bytes::Buffer> scratch,usize serial,usize source,usize destination){
     let usize i=resolve_mode(s,roots,scratch,serial,source,false)?;
-    if(source==destination || !available(s,roots,destination)){return .err(.Binding);}
+    if(source>=input_binding() || destination>=input_binding() || source==destination || !available(s,roots,destination)){return .err(.Binding);}
     let Row row=s.rows[i];
     let owners::Owner owner=switch(owners::describe(ref s.table,owners::Token{.slot=row.slot,.generation=row.generation})){
         case .ok(v):{v}case .err(_):{return .err(.State);}

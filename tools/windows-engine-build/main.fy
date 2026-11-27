@@ -150,12 +150,48 @@ fn void typed_input_check(){
     assert(engine::destroy(ref mut e).is_ok);
 }
 
+fn void typed_input_execution(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 0;}if(!text::valid_utf8(data)){return 255;}return data[0] as i32;}";
+    let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
+    let usize first=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize second=checked_id(engine::create_instance(ref mut e,program,4000000));
+    assert(!engine::prepare_value_instance(ref mut e,first,1048576).is_ok);
+    assert(!engine::prepare_value_input(ref mut e,first,1,0,b"*").is_ok);
+    assert(!engine::prepare_value_input(ref mut e,first,1048576,clock::now(),b"*").is_ok);
+    assert(instance_bytes(ref e)==0);
+    var u8[1] caller=[42;1];
+    assert(checked_event(engine::prepare_value_input(ref mut e,first,1048576,0,ref caller)).kind==4);
+    caller[0]=77;
+    assert(checked_event(engine::prepare_value_input(ref mut e,second,1048576,0,ref caller)).kind==4);
+    caller[0]=0;
+    assert(checked_event(engine::step_instance(ref mut e,first,1)).kind==4);
+    let engine::Event second_result=checked_event(engine::step_instance(ref mut e,second,64));
+    let engine::Event first_result=checked_event(engine::step_instance(ref mut e,first,64));
+    assert(first_result.kind==1 && first_result.value==42);
+    assert(second_result.kind==1 && second_result.value==77);
+    assert(first_result.remaining==second_result.remaining && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,first).is_ok && engine::destroy_instance(ref mut e,second).is_ok);
+
+    let usize empty=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize cancelled=checked_id(engine::create_instance(ref mut e,program,4000000));
+    assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
+    assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
+    let engine::Event stopped=checked_event(engine::cancel_ready(ref mut e,cancelled));
+    assert(stopped.kind==3 && stopped.value==0);
+    let engine::Event empty_result=checked_event(engine::step_instance(ref mut e,empty,64));
+    assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,empty).is_ok && engine::destroy_instance(ref mut e,cancelled).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
     typed_deadline();
     typed_deadline_inside_batch();
     typed_input_check();
+    typed_input_execution();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};

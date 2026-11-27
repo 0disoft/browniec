@@ -20,6 +20,7 @@ import slice_reborrow_vm as children;
 import slice_reborrow_context as context;
 import ir as ir;
 import errors as errors;
+import runtime_input as input_bytes;
 import std::bytes as bytes;
 import std::vec as vec;
 
@@ -133,7 +134,16 @@ fn Result<vec::Vec<usize>,errors::Error> frame_words(usize first){
 
 pub fn Result<Invocation,errors::Error> prepare(ref programs::Program program,
     usize fuel,usize array_limit,growth::Limits limits){
-    if(!programs::present(program)){return .err(errors::make(5,0));}
+    return prepare_entry(program,fuel,array_limit,limits,false,b"");
+}
+pub fn Result<Invocation,errors::Error> prepare_input(ref programs::Program program,
+    usize fuel,usize array_limit,growth::Limits limits,ref u8[] input){
+    return prepare_entry(program,fuel,array_limit,limits,true,input);
+}
+fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
+    usize fuel,usize array_limit,growth::Limits limits,bool has_input,ref u8[] input){
+    if(!programs::present(program) || programs::accepts_input(program)!=has_input){return .err(errors::make(5,0));}
+    if(input.len>input_bytes::hard_limit()){return .err(errors::make(13,0));}
     let ref ir::Program body=ref programs::code(program).body;
     let bool aggregates=body.arrays.count!=0 || body.records.count!=0;
     let usize arena=if(aggregates){array_limit}else{0};
@@ -174,8 +184,8 @@ pub fn Result<Invocation,errors::Error> prepare(ref programs::Program program,
     var usize remaining=values::setup(program,ref mut frame_state,ref mut root_state,ref mut frame_data,
         ref mut frame_scratch,ref mut root_data,ref mut root_scratch,budget.values,fuel-preparation)?;
     var vec::Vec<views::Pool> pool=vec::empty<views::Pool>();
-    switch(view_runtime::setup(body,ref mut pool,ref frame_state,ref mut root_state,
-        ref root_data,ref root_scratch,budget.values,ref mut remaining)){
+    switch(open_views(program,has_input,input,ref mut pool,ref frame_state,ref mut root_state,
+        ref mut root_data,ref mut root_scratch,budget.values,ref mut remaining)){
         case .ok(_):{}case .err(e):{
             discard values::finish_views(ref mut frame_state,ref mut root_state,ref mut frame_data,
                 ref mut frame_scratch,ref mut root_data,ref mut root_scratch,ref mut pool,.err(values::failure(e,0)));
@@ -189,6 +199,18 @@ pub fn Result<Invocation,errors::Error> prepare(ref programs::Program program,
         .return_pcs=return_pcs,.return_dsts=return_dsts,.functions=functions,.list_cells=list_cells,
         .list_scratch=list_scratch,.place_state=place_state,.frames=frame_state,.roots=root_state,
         .frame_data=frame_data,.frame_scratch=frame_scratch,.root_data=root_data,.root_scratch=root_scratch,.views=pool});
+}
+
+fn Result<usize,frames::Error> open_views(ref programs::Program program,bool has_input,ref u8[] input,
+    ref mut vec::Vec<views::Pool> pool,ref vec::Vec<frames::State> frame_state,
+    ref mut vec::Vec<roots::State> root_state,ref mut vec::Vec<bytes::Buffer> root_data,
+    ref mut vec::Vec<bytes::Buffer> root_scratch,growth::Limits limits,ref mut usize remaining){
+    let ref ir::Program body=ref programs::code(program).body;
+    discard view_runtime::setup(body,pool,frame_state,root_state,root_data,root_scratch,limits,remaining)?;
+    if(!has_input){return .ok(0);}
+    let usize encoded=programs::code(program).parameters[body.register_starts[body.entry]] as usize;
+    if(encoded<17 || encoded>32){return .err(.State);}
+    return view_runtime::bind_input(encoded-17,input,pool,frame_state,root_state,root_data,root_scratch,limits,remaining);
 }
 
 // The sidecar only projects disjoint field addresses. Policy, dispatch, and

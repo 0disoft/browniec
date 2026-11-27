@@ -15,6 +15,7 @@ import std::vec as vec;
 // Private descriptors occupy their own invocation-local vector, never canonical
 // value slots or guest words. Only authenticated frame*16+id bindings select them.
 pub fn bool present(ref ir::Program p){
+    if(p.arities[p.entry]==1){return true;}
     var usize pc=0;while(pc<p.count){let u8 op=p.code[pc*8];
         if(value_ir::view_operation(op)){return true;}pc+=1;}return false;
 }
@@ -50,6 +51,29 @@ pub fn Result<usize,frames::Error> setup(ref ir::Program p,ref mut vec::Vec<view
             };return .err(.Allocation);
         }
     };return .ok(0);
+}
+// The retained entry's sole formal authorizes a view, never a Buffer owner.
+pub fn Result<usize,frames::Error> bind_input(usize destination,ref u8[] input,
+    ref mut vec::Vec<views::Pool> pools,ref vec::Vec<frames::State> states,
+    ref mut vec::Vec<roots::State> owners,ref mut vec::Vec<bytes::Buffer> data,
+    ref mut vec::Vec<bytes::Buffer> scratch,growth::Limits limits,ref mut usize fuel){
+    if(destination>=16 || vec::len<views::Pool>(pools)!=1 ||
+        vec::len<frames::State>(states)!=1 || vec::len<roots::State>(owners)!=1){return .err(.State);}
+    let growth::Limits remaining=switch(meter::remaining(vec::at<frames::State>(states,0).used,limits)){
+        case .ok(v):{v}case .err(_):{return .err(.Quota);}
+    };
+    let ref mut roots::State store=vec::at_mut<roots::State>(owners,0);
+    let usize binding=roots::input_binding();
+    let usize serial=switch(roots::insert(store,data,scratch,binding,input,remaining,fuel)){
+        case .ok(v):{v}case .err(e):{return .err(switch(e){
+            case .Fuel:{.Fuel}case .Quota:{.Quota}case .Allocation:{.Allocation}case .Bounds:{.Bounds}
+            case .State:{.State}case .Binding:{.Owner}case .Serial:{.Owner}case .Owners:{.Quota}
+        });}
+    };
+    return switch(views::begin(vec::at_mut<views::Pool>(pools,0),store,data,scratch,serial,binding,
+        destination,0,input.len,fuel)){
+        case .ok(_):{.ok(0)}case .err(e):{.err(failure(e))}
+    };
 }
 // A caller's bindings survive ordinary calls. The departing activation must
 // close every own binding before any return publication or frame reuse.

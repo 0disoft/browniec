@@ -108,7 +108,7 @@ static DWORD WINAPI holding_thread(void *raw){
 }
 static void completion_contention(bc_engine *e){
  bc_engine_ticket ticket;assert(admission(e,&ticket)==0);
- assert(B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,8,0,0)==0);
+ assert(B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,8,0,0,0,(fy_byte_slice){NULL,0})==0);
  held_guard events={CreateEventW(NULL,TRUE,FALSE,NULL),CreateEventW(NULL,TRUE,FALSE,NULL)};
  assert(events.ready&&events.release);HANDLE worker=CreateThread(NULL,0,holding_thread,&events,0,NULL);assert(worker);
  assert(WaitForSingleObject(events.ready,10000)==WAIT_OBJECT_0);

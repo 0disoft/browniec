@@ -224,8 +224,12 @@ The private Engine check accepts an in-memory source with exactly
 check the entry shape and prove its body. Check opens no guest input file,
 retains no Program, creates no Instance, and dispatches no guest instruction.
 
-Input-backed typed execution and interruption within other single-visit bulk
-instructions remain open.
+A trusted unconfigured Engine can also retain a verified byte-input Program.
+Each prepared Instance copies up to 1 MiB once into its own charged readonly
+root. The entry receives a view of that root. Ranges and scans use the
+existing view registry, and cancellation or destruction releases the backing.
+Preparation is synchronous and checks its deadline before publishing the
+Instance. Interruption within single-visit bulk instructions remains open.
 
 ## Verification and follow-up
 

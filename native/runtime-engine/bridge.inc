@@ -177,7 +177,8 @@ uint32_t bc_runtime_engine_take_output(void *raw,uintptr_t instance,void *outgoi
  uint32_t end=bc_abi_guard_leave(owner);if(end)return end;if(s)return s;
  s=B16(&e->f_0,&e->f_3,&e->f_6,&e->f_7,instance,(bc_engine_outputs *)outgoing,&e->f_1);return finish(e,ticket,s);
 }
-uint32_t bc_runtime_engine_call_until(void *raw,uint32_t operation,uintptr_t id,uintptr_t argument,uintptr_t deadline){
+static uint32_t call_with_input(void *raw,uint32_t operation,uintptr_t id,uintptr_t argument,
+                                uintptr_t deadline,fy_byte_slice input){
  bc_engine *e=raw;bc_engine_ticket ticket={0};bc_abi_thread_identity owner;
  uint32_t s=bc_abi_guard_enter(&owner);if(s)return s;
  s=B2(&e->f_0,owner.thread,owner.lifetime);
@@ -188,8 +189,16 @@ uint32_t bc_runtime_engine_call_until(void *raw,uint32_t operation,uintptr_t id,
  }
  if(!s){ticket.owner=owner;ticket.epoch=e->f_0.f_3;}
  uint32_t end=bc_abi_guard_leave(owner);if(end)return end;if(s)return s;
- s=B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,operation,id,argument,deadline);reset_closed(e,operation,s);
+ s=B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,operation,id,argument,deadline,input);reset_closed(e,operation,s);
  return finish(e,ticket,s);
+}
+
+uint32_t bc_runtime_engine_call_until(void *raw,uint32_t operation,uintptr_t id,uintptr_t argument,uintptr_t deadline){
+ return call_with_input(raw,operation,id,argument,deadline,(fy_byte_slice){NULL,0});
+}
+uint32_t bc_runtime_engine_prepare_value_input(void *raw,uintptr_t id,uintptr_t bytes,uintptr_t deadline,
+                                               const uint8_t *data,uintptr_t length){
+ return call_with_input(raw,15,id,bytes,deadline,(fy_byte_slice){data,length});
 }
 
 uint32_t bc_runtime_engine_call(void *raw,uint32_t operation,uintptr_t id,uintptr_t argument){
