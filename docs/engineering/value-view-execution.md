@@ -194,10 +194,13 @@ Program in the registry. Expiry drops the candidate without charging retained
 Program memory. For an Engine created with a policy, both entry modes use
 `compile.deadline_ms` for checking and compiling. An explicit earlier
 deadline narrows that ceiling. The Engine checks source size, lexical token count,
-and emitted instruction, function and register counts against the policy.
-The token check shares the compile deadline, excludes comments, whitespace and
-EOF, and reports the first excess token before lowering. It skips the extra scan
-when the source byte count already bounds the token count. The image check also
+body delimiter depth, and emitted instruction, function and register counts
+against the policy. The source scan shares the compile Fuel and deadline.
+It excludes comments, whitespace and EOF from the token count and excludes the
+outer function brace from the depth count. It reports the first excess token
+or opening delimiter before lowering. It skips the scan when the source byte
+count bounds both counts. Policy checks for semantic and type depth remain open
+on this route. The image check also
 counts distinct types before verification and retention. It merges the interned
 typed catalog with ordinary instruction metadata, counts shared byte views once,
 and includes their u8 element type. The scan uses the same deadline and fixed

@@ -49,6 +49,7 @@ def verify():
     write('token-policy.json', {**policy, 'compile': {**policy['compile'], 'tokens': 18}})
     write('type-policy.json', {**policy, 'compile': {**policy['compile'], 'types': 3}})
     write('fuel-policy.json', {**policy, 'compile': {**policy['compile'], 'fuel': 4096}})
+    write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3}})
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
         'grants': capabilities, 'limits': policy['run'],
@@ -77,8 +78,8 @@ def verify():
         run(f'{profile}-build', COMPILER, 'build', '--locked', *flags)
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
-            'token-policy.json', 'type-policy.json', 'fuel-policy.json', timeout=30)
-        print(f'PASS {profile}: typed compile token, type and lowering Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
+            'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json', timeout=30)
+        print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
 if __name__ == '__main__':

@@ -211,7 +211,7 @@ fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize millisecond
     assert(next==first+1 && engine::release_program(e,next).is_ok && retained_bytes(e)==0);
 }
 
-fn void expect_token_limit(Result<usize,engine::Error> result,usize at){
+fn void expect_source_limit(Result<usize,engine::Error> result,usize at){
     assert(switch(result){
         case .ok(_):{false}
         case .err(e):{e.status==8 && e.diagnostic.code.kind==4 && e.diagnostic.code.offset==at}
@@ -225,10 +225,10 @@ fn void typed_policy_token_limit(){
     var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let ref u8[] plain=b"module main;fn i32 main(){return (42+0+0);}";
     let ref u8[] over=b"module main;fn i32 main(ref u8[] data){return -42;}";
-    expect_token_limit(engine::check_values(ref e,plain),plain.len-1);
-    expect_token_limit(engine::compile_values(ref mut e,plain),plain.len-1);
-    expect_token_limit(engine::check_value_input(ref e,over),over.len-1);
-    expect_token_limit(engine::compile_value_input(ref mut e,over),over.len-1);
+    expect_source_limit(engine::check_values(ref e,plain),plain.len-1);
+    expect_source_limit(engine::compile_values(ref mut e,plain),plain.len-1);
+    expect_source_limit(engine::check_value_input(ref e,over),over.len-1);
+    expect_source_limit(engine::compile_value_input(ref mut e,over),over.len-1);
     unsafe{bc_typed_test_advance_on_read(100000000,deadline,2);};
     expect_compile_timeout(engine::compile_value_input(ref mut e,over));
     unsafe{bc_typed_test_restore_clock();};
@@ -242,6 +242,31 @@ fn void typed_policy_token_limit(){
     assert(checked_id(engine::check_values(ref e,scalar))>0);
     let usize next=checked_id(engine::compile_values(ref mut e,scalar));
     assert(next==saved+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
+@effects(filesystem)
+fn void typed_policy_depth_limit(){
+    let policies::Policy policy=switch(config::read_policy(8)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] over=b"module main;fn i32 main(){if(true){return (((42)));}return 0;}";
+    let ref u8[] input_over=b"module main;fn i32 main(ref u8[] data){return (((data[0] as i32)));}";
+    let ref u8[] before_open=b"module main;fn i32 main(){if(true){return ((";
+    let ref u8[] before_index=b"module main;fn i32 main(ref u8[] data){return (((data";
+    expect_source_limit(engine::check_values(ref e,over),before_open.len);
+    expect_source_limit(engine::compile_values(ref mut e,over),before_open.len);
+    expect_source_limit(engine::check_value_input(ref e,input_over),before_index.len);
+    expect_source_limit(engine::compile_value_input(ref mut e,input_over),before_index.len);
+    let memory::Observation usage=switch(engine::program_memory(ref e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(usage.program_bytes==0 && usage.program_peak==0);
+
+    let ref u8[] exact=b"module main;fn i32 main(){if(true){return /* {{{{{ */ ((42));}return 0;}";
+    let ref u8[] input_exact=b"module main;fn i32 main(ref u8[] data){return ((data[0] as i32));}";
+    assert(checked_id(engine::check_values(ref e,exact))>0);
+    let usize first=checked_id(engine::compile_values(ref mut e,exact));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok);
+    assert(checked_id(engine::check_value_input(ref e,input_exact))>0);
+    let usize next=checked_id(engine::compile_value_input(ref mut e,input_exact));
+    assert(next==first+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
 fn void expect_type_limit(Result<usize,engine::Error> result){
@@ -504,6 +529,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 @effects(filesystem)
 fn i32 main(){
     typed_policy_token_limit();
+    typed_policy_depth_limit();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();

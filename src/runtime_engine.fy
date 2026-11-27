@@ -746,22 +746,36 @@ fn Result<usize,Error> value_compile_fuel(ref Engine e,ref u8[] source,usize dea
     switch(metadata_budget::charge(ref mut fuel,source.len,0)){
         case .ok(_):{}case .err(e):{return .err(value_source_error(e));}
     };
-    discard check_value_tokens(source,limits.tokens,deadline,ref mut fuel)?;
+    discard check_value_source_limits(source,limits,deadline,ref mut fuel)?;
     return .ok(fuel);
 }
-fn Result<usize,Error> check_value_tokens(ref u8[] source,usize limit,usize deadline,ref mut usize fuel){
-    if(source.len<=limit){return .ok(0);}
+fn Result<usize,Error> check_value_source_limits(ref u8[] source,policy_limits::CompileLimits limits,
+    usize deadline,ref mut usize fuel){
+    if(source.len<=limits.tokens && source.len<=limits.depth){return .ok(0);}
     var lexer::State cursor=lexer::empty();
+    var bool in_body=false;
+    var usize nesting=0;
     while(true){
         switch(lexer::next_metered(source,ref mut cursor,deadline,fuel)){
             case .ok(_):{}case .err(e):{return .err(value_source_error(e));}
         };
-        if(cursor.kind==0){break;}
-        if(cursor.tokens>limit){
-            return .err(Error{.status=8,.diagnostic=diagnostics::absent(errors::make(4,cursor.begin))});
+        let u8 kind=cursor.kind;
+        if(kind==0){break;}
+        if(cursor.tokens>limits.tokens){return .err(value_source_limit(cursor.begin));}
+        if(!in_body){
+            if(kind==123){in_body=true;}
+        }else if(kind==40 || kind==91 || kind==123){
+            if(nesting==limits.depth){return .err(value_source_limit(cursor.begin));}
+            nesting+=1;
+        }else if(kind==41 || kind==93 || kind==125){
+            if(nesting!=0){nesting-=1;}
+            else if(kind==125){in_body=false;}
         }
     }
     return .ok(0);
+}
+fn Error value_source_limit(usize offset){
+    return Error{.status=8,.diagnostic=diagnostics::absent(errors::make(4,offset))};
 }
 fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit,usize deadline,ref mut usize fuel){
     if(!e.meta.configured){return .ok(unit.body.count);}
