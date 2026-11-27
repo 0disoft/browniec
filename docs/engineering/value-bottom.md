@@ -103,8 +103,12 @@ A terminal standalone block checks its following statements with the
 bindings visible at the opening brace. Braces that enclose a continuing
 path preserve all ordinary ownership and assignment effects.
 
-Tail diagnostics after an operand that is itself terminal and checking
-nonfinal expression operands remain open.
+Declarations, assignments, returns, discards and expression statements
+also check their unreachable tails when an operand ends every path. The
+tail uses the statement-entry bindings. An error in the original transfer
+takes precedence, and a well-formed tail still reports the first unreachable
+statement. Named payloads without an established switch subject type and
+remaining nonfinal expression operands are still open.
 
 ## Verification
 

@@ -55,6 +55,7 @@ CHECKS = (
     'terminal_binary_operands_check_the_remaining_precedence_chain',
     'all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations',
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',
+    'terminal_operand_tails_use_statement_entry_bindings',
     'explicit_return_tail_checks_types_and_preserves_the_original_exit_error',
     'loop_transfer_tail_checks_types_and_preserves_the_original_exit_error',
     'terminal_control_tail_uses_bindings_from_before_the_arms',

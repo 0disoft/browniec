@@ -693,6 +693,7 @@ fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer::Sta
     var usize parens=0;
     while(look.kind!=0 && look.kind!=59){
         if(look.kind==123){return .ok(true);}
+        if(look.kind==125){return .ok(false);}
         if(look.kind==40){parens+=1;}
         if(look.kind==41){if(parens==0){return .ok(false);}parens-=1;}
         discard lexer::next(source,ref mut look)?;
@@ -1080,13 +1081,75 @@ fn Result<usize,errors::Error> diagnose_unreachable_tail(ref u8[] source,ref mut
     if(s.kind==0){return .err(errors::make(2,s.begin));}
     return .err(errors::make(2,unreachable));
 }
+fn Result<walk::Outcome,errors::Error> operand_statement(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
+    let usize at=s.begin;var bool terminal=false;
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    if(diagnose_tail){
+        // Only a block can contain the transfer that makes an operand terminal.
+        // Let actual lowering report malformed tokens in their normal order.
+        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        if(needs_entry){discard branches::save(ref mut entry,state,at)?;}
+    }
+    if(word(source,s,b"let") || word(source,s,b"var")){
+        terminal=declaration(source,s,unit,state,table,plan,paths,flow,staged)?==64;
+    }else if(context::assignment_ahead(source,s)?){
+        terminal=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?==256;
+    }else if(word(source,s,b"return")){
+        state.reads=0;state.writes=0;
+        discard lexer::next(source,s)?;
+        let usize result=plan.results[f];var context::Value value=context::nothing();
+        if(result!=0){value=expression(source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
+        else if(s.kind!=59){
+            value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+            if(!value.bottom){return .err(wrong(at));}
+        }
+        discard lexer::punctuation(source,s,59)?;
+        if(!value.bottom){
+            if(diagnose_tail && has_statement_tail(s)){
+                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
+            }
+            discard emit_return(unit,state,result,value,at)?;
+            return .ok(walk::outcome(true,false));
+        }
+        terminal=true;
+    }else if(word(source,s,b"_")){
+        discard lexer::next(source,s)?;
+        discard lexer::punctuation(source,s,61)?;
+        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+        discard lexer::punctuation(source,s,59)?;
+        terminal=value.bottom;
+        if(!terminal){discard context::discard_value(unit,state,value,at)?;}
+    }else{
+        let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
+        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
+        terminal=value.bottom;
+        if(terminal){
+            if(s.kind==59){discard lexer::next(source,s)?;}
+        }else{
+            if(yields && s.kind==125 && !value.nothing){
+                discard context::publish(unit,state,output,value,at)?;
+                return .ok(walk::outcome(false,true));
+            }
+            if(!value.nothing){
+                if(value.typed && must_use_result(ref unit.catalog,value.exact)){return .err(errors::make(18,at));}
+                return .err(wrong(at));
+            }
+            discard lexer::punctuation(source,s,59)?;
+        }
+    }
+    if(diagnose_tail && terminal && has_statement_tail(s)){
+        discard branches::select(unit,state,ref entry,0,at)?;
+        discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+    }
+    return .ok(walk::outcome(terminal,false));
+}
 fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
     while(s.kind!=125){
         let usize at=s.begin;if(terminal || s.kind==0){return .err(errors::make(2,at));}
-        if(word(source,s,b"let") || word(source,s,b"var")){let usize named=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;terminal=named==64;}
-        else if(word(source,s,b"while") || word(source,s,b"for")){
+        if(word(source,s,b"while") || word(source,s,b"for")){
             let bool classic=word(source,s,b"for");
             terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,true)?;
             if(terminal && has_statement_tail(s)){
@@ -1112,45 +1175,12 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
                 discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
-        else if(context::assignment_ahead(source,s)?){let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;terminal=assigned==256;}
-        else if(word(source,s,b"return")){
-            state.reads=0;state.writes=0;
-            let usize next=lexer::next(source,s)?;let usize result=plan.results[f];var context::Value value=context::nothing();
-            if(result!=0){value=expression(source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
-            else if(s.kind!=59){
-                value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-                if(!value.bottom){return .err(wrong(at));}
-            }
-            let usize semi=lexer::punctuation(source,s,59)?;
-            if(value.bottom){terminal=true;continue;}
-            if(has_statement_tail(s)){
-                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,result,value,at)?;
-            }
-            discard emit_return(unit,state,result,value,at)?;
-            terminal=true;
-        }else if(word(source,s,b"_")){
-            let usize name=lexer::next(source,s)?;let usize eq=lexer::punctuation(source,s,61)?;
-            let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-            let usize semi=lexer::punctuation(source,s,59)?;
-            if(value.bottom){terminal=true;continue;}
-            let usize dropped=context::discard_value(unit,state,value,at)?;
-        }else if(s.kind==123){
+        else if(s.kind==123){
             terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
         }else{
-            let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
-            let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
-            if(value.bottom){
-                terminal=true;
-                if(s.kind==59){let usize semi=lexer::next(source,s)?;}
-                continue;
-            }
-            if(yields && s.kind==125 && !value.nothing){
-                let usize published=context::publish(unit,state,output,value,at)?;produced=true;break;
-            }
-            if(!value.nothing){
-                if(value.typed && must_use_result(ref unit.catalog,value.exact)){return .err(errors::make(18,at));}
-                return .err(wrong(at));
-            }let usize semi=lexer::punctuation(source,s,59)?;
+            let walk::Outcome statement=operand_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
+            terminal=statement.terminal;
+            if(statement.produced){produced=true;break;}
         }
     }
     if(yields && !terminal && !produced){return .err(wrong(s.begin));}
@@ -1160,8 +1190,7 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
 fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
-        if(word(source,s,b"let") || word(source,s,b"var")){let usize named=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;terminal=named==64;}
-        else if(word(source,s,b"while") || word(source,s,b"for")){
+        if(word(source,s,b"while") || word(source,s,b"for")){
             let bool classic=word(source,s,b"for");
             terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
@@ -1187,45 +1216,10 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
                 discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
-        else if(context::assignment_ahead(source,s)?){let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;terminal=assigned==256;}
-        else if(word(source,s,b"return")){
-            state.reads=0;state.writes=0;
-            let usize next=lexer::next(source,s)?;let usize result=plan.results[f];var context::Value value=context::nothing();
-            if(result!=0){value=expression(source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
-            else if(s.kind!=59){
-                value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-                if(!value.bottom){return .err(wrong(at));}
-            }
-            let usize semi=lexer::punctuation(source,s,59)?;
-            if(value.bottom){terminal=true;return .ok(walk::outcome(terminal,false));}
-            if(diagnose_tail && has_statement_tail(s)){
-                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
-            }
-            discard emit_return(unit,state,result,value,at)?;
-            terminal=true;
-        }else if(word(source,s,b"_")){
-            let usize name=lexer::next(source,s)?;let usize eq=lexer::punctuation(source,s,61)?;
-            let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-            let usize semi=lexer::punctuation(source,s,59)?;
-            if(value.bottom){terminal=true;return .ok(walk::outcome(terminal,false));}
-            let usize dropped=context::discard_value(unit,state,value,at)?;
-        }else if(s.kind==123){
+        else if(s.kind==123){
             terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail)?;
         }else{
-            let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
-            let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
-            if(value.bottom){
-                terminal=true;
-                if(s.kind==59){let usize semi=lexer::next(source,s)?;}
-                return .ok(walk::outcome(terminal,false));
-            }
-            if(yields && s.kind==125 && !value.nothing){
-                let usize published=context::publish(unit,state,output,value,at)?;return .ok(walk::outcome(false,true));
-            }
-            if(!value.nothing){
-                if(value.typed && must_use_result(ref unit.catalog,value.exact)){return .err(errors::make(18,at));}
-                return .err(wrong(at));
-            }let usize semi=lexer::punctuation(source,s,59)?;
+            return operand_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail);
         }
     return .ok(walk::outcome(terminal,false));
 }

@@ -511,6 +511,20 @@ fn void tail_error(ref u8[] input,bool raw,u8 kind,usize at){
         case .ok(_):{false}case .err(e):{e.kind==kind && e.offset==at}
     });
 }
+@test fn void terminal_operand_tails_use_statement_entry_bindings(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        tail_error(b"module main;fn i32 main(){let i32 n=42;let i32 dead=if(true){return n;}else{return 0;};let i32 rest=n;}",raw,2,87);
+        tail_error(b"module main;fn i32 main(){var n=0;n=if(true){return 42;}else{return 0;};let bool rest=n;}",raw,3,87);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;return if(true){return n;}else{return 0;};let bool rest=n;}",raw,3,96);
+        tail_error(b"module main;fn i32 main(){let b=bytes::empty();_ = if(true){return 42;}else{return 0;};_ = b.len();}",raw,2,87);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;(if(true){return n;}else{return 0;});let bool rest=n;}",raw,3,91);
+        tail_error(b"module main;fn i32 main(){while(true){let i32 n=42;_ = if(true){break;}else{continue;};let bool rest=n;}return 42;}",raw,3,102);
+        tail_error(b"module main;fn i32 main(){let Result<i32,u8> pending=.ok(1);let i32 dead=if(true){return 42;}else{return 0;};let i32 bad=false;}",raw,18,82);
+        i+=1;
+    }
+}
 @test fn void explicit_return_tail_checks_types_and_preserves_the_original_exit_error(){
     var usize i=0;
     while(i<2){
