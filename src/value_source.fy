@@ -70,13 +70,19 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
     let bool method=!input.nothing;
     let usize type=if(method){input.exact}else{context::intern(unit,4,0,0,at)?};
     var context::Value receiver=input;
+    var vec::Vec<bindings::Snapshot> operand_entry=vec::empty<bindings::Snapshot>();
     if(!method){
         let usize prefix=buffers::prefix(source,s,writing)?;
         let usize input_type=if(op==105){64}else{type};
+        if(buffers::has_arguments(op)){discard save_before_operand(source,s,state,ref mut operand_entry,true)?;}
         receiver=expression(source,s,unit,state,table,plan,paths,flow,input_type,1,depth+1,staged)?;
+        if(receiver.bottom && buffers::has_arguments(op)){
+            discard lexer::punctuation(source,s,44)?;
+            discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref operand_entry,op,type,depth+1,staged)?;
+        }
+        discard branches::release(ref mut operand_entry,0,at)?;
     }
     if(receiver.bottom){
-        if(op!=99 && op!=105 && op!=106){return .err(wrong(at));}
         let usize close=lexer::punctuation(source,s,41)?;return .ok(receiver);
     }
     if(op==105 && view_source::reference(receiver)){
@@ -86,7 +92,6 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
     }
     let buffers::Reference first=buffers::begin(unit,state,receiver,writing,at)?;
     var buffers::Reference second=buffers::none();var usize index=0;var usize value=0;
-    var vec::Vec<bindings::Snapshot> index_entry=vec::empty<bindings::Snapshot>();
     if(buffers::has_arguments(op)){
         if(!method){let usize comma=lexer::punctuation(source,s,44)?;}
         if(op==104){
@@ -96,12 +101,12 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
             second=buffers::begin(unit,state,argument,false,at)?;
         }else{
             let usize scalar=context::intern(unit,1,if(op==102){10}else{12},0,at)?;
-            if(op==101){discard save_before_operand(source,s,state,ref mut index_entry,true)?;}
+            if(op==101){discard save_before_operand(source,s,state,ref mut operand_entry,true)?;}
             let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
             if(argument.bottom){
                 if(op==101){
                     discard lexer::punctuation(source,s,44)?;
-                    discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref index_entry,depth+1,staged,10,false)?;
+                    discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,staged,10,false)?;
                 }
                 let usize close=lexer::punctuation(source,s,41)?;return .ok(argument);
             }
@@ -332,6 +337,41 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref u8[] source,ref mut
         discard branches::release(ref mut entry,0,at)?;
     }
     return lexer::punctuation(source,s,41);
+}
+
+fn Result<usize,errors::Error> check_dead_buffer_arguments(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+    ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,u8 op,usize type,usize depth,bool staged){
+    let usize at=s.begin;
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
+    if(op==104){
+        discard buffers::prefix(source,s,false)?;
+        let context::Value argument=expression(source,s,candidate,ref mut candidate_state,table,plan,
+            ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
+        if(!argument.bottom){discard buffers::begin(candidate,ref mut candidate_state,argument,false,at)?;}
+        return .ok(0);
+    }
+    let usize scalar=context::intern(candidate,1,if(op==102){10}else{12},0,at)?;
+    let context::Value first=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        ref mut fork_paths,candidate_flow,scalar,1,depth,staged)?;
+    if(!first.bottom){discard context::as_scalar(candidate,ref mut candidate_state,first,at)?;}
+    if(op==101){
+        discard lexer::punctuation(source,s,44)?;
+        if(first.bottom){discard branches::select(candidate,ref mut candidate_state,saved,0,s.begin)?;}
+        let usize byte=context::intern(candidate,1,10,0,at)?;
+        let context::Value last=expression(source,s,candidate,ref mut candidate_state,table,plan,
+            ref mut fork_paths,candidate_flow,byte,1,depth,staged)?;
+        if(!last.bottom){discard context::as_scalar(candidate,ref mut candidate_state,last,at)?;}
+    }
+    return .ok(0);
 }
 
 fn Result<usize,errors::Error> check_dead_scalar_suffix(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
@@ -1333,14 +1373,19 @@ fn Result<context::Value,errors::Error> buffer_call_staged(ref u8[] source,ref m
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,ref mut evaluation::Scratch scratch,context::Value receiver,u8 method,usize at){
     var buffer_work::State w=if(method==0){buffer_work::begin(exact,depth,at)}else{buffer_work::begin_method(receiver,method,depth,at)};
     var budget::State meter=budget::empty();
-    var vec::Vec<bindings::Snapshot> index_entry=vec::empty<bindings::Snapshot>();
+    var vec::Vec<bindings::Snapshot> operand_entry=vec::empty<bindings::Snapshot>();
     while(!w.done){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=buffer_work::advance(source,s,ref mut w,ref mut meter)?;
         let u8 request=w.request;if(request!=0){var context::Value child=w.child;var usize number=0;
             if(request==1){
-                if(w.op==101 && w.phase==26){discard save_before_operand(source,s,state,ref mut index_entry,true)?;}
+                if((w.phase==15 && buffers::has_arguments(w.op)) || (w.phase==26 && w.op==101)){
+                    discard save_before_operand(source,s,state,ref mut operand_entry,true)?;
+                }
                 child=evaluate_inner(source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,0,true,scratch)?;
+                if(!child.bottom){discard branches::release(ref mut operand_entry,0,at)?;}
             }else if(request==6){
-                discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref index_entry,depth+1,true,10,false)?;
+                discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,true,10,false)?;
+            }else if(request==12){
+                discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref operand_entry,w.op,w.type,depth+1,true)?;
             }else{child=buffer_service(source,s,unit,state,paths,flow,ref mut w)?;number=w.number;}
             let usize resumed=buffer_work::resume(ref mut w,request,child,number)?;
         }
@@ -1422,8 +1467,15 @@ fn Result<context::Value,errors::Error> buffer_scalar_raw(ref u8[] source,ref mu
     usize exact,usize depth,bool staged,u8 op,usize at){
     let usize type=context::intern(unit,4,0,0,at)?;let bool writing=op!=100;
     let usize prefix=buffers::prefix(source,s,writing)?;
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    discard save_before_operand(source,s,state,ref mut entry,true)?;
     let context::Value receiver=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
-    if(receiver.bottom){return .err(wrong(at));}
+    if(receiver.bottom){
+        discard lexer::punctuation(source,s,44)?;
+        discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref entry,op,type,depth+1,staged)?;
+        discard lexer::punctuation(source,s,41)?;
+        return .ok(receiver);
+    }
     let buffers::Reference first=buffers::begin(unit,state,receiver,writing,at)?;
     let usize comma=lexer::punctuation(source,s,44)?;
     let usize scalar=context::intern(unit,1,if(op==102){10}else{12},0,at)?;

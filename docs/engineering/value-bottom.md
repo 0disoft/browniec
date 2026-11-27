@@ -63,9 +63,10 @@ view indices and range upper endpoints. A terminal receiver checks an explicit
 index or slice bound in a private candidate. A terminal lower endpoint uses the
 same path for an explicit upper endpoint. A terminal Buffer write index checks
 the byte argument in a private candidate before preserving the original exit.
-Bottom in control conditions, switch subjects, other nonfinal byte operands
-and a binary left operand followed by more operators still rejects. Classic for
-headers retain their existing pure-expression restriction.
+That candidate also checks explicit arguments after a terminal namespace
+receiver. Bottom still rejects in control conditions, switch subjects, Buffer
+method receivers with arguments and a binary left operand followed by more
+operators. Classic for headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 

@@ -7,7 +7,8 @@ import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
 // Requests: expression, type, first/second loan, scalar, dead write byte, shadow lookup,
-// view capture, view copy, finalization and empty construction. No IR publication.
+// view capture, view copy, finalization, empty construction and dead receiver arguments.
+// No IR publication.
 pub struct State { tokens::State token; context::Value child; buffers::Reference first; buffers::Reference second;
     usize at; usize prefix_at; usize exact; usize depth; usize type; usize expected; usize number; usize index; usize value;
     u8 phase; u8 request; u8 op; u8 kind; u8 tag; bool writing; bool lexing; bool done; }
@@ -43,8 +44,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==12 || phase==21){w.prefix_at=s.begin;if(!word(source,s,b"ref")){return .err(errors::make(3,s.begin));}return take(s,w,0,if(phase==12){13}else{22});}
     if(phase==13){if(w.writing!=word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}if(w.writing){return take(s,w,0,14);}w.phase=14;return .ok(false);}
     if(phase==14){w.expected=if(w.op==105){64}else{w.type};return ask(w,1,15);}
-    if(phase==15){if(w.child.bottom){if(w.op!=99 && w.op!=105 && w.op!=106){return .err(errors::make(3,w.at));}return take(s,w,41,90);}
-        if(w.op==105 && views::reference(w.child)){return take(s,w,41,60);}return ask(w,3,16);}
+    if(phase==15){
+        if(w.child.bottom){
+            if(buffers::has_arguments(w.op)){return take(s,w,44,36);}
+            return take(s,w,41,90);
+        }
+        if(w.op==105 && views::reference(w.child)){return take(s,w,41,60);}
+        return ask(w,3,16);
+    }
     if(phase==16){if(!buffers::has_arguments(w.op)){return take(s,w,41,70);}return take(s,w,44,20);}
     if(phase==20){if(w.op==104){w.phase=21;return .ok(false);}w.kind=1;w.tag=if(w.op==102){10}else{12};return ask(w,2,25);}
     if(phase==22){if(word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}w.expected=w.type;return ask(w,1,23);}
@@ -63,6 +70,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==33){w.value=w.number;return take(s,w,41,70);}
     if(phase==34){return ask(w,6,35);}
     if(phase==35){return take(s,w,41,90);}
+    if(phase==36){return ask(w,12,35);}
     if(phase==60){return ask(w,8,61);}if(phase==61){return ask(w,9,81);}
     if(phase==70){return ask(w,10,81);}if(phase==80){return ask(w,11,81);}
     if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));

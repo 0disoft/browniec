@@ -111,14 +111,15 @@ fn void rejected(ref u8[] input){assert(switch(source::compile(input)){
 
 @test fn void nonfinal_void_malformed_prefix_loan_and_result_errors_stay_rejected(){
     value(b"module main;fn i32 main(){_ = bytes::len(ref if(true){return 42;}else{return 0;});}");
-    // Early bottom never repairs a wrong arity or a nonfinal operand.
-    rejected(b"module main;fn i32 main(){_ = bytes::read(ref if(true){return 42;}else{return 0;},0);}");
-    rejected(b"module main;fn i32 main(){_ = bytes::push(ref mut if(true){return 42;}else{return 0;},1);}");
-    rejected(b"module main;fn i32 main(){_ = bytes::reserve(ref mut if(true){return 42;}else{return 0;},0);}");
-    rejected(b"module main;fn i32 main(){_ = bytes::append(ref mut if(true){return 42;}else{return 0;},ref bytes::empty());}");
-    rejected(b"module main;fn i32 main(){bytes::write(ref mut if(true){return 42;}else{return 0;},0,1);}");
-    rejected(b"module main;fn i32 main(){var b=bytes::empty();bytes::write(ref mut b,if(true){return 42;}else{return 0;},1);}");
-    rejected(b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;}..0];}");
+    // Former nonfinal operand rejections now execute the original terminal edge.
+    value(b"module main;fn i32 main(){_ = bytes::read(ref if(true){return 42;}else{return 0;},0);}");
+    value(b"module main;fn i32 main(){_ = bytes::push(ref mut if(true){return 42;}else{return 0;},1);}");
+    value(b"module main;fn i32 main(){_ = bytes::reserve(ref mut if(true){return 42;}else{return 0;},0);}");
+    value(b"module main;fn i32 main(){_ = bytes::append(ref mut if(true){return 42;}else{return 0;},ref bytes::empty());}");
+    value(b"module main;fn i32 main(){bytes::write(ref mut if(true){return 42;}else{return 0;},0,1);}");
+    value(b"module main;fn i32 main(){var b=bytes::empty();bytes::write(ref mut b,if(true){return 42;}else{return 0;},1);}");
+    value(b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;}..0];}");
+    // Early bottom never repairs a wrong arity.
     rejected(b"module main;fn i32 main(){_ = bytes::read(ref if(true){return 42;}else{return 0;});}");
     rejected(b"module main;fn i32 main(){_ = bytes::push(ref mut if(true){return 42;}else{return 0;});}");
     rejected(b"module main;fn i32 main(){_ = bytes::reserve(ref mut if(true){return 42;}else{return 0;});}");

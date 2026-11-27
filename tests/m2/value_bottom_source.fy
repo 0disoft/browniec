@@ -285,7 +285,7 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
     }
 }
 
-fn void terminal_call_rejected(ref u8[] input,bool raw){
+fn void rejected_by_lowerer(ref u8[] input,bool raw){
     assert(switch(if(raw){source::compile_raw(input)}else{source::compile(input)}){
         case .ok(_):{false}case .err(e):{e.offset<input.len}
     });
@@ -304,11 +304,43 @@ fn void terminal_call_rejected(ref u8[] input,bool raw){
         terminal_equivalent(
             b"module main;fn i32 sink(Buffer b,i32 n,i32 end){return n;}fn i32 other(Buffer b,i32 n){return n;}fn i32 main(){let b=bytes::empty();return sink(b,if(true){return 42;}else{return 0;},7);}",
             b"module main;fn i32 sink(Buffer b,i32 n,i32 end){return n;}fn i32 other(Buffer b,i32 n){return n;}fn i32 main(){let b=bytes::empty();return other(b,if(true){return 42;}else{return 0;});}",raw);
-        terminal_call_rejected(b"module main;fn i32 sink(i32 a,ref u8[] b){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b.view());}",raw);
-        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},false);}",raw);
-        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;});}",raw);
-        terminal_call_rejected(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},1,2);}",raw);
-        terminal_call_rejected(b"module main;fn i32 sink(i32 a,Buffer b,Buffer c){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b,b);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 sink(i32 a,ref u8[] b){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b.view());}",raw);
+        rejected_by_lowerer(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},false);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;});}",raw);
+        rejected_by_lowerer(b"module main;fn i32 sink(i32 a,i32 b){return a+b;}fn i32 main(){return sink(if(true){return 42;}else{return 0;},1,2);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 sink(i32 a,Buffer b,Buffer c){return a;}fn i32 main(){let b=bytes::empty();return sink(if(true){return 42;}else{return 0;},b,b);}",raw);
+        i+=1;
+    }
+}
+
+@test fn void terminal_buffer_receivers_check_namespace_arguments(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=1;_ = bytes::read(ref if(true){return 42;}else{return 0;},n);}",
+            b"module main;fn i32 main(){let usize n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let u8 n=1;_ = brownie::bytes::push(ref mut if(true){return 42;}else{return 0;},n);}",
+            b"module main;fn i32 main(){let u8 n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=1;_ = bytes::reserve(ref mut if(true){return 42;}else{return 0;},n);}",
+            b"module main;fn i32 main(){let usize n=1;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();_ = brownie::bytes::append(ref mut if(true){return 42;}else{return 0;},ref b);}",
+            b"module main;fn i32 main(){let b=bytes::empty();_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let u8 n=7;bytes::write(ref mut if(true){return 42;}else{return 0;},if(true){return 0;}else{return 0;},n);}",
+            b"module main;fn i32 main(){let u8 n=7;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = bytes::reserve(ref mut if(n==1){continue;}else{break;},if(true){n+=100;break;}else{continue;});}if(n==2){return 42;}return 0;}",
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = if(n==1){continue;}else{break;};}if(n==2){return 42;}return 0;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = bytes::read(ref if(true){return 42;}else{return 0;},false);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = bytes::push(ref mut if(true){return 42;}else{return 0;});}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = bytes::reserve(ref if(true){return 42;}else{return 0;},0);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){let b=bytes::empty();_ = bytes::append(ref mut if(true){return 42;}else{return 0;},ref mut b);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){bytes::write(ref mut if(true){return 42;}else{return 0;},0,false);}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){bytes::write(ref mut if(true){return 42;}else{return 0;},0,1,2);}",raw);
         i+=1;
     }
 }

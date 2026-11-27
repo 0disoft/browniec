@@ -64,8 +64,9 @@ mutable binding or an owned temporary. Append keeps the explicit shared
 temporary-owner cleanup follow the namespace call contract.
 
 A terminal final argument ends the pending method and retains the original
-control edge without emitting the operation. A terminal receiver or terminal
-write index with further arguments still requires unreachable-source checking.
+control edge without emitting the operation. A terminal write index checks its
+byte in a private candidate with the receiver loan still active. Terminal
+method receivers with explicit arguments remain open.
 
 Both Windows profiles passed the 17-check smoke fixture. For both source
 lowerers it compares method and namespace execution result (42), total

@@ -768,7 +768,9 @@ view receivers use the same candidate to check explicit indices and bounds.
 Terminal Buffer write indices check the following byte with the receiver loan
 still active in the private candidate. [Nonfinal CALL arguments](../engineering/value-bottom.md#supported-composition)
 check the rest of the argument list with ordered captures in a private candidate.
-Other nonfinal operands remain open.
+Terminal receivers in the Buffer namespace check all explicit arguments in the
+same kind of private candidate. Terminal method receivers with explicit
+arguments and other nonfinal operands remain open.
 
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted
