@@ -212,8 +212,12 @@ Signature scanning, typed function-plan preparation and the top-level lowering
 walk each prepay their existing 4,096-unit batch from the same balance. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.
-A fixed-point revisit charges the body again. Nested semantic lowering still
-needs Fuel accounting.
+A fixed-point revisit charges the body again. The staged lowering drivers for
+nested scopes, expressions, cast lookahead, arguments, constructors, Buffer
+calls and view indexing also prepay each existing batch and check the deadline.
+Diagnostic forks share the live balance with their parent, including when
+they discard the temporary IR and bindings. Synchronous operations inside
+each admitted batch still run to their next boundary.
 
 After verification, compilation prepays a 4,096-unit layout batch, one
 allocation, one unit per 64-byte block of the native snapshot, and one Engine

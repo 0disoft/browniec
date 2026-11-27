@@ -278,6 +278,27 @@ fn ref u8[] returned_view_guest(){
     return b"module main;fn ref u8[] same(ref u8[] p){return ref p;}fn i32 main(ref u8[] data){let ref u8[] v=same(ref data);return v[0] as i32;}";
 }
 
+fn void typed_nested_lowering_fuel(){
+    let ref u8[] guest=b"module main;fn i32 main(){if(true){return (20+22);}return 0;}";
+    let usize allowance=10000000;
+    var usize remaining=allowance;
+    assert(value_source::compile_entry_metered(guest,false,0,ref mut remaining).is_ok);
+    let usize cost=allowance-remaining;
+    var usize exact=cost;
+    assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
+    var usize offered=cost-1;
+    while(offered>=budget::limit()){
+        var usize inside=offered;
+        let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
+            case .ok(_):{assert(false);return;}case .err(e):{e}
+        };
+        assert(stopped.kind==4 && inside==budget::limit()-1);
+        if(stopped.offset>=35 && stopped.offset<50){return;}
+        offered-=budget::limit();
+    }
+    assert(false);
+}
+
 fn void typed_retention_fuel(){
     let values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -487,6 +508,7 @@ fn i32 main(){
     typed_policy_compile_fuel();
     typed_origin_fuel();
     typed_retention_fuel();
+    typed_nested_lowering_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

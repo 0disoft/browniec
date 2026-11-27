@@ -54,15 +54,15 @@ fn usize name_count(ref bindings::State state){let ref locals::Table names=ref s
 fn usize function_id(ref bindings::State state){let ref locals::Table names=ref state.names;return names.function;}
 fn bool must_use_result(ref properties::Catalog catalog,usize exact){return catalog.nodes[exact].kind==6;}
 
-fn Result<context::Value,errors::Error> buffer_call_raw(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_call_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,usize depth,bool staged){
     let usize at=s.begin;let u8 op=buffers::operation(source,s,state)?;
-    if(op==100 || op==102 || op==103){return buffer_scalar_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,staged,op,at);}
-    return buffer_other_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,staged,op,at,context::nothing());
+    if(op==100 || op==102 || op==103){return buffer_scalar_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged,op,at);}
+    return buffer_other_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged,op,at,context::nothing());
 }
-fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,usize depth,bool staged,u8 op,usize at,context::Value input){
@@ -76,10 +76,10 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
         let usize prefix=buffers::prefix(source,s,writing)?;
         let usize input_type=if(op==105){64}else{type};
         if(buffers::has_arguments(op)){discard save_before_operand(source,s,state,ref mut operand_entry,true)?;}
-        receiver=expression(source,s,unit,state,table,plan,paths,flow,input_type,1,depth+1,staged)?;
+        receiver=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,input_type,1,depth+1,staged)?;
         if(receiver.bottom && buffers::has_arguments(op)){
             discard lexer::punctuation(source,s,44)?;
-            discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref operand_entry,op,depth+1,staged)?;
+            discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,op,depth+1,staged)?;
         }
         discard branches::release(ref mut operand_entry,0,at)?;
     }
@@ -97,7 +97,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
         if(!method){let usize comma=lexer::punctuation(source,s,44)?;}
         if(op==104){
             discard buffers::prefix(source,s,false)?;
-            let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,64,1,depth+1,staged)?;
+            let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,depth+1,staged)?;
             if(argument.bottom){discard lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
             if(view_source::reference(argument)){
                 discard lexer::punctuation(source,s,41)?;
@@ -108,11 +108,11 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
         }else{
             let usize scalar=context::intern(unit,1,if(op==102){10}else{12},0,at)?;
             if(op==101){discard save_before_operand(source,s,state,ref mut operand_entry,true)?;}
-            let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
+            let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
             if(argument.bottom){
                 if(op==101){
                     discard lexer::punctuation(source,s,44)?;
-                    discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,staged,10,false)?;
+                    discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,staged,10,false)?;
                 }
                 let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());
             }
@@ -122,7 +122,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
     }
     if(op==101){let usize comma=lexer::punctuation(source,s,44)?;
         let usize scalar=context::intern(unit,1,10,0,at)?;
-        let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
+        let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
         if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
         value=context::as_scalar(unit,state,argument,at)?;
     }
@@ -132,31 +132,31 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
     return buffers::finish_raw(unit,state,op,first,second,index,value,exact,at);
 }
 
-fn Result<context::Value,errors::Error> expression_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     discard save_binary_entry(source,s,state,ref mut entry,minimum,255)?;
-    var context::Value left=converted(source,s,unit,state,table,plan,paths,flow,exact,depth,staged)?;
+    var context::Value left=converted(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged)?;
     while(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
         let u8 operation=s.kind;let u8 priority=context::precedence(operation);let usize at=s.begin;
         if(left.bottom){
-            discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref entry,exact,64,0,minimum,depth,staged)?;
+            discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,exact,64,0,minimum,depth,staged)?;
             return .ok(context::bottom());
         }
         let usize a=context::as_scalar(unit,state,left,at)?;let usize next=lexer::next(source,s)?;
         if(operation==132 || operation==133){
             let boolean::Pending pending=boolean::begin(unit,state,paths,operation,a,at)?;
-            let context::Value right=expression(source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
+            let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
             left=raw_boolean_finish(unit,state,paths,flow,left,right,pending,at)?;continue;
         }
         discard branches::release(ref mut entry,0,at)?;
         discard save_binary_entry(source,s,state,ref mut entry,minimum,priority)?;
-        let context::Value right=expression(source,s,unit,state,table,plan,paths,flow,left.exact,priority+1,depth+1,staged)?;
+        let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,left.exact,priority+1,depth+1,staged)?;
         if(right.bottom){
             discard check_binary_type(unit,left.exact,operation,at)?;
             if(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
-                discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref entry,exact,left.exact,operation,minimum,depth,staged)?;
+                discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,exact,left.exact,operation,minimum,depth,staged)?;
             }
             return .ok(context::bottom());
         }
@@ -166,14 +166,14 @@ fn Result<context::Value,errors::Error> expression_raw(ref u8[] source,ref mut l
 }
 // Keep casts outside atom: recursive unary operands must finish before widening.
 // Clear literal context only for this operand, as in the public scalar compiler.
-fn Result<context::Value,errors::Error> converted_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> converted_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let bool explicit=casts::follows(source,s)?;
     let usize expected=if(explicit){64}else{exact};
-    var context::Value value=atom(source,s,unit,state,table,plan,paths,flow,expected,depth,staged)?;
+    var context::Value value=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,expected,depth,staged)?;
     return raw_cast_suffix(source,s,unit,state,value);
 }
-fn Result<context::Value,errors::Error> constructor_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> constructor_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize at=s.begin;let usize dot=lexer::next(source,s)?;
     let bool some=word(source,s,b"some");let bool none=word(source,s,b"none");
@@ -186,7 +186,7 @@ fn Result<context::Value,errors::Error> constructor_raw(ref u8[] source,ref mut 
     if(!none){
         let usize open=lexer::punctuation(source,s,40)?;
         let usize child=if(exact==64){64}else if(err){unit.catalog.nodes[exact].second as usize}else{unit.catalog.nodes[exact].first as usize};
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,child,1,depth+1,staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,child,1,depth+1,staged)?;
         let usize close=lexer::punctuation(source,s,41)?;
         if(value.bottom){return .ok(context::bottom());}
         if(exact==64){wrapper=context::intern(unit,5,context::byte(value.exact),0,at)?;}
@@ -204,7 +204,7 @@ fn Result<usize,errors::Error> capture_call_argument(ref mut values::Program uni
     return context::as_value(unit,state,value,at);
 }
 
-fn Result<context::Value,errors::Error> call_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     if(target>=table.count){return .err(wrong(at));}
     let usize open=lexer::punctuation(source,s,40)?;
@@ -216,10 +216,10 @@ fn Result<context::Value,errors::Error> call_raw(ref u8[] source,ref mut lexer::
         if(exact==65){let usize prefix=lexer::word(source,s,b"ref")?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}}
         if(i+1<table.arities[target]){discard save_before_operand(source,s,state,ref mut entry,true)?;}
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
         if(value.bottom){
             if(i+1<table.arities[target]){
-                discard check_dead_call_arguments(source,s,unit,state,table,plan,paths,flow,ref entry,target,i+1,at,depth+1,staged)?;
+                discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,i+1,at,depth+1,staged)?;
             }else{discard lexer::punctuation(source,s,41)?;}
             return .ok(value);
         }
@@ -237,14 +237,14 @@ fn Result<context::Value,errors::Error> call_raw(ref u8[] source,ref mut lexer::
 // Look only across the current primary/unary operand. A postfix receiver cannot
 // inherit its final bool/payload context; nested arguments own their contexts.
 // The real parser still validates/evaluates every token exactly once.
-fn Result<context::Value,errors::Error> atom_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> atom_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let bool postfix=context::postfix_receiver(source,s)?;
     var vec::Vec<bindings::Snapshot> receiver_entry=vec::empty<bindings::Snapshot>();
     let bool saved=save_postfix_receiver(source,s,state,ref mut receiver_entry)?;
     let usize context=if(postfix || saved){64}else{exact};
-    let context::Value value=primary(source,s,unit,state,table,plan,paths,flow,context,depth,staged)?;
-    return raw_postfix_suffix(source,s,unit,state,table,plan,paths,flow,value,depth,staged,ref receiver_entry);
+    let context::Value value=primary(compile_budget,source,s,unit,state,table,plan,paths,flow,context,depth,staged)?;
+    return raw_postfix_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,value,depth,staged,ref receiver_entry);
 }
 // A subscript or method with arguments after a control block may need the
 // receiver's entry bindings for syntax and type checking.
@@ -381,7 +381,7 @@ fn Result<usize,errors::Error> binary_result_type(ref mut values::Program unit,u
 
 // Check the remainder with ordinary precedence, using a type ID for the
 // missing value. The original terminal edge and all its effects remain intact.
-fn Result<usize,errors::Error> check_dead_binary_suffix(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize exact,usize left_type,u8 predecessor,u8 minimum,usize depth,bool staged){
     let usize start=s.begin;
@@ -406,7 +406,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref u8[] source,ref mut 
             candidate.catalog.nodes[exact].kind==1 && types::integer(candidate.catalog.nodes[exact].first)){expected=exact;}
         discard lexer::next(source,s)?;
         discard save_binary_entry(source,s,ref candidate_state,ref mut entry,minimum,priority)?;
-        let context::Value right=expression(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
+        let context::Value right=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
             expected,priority+1,depth+1,staged)?;
         if(!right.bottom){
             discard context::as_scalar(candidate,ref mut candidate_state,right,at)?;
@@ -420,7 +420,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref u8[] source,ref mut 
     return .ok(type);
 }
 
-fn Result<usize,errors::Error> check_dead_call_arguments(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize target,usize first,usize at,usize depth,bool staged){
     discard lexer::punctuation(source,s,44)?;
@@ -443,7 +443,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref u8[] source,ref mut
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}
         }
         if(row+1<arity){discard save_before_operand(source,s,ref candidate_state,ref mut entry,true)?;}
-        let context::Value value=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        let context::Value value=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
         if(!value.bottom){discard capture_call_argument(candidate,ref mut candidate_state,value,exact,at)?;}
@@ -456,7 +456,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref u8[] source,ref mut
     return lexer::punctuation(source,s,41);
 }
 
-fn Result<usize,errors::Error> check_dead_buffer_arguments(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,u8 op,usize depth,bool staged){
     let usize at=s.begin;
@@ -471,7 +471,7 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref u8[] source,ref m
     discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
     if(op==104){
         discard buffers::prefix(source,s,false)?;
-        let context::Value argument=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        let context::Value argument=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,64,1,depth,staged)?;
         if(!argument.bottom){
             if(view_source::reference(argument)){discard view_source::capture(candidate,ref mut candidate_state,argument,at)?;}
@@ -480,21 +480,21 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref u8[] source,ref m
         return .ok(0);
     }
     let usize scalar=context::intern(candidate,1,if(op==102){10}else{12},0,at)?;
-    let context::Value first=expression(source,s,candidate,ref mut candidate_state,table,plan,
+    let context::Value first=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
         ref mut fork_paths,candidate_flow,scalar,1,depth,staged)?;
     if(!first.bottom){discard context::as_scalar(candidate,ref mut candidate_state,first,at)?;}
     if(op==101){
         discard lexer::punctuation(source,s,44)?;
         if(first.bottom){discard branches::select(candidate,ref mut candidate_state,saved,0,s.begin)?;}
         let usize byte=context::intern(candidate,1,10,0,at)?;
-        let context::Value last=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        let context::Value last=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,byte,1,depth,staged)?;
         if(!last.bottom){discard context::as_scalar(candidate,ref mut candidate_state,last,at)?;}
     }
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> check_dead_scalar_suffix(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<usize,errors::Error> check_dead_scalar_suffix(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,bool staged,u8 tag,bool subscript){
     let usize at=s.begin;
@@ -509,7 +509,7 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref u8[] source,ref mut 
     discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
     let usize type=context::intern(candidate,1,tag,0,at)?;
     if(!subscript || !view_source::range_ahead_raw(source,s)?){
-        let context::Value bound=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        let context::Value bound=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
         if(!bound.bottom){discard context::as_scalar(candidate,ref mut candidate_state,bound,at)?;}
         else if(subscript && view_source::range_ahead_raw(source,s)?){
@@ -520,14 +520,14 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref u8[] source,ref mut 
         discard lexer::punctuation(source,s,46)?;
         discard lexer::punctuation(source,s,46)?;
         if(s.kind!=93){
-            let context::Value upper=expression(source,s,candidate,ref mut candidate_state,table,plan,
+            let context::Value upper=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
                 ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
             if(!upper.bottom){discard context::as_scalar(candidate,ref mut candidate_state,upper,at)?;}
         }
     }
     return .ok(0);
 }
-fn Result<context::Value,errors::Error> view_index_raw(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     context::Value input,usize depth,bool staged){
@@ -539,12 +539,12 @@ fn Result<context::Value,errors::Error> view_index_raw(ref u8[] source,ref mut l
     else{
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
         discard save_before_operand(source,s,state,ref mut saved,false)?;
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
         if(value.bottom){
             if(s.kind==46){
                 discard lexer::punctuation(source,s,46)?;
                 discard lexer::punctuation(source,s,46)?;
-                if(s.kind!=93){discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,staged,12,false)?;}
+                if(s.kind!=93){discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,staged,12,false)?;}
             }
             discard lexer::punctuation(source,s,93)?;
             return .ok(context::bottom());
@@ -554,7 +554,7 @@ fn Result<context::Value,errors::Error> view_index_raw(ref u8[] source,ref mut l
     let bool range=view_source::range_ahead_raw(source,s)?;var usize hi=0;
     if(range){let usize dot=lexer::punctuation(source,s,46)?;let usize second=lexer::punctuation(source,s,46)?;
         if(s.kind==93){hi=view_bindings::scalar(unit,ref state.views,110,receiver,0,at)?;}
-        else{let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
+        else{let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
             if(value.bottom){let usize close=lexer::punctuation(source,s,93)?;return .ok(context::bottom());}
             hi=context::as_scalar(unit,state,value,at)?;
         }
@@ -562,19 +562,19 @@ fn Result<context::Value,errors::Error> view_index_raw(ref u8[] source,ref mut l
     let usize close=lexer::punctuation(source,s,93)?;
     return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at);
 }
-fn Result<context::Value,errors::Error> primary_leaf_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
     if(word(source,s,b"ref")){
         let usize prefix=lexer::next(source,s)?;if(word(source,s,b"mut")){return .err(wrong(at));}
-        let context::Value input=atom(source,s,unit,state,table,plan,paths,flow,65,depth+1,staged)?;
+        let context::Value input=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,65,depth+1,staged)?;
         return context::expected(if(input.bottom){context::bottom()}else{input},exact,at);
     }
-    if(word(source,s,b"if")){return if_value(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
-    if(word(source,s,b"switch")){return switch_value(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
-    if(s.kind==46){return constructor(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+    if(word(source,s,b"if")){return if_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+    if(word(source,s,b"switch")){return switch_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+    if(s.kind==46){return constructor(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(s.kind==40){let usize open=lexer::next(source,s)?;
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
         let usize close=lexer::punctuation(source,s,41)?;return .ok(value);
     }
     if(s.kind==45 || s.kind==33 || s.kind==126){let u8 op=s.kind;let usize next=lexer::next(source,s)?;
@@ -589,7 +589,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref u8[] source,ref mut
                 return .ok(context::scalar(type,reg));
             }
         }
-        let context::Value value=atom(source,s,unit,state,table,plan,paths,flow,exact,depth+1,staged)?;
+        let context::Value value=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth+1,staged)?;
         if(value.bottom){return .ok(context::bottom());}
         let usize reg=context::as_scalar(unit,state,value,at)?;
         if((op==33 && register_type(unit,reg)!=2) || (op==45 && !types::signed(register_type(unit,reg))) || (op==126 && !types::integer(register_type(unit,reg)))){return .err(wrong(at));}
@@ -606,10 +606,10 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref u8[] source,ref mut
     }
     if(s.kind!=2){return .err(errors::make(2,at));}
     var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
-    if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+    if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
     if(s.kind==40){let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};
-        return call(source,s,unit,state,table,plan,paths,flow,target,at,depth,staged);
+        return call(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,staged);
     }
     let usize index=if(staged){name_work::local(source,ref state.names,begin,end)?}else{locals::find(source,ref state.names,begin,end)};
     if(index==64){return .err(wrong(at));}
@@ -623,7 +623,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref u8[] source,ref mut
 }
 // Declaration result 64 means the initializer has no continuing edge. No name
 // or initialized destination is created on that path.
-fn Result<usize,errors::Error> declaration(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
     let bool mutable=word(source,s,b"var");let usize keyword=lexer::next(source,s)?;var usize type=64;
     var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
@@ -633,7 +633,7 @@ fn Result<usize,errors::Error> declaration(ref u8[] source,ref mut lexer::State 
     let usize begin=s.begin;let usize end=s.end;
     if(locals::find(source,ref state.names,begin,end)!=64){return .err(wrong(begin));}
     let usize name=lexer::next(source,s)?;let usize equal=lexer::punctuation(source,s,61)?;
-    let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
+    let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
     let usize terminator=lexer::punctuation(source,s,59)?;
     if(value.bottom){return .ok(64);}
     if(view_source::reference(value)){
@@ -654,14 +654,14 @@ fn Result<usize,errors::Error> declaration(ref u8[] source,ref mut lexer::State 
 
 // Assignment result 256 is terminal parser control, beyond every instruction
 // index. The RHS terminal edge has already performed cleanup.
-fn Result<usize,errors::Error> assignment(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,u8 terminator,bool staged){
     let usize at=s.begin;let usize index=locals::find(source,ref state.names,s.begin,s.end);
     if(index==64 || !state.names.mutable[index]){return .err(wrong(at));}
     let usize next=lexer::next(source,s)?;let u8 token=s.kind;let usize advanced=lexer::next(source,s)?;
     if(state.views.names[index]!=0){
         if(token!=61){return .err(wrong(at));}
-        let context::Value rhs=expression(source,s,unit,state,table,plan,paths,flow,view_source::type_id(),1,0,staged)?;
+        let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,view_source::type_id(),1,0,staged)?;
         let usize semi=lexer::punctuation(source,s,terminator)?;
         if(rhs.bottom){return .ok(256);}
         let usize id=view_source::capture(unit,state,rhs,at)?;
@@ -677,7 +677,7 @@ fn Result<usize,errors::Error> assignment(ref u8[] source,ref mut lexer::State s
     if(token!=61){if(!types::integer(register_type(unit,dst))){return .err(wrong(at));}
         left=ir::emit(ref mut unit.body,17,dst,0,at)?;
     }
-    let context::Value rhs=expression(source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
+    let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
     let usize semi=lexer::punctuation(source,s,terminator)?;
     if(rhs.bottom){return .ok(256);}
     if(typed){let usize value=context::as_value(unit,state,rhs,at)?;return bindings::assign(unit,state,index,value,at);}
@@ -709,7 +709,7 @@ fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer::Sta
     return .ok(false);
 }
 
-fn Result<bool,errors::Error> check_dead_if_arms(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
@@ -723,11 +723,11 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref u8[] source,ref mut lexer::
     discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
     var context::Join output=context::joining(exact);
     let usize test=ir::boolean(ref mut candidate.body,true,at)?;
-    return conditional_paths(source,s,candidate,ref mut candidate_state,table,plan,
+    return conditional_paths(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
         ref mut fork_paths,candidate_flow,depth,ref mut output,yields,staged,false,test);
 }
 
-fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,usize validated_test){
     if(depth>32){return .err(errors::make(4,s.begin));}
@@ -739,10 +739,10 @@ fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::S
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
         let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
         if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
-        let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
+        let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
             discard lexer::punctuation(source,s,41)?;
-            discard check_dead_if_arms(source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
+            discard check_dead_if_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
             if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
             return .ok(true);
         }
@@ -753,7 +753,7 @@ fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::S
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
     discard lexer::punctuation(source,s,123)?;
-    let bool ended=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
+    let bool ended=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
     discard lexer::punctuation(source,s,125)?;
     let branches::Exit left=exit_arm(unit,state,paths,ended,at)?;
     discard branches::select(unit,state,paths,entry,at)?;
@@ -763,10 +763,10 @@ fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::S
     if(yields || word(source,s,b"else")){
         discard lexer::word(source,s,b"else")?;
         if(word(source,s,b"if")){
-            terminal=conditional_paths(source,s,unit,state,table,plan,paths,flow,depth+1,output,yields,staged,false,256)?;
+            terminal=conditional_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,depth+1,output,yields,staged,false,256)?;
         }else{
             discard lexer::punctuation(source,s,123)?;
-            terminal=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
+            terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
             discard lexer::punctuation(source,s,125)?;
         }
     }
@@ -778,40 +778,40 @@ fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::S
     discard looping::release(paths,flow,mark,at)?;
     return .ok(result);
 }
-fn Result<context::Value,errors::Error> if_value(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> if_value(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize at=s.begin;var context::Join output=context::joining(exact);
-    let bool terminal=conditional_paths(source,s,unit,state,table,plan,paths,flow,depth,ref mut output,true,staged,false,256)?;
+    let bool terminal=conditional_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,ref mut output,true,staged,false,256)?;
     if(terminal){return .ok(context::bottom());}
     return context::joined(unit,state,ref output,at);
 }
-fn Result<bool,errors::Error> block(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> block(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged){
-    var context::Join unused=context::joining(64);return scope(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged);
+    var context::Join unused=context::joining(64);return scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged);
 }
-fn Result<bool,errors::Error> selection(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> selection(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged,bool diagnose_tail){
-    var context::Join unused=context::joining(64);return selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged,diagnose_tail);
+    var context::Join unused=context::joining(64);return selection_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,ref mut unused,false,staged,diagnose_tail);
 }
-fn Result<context::Value,errors::Error> switch_value(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> switch_value(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize at=s.begin;let usize f=function_id(state);var context::Join output=context::joining(exact);
-    let bool terminal=selection_paths(source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged,false)?;
+    let bool terminal=selection_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged,false)?;
     if(terminal){return .ok(context::bottom());}
     return context::joined(unit,state,ref output,at);
 }
-fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> conditional(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize depth,bool staged,bool diagnose_tail){
     var context::Join unused=context::joining(64);
-    return conditional_paths(source,s,unit,state,table,plan,paths,flow,depth,ref mut unused,false,staged,diagnose_tail,256);
+    return conditional_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,ref mut unused,false,staged,diagnose_tail,256);
 }
 struct Arm { branches::Exit exit; usize instruction; u8 variant; }
-fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,ref mut context::Join output,bool yields,bool staged,bool discard_payload){
     let usize at=s.begin;let usize mark=name_count(state);
     let usize keyword=lexer::word(source,s,b"case")?;let usize dot=lexer::punctuation(source,s,46)?;
@@ -839,23 +839,23 @@ fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s
         let usize capture=lexer::next(source,s)?;let usize close=lexer::punctuation(source,s,41)?;
     }
     let usize colon=lexer::punctuation(source,s,58)?;let usize brace=lexer::punctuation(source,s,123)?;
-    let bool terminal=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
+    let bool terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
     let usize close=lexer::punctuation(source,s,125)?;
     if(!terminal){let usize released=bindings::leave_scope(unit,state,mark,at)?;}
     let branches::Exit exit=exit_arm(unit,state,paths,terminal,at)?;
     return .ok(Arm{.exit=exit,.instruction=branch.instruction,.variant=variant});
 }
-fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
     if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
-    let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+    let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
         discard lexer::punctuation(source,s,41)?;
-        discard check_dead_switch_arms(source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output.exact,yields,staged)?;
+        discard check_dead_switch_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output.exact,yields,staged)?;
         if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
         return .ok(true);
     }
@@ -864,18 +864,18 @@ fn Result<bool,errors::Error> selection_paths(ref u8[] source,ref mut lexer::Sta
     let usize subject=context::as_value(unit,state,value,at)?;
     discard lexer::punctuation(source,s,41)?;
     discard lexer::punctuation(source,s,123)?;
-    return selection_arms(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
+    return selection_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
 }
 
-fn Result<bool,errors::Error> selection_arms(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,
     ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,bool discard_payload,usize at){
     let usize pool_mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
-    let Arm first=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
+    let Arm first=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     let usize reset=branches::select(unit,state,paths,entry,at)?;
     let usize next=position(unit);let usize patched=ops::patch_case(unit,first.instruction,next,at)?;
-    let Arm second=selected_arm(source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
+    let Arm second=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     if(first.variant==second.variant){return .err(wrong(at));}
     let usize end=lexer::punctuation(source,s,125)?;
     let usize failure=ir::raw(ref mut unit.body,25,0,0,0,at)?;
@@ -897,7 +897,7 @@ fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::S
     return .err(wrong(look.begin));
 }
 
-fn Result<bool,errors::Error> check_dead_switch_arms(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize f,usize depth,usize subject_type,usize exact,bool yields,bool staged){
     let usize at=s.begin;
@@ -925,11 +925,11 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref u8[] source,ref mut lex
     let usize subject=bindings::allocate(candidate,ref mut candidate_state,type,at)?;
     discard bindings::initialize(candidate,ref mut candidate_state,subject,at)?;
     var context::Join output=context::joining(exact);
-    return selection_arms(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
+    return selection_arms(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
         f,depth,subject,ref mut output,yields,staged,false,unknown,at);
 }
 
-fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> checked_post(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
     let usize at=s.begin;let usize checked=headers::pure(source,s,41)?;
@@ -937,10 +937,10 @@ fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State
     let usize index=locals::find(source,ref state.names,s.begin,s.end);
     if(index==64 || state.bindings[index]!=0){return .err(wrong(at));}
     let headers::Scratch before=headers::scratch(unit);
-    let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,41,staged)?;
+    let usize assigned=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,41,staged)?;
     return headers::rewind(unit,before,at);
 }
-fn Result<usize,errors::Error> check_dead_while_body(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,usize f,usize depth,bool staged,usize at){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
@@ -954,13 +954,13 @@ fn Result<usize,errors::Error> check_dead_while_body(ref u8[] source,ref mut lex
     let usize entry=candidate_flow.frames[candidate_flow.depth-1].entry;
     discard branches::select(candidate,ref mut candidate_state,ref fork_paths,entry,at)?;
     discard lexer::punctuation(source,s,123)?;
-    let bool terminal=block(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,f,depth+1,staged)?;
+    let bool terminal=block(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,f,depth+1,staged)?;
     discard lexer::punctuation(source,s,125)?;
     if(!terminal){discard looping::transfer(candidate,ref mut candidate_state,ref mut fork_paths,candidate_flow,false,at)?;}
     return .ok(0);
 }
 
-fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool classic,bool staged,bool diagnose_tail){
     if(depth>32){return .err(errors::make(4,s.begin));}
@@ -970,11 +970,11 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
         let usize checked=headers::pure(source,s,59)?;
         if(s.kind==59){let usize empty=lexer::next(source,s)?;}
         else if(word(source,s,b"let") || word(source,s,b"var")){
-            let usize declared=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;
+            let usize declared=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?;
             if(state.bindings[declared]!=0){return .err(wrong(at));}
         }else{let usize index=locals::find(source,ref state.names,s.begin,s.end);
             if(index==64 || state.bindings[index]!=0){return .err(wrong(at));}
-            let usize assigned=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?;
+            let usize assigned=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,59,staged)?;
         }
     }
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
@@ -987,10 +987,10 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
     var usize test=0;
     if(classic && s.kind==59){test=ir::boolean(ref mut unit.body,true,at)?;}
     else{
-        let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+        let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
         if(condition.bottom){
             discard lexer::punctuation(source,s,41)?;
-            discard check_dead_while_body(source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
+            discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
             discard looping::infer(unit,paths,flow,128,256,at)?;
             let bool continues=looping::finish(unit,state,paths,flow,128,256,at)?;
             discard looping::release(paths,flow,pool,at)?;
@@ -1005,18 +1005,18 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
     let usize condition=branches::save(paths,state,at)?;
     let bool has_post=classic && s.kind!=41;let lexer::State post=lexer::snapshot(s);
     if(classic){
-        if(has_post){let usize checked=checked_post(source,s,unit,state,table,plan,paths,flow,staged)?;}
+        if(has_post){let usize checked=checked_post(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?;}
         else{let usize empty=lexer::next(source,s)?;}
     }
     let usize brace=lexer::punctuation(source,s,123)?;
-    let bool terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
+    let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
     let usize close=lexer::punctuation(source,s,125)?;
     if(!terminal){let usize repeated=looping::transfer(unit,state,paths,flow,false,at)?;}
     if(classic){
         let bool reachable=looping::post(unit,state,paths,flow,at)?;
         if(reachable){
             if(has_post){var lexer::State cursor=lexer::snapshot(ref post);
-                let usize emitted=assignment(source,ref mut cursor,unit,state,table,plan,paths,flow,41,staged)?;}
+                let usize emitted=assignment(compile_budget,source,ref mut cursor,unit,state,table,plan,paths,flow,41,staged)?;}
             let usize repeated=looping::repeat(unit,state,paths,flow,at)?;
         }
     }
@@ -1044,25 +1044,25 @@ fn Result<usize,errors::Error> emit_return(ref mut values::Program unit,ref mut 
 
 // This branch always fails compilation. Keep the lexical state from before
 // return cleanup and reuse normal lowering only inside the rejected candidate.
-fn Result<usize,errors::Error> diagnose_after_return(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> diagnose_after_return(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
     usize result,context::Value value,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
     discard emit_return(unit,state,result,value,at)?;
     discard bindings::select_path(unit,state,ref before,at)?;
-    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
+    return diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
-fn Result<usize,errors::Error> diagnose_after_transfer(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> diagnose_after_transfer(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool leave,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
     discard looping::transfer(unit,state,paths,flow,leave,at)?;
     discard bindings::select_path(unit,state,ref before,at)?;
-    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
+    return diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
 fn bool has_statement_tail(ref lexer::State s){return s.kind!=125 && s.kind!=0;}
-fn Result<bool,errors::Error> standalone_block(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,
     ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
@@ -1075,27 +1075,27 @@ fn Result<bool,errors::Error> standalone_block(ref u8[] source,ref mut lexer::St
         if(!vec::reserve<bindings::Snapshot>(ref mut saved,1).is_ok){return .err(errors::make(15,at));}
         discard branches::save(ref mut saved,state,at)?;
     }
-    let bool terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
+    let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
     discard lexer::punctuation(source,s,125)?;
     if(diagnose_tail && terminal && has_statement_tail(s)){
         discard branches::select(unit,state,ref saved,0,at)?;
-        discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+        discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
     }
     return .ok(terminal);
 }
 // The caller has restored compiler bindings for diagnostics on a rejected unit.
-fn Result<usize,errors::Error> diagnose_unreachable_tail(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> diagnose_unreachable_tail(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     let usize unreachable=s.begin;
     while(s.kind!=125 && s.kind!=0){
-        let walk::Outcome statement=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,false)?;
+        let walk::Outcome statement=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,false)?;
         if(statement.terminal || statement.produced){break;}
     }
     if(s.kind==0){return .err(errors::make(2,s.begin));}
     return .err(errors::make(2,unreachable));
 }
-fn Result<walk::Outcome,errors::Error> operand_statement(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
@@ -1106,22 +1106,22 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref u8[] source,ref mut
         if(needs_entry){discard branches::save(ref mut entry,state,at)?;}
     }
     if(word(source,s,b"let") || word(source,s,b"var")){
-        terminal=declaration(source,s,unit,state,table,plan,paths,flow,staged)?==64;
+        terminal=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?==64;
     }else if(context::assignment_ahead(source,s)?){
-        terminal=assignment(source,s,unit,state,table,plan,paths,flow,59,staged)?==256;
+        terminal=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,59,staged)?==256;
     }else if(word(source,s,b"return")){
         state.reads=0;state.writes=0;
         discard lexer::next(source,s)?;
         let usize result=plan.results[f];var context::Value value=context::nothing();
-        if(result!=0){value=expression(source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
+        if(result!=0){value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
         else if(s.kind!=59){
-            value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+            value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
             if(!value.bottom){return .err(wrong(at));}
         }
         discard lexer::punctuation(source,s,59)?;
         if(!value.bottom){
             if(diagnose_tail && has_statement_tail(s)){
-                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
+                discard diagnose_after_return(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
             }
             discard emit_return(unit,state,result,value,at)?;
             return .ok(walk::outcome(true,false));
@@ -1130,13 +1130,13 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref u8[] source,ref mut
     }else if(word(source,s,b"_")){
         discard lexer::next(source,s)?;
         discard lexer::punctuation(source,s,61)?;
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
         discard lexer::punctuation(source,s,59)?;
         terminal=value.bottom;
         if(!terminal){discard context::discard_value(unit,state,value,at)?;}
     }else{
         let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
-        let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
+        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
         terminal=value.bottom;
         if(terminal){
             if(s.kind==59){discard lexer::next(source,s)?;}
@@ -1154,45 +1154,45 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref u8[] source,ref mut
     }
     if(diagnose_tail && terminal && has_statement_tail(s)){
         discard branches::select(unit,state,ref entry,0,at)?;
-        discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+        discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
     }
     return .ok(walk::outcome(terminal,false));
 }
-fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
     while(s.kind!=125){
         let usize at=s.begin;if(terminal || s.kind==0){return .err(errors::make(2,at));}
         if(word(source,s,b"while") || word(source,s,b"for")){
             let bool classic=word(source,s,b"for");
-            terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,true)?;
+            terminal=control_loop(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,true)?;
             if(terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
             if(has_statement_tail(s)){
-                discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
+                discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
-            terminal=conditional(source,s,unit,state,table,plan,paths,flow,depth,staged,true)?;
+            terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,true)?;
             if(terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
         else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
-            terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
+            terminal=selection(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
             if(terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
         else if(s.kind==123){
-            terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
+            terminal=standalone_block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
         }else{
-            let walk::Outcome statement=operand_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
+            let walk::Outcome statement=operand_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
             terminal=statement.terminal;
             if(statement.produced){produced=true;break;}
         }
@@ -1201,49 +1201,49 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
     if(!terminal){let usize dropped=bindings::leave_scope(unit,state,mark,s.begin)?;}
     return .ok(terminal);
 }
-fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<walk::Outcome,errors::Error> walk_statement(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
         if(word(source,s,b"while") || word(source,s,b"for")){
             let bool classic=word(source,s,b"for");
-            terminal=control_loop(source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,diagnose_tail)?;
+            terminal=control_loop(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,classic,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
             if(diagnose_tail && has_statement_tail(s)){
-                discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
+                discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
-            terminal=conditional(source,s,unit,state,table,plan,paths,flow,depth,staged,diagnose_tail)?;
+            terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
         else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
-            terminal=selection(source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
+            terminal=selection(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
-                discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
+                discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
         else if(s.kind==123){
-            terminal=standalone_block(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail)?;
+            terminal=standalone_block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail)?;
         }else{
-            return operand_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail);
+            return operand_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,diagnose_tail);
         }
     return .ok(walk::outcome(terminal,false));
 }
-fn Result<bool,errors::Error> scope(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<bool,errors::Error> scope(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
-    if(!staged || source.len>4096){return scope_raw(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false);}
+    if(!staged || source.len>4096){return scope_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false);}
     var walk::Scope w=walk::scope(depth,yields);var budget::State meter=budget::empty();
-    while(!w.done){let usize allowance=budget::reset(ref mut meter,s.begin)?;
+    while(!w.done){let usize allowance=reset_lowering(compile_budget,ref mut meter,s.begin)?;
         let bool done=walk::advance_scope(s,name_count(state),ref mut w,ref mut meter)?;
-        if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
+        if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
             let usize resumed=walk::resume_scope(ref mut w,1,result?)?;}
         else if(w.request==2){let usize dropped=bindings::leave_scope(unit,state,w.mark,s.begin)?;
             let usize resumed=walk::resume_scope(ref mut w,2,walk::outcome(false,false))?;}
@@ -1253,7 +1253,7 @@ fn Result<signatures::Table,errors::Error> scan_entry(ref u8[] source,ref mut pr
     if(input){return signatures::scan_input_values(source,catalog);}
     return signatures::scan_values(source,catalog);
 }
-fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program unit,bool staged,bool input){
+fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut values::Program unit,bool staged,bool input){
     var signatures::Table table=scan_entry(source,ref mut unit.catalog,input)?;
     table.reference_returns=true;
     let usize inferred=reference_origins::infer(source,ref mut table)?;
@@ -1270,7 +1270,7 @@ fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program
     while(f<table.count){
         let usize begun=functions::begin(unit,ref mut state,source,ref table,ref plan,f)?;
         var lexer::State cursor=lexer::empty();cursor.cursor=table.bodies[f];let usize first=lexer::next(source,ref mut cursor)?;
-        let bool terminal=block(source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,f,0,staged)?;
+        let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,f,0,staged)?;
         if(cursor.begin!=table.body_ends[f]){return .err(errors::make(2,cursor.begin));}
         if(!terminal){if(plan.results[f]!=0){return .err(errors::make(2,cursor.begin));}
             let usize dropped=propagation::finish_function(unit,ref mut state,16,cursor.begin)?;
@@ -1280,40 +1280,46 @@ fn Result<usize,errors::Error> lower_raw(ref u8[] source,ref mut values::Program
     }
     return .ok(position(unit));
 }
+// Diagnostic forks copy their semantic state but spend the same compile balance.
+struct LowerBudget { usize deadline; usize fuel; }
+fn Result<usize,errors::Error> reset_lowering(ref mut LowerBudget compile_budget,ref mut budget::State meter,usize at){
+    discard compile_checkpoint(compile_budget.deadline)?;
+    return budget::reset_metered(meter,ref mut compile_budget.fuel,at);
+}
+
 fn Result<usize,errors::Error> compile_checkpoint(usize deadline){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program unit,bool staged,bool input,
-    usize deadline,ref mut usize fuel){
-    discard compile_checkpoint(deadline)?;
+fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[] source,ref mut values::Program unit,bool staged,bool input){
+    discard compile_checkpoint(compile_budget.deadline)?;
     if(!staged || source.len>4096){
-        let usize lowered=lower_raw(source,unit,false,input)?;
-        discard compile_checkpoint(deadline)?;
+        let usize lowered=lower_raw(compile_budget,source,unit,false,input)?;
+        discard compile_checkpoint(compile_budget.deadline)?;
         return .ok(lowered);
     }
-    var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,deadline,fuel)?;
+    var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,compile_budget.deadline,ref mut compile_budget.fuel)?;
     table.reference_returns=true;
-    discard compile_checkpoint(deadline)?;
-    let usize inferred=reference_origins::infer_metered(source,ref mut table,deadline,fuel)?;
-    discard compile_checkpoint(deadline)?;
-    let functions::Plan plan=functions::prepare_metered(ref unit.catalog,ref table,deadline,fuel)?;
+    discard compile_checkpoint(compile_budget.deadline)?;
+    let usize inferred=reference_origins::infer_metered(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    discard compile_checkpoint(compile_budget.deadline)?;
+    let functions::Plan plan=functions::prepare_metered(ref unit.catalog,ref table,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State state=bindings::empty();var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var looping::State flow=looping::empty();var lexer::State cursor=lexer::empty();
     var walk::Program w=walk::program();var budget::State meter=budget::empty();
-    while(!w.done){discard compile_checkpoint(deadline)?;
-        discard budget::reset_metered(ref mut meter,fuel,cursor.begin)?;
+    while(!w.done){
+        discard reset_lowering(compile_budget,ref mut meter,cursor.begin)?;
         let bool done=walk::advance_program(source,unit,ref table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
         if(w.request==1){let usize enforced=bindings::enable_results(unit,ref mut state,0)?;let usize resumed=walk::resume_program(ref mut w,1,false)?;}
         else if(w.request==2){let usize begun=functions::begin(unit,ref mut state,source,ref table,ref plan,w.row)?;let usize resumed=walk::resume_program(ref mut w,2,false)?;}
-        else if(w.request==3){let bool terminal=block(source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
+        else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
         else if(w.request==4){let usize dropped=propagation::finish_function(unit,ref mut state,16,cursor.begin)?;
             let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,4,false)?;}
         else if(w.request==5){let usize ended=functions::finish(unit,ref state,w.row,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,5,false)?;}
     }
-    discard compile_checkpoint(deadline)?;
+    discard compile_checkpoint(compile_budget.deadline)?;
     return .ok(position(unit));
 }
 pub fn Result<values::Program,errors::Error> compile(ref u8[] source){
@@ -1331,7 +1337,9 @@ pub fn Result<values::Program,errors::Error> compile_entry_until(ref u8[] source
 }
 pub fn Result<values::Program,errors::Error> compile_entry_metered(ref u8[] source,bool input,usize deadline,ref mut usize fuel){
     var values::Program unit=empty_candidate();
-    let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true,input,deadline,fuel);
+    var LowerBudget compile_budget=LowerBudget{.deadline=deadline,.fuel=*fuel};
+    let Result<usize,errors::Error> lowered=lower(ref mut compile_budget,source,ref mut unit,true,input);
+    *fuel=compile_budget.fuel;
     return publish_candidate(ref unit,lowered);
 }
 // Construction scratch must return before recursive control/type lowering.
@@ -1348,58 +1356,59 @@ fn Result<values::Program,errors::Error> publish_candidate(ref values::Program u
 pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
-    let usize lowered=lower_raw(source,ref mut unit,false,false)?;return .ok(unit);
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited()};
+    let usize lowered=lower_raw(ref mut compile_budget,source,ref mut unit,false,false)?;return .ok(unit);
 }
 
 // Mutated candidates are observable only to private regression checks.
 pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){
-    var usize fuel=budget::unlimited();
-    return lower(source,unit,staged,false,0,ref mut fuel);
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited()};
+    return lower(ref mut compile_budget,source,unit,staged,false);
 }
 
-fn Result<context::Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> expression(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){
-    if(!staged || source.len>4096){return expression_raw(source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,false);}
-    return evaluate(source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,0,staged);
+    if(!staged || source.len>4096){return expression_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,false);}
+    return evaluate(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,0,staged);
 }
 
-fn Result<context::Value,errors::Error> converted(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> converted(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(!staged || source.len>4096){return converted_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-    return evaluate(source,s,unit,state,table,plan,paths,flow,exact,1,depth,1,staged);
+    if(!staged || source.len>4096){return converted_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    return evaluate(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth,1,staged);
 }
 
-fn Result<context::Value,errors::Error> atom(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> atom(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(!staged || source.len>4096){return atom_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-    return evaluate(source,s,unit,state,table,plan,paths,flow,exact,1,depth,2,staged);
+    if(!staged || source.len>4096){return atom_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    return evaluate(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth,2,staged);
 }
 
-fn Result<context::Value,errors::Error> primary(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> primary(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(!staged || source.len>4096){return primary_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-    return evaluate(source,s,unit,state,table,plan,paths,flow,exact,1,depth,3,staged);
+    if(!staged || source.len>4096){return primary_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    return evaluate(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth,3,staged);
 }
 
 // Only the cast half of the existing lexical preflight. Stop at its explicit
 // phase-10 boundary before primary-context probing, retaining the old bool.
-fn Result<bool,errors::Error> cast_follows(ref u8[] source,ref lexer::State s){
+fn Result<bool,errors::Error> cast_follows(ref mut LowerBudget compile_budget,ref u8[] source,ref lexer::State s){
     var preflight::State w=preflight::begin(*s,1,false);var budget::State meter=budget::empty();
-    while(w.phase!=10 || w.waiting){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=preflight::advance(source,ref mut w,ref mut meter)?;}
+    while(w.phase!=10 || w.waiting){let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=preflight::advance(source,ref mut w,ref mut meter)?;}
     return .ok(w.context==0);
 }
-fn Result<context::Value,errors::Error> evaluate(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> evaluate(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,u8 minimum,usize depth,u8 mode,bool staged){
     var evaluation::Scratch scratch=evaluation::scratch();
-    return evaluate_inner(source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,mode,staged,ref mut scratch);
+    return evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,mode,staged,ref mut scratch);
 }
-fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,u8 minimum,usize depth,u8 mode,bool staged,ref mut evaluation::Scratch scratch){
-    if(!staged || source.len>4096){if(mode==0){return expression_raw(source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,false);}
-        if(mode==1){return converted_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-        if(mode==2){return atom_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}return primary_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    if(!staged || source.len>4096){if(mode==0){return expression_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,minimum,depth,false);}
+        if(mode==1){return converted_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+        if(mode==2){return atom_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}return primary_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
     var evaluation::State w=evaluation::begin(exact,minimum,depth,mode);
     var evaluation::State[3] parents=[evaluation::begin(64,1,0,0);3];var usize level=0;var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> receiver_entry=vec::empty<bindings::Snapshot>();
@@ -1407,7 +1416,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
     while(true){
         if(w.done){let context::Value value=evaluation::prepared(ref w)?;if(level==0){return .ok(value);}
             level-=1;w=parents[level];let usize resumed=evaluation::resume_value(ref mut w,1,value)?;continue;}
-        let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=evaluation::advance(source,s,unit,ref mut w,scratch,ref mut meter)?;
+        let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=evaluation::advance(source,s,unit,ref mut w,scratch,ref mut meter)?;
         let u8 request=w.request;
 
         if(request==1){
@@ -1418,13 +1427,13 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
             if(w.child_depth==depth && w.child_mode==w.mode+1 && w.mode<3){
                 let usize child_exact=w.expected;let u8 child_minimum=w.child_minimum;let u8 child_mode=w.child_mode;
                 parents[level]=w;level+=1;w=evaluation::begin(child_exact,child_minimum,depth,child_mode);continue;}
-            let context::Value value=evaluate_inner(source,s,unit,state,table,plan,paths,flow,w.expected,w.child_minimum,w.child_depth,w.child_mode,true,scratch)?;
+            let context::Value value=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,w.child_minimum,w.child_depth,w.child_mode,true,scratch)?;
             let usize resumed=evaluation::resume_value(ref mut w,request,value)?;}
         else if(request==22 || request==23){
             let usize type=if(request==22){64}else{check_binary_type(unit,w.left.exact,w.operation,w.at)?};
             let u8 predecessor=if(request==22){0}else{w.operation};
             if(context::precedence(s.kind)>=w.minimum && context::precedence(s.kind)!=0){
-                discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref binary_entry,w.exact,type,predecessor,w.minimum,depth,true)?;
+                discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref binary_entry,w.exact,type,predecessor,w.minimum,depth,true)?;
             }
             discard evaluation::resume_scalar(ref mut w,request,0)?;
         }
@@ -1433,19 +1442,19 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
             let bool saved=save_postfix_receiver(source,s,state,ref mut receiver_entry)?;
             let usize resumed=evaluation::resume_scalar(ref mut w,request,if(postfix || saved){1}else{0})?;
         }
-        else if(request==5 || request==14 || request==15 || request==21){let context::Value value=evaluation_leaf(source,s,unit,state,table,plan,paths,flow,ref w,scratch,ref receiver_entry)?;
+        else if(request==5 || request==14 || request==15 || request==21){let context::Value value=evaluation_leaf(compile_budget,source,s,unit,state,table,plan,paths,flow,ref w,scratch,ref receiver_entry)?;
             let usize resumed=evaluation::resume_value(ref mut w,request,value)?;}
-        else if(request!=0){let usize result=evaluation_ownership(source,s,unit,state,table,plan,paths,flow,ref mut w)?;
+        else if(request!=0){let usize result=evaluation_ownership(compile_budget,source,s,unit,state,table,plan,paths,flow,ref mut w)?;
             let usize resumed=evaluation::resume_scalar(ref mut w,request,result)?;}
     }
     return .err(errors::make(5,s.begin));
 }
 
-fn Result<context::Value,errors::Error> call(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> call(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     let context::Value value=if(!staged || source.len>4096){
-        call_raw(source,s,unit,state,table,plan,paths,flow,target,at,depth,false)?
-    }else{call_staged(source,s,unit,state,table,plan,paths,flow,target,at,depth,true)?};
+        call_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,false)?
+    }else{call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,true)?};
     if(!value.bottom){return .ok(value);}
     let usize result=plan.results[target];
     if(result!=0 && result<=unit.catalog.count){
@@ -1454,35 +1463,35 @@ fn Result<context::Value,errors::Error> call(ref u8[] source,ref mut lexer::Stat
     }
     return .ok(context::bottom());
 }
-fn Result<context::Value,errors::Error> call_staged(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> call_staged(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     var call_work::Arguments w=call_work::arguments(target,at,depth);var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=call_work::advance_arguments(source,s,unit,table,plan,ref mut w,ref mut meter)?;
+    while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,at)?;let bool done=call_work::advance_arguments(source,s,unit,table,plan,ref mut w,ref mut meter)?;
         let u8 request=w.request;if(request!=0){var context::Value value=w.value;var usize number=0;
             if(request==1){
                 if(w.row+1<table.arities[target]){discard save_before_operand(source,s,state,ref mut entry,true)?;}
-                value=expression(source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
+                value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
                 number=capture_call_argument(unit,state,value,w.exact,at)?;
                 discard branches::release(ref mut entry,0,at)?;
             }else if(request==4){
-                discard check_dead_call_arguments(source,s,unit,state,table,plan,paths,flow,ref entry,target,w.row+1,at,depth+1,true)?;
+                discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,w.row+1,at,depth+1,true)?;
             }else{value=source_calls::finish(unit,state,table,plan,target,ref w.arguments,ref w.captures,w.row,w.extended,at)?;}
             let usize resumed=call_work::resume_argument(ref mut w,request,value,number)?;}
     }return call_work::arguments_result(ref w);
 }
-fn Result<context::Value,errors::Error> constructor(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> constructor(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(!staged || source.len>4096){return constructor_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-    return constructor_staged(source,s,unit,state,table,plan,paths,flow,exact,depth,true);
+    if(!staged || source.len>4096){return constructor_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    return constructor_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,true);
 }
-fn Result<context::Value,errors::Error> constructor_staged(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> constructor_staged(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     var call_work::Constructor w=call_work::constructor(exact,depth);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=call_work::advance_constructor(source,s,unit,ref mut w,ref mut meter)?;
+    while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=call_work::advance_constructor(source,s,unit,ref mut w,ref mut meter)?;
         let u8 request=w.request;if(request!=0){var context::Value value=w.value;var usize number=0;
-            if(request==1){value=expression(source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,true)?;}
+            if(request==1){value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,true)?;}
             else if(request==2){number=context::intern(unit,5,context::byte(value.exact),0,w.at)?;}
             else if(request==3){number=context::as_value(unit,state,value,w.at)?;}
             else if(request==4){number=ops::tag(unit,state,w.wrapper,w.payload,if(w.some || w.ok){1}else{0},w.at)?;}
@@ -1491,7 +1500,7 @@ fn Result<context::Value,errors::Error> constructor_staged(ref u8[] source,ref m
     }return call_work::constructor_result(ref w);
 }
 
-fn Result<usize,errors::Error> check_dead_text_argument(ref u8[] source,ref mut lexer::State s,
+fn Result<usize,errors::Error> check_dead_text_argument(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref values::Program unit,ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref vec::Vec<bindings::Snapshot> paths,ref looping::State flow,ref vec::Vec<bindings::Snapshot> entry,
     usize depth,bool staged){
@@ -1505,13 +1514,13 @@ fn Result<usize,errors::Error> check_dead_text_argument(ref u8[] source,ref mut 
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
     discard branches::select(candidate,ref mut candidate_state,entry,0,at)?;
-    let context::Value argument=expression(source,s,candidate,ref mut candidate_state,table,plan,
+    let context::Value argument=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
         ref mut fork_paths,candidate_flow,65,1,depth,staged)?;
     if(!argument.bottom && !view_source::reference(argument)){return .err(wrong(at));}
     return .ok(0);
 }
 
-fn Result<context::Value,errors::Error> text_predicate(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> text_predicate(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged,
     ref mut evaluation::Scratch scratch){
@@ -1525,7 +1534,7 @@ fn Result<context::Value,errors::Error> text_predicate(ref u8[] source,ref mut l
 
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     if(compare){discard save_before_operand(source,s,state,ref mut entry,true)?;}
-    let context::Value first=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
+    let context::Value first=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
     if(!compare){
         discard lexer::punctuation(source,s,41)?;
         return view_source::validate_utf8(unit,state,first,exact,at);
@@ -1533,7 +1542,7 @@ fn Result<context::Value,errors::Error> text_predicate(ref u8[] source,ref mut l
 
     discard lexer::punctuation(source,s,44)?;
     if(first.bottom){
-        discard check_dead_text_argument(source,s,unit,state,table,plan,paths,flow,ref entry,depth+1,staged)?;
+        discard check_dead_text_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,depth+1,staged)?;
         discard branches::release(ref mut entry,0,at)?;
         discard lexer::punctuation(source,s,41)?;
         let usize type=context::intern(unit,1,2,0,at)?;
@@ -1541,49 +1550,49 @@ fn Result<context::Value,errors::Error> text_predicate(ref u8[] source,ref mut l
     }
     discard branches::release(ref mut entry,0,at)?;
     let usize left=view_source::capture(unit,state,first,at)?;
-    let context::Value right=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
+    let context::Value right=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
     discard lexer::punctuation(source,s,41)?;
     return view_source::equal(unit,state,left,right,exact,at);
 }
 
-fn Result<context::Value,errors::Error> text_predicate_raw(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> text_predicate_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth){
     var evaluation::Scratch scratch=evaluation::scratch();
-    return text_predicate(source,s,unit,state,table,plan,paths,flow,exact,depth,false,ref mut scratch);
+    return text_predicate(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false,ref mut scratch);
 }
 
 // Keep non-recursive ownership/CFG service temporaries off every live operand
 // frame. The raw fast paths above likewise never enter the stateful driver.
-fn Result<context::Value,errors::Error> evaluation_leaf(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> evaluation_leaf(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref evaluation::State w,ref mut evaluation::Scratch scratch,ref vec::Vec<bindings::Snapshot> receiver_entry){
     if(w.request==5){
         if(s.kind==2 && (word(source,s,b"bytes") || word(source,s,b"brownie"))){var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
-            if(look.kind==58){let usize at=s.begin;return buffer_call_staged(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),0,at);}}
+            if(look.kind==58){let usize at=s.begin;return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),0,at);}}
         if(word(source,s,b"text")){
             var lexer::State look=lexer::snapshot(s);
             discard lexer::next(source,ref mut look)?;
             if(look.kind==58){
-                return text_predicate(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true,scratch);
+                return text_predicate(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true,scratch);
             }
         }
-        return primary_raw(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
-    if(w.request==14){return view_index(source,s,unit,state,table,plan,paths,flow,w.left,w.depth,true,receiver_entry);}
+        return primary_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
+    if(w.request==14){return view_index(compile_budget,source,s,unit,state,table,plan,paths,flow,w.left,w.depth,true,receiver_entry);}
     if(w.request==21){
         if(buffers::has_arguments(w.operation)){
             if(w.left.bottom){
-                return terminal_buffer_method(source,s,unit,state,table,plan,paths,flow,receiver_entry,w.operation,w.depth,true);
+                return terminal_buffer_method(compile_budget,source,s,unit,state,table,plan,paths,flow,receiver_entry,w.operation,w.depth,true);
             }
-            return buffer_call_staged(source,s,unit,state,table,plan,paths,flow,64,w.depth,scratch,w.left,w.operation,w.at);
+            return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,64,w.depth,scratch,w.left,w.operation,w.at);
         }
         return finish_buffer_method(unit,state,paths,flow,w.left,w.operation,w.at,true);
     }
     if(view_source::reference(w.left)){return view_source::length(source,s,unit,state,w.left);}return context::predicate(source,s,unit,state,w.left);
 }
-fn Result<usize,errors::Error> evaluation_ownership(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref mut evaluation::State w){
     let u8 request=w.request;
-            let usize result=if(request==6){if(cast_follows(source,s)?){1}else{0}}
+            let usize result=if(request==6){if(cast_follows(compile_budget,source,s)?){1}else{0}}
                 else if(request==8){context::as_scalar(unit,state,if(w.phase==7 || w.phase==71){w.child}else{w.left},w.at)?}
                 else if(request==9){context::intern(unit,1,w.tag,0,w.at)?}
                 else if(request==10){w.pending=boolean::begin(unit,state,paths,w.operation,w.a,w.at)?;0}
@@ -1608,20 +1617,20 @@ fn Result<usize,errors::Error> evaluation_ownership(ref u8[] source,ref mut lexe
     return .ok(result);
 }
 
-fn Result<context::Value,errors::Error> primary_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}
     if(s.kind==2 && !word(source,s,b"ref") && !word(source,s,b"if") && !word(source,s,b"switch") && !word(source,s,b"true") && !word(source,s,b"false")){
         var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
-        if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
+        if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
         if(look.kind==58 && word(source,s,b"text")){
-            return text_predicate_raw(source,s,unit,state,table,plan,paths,flow,exact,depth);
+            return text_predicate_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth);
         }
         if(look.kind==40){let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
             let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};
-            return call(source,s,unit,state,table,plan,paths,flow,target,begin,depth,staged);}
+            return call(compile_budget,source,s,unit,state,table,plan,paths,flow,target,begin,depth,staged);}
     }
-    return primary_leaf_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);
+    return primary_leaf_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);
 }
 
 fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value left,context::Value right,boolean::Pending pending,usize at){
@@ -1695,27 +1704,27 @@ fn Result<u8,errors::Error> parse_buffer_method_raw(ref u8[] source,ref mut lexe
     discard lexer::punctuation(source,s,41)?;
     return .ok(op);
 }
-fn Result<context::Value,errors::Error> terminal_buffer_method(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> terminal_buffer_method(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref values::Program unit,ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref vec::Vec<bindings::Snapshot> paths,ref looping::State flow,ref vec::Vec<bindings::Snapshot> entry,u8 op,
     usize depth,bool staged){
-    discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,entry,op,depth+1,staged)?;
+    discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,entry,op,depth+1,staged)?;
     discard lexer::punctuation(source,s,41)?;
     return .ok(context::bottom());
 }
 
-fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value input,usize depth,bool staged,ref vec::Vec<bindings::Snapshot> receiver_entry){
+fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value input,usize depth,bool staged,ref vec::Vec<bindings::Snapshot> receiver_entry){
     var context::Value value=input;
     while(s.kind==46 || s.kind==63 || s.kind==91){
         if(s.kind==46 && view_source::range_ahead_raw(source,s)?){break;}
-        if(s.kind==91){value=view_index(source,s,unit,state,table,plan,paths,flow,value,depth,staged,receiver_entry)?;continue;}
+        if(s.kind==91){value=view_index(compile_budget,source,s,unit,state,table,plan,paths,flow,value,depth,staged,receiver_entry)?;continue;}
         if(s.kind==46 && (value.bottom || buffers::receiver(unit,value))){
             let usize at=s.begin;
             let u8 op=parse_buffer_method_raw(source,s,value.bottom)?;
             if(buffers::has_arguments(op)){
                 value=if(value.bottom){
-                    terminal_buffer_method(source,s,unit,state,table,plan,paths,flow,receiver_entry,op,depth,false)?
-                }else{buffer_other_raw(source,s,unit,state,table,plan,paths,flow,64,depth,false,op,at,value)?};
+                    terminal_buffer_method(compile_budget,source,s,unit,state,table,plan,paths,flow,receiver_entry,op,depth,false)?
+                }else{buffer_other_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,64,depth,false,op,at,value)?};
             }else if(value.bottom){value=context::bottom();}
             else{value=finish_buffer_method(unit,state,paths,flow,value,op,at,false)?;}
             continue;
@@ -1748,31 +1757,31 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref m
     return .ok(value);
 }
 
-fn Result<context::Value,errors::Error> buffer_call(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_call(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,usize depth,bool staged){
-    if(!staged || source.len>4096){return buffer_call_raw(source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
-    return buffer_call_root(source,s,unit,state,table,plan,paths,flow,exact,depth);
+    if(!staged || source.len>4096){return buffer_call_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,false);}
+    return buffer_call_root(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth);
 }
-fn Result<context::Value,errors::Error> buffer_call_staged(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_call_staged(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,ref mut evaluation::Scratch scratch,context::Value receiver,u8 method,usize at){
     var buffer_work::State w=if(method==0){buffer_work::begin(exact,depth,at)}else{buffer_work::begin_method(receiver,method,depth,at)};
     var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> operand_entry=vec::empty<bindings::Snapshot>();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=buffer_work::advance(source,s,ref mut w,ref mut meter)?;
+    while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=buffer_work::advance(source,s,ref mut w,ref mut meter)?;
         let u8 request=w.request;if(request!=0){var context::Value child=w.child;var usize number=0;
             if(request==1){
                 if((w.phase==15 && buffers::has_arguments(w.op)) || (w.phase==26 && w.op==101)){
                     discard save_before_operand(source,s,state,ref mut operand_entry,true)?;
                 }
-                child=evaluate_inner(source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,0,true,scratch)?;
+                child=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,0,true,scratch)?;
                 if(!child.bottom){discard branches::release(ref mut operand_entry,0,at)?;}
             }else if(request==6){
-                discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,true,10,false)?;
+                discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,true,10,false)?;
             }else if(request==12){
-                discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref operand_entry,w.op,depth+1,true)?;
+                discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,w.op,depth+1,true)?;
             }else{child=buffer_service(source,s,unit,state,paths,flow,ref mut w)?;number=w.number;}
             let usize resumed=buffer_work::resume(ref mut w,request,child,number)?;
         }
@@ -1780,15 +1789,15 @@ fn Result<context::Value,errors::Error> buffer_call_staged(ref u8[] source,ref m
 }
 
 
-fn Result<context::Value,errors::Error> buffer_call_root(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_call_root(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,usize depth){
     var evaluation::Scratch scratch=evaluation::scratch();let usize at=s.begin;
-    return buffer_call_staged(source,s,unit,state,table,plan,paths,flow,exact,depth,ref mut scratch,context::nothing(),0,at);
+    return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,ref mut scratch,context::nothing(),0,at);
 }
 
-fn Result<context::Value,errors::Error> view_index(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
+fn Result<context::Value,errors::Error> view_index(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     context::Value input,usize depth,bool staged,ref vec::Vec<bindings::Snapshot> receiver_entry){
     if(input.bottom){
@@ -1803,18 +1812,18 @@ fn Result<context::Value,errors::Error> view_index(ref u8[] source,ref mut lexer
                 return .ok(context::bottom());
             }
         }
-        discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,receiver_entry,depth+1,staged,12,true)?;
+        discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,receiver_entry,depth+1,staged,12,true)?;
         discard lexer::punctuation(source,s,93)?;
         return .ok(context::bottom());
     }
-    if(!staged || source.len>4096){return view_index_raw(source,s,unit,state,table,plan,paths,flow,input,depth,false);}
-    return view_index_staged(source,s,unit,state,table,plan,paths,flow,input,depth);
+    if(!staged || source.len>4096){return view_index_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,input,depth,false);}
+    return view_index_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,input,depth);
 }
-fn Result<context::Value,errors::Error> view_index_staged(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
+fn Result<context::Value,errors::Error> view_index_staged(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value input,usize depth){
     var view_work::Index w=view_work::index(input,depth,s.begin);var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=view_work::advance_index(source,s,ref mut w,ref mut meter)?;let u8 request=w.request;
+    while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=view_work::advance_index(source,s,ref mut w,ref mut meter)?;let u8 request=w.request;
         if(request!=0){var context::Value child=w.child;var usize number=0;
             if(request==1){number=view_source::capture(unit,state,input,w.at)?;}
             else if(request==2){number=context::intern(unit,1,12,0,w.at)?;}
@@ -1822,11 +1831,11 @@ fn Result<context::Value,errors::Error> view_index_staged(ref u8[] source,ref mu
             else if(request==4){number=ir::integer(ref mut unit.body,0,12,w.at)?;}
             else if(request==5){
                 if(w.phase==6){discard save_before_operand(source,s,state,ref mut saved,false)?;}
-                child=expression(source,s,unit,state,table,plan,paths,flow,w.type,1,depth+1,true)?;
+                child=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.type,1,depth+1,true)?;
             }
             else if(request==6){number=context::as_scalar(unit,state,child,w.at)?;}
             else if(request==7){number=view_bindings::scalar(unit,ref state.views,110,w.receiver,0,w.at)?;}
-            else if(request==9){discard check_dead_scalar_suffix(source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,true,12,false)?;}
+            else if(request==9){discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,true,12,false)?;}
             else{child=view_source::indexed(unit,state,w.receiver,w.lo,w.hi,w.range,w.at)?;}
             let usize resumed=view_work::resume_index(ref mut w,request,child,number)?;
         }
@@ -1848,7 +1857,7 @@ fn Result<context::Value,errors::Error> buffer_service(ref u8[] source,ref mut l
             else{child=buffers::finish(unit,state,w.op,w.first,w.second,w.index,w.value,w.exact,w.at)?;}
     w.number=number;return .ok(child);
 }
-fn Result<context::Value,errors::Error> buffer_scalar_raw(ref u8[] source,ref mut lexer::State s,
+fn Result<context::Value,errors::Error> buffer_scalar_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     usize exact,usize depth,bool staged,u8 op,usize at){
@@ -1856,17 +1865,17 @@ fn Result<context::Value,errors::Error> buffer_scalar_raw(ref u8[] source,ref mu
     let usize prefix=buffers::prefix(source,s,writing)?;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     discard save_before_operand(source,s,state,ref mut entry,true)?;
-    let context::Value receiver=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
+    let context::Value receiver=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
     if(receiver.bottom){
         discard lexer::punctuation(source,s,44)?;
-        discard check_dead_buffer_arguments(source,s,unit,state,table,plan,paths,flow,ref entry,op,depth+1,staged)?;
+        discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,op,depth+1,staged)?;
         discard lexer::punctuation(source,s,41)?;
         return .ok(context::bottom());
     }
     let buffers::Reference first=buffers::begin(unit,state,receiver,writing,at)?;
     let usize comma=lexer::punctuation(source,s,44)?;
     let usize scalar=context::intern(unit,1,if(op==102){10}else{12},0,at)?;
-    let context::Value argument=expression(source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
+    let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
     if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
     let usize register=context::as_scalar(unit,state,argument,at)?;
     let usize close=lexer::punctuation(source,s,41)?;
