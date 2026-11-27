@@ -2,6 +2,7 @@ module value_buffer_views;
 import value_roots as roots;
 import buffer_owners as owners;
 import buffer_growth as growth;
+import buffer_utf8_scan as utf8;
 import std::bytes as bytes;
 import std::vec as vec;
 
@@ -14,6 +15,7 @@ pub struct Row { usize generation; bool live; usize binding; usize serial;
     usize owner_binding; usize owner_slot; usize owner_generation; usize start; usize length; }
 pub struct Pool { Row[32] rows; bool closed; }
 pub struct Snapshot { usize live; usize roots; bool closed; }
+pub struct Utf8Scan { Ticket ticket; Row source; utf8::Progress progress; }
 pub enum Error { Fuel; State; Binding; Stale; Capacity; Bounds; Quota; Allocation; }
 pub fn usize capacity(){return 32;}
 pub fn usize metadata_charge(){return 4096;}
@@ -266,6 +268,29 @@ pub fn Result<usize,Error> append_to(ref Pool pool,ref mut roots::State store,
     let usize paid=pay(256,fuel)?;let Row row=resolve(pool,store,data,scratch,ticket,selected)?;
     return switch(roots::append_window(store,data,scratch,dest_serial,dest_binding,
         row.serial,row.owner_binding,row.start,row.length,limits,fuel)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(root_error(e))}
+    };
+}
+// Prepay the complete byte scan once. Caller owns the existing descriptor
+// and keeps it live through completion or abandonment of the cursor.
+pub fn Result<Utf8Scan,Error> begin_utf8(ref Pool pool,ref roots::State store,ref vec::Vec<bytes::Buffer> data,
+    ref vec::Vec<bytes::Buffer> scratch,Ticket ticket,usize selected,ref mut usize fuel){
+    discard pay(256,fuel)?;
+    let Row row=resolve(pool,store,data,scratch,ticket,selected)?;
+    if(row.length>4611686018427387903){return .err(.Bounds);}
+    discard pay(4*row.length,fuel)?;
+    return .ok(Utf8Scan{.ticket=ticket,.source=row,.progress=utf8::start()});
+}
+pub fn Result<roots::Utf8Status,Error> step_utf8(ref Pool pool,ref roots::State store,ref vec::Vec<bytes::Buffer> data,
+    ref vec::Vec<bytes::Buffer> scratch,usize allowance,ref mut Utf8Scan scan){
+    if(!scan.progress.active || allowance==0){return .err(.State);}
+    let ref Row source=ref scan.source;
+    let Row row=resolve(pool,store,data,scratch,scan.ticket,source.binding)?;
+    if(row.serial!=source.serial || row.owner_binding!=source.owner_binding ||
+        row.owner_slot!=source.owner_slot || row.owner_generation!=source.owner_generation ||
+        row.start!=source.start || row.length!=source.length){return .err(.State);}
+    return switch(roots::scan_utf8(store,data,scratch,row.serial,row.owner_binding,
+        token(row),row.start,row.length,allowance,ref mut scan.progress)){
         case .ok(v):{.ok(v)}case .err(e):{.err(root_error(e))}
     };
 }

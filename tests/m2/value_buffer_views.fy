@@ -148,3 +148,65 @@ fn void unchanged(ref roots::State s,ref roots::State before){
     assert(vec::len<bytes::Buffer>(ref data)==0 && vec::len<bytes::Buffer>(ref scratch)==0);let usize final=ok(views::shutdown(ref mut p,ref mut s,ref data,ref scratch));
     assert(root_ok(roots::drain(ref mut s,ref mut data,ref mut scratch))==0 && fuel==0);
 }
+
+fn views::Utf8Scan start_utf8(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::Buffer> data,
+    ref vec::Vec<bytes::Buffer> scratch,views::Ticket t,usize binding,ref mut usize fuel){
+    return switch(views::begin_utf8(p,s,data,scratch,t,binding,fuel)){
+        case .ok(scan):{scan}case .err(_):{assert(false);start_utf8(p,s,data,scratch,t,binding,fuel)}
+    };
+}
+fn u8 scan_code(Result<roots::Utf8Status,views::Error> r){
+    return switch(r){
+        case .ok(status):{switch(status){case .Pending:{0}case .Valid:{1}case .Invalid:{2}}}
+        case .err(e):{10+code(e)}
+    };
+}
+@test fn void utf8_scan_prepays_window_and_preserves_split_scalar(){
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    var usize fuel=100000;
+    var roots::State s=root_open(ref mut data,ref mut scratch,ref mut fuel);
+    var u8[262] input=[65;262];
+    input[0]=255;input[256]=240;input[257]=159;input[258]=152;input[259]=128;input[261]=255;
+    let usize serial=insert(ref mut s,ref mut data,ref mut scratch,7,ref input,ref mut fuel);
+    var views::Pool p=opened(ref mut s,ref data,ref scratch,ref mut fuel);
+    let views::Ticket whole=ticket(views::begin(ref mut p,ref mut s,ref data,ref scratch,serial,7,9,0,262,ref mut fuel));
+    let views::Ticket window=ticket(views::range(ref mut p,ref mut s,ref data,ref scratch,whole,9,10,1,261,ref mut fuel));
+    let roots::State before=s;
+    fuel=1295;
+    assert(switch(views::begin_utf8(ref p,ref s,ref data,ref scratch,window,10,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{code(e)==1}
+    } && fuel==1039);
+    fuel=1296;var views::Utf8Scan scan=start_utf8(ref p,ref s,ref data,ref scratch,window,10,ref mut fuel);
+    assert(fuel==0 && scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,1000,ref mut scan))==0);
+    assert(scan.progress.offset==256 && scan.progress.have==1);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,0,ref mut scan))==12 && scan.progress.offset==256);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,2,ref mut scan))==0 && scan.progress.have==3);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,2,ref mut scan))==1 && scan.progress.offset==260);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,1,ref mut scan))==12);
+    unchanged(ref s,ref before);state(ref p,2,1,false);
+    discard ok(views::shutdown(ref mut p,ref mut s,ref data,ref scratch));
+    assert(root_ok(roots::drain(ref mut s,ref mut data,ref mut scratch))==0);
+}
+@test fn void utf8_scan_rejects_stale_view_and_reports_invalid_windows(){
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    var usize fuel=100000;
+    var roots::State s=root_open(ref mut data,ref mut scratch,ref mut fuel);
+    let u8[4] input=[240,159,152,128];
+    let usize serial=insert(ref mut s,ref mut data,ref mut scratch,7,ref input,ref mut fuel);
+    var views::Pool p=opened(ref mut s,ref data,ref scratch,ref mut fuel);
+    let views::Ticket t=ticket(views::begin(ref mut p,ref mut s,ref data,ref scratch,serial,7,10,0,3,ref mut fuel));
+    var views::Utf8Scan scan=start_utf8(ref p,ref s,ref data,ref scratch,t,10,ref mut fuel);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,1,ref mut scan))==0);
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,256,ref mut scan))==2);
+    assert(scan.progress.offset==1 && scan.progress.have==1 && !scan.progress.active);
+    var views::Utf8Scan stale=start_utf8(ref p,ref s,ref data,ref scratch,t,10,ref mut fuel);
+    discard ok(views::close(ref mut p,ref mut s,ref data,ref scratch,t,10));
+    let views::Ticket empty=ticket(views::begin(ref mut p,ref mut s,ref data,ref scratch,serial,7,10,4,4,ref mut fuel));
+    assert(scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,1,ref mut stale))==14 && stale.progress.offset==0);
+    fuel=256;var views::Utf8Scan complete=start_utf8(ref p,ref s,ref data,ref scratch,empty,10,ref mut fuel);
+    assert(fuel==0 && scan_code(views::step_utf8(ref p,ref s,ref data,ref scratch,1,ref mut complete))==1);
+    discard ok(views::shutdown(ref mut p,ref mut s,ref data,ref scratch));
+    assert(root_ok(roots::drain(ref mut s,ref mut data,ref mut scratch))==0);
+}

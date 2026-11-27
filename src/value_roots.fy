@@ -10,6 +10,7 @@ import buffer_close as close;
 import buffer_append as buffer_append;
 import buffer_write as buffer_write;
 import buffer_replacement as replacement;
+import buffer_utf8_scan as utf8;
 
 // Trusted native invocation state, not guest authority. Its coordinator owns
 // the two vectors for this exact lifetime and never transplants their contents
@@ -21,6 +22,7 @@ pub struct State {
     close::Plan closing; usize next; usize external; bool closed;
 }
 pub enum Error { Fuel; State; Binding; Serial; Owners; Quota; Allocation; Bounds; }
+pub enum Utf8Status { Pending; Valid; Invalid; }
 pub struct Snapshot { usize count; usize used; usize peak; usize next; bool closed; }
 // Logical policy charges, not native sizeof/RAM. Setup includes bounded failure
 // sweeping of all sixteen roots, without guest code or further Fuel admission.
@@ -191,6 +193,19 @@ pub fn Result<usize,Error> copy_out(ref State s,ref vec::Vec<bytes::Buffer> root
     // The complete range is checked before any write; start+j cannot overflow.
     while(j<output.len){output[j]=view[start+j];j+=1;}
     return .ok(output.len);
+}
+// Authenticate the same leased backing without exposing a byte view.
+pub fn Result<Utf8Status,Error> scan_utf8(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,
+    usize serial,usize binding,owners::Token token,usize start,usize length,usize allowance,ref mut utf8::Progress progress){
+    let usize i=resolve_mode(s,roots,scratch,serial,binding,false)?;
+    let Row row=s.rows[i];
+    if(row.slot!=token.slot || row.generation!=token.generation || !s.table.slots[row.slot].reading){return .err(.State);}
+    let ref u8[] input=bytes::view(vec::at<bytes::Buffer>(roots,i));
+    if(start>input.len || length>input.len-start){return .err(.Bounds);}
+    return switch(utf8::advance(input[start..start+length],allowance,progress)){
+        case .ok(done):{.ok(if(done){.Valid}else{.Pending})}
+        case .err(e):{switch(e){case .Utf8:{.ok(.Invalid)}case .State:{.err(.State)}case .Token:{.err(.State)}}}
+    };
 }
 // Input is copied from a trusted native borrow, never a supplied owner word or
 // descriptor. All fallible construction is staged; rejection publishes no root.

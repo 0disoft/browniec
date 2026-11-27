@@ -9,6 +9,8 @@ pub struct Cursor {
     u8[4] carry; usize have;
 }
 pub enum Error { Token; State; Utf8; }
+pub struct Progress { bool active; usize offset; u8[4] carry; usize have; }
+pub fn Progress start(){return Progress{.active=true,.offset=0,.carry=[0;4],.have=0};}
 fn Result<owners::Owner,Error> describe(ref owners::Table table,owners::Token source,ref bytes::Buffer b) {
     let owners::Owner owner=switch(owners::describe(table,source)) {
         case .ok(v):{v}case .err(e):{return .err(switch(e){case .Token:{.Token}
@@ -29,26 +31,22 @@ fn usize width(u8 lead) {
 fn bool valid(ref u8[] input) {
     return switch(text::validate_utf8(input)){case .ok(_):{true}case .err(_):{false}};
 }
-fn bool shaped(ref Cursor cursor) {
-    if(cursor.offset>cursor.length || cursor.have>3 || cursor.have>cursor.offset){return false;}
+fn bool shaped(ref Progress cursor,usize length) {
+    if(cursor.offset>length || cursor.have>3 || cursor.have>cursor.offset){return false;}
     if(cursor.have>0) {
-        if(cursor.offset==cursor.length || width(cursor.carry[0])<=cursor.have){return false;}
+        if(cursor.offset==length || width(cursor.carry[0])<=cursor.have){return false;}
         var usize i=1;while(i<cursor.have){if(!continuation(cursor.carry[i])){return false;}i+=1;}
     }
     var usize i=cursor.have;while(i<4){if(cursor.carry[i]!=0){return false;}i+=1;}
     return true;
 }
-// Read at most min(max_bytes, 256, remaining) new bytes; true means complete.
-// Preflight errors preserve progress. UTF-8 failure retires it without committing this step.
-pub fn Result<bool,Error> step(ref owners::Table table,ref bytes::Buffer b,
-    usize max_bytes,ref mut Cursor cursor) {
-    if(!cursor.active){return .err(.State);}
-    let owners::Owner owner=describe(table,cursor.source,b)?;
-    if(owner.length!=cursor.length || owner.capacity!=cursor.capacity || !shaped(cursor) || max_bytes==0){return .err(.State);}
-    var usize count=cursor.length-cursor.offset;
+// The caller holds the same immutable window on every advance.
+pub fn Result<bool,Error> advance(ref u8[] view,usize max_bytes,ref mut Progress cursor) {
+    if(!cursor.active || !shaped(cursor,view.len) || max_bytes==0){return .err(.State);}
+    var usize count=view.len-cursor.offset;
     if(count>max_bytes){count=max_bytes;}if(count>256){count=256;}
     let usize end=cursor.offset+count;
-    let ref u8[] view=bytes::view(b);var Cursor next=*cursor;var usize at=next.offset;
+    var Progress next=*cursor;var usize at=next.offset;
     if(next.have>0) {
         let usize needed=width(next.carry[0]);
         while(next.have<needed && at<end){
@@ -71,7 +69,20 @@ pub fn Result<bool,Error> step(ref owners::Table table,ref bytes::Buffer b,
             while(i<next.have){next.carry[i]=view[cut+i];i+=1;}
         }
     }
-    if(end==next.length && next.have>0){cursor.active=false;return .err(.Utf8);}
-    next.offset=end;next.active=end<next.length;*cursor=next;
+    if(end==view.len && next.have>0){cursor.active=false;return .err(.Utf8);}
+    next.offset=end;next.active=end<view.len;*cursor=next;
     return .ok(!next.active);
+}
+
+// Preflight errors preserve progress. UTF-8 failure retires it without
+// committing the failing step.
+pub fn Result<bool,Error> step(ref owners::Table table,ref bytes::Buffer b,
+    usize max_bytes,ref mut Cursor cursor) {
+    if(!cursor.active){return .err(.State);}
+    let owners::Owner owner=describe(table,cursor.source,b)?;
+    if(owner.length!=cursor.length || owner.capacity!=cursor.capacity){return .err(.State);}
+    var Progress progress=Progress{.active=cursor.active,.offset=cursor.offset,.carry=cursor.carry,.have=cursor.have};
+    let Result<bool,Error> result=advance(bytes::view(b),max_bytes,ref mut progress);
+    cursor.active=progress.active;cursor.offset=progress.offset;cursor.carry=progress.carry;cursor.have=progress.have;
+    return result;
 }

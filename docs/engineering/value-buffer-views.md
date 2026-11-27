@@ -81,6 +81,36 @@ length. There is no input-sized staging allocation and no per-view payload copy.
 Existing opcode prices and public Fuel default256/ceiling16000000 are unchanged;
 these native costs do not advertise a new executable instruction profile.
 
+## Resumable UTF-8 validation
+
+The native view registry authenticates the exact Buffer ticket, selected
+binding, owner generation and initialized range. Starting a scan prepays
+256 metadata Fuel and four Fuel per byte of the selected range. Each subsequent
+step consumes at most the caller's allowance or 256 new bytes, whichever is
+smaller. The cursor carries up to three prefix bytes across steps and allocates
+no payload storage. The caller keeps the existing descriptor alive and may
+abandon the cursor before closing that descriptor.
+
+An empty range is valid. A truncated sequence at the end of the range is
+invalid even if the backing Buffer continues. Invalid UTF-8 retires the cursor
+and preserves the previous committed offset. Stale descriptors and rejected
+allowances preserve progress. The shared scanner also serves the older
+whole-Buffer path.
+
+Windows development and /O2 passed five view-registry checks each, including
+exact admission, a four-byte scalar split across three advances, invalid and
+empty ranges, stale tickets and lease cleanup. Local receipt:
+`build/value-bottom-smoke/20261127T150030Z-jgubbdrj/receipt.json`.
+The twelve original scan, metering and cancellation cases passed in both
+profiles with zero live allocator-probe blocks. The legacy runner rejected the
+fixture's distinct SDK source digest before building. The scoped rerun used
+the pinned compiler, verified the fixture lock and byte-matched source inputs,
+and kept the existing allocator probe. Local receipt:
+`build/m2-buffer-failure/utf8-focused-receipt.json`.
+
+Guest instruction and source integration, input-backed scans and dynamic
+equality remain open.
+
 ## Verification and remaining integration
 
 Implementation commit: `34863b5`. Run
