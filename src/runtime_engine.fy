@@ -133,6 +133,8 @@ unsafe extern C fn u32 begin_compile_input_raw(ptr mut void owner,ptr mut void i
 @link_name("bc_runtime_engine_execute_input") unsafe extern C fn u32 execute_input_raw(ptr mut void owner,usize instance,ptr void input);
 @link_name("bc_runtime_engine_instance_input") unsafe extern C fn u32 instance_input_raw(ptr mut void owner,usize program,ptr mut void input,usize budget);
 @link_name("bc_runtime_engine_call") unsafe extern C fn u32 call_raw(ptr mut void owner,u32 operation,usize id,usize argument);
+@link_name("bc_runtime_engine_call_until")
+unsafe extern C fn u32 call_until_raw(ptr mut void owner,u32 operation,usize id,usize argument,usize deadline);
 @link_name("bc_runtime_engine_compile_output") unsafe extern C fn u32 compile_output_raw(ptr mut void owner,ptr mut void incoming,usize limit,u32 mode,usize deadline);
 @link_name("bc_runtime_engine_instance_output") unsafe extern C fn u32 instance_output_raw(ptr mut void owner,usize program,ptr mut void input,usize budget,usize limit,u32 allowed,usize deadline);
 @link_name("bc_runtime_engine_output_preflight") unsafe extern C fn u32 output_preflight_raw(ptr mut void owner,usize instance);
@@ -1287,7 +1289,11 @@ fn Result<Event,Error> prepare_instance_limits(ref mut Engine e,usize instance,p
 }
 // Unconfigured typed Programs use an explicit private heap ceiling.
 pub fn Result<Event,Error> prepare_value_instance(ref mut Engine e,usize instance,usize bytes){
-    let u32 s=unsafe{call_raw(e as ptr mut void,14,instance,bytes)};
+    return prepare_value_instance_until(e,instance,bytes,0);
+}
+// Zero disables the deadline. Nonzero values use the OS monotonic tick domain.
+pub fn Result<Event,Error> prepare_value_instance_until(ref mut Engine e,usize instance,usize bytes,usize deadline){
+    let u32 s=unsafe{call_until_raw(e as ptr mut void,14,instance,bytes,deadline)};
     discard result(e,s)?;
     return .ok(e.meta.event);
 }
@@ -2984,7 +2990,7 @@ fn u32 cancel_output_owner(ref mut vec::Vec<machines::Machine> saved,usize deadl
     };
 }
 fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
-    ref mut vec::Vec<Output> owners,usize id,usize bytes){
+    ref mut vec::Vec<Output> owners,usize id,usize bytes,usize deadline){
     if(m.configured || bytes==0 || bytes>m.heap.instance_limit){return failed(m,1);}
     let usize ii=switch(instance_index(instances,id)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let Instance before=*vec::at<Instance>(instances,ii);
@@ -2999,6 +3005,7 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
         vec::len<Output>(owners)>=vec::capacity<Output>(owners)){
         return contain_execution_fault(m,programs,instances,owners);
     }
+    if(value_deadline_reached(deadline)){return value_prepare_timeout(m);}
     let value_growth::Limits limits=value_growth::Limits{.object=bytes,.instance=bytes,.engine=bytes};
     let usize dynamic=switch(value_invocations::reservation(ref program.values,65536,limits)){
         case .ok(v):{v}case .err(e):{m.error=Error{.status=8,.diagnostic=diagnostics::absent(e)};return 8;}
@@ -3015,16 +3022,21 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
             m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return 4;
         }
     };
+    if(value_deadline_reached(deadline)){return value_prepare_timeout(m);}
     let usize remaining=value_invocations::observe(ref invocation).remaining;
     assert(vec::push<value_invocations::Invocation>(ref mut saved,invocation).is_ok);
     assert(vec::push<Output>(owners,Output{.instance=id,.run=output_programs::vacant(0),
         .pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>(),.values=saved}).is_ok);
     let Event event=Event{.kind=4,.value=0,.diagnostic=absent(),.remaining=remaining,.fuel_known=true};
     {let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
-        target.phase=6;target.event=event;target.output_bytes=charge;target.output_owned=true;}
+        target.phase=6;target.event=event;target.output_bytes=charge;target.output_owned=true;target.deadline=deadline;}
     commit_payload(m,ref plan);
     m.event=event;return success(m,id);
 }
+
+fn bool value_deadline_reached(usize deadline){return deadline!=0 && clock::expired(deadline);}
+fn diagnostics::Error value_timeout(){return diagnostics::absent(errors::absent(errors::deadline_kind(),0));}
+fn u32 value_prepare_timeout(ref mut Meta m){m.error=Error{.status=4,.diagnostic=value_timeout()};return 4;}
 
 fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
     ref mut vec::Vec<Output> owners,ref mut vec::Vec<Output> scratch,usize ii,usize quantum){
@@ -3043,19 +3055,27 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
         vec::len<value_invocations::Invocation>(ref vec::at<Output>(owners,oi).values)!=1){
         return contain_execution_fault(m,programs,instances,owners);
     }
+    var bool expired=value_deadline_reached(before.deadline);
     var usize remaining=before.event.remaining;
     var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.value=0,.error=errors::make(5,0)};
     {
         let ref mut Output owner=vec::at_mut<Output>(owners,oi);
         let ref value_programs::Program retained=ref program.values;
-        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,quantum,
+        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,if(expired){0}else{quantum},
             ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
+        if((outcome.phase==0 || outcome.phase==1) && value_deadline_reached(before.deadline)){
+            expired=true;
+            if(outcome.phase==0){
+                unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,0,
+                    ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
+            }
+        }
     }
-    let u8 kind=if(outcome.phase==0){4}else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
+    let u8 kind=if(expired){2}else if(outcome.phase==0){4}else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
     let bool poisoned=outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
     let diagnostics::Error diagnostic=if(poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
-        else if(kind==2){diagnostics::absent(outcome.error)}else{absent()};
-    let Event event=Event{.kind=kind,.value=outcome.value,.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
+        else if(expired){value_timeout()}else if(kind==2){diagnostics::absent(outcome.error)}else{absent()};
+    let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
     if(kind!=4){
         remove_output_at(owners,scratch,oi);
         release_payload(m,before.output_bytes);
@@ -3206,7 +3226,7 @@ fn u32 release_control_inner(ref mut Meta m,usize bytes){
 }
 fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Program> scratch,
     ref mut vec::Vec<Instance> v,ref mut vec::Vec<BoundInput> inputs,ref mut vec::Vec<BoundInput> input_scratch,
-    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,u32 operation,usize id,usize argument){
+    ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> output_scratch,u32 operation,usize id,usize argument,usize deadline){
     if(operation==1){return instance_inner(m,p,v,id,argument);}
     if(operation==2){return release_inner(m,p,scratch,v,outputs,id);}
     if(operation==3){return destroy_instance_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,id);}
@@ -3220,7 +3240,7 @@ fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Ve
     if(operation==11){return claim_host_inner(m,p,v,outputs,output_scratch,id,argument);}
     if(operation==12){return reserve_control_inner(m,argument);}
     if(operation==13){return release_control_inner(m,argument);}
-    if(operation==14){return prepare_value_inner(m,p,v,outputs,id,argument);}
+    if(operation==14){return prepare_value_inner(m,p,v,outputs,id,argument,deadline);}
     return failed(m,1);
 }
 // After the last epoch, only bounded owner maintenance may run, under the
@@ -3237,7 +3257,7 @@ fn u32 maintenance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec:
     if(operation!=2 && operation!=3 && operation!=4 && operation!=6 && operation!=7 && operation!=8 && operation!=13){
         let u32 unavailable=if(m.poisoned){14}else{8};return failed(m,unavailable);
     }
-    let u32 status=dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument);
+    let u32 status=dispatch_inner(m,p,scratch,v,inputs,input_scratch,outputs,output_scratch,operation,id,argument,0);
     settle_poisoned_compile(m,jobs,selected,input,candidate);
     return status;
 }
@@ -3343,7 +3363,7 @@ pub fn void retain_native_bindings(){
             ref mut bound_scratch,ref mut outputs,ref mut output_scratch,ref mut jobs,ref mut input,ref mut selected,ref mut candidate,1,1,8,0,0);
     }
     unsafe{binding_raw(4)};discard compile_inner(ref mut m,ref mut p,ref mut input,0,0);
-    unsafe{binding_raw(5)};discard dispatch_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,8,0,0);
+    unsafe{binding_raw(5)};discard dispatch_inner(ref mut m,ref mut p,ref mut scratch,ref mut v,ref mut bound,ref mut bound_scratch,ref mut outputs,ref mut output_scratch,8,0,0,0);
     unsafe{binding_raw(21)};discard compile_preflight_inner(ref mut m,ref p,0,0,0);
     unsafe{binding_raw(6)};let vec::Vec<Program> empty_programs=reset_program_storage(p);
     unsafe{binding_raw(7)};let vec::Vec<Instance> empty_instances=reset_instance_storage(v);

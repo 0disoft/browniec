@@ -11,6 +11,9 @@ import std::process as process;
 import value_source as value_source;
 import value_program as value_program;
 import runtime_program_memory as memory;
+import runtime_clock as clock;
+import errors as errors;
+
 
 fn value_program::Program verified_value_program(){
     let ref u8[] guest=b"module main;fn i32 main(){let b=bytes::empty();if(text::equal(b.view(),b.view())){return 42;}return 0;}";
@@ -81,9 +84,35 @@ fn void retained_value_ownership(){
     assert(retained_bytes(ref short)==0 && engine::destroy(ref mut short).is_ok);
 }
 
+fn void typed_deadline(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize id=checked_id(engine::retain_values(ref mut e,verified_value_program()));
+    let usize first=checked_id(engine::create_instance(ref mut e,id,4000000));
+    let usize second=checked_id(engine::create_instance(ref mut e,id,4000000));
+    assert(switch(engine::prepare_value_instance_until(ref mut e,first,1048576,clock::now())){
+        case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==errors::deadline_kind()}
+    });
+    assert(instance_bytes(ref e)==0);
+    let usize deadline=clock::now()+10000000;
+    let engine::Event prepared=checked_event(engine::prepare_value_instance_until(ref mut e,first,1048576,deadline));
+    assert(checked_event(engine::prepare_value_instance_until(ref mut e,second,1048576,deadline)).kind==4);
+    let engine::Event cancelled=checked_event(engine::cancel_ready(ref mut e,second));
+    assert(cancelled.kind==3);
+    assert(instance_bytes(ref e)>0);
+    while(clock::now()<deadline){}
+    let engine::Event expired=checked_event(engine::step_instance(ref mut e,first,64));
+    assert(expired.kind==2 && expired.value==0 && expired.diagnostic.code.kind==errors::deadline_kind());
+    assert(expired.remaining==prepared.remaining && instance_bytes(ref e)==0);
+    assert(checked_event(engine::cancel_ready(ref mut e,first)).diagnostic.code.kind==errors::deadline_kind());
+    assert(checked_event(engine::cancel_ready(ref mut e,second)).kind==3);
+    assert(engine::destroy_instance(ref mut e,first).is_ok && engine::destroy_instance(ref mut e,second).is_ok);
+    assert(engine::release_program(ref mut e,id).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
+    typed_deadline();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};

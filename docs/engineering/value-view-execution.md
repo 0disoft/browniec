@@ -206,7 +206,15 @@ reclaims a paused owner before releasing its Program pin. The Windows Engine
 fixture interleaves two Instances after releasing their shared Program, then
 checks a return of 42, independent cancellation, and a zero Instance reservation.
 
-Timed execution and byte-input admission for typed Instances remain open.
+The private timed preparation accepts an absolute OS monotonic deadline.
+An expired preparation returns before it publishes an invocation. Steps
+check the deadline before dispatch and before exposing a pending or returned
+event. Expiration discards the invocation with its remaining Fuel and
+refunds the reservation. Repeated cancellation preserves the terminal
+cause already stored on the Instance.
+
+Byte-input admission and interruption within an individual dispatch batch
+remain open.
 
 ## Verification and follow-up
 
