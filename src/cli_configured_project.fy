@@ -3,6 +3,7 @@ module cli_configured_project;
 import anchored_source_loader as anchored;
 import cli_project_input as binary;
 import cli_local_file as files;
+import cli_effective_config as effective;
 import cli_run_configuration as configuration;
 import errors as errors;
 import project_manifest as manifest;
@@ -23,7 +24,7 @@ unsafe extern C fn u32 bc_cli_cancel_requested();
 
 @effects(console,filesystem)
 pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,binary::Selection selection,
-    ref manifest::Project project,ref mut anchored::Root root){
+    ref manifest::Project project,ref mut anchored::Root root,bool effective_config){
     let policies::Policy ceiling=switch(configuration::read_policy(selected.policy_file)){
         case .ok(v):{v}case .err(e):{return failure(format,execute_guest,e,0);}
     };
@@ -42,13 +43,14 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         if(!engine::release_program(ref mut owner,program).is_ok || !engine::destroy(ref mut owner).is_ok){
             return failure(format,false,errors::absent(5,0),8);
         }
+        if(effective_config){return effective::publish(ref run,input_ceiling(runs::run_limits(ref run)));}
         return render::selected_outcome(format,false,false,0,errors::absent(0,0),8);
     }
     if(selected.output_file!=0 && !runs::grants(ref run,b"brownie.output.emit")){
         return failure(format,true,errors::absent(19,0),8);
     }
     let limits::RunLimits bounds=runs::run_limits(ref run);
-    let usize limit=if(bounds.input_bytes<bounds.memory_bytes){bounds.input_bytes}else{bounds.memory_bytes};
+    let usize limit=input_ceiling(bounds);
     if(unsafe{bc_cli_enable_cancel()}==0){return failure(format,true,errors::absent(5,0),8);}
     let input::Snapshot payload=switch(binary::read_with_limit(selection,limit,bounds.deadline_ms)){
         case .ok(v):{v}case .err(e):{return failure(format,true,e,8);}
@@ -58,6 +60,12 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,8),e.diagnostic.at,8);}
     };
     return complete(format,ref mut owner,program,instance,selected,project,root);
+}
+
+fn usize input_ceiling(limits::RunLimits bounds){
+    let usize hard=input::hard_limit();
+    let usize configured=if(bounds.input_bytes<bounds.memory_bytes){bounds.input_bytes}else{bounds.memory_bytes};
+    return if(configured<hard){configured}else{hard};
 }
 
 @effects(console,filesystem)

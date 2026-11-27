@@ -19,6 +19,7 @@ The public CLI checks and runs one source file at a time. `check` verifies witho
 | `browniec check SOURCE --isolated` | `--json` | `stdout` | `browniec.result/v1` |
 | `browniec check SOURCE --isolated` | `--json-v2` | `stdout` | `browniec.result/v2` |
 | `browniec check --project FILE --source-manifest` | `--json` | `stdout` | `browniec.source-manifest/v1` |
+| `browniec check --project FILE --policy FILE --run FILE --effective-config` | `--json` | `stdout` | `browniec.effective-config/v1` |
 | `browniec check --project FILE --isolated` | — | `stderr` | — |
 | `browniec check --project FILE --isolated` | `--json` | `stdout` | `browniec.result/v1` |
 | `browniec check --project FILE --isolated` | `--json-v2` | `stdout` | `browniec.result/v2` |

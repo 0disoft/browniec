@@ -346,6 +346,17 @@ instruction and register limits before publishing the Program.
 Check accepts text and both JSON formats. It opens no guest input, creates no
 Instance and executes no guest code. `--fuel`, `--input` and `--stdin` are run-only.
 
+For a trusted, non-catalog project, add `--effective-config --json` to that
+check. After successful verification, stdout contains one
+`browniec.effective-config/v1` object with `command: "check"`,
+`status: "checked"`, the selected `entry` (`module` and `function`),
+`limits` (`fuel`, `input_bytes`, `memory_bytes` and `deadline_ms`), and
+the `grants` array. These are the admitted run limits, including the CLI
+input ceiling. Instance memory accounting still applies at run time.
+The time field is a duration in milliseconds. On failure, the command keeps
+the existing exit code and `browniec.result/v1` diagnostic. This check
+does not create an Instance, read guest input or publish a guest output file.
+
 The only configured guest capability in this command is `brownie.output.emit`.
 A project that calls it must declare it, the run must grant it, and the policy
 must allow it. By default a successful emit is published as `output_b64`.

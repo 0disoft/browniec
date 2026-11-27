@@ -165,6 +165,8 @@ def check_output_table(exe, identity, host_check, host_run, project_host_check, 
             args = host_check[1:]
         elif '--policy' in row['arguments']:
             args = configured_arguments(CONFIGURED)[1:]
+            if '--effective-config' in row['arguments']:
+                args.append('--effective-config')
             if '--isolated' in row['arguments'] and command == 'run':
                 args.extend(['--input', answer])
         elif '--isolated' in row['arguments']:
@@ -648,6 +650,54 @@ def check_unframe_example(exe, folder):
         assert check_json(exe, [*args, '--input', source], 0, version=2, value=value,
                           profile=profile, output_b64=output) is None
     print('PASS: unframe example strips the version byte and rejects incomplete or unsupported frames')
+
+
+def check_effective_config(exe, folder):
+    project = folder / 'effective-config'
+    shutil.copytree(CONFIGURED, project)
+    run_args = configured_arguments(project)
+    ordinary = ['check', *run_args[1:]]
+    command = [*ordinary, '--effective-config']
+    policy_file, run_file = run_args[4], run_args[6]
+    policy = json.loads(policy_file.read_bytes())
+    policy['run']['fuel'] = 256
+    policy_file.write_text(json.dumps(policy), encoding='utf-8')
+    config = json.loads(run_file.read_bytes())
+    config['limits'].update(fuel=128, input_bytes=513, deadline_ms=750)
+    run_file.write_text(json.dumps(config), encoding='utf-8')
+    before = {p.name: p.read_bytes() for p in project.iterdir()}
+    checked = invoke(exe, [*command, '--json'], 0, stdin=subprocess.DEVNULL)
+    assert not checked.stderr and len(checked.stdout.splitlines()) == 1, checked
+    assert json.loads(checked.stdout) == {
+        'schema': 'browniec.effective-config/v1', 'command': 'check', 'status': 'checked',
+        'entry': {'module': 'app', 'function': 'transform'},
+        'limits': {'fuel': 128, 'input_bytes': 513, 'memory_bytes': 16777216, 'deadline_ms': 750},
+        'grants': ['brownie.output.emit'],
+    }, checked
+    assert {p.name: p.read_bytes() for p in project.iterdir()} == before
+    assert check_json(exe, ordinary, 0, profile='brownie.m2-reference/1') is None
+    # The same configuration cannot fund execution, even with empty input.
+    destination = folder / 'must-not-publish.bin'
+    failed = invoke(exe, [*run_args, '--json', '--output', destination], 5)
+    assert json.loads(failed.stdout)['error']['kind'] == 'fuel', failed
+    assert not destination.exists()
+
+    config['limits']['fuel'] = 257
+    run_file.write_text(json.dumps(config), encoding='utf-8')
+    assert check_json(exe, command, 4) == check_json(exe, ordinary, 4) == {
+        'kind': 'unavailable', 'byte_offset': 0,
+    }
+    missing = folder / 'must-not-open.json'
+    for args in (
+        command, [*command, '--json-v2'], [*command, '--json', '--isolated'],
+        [*command, '--json', '--catalog', missing], [*command, '--json', '--effective-config'],
+        [*command, '--json', '--output', missing], [*command, '--json', '--stdin'],
+        ['check', '--project', missing, '--effective-config', '--json'],
+        ['run', *command[1:], '--json'],
+    ):
+        invoke(exe, args, 2)
+    assert not missing.exists()
+    print('PASS: admitted project limits and grants, unchanged check errors, no guest output')
 
 
 def check_configured_output(exe, folder):
@@ -1299,6 +1349,7 @@ def main():
         check_project_input_entry(exe, Path(temp))
         check_source_manifest(exe, Path(temp))
         check_source_input(exe, Path(temp))
+        check_effective_config(exe, Path(temp))
         check_configured_output(exe, Path(temp))
         check_unframe_example(exe, Path(temp))
         check_inspection_limits(exe, Path(temp))

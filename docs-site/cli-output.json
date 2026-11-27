@@ -70,6 +70,17 @@
   },
   {
     "command": "check",
+    "arguments": "--project FILE --policy FILE --run FILE --effective-config",
+    "formats": [
+      {
+        "option": "--json",
+        "channel": "stdout",
+        "schema": "browniec.effective-config/v1"
+      }
+    ]
+  },
+  {
+    "command": "check",
     "arguments": "--project FILE --isolated",
     "formats": [
       {

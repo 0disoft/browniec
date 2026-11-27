@@ -22,6 +22,7 @@
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE or --stdin] | Run a project with typed precomputed host replies | Windows, public i32 entry with zero arguments or one shared byte slice, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Run a project using an explicitly registered executable | Windows, one catalog route, existing project I/O and result formats |
 | browniec check --project FILE --policy FILE --run FILE | Verify source, entry and grants under an explicit policy without running guest code | Windows, shared-byte i32 entry, text or JSON |
+| browniec check --project FILE --policy FILE --run FILE --effective-config --json | Report the selected entry, admitted run limits and grant names after verification | Windows, trusted configured projects, stdout `browniec.effective-config/v1` on success |
 | browniec run --project FILE --policy FILE --run FILE [--output FILE or --output-text FILE] | Run the checked entry under explicit policy | Windows, shared-byte i32 entry, JSON result required, optional binary input and binary or UTF-8 output file |
 | browniec check SOURCE --isolated | Compile and verify in an AppContainer/Job worker | Windows, one source file with a zero-argument i32 entry |
 | browniec run SOURCE --isolated | Compile, verify and execute in an AppContainer/Job worker | Windows, one source file with a zero-argument i32 entry |
