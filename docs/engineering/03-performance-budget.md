@@ -18,7 +18,7 @@ conditions and the build ID that produced each binary.
 | 10 KiB pure source compile plus verify | p95 at or below 10 ms | Unmeasured |
 | Empty Instance accounted memory | at or below 32 KiB | Missed: 145,520 bytes with no input or output |
 | Warm scalar loop heap allocation | zero | Met for SDK heap across steps of the measured Windows loop |
-| 100 retained edit builds | at or below 32 MiB project output, excluding explicit debug/toolchain artifacts | Unmeasured |
+| 100 retained edit builds | at or below 32 MiB project output, excluding explicit debug/toolchain artifacts | Met on Windows: 3,539,968 bytes after each of 100 edits |
 
 A tuned low p95 is not a guarantee for allocator, kernel, or process-startup delay.
 
@@ -355,6 +355,18 @@ for leftover files in the invocation scratch directory. A deliberate C
 compilation failure must leave the previous executable's digest intact and
 reclaim its scratch. Another scratch owner's sentinel stays intact.
 
+The Windows release run finished on 2026-11-23 with 100 of 100 locked
+builds passing. Every edited executable reported its own version and returned
+77 for the quickstart example. Each build retained one 3,539,968-byte
+project executable (3.38 MiB against the 32 MiB target), with no invocation
+scratch left behind. The deliberate C compilation failure exited 6, reclaimed
+its scratch, left the other owner's sentinel intact, and preserved the final
+executable's SHA-256. Release build times ranged from 169.281 to 455.630
+seconds (median 222.934 seconds). This run used the earlier verifier, so the
+receipt does not include scratch or symbol peaks during compilation.
+Command: `python -B tools/verify-retained-builds.py --builds 100 --profile release`.
+Local receipt: `build/retained-builds-wufxm3cm/receipt.json`.
+
 The two-edit development smoke retained exactly one 11,008,000-byte executable
 after each successful build. The failed build exited 6 and preserved the second
 executable. The pinned compiler itself occupied 18,591,232 bytes and is accounted
@@ -391,8 +403,8 @@ modification-time order until both thresholds hold, breaking ties by path.
 Its sweep also checks temporary files against a 24-hour age limit. The snapshot
 found zero temporary files in either store. The observed file lengths include
 records from other Fairy C work by the same Windows user. The sweep thresholds
-apply to retained generations. The 100-edit result, isolated eviction evidence
-and footprint of shared prerequisites remain pending.
+apply to retained generations. Isolated eviction evidence and the footprint of
+shared prerequisites remain pending.
 
 ## Configured byte transform on Windows (2026-11-22)
 
