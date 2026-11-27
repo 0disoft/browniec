@@ -215,7 +215,8 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         return .err(errors::make(5,0));
     }
     let bool typed=value_program::present(admitted);
-    var usize remaining=cursor.remaining;var usize pc=cursor.pc;var usize frame=cursor.frame;
+    // Keep admitted debits in the cursor even when an instruction traps.
+    var usize pc=cursor.pc;var usize frame=cursor.frame;
     var usize visited=0;
     while (visited<visits) {
         if(pc>=p.count || frame>=32){return .err(errors::make(5,0));}
@@ -228,19 +229,22 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         if(op==127 || op==128){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}
             let usize base=frame*128;
-            if(values::advance_predicate(admitted,pc,frame,
+            var usize fuel=cursor.remaining;
+            let Result<bool,errors::Error> scanned=values::advance_predicate(admitted,pc,frame,
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,
-                registers[base..base+128],scan_allowance,ref mut cursor.predicate,ref mut remaining)?){
+                registers[base..base+128],scan_allowance,ref mut cursor.predicate,ref mut fuel);
+            cursor.remaining=fuel;
+            if(scanned?){
                 pc+=1;
             }
             continue;
         }
         if((op>=88 && op<=112 && op!=93 && op!=94) || op==115){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}let usize base=frame*128;
-            let values::Step step=values::instruction_views(admitted,pc,frame,
+            let values::Step step=values::instruction_views_metered(admitted,pc,frame,
                 value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch,view_pools,
-                registers[base..base+128],limits,remaining)?;
-            remaining=step.remaining;pc=step.pc;continue;
+                registers[base..base+128],limits,ref mut cursor.remaining)?;
+            pc=step.pc;continue;
         }
         if(typed && (op==8 || op==39 || op==50 || op==82 || op==94)){
             switch(view_runtime::empty_frame(view_pools,frame)){
@@ -251,20 +255,20 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}
             let usize ended=place_frames::empty_frame(place_state,frame,p.offsets[pc])?;
             let view_calls::Returned prepared=view_calls::result(admitted,pc,frame,return_pcs[frame],return_dsts[frame],
-                value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,remaining)?;
+                value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,cursor.remaining)?;
             // Admit ordinary owner/loan cleanup before descriptor publication.
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             {let ref mut value_views::Pool destination=vec::at_mut<value_views::Pool>(view_pools,0);
                 *destination=prepared.candidate;}
-            remaining=prepared.remaining;
+            cursor.remaining=prepared.remaining;
             let usize released=values::leave_views(admitted,frame,p.offsets[pc],value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;
             pc=return_pcs[frame];frame-=1;continue;
         }
         if(op==94){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}
             let usize ended=place_frames::empty_frame(place_state,frame,p.offsets[pc])?;
-            remaining=values::prepare_return_views(admitted,frame,a,return_dsts[frame],p.offsets[pc],value_states,owner_states,
-                value_data,value_scratch,value_buffers,root_scratch,view_pools,remaining)?;
+            cursor.remaining=values::prepare_return_views(admitted,frame,a,return_dsts[frame],p.offsets[pc],value_states,owner_states,
+                value_data,value_scratch,value_buffers,root_scratch,view_pools,cursor.remaining)?;
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             values::publish_return(admitted,frame,a,return_dsts[frame],value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch);
             let usize released=values::leave_views(admitted,frame,p.offsets[pc],value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;
@@ -272,17 +276,17 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         }
         if(op>=83 && op<=87){let usize base=frame*128;
             let usize price=places::price(p,pc,functions[frame],frame,place_state)?;
-            if(remaining<price){return .err(errors::make(8,p.offsets[pc]));}
+            if(cursor.remaining<price){return .err(errors::make(8,p.offsets[pc]));}
             let u8 kind=p.code[at+4];let owners::Token none=owners::Token{.slot=0,.generation=0};
             let owners::Token current=if(op==83 && (kind==2 || kind==4)){records.tokens[frame*16+a]}else{none};
             let owners::Token source=if(op==85 && kind==4){records.tokens[frame*16+b]}else{none};
-            remaining=places::bound(p,pc,functions[frame],frame,place_state,ref arrays.owners,ref arrays.tokens,current,source,
-                ref loans.pool,ref loans.tickets,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,remaining)?;
+            cursor.remaining=places::bound(p,pc,functions[frame],frame,place_state,ref arrays.owners,ref arrays.tokens,current,source,
+                ref loans.pool,ref loans.tickets,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,cursor.remaining)?;
             pc+=1;continue;
         }
         if(op==8 || op==39 || op==50 || op==82){let usize ended=place_frames::empty_frame(place_state,frame,p.offsets[pc])?;}
         if(op==82){
-            if(remaining==0){return .err(errors::make(8,p.offsets[pc]));}remaining-=1;
+            if(cursor.remaining==0){return .err(errors::make(8,p.offsets[pc]));}cursor.remaining-=1;
             if(frame==0 || p.return_types[functions[frame]]!=13){return .err(errors::make(5,p.offsets[pc]));}
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             if(typed){let usize released=values::leave_views(admitted,frame,p.offsets[pc],
@@ -290,35 +294,35 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             pc=return_pcs[frame];frame-=1;continue;
         }
         if(op==80 || op==81){let usize base=frame*128;
-            remaining=lists::step(p,pc,frame,arrays,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,remaining)?;
+            cursor.remaining=lists::step(p,pc,frame,arrays,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,cursor.remaining)?;
             pc+=1;continue;
         }
         if(op==61 || op==62){
             if(authority.len!=1 || call_sites.len!=1 || child_bindings.len!=1){return .err(errors::make(5,p.offsets[pc]));}
             let usize base=frame*128;
-            remaining=canonical_dispatch::step(p,sites,functions[frame],pc,frame,ref mut child_bindings[0],ref call_sites[0],
-                ref mut authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],remaining)?;
+            cursor.remaining=canonical_dispatch::step(p,sites,functions[frame],pc,frame,ref mut child_bindings[0],ref call_sites[0],
+                ref mut authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],cursor.remaining)?;
             pc+=1;continue;
         }
         if (op >= 54 && op <= 60) {
             let usize base = frame * 128;
             let usize site=if(op==55 || op==57 || op==58){a}else{dst};
-            remaining = if(authority.len==1 && ir::exclusive(p,site) && (op==55 || op==57 || op==58 || op==60)){
+            cursor.remaining = if(authority.len==1 && ir::exclusive(p,site) && (op==55 || op==57 || op==58 || op==60)){
                 canonical_dispatch::access(p,sites,functions[frame],pc,frame,ref child_bindings[0],ref call_sites[0],
-                    ref authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],remaining)?
+                    ref authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],cursor.remaining)?
             }else if(authority.len==1 && ir::exclusive(p,site) && p.slice_roots[site]==0 && op==56){
                 canonical_calls::release(p,functions[frame],frame,site,ref mut call_sites[0],ref authority[0],
-                    borrowed_frames,loans,arrays,payload,remaining,p.offsets[pc])?
+                    borrowed_frames,loans,arrays,payload,cursor.remaining,p.offsets[pc])?
             }else if(ir::exclusive(p,site) && p.slice_roots[site]==0) {
                 if(receipts.len!=32 || frame==0){return .err(errors::make(5,p.offsets[pc]));}
                 mutable_dispatch::step(p,functions[frame],pc,frame,ref mut receipts[frame],borrowed_frames,loans,arrays,payload,
-                    registers[base..base+128],remaining)?
+                    registers[base..base+128],cursor.remaining)?
             } else if(ir::exclusive(p,site)) {
                 exclusive_dispatch::step(p,functions[frame],pc,frame,loans,arrays,payload,
-                    registers[base..base+128],remaining)?
+                    registers[base..base+128],cursor.remaining)?
             } else {
                 slice_dispatch::step(p, functions[frame], pc, frame, borrowed_frames, loans, arrays, payload,
-                    registers[base..base + 128], remaining)?
+                    registers[base..base + 128], cursor.remaining)?
             };
             pc += 1; continue;
         }
@@ -327,41 +331,41 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
                 return .err(errors::make(5,p.offsets[pc]));
             }
             if(authority.len==1){
-                remaining=canonical_calls::return_record(p,functions[frame],frame,a,return_dsts[frame]-144,
-                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,records,payload,remaining,p.offsets[pc])?;
+                cursor.remaining=canonical_calls::return_record(p,functions[frame],frame,a,return_dsts[frame]-144,
+                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,records,payload,cursor.remaining,p.offsets[pc])?;
             }else{
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             let usize call=(return_pcs[frame]-1)*8;
-            remaining=record_results::step(p,p.code[call+2] as usize,a,
+            cursor.remaining=record_results::step(p,p.code[call+2] as usize,a,
                 return_dsts[frame]-144,frame,records,arrays,payload,
-                remaining,p.offsets[pc])?;
+                cursor.remaining,p.offsets[pc])?;
             }
             if(typed){let usize released=values::leave_views(admitted,frame,p.offsets[pc],
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;}
             pc=return_pcs[frame];frame-=1;continue;
         }
         if (op == 47) {
-            remaining = struct_vm::subassign(dst,a,b,p.code[at+4] as usize,p.code[at+5] as usize,frame,
-                ref p.records,records,arrays,payload,remaining,p.offsets[pc])?;
+            cursor.remaining = struct_vm::subassign(dst,a,b,p.code[at+4] as usize,p.code[at+5] as usize,frame,
+                ref p.records,records,arrays,payload,cursor.remaining,p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 49) {
             let usize base = frame * 128;
-            remaining = struct_vm::subreplace(dst,a,b,p.code[at+4] as usize,frame,
+            cursor.remaining = struct_vm::subreplace(dst,a,b,p.code[at+4] as usize,frame,
                 ref p.records,records,arrays,payload,
-                registers[base..base+128],remaining,p.offsets[pc])?;
+                registers[base..base+128],cursor.remaining,p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 52 || op == 53) {
             let usize base = frame * 128;
-            remaining = array_ranges::step(p, pc, frame, arrays, payload,
-                registers[base..base + 128], remaining)?;
+            cursor.remaining = array_ranges::step(p, pc, frame, arrays, payload,
+                registers[base..base + 128], cursor.remaining)?;
             pc += 1; continue;
         }
         if (op >= 41 && op!=51 && op!=93 && op!=114) {
             let usize base = frame * 128;
-            remaining = struct_vm::step(op, dst, a, b, frame, ref p.records, records,
-                arrays, payload, registers[base..base + 128], remaining, p.offsets[pc])?;
+            cursor.remaining = struct_vm::step(op, dst, a, b, frame, ref p.records, records,
+                arrays, payload, registers[base..base + 128], cursor.remaining, p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 9 || op==93 || op==114) {
@@ -374,21 +378,21 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
                     else if(mutable_function(p,a)){mutable::cost(p,a,p.offsets[pc])?}
                     else{mixed_calls::cost(p,a,p.offsets[pc])?};
                 let value_calls::Prepared prepared=values::begin_call(admitted,pc,frame,
-                    value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch,limits,ordinary,ref mut remaining)?;
+                    value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch,limits,ordinary,ref mut cursor.remaining)?;
                 aliases=view_calls::arguments(admitted,pc,ref prepared,
                     value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;
                 batch=.some(prepared);
             }
             if(authority.len==1){
-                remaining=calls::step_canonical_derived(p,sites,pc,frame,ref child_bindings[0],ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,records,arrays,payload,
-                    registers,return_pcs,return_dsts,remaining)?;
+                cursor.remaining=calls::step_canonical_derived(p,sites,pc,frame,ref child_bindings[0],ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,records,arrays,payload,
+                    registers,return_pcs,return_dsts,cursor.remaining)?;
             }else if(mutable_function(p,a)){
                 if(receipts.len!=32){return .err(errors::make(5,p.offsets[pc]));}
-                remaining=calls::step_mutable(p,pc,frame,ref mut receipts[if(frame<31){frame+1}else{31}],borrowed_frames,loans,records,arrays,
-                    payload,registers,return_pcs,return_dsts,remaining)?;
+                cursor.remaining=calls::step_mutable(p,pc,frame,ref mut receipts[if(frame<31){frame+1}else{31}],borrowed_frames,loans,records,arrays,
+                    payload,registers,return_pcs,return_dsts,cursor.remaining)?;
             }else{
-                remaining = calls::step(p,pc,frame,borrowed_frames,loans,records,arrays,
-                    payload,registers,return_pcs,return_dsts,remaining)?;
+                cursor.remaining = calls::step(p,pc,frame,borrowed_frames,loans,records,arrays,
+                    payload,registers,return_pcs,return_dsts,cursor.remaining)?;
             }
             if(typed){
                 switch(batch){case .some(prepared):{values::publish_call(admitted,ref prepared,value_states,owner_states,
@@ -406,8 +410,8 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         let usize cost = if(op==39) {array_results::cost(p,a,p.offsets[pc])?}
             else if (op >= 33) { array_vm::cost(ref p.arrays, op, if (op == 35 || op==51) { a } else { dst }, p.offsets[pc])? }
             else { 1 };
-        if (remaining < cost) { return .err(errors::make(8, p.offsets[pc])); }
-        remaining -= cost;
+        if (cursor.remaining < cost) { return .err(errors::make(8, p.offsets[pc])); }
+        cursor.remaining -= cost;
         let usize base = frame * 128;
         if(op==39) {
             if(frame==0 || return_dsts[frame]<128) {return .err(errors::make(5,p.offsets[pc]));}
@@ -455,7 +459,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             if(typed){let usize released=values::leave_views(admitted,frame,p.offsets[pc],
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;}
             if(frame==0){
-                cursor.pc=pc;cursor.frame=frame;cursor.remaining=remaining;cursor.done=true;
+                cursor.pc=pc;cursor.frame=frame;cursor.done=true;
                 return .ok(.some(value));
             }
             let usize parent_base = (frame - 1) * 128;
@@ -469,7 +473,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         registers[base + dst] = value;
         pc += 1;
     }
-    cursor.pc=pc;cursor.frame=frame;cursor.remaining=remaining;
+    cursor.pc=pc;cursor.frame=frame;
     return .ok(.none);
 }
 

@@ -62,3 +62,35 @@ fn usize run_until_return(ref mut invocation::Invocation instance,ref programs::
     var invocation::Invocation third=prepared(ref p);
     assert(run_until_return(ref mut third,ref p,1)==second_fuel);
 }
+
+fn usize failed_balance(ref programs::Program p,usize visits,u8 kind,usize debit){
+    var invocation::Invocation state=prepared(p);
+    let usize initial=invocation::observe(ref state).remaining;
+    var usize attempt=0;
+    while(attempt<128){
+        let usize before=invocation::observe(ref state).remaining;
+        let invocation::Outcome result=invocation::advance(ref mut state,p,visits,256);
+        let invocation::Progress after=invocation::observe(ref state);
+        if(result.phase==2){
+            assert(result.error.kind==kind && result.value==0 && after.done && after.remaining<initial);
+            if(visits==1){assert(before-after.remaining==debit);}
+            assert(invocation::advance(ref mut state,p,1,256).phase==4);
+            assert(invocation::observe(ref state).remaining==after.remaining);
+            return after.remaining;
+        }
+        assert(result.phase==0);
+        attempt+=1;
+    }
+    assert(false);return 0;
+}
+
+@test fn void guest_failure_keeps_debits_from_the_entire_batch(){
+    {
+        let programs::Program p=admitted(b"module main;fn i32 main(){let i32 n=0;return 42/n;}");
+        assert(failed_balance(ref p,1,7,1)==failed_balance(ref p,64,7,1));
+    }
+    {
+        let programs::Program p=admitted(b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();_ = v[0];return 42;}");
+        assert(failed_balance(ref p,1,14,256)==failed_balance(ref p,64,14,256));
+    }
+}

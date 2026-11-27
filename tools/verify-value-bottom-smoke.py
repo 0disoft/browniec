@@ -348,7 +348,8 @@ def main():
         TEST = 'tools/runtime-engine/value_invocation_tests.fy'
         MODULE = 'tests::m2::value_invocation'
         IDENTITY = MODULE + '::' + DRIVER
-        CHECKS = ('value_invocations_share_code_and_isolate_pending_scans',)
+        CHECKS = ('value_invocations_share_code_and_isolate_pending_scans',
+                  'guest_failure_keeps_debits_from_the_entire_batch')
     profiles = ['development', 'release'] if args.profile == 'all' else [args.profile]
     base = ROOT / 'build/value-bottom-smoke'
     base.mkdir(parents=True, exist_ok=True)

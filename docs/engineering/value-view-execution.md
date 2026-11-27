@@ -167,6 +167,18 @@ The fixture verifies exact Fuel across visit sizes and rejection of a different
 snapshot. Local receipt:
 `build/value-bottom-smoke/20261127T163433Z-sf77d_v6/receipt.json`.
 
+### Fuel after guest failure
+
+Each admitted debit remains in the invocation cursor when a scalar instruction
+or a metered typed helper fails. A resumed predicate preserves its existing
+precharge. A rejected preflight preserves the balance before that preflight.
+
+The invocation smoke checks division by zero (one Fuel at the failing
+instruction) and an out-of-bounds view read (256 Fuel for the descriptor
+read). Each case reaches the same terminal balance with one and 64 visits
+per step. Development and /O2 each passed both invocation smoke checks.
+Local receipt: `build/value-bottom-smoke/20261127T165704Z-uy9gwjld/receipt.json`.
+
 ### Engine Program ownership
 
 The private Engine can adopt an independently verified typed Program. Its
@@ -177,8 +189,8 @@ Instance destruction drops the snapshot and refunds its backing.
 
 The standard Windows Engine fixture exercises two pins, release-before-destroy,
 exact and one-byte-short retained limits, and a zero retained balance after
-destruction. Instance invocation stepping, deadlines, and exact remaining Fuel
-on guest failure remain open.
+destruction. Engine-owned Instance invocation stepping and deadlines remain
+open.
 
 ## Verification and follow-up
 

@@ -124,6 +124,16 @@ pub fn Result<Step,errors::Error> instruction_views(ref programs::Program progra
     ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch,
     ref mut vec::Vec<view_pool::Pool> pools,
     ref mut i64[] registers,growth::Limits limits,usize fuel){
+    var usize remaining=fuel;
+    return instruction_views_metered(program,pc,frame,states,owner_states,data,scratch,
+        roots,root_scratch,pools,registers,limits,ref mut remaining);
+}
+pub fn Result<Step,errors::Error> instruction_views_metered(ref programs::Program program,usize pc,usize frame,
+    ref mut vec::Vec<frames::State> states,ref mut vec::Vec<owners::State> owner_states,
+    ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> scratch,
+    ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch,
+    ref mut vec::Vec<view_pool::Pool> pools,
+    ref mut i64[] registers,growth::Limits limits,ref mut usize remaining){
     let ref value_ir::Program unit=programs::code(program);let ref ir::Program body=ref unit.body;
     let usize offset=body.offsets[pc];let usize code=pc*8;let u8 op=body.code[code];
     let usize dst=body.code[code+1] as usize;let usize a=body.code[code+2] as usize;let u8 b=body.code[code+3];
@@ -131,62 +141,62 @@ pub fn Result<Step,errors::Error> instruction_views(ref programs::Program progra
     if(vec::len<owners::State>(owner_states)!=1 || registers.len!=128){return .err(errors::make(5,offset));}
     let ref mut frames::State state=vec::at_mut<frames::State>(states,0);
     let ref mut owners::State owned=vec::at_mut<owners::State>(owner_states,0);
-    let ref layouts::Plan plan=programs::layout(program);var usize remaining=fuel;
+    let ref layouts::Plan plan=programs::layout(program);
     if(op==115){
         if(dst>=16 || a!=0 || b!=0){return .err(errors::make(5,offset));}
         var usize i=4;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}
-        switch(frames::drop_if_live(plan,state,data,at(current,dst),owned,roots,root_scratch,ref mut remaining)){
+        switch(frames::drop_if_live(plan,state,data,at(current,dst),owned,roots,root_scratch,remaining)){
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
-        };return .ok(Step{.pc=pc+1,.remaining=remaining});
+        };return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     if(op==112){
         var usize i=4;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}
         switch(view_copy::instruction(dst,a,b as usize,current,plan,state,owned,data,
-            pools,roots,root_scratch,limits,ref mut remaining)){
+            pools,roots,root_scratch,limits,remaining)){
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
-        };return .ok(Step{.pc=pc+1,.remaining=remaining});
+        };return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     if((op>=105 && op<=111) || op==127 || op==128){
         var usize i=5;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}
         if((op==127 || op==128) && body.code[code+4]!=0){return .err(errors::make(5,offset));}
         switch(views::instruction(op,dst,a,b as usize,body.code[code+4] as usize,current,plan,state,data,
-            pools,owned,roots,root_scratch,registers,ref mut remaining)){
+            pools,owned,roots,root_scratch,registers,remaining)){
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
-        };return .ok(Step{.pc=pc+1,.remaining=remaining});
+        };return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     if(op>=99 && op<=104){
         switch(buffers::instruction(op,dst,a,b as usize,current,plan,state,owned,data,roots,
-            root_scratch,registers,limits,ref mut remaining)){
+            root_scratch,registers,limits,remaining)){
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
         };
-        return .ok(Step{.pc=pc+1,.remaining=remaining});
+        return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     if(op==98){
-        let bool matched=switch(frames::tag_test(plan,state,data,at(current,a),b,owned,roots,root_scratch,ref mut remaining)){
+        let bool matched=switch(frames::tag_test(plan,state,data,at(current,a),b,owned,roots,root_scratch,remaining)){
             case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
-        };registers[dst]=if(matched){1}else{0};return .ok(Step{.pc=pc+1,.remaining=remaining});
+        };registers[dst]=if(matched){1}else{0};return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     if(op==92){
-        let frames::Case selected=switch(frames::case_value(plan,state,data,scratch,at(current,a),b,at(current,dst),owned,roots,root_scratch,ref mut remaining)){
+        let frames::Case selected=switch(frames::case_value(plan,state,data,scratch,at(current,a),b,at(current,dst),owned,roots,root_scratch,remaining)){
             case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
-        };return .ok(Step{.pc=if(selected.matched){pc+1}else{body.code[code+4] as usize},.remaining=remaining});
+        };return .ok(Step{.pc=if(selected.matched){pc+1}else{body.code[code+4] as usize},.remaining=*remaining});
     }
     if(op==96){
-        let i64 value=switch(frames::scalar_read(plan,state,data,at(current,a),ref mut remaining)){
+        let i64 value=switch(frames::scalar_read(plan,state,data,at(current,a),remaining)){
             case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
-        };registers[dst]=value;return .ok(Step{.pc=pc+1,.remaining=remaining});
+        };registers[dst]=value;return .ok(Step{.pc=pc+1,.remaining=*remaining});
     }
     let Result<usize,frames::Error> result=if(op==88){
-        views::transfer(plan,state,data,scratch,at(current,a),at(current,dst),owned,roots,root_scratch,pools,ref mut remaining)
+        views::transfer(plan,state,data,scratch,at(current,a),at(current,dst),owned,roots,root_scratch,pools,remaining)
     }else if(op==89){
-        frames::transfer(plan,state,data,scratch,at(current,a),at(current,dst),op==89,owned,roots,root_scratch,ref mut remaining)
-    }else if(op==90){frames::drop(plan,state,data,at(current,dst),owned,roots,root_scratch,ref mut remaining)}
-    else if(op==91){frames::build_tag(plan,state,data,scratch,at(current,dst),at(current,a),b,owned,roots,root_scratch,ref mut remaining)}
-    else if(op==95){frames::buffer_value(plan,state,data,at(current,dst),b"",owned,roots,root_scratch,limits,ref mut remaining)}
-    else if(op==97){frames::scalar_value(plan,state,data,at(current,dst),registers[a],ref mut remaining)}
+        frames::transfer(plan,state,data,scratch,at(current,a),at(current,dst),op==89,owned,roots,root_scratch,remaining)
+    }else if(op==90){frames::drop(plan,state,data,at(current,dst),owned,roots,root_scratch,remaining)}
+    else if(op==91){frames::build_tag(plan,state,data,scratch,at(current,dst),at(current,a),b,owned,roots,root_scratch,remaining)}
+    else if(op==95){frames::buffer_value(plan,state,data,at(current,dst),b"",owned,roots,root_scratch,limits,remaining)}
+    else if(op==97){frames::scalar_value(plan,state,data,at(current,dst),registers[a],remaining)}
     else{.err(.Type)};
     switch(result){case .ok(_):{}case .err(e):{return .err(failure(e,offset));}};
-    return .ok(Step{.pc=pc+1,.remaining=remaining});
+    return .ok(Step{.pc=pc+1,.remaining=*remaining});
 }
 pub fn Result<calls::Prepared,errors::Error> begin_call(ref programs::Program program,usize pc,usize parent,
     ref mut vec::Vec<frames::State> states,ref vec::Vec<owners::State> owner_states,
