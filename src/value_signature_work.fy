@@ -15,9 +15,13 @@ fn Result<u8,errors::Error> byte(usize value,usize at){let i64 wide=switch(num::
 pub fn lexer::State observed(ref State w){return w.token;}
 pub fn Result<raw::Type,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.result);}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut properties::Catalog catalog,ref mut State w,ref mut budget::State meter){
+    return advance_limited(source,catalog,w,0,meter);
+}
+pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut properties::Catalog catalog,ref mut State w,
+    usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==0){var parsing::State frame=w.parser;
-        let Result<bool,errors::Error> result=parsing::advance(source,catalog,ref mut w.candidate,ref mut frame,meter);w.parser=frame;
+        let Result<bool,errors::Error> result=parsing::advance_limited(source,catalog,ref mut w.candidate,ref mut frame,max_depth,meter);w.parser=frame;
         w.token=parsing::observed(ref w.parser);let bool done=result?;if(done){w.phase=1;}return .ok(false);}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}
     if(w.phase==1){let usize id=parsing::prepared(ref w.parser)?;if(id>=w.candidate.count || id>=64){return .err(errors::make(5,w.at));}

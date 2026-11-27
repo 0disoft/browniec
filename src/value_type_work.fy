@@ -30,6 +30,10 @@ pub fn lexer::State observed(ref State w){return w.token;}
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(error(5,w.frames[0].at));}return .ok(w.id);}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref properties::Catalog original,ref mut properties::Catalog candidate,
     ref mut State w,ref mut budget::State meter){
+    return advance_limited(source,original,candidate,w,0,meter);
+}
+pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref properties::Catalog original,ref mut properties::Catalog candidate,
+    ref mut State w,usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==0 || w.phase==41){let bool initial=w.phase==0;
         let Result<bool,properties::Error> result=if(initial){checking::advance(original,ref mut w.check,meter)}else{checking::advance(candidate,ref mut w.check,meter)};
@@ -53,7 +57,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref properties::Catalo
     let usize d=w.depth;var Frame f=w.frames[d];
     if(w.phase==10){let lexer::State token=w.token;if(token.kind!=2 && token.kind!=5){return .err(error(2,f.at));}
         let bool option=word(source,token,b"Option");let bool result=word(source,token,b"Result");
-        if(option || result){if(d>=4){return .err(error(4,f.at));}f.kind=if(option){5}else{6};w.frames[d]=f;next(w,11,false);return .ok(false);}
+        if(option || result){
+            if(max_depth!=0 && d+1>=max_depth){return .err(error(errors::compile_depth_kind(),f.at));}
+            if(d>=4){return .err(error(4,f.at));}f.kind=if(option){5}else{6};w.frames[d]=f;next(w,11,false);return .ok(false);}
         let u8 tag=if(token.kind==2){scalar(source[token.begin..token.end])}else{0};
         if(tag!=0){f.kind=1;f.tag=tag;w.frames[d]=f;next(w,20,false);return .ok(false);}
         w.qualified=token.kind==5;w.look_end=token.end;w.full=false;
@@ -65,7 +71,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref properties::Catalo
     if(w.phase==12 || w.phase==13){if(w.token.kind==135){w.token.begin+=1;w.token.kind=62;w.phase=14;}
         else{if(w.token.kind!=62){return .err(error(2,w.token.begin));}next(w,14,false);}return .ok(false);}
     if(w.phase==14){f.tag=byte(f.first,f.at)?;w.frames[d]=f;intern(w);return .ok(false);}
-    if(w.phase==20){if(w.token.kind==91){f.kind=2;w.frames[d]=f;next(w,21,false);}else{intern(w);}return .ok(false);}
+    if(w.phase==20){if(w.token.kind==91){
+        if(max_depth!=0 && d+1>=max_depth){return .err(error(errors::compile_depth_kind(),w.token.begin));}
+        f.kind=2;w.frames[d]=f;next(w,21,false);}else{intern(w);}return .ok(false);}
     if(w.phase==21){if(w.token.kind!=1 || w.token.value<1 || w.token.value>4096){return .err(error(3,w.token.begin));}
         f.extent=switch(num::usize_from_i64(w.token.value)){case .ok(v):{v}case .err(_):{return .err(error(3,w.token.begin));}};w.frames[d]=f;next(w,22,false);return .ok(false);}
     if(w.phase==22){if(w.token.kind!=93){return .err(error(2,w.token.begin));}w.row=0;next(w,40,false);return .ok(false);}

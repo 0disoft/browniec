@@ -627,8 +627,14 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
     let bool mutable=word(source,s,b"var");let usize keyword=lexer::next(source,s)?;var usize type=64;
     var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
-    if(look.kind!=61){type=if(word(source,s,b"ref")){view_source::annotation(source,s)?}
-        else{annotations::parse(source,s,ref mut unit.catalog)?};}
+    if(look.kind!=61){
+        let usize max_depth=compile_budget.depth;
+        if(word(source,s,b"ref")){
+            let usize annotation_at=s.begin;
+            type=view_source::annotation(source,s)?;
+            if(max_depth==1){return .err(errors::make(errors::compile_depth_kind(),annotation_at));}
+        }else{type=annotations::parse_limited(source,s,ref mut unit.catalog,max_depth)?;}
+    }
     if(s.kind!=2 || !lexer::simple(source,s.begin,s.end) || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
     let usize begin=s.begin;let usize end=s.end;
     if(locals::find(source,ref state.names,begin,end)!=64){return .err(wrong(begin));}
@@ -1309,7 +1315,7 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
         discard compile_checkpoint(compile_budget.deadline)?;
         return .ok(lowered);
     }
-    var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,compile_budget.deadline,compile_budget.depth,ref mut compile_budget.fuel)?;
     table.reference_returns=true;
     discard compile_checkpoint(compile_budget.deadline)?;
     let usize inferred=reference_origins::infer_metered(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;

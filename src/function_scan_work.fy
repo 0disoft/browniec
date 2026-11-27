@@ -159,10 +159,10 @@ pub fn Result<raw::Table,errors::Error> scan_indexed_metered(ref u8[] source,ref
 // Typed single-source declarations share the proven signature/table coordinator;
 // only annotation preparation receives the separate private value catalog bank.
 pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref mut value_properties::Catalog catalog,
-    ref mut value_signatures::State value,ref mut State w,ref mut budget::State meter){
+    ref mut value_signatures::State value,ref mut State w,usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}if(w.mode!=0){return .err(errors::make(5,0));}
     if(w.parsing){var signatures::State frame=w.signature;
-        let Result<bool,errors::Error> result=signatures::advance_values(source,ref mut w.result,catalog,value,ref mut frame,meter);w.signature=frame;
+        let Result<bool,errors::Error> result=signatures::advance_values(source,ref mut w.result,catalog,value,ref mut frame,max_depth,meter);w.signature=frame;
         w.token=signatures::observed(ref w.signature);let bool done=result?;if(done){w.parsing=false;w.phase=4;}return .ok(false);}
     return advance_single(source,w,meter);
 }

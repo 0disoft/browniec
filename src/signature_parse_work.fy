@@ -122,9 +122,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
 // The external value parser bank is reused per annotation. Legacy signature
 // metadata, duplicate names and body skipping keep their original continuations.
 pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref mut functions::Table table,
-    ref mut value_properties::Catalog catalog,ref mut value_signatures::State value,ref mut State w,ref mut budget::State meter){
+    ref mut value_properties::Catalog catalog,ref mut value_signatures::State value,ref mut State w,usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
-    if(w.phase==2 || w.phase==8){let Result<bool,errors::Error> result=annotations::advance_values(source,ref table.context,catalog,value,ref mut w.annotation,meter);
+    if(w.phase==2 || w.phase==8){let Result<bool,errors::Error> result=annotations::advance_values(source,ref table.context,catalog,value,ref mut w.annotation,max_depth,meter);
         w.token=annotations::observed(ref w.annotation);let bool done=result?;
         if(done){let annotations::Annotation annotation=annotations::prepared(ref w.annotation)?;
             if(w.phase==2){w.result=annotation;w.phase=3;}else{w.parameter=annotation;w.phase=9;}}return .ok(false);}

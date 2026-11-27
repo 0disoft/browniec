@@ -14,10 +14,14 @@ pub struct State { records::State records; scanning::State functions; annotation
 pub fn State empty(){return State{.records=records::single(),.functions=scanning::single(false),.annotation=annotations::begin(lexer::empty()),.row=0,.phase=0,.done=false};}
 pub fn Result<functions::Table,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,0));}return scanning::prepared(ref w.functions);}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut properties::Catalog candidate,ref mut State w,ref mut budget::State meter){
+    return advance_limited(source,candidate,w,0,meter);
+}
+pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut properties::Catalog candidate,ref mut State w,
+    usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==0){let bool done=records::advance_single(source,ref mut w.records,meter)?;if(done){w.phase=1;}return .ok(false);}
     if(w.phase==5){var annotations::State frame=w.annotation;
-        let Result<bool,errors::Error> result=scanning::advance_values(source,candidate,ref mut frame,ref mut w.functions,meter);w.annotation=frame;
+        let Result<bool,errors::Error> result=scanning::advance_values(source,candidate,ref mut frame,ref mut w.functions,max_depth,meter);w.annotation=frame;
         let bool done=result?;if(done){w.done=true;return .ok(true);}return .ok(false);}
     if(!budget::admit(meter,4096,0)?){return .ok(false);}
     if(w.phase==1){candidate.count=0;candidate.records.count=w.records.result.layouts.count;w.row=0;w.phase=2;return .ok(false);}

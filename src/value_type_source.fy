@@ -138,9 +138,12 @@ pub fn Result<usize,errors::Error> parse_raw(ref u8[] source,ref mut lexer::Stat
 
 // Synchronous compatibility adapter; originals publish only after all children.
 pub fn Result<usize,errors::Error> parse(ref u8[] source,ref mut lexer::State cursor,ref mut properties::Catalog catalog){
+    return parse_limited(source,cursor,catalog,0);
+}
+pub fn Result<usize,errors::Error> parse_limited(ref u8[] source,ref mut lexer::State cursor,ref mut properties::Catalog catalog,usize max_depth){
     if(source.len>4096){return parse_raw(source,cursor,catalog);}
     var properties::Catalog candidate=properties::empty();var staged::State w=staged::begin(*cursor);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,cursor.begin)?;
-        let bool done=staged::advance(source,catalog,ref mut candidate,ref mut w,ref mut meter)?;}
+        let bool done=staged::advance_limited(source,catalog,ref mut candidate,ref mut w,max_depth,ref mut meter)?;}
     let usize id=staged::prepared(ref w)?;*cursor=staged::observed(ref w);*catalog=candidate;return .ok(id);
 }

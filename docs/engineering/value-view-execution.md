@@ -203,8 +203,13 @@ count bounds both counts. Typed lowering also enforces the policy depth on the
 existing semantic expression and control/scope depths, including recursive
 operands introduced by operator precedence without any delimiters. It reports
 the source byte where lowering would exceed the limit. The compiler's built-in
-semantic ceiling remains 32. Policy checks for type depth remain open on this
-route. The image check also
+semantic ceiling remains 32. Function return and parameter types and explicit
+local annotations also use the policy depth. Scalar and nominal names are
+leaves of depth one. Each Option, Result, array or shared byte slice adds one
+layer over its deepest child. Rejection points to the first layer that would
+exceed the limit. The built-in ceiling of four Option/Result wrappers still
+applies. Nominal record layout depth is checked separately by the record
+compiler. The image check also
 counts distinct types before verification and retention. It merges the interned
 typed catalog with ordinary instruction metadata, counts shared byte views once,
 and includes their u8 element type. The scan uses the same deadline and fixed

@@ -50,6 +50,7 @@ def verify():
     write('type-policy.json', {**policy, 'compile': {**policy['compile'], 'types': 3}})
     write('fuel-policy.json', {**policy, 'compile': {**policy['compile'], 'fuel': 4096}})
     write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3}})
+    write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
         'grants': capabilities, 'limits': policy['run'],
@@ -78,7 +79,7 @@ def verify():
         run(f'{profile}-build', COMPILER, 'build', '--locked', *flags)
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
-            'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json', timeout=30)
+            'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json', 'leaf-depth-policy.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 

@@ -318,16 +318,16 @@ pub fn Result<Table,errors::Error> scan_input_values(ref u8[] source,ref mut val
 fn Result<Table,errors::Error> scan_values_mode(ref u8[] source,ref mut value_properties::Catalog catalog,bool input){
     if(source.len>4096){return scan_values_raw_mode(source,catalog,input);}
     var usize fuel=budget::unlimited();
-    return scan_values_metered(source,catalog,input,0,ref mut fuel);
+    return scan_values_metered(source,catalog,input,0,0,ref mut fuel);
 }
 pub fn Result<Table,errors::Error> scan_values_metered(ref u8[] source,ref mut value_properties::Catalog catalog,
-    bool input,usize deadline,ref mut usize fuel){
+    bool input,usize deadline,usize max_depth,ref mut usize fuel){
     var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty();
     w.functions.result.value_input=input;var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         discard budget::reset_metered(ref mut meter,fuel,0)?;
-        discard value_staged::advance(source,ref mut candidate,ref mut w,ref mut meter)?;
+        discard value_staged::advance_limited(source,ref mut candidate,ref mut w,max_depth,ref mut meter)?;
     }
     let Table table=value_staged::prepared(ref w)?;*catalog=candidate;return .ok(table);
 }

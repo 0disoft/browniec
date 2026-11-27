@@ -293,6 +293,51 @@ fn void typed_policy_semantic_depth(){
     assert(engine::destroy(ref mut e).is_ok);
 }
 
+@effects(filesystem)
+fn void typed_policy_annotation_depth(){
+    let policies::Policy policy=switch(config::read_policy(8)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] return_prefix=b"module main;fn Result<i32,Option<";
+    let ref u8[] return_over=b"module main;fn Result<i32,Option<Option<i32>>> probe(){return .ok(42);}fn i32 main(){return 42;}";
+    expect_source_limit(engine::check_values(ref e,return_over),return_prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,return_over),return_prefix.len);
+    let ref u8[] parameter_prefix=b"module main;fn i32 probe(Option<Option<";
+    let ref u8[] parameter_over=b"module main;fn i32 probe(Option<Option<Option<i32>>> arg){_ = arg;return 42;}fn i32 main(){return 42;}";
+    expect_source_limit(engine::check_values(ref e,parameter_over),parameter_prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,parameter_over),parameter_prefix.len);
+    let ref u8[] local_prefix=b"module main;fn i32 main(){let Option<Option<";
+    let ref u8[] local_over=b"module main;fn i32 main(){let Option<Option<Option<i32>>> item=.none;_ = item;return 42;}";
+    expect_source_limit(engine::check_values(ref e,local_over),local_prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,local_over),local_prefix.len);
+
+    let ref u8[] exact=b"module main;fn Result<i32,Option<i32>> probe(Option<Option<i32>> arg){_ = arg;return .ok(42);}fn i32 main(){let Option<Option<i32>> item=.none;_ = item;return 42;}";
+    assert(retained_bytes(ref e)==0 && checked_id(engine::check_values(ref e,exact))>0);
+    let usize first=checked_id(engine::compile_values(ref mut e,exact));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
+@effects(filesystem)
+fn void typed_policy_leaf_depth(){
+    let policies::Policy policy=switch(config::read_policy(9)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] array_prefix=b"module main;fn i32 probe(i32";
+    let ref u8[] array_over=b"module main;fn i32 probe(i32[1] arg){_ = arg;return 42;}fn i32 main(){return 42;}";
+    expect_source_limit(engine::check_values(ref e,array_over),array_prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,array_over),array_prefix.len);
+    let ref u8[] input_prefix=b"module main;fn i32 main(";
+    let ref u8[] input_over=b"module main;fn i32 main(ref u8[] data){return 42;}";
+    expect_source_limit(engine::check_value_input(ref e,input_over),input_prefix.len);
+    expect_source_limit(engine::compile_value_input(ref mut e,input_over),input_prefix.len);
+    let ref u8[] view_prefix=b"module main;fn i32 main(){let ";
+    let ref u8[] view_over=b"module main;fn i32 main(){let ref u8[] data=b\x22x\x22;return 42;}";
+    expect_source_limit(engine::check_values(ref e,view_over),view_prefix.len);
+    expect_source_limit(engine::compile_values(ref mut e,view_over),view_prefix.len);
+    let ref u8[] exact=b"module main;fn i32 main(){let i32 scalar=42;return scalar;}";
+    assert(retained_bytes(ref e)==0 && checked_id(engine::check_values(ref e,exact))>0);
+    let usize first=checked_id(engine::compile_values(ref mut e,exact));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 fn void expect_type_limit(Result<usize,engine::Error> result){
     assert(switch(result){case .ok(_):{false}case .err(e):{e.status==8}});
 }
@@ -555,6 +600,8 @@ fn i32 main(){
     typed_policy_token_limit();
     typed_policy_depth_limit();
     typed_policy_semantic_depth();
+    typed_policy_annotation_depth();
+    typed_policy_leaf_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();
