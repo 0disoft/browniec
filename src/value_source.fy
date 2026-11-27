@@ -1296,7 +1296,7 @@ fn Result<usize,errors::Error> lower(ref u8[] source,ref mut values::Program uni
     var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,deadline,fuel)?;
     table.reference_returns=true;
     discard compile_checkpoint(deadline)?;
-    let usize inferred=reference_origins::infer_until(source,ref mut table,deadline)?;
+    let usize inferred=reference_origins::infer_metered(source,ref mut table,deadline,fuel)?;
     discard compile_checkpoint(deadline)?;
     let functions::Plan plan=functions::prepare_metered(ref unit.catalog,ref table,deadline,fuel)?;
     var bindings::State state=bindings::empty();var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();

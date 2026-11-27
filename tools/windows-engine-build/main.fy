@@ -13,6 +13,9 @@ import value_program as value_program;
 import runtime_program_memory as memory;
 import runtime_clock as clock;
 import errors as errors;
+import functions as signatures;
+import value_properties as properties;
+import slice_result_source_origins as origins;
 
 
 fn ref u8[] value_guest(){
@@ -265,6 +268,28 @@ fn void expect_compile_fuel_limit(Result<usize,engine::Error> result){
     assert(switch(result){case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==4}});
 }
 
+fn ref u8[] returned_view_guest(){
+    return b"module main;fn ref u8[] same(ref u8[] p){return ref p;}fn i32 main(ref u8[] data){let ref u8[] v=same(ref data);return v[0] as i32;}";
+}
+
+fn void typed_origin_fuel(){
+    let ref u8[] guest=returned_view_guest();
+    var properties::Catalog catalog=properties::empty();
+    var signatures::Table table=switch(signatures::scan_input_values(guest,ref mut catalog)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    table.reference_returns=true;
+    let usize width=table.body_ends[0]-table.bodies[0]+1;
+    var usize short=2*width-1;
+    let Result<usize,errors::Error> denied=origins::infer_metered(guest,ref mut table,0,ref mut short);
+    assert(short==width-1);
+    assert(switch(denied){case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==table.bodies[0]}});
+    var usize exact=2*width;
+    let Result<usize,errors::Error> admitted=origins::infer_metered(guest,ref mut table,0,ref mut exact);
+    assert(switch(admitted){case .ok(rounds):{rounds==2}case .err(_):{false}});
+    assert(exact==0 && table.return_slice_inputs[0]==1);
+}
+
 @effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -383,7 +408,7 @@ fn void typed_input_deadline_during_copy(){
 }
 
 fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,ref runs::RunConfig foreign){
-    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
+    let ref u8[] guest=returned_view_guest();
     let usize program=checked_id(engine::compile_value_input(e,guest));
     assert(!engine::create_instance(e,program,4000000).is_ok);
     assert(!engine::prepare_policy_value_instance(e,program,foreign,true,b"*").is_ok);
@@ -430,6 +455,7 @@ fn i32 main(){
     typed_policy_token_limit();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
+    typed_origin_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

@@ -210,8 +210,10 @@ byte-view proofs. The typed visits also check the compile deadline. Exhaustion
 during proof leaves the Program registry and retained memory untouched.
 Signature scanning, typed function-plan preparation and the top-level lowering
 walk each prepay their existing 4,096-unit batch from the same balance. Returned
-view origin inference checks the deadline between function walks. Origin walks,
-nested semantic lowering and Program retention still need Fuel accounting.
+view origin inference checks the deadline between function walks and prepays
+one Fuel unit per byte of each visited body, including the closing brace.
+A fixed-point revisit charges the body again. Nested semantic lowering and
+Program retention still need Fuel accounting.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.
