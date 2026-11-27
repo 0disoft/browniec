@@ -1548,6 +1548,11 @@ fn bool payload_ledger_intact(ref Meta m){
         m.programs.compile_source<=m.programs.engine-m.programs.control-m.programs.retained-m.programs.external &&
         live::prepare(ref m.heap,0,0,0).is_ok;
 }
+fn bool instance_payload_intact(ref Meta m,ref Instance instance){
+    if(!payload_ledger_intact(m)){return false;}
+    let usize limit=if(m.heap.current<m.heap.instance_limit){m.heap.current}else{m.heap.instance_limit};
+    return instance.input_bytes<=limit && instance.output_bytes<=limit-instance.input_bytes;
+}
 fn Result<live::Plan,u32> prepare_payload(ref mut Meta m,usize old,usize next,usize transient){
     let live::Plan plan=switch(live::prepare(ref m.heap,old,next,transient)){
         case .ok(v):{v}case .err(_):{return .err(8);}
@@ -2950,6 +2955,7 @@ fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::V
     if(code.pins==0 || vec::len<output_programs::Program>(ref code.output)!=1){return contain_execution_fault(m,p,v,outputs);}
     let ref output_programs::Program retained=vec::at<output_programs::Program>(ref code.output,0);
     let usize oi=switch(output_index(outputs,id)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
+    if(!instance_payload_intact(m,ref before)){return contain_execution_fault(m,p,v,outputs);}
     let Option<usize> bound=switch(locate_output_input(inputs,ref before,output_programs::accepts_input(retained))){
         case .ok(index):{index}
         case .err(_):{return contain_execution_fault(m,p,v,outputs);}
@@ -3022,6 +3028,7 @@ fn u32 cancel_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Inst
     if(before.phase==4){return drive_host(m,p,v,outputs,scratch,ii,1,1,0,0,0,b"",0);}
     if(before.phase==3){
         let usize oi=switch(output_index(outputs,id)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
+        if(!instance_payload_intact(m,ref before)){return contain_execution_fault(m,p,v,outputs);}
         // Drain canonical private metadata and discard any staged prefix before
         // releasing its sole owner; no guest effects are replayed or rolled back.
         var u32 status=0;

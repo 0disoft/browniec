@@ -321,6 +321,21 @@ allocation attempts, and destruction returned live allocation and memory
 counts to zero. Local receipt:
 `build/runtime-engine/20261120T214220161873Z/receipt.json`.
 
+Prepared output Instances check agreement between the live and combined ledgers
+before step or cancellation touches the Machine. The retained input and output
+charges must also fit both the live balance and the per-Instance limit. A mismatch
+quarantines the Engine before dispatch, cleanup advancement, sealing or refund.
+The first latched stop and earlier published output remain observable. The private
+Machine and its reservation stay with the Instance until destruction.
+
+Windows development and /O2 exercised the ledger mismatch through both step and
+cancel with a Machine already stopping. Both returned status 14, preserved the
+original cancellation and Fuel, and retained the prior published output. The
+checks observed no new SDK allocation attempts or changes to live ownership.
+After restoring the test ledger, teardown refunded the retained charges and left
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261127T115445387238Z/receipt.json`.
+
 ## Remaining accepted work
 
 Dispatch visits do not bound all bytes, metadata visits or native time. Output

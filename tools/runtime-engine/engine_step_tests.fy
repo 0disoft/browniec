@@ -57,6 +57,7 @@ unsafe extern C fn void bc_runtime_engine_test_body_stopped();
 unsafe extern C fn usize bc_runtime_engine_test_proof_count();
 unsafe extern C fn void bc_runtime_engine_test_fail(i64 count);
 unsafe extern C fn void bc_runtime_engine_test_inject_cleanup_fault();
+unsafe extern C fn void bc_runtime_engine_test_toggle_execution_ledger(ptr mut void owner);
 unsafe extern C fn void bc_runtime_engine_test_inject_output_fault(u32 stage);
 unsafe extern C fn usize bc_runtime_engine_test_project_path(ptr mut u8 out,usize capacity);
 unsafe extern C fn usize bc_runtime_engine_monotonic_ticks();
@@ -1743,6 +1744,39 @@ fn Result<usize,u8> output_fault_quarantines_engine(bool through_cancel){
     destroy(ref mut e,running);destroy(ref mut e,sibling);destroy(ref mut e,complete);
     ledger(ref e,0);counts(ref mut e,0,0,0);close(ref mut e);return .ok(0);
 }
+fn Result<usize,u8> pending_ledger_fault(bool through_cancel){
+    let ref u8[] source=b"module app;pub fn i32 chosen(ref u8[] data){output::emit(ref data);return 42;}";
+    var engine::Engine e=created()?;let usize p=compiled(ref mut e,source,true)?;
+    let usize complete=bound(ref mut e,p,b"done",16000000,8)?;
+    let usize target=bound(ref mut e,p,b"private",16000000,8)?;
+    discard prepare(ref mut e,complete,p,8);
+    let engine::Event prior=finish(ref mut e,complete,4096);
+    assert(prior.kind==1 && prior.value==42);
+    discard prepare(ref mut e,target,p,8);lifecycle::warm(ref mut e,target);
+    assert(event(engine::cancel_ready(ref mut e,target)).kind==4);
+    let engine::Event cause=status_event(ref e,target,.Stopping);
+    assert(cause.kind==3);
+    let Heap before=heap();
+    let usize attempts=unsafe{probe_attempts()};
+    let usize charge=retained(ref e).external_bytes;
+    unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
+    let Result<engine::Event,engine::Error> outcome=if(through_cancel){engine::cancel_ready(ref mut e,target)}
+        else{engine::step_instance(ref mut e,target,4096)};
+    unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
+    rejected(outcome,14);
+    same_heap(ref before);assert(unsafe{probe_attempts()}==attempts);ledger(ref e,charge);
+    same_event(cause,status_event(ref e,target,.Terminal));
+    same_event(cause,event(engine::cancel_ready(ref mut e,target)));
+    same_event(prior,event(engine::observe(ref mut e,complete)));
+    rejected_take(engine::take_output(ref mut e,target),2);
+    {
+        let engine::Output saved=take(ref mut e,complete)?;
+        assert(bytes::equal(engine::output_view(ref saved),b"done"));
+    }
+    release(ref mut e,p);
+    destroy(ref mut e,target);destroy(ref mut e,complete);
+    ledger(ref e,0);counts(ref mut e,0,0,0);close(ref mut e);return .ok(0);
+}
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -1765,4 +1799,6 @@ pub fn void run(){
     assert(cleanup_fault_quarantines_engine(true).is_ok);same_heap(ref before);
     assert(output_fault_quarantines_engine(false).is_ok);same_heap(ref before);
     assert(output_fault_quarantines_engine(true).is_ok);same_heap(ref before);
+    assert(pending_ledger_fault(false).is_ok);same_heap(ref before);
+    assert(pending_ledger_fault(true).is_ok);same_heap(ref before);
 }
