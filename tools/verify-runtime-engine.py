@@ -438,15 +438,24 @@ def main():
 
     def run(command, cwd=output, env=None, timeout=180):
         command = list(map(str, command))
-        result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=timeout)
         index = len(receipt['commands'])
         stdout, stderr = f'logs/{index:02d}.stdout', f'logs/{index:02d}.stderr'
-        write(output / stdout, result.stdout)
-        write(output / stderr, result.stderr)
-        receipt['commands'].append(dict(argv=command, cwd=str(cwd), exit=result.returncode,
-                                       stdout=stdout, stderr=stderr,
-                                       stdoutSha256=sha(result.stdout), stderrSha256=sha(result.stderr)))
-        record(receipt_path, receipt)
+
+        def save(exit_code, out, err, *, timed_out=False):
+            write(output / stdout, out)
+            write(output / stderr, err)
+            receipt['commands'].append(dict(argv=command, cwd=str(cwd), exit=exit_code,
+                                           timeoutSeconds=timeout, timedOut=timed_out,
+                                           stdout=stdout, stderr=stderr,
+                                           stdoutSha256=sha(out), stderrSha256=sha(err)))
+            record(receipt_path, receipt)
+
+        try:
+            result = subprocess.run(command, cwd=cwd, env=env, capture_output=True, timeout=timeout)
+        except subprocess.TimeoutExpired as error:
+            save(None, error.stdout or b'', error.stderr or b'', timed_out=True)
+            raise
+        save(result.returncode, result.stdout, result.stderr)
         trap=output / 'trap-receipt.bin'
         if result.returncode != 0 and trap.exists():
             raw=trap.read_bytes()
