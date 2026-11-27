@@ -195,17 +195,31 @@ fn Result<context::Value,errors::Error> atom_raw(ref u8[] source,ref mut lexer::
     var context::Value value=primary(source,s,unit,state,table,plan,paths,flow,context,depth,staged)?;
     return raw_postfix_suffix(source,s,unit,state,table,plan,paths,flow,value,depth,staged);
 }
+fn Result<context::Value,errors::Error> finish_terminal_range_raw(ref u8[] source,ref mut lexer::State s,context::Value value){
+    discard lexer::punctuation(source,s,46)?;
+    discard lexer::punctuation(source,s,46)?;
+    discard lexer::punctuation(source,s,93)?;
+    return .ok(value);
+}
 fn Result<context::Value,errors::Error> view_index_raw(ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     context::Value input,usize depth,bool staged){
+    if(input.bottom){
+        discard lexer::punctuation(source,s,91)?;
+        return finish_terminal_range_raw(source,s,input);
+    }
     let usize at=s.begin;let usize receiver=view_source::capture(unit,state,input,at)?;
     let usize open=lexer::next(source,s)?;
     let usize type=context::intern(unit,1,12,0,at)?;
     var usize lo=0;
     if(view_source::range_ahead_raw(source,s)?){lo=ir::integer(ref mut unit.body,0,12,at)?;}
     else{let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
-        if(value.bottom){let usize close=lexer::punctuation(source,s,93)?;return .ok(value);}
+        if(value.bottom){
+            if(s.kind==46){return finish_terminal_range_raw(source,s,value);}
+            discard lexer::punctuation(source,s,93)?;
+            return .ok(value);
+        }
         lo=context::as_scalar(unit,state,value,at)?;
     }
     let bool range=view_source::range_ahead_raw(source,s)?;var usize hi=0;
@@ -967,6 +981,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref m
     var context::Value value=input;
     while(s.kind==46 || s.kind==63 || s.kind==91){
         if(s.kind==46 && view_source::range_ahead_raw(source,s)?){break;}
+        if(s.kind==91){value=view_index(source,s,unit,state,table,plan,paths,flow,value,depth,staged)?;continue;}
         if(value.bottom){
             let usize at=s.begin;
             if(s.kind==63){
@@ -976,14 +991,12 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref m
                 discard lexer::punctuation(source,s,63)?;
                 continue;
             }
-            if(s.kind!=46){return .err(wrong(at));}
             let usize dot=lexer::punctuation(source,s,46)?;
             discard context::terminal_property(source,s,at)?;
             let usize member=lexer::next(source,s)?;
             continue;
         }
-        if(s.kind==91){value=view_index(source,s,unit,state,table,plan,paths,flow,value,depth,staged)?;}
-        else if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}
+        if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}
             else{context::predicate(source,s,unit,state,value)?};}
         else{
             let usize at=s.begin;let usize question=lexer::next(source,s)?;

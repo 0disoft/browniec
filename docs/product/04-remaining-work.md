@@ -763,8 +763,10 @@ existing propagation and depth cases.
 
 Private [final Buffer/view operands](../engineering/value-terminal-operands.md)
 now propagate terminal sole len/copy/view receivers, final byte operation operands,
-view indices and range upper endpoints. Prior effects and real cleanup remain;
-wrong arity/nonfinal/malformed/loan/Result errors reject. Five new development
+view indices and range upper endpoints. Terminal receivers with both slice
+bounds omitted and terminal lower endpoints with the upper bound omitted also
+preserve the original exit and cleanup. Both Windows profiles passed six focused
+groups for these slices. Five earlier development
 groups, seven integrated development regressions and all twelve final release
 groups passed on `093475d`. General unreachable/nonfinal contexts and public
 composition remain open.

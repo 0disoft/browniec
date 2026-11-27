@@ -113,16 +113,23 @@ fn values::Program lowered(ref u8[] input,bool raw){
     };
 }
 
-fn void terminal_propagation(ref u8[] input,ref u8[] baseline,bool raw){
+struct TerminalCounts { usize instructions; usize registers; usize[7] operations; }
+fn TerminalCounts terminal_counts(ref u8[] input,bool raw){
     let values::Program p=lowered(input,raw);
-    let values::Program q=lowered(baseline,raw);
-    assert(p.body.count==q.body.count && p.body.registers==q.body.registers);
-    assert(count(ref p,92)==count(ref q,92) && count(ref p,94)==count(ref q,94));
-    assert(count(ref p,90)==count(ref q,90));
-    assert(count(ref p,98)==count(ref q,98) && count(ref p,110)==count(ref q,110));
     assert(verifier::inspect_values(ref p).is_ok);
     let growth::Limits limits=growth::Limits{.object=4096,.instance=1048576,.engine=1048576};
     assert(switch(vm::run_values(ref p,10000000,0,limits)){case .ok(v):{v==42}case .err(_):{false}});
+    return TerminalCounts{.instructions=p.body.count,.registers=p.body.registers,
+        .operations=[count(ref p,90),count(ref p,92),count(ref p,94),count(ref p,98),
+            count(ref p,106),count(ref p,110),count(ref p,111)]};
+}
+
+fn void terminal_equivalent(ref u8[] input,ref u8[] baseline,bool raw){
+    let TerminalCounts actual=terminal_counts(input,raw);
+    let TerminalCounts expected=terminal_counts(baseline,raw);
+    assert(actual.instructions==expected.instructions && actual.registers==expected.registers);
+    var usize i=0;
+    while(i<7){assert(actual.operations[i]==expected.operations[i]);i+=1;}
 }
 
 fn void propagation_rejected(ref u8[] input,bool raw){
@@ -135,10 +142,10 @@ fn void propagation_rejected(ref u8[] input,bool raw){
     var usize i=0;
     while(i<2){
         let bool raw=i==0;
-        terminal_propagation(
+        terminal_equivalent(
             b"module main;fn Option<i32> f(){let b=bytes::empty();return (if(true){return .some(42);}else{return .none;})?;}fn i32 main(){switch(f()){case .some(n):{return n;}case .none:{return 0;}}}",
             b"module main;fn Option<i32> f(){let b=bytes::empty();return (if(true){return .some(42);}else{return .none;});}fn i32 main(){switch(f()){case .some(n):{return n;}case .none:{return 0;}}}",raw);
-        terminal_propagation(
+        terminal_equivalent(
             b"module main;fn Result<i32,u32> f(){return (if(false){return .ok(0);}else{return .err(42);}).is_ok??.len?;}fn i32 main(){switch(f()){case .ok(n):{return n;}case .err(e):{if(e==42){return 42;}return 0;}}}",
             b"module main;fn Result<i32,u32> f(){return (if(false){return .ok(0);}else{return .err(42);});}fn i32 main(){switch(f()){case .ok(n):{return n;}case .err(e):{if(e==42){return 42;}return 0;}}}",raw);
         propagation_rejected(b"module main;fn i32 main(){return (if(true){return 42;}else{return 0;})?;}",raw);
@@ -146,6 +153,29 @@ fn void propagation_rejected(ref u8[] input,bool raw){
         propagation_rejected(b"module main;fn Option<i32> f(){return (if(true){return .some(42);}else{return .none;})?.unknown;}fn i32 main(){return 42;}",raw);
         propagation_rejected(b"module main;fn void f(){return (if(true){return;}else{return;})?;}fn i32 main(){return 42;}",raw);
         propagation_rejected(b"module main;fn void f(){}fn Option<i32> g(){return .some(f()?);}fn i32 main(){return 42;}",raw);
+        i+=1;
+    }
+}
+fn void terminal_slice_rejected(ref u8[] input,bool raw){
+    assert(switch(if(raw){source::compile_raw(input)}else{source::compile(input)}){
+        case .ok(_):{false}case .err(e):{e.kind==2 && e.offset<input.len}
+    });
+}
+
+@test fn void terminal_slice_with_omitted_bounds_uses_existing_exit(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();_ = (if(false){return 0;}else{return 42;})[..].len;}",
+            b"module main;fn i32 main(){let b=bytes::empty();_ = if(false){return 0;}else{return 42;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;} ..];}",
+            b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;}];}",raw);
+        let ref u8[] malformed=b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[.];}";
+        let ref u8[] explicit=b"module main;fn i32 main(){_ = bytes::view(ref bytes::empty())[if(true){return 42;}else{return 0;} .. 1];}";
+        terminal_slice_rejected(malformed,raw);
+        terminal_slice_rejected(explicit,raw);
         i+=1;
     }
 }

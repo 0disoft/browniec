@@ -67,13 +67,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==43){if(s.kind!=46 && s.kind!=63 && s.kind!=91){let context::Value result=w.left;return finish(w,result);}
         if(s.kind==46){return ask(w,13,44);}w.phase=44;w.number=0;return .ok(false);}
     if(phase==44){if(s.kind==46 && w.number==1){let context::Value result=w.left;return finish(w,result);}
+        if(s.kind==91){return ask(w,14,45);}
         if(w.left.bottom){
             w.at=s.begin;
             if(s.kind==63){return ask(w,20,54);}
-            if(s.kind!=46){return .err(errors::make(3,w.at));}
             return take(s,w,scratch,46,52);
         }
-        if(s.kind==91){return ask(w,14,45);}if(s.kind==46){return ask(w,15,45);}w.at=s.begin;return take(s,w,scratch,0,46);}
+        if(s.kind==46){return ask(w,15,45);}w.at=s.begin;return take(s,w,scratch,0,46);}
     if(phase==45){w.left=w.child;w.phase=43;return .ok(false);}
     if(phase==46){if(w.left.nothing || !w.left.typed){return .err(errors::make(3,w.at));}return ask(w,17,47);}
     if(phase==47){w.a=w.number;return ask(w,16,48);}

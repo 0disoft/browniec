@@ -47,18 +47,19 @@ and `.is_err` after a terminal receiver. They validate each property name
 and carry the same terminal edge through the chain. A `?` anywhere in that
 chain still requires an Option or Result enclosing function. The compiler
 emits no length read, tag test, result slot, CASE, return or cleanup for
-these suffixes. Unknown properties, method-call spelling, indexing and
-ordinary void receivers still reject.
+these suffixes. Unknown properties, method-call spelling and ordinary void
+receivers still reject.
 
 ## Deliberate remaining limits
 
 This is a bounded bottom-expression increment. The
 [terminal-operand successor](value-terminal-operands.md) now propagates final
 Buffer/view operands, including sole len/copy/view receivers, final byte arguments,
-view indices and range upper endpoints. Bottom in control conditions or switch
-subjects, index receivers, nonfinal byte operands/range lower endpoints, a
-binary left operand followed by more operators and non-final CALL arguments
-still rejects. Classic for headers retain their existing pure-expression restriction.
+view indices and range upper endpoints. Slices with omitted bounds also carry
+bottom through a whole-range receiver or a lower endpoint with no upper
+expression. Bottom in control conditions, switch subjects, receivers followed
+by an explicit index or bound, nonfinal byte operands, a binary left operand
+followed by more operators and non-final CALL arguments still rejects. Classic for headers retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 

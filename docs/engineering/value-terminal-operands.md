@@ -25,7 +25,9 @@ exact types on every continuing operand.
 | Final read index, push byte or reserve count | Require `)`; retain prior receiver evaluation, omit the operation. |
 | Final write byte | Preserve receiver/index evaluation; require `)`, omit WRITE. |
 | Final append `ref` source | Preserve the destination loan/effects; require `)`, do not begin another loan or APPEND. |
-| View index or range upper endpoint | Preserve receiver capture and any lower endpoint; require `]`, omit READ/RANGE. |
+| View index or range upper endpoint | Preserve receiver capture and any lower endpoint. Require `]` and omit READ/RANGE. |
+| Slice receiver with both bounds omitted | Require `[..]` without capturing a receiver or emitting a range. |
+| Slice lower endpoint with the upper bound omitted | Preserve receiver capture. Require `..]` without computing the default length or emitting a range. |
 
 Prior receivers, captures, scalar work and effects are real and evaluate once.
 Their function/loop cleanup already knows the active values and views. A terminal
@@ -42,8 +44,9 @@ Buffer mutation observes that those transient loans/views have ended.
 
 ## Grammar and rejection
 
-Nonfinal receivers, a write index and a slice lower endpoint still reject when
-terminal: later syntax/arguments need the remaining unreachable-source checker.
+Terminal receivers with an explicit index or bound, a terminal write index,
+and a terminal lower endpoint followed by an explicit upper bound still
+require the remaining unreachable-source checker.
 Early bottom cannot repair a missing argument, wrong arity or closing delimiter.
 Ordinary void CALLs remain distinct from bottom. Missing reference prefixes,
 immutable mutation, pins, overlapping loans and unhandled Results still reject.
@@ -82,11 +85,19 @@ checkout. The complete combined admitted32/rejected33 fixture is byte-identical
 to `edf6d76` and ran in both root profiles. See
 [focused evidence](../evidence/value-terminal-operands-windows-20261107.json).
 
+Both locked Windows profiles passed six groups for the omitted-bound slices.
+The new tests check both lowerers, independently verify and execute the cases
+and their baselines to 42, and match instruction and register counts plus the
+selected opcode counts. Malformed delimiters and an explicit upper bound after
+a terminal lower endpoint are rejected. The development fixture records
+comparison counts from one Program at a time to fit the default stack.
+Local receipts: `build/terminal-slice-nyerjpva/{development,release}/receipt.json`.
+
 ## Remaining work
 
-This extends [terminal expressions](value-bottom.md), not general unreachable
-checking, bottom conditions/subjects/receivers, nonfinal CALL arguments or arbitrary
-reference composition. Fresh loop-carried owners, general aggregates/modules/public
+General unreachable checking, bottom conditions and subjects, terminal receivers
+with explicit bounds, nonfinal CALL arguments and arbitrary reference composition
+remain open. Fresh loop-carried owners, general aggregates/modules/public
 admission, methods/public AllocError and the runtime/host/isolation/embed/platform
 inventory remain open. No public CLI, cross-platform, allocation-failure or full
 accounting/leak evidence is claimed by this source increment.

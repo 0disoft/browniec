@@ -27,13 +27,23 @@ pub fn Result<bool,errors::Error> advance_index(ref u8[] source,ref mut lexer::S
     if(w.done){return .ok(true);}if(meter.last!=0 || w.request!=0){return .ok(false);}
     if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}let u8 phase=w.phase;
-    if(phase==0){return ask(w,1,1);}if(phase==1){w.receiver=w.number;return take(s,w,0,2);}if(phase==2){return ask(w,2,3);}
+    if(phase==0){if(w.child.bottom){return take(s,w,91,91);}return ask(w,1,1);}
+    if(phase==1){w.receiver=w.number;return take(s,w,91,2);}if(phase==2){return ask(w,2,3);}
     if(phase==3){w.type=w.number;return ask(w,3,4);}if(phase==4){if(w.number==1){return ask(w,4,5);}return ask(w,5,6);}
-    if(phase==5){w.lo=w.number;w.phase=7;return .ok(false);}if(phase==6 || phase==13){if(w.child.bottom){return take(s,w,93,90);}return ask(w,6,if(phase==6){8}else{14});}
+    if(phase==5){w.lo=w.number;w.phase=7;return .ok(false);}
+    if(phase==6 || phase==13){
+        if(w.child.bottom){
+            if(phase==6 && s.kind==46){return take(s,w,46,92);}
+            return take(s,w,93,90);
+        }
+        return ask(w,6,if(phase==6){8}else{14});
+    }
     if(phase==8){w.lo=w.number;w.phase=7;return .ok(false);}if(phase==7){return ask(w,3,9);}
     if(phase==9){w.range=w.number==1;if(w.range){return take(s,w,46,10);}return take(s,w,93,20);}
     if(phase==10){return take(s,w,46,11);}if(phase==11){if(s.kind==93){return ask(w,7,12);}return ask(w,5,13);}
     if(phase==12 || phase==14){w.hi=w.number;return take(s,w,93,20);}if(phase==20){return ask(w,8,81);}
+    if(phase==91 || phase==92){return take(s,w,46,phase+1);}
+    if(phase==93){return take(s,w,93,90);}
     if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
 }
 // Modes: Buffer loan to whole view, .len suffix, index/range result.
