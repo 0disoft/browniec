@@ -44,6 +44,7 @@ import compiler as compiler;
 import host_exchange as host;
 import host_program as host_program;
 import ir as ir;
+import value_program as value_programs;
 import compile_type_budget as compile_types;
 import module_source_work as source_work;
 import literal_collection_work as literal_work;
@@ -89,7 +90,7 @@ struct EntryBinding {
 }
 resource Program {
     usize id; usize pins; bool released; vec::Vec<programs::Program> code;
-    vec::Vec<input_programs::Program> input; vec::Vec<output_programs::Program> output; usize bytes; usize execution_scratch; EntryBinding entry; vec::Vec<host_program::Program> host; cleanup { }
+    vec::Vec<input_programs::Program> input; vec::Vec<output_programs::Program> output; usize bytes; usize execution_scratch; EntryBinding entry; vec::Vec<host_program::Program> host; value_programs::Program values; cleanup { }
 }
 struct Instance { usize id; usize program; usize fuel; u8 phase; bool output_owned; Event event; usize output_limit; bool output_allowed; bool input_bound; usize input_bytes; usize output_bytes; host::ScalarEvent host_terminal; usize deadline; }
 resource BoundInput { usize instance; input_bytes::Snapshot input; cleanup { } }
@@ -110,7 +111,9 @@ pub resource Engine {
 @link_name("bc_runtime_engine_reply_host") unsafe extern C fn u32 reply_host_raw(ptr mut void owner,usize instance,usize run,usize request,u8 kind,ptr u8 data,usize length,usize total,usize offset);
 @link_name("bc_runtime_engine_drive_host") unsafe extern C fn u32 drive_host_raw(ptr mut void owner,u32 mode,usize argument,usize run,usize request,u8 kind,ptr u8 data,usize length,ptr mut void transition,usize offset);
 @link_name("bc_runtime_engine_seal_host") unsafe extern C fn u32 seal_host_raw(ptr mut void owner);
-@link_name("bc_runtime_engine_retain_host") unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline);
+@link_name("bc_runtime_engine_retain_values")
+unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty);
+@link_name("bc_runtime_engine_retain_host") unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline,ptr void values_empty);
 @link_name("bc_runtime_engine_program_layout") unsafe extern C fn usize program_width_raw(u32 kind);
 @link_name("bc_runtime_engine_bind") unsafe extern C fn u32 bind_raw(ptr mut void owner);
 @link_name("bc_runtime_engine_compile") unsafe extern C fn u32 compile_raw(ptr mut void owner,ptr mut void incoming,usize limit,usize deadline);
@@ -694,6 +697,17 @@ fn Result<usize,Error> check_compile_image(ref ir::Program code,policy_limits::C
     return .ok(code.count);
 }
 
+// Adopt an already proved immutable typed Program into the same registry as
+// the other executable variants. The default Engine does not infer authority
+// for any configured run from this native caller-owned Program.
+pub fn Result<usize,Error> retain_values(ref mut Engine e,value_programs::Program program){
+    if(!value_programs::present(ref program)){return .err(error(1));}
+    var value_programs::Program incoming=program;
+    let value_programs::Program empty=value_programs::absent();
+    let vec::Vec<host_program::Program> host_empty=vec::empty<host_program::Program>();
+    let u32 status=unsafe{retain_values_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,ref host_empty as ptr void)};
+    return result(e,status);
+}
 // Trusted internal IR admission. The Engine retains the resulting verified owner.
 pub fn Result<usize,Error> retain_scalar_host(ref mut Engine e,ref ir::Program code,host_catalog::Catalog imports,
     ref u32[] digest,ref run_config::RunConfig run){
@@ -727,7 +741,8 @@ fn Result<usize,Error> publish_verified_host(ref mut Engine e,host_program::Prog
     var vec::Vec<host_program::Program> incoming=vec::empty<host_program::Program>();
     if(!vec::push<host_program::Program>(ref mut incoming,verified).is_ok){return .err(error(6));}
     let vec::Vec<host_program::Program> empty=vec::empty<host_program::Program>();
-    let u32 status=unsafe{retain_host_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,deadline)};
+    let value_programs::Program values_empty=value_programs::absent();
+    let u32 status=unsafe{retain_host_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,deadline,ref values_empty as ptr void)};
     return result(e,status);
 }
 
@@ -1488,7 +1503,8 @@ fn u32 end_inner(ref mut Meta m,ref mut vec::Vec<CompileWork> jobs,ref mut vec::
 }
 fn usize program_variants(ref Program program){
     return vec::len<host_program::Program>(ref program.host)+vec::len<programs::Program>(ref program.code)+
-        vec::len<input_programs::Program>(ref program.input)+vec::len<output_programs::Program>(ref program.output);
+        vec::len<input_programs::Program>(ref program.input)+vec::len<output_programs::Program>(ref program.output)+
+        if(value_programs::present(ref program.values)){1}else{0};
 }
 fn Result<usize,u32> program_index(ref vec::Vec<Program> v,usize id,bool live){
     var usize i=0;while(i<vec::len<Program>(v)){let ref Program p=vec::at<Program>(v,i);
@@ -2119,7 +2135,7 @@ fn u32 publish_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v,
     };
     let usize id=m.next;
     if(clock::expired(deadline)){return compile_timed_out(m);}
-    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=retained,.input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>()}).is_ok){return failed(m,6);}
+    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=retained,.input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
 fn input_entries::InputEntry pop_input_entry(ref mut vec::Vec<input_entries::InputEntry> v){return switch(vec::pop<input_entries::InputEntry>(v)){
@@ -2153,7 +2169,7 @@ fn u32 publish_input_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v,
     };
     let usize id=m.next;
     if(clock::expired(deadline)){return compile_timed_out(m);}
-    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),.input=retained,.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>()}).is_ok){return failed(m,6);}
+    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),.input=retained,.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
 fn u32 compile_output_inner(ref mut Meta m,ref mut vec::Vec<Program> v,ref mut vec::Vec<entries::Entry> incoming,
@@ -2252,11 +2268,26 @@ fn u32 publish_output_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v
     let usize scratch=output_programs::preparation(vec::at<output_programs::Program>(ref retained,0)).scratch;
     let usize id=m.next;
     if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
-        .input=vec::empty<input_programs::Program>(),.output=retained,.bytes=bytes,.execution_scratch=scratch,.entry=entry,.host=vec::empty<host_program::Program>()}).is_ok){return failed(m,6);}
+        .input=vec::empty<input_programs::Program>(),.output=retained,.bytes=bytes,.execution_scratch=scratch,.entry=entry,.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
-fn u32 publish_host_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec<host_program::Program> incoming,
-    usize program_stride,usize ir_stride,usize deadline){
+fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_programs::Program owned,usize bytes){
+    if(m.configured || !value_programs::present(ref owned) || bytes==0){return failed(m,1);}
+    if(m.next==0 || vec::len<Program>(v)>=m.limits.programs){return failed(m,8);}
+    if(vec::len<Program>(v)>=vec::capacity<Program>(v)){return failed(m,7);}
+    if(!memory::publish(ref mut m.programs,bytes).is_ok){return failed(m,8);}
+    let usize id=m.next;
+    assert(vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
+        .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,
+        .execution_scratch=0,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=owned}).is_ok);
+    advance(m);return success(m,id);
+}
+fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec<host_program::Program> incoming,
+    usize program_stride,usize ir_stride,usize deadline,value_programs::Program values,usize value_bytes){
+    if(value_programs::present(ref values)){
+        if(vec::len<host_program::Program>(ref incoming)!=0){return failed(m,7);}
+        return publish_values_inner(m,v,values,value_bytes);
+    }
     if(clock::expired(deadline)){return compile_timed_out(m);}
     if(!m.configured || vec::len<host_program::Program>(ref incoming)!=1){return failed(m,5);}
     if(m.next==0 || vec::len<Program>(v)>=m.limits.programs){return failed(m,8);}
@@ -2266,7 +2297,7 @@ fn u32 publish_host_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec<ho
     let usize id=m.next;
     assert(vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
         .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,
-        .execution_scratch=0,.entry=empty_entry(),.host=incoming}).is_ok);
+        .execution_scratch=0,.entry=empty_entry(),.host=incoming,.values=value_programs::absent()}).is_ok);
     advance(m);return success(m,id);
 }
 fn u32 prepare_host_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
@@ -3247,13 +3278,14 @@ pub fn void retain_native_bindings(){
     let Instance witness=Instance{.id=0,.program=0,.fuel=0,.phase=0,.output_owned=false,.event=pending(),.output_limit=0,.output_allowed=false,.input_bound=false,.input_bytes=0,.output_bytes=0,.host_terminal=host::empty_scalar_event(),.deadline=0};
     unsafe{binding_raw(22)};discard instance_identity(ref witness);
     let Program program_witness=Program{.id=0,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
-        .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=0,.execution_scratch=0,.entry=empty_entry(),.host=vec::empty<host_program::Program>()};
+        .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=0,.execution_scratch=0,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()};
     unsafe{binding_raw(25)};discard program_identity(ref program_witness);
     let Output output_witness=Output{.instance=0,.run=output_programs::vacant(0),.pending=vec::empty<machines::Machine>(),.host=vec::empty<host::Exchange>()};
     unsafe{binding_raw(30)};discard output_identity(ref output_witness);
     unsafe{binding_raw(37)};let vec::Vec<policy::Policy> cleared=reset_policy_storage(owned);
     let vec::Vec<host_program::Program> host_incoming=vec::empty<host_program::Program>();
-    unsafe{binding_raw(38)};discard publish_host_inner(ref mut m,ref mut output_program,host_incoming,0,0,0);
+    let value_programs::Program values_empty=value_programs::absent();
+    unsafe{binding_raw(38)};discard publish_adopted_inner(ref mut m,ref mut output_program,host_incoming,0,0,0,values_empty,0);
     var vec::Vec<Output> host_outputs=vec::empty<Output>();
     retain_host_bindings(ref mut m,ref mut output_program,ref mut output_instances,ref mut host_outputs,ref mut output_scratch);
     retain_output_bindings(ref mut m,ref snapshot);retain_input_binding();

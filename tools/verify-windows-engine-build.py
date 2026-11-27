@@ -34,7 +34,9 @@ def verify():
     assert all(bytes.fromhex(encoded).decode('utf-8') == name for encoded, name in bindings)
     manifest = json.loads((ROOT / 'fairy.windows.json').read_bytes())
     assert source in manifest['sources']
-    assert manifest['privateFunctions'] == [name for _, name in bindings] + ['windows_engine_bindings::incoming']
+    engine_bindings = [name for name in manifest['privateFunctions']
+                       if not name.startswith(('worker_scalar_', 'worker_project_'))]
+    assert engine_bindings == [name for _, name in bindings] + ['windows_engine_bindings::incoming']
     write('fairy.windows.json', manifest)
 
     policy = json.loads((ROOT / 'tools/runtime-policy/reference/policy.output.json').read_bytes())

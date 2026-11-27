@@ -91,6 +91,9 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(54,1)==arg(55,2)==arg(56,1)==c['compileWorkVectorType']
     c['hostProgramVectorType']=field_type(c['programType'],9)
     assert arg(38,2)==c['hostProgramVectorType']
+    c['valueProgramType']=field_type(c['programType'],10)
+    assert arg(38,6)==c['valueProgramType']
+    c['valueSnapshotVectorType']=field_type(c['valueProgramType'],0)
     c['hostProgramType']=vector_element(c['hostProgramVectorType'])
     if host_compile:
         host_ir_vector=field_type(c['hostProgramType'],0)
@@ -159,13 +162,14 @@ def project_layouts(t, c, *, host_compile=True):
     types['capturePlanType']=c['capturePlanType']
     for key in ['hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
         if key in c:types[key]=c[key]
+    types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==63 and len(c['reviewedLayouts'])==52+host_compile
+    assert len(c['bindings'])==63 and len(c['reviewedLayouts'])==54+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
-    assert len(c['reviewedLayouts'])==69+host_compile
+    assert len(c['reviewedLayouts'])==71+host_compile
 
 
 def bindings_header(contract):

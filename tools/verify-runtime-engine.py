@@ -519,7 +519,7 @@ def main():
                        ('24', 2, 'outputVectorType'), ('25', 0, 'programType'),
                        ('28',0,'machineType'),('28',1,'coreType'),('28',2,'callCopyPlanType'),
                        ('29',0,'machineType'),('29',1,'coreType'),('26',8,'callMetadataType')]
-        projections.extend([('30',0,'outputType'),('38',2,'hostProgramVectorType'),('39',3,'outputVectorType'),('39',4,'policyVectorType'),('39',5,'hostRunConfigType'),
+        projections.extend([('30',0,'outputType'),('38',2,'hostProgramVectorType'),('38',6,'valueProgramType'),('39',3,'outputVectorType'),('39',4,'policyVectorType'),('39',5,'hostRunConfigType'),
                             ('40',1,'programVectorType'),('40',3,'outputVectorType'),('40',4,'outputVectorType'),
                             ('41',0,'hostExchangeVectorType'),('41',7,'hostTransitionType')])
         projections.extend([('42',1,'programVectorType'),('42',2,'compileWorkVectorType'),('42',3,'incomingType'),
@@ -549,7 +549,7 @@ def main():
         for variant, types in contract['programVariants'].items():
             layout_types.update({variant + '_' + role: name for role, name in types.items()})
         layout_types.update({key + '_entry': name for key, name in contract['entryTypes'].items()})
-        for key in ['policyType','policyVectorType','hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
+        for key in ['valueProgramType','valueSnapshotVectorType','policyType','policyVectorType','hostProgramVectorType','hostProgramType','hostIRType','hostExchangeVectorType','hostExchangeType','hostRunConfigType','hostTransitionType']:
             layout_types[key]=contract[key]
         layout_types['compileWorkType']=contract['compileWorkType']
         layout_types['compileWorkVectorType']=contract['compileWorkVectorType']
@@ -564,7 +564,8 @@ def main():
         cached_field=re.search(rf'\b(fy_struct_\d+) f_{OUTPUT_PREPARATION_FIELD};',contract['reviewedLayouts']['output_stored'])
         need(cached_field is not None and cached_field.group(1)==contract['preparationType'],
              'Output Program preparation projection differs')
-        for owner,field,key in [('programType',9,'hostProgramVectorType'),('outputType',3,'hostExchangeVectorType'),('outputType',1,'executionType'),('outputType',2,'pendingVectorType'),
+        for owner,field,key in [('programType',10,'valueProgramType'),('valueProgramType',0,'valueSnapshotVectorType'),
+                                ('programType',9,'hostProgramVectorType'),('outputType',3,'hostExchangeVectorType'),('outputType',1,'executionType'),('outputType',2,'pendingVectorType'),
                                 ('preparationType',8,'capturePlanType'),
                                 ('executionType',0,'completionType'),('executionType',1,'publishedVectorType'),
                                 ('machineType',0,'storageBufferType'),('machineType',5,'inputWindowsType'),('inputWindowsType',0,'storageBufferType'),('machineType',6,'transactionType'),('machineType',7,'pendingMetaType'),

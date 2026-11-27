@@ -8,9 +8,59 @@ import anchored_source_loader as anchors;
 import project_manifest as manifests;
 import std::bytes as bytes;
 import std::process as process;
+import value_source as value_source;
+import value_program as value_program;
+import runtime_program_memory as memory;
+
+fn value_program::Program verified_value_program(){
+    let ref u8[] guest=b"module main;fn i32 main(){let b=bytes::empty();if(text::equal(b.view(),b.view())){return 42;}return 0;}";
+    switch(value_source::compile(guest)){
+        case .ok(unit):{switch(value_program::retain(ref unit)){case .ok(p):{return p;}case .err(_):{assert(false);} };}
+        case .err(_):{assert(false);}
+    };
+    return value_program::absent();
+}
+fn usize retained_bytes(ref engine::Engine e){
+    return switch(engine::program_memory(e)){case .ok(v):{v.program_bytes}case .err(_):{assert(false);0}};
+}
+fn usize checked_id(Result<usize,engine::Error> value){
+    return switch(value){case .ok(v):{v}case .err(_):{assert(false);0}};
+}
+fn engine::Engine owner_with_program_limit(usize bytes){
+    return switch(engine::create_with_retention(engine::Limits{.programs=1,.instances=2,.fuel=4000000},4194304,
+        memory::Limits{.engine=16777216,.program=bytes,.programs=bytes})){
+        case .ok(v):{v}case .err(_):{assert(false);owner_with_program_limit(bytes)}
+    };
+}
+fn void retained_value_ownership(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    assert(!engine::retain_values(ref mut e,value_program::absent()).is_ok);
+    let usize id=checked_id(engine::retain_values(ref mut e,verified_value_program()));
+    let usize charged=retained_bytes(ref e);
+    assert(charged>0);
+    let usize first=checked_id(engine::create_instance(ref mut e,id,4000000));
+    let usize second=checked_id(engine::create_instance(ref mut e,id,4000000));
+    assert(first!=second && retained_bytes(ref e)==charged);
+    assert(engine::release_program(ref mut e,id).is_ok);
+    assert(!engine::create_instance(ref mut e,id,4000000).is_ok);
+    assert(engine::destroy_instance(ref mut e,second).is_ok && retained_bytes(ref e)==charged);
+    assert(engine::destroy_instance(ref mut e,first).is_ok && retained_bytes(ref e)==0);
+    assert(engine::destroy(ref mut e).is_ok);
+
+    var engine::Engine exact=owner_with_program_limit(charged);
+    let usize exact_id=checked_id(engine::retain_values(ref mut exact,verified_value_program()));
+    assert(retained_bytes(ref exact)==charged);
+    assert(engine::release_program(ref mut exact,exact_id).is_ok && engine::destroy(ref mut exact).is_ok);
+    var engine::Engine short=owner_with_program_limit(charged-1);
+    assert(switch(engine::retain_values(ref mut short,verified_value_program())){
+        case .ok(_):{false}case .err(e):{e.status==8}
+    });
+    assert(retained_bytes(ref short)==0 && engine::destroy(ref mut short).is_ok);
+}
 
 @effects(filesystem)
 fn i32 main(){
+    retained_value_ownership();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};

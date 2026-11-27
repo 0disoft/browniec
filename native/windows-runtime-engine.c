@@ -67,7 +67,7 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B35 fy_private_fn_72756e74696d655f70656e64696e675f6f75747075743a3a70656e64696e675f636f72655f73657475705f696e6e6572 /* runtime_pending_output::pending_core_setup_inner */
 #define B36 fy_private_fn_72756e74696d655f656e67696e653a3a636f6d706163745f63616e63656c6c65645f73746f72616765 /* runtime_engine::compact_cancelled_storage */
 #define B37 fy_private_fn_72756e74696d655f656e67696e653a3a72657365745f706f6c6963795f73746f72616765 /* runtime_engine::reset_policy_storage */
-#define B38 fy_private_fn_72756e74696d655f656e67696e653a3a7075626c6973685f686f73745f696e6e6572 /* runtime_engine::publish_host_inner */
+#define B38 fy_private_fn_72756e74696d655f656e67696e653a3a7075626c6973685f61646f707465645f696e6e6572 /* runtime_engine::publish_adopted_inner */
 #define B39 fy_private_fn_72756e74696d655f656e67696e653a3a707265706172655f686f73745f696e6e6572 /* runtime_engine::prepare_host_inner */
 #define B40 fy_private_fn_72756e74696d655f656e67696e653a3a7265706c795f686f73745f696e6e6572 /* runtime_engine::reply_host_inner */
 #define B41 fy_private_fn_72756e74696d655f656e67696e653a3a64726976655f686f73745f6f776e6572 /* runtime_engine::drive_host_owner */

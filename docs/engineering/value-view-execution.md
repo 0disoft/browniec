@@ -167,8 +167,18 @@ The fixture verifies exact Fuel across visit sizes and rejection of a different
 snapshot. Local receipt:
 `build/value-bottom-smoke/20261127T163433Z-sf77d_v6/receipt.json`.
 
-Engine publication, ownership accounting, deadline integration, and exact
-remaining Fuel on guest failure are still open.
+### Engine Program ownership
+
+The private Engine can adopt an independently verified typed Program. Its
+registry charges the SDK snapshot vector's allocated bytes once at admission.
+The Engine's preallocated registry accounts for the inline owner. Instances pin
+the same immutable snapshot. Program release prevents new pins, and the last
+Instance destruction drops the snapshot and refunds its backing.
+
+The standard Windows Engine fixture exercises two pins, release-before-destroy,
+exact and one-byte-short retained limits, and a zero retained balance after
+destruction. Instance invocation stepping, deadlines, and exact remaining Fuel
+on guest failure remain open.
 
 ## Verification and follow-up
 

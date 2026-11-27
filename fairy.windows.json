@@ -52,7 +52,7 @@
     "runtime_pending_output::pending_core_setup_inner",
     "runtime_engine::compact_cancelled_storage",
     "runtime_engine::reset_policy_storage",
-    "runtime_engine::publish_host_inner",
+    "runtime_engine::publish_adopted_inner",
     "runtime_engine::prepare_host_inner",
     "runtime_engine::reply_host_inner",
     "runtime_engine::drive_host_owner",
