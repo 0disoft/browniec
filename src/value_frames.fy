@@ -481,6 +481,15 @@ pub fn Result<usize,Error> drop_if_live(ref layouts::Plan plan,ref mut State sta
     ref mut vec::Vec<bytes::Buffer> root_scratch,ref mut usize fuel){
     if(source.slot>=16 || source.frame>=32){return .err(.Bounds);}
     let usize spent=paid(operation(8)?,fuel)?;
+    let bool live=buffer_initialized(plan,state,frames,source,root_state,roots,root_scratch)?;
+    if(live){return retire(plan,state,frames,source,root_state,roots,root_scratch);}
+    return .ok(8);
+}
+// The Dead path checks frame bytes and the independent root ledger.
+pub fn Result<bool,Error> buffer_initialized(ref layouts::Plan plan,ref State state,
+    ref vec::Vec<bytes::Buffer> frames,Address source,ref owners::State root_state,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> root_scratch){
+    if(source.slot>=16 || source.frame>=32){return .err(.Bounds);}
     let usize width=active_frame(plan,state,frames,source.frame,source.generation)?;
     let usize one=1;let bool live=(state.frames[source.frame].live&(one<<source.slot))!=0;
     let Slot src=address(plan,state,frames,source,live)?;
@@ -488,7 +497,7 @@ pub fn Result<usize,Error> drop_if_live(ref layouts::Plan plan,ref mut State sta
         case .ok(v):{v}case .err(_):{return .err(.Type);}
     };
     if(n.kind!=4){return .err(.Type);}
-    if(live){return retire(plan,state,frames,source,root_state,roots,root_scratch);}
+    if(live){return .ok(true);}
     let ref u8[] data=bytes::view(vec::at<bytes::Buffer>(frames,source.frame));
     var usize i=src.offset;while(i<src.offset+src.width){if(data[i]!=0){return .err(.Value);}i+=1;}
     let usize count=switch(owners::inspect_store(root_state,roots,root_scratch)){
@@ -497,7 +506,7 @@ pub fn Result<usize,Error> drop_if_live(ref layouts::Plan plan,ref mut State sta
     i=0;while(i<count){
         if(root_state.rows[i].binding==src.binding){return .err(.Owner);}i+=1;
     }
-    return .ok(src.width);
+    return .ok(false);
 }
 // Frame entry prepaid reverse initialization-order cleanup and backing release.
 // No guest callback or additional Fuel is required, even at zero remaining Fuel.

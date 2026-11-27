@@ -126,11 +126,9 @@ are excluded from that patch; integration owns its final checkout lock refresh.
 
 ## Limits
 
-Fresh normalization currently selects a fully retained singleton anonymous exact
-Buffer RHS. A union of conditionally allocated fresh roots is not generalized by
-this slice. A surviving alias that pins an assignment site's old carrier can
-still cause conservative source rejection; owners are never overwritten to
-force admission. Static carrier slots share the existing sixteen-slot limit.
+A surviving alias that pins an assignment site's old carrier can still cause
+conservative source rejection. Static carrier slots share the existing
+sixteen-slot limit.
 
 The final focused receipt is Windows AMD64 native evidence only. Linux/macOS,
 public CLI, general references, host/I/O, all fresh Option/Result propagation
@@ -143,3 +141,18 @@ retains both eleven-group worker runs and explicit input differences. Only the
 unreached version encoder changed in the test diagnostic renderer; its used
 error-rendering prefix remains byte-identical. The [final root release check](parallel-integration.md)
 separately composes the populated-owner, native identity/drain and depth fixtures.
+
+## Conditional fresh roots
+
+A loop-carried view can now select from multiple retained anonymous Buffer
+roots. Each eligible root uses one carrier and two emitted instructions.
+Definitely live roots use the existing MOVE88. For a possibly live root,
+MOVE_IF_LIVE129 moves the actual owner and its view bindings when initialized.
+On the absent path it checks that both slots and their view bindings are empty.
+Both paths charge 2,080 Fuel for the move. After a join, the verifier tracks
+definite and possible initialization independently across the transfer.
+
+The Windows development and release smoke images each pass six selected source
+groups, including alternating fresh arms across continue edges and a join of
+a fresh root with an existing named owner. Run the focused selection with
+`python -B tools/verify-value-bottom-smoke.py --selection fresh-loop-owners`.

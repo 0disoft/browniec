@@ -234,6 +234,35 @@ pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,u
     return switch(result){case .ok(_):{.ok(0)}case .err(e):{.err(failure(e))}};
 }
 
+// Move an initialized arm owner, or verify the empty slots and pay the
+// same frame operation cost when the arm was not selected.
+pub fn Result<usize,frames::Error> transfer_if_live(ref layouts::Plan plan,ref mut frames::State state,
+    ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> temp,
+    frames::Address source,frames::Address destination,ref mut roots::State store,
+    ref mut vec::Vec<bytes::Buffer> backing,ref mut vec::Vec<bytes::Buffer> scratch,
+    ref mut vec::Vec<views::Pool> pools,ref mut usize fuel){
+    if(source.frame!=destination.frame || source.slot==destination.slot){return .err(.State);}
+    if(frames::buffer_initialized(plan,state,data,destination,store,backing,scratch)?){return .err(.State);}
+    if(frames::buffer_initialized(plan,state,data,source,store,backing,scratch)?){
+        return transfer(plan,state,data,temp,source,destination,store,backing,scratch,pools,fuel);
+    }
+    let usize count=vec::len<views::Pool>(pools);
+    if(count>1){return .err(.State);}
+    if(count==1){
+        let ref views::Pool pool=vec::at<views::Pool>(pools,0);
+        if(pool.closed){return .err(.State);}
+        let usize selected=source.frame*16+source.slot;
+        let usize target=destination.frame*16+destination.slot;
+        var usize i=0;while(i<32){
+            let views::Row row=pool.rows[i];
+            if(row.live && (row.owner_binding==selected || row.owner_binding==target)){return .err(.Owner);}
+            i+=1;
+        }
+    }
+    let usize cost=switch(meter::operation_cost(8)){case .ok(v):{v}case .err(_):{return .err(.State);}};
+    return switch(meter::pay(cost,fuel)){case .ok(_):{.ok(0)}case .err(_):{.err(.Fuel)}};
+}
+
 // Same-activation pinned exact Buffer MOVE88. Authenticate every native alias
 // before asking frames to atomically rebind the continuously leased real root.
 // Descriptor publication after success is infallible; no lease/fuel fabrication,

@@ -132,12 +132,14 @@ def code_only(data):
     return ''.join(result)
 
 
-def append_driver(original, windows):
+def append_driver(original, windows, *, console=False):
     require(CHECKS and len(set(CHECKS)) == len(CHECKS), 'Missing/duplicate smoke selections')
     code = code_only(original)
     modules = re.findall(r'\bmodule\s+([\w:]+)\s*;', code)
     require(modules == [MODULE], 'Unexpected bottom module declaration')
-    require(not re.search(r'@\s*effects\b', code), 'Effects annotations are not allowed in the smoke module')
+    checked_effects = re.sub(r'@\s*effects\s*\(\s*console\s*\)', '', code) if console else code
+    require(not re.search(r'@\s*effects\b', checked_effects), 'Unexpected effects in the smoke module')
+    effects = '@effects(console)\n' if console else ''
     require(not re.search(r'\b' + re.escape(DRIVER) + r'\b', code), 'Smoke driver collision')
     declarations = re.findall(r'@\s*test\s+fn\s+void\s+([A-Za-z_]\w*)\s*\(\s*\)\s*\{', code)
     annotations = list(re.finditer(r'@\s*test\b', code))
@@ -150,12 +152,12 @@ def append_driver(original, windows):
     if windows:
         header = f'module {MODULE};'.encode()
         require(original.startswith(header) and 'main' not in all_functions, 'Cannot generate fixture entry')
-        driver = ('\nfn i32 main(){\n' + calls + '    return 0;\n}\n').encode()
+        driver = ('\n' + effects + 'fn i32 main(){\n' + calls + '    return 0;\n}\n').encode()
         body = original.decode('utf-8')
         for annotation in reversed(annotations):
             body = body[:annotation.start()] + body[annotation.end():]
         return b'module main;' + body.encode('utf-8')[len(header):] + driver, driver
-    driver = ('\n@test fn void ' + DRIVER + '(){\n' + calls + '}\n').encode()
+    driver = ('\n' + effects + '@test fn void ' + DRIVER + '(){\n' + calls + '}\n').encode()
     return original + driver, driver
 
 
@@ -173,7 +175,7 @@ def snapshot(run, env, selection='bottom'):
     blobs = {name: (ROOT / name).read_bytes() for name in paths}
     require(source_paths() == sources and all((ROOT / name).read_bytes() == data for name, data in blobs.items()),
             'Inputs changed while freezing; no native work started')
-    generated, driver = append_driver(blobs[TEST], windows)
+    generated, driver = append_driver(blobs[TEST], windows, console=selection == 'fresh-loop-owners')
     machine = platform.machine().lower()
     require(machine in ('amd64', 'x86_64'), 'Only pinned amd64 native platforms are supported')
     if windows:
@@ -342,15 +344,25 @@ def verify_profile(profile, run, frozen, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
-    parser.add_argument('--selection', choices=['bottom', 'invocation'], default='bottom')
+    parser.add_argument('--selection', choices=['bottom', 'invocation', 'fresh-loop-owners'], default='bottom')
     args = parser.parse_args()
+    global TEST, MODULE, IDENTITY, CHECKS
     if args.selection == 'invocation':
-        global TEST, MODULE, IDENTITY, CHECKS
         TEST = 'tools/runtime-engine/value_invocation_tests.fy'
         MODULE = 'tests::m2::value_invocation'
         IDENTITY = MODULE + '::' + DRIVER
         CHECKS = ('value_invocations_share_code_and_isolate_pending_scans',
                   'guest_failure_keeps_debits_from_the_entire_batch')
+    elif args.selection == 'fresh-loop-owners':
+        TEST = 'tests/m2/value_fresh_loop_owners_source.fy'
+        MODULE = 'tests::m2::value_fresh_loop_owners_source'
+        IDENTITY = MODULE + '::' + DRIVER
+        CHECKS = ('conditional_fresh_carriers_alternate_and_survive_continue',
+                  'fresh_empty_carrier_repeats',
+                  'fresh_payload_ranges_and_classic_continue_keep_concrete_bytes',
+                  'zero_trip_break_and_nested_fresh_assignment_execute',
+                  'fresh_aliases_keep_old_contents_until_explicit_rebind',
+                  'fresh_failures_after_backedge_and_source_pins_remain_honest')
     profiles = ['development', 'release'] if args.profile == 'all' else [args.profile]
     base = ROOT / 'build/value-bottom-smoke'
     base.mkdir(parents=True, exist_ok=True)

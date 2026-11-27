@@ -41,7 +41,7 @@ pub struct Program {
 pub struct Sites { bool enabled; u8[128] parameters; u8[16] results; u8[16] scalar_tags; }
 pub struct Prepared { properties::Plan properties; usize[64] classes; Sites sites; }
 pub fn Sites empty(){return Sites{.enabled=false,.parameters=[0;128],.results=[0;16],.scalar_tags=[0;16]};}
-pub fn bool operation(u8 op){return (op>=88 && op<=115) || op==127 || op==128;}
+pub fn bool operation(u8 op){return (op>=88 && op<=115) || (op>=127 && op<=129);}
 pub fn bool view_operation(u8 op){return (op>=105 && op<=114) || op==127 || op==128;}
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 pub fn bool slot(ref Program unit,usize id,usize f){
@@ -191,6 +191,8 @@ pub fn Result<usize,errors::Error> instruction(ref Program unit,ref Prepared pro
     if(op==127 || op==128){
         if(!scalar_register(unit,dst,f,2) || a>=16 || (op==127 && b!=0) || (op==128 && b>=16)){
             return .err(invalid(pc));}
+    }else if(op==129){
+        if(dst==a || b!=0 || !buffer(unit,dst,f) || !buffer(unit,a,f)){return .err(invalid(pc));}
     }else if(op==115){
         if(!buffer(unit,dst,f) || a!=0 || b!=0){return .err(invalid(pc));}
     }else if(op==113){

@@ -142,6 +142,15 @@ pub fn Result<Step,errors::Error> instruction_views_metered(ref programs::Progra
     let ref mut frames::State state=vec::at_mut<frames::State>(states,0);
     let ref mut owners::State owned=vec::at_mut<owners::State>(owner_states,0);
     let ref layouts::Plan plan=programs::layout(program);
+    if(op==129){
+        if(dst>=16 || a>=16 || dst==a || b!=0){return .err(errors::make(5,offset));}
+        var usize i=4;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}
+        switch(views::transfer_if_live(plan,state,data,scratch,at(current,a),at(current,dst),owned,
+            roots,root_scratch,pools,remaining)){
+            case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
+        };
+        return .ok(Step{.pc=pc+1,.remaining=*remaining});
+    }
     if(op==115){
         if(dst>=16 || a!=0 || b!=0){return .err(errors::make(5,offset));}
         var usize i=4;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}

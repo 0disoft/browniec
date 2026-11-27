@@ -72,6 +72,10 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         }else if(op==88 || op==89){
             if(!live(bits.definite,a)){return .err(invalid(pc));}
             let State fresh=publish(bits,dst,pc)?;bits=if(op==88){consume(fresh,a,pc)?}else{fresh};
+        }else if(op==129){
+            if(live(bits.possible,dst)){return .err(invalid(pc));}
+            if(live(bits.definite,a)){bits.definite^=bit(a)|bit(dst);}
+            if(live(bits.possible,a)){bits.possible^=bit(a)|bit(dst);}
         }else if(op==90){bits=consume(bits,dst,pc)?;}
         else if(op==115){
             // Clearing either physical case establishes definite Dead.

@@ -181,7 +181,7 @@ fn Result<usize,errors::Error> view_transfer(ref values::Program unit,ref mut Or
     let ref ir::Program p=ref unit.body;let usize offset=pc*8;let u8 op=p.code[offset];
     let usize dst=p.code[offset+1] as usize;let usize a=p.code[offset+2] as usize;
     let usize map=p.code[offset+3] as usize;
-    if(op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4){
+    if(op==129 || (op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4)){
         var usize i=0;while(i<16){if((row.roots[i]&bit(a))!=0){
             let usize renamed=(row.roots[i]^bit(a))|bit(dst);row.roots[i]=renamed;
             if((row.unretained[i]&bit(a))!=0){let usize renamed=(row.unretained[i]^bit(a))|bit(dst);row.unretained[i]=renamed;}
@@ -229,6 +229,10 @@ fn Result<usize,errors::Error> view_transfer(ref values::Program unit,ref mut Or
     if(op==92 && values::payload(unit,a,p.code[offset+3] as usize,pc)?!=0 &&
         unit.catalog.nodes[values::type_id(unit,dst)].kind==4){row.definite|=bit(dst);row.possible|=bit(dst);}
     if(op==90 || op==115){row.definite^=row.definite&bit(dst);row.possible^=row.possible&bit(dst);}
+    else if(op==129){
+        if((row.definite&bit(a))!=0){row.definite^=bit(a);row.definite|=bit(dst);}
+        if((row.possible&bit(a))!=0){row.possible^=bit(a);row.possible|=bit(dst);}
+    }
     else if(op==88 || op==89){
         if(unit.catalog.nodes[values::type_id(unit,dst)].kind==4){
             if(op==88){row.definite^=row.definite&bit(a);row.possible^=row.possible&bit(a);}
@@ -251,9 +255,9 @@ fn Result<usize,errors::Error> audit(ref values::Program unit,ref Origins row,us
     let ref ir::Program p=ref unit.body;let usize offset=pc*8;let u8 op=p.code[offset];
     let usize dst=p.code[offset+1] as usize;let usize a=p.code[offset+2] as usize;
     let usize b=p.code[offset+3] as usize;
-    if(op==88 || op==89 || op==90 || op==115 || op==101 || op==102 || op==103 || op==104 || op==112 || op==91 || op==92){
+    if(op==129 || op==88 || op==89 || op==90 || op==115 || op==101 || op==102 || op==103 || op==104 || op==112 || op==91 || op==92){
         let usize owner=if(op==90 || op==115 || op==101){dst}else{a};
-        if(op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4){
+        if(op==129 || (op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4)){
             let usize checked=unpinned(row,dst,at)?;
         }else{let usize checked=unpinned(row,owner,at)?;}
     }
@@ -300,7 +304,7 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
     ref vec::Vec<Origins> states,ref bool[] seen,usize head,usize end,usize at){
     var usize carriers=0;var usize pc=head+1;
     while(pc<end){let usize offset=pc*8;
-        if(unit.body.code[offset]==88 && unit.body.code[offset-8]==115 &&
+        if((unit.body.code[offset]==88 || unit.body.code[offset]==129) && unit.body.code[offset-8]==115 &&
             unit.body.code[offset+1]==unit.body.code[offset-7]){
             carriers|=bit(unit.body.code[offset+1] as usize);
         }pc+=1;

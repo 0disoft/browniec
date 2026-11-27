@@ -51,6 +51,12 @@ fn void rejected(ref u8[] input){assert(switch(source::compile(input)){
 }
 
 @effects(console)
+@test fn void conditional_fresh_carriers_alternate_and_survive_continue(){
+    value(b"module main;fn ref u8[] id(ref u8[] v){return v;}fn Buffer make(u8 n){var b=bytes::empty();_ = b.push(n);return b;}fn i32 main(){let seed=make(9);var ref u8[] r=seed.view();var n=0;for(;n<4;n+=1){if(n==1 && r[0]!=7){return 0;}if(n==2 && r[0]!=42){return 0;}r=if(n==0 || n==2){id(ref make(7).view())}else{id(ref make(42).view())};continue;}return r[0] as i32;}");
+    value(b"module main;fn ref u8[] id(ref u8[] v){return v;}fn Buffer make(u8 n){var b=bytes::empty();_ = b.push(n);return b;}fn i32 main(){let seed=make(42);var ref u8[] r=seed.view();var n=0;while(n<3){r=if(n==1){id(ref make(7).view())}else{seed.view()};n+=1;}return r[0] as i32;}");
+}
+
+@effects(console)
 @test fn void fresh_aliases_keep_old_contents_until_explicit_rebind(){
     value(b"module main;fn ref u8[] id(ref u8[] v){return v;}fn Buffer make(u8 n){var b=bytes::empty();_ = bytes::push(ref mut b,n);return b;}fn i32 main(){let b=make(7);var ref u8[] r=bytes::view(ref b);var ref u8[] s=r;var n=0;while(n<3){r=id(ref bytes::view(ref make(42)));if(n==0){if(s[0]!=7){return 0;}}else{if(s[0]!=42){return 0;}}s=r;n+=1;}if(r[0]==42 && s[0]==42){return 42;}return 0;}");
 }

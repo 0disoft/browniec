@@ -409,25 +409,31 @@ pub fn Result<usize,errors::Error> assign_view(ref mut values::Program unit,ref 
     let usize drops=anonymous_drops(state,departing,at)?;
     // A fresh retained RHS needs a distinct scratch and cycling carrier: evaluate
     // it completely before closing the old descriptor or retiring any owner.
-    var usize fresh=16;var usize carrier=16;
-    if(state.tracking && new_roots<65536 && (new_roots&(new_roots-1))==0 &&
-        views::retained_roots(ref state.views,source)==new_roots){
-        var usize root=0;while(root<16){if(new_roots==bit(root) && !named_owner(state,root) &&
-            (state.loop_roots&bit(root))==0 && (state.live&bit(root))!=0){fresh=root;}root+=1;}
-        if(fresh!=16){if(state.next==16){return .err(errors::make(4,at));}carrier=state.next;}
+    var usize fresh=0;var usize carriers=0;
+    if(state.tracking){
+        let usize candidates=new_roots&views::retained_roots(ref state.views,source)&
+            (state.live|state.maybe)&(~state.loop_roots);
+        var usize root=0;while(root<16){
+            if((candidates&bit(root))!=0 && !named_owner(state,root)){fresh|=bit(root);carriers+=1;}
+            root+=1;
+        }
     }
-    let usize extra=if(fresh==16){0}else{2};
-    if(unit.body.count>256 || 2+drops+extra>256-unit.body.count){return .err(errors::make(4,at));}
+    if(carriers>16-state.next || unit.body.count>256 || 2+drops+2*carriers>256-unit.body.count){
+        return .err(errors::make(4,at));
+    }
     let usize closed=views::close(unit,ref mut state.views,destination,at)?;
-    if(fresh!=16){
-        let usize exact=values::type_id(unit,fresh);
-        let usize allocated=allocate(unit,state,exact,at)?;
-        // Dead on the first visit; definitely Dead after this explicit cleanup
-        // on every subsequent visit. A surviving alias makes CFG admission fail.
-        append(unit,115,carrier,0,at);
-        append(unit,88,carrier,fresh,at);
-        let usize renamed=views::relocate(ref mut state.views,fresh,carrier,at)?;
-        state.live^=bit(fresh);state.live|=bit(carrier);
+    var usize root=0;while(root<16){
+        if((fresh&bit(root))!=0){
+            let bool definite=(state.live&bit(root))!=0;
+            let usize exact=values::type_id(unit,root);
+            let usize carrier=allocate(unit,state,exact,at)?;
+            append(unit,115,carrier,0,at);
+            append(unit,if(definite){88}else{129},carrier,root,at);
+            discard views::relocate(ref mut state.views,root,carrier,at)?;
+            if(definite){state.live^=bit(root)|bit(carrier);}
+            else{state.maybe^=bit(root)|bit(carrier);}
+        }
+        root+=1;
     }
     let usize moved=views::move_to(unit,ref mut state.views,source,destination,at)?;
     state.views.names[index]=byte(destination+1);
