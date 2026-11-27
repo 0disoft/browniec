@@ -6,6 +6,8 @@ import types as types;
 import host_catalog as catalog;
 import host_program as host;
 import host_wire as wire;
+import value_ir as values;
+import value_properties as properties;
 import metadata_budget as budget;
 import runtime_clock as clock;
 import errors as errors;
@@ -96,6 +98,55 @@ pub fn Result<bool,errors::Error> fits(ref ir::Program code,ref u8[] reference_r
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(valid && count.used<=limit);
 }
+// The typed source lowerer interns its catalog in dependency order. Scalar,
+// array and nominal identities can also appear in the ordinary instruction bank.
+pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize limit,usize deadline){
+    let ref ir::Program code=ref unit.body;
+    let ref properties::Catalog exact=ref unit.catalog;
+    if(limit>=upper_bound(code)+exact.count+exact.records.count){return .ok(true);}
+    var Count count=Count{.seen=[false;143],.used=0,.views=0};
+    var usize fuel=budget::unlimited();
+    if(!(image_types(ref mut count,code,ref unit.results,b"",deadline,ref mut fuel)?)){return .ok(false);}
+    discard record_types(ref mut count,ref exact.records,code.records.layouts.count,deadline,ref mut fuel)?;
+    var usize i=0;
+    while(i<exact.count){
+        discard budget::visit(ref mut fuel,deadline,0)?;
+        let properties::Node node=exact.nodes[i];
+        if(node.kind==1){add(ref mut count,node.first);}
+        else if(node.kind==2){
+            add(ref mut count,node.first);
+            let usize n=code.arrays.count;
+            var usize j=0;
+            while(j<n){
+                discard budget::visit(ref mut fuel,deadline,0)?;
+                if(code.arrays.elements[j]==node.first && code.arrays.lengths[j]==node.extent){break;}
+                j+=1;
+            }
+            if(j==n){count.used+=1;}
+        }else if(node.kind>=4){count.used+=1;}
+        i+=1;
+    }
+    if(typed_byte_view(unit,deadline,ref mut fuel)?){slice_type(ref mut count,10,false);}
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return .ok(count.used<=limit);
+}
+
+fn Result<bool,errors::Error> typed_byte_view(ref values::Program unit,usize deadline,ref mut usize fuel){
+    var usize r=0;
+    while(r<unit.body.registers){
+        discard budget::visit(fuel,deadline,0)?;
+        if(unit.parameters[r]>=17){return .ok(true);}
+        r+=1;
+    }
+    var usize pc=0;
+    while(pc<unit.body.count){
+        discard budget::visit(fuel,deadline,0)?;
+        if(values::view_operation(unit.body.code[pc*8])){return .ok(true);}
+        pc+=1;
+    }
+    return .ok(false);
+}
+
 pub fn Result<bool,errors::Error> fits_host(ref host::Program program,usize limit,usize deadline,ref mut usize fuel){
     let ref ir::Program code=host::code(program);
     if(limit>=upper_bound(code)){return .ok(true);}
@@ -153,7 +204,14 @@ fn Result<bool,errors::Error> image_types(ref mut Count count,ref ir::Program co
         if(reference_returns.len==0 || reference_returns[f]==0){value(count,code.return_types[f]);}
         f+=1;
     }
-    r=0;
+    discard record_types(count,layouts,0,deadline,fuel)?;
+    discard array_types(count,ref code.arrays,deadline,fuel)?;
+    return view_types(count,code,static_kinds,deadline,fuel);
+}
+
+fn Result<usize,errors::Error> record_types(ref mut Count count,ref records::Catalog layouts,
+    usize start,usize deadline,ref mut usize fuel){
+    var usize r=start;
     while(r<layouts.count){
         discard budget::visit(fuel,deadline,0)?;
         count.used+=1;
@@ -166,6 +224,5 @@ fn Result<bool,errors::Error> image_types(ref mut Count count,ref ir::Program co
         }
         r+=1;
     }
-    discard array_types(count,ref code.arrays,deadline,fuel)?;
-    return view_types(count,code,static_kinds,deadline,fuel);
+    return .ok(r);
 }

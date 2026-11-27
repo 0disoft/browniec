@@ -235,6 +235,32 @@ fn void typed_policy_token_limit(){
     assert(next==saved+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void expect_type_limit(Result<usize,engine::Error> result){
+    assert(switch(result){case .ok(_):{false}case .err(e):{e.status==8}});
+}
+
+@effects(filesystem)
+fn void typed_policy_type_limit(){
+    let policies::Policy policy=switch(config::read_policy(6)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] input_over=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
+    expect_type_limit(engine::check_values(ref e,value_guest()));
+    expect_type_limit(engine::compile_values(ref mut e,value_guest()));
+    expect_type_limit(engine::check_value_input(ref e,input_over));
+    expect_type_limit(engine::compile_value_input(ref mut e,input_over));
+    let memory::Observation usage=switch(engine::program_memory(ref e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(usage.program_bytes==0 && usage.program_peak==0 && instance_bytes(ref e)==0);
+
+    let ref u8[] input_exact=b"module main;fn i32 main(ref u8[] data){return 42;}";
+    assert(checked_id(engine::check_value_input(ref e,input_exact))>0);
+    let usize first=checked_id(engine::compile_value_input(ref mut e,input_exact));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok);
+    let ref u8[] exact=b"module main;fn i32 main(){let b=bytes::empty();let Option<i32> a=.some(1);let Option<i32> c=.some(2);return 42;}";
+    assert(checked_id(engine::check_values(ref e,exact))>0);
+    let usize next=checked_id(engine::compile_values(ref mut e,exact));
+    assert(next==first+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_deadline_inside_batch(){
     var engine::Engine e=owner_with_program_limit(8388608);
     let usize program=checked_id(engine::retain_values(ref mut e,verified_value_program()));
@@ -379,6 +405,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 @effects(filesystem)
 fn i32 main(){
     typed_policy_token_limit();
+    typed_policy_type_limit();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

@@ -197,8 +197,13 @@ deadline narrows that ceiling. The Engine checks source size, lexical token coun
 and emitted instruction, function and register counts against the policy.
 The token check shares the compile deadline, excludes comments, whitespace and
 EOF, and reports the first excess token before lowering. It skips the extra scan
-when the source byte count already bounds the token count. Individual lowering
-requests remain synchronous. Full typed compile work accounting remains open.
+when the source byte count already bounds the token count. The image check also
+counts distinct types before verification and retention. It merges the interned
+typed catalog with ordinary instruction metadata, counts shared byte views once,
+and includes their u8 element type. The scan uses the same deadline and fixed
+scratch storage, and skips policies that already cover the image's upper bound.
+Individual lowering requests remain synchronous. Full typed compile work
+accounting remains open.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.

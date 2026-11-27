@@ -51,6 +51,7 @@ import value_invocation as value_invocations;
 import value_runtime as value_runtime;
 import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
+import value_ir as value_ir;
 import module_source_work as source_work;
 import literal_collection_work as literal_work;
 import function_scan_work as signature_scan;
@@ -754,10 +755,14 @@ fn Result<usize,Error> check_value_tokens(ref Engine e,ref u8[] source,usize dea
     }
     return .ok(0);
 }
-fn Result<usize,Error> check_value_image(ref Engine e,ref ir::Program body){
-    if(!e.meta.configured){return .ok(body.count);}
+fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit,usize deadline){
+    if(!e.meta.configured){return .ok(unit.body.count);}
     let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
-    return check_compile_image(body,limits);
+    let usize count=check_compile_image(ref unit.body,limits)?;
+    return switch(compile_types::fits_values(unit,limits.types,deadline)){
+        case .ok(fits):{if(fits){.ok(count)}else{.err(error(8))}}
+        case .err(e):{.err(value_source_error(e))}
+    };
 }
 fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input){
     discard admit_value_source(e,source)?;
@@ -766,7 +771,7 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    discard check_value_image(e,ref unit.body)?;
+    discard check_value_image(e,ref unit,deadline)?;
     return switch(verifier::inspect_value_entry_until(ref unit,input,deadline)){
         case .ok(_):{.ok(unit.body.count)}
         case .err(e):{.err(value_source_error(e))}
@@ -796,7 +801,7 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
     let unit=switch(value_source::compile_entry_until(source,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    discard check_value_image(e,ref unit.body)?;
+    discard check_value_image(e,ref unit,deadline)?;
     let value_programs::Program retained=switch(value_programs::retain_entry_until(ref unit,input,deadline)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
