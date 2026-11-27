@@ -88,6 +88,10 @@ fn Predicate predicate(u8 op,usize dst,frames::Token frame){
         .equality=views::EqualScan{.left_ticket=ticket,.left=row,.right_ticket=ticket,.right=row,.offset=0,.active=false}};
 }
 
+pub fn Predicate idle_predicate(){
+    return predicate(0,0,frames::Token{.frame=0,.generation=0});
+}
+
 pub fn Result<Predicate,frames::Error> begin_predicate(u8 op,usize dst,usize a,usize b,frames::Token current,
     ref layouts::Plan plan,ref frames::State state,ref vec::Vec<bytes::Buffer> data,
     ref vec::Vec<views::Pool> pools,ref roots::State store,ref vec::Vec<bytes::Buffer> backing,

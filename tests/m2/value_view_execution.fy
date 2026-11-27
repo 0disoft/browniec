@@ -3,6 +3,16 @@ import value_ir as values;
 import value_properties as properties;
 import verifier as verifier;
 import vm as vm;
+import vm_execution as execution;
+import array_vm as arrays;
+import struct_vm as records;
+import slice_vm as slices;
+import slice_call_vm as borrowed;
+import slice_mutable_call_vm as mutable;
+import slice_authority as authority;
+import slice_authority_call_vm as calls;
+import slice_reborrow_vm as children;
+import slice_reborrow_context as context;
 import ir as ir;
 import errors as errors;
 import buffer_growth as growth;
@@ -465,7 +475,7 @@ fn u8 status(Result<roots::EqualStatus,views::Error> r){
     assert(roots::drain(ref mut store,ref mut data,ref mut scratch).is_ok && store.ledger.used==0);
 }
 
-@test fn void equality_vm_proves_both_view_operands_and_publishes_the_boolean(){
+fn void equality_proof_and_publication(){
     var values::Program u=base();
     let usize yes=ok(ir::boolean(ref mut u.body,true,71));
     discard window(ref mut u,105,0,0,1,2);
@@ -488,4 +498,92 @@ fn u8 status(Result<roots::EqualStatus,views::Error> r){
     bad=u;corrupt(ref mut bad,128,2,15);rejected(ref bad);
     bad=u;corrupt(ref mut bad,128,4,1);rejected(ref bad);
     bad=u;corrupt(ref mut bad,128,1,8);rejected(ref bad);
+}
+
+
+fn usize run_batches(ref vec::Vec<programs::Program> admitted,usize quantum,usize allowance,bool abandon){
+    let ref programs::Program p=vec::at<programs::Program>(admitted,0);
+    let ref values::Program u=programs::code(p);
+    let runtime::Budget budget=switch(runtime::budget(p,0,limits(),4000000)){
+        case .ok(v):{v}case .err(_):{assert(false);runtime::Budget{.values=limits(),.initial=0}}
+    };
+    var vec::Vec<frames::State> states=vec::empty<frames::State>();
+    var vec::Vec<roots::State> stores=vec::empty<roots::State>();
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> backing=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> rs=vec::empty<bytes::Buffer>();
+    var vec::Vec<views::Pool> pools=vec::empty<views::Pool>();
+    var usize fuel=ok(runtime::setup(p,ref mut states,ref mut stores,ref mut data,ref mut scratch,
+        ref mut backing,ref mut rs,budget.values,4000000));
+    assert(view_runtime::setup(ref u.body,ref mut pools,ref states,ref mut stores,ref backing,ref rs,budget.values,ref mut fuel).is_ok);
+    var arrays::State arena=arrays::empty(0);var bytes::Buffer payload=bytes::empty();
+    var slices::State loans=slices::empty();var borrowed::Frames borrows=borrowed::empty();
+    var mutable::Frame[1] unused=[mutable::empty();1];
+    var authority::State[1] auth=[authority::empty();1];
+    var calls::Bindings[1] sites=[calls::empty();1];
+    var children::Bindings[1] child=[children::empty();1];
+    var vec::Vec<i64> cells=vec::empty<i64>();var bytes::Buffer encoded=bytes::empty();
+    var vec::Vec<usize> place_state=vec::empty<usize>();
+    var records::State records_state=records::empty();
+    var i64[4096] registers=[-1;4096];
+    var usize[32] returns=[0;32];
+    var usize[32] dests=[0;32];
+    var usize[32] functions=[0;32];
+    functions[0]=u.body.entry;
+    var execution::Cursor cursor=execution::begin(ref u.body,fuel);
+    let usize predicate_pc=find(u,128);
+    let usize dst=u.body.code[predicate_pc*8+1] as usize;
+    var usize batches=0;var usize pending=0;var bool returned=false;
+    while(!cursor.done){
+        let usize before=cursor.remaining;
+        let usize pc=cursor.pc;
+        let bool resuming=cursor.predicate.op!=0;
+        switch(execution::run_batch(ref u.body,ref mut arena,ref mut payload,ref mut loans,ref mut borrows,
+            ref mut unused[..0],ref mut auth,ref mut sites,ref mut child,programs::loans(p),
+            ref mut cells,ref mut encoded,ref mut place_state,admitted,ref mut states,ref mut stores,
+            ref mut data,ref mut scratch,ref mut backing,ref mut rs,ref mut pools,budget.values,
+            ref mut records_state,ref mut registers,ref mut returns,ref mut dests,ref mut functions,
+            ref mut cursor,quantum,allowance)){
+            case .ok(result):{switch(result){case .none:{}case .some(value):{returned=true;assert(value==42);}};}
+            case .err(_):{assert(false);return 0;}
+        };
+        if(cursor.predicate.op!=0){
+            assert(cursor.pc==predicate_pc && registers[dst]==-1);
+            if(pc==predicate_pc){assert(before-cursor.remaining==if(resuming){0}else{518});}
+            pending+=1;
+            if(abandon){break;}
+        }
+        batches+=1;assert(batches<80);
+    }
+    assert(if(abandon){pending==1 && !returned && registers[dst]==-1}
+        else{returned && registers[dst]==1 && pending==if(allowance==1){2}else{0}});
+    let Result<i64,errors::Error> outcome=if(abandon){.err(errors::make(8,71))}else{.ok(42)};
+    let Result<i64,errors::Error> drained=runtime::finish_views(ref mut states,ref mut stores,
+        ref mut data,ref mut scratch,ref mut backing,ref mut rs,ref mut pools,outcome);
+    assert(drained.is_ok==!abandon);
+    assert(vec::at<roots::State>(ref stores,0).ledger.used==0 && views::snapshot(vec::at<views::Pool>(ref pools,0)).live==0);
+    assert(context::finish(ref mut child[0],ref mut sites[0],ref mut auth[0],ref mut borrows,
+        ref mut loans,ref mut arena,ref payload,drained).is_ok==!abandon);
+    return cursor.remaining;
+}
+
+fn void view_predicate_resumes_in_actual_dispatch_with_exact_fuel(){
+    var values::Program u=base();
+    discard window(ref mut u,105,0,0,1,4);
+    discard window(ref mut u,105,1,0,1,4);
+    let usize predicate=scalar(ref mut u,128,2,0,1);
+    let usize yes=ok(ir::boolean(ref mut u.body,true,71));
+    check(ref mut u,predicate,yes);
+    close(ref mut u,0);close(ref mut u,1);done(ref mut u);
+    var vec::Vec<programs::Program> admitted=vec::empty<programs::Program>();
+    assert(vec::push<programs::Program>(ref mut admitted,retained(ref u)).is_ok);
+    let usize single=run_batches(ref admitted,1,1,false);
+    assert(run_batches(ref admitted,64,256,false)==single);
+    assert(run_batches(ref admitted,1,1,true)>single);
+}
+
+@test fn void equality_vm_proves_both_view_operands_and_publishes_the_boolean(){
+    equality_proof_and_publication();
+    view_predicate_resumes_in_actual_dispatch_with_exact_fuel();
 }

@@ -83,6 +83,32 @@ pub fn Result<frames::Token,errors::Error> token(ref vec::Vec<frames::State> sta
     return .ok(frames::Token{.frame=frame,.generation=s.frames[frame].generation});
 }
 fn frames::Address at(frames::Token frame,usize slot){return frames::Address{.frame=frame.frame,.generation=frame.generation,.slot=slot};}
+// The caller holds the PC until completion. An in-progress predicate uses the
+// same typed frame generation and leased view windows on every batch.
+pub fn Result<bool,errors::Error> advance_predicate(ref programs::Program program,usize pc,usize frame,
+    ref vec::Vec<frames::State> states,ref vec::Vec<owners::State> owner_states,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,
+    ref vec::Vec<view_pool::Pool> pools,ref mut i64[] registers,usize allowance,
+    ref mut views::Predicate pending,ref mut usize fuel){
+    let ref ir::Program body=ref programs::code(program).body;
+    let usize at=pc*8;let u8 op=body.code[at];let usize offset=body.offsets[pc];
+    if((op!=127 && op!=128) || vec::len<owners::State>(owner_states)!=1 ||
+        registers.len!=128 || allowance==0){return .err(errors::make(5,offset));}
+    let frames::Token current=token(states,frame,offset)?;
+    let ref owners::State store=vec::at<owners::State>(owner_states,0);
+    if(pending.op==0){
+        var usize i=4;while(i<8){if(body.code[at+i]!=0){return .err(errors::make(5,offset));}i+=1;}
+        *pending=switch(views::begin_predicate(op,body.code[at+1] as usize,body.code[at+2] as usize,
+            body.code[at+3] as usize,current,programs::layout(program),vec::at<frames::State>(states,0),
+            data,pools,store,roots,scratch,fuel)){
+            case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
+        };
+    }
+    if(pending.op!=op || pending.destination!=body.code[at+1] as usize){return .err(errors::make(5,offset));}
+    return switch(views::step_predicate(pending,current,pools,store,roots,scratch,registers,allowance)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(failure(e,offset))}
+    };
+}
 pub fn Result<Step,errors::Error> instruction(ref programs::Program program,usize pc,usize frame,
     ref mut vec::Vec<frames::State> states,ref mut vec::Vec<owners::State> owner_states,
     ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> scratch,

@@ -119,16 +119,26 @@ register untouched. The terminal advance writes it once. Abandoning a pending
 scan leaves the existing leases with the invocation, where the normal driver
 cleanup releases them at zero remaining Fuel.
 
-The retained-value VM uses this interface and still drains the operation within
-one instruction dispatch. Scheduling the continuation across Engine steps
-requires connecting the retained-value invocation to the Engine's pending
-machine.
+The retained-value VM uses the same dispatcher for synchronous runs and
+caller-controlled batches. Each predicate advance counts as one dispatch visit.
+A pause retains the same PC, frame, Fuel balance and leased window cursor.
+Native callers keep the register banks, frames and owners alive across batches.
+The synchronous facade advances as many batches as needed. Engine Instances
+still need to own this retained-value invocation for Engine step and cancel.
 
 Windows development and /O2 each passed four focused checks in one native
 image. The continuation check covers exact and insufficient Fuel, zero and
 mixed allowances, stale frame generation, a single bool write, and driver
 cleanup with a scan in progress. Local receipt:
 `build/value-bottom-smoke/20261127T160140Z-_z1x9ieh/receipt.json`.
+
+The batch dispatcher passed four selected checks in each Windows profile.
+The equality fixture produces the same result and remaining Fuel with one
+visit and one byte pair per advance or with 64 visits and 256 pairs per
+advance. It also abandons the scan after its first Pending return and checks
+that the register stays unpublished and the existing invocation cleanup frees
+the leases. Local receipt:
+`build/value-bottom-smoke/20261127T161608Z-lgznl_r0/receipt.json`.
 
 ## Verification and follow-up
 

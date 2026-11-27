@@ -160,6 +160,17 @@ fn Result<i64,errors::Error> core_values(ref ir::Program p,usize fuel,
 }
 // Keep owning invocation scratch outside every fallible execution exit. Failure
 // drains place metadata at zero Fuel before canonical owner/loan cleanup.
+pub struct Cursor {
+    usize pc; usize frame; usize remaining;
+    view_runtime::Predicate predicate;
+    bool done;
+}
+
+pub fn Cursor begin(ref ir::Program p,usize fuel){
+    return Cursor{.pc=p.starts[p.entry],.frame=0,.remaining=fuel,
+        .predicate=view_runtime::idle_predicate(),.done=false};
+}
+
 fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
     ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames,
     ref mut mutable::Frame[] receipts,ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,
@@ -169,28 +180,69 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
     ref mut vec::Vec<value_roots::State> owner_states,ref mut vec::Vec<bytes::Buffer> value_data,
     ref mut vec::Vec<bytes::Buffer> value_scratch,ref mut vec::Vec<bytes::Buffer> value_buffers,
     ref mut vec::Vec<bytes::Buffer> root_scratch,ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,i64 argument){
-    var usize remaining=fuel;
-    let bool typed=vec::len<value_program::Program>(admitted)==1;
     var struct_vm::State records = struct_vm::empty();
-    var i64[4096] registers = [0; 4096];
+    var i64[4096] registers=[0;4096];
     registers[p.register_starts[p.entry]]=argument;
-    var usize[32] return_pcs = [0; 32];
-    var usize[32] return_dsts = [0; 32];
-    var usize[32] functions = [0;32];
+    var usize[32] return_pcs=[0;32];
+    var usize[32] return_dsts=[0;32];
+    var usize[32] functions=[0;32];
     functions[0] = p.entry;
-    var usize frame = 0;
-    var usize pc = p.starts[p.entry];
-    while (true) {
+    var Cursor cursor=begin(p,fuel);
+    while(true){
+        switch(run_batch(p,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,sites,
+            list_cells,list_scratch,place_state,admitted,value_states,owner_states,value_data,value_scratch,value_buffers,
+            root_scratch,view_pools,limits,ref mut records,ref mut registers,ref mut return_pcs,ref mut return_dsts,
+            ref mut functions,ref mut cursor,4096,256)?){
+            case .none:{}case .some(value):{return .ok(value);}
+        };
+    }
+    return .err(errors::make(5,cursor.pc));
+}
+
+// A native invocation owns the same backing for every call. On error the
+// caller drains the invocation and discards the cursor. Bulk instructions
+// other than the two view predicates still run to completion in one visit.
+pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
+    ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames,
+    ref mut mutable::Frame[] receipts,ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,
+    ref mut child_sites::Bindings[] child_bindings,ref reborrows::Sites sites,ref mut vec::Vec<i64> list_cells,
+    ref mut bytes::Buffer list_scratch,ref mut vec::Vec<usize> place_state,
+    ref vec::Vec<value_program::Program> admitted,ref mut vec::Vec<value_frames::State> value_states,
+    ref mut vec::Vec<value_roots::State> owner_states,ref mut vec::Vec<bytes::Buffer> value_data,
+    ref mut vec::Vec<bytes::Buffer> value_scratch,ref mut vec::Vec<bytes::Buffer> value_buffers,
+    ref mut vec::Vec<bytes::Buffer> root_scratch,ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,
+    ref mut struct_vm::State records,ref mut i64[] registers,ref mut usize[] return_pcs,ref mut usize[] return_dsts,
+    ref mut usize[] functions,ref mut Cursor cursor,usize visits,usize scan_allowance){
+    if(cursor.done || visits==0 || visits>4096 || scan_allowance==0 || registers.len!=4096 ||
+        return_pcs.len!=32 || return_dsts.len!=32 || functions.len!=32){
+        return .err(errors::make(5,0));
+    }
+    let bool typed=vec::len<value_program::Program>(admitted)==1;
+    var usize remaining=cursor.remaining;var usize pc=cursor.pc;var usize frame=cursor.frame;
+    var usize visited=0;
+    while (visited<visits) {
+        if(pc>=p.count || frame>=32){return .err(errors::make(5,0));}
+        visited+=1;
         let usize at = pc * 8;
         let u8 op = p.code[at];
         let usize dst = p.code[at + 1] as usize;
         let usize a = p.code[at + 2] as usize;
         let usize b = p.code[at + 3] as usize;
-        if((op>=88 && op<=112 && op!=93 && op!=94) || op==115 || op==127 || op==128){
+        if(op==127 || op==128){
+            if(!typed){return .err(errors::make(5,p.offsets[pc]));}
+            let usize base=frame*128;
+            if(values::advance_predicate(vec::at<value_program::Program>(admitted,0),pc,frame,
+                value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,
+                registers[base..base+128],scan_allowance,ref mut cursor.predicate,ref mut remaining)?){
+                pc+=1;
+            }
+            continue;
+        }
+        if((op>=88 && op<=112 && op!=93 && op!=94) || op==115){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}let usize base=frame*128;
             let values::Step step=values::instruction_views(vec::at<value_program::Program>(admitted,0),pc,frame,
                 value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch,view_pools,
-                ref mut registers[base..base+128],limits,remaining)?;
+                registers[base..base+128],limits,remaining)?;
             remaining=step.remaining;pc=step.pc;continue;
         }
         if(typed && (op==8 || op==39 || op==50 || op==82 || op==94)){
@@ -205,7 +257,7 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             let view_calls::Returned prepared=view_calls::result(program,pc,frame,return_pcs[frame],return_dsts[frame],
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools,remaining)?;
             // Admit ordinary owner/loan cleanup before descriptor publication.
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             {let ref mut value_views::Pool destination=vec::at_mut<value_views::Pool>(view_pools,0);
                 *destination=prepared.candidate;}
             remaining=prepared.remaining;
@@ -218,7 +270,7 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             let ref value_program::Program program=vec::at<value_program::Program>(admitted,0);
             remaining=values::prepare_return_views(program,frame,a,return_dsts[frame],p.offsets[pc],value_states,owner_states,
                 value_data,value_scratch,value_buffers,root_scratch,view_pools,remaining)?;
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             values::publish_return(program,frame,a,return_dsts[frame],value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch);
             let usize released=values::leave_views(program,frame,p.offsets[pc],value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;
             pc=return_pcs[frame];frame-=1;continue;
@@ -230,27 +282,27 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             let owners::Token current=if(op==83 && (kind==2 || kind==4)){records.tokens[frame*16+a]}else{none};
             let owners::Token source=if(op==85 && kind==4){records.tokens[frame*16+b]}else{none};
             remaining=places::bound(p,pc,functions[frame],frame,place_state,ref arrays.owners,ref arrays.tokens,current,source,
-                ref loans.pool,ref loans.tickets,bytes::view_mut(payload),ref mut registers[base..base+128],list_cells,list_scratch,remaining)?;
+                ref loans.pool,ref loans.tickets,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,remaining)?;
             pc+=1;continue;
         }
         if(op==8 || op==39 || op==50 || op==82){let usize ended=place_frames::empty_frame(place_state,frame,p.offsets[pc])?;}
         if(op==82){
             if(remaining==0){return .err(errors::make(8,p.offsets[pc]));}remaining-=1;
             if(frame==0 || p.return_types[functions[frame]]!=13){return .err(errors::make(5,p.offsets[pc]));}
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             if(typed){let usize released=values::leave_views(vec::at<value_program::Program>(admitted,0),frame,p.offsets[pc],
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;}
             pc=return_pcs[frame];frame-=1;continue;
         }
         if(op==80 || op==81){let usize base=frame*128;
-            remaining=lists::step(p,pc,frame,arrays,bytes::view_mut(payload),ref registers[base..base+128],list_cells,list_scratch,remaining)?;
+            remaining=lists::step(p,pc,frame,arrays,bytes::view_mut(payload),registers[base..base+128],list_cells,list_scratch,remaining)?;
             pc+=1;continue;
         }
         if(op==61 || op==62){
             if(authority.len!=1 || call_sites.len!=1 || child_bindings.len!=1){return .err(errors::make(5,p.offsets[pc]));}
             let usize base=frame*128;
             remaining=canonical_dispatch::step(p,sites,functions[frame],pc,frame,ref mut child_bindings[0],ref call_sites[0],
-                ref mut authority[0],borrowed_frames,loans,arrays,payload,ref registers[base..base+128],remaining)?;
+                ref mut authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],remaining)?;
             pc+=1;continue;
         }
         if (op >= 54 && op <= 60) {
@@ -258,20 +310,20 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             let usize site=if(op==55 || op==57 || op==58){a}else{dst};
             remaining = if(authority.len==1 && ir::exclusive(p,site) && (op==55 || op==57 || op==58 || op==60)){
                 canonical_dispatch::access(p,sites,functions[frame],pc,frame,ref child_bindings[0],ref call_sites[0],
-                    ref authority[0],borrowed_frames,loans,arrays,payload,ref mut registers[base..base+128],remaining)?
+                    ref authority[0],borrowed_frames,loans,arrays,payload,registers[base..base+128],remaining)?
             }else if(authority.len==1 && ir::exclusive(p,site) && p.slice_roots[site]==0 && op==56){
                 canonical_calls::release(p,functions[frame],frame,site,ref mut call_sites[0],ref authority[0],
                     borrowed_frames,loans,arrays,payload,remaining,p.offsets[pc])?
             }else if(ir::exclusive(p,site) && p.slice_roots[site]==0) {
                 if(receipts.len!=32 || frame==0){return .err(errors::make(5,p.offsets[pc]));}
                 mutable_dispatch::step(p,functions[frame],pc,frame,ref mut receipts[frame],borrowed_frames,loans,arrays,payload,
-                    ref mut registers[base..base+128],remaining)?
+                    registers[base..base+128],remaining)?
             } else if(ir::exclusive(p,site)) {
                 exclusive_dispatch::step(p,functions[frame],pc,frame,loans,arrays,payload,
-                    ref mut registers[base..base+128],remaining)?
+                    registers[base..base+128],remaining)?
             } else {
                 slice_dispatch::step(p, functions[frame], pc, frame, borrowed_frames, loans, arrays, payload,
-                    ref mut registers[base..base + 128], remaining)?
+                    registers[base..base + 128], remaining)?
             };
             pc += 1; continue;
         }
@@ -281,12 +333,12 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             }
             if(authority.len==1){
                 remaining=canonical_calls::return_record(p,functions[frame],frame,a,return_dsts[frame]-144,
-                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,ref mut records,payload,remaining,p.offsets[pc])?;
+                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,records,payload,remaining,p.offsets[pc])?;
             }else{
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             let usize call=(return_pcs[frame]-1)*8;
             remaining=record_results::step(p,p.code[call+2] as usize,a,
-                return_dsts[frame]-144,frame,ref mut records,arrays,payload,
+                return_dsts[frame]-144,frame,records,arrays,payload,
                 remaining,p.offsets[pc])?;
             }
             if(typed){let usize released=values::leave_views(vec::at<value_program::Program>(admitted,0),frame,p.offsets[pc],
@@ -295,26 +347,26 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
         }
         if (op == 47) {
             remaining = struct_vm::subassign(dst,a,b,p.code[at+4] as usize,p.code[at+5] as usize,frame,
-                ref p.records,ref mut records,arrays,payload,remaining,p.offsets[pc])?;
+                ref p.records,records,arrays,payload,remaining,p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 49) {
             let usize base = frame * 128;
             remaining = struct_vm::subreplace(dst,a,b,p.code[at+4] as usize,frame,
-                ref p.records,ref mut records,arrays,payload,
-                ref registers[base..base+128],remaining,p.offsets[pc])?;
+                ref p.records,records,arrays,payload,
+                registers[base..base+128],remaining,p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 52 || op == 53) {
             let usize base = frame * 128;
             remaining = array_ranges::step(p, pc, frame, arrays, payload,
-                ref mut registers[base..base + 128], remaining)?;
+                registers[base..base + 128], remaining)?;
             pc += 1; continue;
         }
         if (op >= 41 && op!=51 && op!=93 && op!=114) {
             let usize base = frame * 128;
-            remaining = struct_vm::step(op, dst, a, b, frame, ref p.records, ref mut records,
-                arrays, payload, ref mut registers[base..base + 128], remaining, p.offsets[pc])?;
+            remaining = struct_vm::step(op, dst, a, b, frame, ref p.records, records,
+                arrays, payload, registers[base..base + 128], remaining, p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op == 9 || op==93 || op==114) {
@@ -333,15 +385,15 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
                 batch=.some(prepared);
             }
             if(authority.len==1){
-                remaining=calls::step_canonical_derived(p,sites,pc,frame,ref child_bindings[0],ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,ref mut records,arrays,payload,
-                    ref mut registers,ref mut return_pcs,ref mut return_dsts,remaining)?;
+                remaining=calls::step_canonical_derived(p,sites,pc,frame,ref child_bindings[0],ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,records,arrays,payload,
+                    registers,return_pcs,return_dsts,remaining)?;
             }else if(mutable_function(p,a)){
                 if(receipts.len!=32){return .err(errors::make(5,p.offsets[pc]));}
-                remaining=calls::step_mutable(p,pc,frame,ref mut receipts[if(frame<31){frame+1}else{31}],borrowed_frames,loans,ref mut records,arrays,
-                    payload,ref mut registers,ref mut return_pcs,ref mut return_dsts,remaining)?;
+                remaining=calls::step_mutable(p,pc,frame,ref mut receipts[if(frame<31){frame+1}else{31}],borrowed_frames,loans,records,arrays,
+                    payload,registers,return_pcs,return_dsts,remaining)?;
             }else{
-                remaining = calls::step(p,pc,frame,borrowed_frames,loans,ref mut records,arrays,
-                    payload,ref mut registers,ref mut return_pcs,ref mut return_dsts,remaining)?;
+                remaining = calls::step(p,pc,frame,borrowed_frames,loans,records,arrays,
+                    payload,registers,return_pcs,return_dsts,remaining)?;
             }
             if(typed){let ref value_program::Program program=vec::at<value_program::Program>(admitted,0);
                 switch(batch){case .some(prepared):{values::publish_call(program,ref prepared,value_states,owner_states,
@@ -366,9 +418,9 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             if(frame==0 || return_dsts[frame]<128) {return .err(errors::make(5,p.offsets[pc]));}
             if(authority.len==1){
                 let usize transferred=canonical_calls::return_array(p,functions[frame],frame,a,return_dsts[frame]-128,
-                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,ref records,payload,p.offsets[pc])?;
+                    ref mut call_sites[0],ref mut authority[0],borrowed_frames,loans,arrays,records,payload,p.offsets[pc])?;
             }else{
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             let usize call=(return_pcs[frame]-1)*8;
             let usize transferred=array_results::leave(p,p.code[call+2] as usize,a,return_dsts[frame]-128,frame,arrays,payload,p.offsets[pc])?;
             }
@@ -378,7 +430,7 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
         }
         if (op >= 33) {
             let usize executed = array_vm::execute(op, dst, a, b, frame, ref p.arrays, arrays,
-                payload, ref mut registers[base..base + 128], p.offsets[pc])?;
+                payload, registers[base..base + 128], p.offsets[pc])?;
             pc += 1; continue;
         }
         if (op==25) {return .err(errors::make(5,p.offsets[pc]));}
@@ -404,10 +456,13 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
         }
         if (op == 8) {
             let i64 value = registers[base + a];
-            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,ref records,p.offsets[pc])?;
+            let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
             if(typed){let usize released=values::leave_views(vec::at<value_program::Program>(admitted,0),frame,p.offsets[pc],
                 value_states,owner_states,value_data,value_buffers,root_scratch,view_pools)?;}
-            if (frame == 0) { return .ok(value); }
+            if(frame==0){
+                cursor.pc=pc;cursor.frame=frame;cursor.remaining=remaining;cursor.done=true;
+                return .ok(.some(value));
+            }
             let usize parent_base = (frame - 1) * 128;
             let usize parent_dst = return_dsts[frame];
             registers[parent_base + parent_dst] = value;
@@ -415,11 +470,12 @@ fn Result<i64,errors::Error> run_core(ref ir::Program p,usize fuel,
             frame -= 1;
             continue;
         }
-        let i64 value=scalar(p,pc,ref registers[base..base+128])?;
+        let i64 value=scalar(p,pc,registers[base..base+128])?;
         registers[base + dst] = value;
         pc += 1;
     }
-    return .err(errors::make(5, pc));
+    cursor.pc=pc;cursor.frame=frame;cursor.remaining=remaining;
+    return .ok(.none);
 }
 
 // Shared scalar value semantics for independently inspected immutable IR. The
