@@ -181,6 +181,12 @@ Local receipt: `build/value-bottom-smoke/20261127T165704Z-uy9gwjld/receipt.json`
 
 ### Engine Program ownership
 
+The trusted unconfigured Engine accepts single-module typed source directly.
+`check_values` proves an `i32 main()` entry and reports its instruction count.
+`compile_values` proves the same entry and retains its immutable Program in the
+Engine registry. The byte-input counterparts require `i32 main(ref u8[] data)`.
+Both entry modes share source-size admission and independent verification.
+
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.
 The Engine's preallocated registry accounts for the inline owner. Instances pin

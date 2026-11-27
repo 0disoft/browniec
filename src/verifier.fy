@@ -502,7 +502,7 @@ pub fn Result<ValueProof,errors::Error> inspect_values(ref value_ir::Program uni
 pub fn Result<ValueProof,errors::Error> inspect_input_values(ref value_ir::Program unit){
     return inspect_value_entry(unit,true);
 }
-fn Result<ValueProof,errors::Error> inspect_value_entry(ref value_ir::Program unit,bool input){
+pub fn Result<ValueProof,errors::Error> inspect_value_entry(ref value_ir::Program unit,bool input){
     let value_ir::Prepared values=value_ir::prepare_entry(unit,input)?;
     let usize flow=value_flow::inspect(unit,ref values)?;
     let statics::Sites statics=statics::empty();

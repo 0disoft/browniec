@@ -15,8 +15,11 @@ import runtime_clock as clock;
 import errors as errors;
 
 
+fn ref u8[] value_guest(){
+    return b"module main;fn i32 main(){let b=bytes::empty();if(text::equal(b.view(),b.view())){return 42;}return 0;}";
+}
 fn value_program::Program verified_value_program(){
-    let ref u8[] guest=b"module main;fn i32 main(){let b=bytes::empty();if(text::equal(b.view(),b.view())){return 42;}return 0;}";
+    let ref u8[] guest=value_guest();
     switch(value_source::compile(guest)){
         case .ok(unit):{switch(value_program::retain(ref unit)){case .ok(p):{return p;}case .err(_):{assert(false);} };}
         case .err(_):{assert(false);}
@@ -47,7 +50,14 @@ fn engine::Engine owner_with_program_limit(usize bytes){
 fn void retained_value_ownership(){
     var engine::Engine e=owner_with_program_limit(8388608);
     assert(!engine::retain_values(ref mut e,value_program::absent()).is_ok);
-    let usize id=checked_id(engine::retain_values(ref mut e,verified_value_program()));
+    assert(checked_id(engine::check_values(ref e,value_guest()))>0);
+    assert(!engine::check_value_input(ref e,value_guest()).is_ok);
+    let ref u8[] input_entry=b"module main;fn i32 main(ref u8[] data){return 0;}";
+    assert(!engine::check_values(ref e,input_entry).is_ok);
+    assert(!engine::compile_values(ref mut e,input_entry).is_ok);
+    assert(!engine::compile_values(ref mut e,b"module main;fn i32 main(){return true;}").is_ok);
+    assert(retained_bytes(ref e)==0 && instance_bytes(ref e)==0);
+    let usize id=checked_id(engine::compile_values(ref mut e,value_guest()));
     let usize charged=retained_bytes(ref e);
     assert(charged>0);
     let usize first=checked_id(engine::create_instance(ref mut e,id,4000000));

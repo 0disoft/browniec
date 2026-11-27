@@ -1304,7 +1304,7 @@ pub fn Result<values::Program,errors::Error> compile(ref u8[] source){
 pub fn Result<values::Program,errors::Error> compile_input(ref u8[] source){
     return compile_entry(source,true);
 }
-fn Result<values::Program,errors::Error> compile_entry(ref u8[] source,bool input){
+pub fn Result<values::Program,errors::Error> compile_entry(ref u8[] source,bool input){
     var values::Program unit=empty_candidate();
     let Result<usize,errors::Error> lowered=lower(source,ref mut unit,true,input);
     return publish_candidate(ref unit,lowered);

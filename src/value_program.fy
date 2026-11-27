@@ -38,7 +38,7 @@ pub fn Result<Program,Error> retain(ref values::Program unit){
 pub fn Result<Program,Error> retain_input(ref values::Program unit){
     return retain_entry(unit,true);
 }
-fn Result<Program,Error> retain_entry(ref values::Program unit,bool input){
+pub fn Result<Program,Error> retain_entry(ref values::Program unit,bool input){
     let reborrows::Sites loans=inspect(unit,input)?;
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain(ref unit.catalog,ref unit.types,

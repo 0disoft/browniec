@@ -709,11 +709,15 @@ fn Result<usize,Error> check_compile_image(ref ir::Program code,policy_limits::C
 
 // Check-only entry admission. Input bytes and executable ownership are outside
 // this operation. It cannot allocate an Instance or dispatch an instruction.
-pub fn Result<usize,Error> check_value_input(ref Engine e,ref u8[] source){
-    discard admit_value_input(e,source)?;
-    return prove_value_input(source);
+pub fn Result<usize,Error> check_values(ref Engine e,ref u8[] source){
+    return check_value_entry(e,source,false);
 }
-fn Result<usize,Error> admit_value_input(ref Engine e,ref u8[] source){
+
+pub fn Result<usize,Error> check_value_input(ref Engine e,ref u8[] source){
+    return check_value_entry(e,source,true);
+}
+
+fn Result<usize,Error> admit_value_source(ref Engine e,ref u8[] source){
     let u32 access=unsafe{control_access_raw(e as ptr void)};
     if(access!=0){return .err(error(access));}
     if(e.meta.closed){return .err(error(2));}
@@ -722,27 +726,36 @@ fn Result<usize,Error> admit_value_input(ref Engine e,ref u8[] source){
     if(source.len>sources::source_limit()){return .err(error(8));}
     return .ok(0);
 }
-fn Result<usize,Error> prove_value_input(ref u8[] source){
-    let unit=switch(value_source::compile_input(source)){
-        case .ok(v):{v}case .err(e):{return .err(value_input_error(e));}
+fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input){
+    discard admit_value_source(e,source)?;
+    let unit=switch(value_source::compile_entry(source,input)){
+        case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    return switch(verifier::inspect_input_values(ref unit)){
+    return switch(verifier::inspect_value_entry(ref unit,input)){
         case .ok(_):{.ok(unit.body.count)}
-        case .err(e):{.err(value_input_error(e))}
+        case .err(e):{.err(value_source_error(e))}
     };
 }
-fn Error value_input_error(errors::Error e){
+fn Error value_source_error(errors::Error e){
     if(e.kind==15){return error(6);}
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 
+pub fn Result<usize,Error> compile_values(ref mut Engine e,ref u8[] source){
+    return compile_value_entry(e,source,false);
+}
+
 pub fn Result<usize,Error> compile_value_input(ref mut Engine e,ref u8[] source){
-    discard admit_value_input(e,source)?;
-    let unit=switch(value_source::compile_input(source)){
-        case .ok(v):{v}case .err(e):{return .err(value_input_error(e));}
+    return compile_value_entry(e,source,true);
+}
+
+fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool input){
+    discard admit_value_source(e,source)?;
+    let unit=switch(value_source::compile_entry(source,input)){
+        case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
-    let value_programs::Program retained=switch(value_programs::retain_input(ref unit)){
-        case .ok(v):{v}case .err(e):{return .err(value_input_error(e.code));}
+    let value_programs::Program retained=switch(value_programs::retain_entry(ref unit,input)){
+        case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
     return retain_values(e,retained);
 }
