@@ -54,6 +54,27 @@ exclusive loan and malformed terminal method syntax. Both smoke images passed
 15 checks. Local receipt:
 `build/value-bottom-smoke/20261127T120647Z-8b_hcmxu/receipt.json`.
 
+## Methods with arguments
+
+The private source also accepts `b.read(i)`, `b.write(i, v)`, `b.push(v)`,
+`b.reserve(n)` and `b.append(ref s)`. Both lowerers evaluate the receiver once
+and open its loan before evaluating any explicit argument. Mutation requires a
+mutable binding or an owned temporary. Append keeps the explicit shared
+`ref` prefix on its source. Exact operand types, Result obligations and
+temporary-owner cleanup follow the namespace call contract.
+
+A terminal final argument ends the pending method and retains the original
+control edge without emitting the operation. A terminal receiver or terminal
+write index with further arguments still requires unreachable-source checking.
+
+Both Windows profiles passed the 17-check smoke fixture. For both source
+lowerers it compares method and namespace execution result (42), total
+instruction and register counts, and counts for thirteen selected opcodes.
+Coverage includes ordered and once-only arguments, nested shared loans,
+temporary receiver/source cleanup, terminal final arguments and rejections
+for conflicting loans, invalid arity/types and unused Results. Local receipt:
+`build/value-bottom-smoke/20261127T121509Z-b_sh_xjx/receipt.json`.
+
 ## Argument lifetime and ownership
 
 Arguments evaluate once, left to right. After evaluating the receiver, lowering
@@ -141,7 +162,7 @@ native lowering helpers and direct ownership handoff before any publication.
 Successor: [owned copy](value-buffer-copy.md) now connects `bytes::copy` through
 the same private source/owner rules. Its evidence is recorded separately.
 
-Remaining work includes Buffer methods with arguments, first-class references,
+Remaining work includes first-class references,
 public AllocError and intentional public source/CLI/capability
 admission, text/I/O and broader host/runtime composition. Actual allocator/OOM
 failure injection, full language/public CLI/native Fuel matrices, Linux, general

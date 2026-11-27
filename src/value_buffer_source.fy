@@ -21,9 +21,19 @@ pub fn bool receiver(ref values::Program unit,context::Value value){
 }
 pub fn u8 method(ref u8[] source,ref lexer::State s){
     if(word(source,s,b"len")){return 99;}
+    if(word(source,s,b"read")){return 100;}
+    if(word(source,s,b"write")){return 101;}
+    if(word(source,s,b"push")){return 102;}
+    if(word(source,s,b"reserve")){return 103;}
+    if(word(source,s,b"append")){return 104;}
     if(word(source,s,b"copy")){return 105;}
     if(word(source,s,b"view")){return 106;}
     return 0;
+}
+pub fn bool has_arguments(u8 op){return op>=100 && op<=104;}
+pub fn bool writes_receiver(u8 op){return op>=101 && op<=104;}
+pub fn u8 call_operation(ref u8[] source,ref lexer::State s){
+    return if(word(source,s,b"empty")){95}else{method(source,s)};
 }
 pub fn Result<u8,errors::Error> operation(ref u8[] source,ref mut lexer::State s,ref bindings::State state){
     let usize at=s.begin;
@@ -34,11 +44,7 @@ pub fn Result<u8,errors::Error> operation(ref u8[] source,ref mut lexer::State s
     }
     let usize namespace=lexer::word(source,s,b"bytes")?;
     let usize a=lexer::punctuation(source,s,58)?;let usize b=lexer::punctuation(source,s,58)?;
-    let u8 op=if(word(source,s,b"empty")){95}else if(word(source,s,b"len")){99}
-        else if(word(source,s,b"read")){100}else if(word(source,s,b"write")){101}
-        else if(word(source,s,b"push")){102}else if(word(source,s,b"reserve")){103}
-        else if(word(source,s,b"append")){104}else if(word(source,s,b"copy")){105}
-        else if(word(source,s,b"view")){106}else{0};
+    let u8 op=call_operation(source,s);
     if(op==0){return .err(wrong(s.begin));}let usize name=lexer::next(source,s)?;
     let usize open=lexer::punctuation(source,s,40)?;return .ok(op);
 }

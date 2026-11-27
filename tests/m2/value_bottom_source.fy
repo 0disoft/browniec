@@ -113,7 +113,7 @@ fn values::Program lowered(ref u8[] input,bool raw){
     };
 }
 
-struct TerminalCounts { usize instructions; usize registers; usize[9] operations; }
+struct TerminalCounts { usize instructions; usize registers; usize[13] operations; }
 fn TerminalCounts terminal_counts(ref u8[] input,bool raw){
     let values::Program p=lowered(input,raw);
     assert(verifier::inspect_values(ref p).is_ok);
@@ -121,7 +121,8 @@ fn TerminalCounts terminal_counts(ref u8[] input,bool raw){
     assert(switch(vm::run_values(ref p,10000000,0,limits)){case .ok(v):{v==42}case .err(_):{false}});
     return TerminalCounts{.instructions=p.body.count,.registers=p.body.registers,
         .operations=[count(ref p,90),count(ref p,92),count(ref p,94),count(ref p,98),
-            count(ref p,99),count(ref p,104),count(ref p,106),count(ref p,110),count(ref p,111)]};
+            count(ref p,99),count(ref p,100),count(ref p,101),count(ref p,102),count(ref p,103),
+            count(ref p,104),count(ref p,106),count(ref p,110),count(ref p,111)]};
 }
 
 fn void terminal_equivalent(ref u8[] input,ref u8[] baseline,bool raw){
@@ -129,7 +130,7 @@ fn void terminal_equivalent(ref u8[] input,ref u8[] baseline,bool raw){
     let TerminalCounts expected=terminal_counts(baseline,raw);
     assert(actual.instructions==expected.instructions && actual.registers==expected.registers);
     var usize i=0;
-    while(i<9){assert(actual.operations[i]==expected.operations[i]);i+=1;}
+    while(i<actual.operations.len){assert(actual.operations[i]==expected.operations[i]);i+=1;}
 }
 
 @test fn void readonly_buffer_methods_reuse_namespace_operations(){
@@ -166,6 +167,43 @@ fn void method_rejected(ref u8[] input,bool raw){
         method_rejected(b"module main;fn i32 main(){let b=bytes::empty();let unused=b.copy();return 42;}",raw);
         method_rejected(b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::reserve(ref mut b,b.len());return 42;}",raw);
         method_rejected(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;}).view(1);}",raw);
+        i+=1;
+    }
+}
+
+@test fn void buffer_methods_with_arguments_reuse_namespace_operations(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();var s=bytes::empty();_ = b.reserve(8);_ = b.push(7);b.write(0,40);_ = s.push(2);let r=b.append(ref s);if(r.is_ok && b.read(b.len()-1)==2 && b.read(0)==40 && s.read(0)==2){return 42;}return 0;}",
+            b"module main;fn i32 main(){var b=bytes::empty();var s=bytes::empty();_ = bytes::reserve(ref mut b,8);_ = bytes::push(ref mut b,7);bytes::write(ref mut b,0,40);_ = bytes::push(ref mut s,2);let r=bytes::append(ref mut b,ref s);if(r.is_ok && bytes::read(ref b,bytes::len(ref b)-1)==2 && bytes::read(ref b,0)==40 && bytes::read(ref s,0)==2){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let r=(bytes::empty()).append(ref bytes::empty());if(r.is_ok){return 42;}return 0;}",
+            b"module main;fn i32 main(){let r=bytes::append(ref mut (bytes::empty()),ref bytes::empty());if(r.is_ok){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(0);_ = b.push(0);var usize n=0;b.write(if(true){n+=1;0}else{1},if(n==1){n+=1;42}else{0});if(n==2 && b.read(0)==42){return 42;}return 0;}",
+            b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(0);_ = b.push(0);var usize n=0;bytes::write(ref mut b,if(true){n+=1;0}else{1},if(n==1){n+=1;42}else{0});if(n==2 && b.read(0)==42){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var b=bytes::empty();b.write(0,if(true){return 42;}else{return 0;});}",
+            b"module main;fn i32 main(){var b=bytes::empty();bytes::write(ref mut b,0,if(true){return 42;}else{return 0;});}",raw);
+        i+=1;
+    }
+}
+
+@test fn void buffer_methods_with_arguments_require_ordered_loans_and_exact_types(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.push(1);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();_ = b.reserve(b.len());return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();_ = b.append(ref b);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let s=bytes::empty();_ = b.append(s);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let s=bytes::empty();_ = b.append(ref mut s);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let i=0;b.write(i,42);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.read();return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();b.write(0,42,1);return 42;}",raw);
+        method_rejected(b"module main;fn i32 main(){var b=bytes::empty();let unused=b.reserve(8);return 42;}",raw);
         i+=1;
     }
 }

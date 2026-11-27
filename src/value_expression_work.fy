@@ -95,7 +95,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(w.left.bottom && w.operation==99 && s.kind!=40){w.phase=43;return .ok(false);}
         return take(s,w,scratch,40,57);
     }
-    if(phase==57){let u8 next=if(w.left.bottom){43}else{58};return take(s,w,scratch,41,next);}
+    if(phase==57){
+        if(buffers::has_arguments(w.operation)){
+            if(w.left.bottom){return .err(errors::make(3,w.at));}
+            return ask(w,21,45);
+        }
+        let u8 next=if(w.left.bottom){43}else{58};return take(s,w,scratch,41,next);
+    }
     if(phase==58){return ask(w,21,45);}
     if(phase==54){return take(s,w,scratch,63,43);}
     if(phase==60){if(word(source,s,b"ref")){return take(s,w,scratch,0,64);}if(s.kind==40){return take(s,w,scratch,0,61);}

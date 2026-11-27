@@ -13,6 +13,12 @@ pub struct State { tokens::State token; context::Value child; buffers::Reference
     u8 phase; u8 request; u8 op; u8 kind; u8 tag; bool writing; bool lexing; bool done; }
 pub fn State begin(usize exact,usize depth,usize at){return State{.token=tokens::begin(lexer::empty()),.child=context::nothing(),.first=buffers::none(),.second=buffers::none(),
     .at=at,.prefix_at=at,.exact=exact,.depth=depth,.type=64,.expected=64,.number=0,.index=0,.value=0,.phase=0,.request=0,.op=0,.kind=0,.tag=0,.writing=false,.lexing=false,.done=false};}
+pub fn State begin_method(context::Value receiver,u8 op,usize depth,usize at){
+    var State w=begin(64,depth,at);
+    w.child=receiver;w.op=op;w.type=receiver.exact;w.writing=buffers::writes_receiver(op);
+    w.request=3;w.phase=20;
+    return w;
+}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] text){return s.kind==2 && lexer::equal(source[s.begin..s.end],text);}
 fn Result<bool,errors::Error> ask(ref mut State w,u8 request,u8 phase){w.request=request;w.phase=phase;return .ok(false);}
 fn Result<bool,errors::Error> take(ref lexer::State s,ref mut State w,u8 kind,u8 phase){if(kind!=0 && s.kind!=kind){return .err(errors::make(2,s.begin));}
@@ -29,18 +35,17 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==2){return take(s,w,58,3);}if(phase==3){return take(s,w,58,5);}
     if(phase==5){if(!word(source,s,b"bytes")){return .err(errors::make(2,s.begin));}return take(s,w,0,6);}
     if(phase==6){return take(s,w,58,7);}if(phase==7){return take(s,w,58,8);}
-    if(phase==8){w.op=if(word(source,s,b"empty")){95}else if(word(source,s,b"len")){99}else if(word(source,s,b"read")){100}else if(word(source,s,b"write")){101}
-        else if(word(source,s,b"push")){102}else if(word(source,s,b"reserve")){103}else if(word(source,s,b"append")){104}else if(word(source,s,b"copy")){105}else if(word(source,s,b"view")){106}else{0};
+    if(phase==8){w.op=buffers::call_operation(source,s);
         if(w.op==0){return .err(errors::make(3,s.begin));}return take(s,w,0,9);}
     if(phase==9){return take(s,w,40,10);}
     if(phase==10){if(w.op==95){return take(s,w,41,80);}w.kind=4;w.tag=0;return ask(w,2,11);}
-    if(phase==11){w.type=w.number;w.writing=w.op>=101 && w.op<=104;w.phase=12;return .ok(false);}
+    if(phase==11){w.type=w.number;w.writing=buffers::writes_receiver(w.op);w.phase=12;return .ok(false);}
     if(phase==12 || phase==21){w.prefix_at=s.begin;if(!word(source,s,b"ref")){return .err(errors::make(3,s.begin));}return take(s,w,0,if(phase==12){13}else{22});}
     if(phase==13){if(w.writing!=word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}if(w.writing){return take(s,w,0,14);}w.phase=14;return .ok(false);}
     if(phase==14){w.expected=if(w.op==105){64}else{w.type};return ask(w,1,15);}
     if(phase==15){if(w.child.bottom){if(w.op!=99 && w.op!=105 && w.op!=106){return .err(errors::make(3,w.at));}return take(s,w,41,90);}
         if(w.op==105 && views::reference(w.child)){return take(s,w,41,60);}return ask(w,3,16);}
-    if(phase==16){if(w.op==99 || w.op==105 || w.op==106){return take(s,w,41,70);}return take(s,w,44,20);}
+    if(phase==16){if(!buffers::has_arguments(w.op)){return take(s,w,41,70);}return take(s,w,44,20);}
     if(phase==20){if(w.op==104){w.phase=21;return .ok(false);}w.kind=1;w.tag=if(w.op==102){10}else{12};return ask(w,2,25);}
     if(phase==22){if(word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}w.expected=w.type;return ask(w,1,23);}
     if(phase==23){if(w.child.bottom){return take(s,w,41,90);}return ask(w,4,24);}
