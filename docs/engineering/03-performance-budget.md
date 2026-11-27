@@ -403,8 +403,26 @@ modification-time order until both thresholds hold, breaking ties by path.
 Its sweep also checks temporary files against a 24-hour age limit. The snapshot
 found zero temporary files in either store. The observed file lengths include
 records from other Fairy C work by the same Windows user. The sweep thresholds
-apply to retained generations. Isolated eviction evidence and the footprint of
-shared prerequisites remain pending.
+apply to retained generations.
+
+Run `python -B tools/verify-native-cache-retention.py` to test the installed
+compiler with a separate `LOCALAPPDATA` and scratch directory for each build.
+The probe seeds synthetic generations for collection and checks the digest and
+size of the fresh object record the compiler actually publishes. Both locked
+builds produced a fixture that exited 77 with empty stdout and stderr.
+
+| Build and cache | Seeded generations | Evicted oldest | Retained generations | Retained bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Development runtime, count limit | 64 | 1 | 64 | 3,076 |
+| /O2 runtime, byte limit | 5 (70 MiB) | 1 | 5 | 58,723,477 |
+| /O2 generated unit, count limit | 3 | 2 | 2 | 1,418 |
+
+Both runs removed a 48-hour-old temporary file, preserved a recent temporary
+and an unowned file, and left no invocation scratch. The development build left
+the generated-unit store unopened. The fixture measures collection and resulting
+file lengths, with synthetic entries that are never linked. Shared prerequisite
+footprint and broader project scratch and symbol peaks remain pending.
+Local receipt: `build/native-cache-retention.json`.
 
 ## Configured byte transform on Windows (2026-11-22)
 
