@@ -2293,6 +2293,7 @@ fn u32 prepare_host_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec
         case .ok(v):{v}case .err(e):{return failed(m,e.status);}
     };
     let usize charge=slots*stride+exchange_bytes;
+    if(!payload_ledger_intact(m)){return contain_execution_fault(m,p,v,outputs);}
     let live::Plan reservation=switch(prepare_payload(m,0,charge,transient)){
         case .ok(plan):{plan}case .err(status):{return failed(m,status);}
     };
@@ -2813,6 +2814,9 @@ fn u32 prepare_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec
             return failed(m,status);
         }
     };
+    if(!payload_ledger_intact(m) || before.input_bytes>m.heap.current || before.input_bytes>m.heap.instance_limit){
+        return contain_execution_fault(m,p,v,outputs);
+    }
     let usize charge=switch(pending_bytes(code,before.output_limit,limits)){case .ok(v):{v}case .err(e):{return failed(m,e.status);}};
     if(charge>18446744073709551615-before.input_bytes){return failed(m,8);}
     let live::Plan ownership=switch(prepare_payload(m,before.input_bytes,before.input_bytes+charge,0)){

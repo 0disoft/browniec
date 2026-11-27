@@ -387,14 +387,15 @@ fn Result<bool,engine::Error> extraction_fault_quarantines_engine(u32 stage){
     assert(id(engine::destroy(ref mut e))==0);
     return .ok(true);
 }
-fn Result<bool,engine::Error> execution_ledger_fault_quarantines_engine(u8 route){
+fn Result<bool,engine::Error> ledger_fault_quarantines_engine(u8 route){
     var engine::Engine e=created(2,3)?;
     let usize output=code(ref mut e,b"module app;pub fn i32 chosen(){output::emit(ref b\"A\");return 42;}");
     let usize prior=id(engine::create_output_instance(ref mut e,output,16000000,1,true));
     let engine::Event done=event(engine::execute_once(ref mut e,prior));
     assert(done.kind==1 && done.value==42);
     let usize peer=id(engine::create_output_instance(ref mut e,output,123,1,true));
-    let usize program=if(route==0){output}else if(route==1){
+    let bool output_program=route==0 || route==4;
+    let usize program=if(output_program){output}else if(route==1){
         let entries::Entry entry=switch(selected(b"module app;pub fn i32 chosen(){return 43;}")){
             case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}
         };
@@ -406,7 +407,7 @@ fn Result<bool,engine::Error> execution_ledger_fault_quarantines_engine(u8 route
         id(engine::compile_input(ref mut e,entry,65536))
     };
     let inputs::Snapshot input=switch(captured(b"*")){case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}};
-    let usize target=if(route==0){id(engine::create_output_instance(ref mut e,program,256,1,true))}
+    let usize target=if(output_program){id(engine::create_output_instance(ref mut e,program,256,1,true))}
         else if(route==2){
             let inputs::Snapshot owned=switch(captured(b"*")){case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}};
             id(engine::create_input_instance(ref mut e,program,owned,256))
@@ -415,6 +416,7 @@ fn Result<bool,engine::Error> execution_ledger_fault_quarantines_engine(u8 route
     let usize live=unsafe{probe_live_bytes()};
     unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
     let Result<engine::Event,engine::Error> result=if(route==3){engine::execute_input_once(ref mut e,target,ref input)}
+        else if(route==4){engine::prepare_instance(ref mut e,target)}
         else{engine::execute_once(ref mut e,target)};
     unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
     rejected_event(result,14);
@@ -431,14 +433,14 @@ fn Result<bool,engine::Error> execution_ledger_fault_quarantines_engine(u8 route
     assert(id(engine::destroy_instance(ref mut e,peer))==peer);
     assert(id(engine::destroy_instance(ref mut e,prior))==prior);
     assert(id(engine::release_program(ref mut e,output))==output);
-    if(route!=0){assert(id(engine::release_program(ref mut e,program))==program);}
+    if(!output_program){assert(id(engine::release_program(ref mut e,program))==program);}
     assert(id(engine::destroy(ref mut e))==0);
     return .ok(true);
 }
 pub fn void run(){
     var u8 route=0;
-    while(route<4){
-        assert(execution_ledger_fault_quarantines_engine(route).is_ok);
+    while(route<5){
+        assert(ledger_fault_quarantines_engine(route).is_ok);
         unsafe{bc_runtime_engine_test_closed_allocations()};
         route+=1;
     }

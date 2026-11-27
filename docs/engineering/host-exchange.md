@@ -542,6 +542,13 @@ third returned all provisional bytes. Development and /O2 both passed with
 zero live SDK allocations at exit. Local receipt:
 `build/runtime-engine/20261120T220713315707Z/receipt.json`.
 
+Host preparation also checks agreement between the live and combined Engine
+ledgers before reserving or constructing an Exchange. In Windows development
+and /O2, a mismatched balance returned status 14 with zero allocation attempts
+and no new Instance, pin or ID. The prior cancellation and both existing owners
+were preserved through teardown. Local receipt:
+`build/runtime-engine/20261127T111109025582Z/receipt.json`.
+
 ## Termination with staged guest output
 
 An output quota failure commits an exchange termination with its own cause and

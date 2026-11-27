@@ -45,6 +45,7 @@ unsafe extern C fn void probe_rebase();
 unsafe extern C fn void bc_runtime_engine_test_fail(i64 count);
 unsafe extern C fn void bc_runtime_engine_test_inject_host_fault();
 unsafe extern C fn void bc_runtime_engine_test_inject_host_prepare_fault(u32 stage);
+unsafe extern C fn void bc_runtime_engine_test_toggle_execution_ledger(ptr mut void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
 
 fn ref u8[] json(){return b"{\"schema\":\"brownie.catalog/1\",\"imports\":[{\"id\":0,\"module\":\"host::example\",\"symbol\":\"check\",\"parameters\":[\"i32\"],\"result\":\"Result<i32,u32>\",\"effect\":\"read\",\"capability\":\"host.example.check\",\"adapter_revision\":\"v1\"}]}";}
@@ -1713,8 +1714,11 @@ fn Result<usize,u8> host_prepare_fault_quarantines_engine(u32 stage){
     let usize bytes=unsafe{probe_live_bytes()};
     let usize charge=instance_bytes(ref owner);
     let usize next=next_id(ref owner);
-    unsafe{bc_runtime_engine_test_inject_host_prepare_fault(stage)};
-    rejected(engine::prepare_scalar_host(ref mut owner,program,ref run),14);
+    if(stage==4){unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut owner as ptr mut void)};}
+    else{unsafe{bc_runtime_engine_test_inject_host_prepare_fault(stage)};}
+    let Result<usize,engine::Error> result=engine::prepare_scalar_host(ref mut owner,program,ref run);
+    if(stage==4){unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut owner as ptr mut void)};}
+    rejected(result,14);
     if(stage==3){assert(unsafe{probe_attempts()}>attempts);}
     else{assert(unsafe{probe_attempts()}==attempts);}
     assert(unsafe{probe_live()}==blocks && unsafe{probe_live_bytes()}==bytes);
@@ -1785,6 +1789,7 @@ pub fn void run(){
     assert(host_prepare_fault_quarantines_engine(1).is_ok);
     assert(host_prepare_fault_quarantines_engine(2).is_ok);
     assert(host_prepare_fault_quarantines_engine(3).is_ok);
+    assert(host_prepare_fault_quarantines_engine(4).is_ok);
     assert(host_fault_quarantines_engine(0).is_ok);
     assert(host_fault_quarantines_engine(1).is_ok);
     assert(host_fault_quarantines_engine(2).is_ok);

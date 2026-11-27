@@ -66,6 +66,14 @@ returned on the constructor failure. Earlier cancellation remained observable,
 and Engine exit left zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261120T215209439278Z/receipt.json`.
 
+Output Instance preparation also checks the live and combined Engine ledgers
+before reserving storage. An inconsistent balance or a retained input charge
+above the live balance or per-Instance limit quarantines the Engine. The Windows
+development and /O2 tests changed the combined balance and verified status 14,
+zero allocation attempts, unchanged Fuel, no new Machine and preservation of a
+prior sealed output. Local receipt:
+`build/runtime-engine/20261127T111109025582Z/receipt.json`.
+
 Adding the inline pending Vec widens Output by 48 bytes. Native one-slot control
 backing is 7744 bytes (previously 6976), and 64-slot backing is 61952 (previously
 55808). The Engine owner remains 736 bytes. Output extraction's temporary Vec8
