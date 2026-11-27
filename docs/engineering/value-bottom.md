@@ -42,18 +42,13 @@ proof. Independent canonical IR verification still rejects forged return values.
 No verifier, VM opcode, existing price, public admission gate, native frame or
 native stack setting changes. Public Fuel default 256 and ceiling 16000000 remain.
 
-Both source lowerers accept a final `.len`, `.is_some`, `.is_none`, `.is_ok`
-or `.is_err` on a terminal receiver. They validate the property name and
-propagate the already established terminal control. No length read, tag test,
-result slot or extra cleanup is emitted. Ordinary void calls keep their existing
-type error. Unknown properties, method-call spelling and chained postfixes
-after the terminal property still reject.
-
-A final `?` also propagates the terminal edge in a function declared to
-return Option or Result. The operand supplies no wrapper or failure payload,
-so the compiler emits no additional CASE, return, or cleanup instructions.
-Scalar and void enclosing functions, ordinary void receivers, and repeated
-postfix propagation on a terminal receiver still reject.
+Both source lowerers accept `.len`, `.is_some`, `.is_none`, `.is_ok`
+and `.is_err` after a terminal receiver. They validate each property name
+and carry the same terminal edge through the chain. A `?` anywhere in that
+chain still requires an Option or Result enclosing function. The compiler
+emits no length read, tag test, result slot, CASE, return or cleanup for
+these suffixes. Unknown properties, method-call spelling, indexing and
+ordinary void receivers still reject.
 
 ## Deliberate remaining limits
 
@@ -110,6 +105,13 @@ counts as the corresponding sources without `?`. Both programs execute to
 42. Four groups cover receiver properties, propagation rejection, regular
 chained propagation and the 32/33 depth fixture.
 Local receipts: `build/terminal-propagation-amhzd0w2/{development,release}/receipt.json`.
+
+Chained terminal properties and `?` passed the same five groups in fresh
+Windows development and /O2 builds. The mixed Result chain matches the
+source without suffixes in instruction, register, CASE, return, drop,
+tag-test and length-read counts. Both lowerers still reject an unknown
+property and propagation in a scalar function after a valid suffix.
+Local receipts: `build/terminal-postfix-mmptz4cu/{development,release}/receipt.json`.
 
 This increment does not establish full bottom syntax, public CLI admission,
 Linux/macOS, restricted execution, embedding or the remaining runtime/host work.

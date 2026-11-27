@@ -80,9 +80,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==48){if(unit.catalog.nodes[w.expanded.exact].kind==1){return ask(w,18,49);}w.left=context::owned(w.expanded.exact,w.expanded.payload);w.phase=43;return .ok(false);}
     if(phase==49){w.a=w.number;return ask(w,19,51);}
     if(phase==51){w.left=context::scalar(w.expanded.exact,w.a);w.phase=43;return .ok(false);}
-    if(phase==52){discard context::terminal_property(source,s,w.at)?;return take(s,w,scratch,2,53);}
-    if(phase==53){let context::Value result=w.left;return finish(w,result);}
-    if(phase==54){return take(s,w,scratch,63,53);}
+    if(phase==52){discard context::terminal_property(source,s,w.at)?;return take(s,w,scratch,2,43);}
+    if(phase==54){return take(s,w,scratch,63,43);}
     if(phase==60){if(word(source,s,b"ref")){return take(s,w,scratch,0,64);}if(s.kind==40){return take(s,w,scratch,0,61);}
         if(s.kind==45 || s.kind==33 || s.kind==126){w.operation=s.kind;return take(s,w,scratch,0,66);}return ask(w,5,73);}
     if(phase==61){return child(w,0,exact,1,depth+1,62);}

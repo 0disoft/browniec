@@ -755,13 +755,11 @@ below cover prose obligations beyond this feature list as well.
 
 ## Language completion
 
-Private [terminal receiver properties](../engineering/value-bottom.md#supported-composition)
-accept final length and tag tests through both lowerers. Both Windows
-profiles verified the original return and cleanup counts with zero length
-reads or tag tests for these terminal receivers.
-The same lowerers accept a final `?` on a terminal receiver in an Option or
-Result function, with no added CASE, return or drop instructions. Both Windows
-profiles verified the new behavior and existing propagation and depth cases.
+Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
+accept chains of length and tag properties in both lowerers, with `?` permitted
+in an Option or Result function. Both Windows profiles verified that the chains
+add no length reads, tag tests, CASE, return or drop instructions and passed the
+existing propagation and depth cases.
 
 Private [final Buffer/view operands](../engineering/value-terminal-operands.md)
 now propagate terminal sole len/copy/view receivers, final byte operation operands,

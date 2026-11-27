@@ -974,13 +974,13 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref u8[] source,ref m
                 let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
                 discard propagation::terminal(unit,result,at)?;
                 discard lexer::punctuation(source,s,63)?;
-                return .ok(value);
+                continue;
             }
             if(s.kind!=46){return .err(wrong(at));}
             let usize dot=lexer::punctuation(source,s,46)?;
             discard context::terminal_property(source,s,at)?;
             let usize member=lexer::next(source,s)?;
-            return .ok(value);
+            continue;
         }
         if(s.kind==91){value=view_index(source,s,unit,state,table,plan,paths,flow,value,depth,staged)?;}
         else if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}
