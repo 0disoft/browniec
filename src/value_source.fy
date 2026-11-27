@@ -585,38 +585,92 @@ fn Result<branches::Exit,errors::Error> exit_arm(ref mut values::Program unit,re
 
 
 
-fn Result<bool,errors::Error> value_condition_paths(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize depth,ref mut context::Join output,bool staged){
-    if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;let usize f=function_id(state);
-    let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
-    let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,depth+1,staged)?;
-    let usize test=context::as_scalar(unit,state,condition,at)?;
-    if(register_type(unit,test)!=2){return .err(wrong(at));}
-    let usize close=lexer::punctuation(source,s,41)?;
+fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer::State start){
+    var lexer::State look=lexer::snapshot(start);
+    var usize parens=0;
+    while(look.kind!=0 && look.kind!=59){
+        if(look.kind==123){return .ok(true);}
+        if(look.kind==40){parens+=1;}
+        if(look.kind==41){if(parens==0){return .ok(false);}parens-=1;}
+        discard lexer::next(source,ref mut look)?;
+    }
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> check_dead_if_arms(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+    ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
+    var context::Join output=context::joining(exact);
+    let usize test=ir::boolean(ref mut candidate.body,true,at)?;
+    return conditional_paths(source,s,candidate,ref mut candidate_state,table,plan,
+        ref mut fork_paths,candidate_flow,depth,ref mut output,yields,staged,false,test);
+}
+
+fn Result<bool,errors::Error> conditional_paths(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut looping::State flow,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,usize validated_test){
+    if(depth>32){return .err(errors::make(4,s.begin));}
+    let usize at=s.begin;let usize f=function_id(state);
+    var usize test=validated_test;
+    if(test==256){
+        discard lexer::next(source,s)?;
+        discard lexer::punctuation(source,s,40)?;
+        var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
+        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
+        let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
+        if(condition.bottom){
+            discard lexer::punctuation(source,s,41)?;
+            discard check_dead_if_arms(source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
+            if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
+            return .ok(true);
+        }
+        test=context::as_scalar(unit,state,condition,at)?;
+        if(register_type(unit,test)!=2){return .err(wrong(at));}
+        discard lexer::punctuation(source,s,41)?;
+    }
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
-    let usize brace=lexer::punctuation(source,s,123)?;
-    let bool terminal=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,true,staged)?;
-    let usize end=lexer::punctuation(source,s,125)?;
-    let branches::Exit left=exit_arm(unit,state,paths,terminal,at)?;
-    let usize reset=branches::select(unit,state,paths,entry,at)?;
-    let usize alternative=position(unit);let usize patched=ir::patch(ref mut unit.body,guard,alternative,at)?;
-    let usize otherwise=lexer::word(source,s,b"else")?;var bool ended=false;
-    if(word(source,s,b"if")){ended=value_condition_paths(source,s,unit,state,table,plan,paths,flow,depth+1,output,staged)?;}
-    else{let usize opening=lexer::punctuation(source,s,123)?;
-        ended=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,true,staged)?;
-        let usize closing=lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation(source,s,123)?;
+    let bool ended=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
+    discard lexer::punctuation(source,s,125)?;
+    let branches::Exit left=exit_arm(unit,state,paths,ended,at)?;
+    discard branches::select(unit,state,paths,entry,at)?;
+    let usize alternative=position(unit);
+    discard ir::patch(ref mut unit.body,guard,alternative,at)?;
+    var bool terminal=false;
+    if(yields || word(source,s,b"else")){
+        discard lexer::word(source,s,b"else")?;
+        if(word(source,s,b"if")){
+            terminal=conditional_paths(source,s,unit,state,table,plan,paths,flow,depth+1,output,yields,staged,false,256)?;
+        }else{
+            discard lexer::punctuation(source,s,123)?;
+            terminal=scope(source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
+            discard lexer::punctuation(source,s,125)?;
+        }
     }
-    let branches::Exit right=exit_arm(unit,state,paths,ended,at)?;
+    let branches::Exit right=exit_arm(unit,state,paths,terminal,at)?;
     let bool result=branches::join(unit,state,paths,ref left,ref right,at)?;
-    let usize freed=looping::release(paths,flow,mark,at)?;return .ok(result);
+    if(result && diagnose_tail && has_statement_tail(s)){
+        discard branches::select(unit,state,paths,entry,at)?;
+    }
+    discard looping::release(paths,flow,mark,at)?;
+    return .ok(result);
 }
 fn Result<context::Value,errors::Error> if_value(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize at=s.begin;var context::Join output=context::joining(exact);
-    let bool terminal=value_condition_paths(source,s,unit,state,table,plan,paths,flow,depth,ref mut output,staged)?;
+    let bool terminal=conditional_paths(source,s,unit,state,table,plan,paths,flow,depth,ref mut output,true,staged,false,256)?;
     if(terminal){return .ok(context::bottom());}
     return context::joined(unit,state,ref output,at);
 }
@@ -639,36 +693,10 @@ fn Result<context::Value,errors::Error> switch_value(ref u8[] source,ref mut lex
     return context::joined(unit,state,ref output,at);
 }
 fn Result<bool,errors::Error> conditional(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool staged,bool diagnose_tail){
-    if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
-    let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
-    let context::Value condition=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-    let usize test=context::as_scalar(unit,state,condition,at)?;
-    if(register_type(unit,test)!=2){return .err(wrong(at));}
-    let usize close=lexer::punctuation(source,s,41)?;
-    let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
-    let usize pool_mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
-    let usize brace=lexer::punctuation(source,s,123)?;
-    let bool ended=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-    let usize end=lexer::punctuation(source,s,125)?;
-    let branches::Exit left=exit_arm(unit,state,paths,ended,at)?;
-    let usize reset=branches::select(unit,state,paths,entry,at)?;
-    let usize alternative=position(unit);let usize patched=ir::patch(ref mut unit.body,guard,alternative,at)?;
-    var bool terminal=false;
-    if(word(source,s,b"else")){
-        let usize otherwise=lexer::next(source,s)?;
-        if(word(source,s,b"if")){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged,false)?;}
-        else{let usize open_else=lexer::punctuation(source,s,123)?;
-            terminal=block(source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-            let usize end_else=lexer::punctuation(source,s,125)?;
-        }
-    }
-    let branches::Exit right=exit_arm(unit,state,paths,terminal,at)?;
-    let bool result=branches::join(unit,state,paths,ref left,ref right,at)?;
-    if(result && diagnose_tail && has_statement_tail(s)){
-        discard branches::select(unit,state,paths,entry,at)?;
-    }
-    let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut looping::State flow,usize depth,bool staged,bool diagnose_tail){
+    var context::Join unused=context::joining(64);
+    return conditional_paths(source,s,unit,state,table,plan,paths,flow,depth,ref mut unused,false,staged,diagnose_tail,256);
 }
 struct Arm { branches::Exit exit; usize instruction; u8 variant; }
 fn Result<Arm,errors::Error> selected_arm(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -878,7 +906,7 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
-            terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
+            terminal=conditional(source,s,unit,state,table,plan,paths,flow,depth,staged,true)?;
             if(terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
@@ -949,7 +977,7 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
-            terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
+            terminal=conditional(source,s,unit,state,table,plan,paths,flow,depth,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }

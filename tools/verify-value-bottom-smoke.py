@@ -49,6 +49,7 @@ CHECKS = (
     'readonly_buffer_methods_validate_arguments_and_receivers',
     'buffer_methods_with_arguments_reuse_namespace_operations',
     'buffer_methods_with_arguments_require_ordered_loans_and_exact_types',
+    'terminal_if_conditions_check_unreached_arms',
     'all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations',
     'void_and_malformed_or_unreachable_trailing_source_stay_errors',
     'explicit_return_tail_checks_types_and_preserves_the_original_exit_error',

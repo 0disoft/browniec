@@ -401,6 +401,27 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
         i+=1;
     }
 }
+@test fn void terminal_if_conditions_check_unreached_arms(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;if(if(true){return 42;}else{return 0;}){_ = later(n);}else{_ = n;}}",
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;_ = if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let i32 n=7;return if(if(false){return 0;}else{return 42;}){n}else if(true){1}else{2};}",
+            b"module main;fn i32 main(){let i32 n=7;_ = if(false){return 0;}else{return 42;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;if(if(n==1){continue;}else{break;}){n+=100;break;}}if(n==2){return 42;}return 0;}",
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = if(n==1){continue;}else{break;};}if(n==2){return 42;}return 0;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){if(if(true){return 42;}else{return 0;}){let i32 n=false;}}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){return if(if(true){return 42;}else{return 0;}){1}else{false};}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){return if(if(true){return 42;}else{return 0;}){1};}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){if(if(true){return 42;}else{return 0;}){else{}}}",raw);
+        i+=1;
+    }
+}
+
 @test fn void all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations(){
     value(b"module main;fn i32 main(){var n=0;while(n<2){let dead=if(n==0){n+=1;continue;}else{n+=41;break;};}return n;}");
     value(b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,7);var n=0;while(n<2){let v=bytes::view(ref b);let dead=if(n==0){n+=1;continue;}else{break;};}bytes::write(ref mut b,0,42);if(bytes::read(ref b,0)==42){return 42;}return 0;}");
