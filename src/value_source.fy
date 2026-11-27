@@ -594,10 +594,23 @@ fn Result<usize,errors::Error> diagnose_after_return(ref u8[] source,ref mut lex
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
     usize result,context::Value value,usize at){
-    let usize unreachable=s.begin;
     let bindings::Snapshot before=bindings::snapshot(state);
     discard emit_return(unit,state,result,value,at)?;
-    discard bindings::select_path(unit,state,ref before,at)?;
+    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,ref before,at);
+}
+fn Result<usize,errors::Error> diagnose_after_transfer(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool leave,usize at){
+    let bindings::Snapshot before=bindings::snapshot(state);
+    discard looping::transfer(unit,state,paths,flow,leave,at)?;
+    return diagnose_unreachable_tail(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,ref before,at);
+}
+fn Result<usize,errors::Error> diagnose_unreachable_tail(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
+    ref bindings::Snapshot before,usize at){
+    let usize unreachable=s.begin;
+    discard bindings::select_path(unit,state,before,at)?;
     while(s.kind!=125 && s.kind!=0){
         let walk::Outcome statement=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,false)?;
         if(statement.terminal || statement.produced){break;}
@@ -616,6 +629,9 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
+            if(s.kind!=125 && s.kind!=0){
+                discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
+            }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}
@@ -675,6 +691,9 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
             let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
             let usize semi=lexer::punctuation(source,s,59)?;
+            if(diagnose_tail && s.kind!=125 && s.kind!=0){
+                discard diagnose_after_transfer(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
+            }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){terminal=conditional(source,s,unit,state,table,plan,paths,flow,f,depth,staged)?;}

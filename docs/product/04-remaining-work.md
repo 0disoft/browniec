@@ -755,8 +755,9 @@ below cover prose obligations beyond this feature list as well.
 
 ## Language completion
 
-Private [explicit-return tail diagnostics](../engineering/value-bottom.md#deliberate-remaining-limits)
-check unreachable statements with the lexical state from before exit cleanup.
+Private [explicit-exit tail diagnostics](../engineering/value-bottom.md#deliberate-remaining-limits)
+check unreachable statements after return, break and continue with the lexical
+state from before exit cleanup.
 Tail diagnostics after other terminal statement forms and nonfinal expression
 operands remain open.
 

@@ -271,7 +271,7 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
     rejected(b"module main;fn i32 main(){return if(true){return 42;};}");
     rejected(b"module main;fn i32 main(){let Result<i32,u8> pending=.ok(1);return if(true){return 42;}else{return 0;};}");
 }
-fn void return_tail_error(ref u8[] input,bool raw,u8 kind,usize at){
+fn void tail_error(ref u8[] input,bool raw,u8 kind,usize at){
     assert(switch(if(raw){source::compile_raw(input)}else{source::compile(input)}){
         case .ok(_):{false}case .err(e):{e.kind==kind && e.offset==at}
     });
@@ -280,13 +280,28 @@ fn void return_tail_error(ref u8[] input,bool raw,u8 kind,usize at){
     var usize i=0;
     while(i<2){
         let bool raw=i==0;
-        return_tail_error(b"module main;fn i32 main(){let i32 n=42;return n;let i32 rest=n;}",raw,2,48);
-        return_tail_error(b"module main;fn i32 main(){let i32 n=42;return n;let bool rest=n;}",raw,3,63);
-        return_tail_error(b"module main;fn i32 main(){return 42;let i32 n=7;let i32 rest=;}",raw,2,61);
-        return_tail_error(b"module main;fn void f(){return;let i32 n=false;}fn i32 main(){return 42;}",raw,3,46);
-        return_tail_error(b"module main;fn i32 main(){let Result<i32,u8> pending=.ok(1);return 42;let i32 bad=false;}",raw,18,60);
-        return_tail_error(b"module main;fn i32 main(){let b=bytes::empty();return 42;_ = b.len();}",raw,2,57);
-        return_tail_error(b"module main;fn i32 main(){let b=bytes::empty();return 42;_ = b.reserve(1);}",raw,3,62);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;return n;let i32 rest=n;}",raw,2,48);
+        tail_error(b"module main;fn i32 main(){let i32 n=42;return n;let bool rest=n;}",raw,3,63);
+        tail_error(b"module main;fn i32 main(){return 42;let i32 n=7;let i32 rest=;}",raw,2,61);
+        tail_error(b"module main;fn void f(){return;let i32 n=false;}fn i32 main(){return 42;}",raw,3,46);
+        tail_error(b"module main;fn i32 main(){let Result<i32,u8> pending=.ok(1);return 42;let i32 bad=false;}",raw,18,60);
+        tail_error(b"module main;fn i32 main(){let b=bytes::empty();return 42;_ = b.len();}",raw,2,57);
+        tail_error(b"module main;fn i32 main(){let b=bytes::empty();return 42;_ = b.reserve(1);}",raw,3,62);
+        i+=1;
+    }
+}
+@test fn void loop_transfer_tail_checks_types_and_preserves_the_original_exit_error(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        tail_error(b"module main;fn i32 main(){while(true){let i32 n=42;break;let i32 rest=n;}return 42;}",raw,2,57);
+        tail_error(b"module main;fn i32 main(){while(true){let i32 n=42;continue;let bool rest=n;}return 42;}",raw,3,75);
+        tail_error(b"module main;fn i32 main(){for(var i=0;i<1;i+=1){continue;let i32 n=i;let i32 rest=;}return 42;}",raw,2,82);
+        tail_error(b"module main;fn i32 main(){while(true){{let b=bytes::empty();break;_ = b.len();}}return 42;}",raw,2,66);
+        tail_error(b"module main;fn i32 main(){break;let i32 n=false;return 42;}",raw,2,26);
+        tail_error(b"module main;fn i32 main(){continue;let i32 n=false;return 42;}",raw,2,26);
+        tail_error(b"module main;fn i32 main(){while(true){let Result<i32,u8> r=.ok(1);break;let i32 n=false;}return 42;}",raw,18,66);
+        tail_error(b"module main;fn i32 main(){let b=bytes::empty();while(true){_ = b;continue;let i32 n=false;}return 42;}",raw,3,65);
         i+=1;
     }
 }

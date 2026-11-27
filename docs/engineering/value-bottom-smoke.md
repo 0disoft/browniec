@@ -9,7 +9,7 @@ python tools/verify-value-bottom-smoke.py --profile release
 ```
 
 The default runs development and release concurrently in disjoint locked native
-mirrors. Each profile builds one native image that runs 18 selected checks in
+mirrors. Each profile builds one native image that runs 19 selected checks in
 order. The receipt records the image count and the number of checks completed.
 
 ## Frozen inputs and selection
@@ -40,7 +40,7 @@ pass with empty process output and no native trap.
 ## Execution limits
 
 This is an optional fail-fast smoke check. It shares process/allocator state,
-adds a call frame and shares one 60-second execution timeout across all 18
+adds a call frame and shares one 60-second execution timeout across all 19
 checks. A failed or interrupted run does not claim a completed-check count.
 The separate 900-second compiler-command ceiling includes compilation.
 
@@ -49,6 +49,11 @@ not replace `tools/verify-value-bottom.py`, the default-stack 32/33 fixture or
 full-profile/platform conformance.
 
 ## Executed evidence
+
+With loop-transfer tail diagnostics, both Windows profiles passed 19 checks.
+The added check verifies eight diagnostics and their source offsets in each
+lowerer, including Result cleanup and loop backedge ownership errors.
+Local receipt: `build/value-bottom-smoke/20261127T123433Z-hhtxdpjm/receipt.json`.
 
 With explicit-return tail diagnostics, both Windows profiles passed 18 checks.
 The added check verifies seven diagnostics and their source offsets in each
