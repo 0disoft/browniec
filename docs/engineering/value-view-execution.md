@@ -199,8 +199,12 @@ against the policy. The source scan shares the compile Fuel and deadline.
 It excludes comments, whitespace and EOF from the token count and excludes the
 outer function brace from the depth count. It reports the first excess token
 or opening delimiter before lowering. It skips the scan when the source byte
-count bounds both counts. Policy checks for semantic and type depth remain open
-on this route. The image check also
+count bounds both counts. Typed lowering also enforces the policy depth on the
+existing semantic expression and control/scope depths, including recursive
+operands introduced by operator precedence without any delimiters. It reports
+the source byte where lowering would exceed the limit. The compiler's built-in
+semantic ceiling remains 32. Policy checks for type depth remain open on this
+route. The image check also
 counts distinct types before verification and retention. It merges the interned
 typed catalog with ordinary instruction metadata, counts shared byte views once,
 and includes their u8 element type. The scan uses the same deadline and fixed

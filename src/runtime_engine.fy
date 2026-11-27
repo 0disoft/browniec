@@ -790,7 +790,7 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(value_source::compile_entry_metered(source,input,deadline,ref mut fuel)){
+    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
@@ -799,8 +799,13 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
         case .err(e):{.err(value_source_error(e))}
     };
 }
+fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize fuel){
+    let usize depth=if(e.meta.configured){policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).depth}else{0};
+    return value_source::compile_entry_limited(source,input,deadline,depth,fuel);
+}
 fn Error value_source_error(errors::Error e){
     if(e.kind==15){return error(6);}
+    if(e.kind==errors::compile_depth_kind()){return value_source_limit(e.offset);}
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 
@@ -820,7 +825,7 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,requested)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(value_source::compile_entry_metered(source,input,deadline,ref mut fuel)){
+    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;

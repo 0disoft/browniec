@@ -134,7 +134,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
 
 fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){
-    if(depth>32){return .err(errors::make(4,s.begin));}
+    discard check_depth(compile_budget,depth,s.begin)?;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     discard save_binary_entry(source,s,state,ref mut entry,minimum,255)?;
     var context::Value left=converted(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged)?;
@@ -564,7 +564,7 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
 }
 fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
+    discard check_depth(compile_budget,depth,s.begin)?;let usize at=s.begin;
     if(word(source,s,b"ref")){
         let usize prefix=lexer::next(source,s)?;if(word(source,s,b"mut")){return .err(wrong(at));}
         let context::Value input=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,65,depth+1,staged)?;
@@ -730,7 +730,7 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_bud
 fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,usize validated_test){
-    if(depth>32){return .err(errors::make(4,s.begin));}
+    discard check_depth(compile_budget,depth,s.begin)?;
     let usize at=s.begin;let usize f=function_id(state);
     var usize test=validated_test;
     if(test==256){
@@ -847,7 +847,7 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
 }
 fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
-    if(depth>32){return .err(errors::make(4,s.begin));}let usize at=s.begin;
+    discard check_depth(compile_budget,depth,s.begin)?;let usize at=s.begin;
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
@@ -963,7 +963,7 @@ fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile
 fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,bool classic,bool staged,bool diagnose_tail){
-    if(depth>32){return .err(errors::make(4,s.begin));}
+    discard check_depth(compile_budget,depth,s.begin)?;
     let usize at=s.begin;let usize outer=name_count(state);let usize pool=branches::mark(paths);
     let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
     if(classic){
@@ -1160,7 +1160,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
 }
 fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
-    if(depth>32){return .err(errors::make(4,s.begin));}let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
+    discard check_depth(compile_budget,depth,s.begin)?;let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
     while(s.kind!=125){
         let usize at=s.begin;if(terminal || s.kind==0){return .err(errors::make(2,at));}
         if(word(source,s,b"while") || word(source,s,b"for")){
@@ -1242,6 +1242,7 @@ fn Result<bool,errors::Error> scope(ref mut LowerBudget compile_budget,ref u8[] 
     if(!staged || source.len>4096){return scope_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false);}
     var walk::Scope w=walk::scope(depth,yields);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=reset_lowering(compile_budget,ref mut meter,s.begin)?;
+        if(w.phase==0){discard check_policy_depth(compile_budget,depth,s.begin)?;}
         let bool done=walk::advance_scope(s,name_count(state),ref mut w,ref mut meter)?;
         if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
             let usize resumed=walk::resume_scope(ref mut w,1,result?)?;}
@@ -1281,7 +1282,16 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
     return .ok(position(unit));
 }
 // Diagnostic forks copy their semantic state but spend the same compile balance.
-struct LowerBudget { usize deadline; usize fuel; }
+struct LowerBudget { usize deadline; usize fuel; usize depth; }
+fn Result<usize,errors::Error> check_policy_depth(ref LowerBudget limits,usize depth,usize at){
+    if(limits.depth!=0 && depth>limits.depth){return .err(errors::make(errors::compile_depth_kind(),at));}
+    return .ok(0);
+}
+fn Result<usize,errors::Error> check_depth(ref LowerBudget limits,usize depth,usize at){
+    discard check_policy_depth(limits,depth,at)?;
+    if(depth>32){return .err(errors::make(4,at));}
+    return .ok(0);
+}
 fn Result<usize,errors::Error> reset_lowering(ref mut LowerBudget compile_budget,ref mut budget::State meter,usize at){
     discard compile_checkpoint(compile_budget.deadline)?;
     return budget::reset_metered(meter,ref mut compile_budget.fuel,at);
@@ -1336,8 +1346,11 @@ pub fn Result<values::Program,errors::Error> compile_entry_until(ref u8[] source
     return compile_entry_metered(source,input,deadline,ref mut fuel);
 }
 pub fn Result<values::Program,errors::Error> compile_entry_metered(ref u8[] source,bool input,usize deadline,ref mut usize fuel){
+    return compile_entry_limited(source,input,deadline,0,fuel);
+}
+pub fn Result<values::Program,errors::Error> compile_entry_limited(ref u8[] source,bool input,usize deadline,usize depth,ref mut usize fuel){
     var values::Program unit=empty_candidate();
-    var LowerBudget compile_budget=LowerBudget{.deadline=deadline,.fuel=*fuel};
+    var LowerBudget compile_budget=LowerBudget{.deadline=deadline,.fuel=*fuel,.depth=depth};
     let Result<usize,errors::Error> lowered=lower(ref mut compile_budget,source,ref mut unit,true,input);
     *fuel=compile_budget.fuel;
     return publish_candidate(ref unit,lowered);
@@ -1356,13 +1369,13 @@ fn Result<values::Program,errors::Error> publish_candidate(ref values::Program u
 pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
-    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited()};
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0};
     let usize lowered=lower_raw(ref mut compile_budget,source,ref mut unit,false,false)?;return .ok(unit);
 }
 
 // Mutated candidates are observable only to private regression checks.
 pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){
-    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited()};
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0};
     return lower(ref mut compile_budget,source,unit,staged,false);
 }
 
@@ -1416,7 +1429,9 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compi
     while(true){
         if(w.done){let context::Value value=evaluation::prepared(ref w)?;if(level==0){return .ok(value);}
             level-=1;w=parents[level];let usize resumed=evaluation::resume_value(ref mut w,1,value)?;continue;}
-        let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=evaluation::advance(source,s,unit,ref mut w,scratch,ref mut meter)?;
+        let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;
+        if(w.phase==0 && (w.mode==0 || w.mode==3)){discard check_policy_depth(compile_budget,w.depth,s.begin)?;}
+        let bool done=evaluation::advance(source,s,unit,ref mut w,scratch,ref mut meter)?;
         let u8 request=w.request;
 
         if(request==1){
@@ -1619,7 +1634,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
 
 fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    if(depth>32){return .err(errors::make(4,s.begin));}
+    discard check_depth(compile_budget,depth,s.begin)?;
     if(s.kind==2 && !word(source,s,b"ref") && !word(source,s,b"if") && !word(source,s,b"switch") && !word(source,s,b"true") && !word(source,s,b"false")){
         var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
         if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}

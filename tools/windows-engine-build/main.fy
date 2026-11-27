@@ -269,6 +269,30 @@ fn void typed_policy_depth_limit(){
     assert(next==first+1 && engine::release_program(ref mut e,next).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void typed_semantic_depth(ref mut engine::Engine e,ref u8[] exact,ref u8[] over,usize offset){
+    expect_source_limit(engine::check_values(e,over),offset);
+    expect_source_limit(engine::compile_values(e,over),offset);
+    assert(retained_bytes(e)==0);
+    assert(checked_id(engine::check_values(e,exact))>0);
+    let usize program=checked_id(engine::compile_values(e,exact));
+    assert(engine::release_program(e,program).is_ok && retained_bytes(e)==0);
+}
+
+@effects(filesystem)
+fn void typed_policy_semantic_depth(){
+    let policies::Policy policy=switch(config::read_policy(8)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] exact=b"module main;fn i32 main(){return 40|0^0&1;}";
+    let ref u8[] over=b"module main;fn i32 main(){return 40|0^0&1+1;}";
+    typed_semantic_depth(ref mut e,exact,over,over.len-3);
+
+    let ref u8[] input=b"module main;fn i32 main(ref u8[] data){return data[0] as i32|0^0&1+1;}";
+    expect_source_limit(engine::check_value_input(ref e,input),input.len-3);
+    expect_source_limit(engine::compile_value_input(ref mut e,input),input.len-3);
+
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
 fn void expect_type_limit(Result<usize,engine::Error> result){
     assert(switch(result){case .ok(_):{false}case .err(e):{e.status==8}});
 }
@@ -530,6 +554,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 fn i32 main(){
     typed_policy_token_limit();
     typed_policy_depth_limit();
+    typed_policy_semantic_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();

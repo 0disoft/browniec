@@ -14,6 +14,8 @@ pub fn u8 output_io_kind(){return 34;}
 pub fn u8 output_encoding_kind(){return 35;}
 pub fn u8 engine_poisoned_kind(){return 36;}
 pub fn u8 host_failure_kind(){return 37;}
+// Internal typed compiler marker; Engine converts it to a source limit diagnostic.
+pub fn u8 compile_depth_kind(){return 38;}
 // Detail fills part of the alignment padding before offset on the native targets.
 pub struct Error { u8 kind; u8 location; u8 expected; u8 actual; u8 related_low; u8 related_high; u8 declaration; usize offset; }
 pub fn u8 parameter_declaration(){return 0;}
