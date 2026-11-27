@@ -168,6 +168,13 @@ void bc_runtime_engine_test_seed(void *raw,uint32_t kind){
  if(kind==1)e->f_0.f_5=UINT64_MAX;else{assert(kind==2);e->f_0.f_4=UINT64_MAX;}
  assert(bc_abi_guard_leave(id)==0);
 }
+void bc_runtime_engine_test_toggle_execution_ledger(void *raw){
+ bc_engine *e=raw;bc_abi_thread_identity id;assert(bc_abi_guard_enter(&id)==0);
+ assert(e->f_0.f_1==id.thread&&e->f_0.f_2==id.lifetime&&e->f_0.f_3==0);
+ /* Meta.programs.external: change only the combined ledger, then restore it. */
+ e->f_0.f_12.f_11^=1;
+ assert(bc_abi_guard_leave(id)==0);
+}
 void bc_runtime_engine_test_closed_allocations(void){assert(probe_live()==0);}
 static HANDLE input_original=NULL,input_writer=NULL,input_thread=NULL;
 static uintptr_t input_length=0;static DWORD input_handle_baseline=0;

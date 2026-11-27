@@ -47,6 +47,20 @@ preserved the consumed Fuel. Both profiles passed with zero live SDK
 allocations at exit. Local receipt:
 `build/runtime-engine/20261120T223041520821Z/receipt.json`.
 
+All four synchronous execution routes check agreement between the live Instance
+ledger and the combined Engine ledger before recording a peak or running the
+VM. A retained Instance charge above either ledger balance or its per-Instance
+limit is also an invariant failure. An intact ledger with insufficient headroom
+still returns the usual quota error.
+
+The Windows development and /O2 verifier perturbed the combined ledger balance
+for a scalar Instance, an Instance with owned input, an invocation with borrowed
+input, and an output Instance. Each returned status 14 with zero new SDK
+allocation attempts and unchanged Fuel. A peer stopped, the prior terminal event
+and its published byte remained available, and explicit teardown after restoring
+the test ledger left zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261127T110057346774Z/receipt.json`.
+
 ## Ownership and extraction
 
 `take_output(engine, instance)` first reserves the caller's single result slot.

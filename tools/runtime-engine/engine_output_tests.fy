@@ -12,6 +12,7 @@ import std::bytes as bytes;
 unsafe extern C fn void bc_runtime_engine_test_seed(ptr mut void e,u32 kind);
 unsafe extern C fn void bc_runtime_engine_test_fail(i64 count);
 unsafe extern C fn void bc_runtime_engine_test_closed_allocations();
+unsafe extern C fn void bc_runtime_engine_test_toggle_execution_ledger(ptr mut void owner);
 unsafe extern C fn void bc_runtime_engine_test_inject_output_fault(u32 stage);
 unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
@@ -386,7 +387,61 @@ fn Result<bool,engine::Error> extraction_fault_quarantines_engine(u32 stage){
     assert(id(engine::destroy(ref mut e))==0);
     return .ok(true);
 }
+fn Result<bool,engine::Error> execution_ledger_fault_quarantines_engine(u8 route){
+    var engine::Engine e=created(2,3)?;
+    let usize output=code(ref mut e,b"module app;pub fn i32 chosen(){output::emit(ref b\"A\");return 42;}");
+    let usize prior=id(engine::create_output_instance(ref mut e,output,16000000,1,true));
+    let engine::Event done=event(engine::execute_once(ref mut e,prior));
+    assert(done.kind==1 && done.value==42);
+    let usize peer=id(engine::create_output_instance(ref mut e,output,123,1,true));
+    let usize program=if(route==0){output}else if(route==1){
+        let entries::Entry entry=switch(selected(b"module app;pub fn i32 chosen(){return 43;}")){
+            case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}
+        };
+        id(engine::compile(ref mut e,entry,65536))
+    }else{
+        let input_entries::InputEntry entry=switch(selected_input(b"module app;pub fn i32 chosen(ref u8[] data){return data[0] as i32;}")){
+            case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}
+        };
+        id(engine::compile_input(ref mut e,entry,65536))
+    };
+    let inputs::Snapshot input=switch(captured(b"*")){case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}};
+    let usize target=if(route==0){id(engine::create_output_instance(ref mut e,program,256,1,true))}
+        else if(route==2){
+            let inputs::Snapshot owned=switch(captured(b"*")){case .ok(v):{v}case .err(_):{assert(false);return .ok(false);}};
+            id(engine::create_input_instance(ref mut e,program,owned,256))
+        }else{id(engine::create_instance(ref mut e,program,256))};
+    let usize attempts=unsafe{probe_attempts()};
+    let usize live=unsafe{probe_live_bytes()};
+    unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
+    let Result<engine::Event,engine::Error> result=if(route==3){engine::execute_input_once(ref mut e,target,ref input)}
+        else{engine::execute_once(ref mut e,target)};
+    unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut e as ptr mut void)};
+    rejected_event(result,14);
+    assert(unsafe{probe_attempts()}==attempts && unsafe{probe_live_bytes()}==live);
+    let engine::Event stopped=event(engine::observe(ref mut e,target));
+    assert(stopped.kind==2 && stopped.diagnostic.code.kind==errors::engine_poisoned_kind() && stopped.remaining==256 && stopped.fuel_known);
+    let engine::Event other=event(engine::observe(ref mut e,peer));
+    assert(other.kind==2 && other.diagnostic.code.kind==errors::engine_poisoned_kind() && other.remaining==123);
+    same_event(done,event(engine::cancel_ready(ref mut e,prior)));
+    rejected_take(engine::take_output(ref mut e,target),2);
+    let engine::Output saved=engine::take_output(ref mut e,prior)?;
+    published(ref saved,b"A",1);
+    assert(id(engine::destroy_instance(ref mut e,target))==target);
+    assert(id(engine::destroy_instance(ref mut e,peer))==peer);
+    assert(id(engine::destroy_instance(ref mut e,prior))==prior);
+    assert(id(engine::release_program(ref mut e,output))==output);
+    if(route!=0){assert(id(engine::release_program(ref mut e,program))==program);}
+    assert(id(engine::destroy(ref mut e))==0);
+    return .ok(true);
+}
 pub fn void run(){
+    var u8 route=0;
+    while(route<4){
+        assert(execution_ledger_fault_quarantines_engine(route).is_ok);
+        unsafe{bc_runtime_engine_test_closed_allocations()};
+        route+=1;
+    }
     assert(extraction_fault_quarantines_engine(7).is_ok);unsafe{bc_runtime_engine_test_closed_allocations()};
     assert(extraction_fault_quarantines_engine(8).is_ok);unsafe{bc_runtime_engine_test_closed_allocations()};
     assert(extraction_fault_quarantines_engine(9).is_ok);unsafe{bc_runtime_engine_test_closed_allocations()};

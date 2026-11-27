@@ -1646,11 +1646,17 @@ fn Result<usize,Error> required_pending_bytes_with_limits(ref Engine e,usize pro
     };
     return pending_bytes(vec::at<Program>(ref e.programs,index),output_limit,selected);
 }
-fn u32 reserve_execution(ref mut Meta m,ref Program program,ref Instance instance){
+fn u32 reserve_execution(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
+    ref vec::Vec<Output> outputs,ref Program program,ref Instance instance){
+    if(!payload_ledger_intact(m) || instance.input_bytes>m.heap.current ||
+        instance.output_bytes>m.heap.current-instance.input_bytes){
+        return contain_execution_fault(m,programs,instances,outputs);
+    }
     let usize transient=switch(execution_bytes(program,instance.output_limit)){
         case .ok(v):{v}case .err(e):{return failed(m,e.status);}
     };
     let usize retained=instance.input_bytes+instance.output_bytes;
+    if(retained>m.heap.instance_limit){return contain_execution_fault(m,programs,instances,outputs);}
     return switch(prepare_payload(m,retained,retained,transient)){
         case .ok(_):{0}case .err(status):{failed(m,status)}
     };
@@ -2714,10 +2720,10 @@ fn u32 execute_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Ins
         let usize bi=switch(bound_input){case .ok(x):{x}case .err(_):{return failed(m,1);}};
         let ref input_bytes::Snapshot input=ref vec::at<BoundInput>(inputs,bi).input;
         if(input_bytes::capacity(input)!=current.input_bytes){return contain_execution_fault(m,p,v,outputs);}
-        return execute_input_inner(m,v,code,ii,input);
+        return execute_input_inner(m,p,v,outputs,code,ii,input);
     }
     if(vec::len<programs::Program>(ref code.code)!=1){return failed(m,1);}
-    let u32 memory_status=reserve_execution(m,code,ref current);if(memory_status!=0){return memory_status;}
+    let u32 memory_status=reserve_execution(m,p,v,outputs,code,ref current);if(memory_status!=0){return memory_status;}
     {let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.phase=1;}
     let Event event=switch(programs::run(vec::at<programs::Program>(ref code.code,0),current.fuel)){
         case .ok(value):{Event{.kind=1,.value=value,.diagnostic=absent(),.remaining=0,.fuel_known=false}}
@@ -2757,7 +2763,7 @@ fn u32 execute_output_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::
             return failed(m,status);
         }
     };
-    let u32 memory_status=reserve_execution(m,code,ref current);if(memory_status!=0){return memory_status;}
+    let u32 memory_status=reserve_execution(m,p,v,outputs,code,ref current);if(memory_status!=0){return memory_status;}
     {let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.phase=1;}
     let output_programs::Execution run=switch(bound){
         case .some(i):{output_programs::complete(retained,ref vec::at<BoundInput>(inputs,i).input,
@@ -2958,9 +2964,10 @@ fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::V
     if(status==14){poison_children(m,p,v,outputs);}
     m.event=event;return success(m,id);
 }
-fn u32 execute_input_inner(ref mut Meta m,ref mut vec::Vec<Instance> v,ref Program code,usize ii,ref input_bytes::Snapshot input){
+fn u32 execute_input_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
+    ref vec::Vec<Output> outputs,ref Program code,usize ii,ref input_bytes::Snapshot input){
     let Instance current=*vec::at<Instance>(v,ii);
-    let u32 memory_status=reserve_execution(m,code,ref current);if(memory_status!=0){return memory_status;}
+    let u32 memory_status=reserve_execution(m,p,v,outputs,code,ref current);if(memory_status!=0){return memory_status;}
     {let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.phase=1;}
     let input_programs::Completion completion=input_programs::complete(vec::at<input_programs::Program>(ref code.input,0),input,current.fuel);
     let Event event=Event{.kind=if(completion.success){1}else{2},.value=completion.value,
@@ -2982,7 +2989,7 @@ fn u32 execute_borrowed_input_inner(ref mut Meta m,ref vec::Vec<Program> p,ref m
     let ref Program code=vec::at<Program>(p,pi);
     if(code.pins==0 || program_variants(code)!=1){return contain_execution_fault(m,p,v,outputs);}
     if(vec::len<input_programs::Program>(ref code.input)!=1){return failed(m,1);}
-    return execute_input_inner(m,v,code,ii,input);
+    return execute_input_inner(m,p,v,outputs,code,ii,input);
 }
 fn u32 observe_inner(ref mut Meta m,ref vec::Vec<Instance> v,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
