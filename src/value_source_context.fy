@@ -187,8 +187,14 @@ pub fn Result<Value,errors::Error> predicate(ref u8[] source,ref mut lexer::Stat
 }
 
 pub fn Result<bool,errors::Error> assignment_ahead_raw(ref u8[] source,ref lexer::State s){
-    if(s.kind!=2 || word(source,s,b"_")){return .ok(false);}var lexer::State look=lexer::snapshot(s);
-    let usize next=lexer::next(source,ref mut look)?;
+    var usize fuel=budget::unlimited();
+    return assignment_ahead_with_budget(source,s,0,ref mut fuel);
+}
+pub fn Result<bool,errors::Error> assignment_ahead_with_budget(ref u8[] source,ref lexer::State s,
+    usize deadline,ref mut usize fuel){
+    if(s.kind!=2 || word(source,s,b"_")){return .ok(false);}
+    var lexer::State look=lexer::snapshot(s);
+    discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
     return .ok(look.kind==61 || (look.kind>=136 && look.kind<=145));
 }
 

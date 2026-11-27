@@ -403,22 +403,27 @@ fn void typed_nested_lowering_fuel(){
     let usize cost=allowance-remaining;
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
-    var usize offered=cost-1;
+    // The outer return's assignment lookahead spends lexer Fuel after the
+    // nested expression. Subtract it along with the subsequent metadata batches.
+    let ref u8[] tail=b"return 0;}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(tail,ref mut cursor).is_ok);
+    var usize tail_fuel=budget::limit();
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    var usize offered=cost-(budget::limit()-tail_fuel)-1;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
             case .ok(_):{assert(false);return;}case .err(e):{e}
         };
-        assert(stopped.kind==4 && inside==budget::limit()-1);
-        if(stopped.offset>=35 && stopped.offset<50){return;}
+        assert(stopped.kind==4);
+        if(stopped.offset>=35 && stopped.offset<50 && inside==budget::limit()-1){return;}
         offered-=budget::limit();
     }
     assert(false);
 }
 
-fn void typed_declaration_terminator_fuel(){
-    let ref u8[] guest=b"module main;fn i32 main(){return 42;}fn void helper(){let local=42; /* counted trivia */ }";
-    let ref u8[] before_semi=b"module main;fn i32 main(){return 42;}fn void helper(){let local=42";
+fn void typed_statement_terminator_fuel(ref u8[] guest,usize semicolon){
     let usize allowance=10000000;
     var usize remaining=allowance;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut remaining).is_ok);
@@ -435,10 +440,20 @@ fn void typed_declaration_terminator_fuel(){
             case .ok(_):{assert(false);return;}case .err(e):{e}
         };
         assert(stopped.kind==4);
-        if(stopped.offset==before_semi.len && short==0){return;}
+        if(stopped.offset==semicolon && short==0){return;}
         offered-=budget::limit();
     }
     assert(false);
+}
+
+fn void typed_statement_fuel(){
+    let ref u8[] declaration=b"module main;fn i32 main(){return 42;}fn void helper(){let local=42; /* counted trivia */ }";
+    let ref u8[] scalar=b"module main;fn i32 main(){return 42;}fn void helper(){var local=40;local+=2; /* counted trivia */ }";
+    let ref u8[] view=b"module main;fn i32 main(){return 42;}fn void helper(){let b=bytes::empty();var ref u8[] r=bytes::view(ref b);r=bytes::view(ref b); /* counted trivia */ }";
+    let ref u8[] tail=b"; /* counted trivia */ }";
+    typed_statement_terminator_fuel(declaration,declaration.len-tail.len);
+    typed_statement_terminator_fuel(scalar,scalar.len-tail.len);
+    typed_statement_terminator_fuel(view,view.len-tail.len);
 }
 
 fn void typed_annotation_fuel(){
@@ -724,7 +739,7 @@ fn i32 main(){
     typed_origin_fuel();
     typed_retention_fuel();
     typed_nested_lowering_fuel();
-    typed_declaration_terminator_fuel();
+    typed_statement_fuel();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();

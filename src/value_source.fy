@@ -670,11 +670,14 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,u8 terminator,bool staged){
     let usize at=s.begin;let usize index=locals::find(source,ref state.names,s.begin,s.end);
     if(index==64 || !state.names.mutable[index]){return .err(wrong(at));}
-    let usize next=lexer::next(source,s)?;let u8 token=s.kind;let usize advanced=lexer::next(source,s)?;
+    let usize deadline=compile_budget.deadline;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    let u8 token=s.kind;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     if(state.views.names[index]!=0){
         if(token!=61){return .err(wrong(at));}
         let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,view_source::type_id(),1,0,staged)?;
-        let usize semi=lexer::punctuation(source,s,terminator)?;
+        discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
         if(rhs.bottom){return .ok(256);}
         let usize id=view_source::capture(unit,state,rhs,at)?;
         let usize roots=view_source::lexical_roots(state,id,at)?;
@@ -690,7 +693,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
         left=ir::emit(ref mut unit.body,17,dst,0,at)?;
     }
     let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
-    let usize semi=lexer::punctuation(source,s,terminator)?;
+    discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
     if(rhs.bottom){return .ok(256);}
     if(typed){let usize value=context::as_value(unit,state,rhs,at)?;return bindings::assign(unit,state,index,value,at);}
     let usize right=context::as_scalar(unit,state,rhs,at)?;
@@ -945,7 +948,8 @@ fn Result<usize,errors::Error> checked_post(ref mut LowerBudget compile_budget,r
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
     let usize at=s.begin;let usize checked=headers::pure(source,s,41)?;
-    if(!context::assignment_ahead(source,s)?){return .err(errors::make(2,at));}
+    let usize deadline=compile_budget.deadline;
+    if(!context::assignment_ahead_with_budget(source,s,deadline,ref mut compile_budget.fuel)?){return .err(errors::make(2,at));}
     let usize index=locals::find(source,ref state.names,s.begin,s.end);
     if(index==64 || state.bindings[index]!=0){return .err(wrong(at));}
     let headers::Scratch before=headers::scratch(unit);
@@ -1110,6 +1114,7 @@ fn Result<usize,errors::Error> diagnose_unreachable_tail(ref mut LowerBudget com
 fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
+    let usize deadline=compile_budget.deadline;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     if(diagnose_tail){
         // Only a block can contain the transfer that makes an operand terminal.
@@ -1119,7 +1124,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
     }
     if(word(source,s,b"let") || word(source,s,b"var")){
         terminal=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?==64;
-    }else if(context::assignment_ahead(source,s)?){
+    }else if(context::assignment_ahead_with_budget(source,s,deadline,ref mut compile_budget.fuel)?){
         terminal=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,59,staged)?==256;
     }else if(word(source,s,b"return")){
         state.reads=0;state.writes=0;
