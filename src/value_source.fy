@@ -572,6 +572,39 @@ fn Result<bool,errors::Error> control_loop(ref u8[] source,ref mut lexer::State 
     if(classic){let usize dropped=bindings::leave_scope(unit,state,outer,at)?;}
     return .ok(false);
 }
+fn Result<usize,errors::Error> emit_return(ref mut values::Program unit,ref mut bindings::State state,
+    usize result,context::Value value,usize at){
+    if(result==66){
+        let usize captured=view_source::capture(unit,state,value,at)?;
+        let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
+        discard propagation::finish_function(unit,state,16,at)?;
+        return ir::raw(ref mut unit.body,113,0,selected,0,at);
+    }
+    discard bindings::close_views(unit,state,at)?;
+    let usize scalar=if(result!=0 && !value.typed){value.value}else{0};
+    let usize keep=if(value.typed){context::as_value(unit,state,value,at)?}else{16};
+    discard propagation::finish_function(unit,state,keep,at)?;
+    return ir::raw(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},0,
+        if(value.typed){keep}else{scalar},0,at);
+}
+
+// This branch always fails compilation. Keep the lexical state from before
+// return cleanup and reuse normal lowering only inside the rejected candidate.
+fn Result<usize,errors::Error> diagnose_after_return(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
+    usize result,context::Value value,usize at){
+    let usize unreachable=s.begin;
+    let bindings::Snapshot before=bindings::snapshot(state);
+    discard emit_return(unit,state,result,value,at)?;
+    discard bindings::select_path(unit,state,ref before,at)?;
+    while(s.kind!=125 && s.kind!=0){
+        let walk::Outcome statement=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,false)?;
+        if(statement.terminal || statement.produced){break;}
+    }
+    if(s.kind==0){return .err(errors::make(2,s.begin));}
+    return .err(errors::make(2,unreachable));
+}
 fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
@@ -598,19 +631,11 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
             }
             let usize semi=lexer::punctuation(source,s,59)?;
             if(value.bottom){terminal=true;continue;}
-            if(result==66){
-                let usize captured=view_source::capture(unit,state,value,at)?;
-                let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
-                let usize cleaned=propagation::finish_function(unit,state,16,at)?;
-                let usize returned=ir::raw(ref mut unit.body,113,0,selected,0,at)?;
-                terminal=true;continue;
+            if(s.kind!=125 && s.kind!=0){
+                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,result,value,at)?;
             }
-            let usize closed=bindings::close_views(unit,state,at)?;
-            let usize scalar_result=if(result!=0 && !value.typed){value.value}else{0};
-            let usize keep=if(value.typed){context::as_value(unit,state,value,at)?}else{16};
-            let usize dropped=propagation::finish_function(unit,state,keep,at)?;
-            let usize returned=ir::raw(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},0,
-                if(value.typed){keep}else{scalar_result},0,at)?;terminal=true;
+            discard emit_return(unit,state,result,value,at)?;
+            terminal=true;
         }else if(word(source,s,b"_")){
             let usize name=lexer::next(source,s)?;let usize eq=lexer::punctuation(source,s,61)?;
             let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
@@ -642,7 +667,7 @@ fn Result<bool,errors::Error> scope_raw(ref u8[] source,ref mut lexer::State s,r
     return .ok(terminal);
 }
 fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
+    ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
         if(word(source,s,b"let") || word(source,s,b"var")){let usize named=declaration(source,s,unit,state,table,plan,paths,flow,staged)?;terminal=named==64;}
         else if(word(source,s,b"while") || word(source,s,b"for")){
@@ -665,19 +690,11 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref u8[] source,ref mut le
             }
             let usize semi=lexer::punctuation(source,s,59)?;
             if(value.bottom){terminal=true;return .ok(walk::outcome(terminal,false));}
-            if(result==66){
-                let usize captured=view_source::capture(unit,state,value,at)?;
-                let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
-                let usize cleaned=propagation::finish_function(unit,state,16,at)?;
-                let usize returned=ir::raw(ref mut unit.body,113,0,selected,0,at)?;
-                terminal=true;return .ok(walk::outcome(terminal,false));
+            if(diagnose_tail && s.kind!=125 && s.kind!=0){
+                discard diagnose_after_return(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
             }
-            let usize closed=bindings::close_views(unit,state,at)?;
-            let usize scalar_result=if(result!=0 && !value.typed){value.value}else{0};
-            let usize keep=if(value.typed){context::as_value(unit,state,value,at)?}else{16};
-            let usize dropped=propagation::finish_function(unit,state,keep,at)?;
-            let usize returned=ir::raw(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},0,
-                if(value.typed){keep}else{scalar_result},0,at)?;terminal=true;
+            discard emit_return(unit,state,result,value,at)?;
+            terminal=true;
         }else if(word(source,s,b"_")){
             let usize name=lexer::next(source,s)?;let usize eq=lexer::punctuation(source,s,61)?;
             let context::Value value=expression(source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
@@ -711,7 +728,7 @@ fn Result<bool,errors::Error> scope(ref u8[] source,ref mut lexer::State s,ref m
     var walk::Scope w=walk::scope(depth,yields);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,s.begin)?;
         let bool done=walk::advance_scope(s,name_count(state),ref mut w,ref mut meter)?;
-        if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
+        if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
             let usize resumed=walk::resume_scope(ref mut w,1,result?)?;}
         else if(w.request==2){let usize dropped=bindings::leave_scope(unit,state,w.mark,s.begin)?;
             let usize resumed=walk::resume_scope(ref mut w,2,walk::outcome(false,false))?;}

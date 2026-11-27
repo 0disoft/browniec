@@ -64,10 +64,17 @@ followed by more operators and non-final CALL arguments still rejects. Classic f
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.
 
-Statements after an unconditional terminal edge still reject at the first
-trailing token. They are not silently skipped; valid unreachable statements are
-also rejected. A parser that type-checks unreachable continuations without
-emitting runtime work remains necessary for the broader language contract.
+Both private lowerers diagnose an unreachable statement tail after an explicit
+return whose operand reaches the return itself. The compiler checks the original
+exit first, including Result obligations, then checks the tail with the bindings
+and loans from before exit cleanup. It reports the first syntax or type error in
+that tail, or a syntax error at the first unreachable statement if checking
+reaches the closing brace, another terminal statement or a checked value tail.
+Any provisional instructions and metadata belong to the rejected candidate.
+
+Tail diagnostics after an operand that is itself terminal, after loop transfers
+and after all-terminal control statements remain open. Nonfinal expression
+operands still need their own checking path.
 
 ## Verification
 

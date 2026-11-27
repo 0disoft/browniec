@@ -755,6 +755,11 @@ below cover prose obligations beyond this feature list as well.
 
 ## Language completion
 
+Private [explicit-return tail diagnostics](../engineering/value-bottom.md#deliberate-remaining-limits)
+check unreachable statements with the lexical state from before exit cleanup.
+Tail diagnostics after other terminal statement forms and nonfinal expression
+operands remain open.
+
 Private [terminal receiver postfixes](../engineering/value-bottom.md#supported-composition)
 accept chains of length and tag properties in both lowerers, with `?` permitted
 in an Option or Result function. Both Windows profiles verified that the chains
