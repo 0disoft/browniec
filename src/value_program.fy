@@ -18,6 +18,11 @@ resource Snapshot {
 // stack. Neither the vector nor its element has any external mutable projection.
 pub resource Program { vec::Vec<Snapshot> snapshots; cleanup { } }
 
+// The shared dispatcher also handles independently verified legacy IR, for
+// which it uses an empty marker and never accesses typed projections.
+pub fn Program absent(){return Program{.snapshots=vec::empty<Snapshot>()};}
+pub fn bool present(ref Program p){return vec::len<Snapshot>(ref p.snapshots)==1;}
+
 // No caller-supplied proof or runtime backing participates in admission. Typed
 // instructions use the complete value verifier, without a legacy opcode gate.
 // Finish the large verifier result before introducing owning return slots.

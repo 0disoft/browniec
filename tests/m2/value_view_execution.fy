@@ -501,8 +501,7 @@ fn void equality_proof_and_publication(){
 }
 
 
-fn usize run_batches(ref vec::Vec<programs::Program> admitted,usize quantum,usize allowance,bool abandon){
-    let ref programs::Program p=vec::at<programs::Program>(admitted,0);
+fn usize run_batches(ref programs::Program p,usize quantum,usize allowance,bool abandon){
     let ref values::Program u=programs::code(p);
     let runtime::Budget budget=switch(runtime::budget(p,0,limits(),4000000)){
         case .ok(v):{v}case .err(_):{assert(false);runtime::Budget{.values=limits(),.initial=0}}
@@ -541,7 +540,7 @@ fn usize run_batches(ref vec::Vec<programs::Program> admitted,usize quantum,usiz
         let bool resuming=cursor.predicate.op!=0;
         switch(execution::run_batch(ref u.body,ref mut arena,ref mut payload,ref mut loans,ref mut borrows,
             ref mut unused[..0],ref mut auth,ref mut sites,ref mut child,programs::loans(p),
-            ref mut cells,ref mut encoded,ref mut place_state,admitted,ref mut states,ref mut stores,
+            ref mut cells,ref mut encoded,ref mut place_state,p,ref mut states,ref mut stores,
             ref mut data,ref mut scratch,ref mut backing,ref mut rs,ref mut pools,budget.values,
             ref mut records_state,ref mut registers,ref mut returns,ref mut dests,ref mut functions,
             ref mut cursor,quantum,allowance)){
@@ -576,11 +575,14 @@ fn void view_predicate_resumes_in_actual_dispatch_with_exact_fuel(){
     let usize yes=ok(ir::boolean(ref mut u.body,true,71));
     check(ref mut u,predicate,yes);
     close(ref mut u,0);close(ref mut u,1);done(ref mut u);
-    var vec::Vec<programs::Program> admitted=vec::empty<programs::Program>();
-    assert(vec::push<programs::Program>(ref mut admitted,retained(ref u)).is_ok);
+    let programs::Program admitted=retained(ref u);
     let usize single=run_batches(ref admitted,1,1,false);
     assert(run_batches(ref admitted,64,256,false)==single);
     assert(run_batches(ref admitted,1,1,true)>single);
+    assert(!vm::run_retained_values(ref admitted,0,0,limits()).is_ok);
+    assert(switch(vm::run_retained_values(ref admitted,4000000,0,limits())){
+        case .ok(v):{v==42}case .err(_):{false}
+    });
 }
 
 @test fn void equality_vm_proves_both_view_operands_and_publishes_the_boolean(){

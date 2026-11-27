@@ -140,6 +140,13 @@ that the register stays unpublished and the existing invocation cleanup frees
 the leases. Local receipt:
 `build/value-bottom-smoke/20261127T161608Z-lgznl_r0/receipt.json`.
 
+The native VM can borrow a single independently verified Program snapshot for
+multiple invocations. The dispatcher borrows that snapshot directly and each
+run creates fresh mutable backing and Fuel. Windows development and /O2 each
+passed four selected checks, including success after an insufficient-Fuel run
+of the same Program, repeated bounded dispatch and legacy admission checks.
+Local receipt: `build/value-bottom-smoke/20261127T162639Z-hty36jfi/receipt.json`.
+
 ## Verification and follow-up
 
 The focused runner is `python -B tools/verify-value-view-execution.py`, with

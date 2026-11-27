@@ -100,10 +100,18 @@ pub fn Result<i64,errors::Error> run_values(ref value_ir::Program unit,usize fue
     let value_program::Program program=switch(value_program::retain(unit)){
         case .ok(v):{v}case .err(e):{return .err(e.code);}
     };
-    let ref ir::Program p=ref value_program::code(ref program).body;
+    return run_retained_values(ref program,fuel,array_limit,limits);
+}
+
+// Native callers pin one proved Program and may execute it repeatedly. All
+// mutable backing, authority, and Fuel belong to this invocation.
+pub fn Result<i64,errors::Error> run_retained_values(ref value_program::Program program,usize fuel,
+    usize array_limit,value_limits::Limits limits){
+    if(!value_program::present(program)){return .err(errors::make(5,0));}
+    let ref ir::Program p=ref value_program::code(program).body;
     let bool aggregates=p.arrays.count!=0 || p.records.count!=0;
     let usize arena=if(aggregates){array_limit}else{0};
-    let value_runtime::Budget budget=value_runtime::budget(ref program,arena,limits,fuel)?;
+    let value_runtime::Budget budget=value_runtime::budget(program,arena,limits,fuel)?;
     let usize preparation=if(aggregates){1+arena}else{0};
     let list_values::Requirement list_plan=list_values::requirement(p)?;
     let places::Requirement place_plan=places::requirement(p)?;
