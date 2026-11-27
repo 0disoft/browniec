@@ -66,7 +66,7 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         }else if(op==112){
             if(origins[b]==0){return .err(invalid(pc));}
             let usize checked=unpinned(ref origins,a,pc)?;
-        }else if(op==110 || op==111){
+        }else if(op==110 || op==111 || op==127){
             if(origins[a]==0){return .err(invalid(pc));}
         }else if(op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4){
             let usize checked=unpinned(ref origins,dst,pc)?;

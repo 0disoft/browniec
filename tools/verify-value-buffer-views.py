@@ -29,7 +29,7 @@ def main():
     for batch, modules in batches.items():
         runner.MODULES = modules
         tests = runner.discover()
-        assert len(tests) == (10 if batch == 'views' else 9)
+        assert len(tests) == (12 if batch == 'views' else 9)
         selections[batch] = tests
     if len(selections) == 2:
         assert selections['views'].isdisjoint(selections['vm'])

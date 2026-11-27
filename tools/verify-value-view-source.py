@@ -30,8 +30,8 @@ def discover():
     assert sum('::value_view_source::' in name for name in expected) == 8
     assert sum('::value_buffer_copy::' in name for name in expected) == 3
     assert sum('::value_buffer_source::' in name for name in expected) == 3
-    assert sum('::value_view_execution::' in name for name in expected) == 8
-    assert len(expected) == 23
+    assert sum('::value_view_execution::' in name for name in expected) == 10
+    assert len(expected) == 25
     return expected
 
 

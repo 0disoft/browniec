@@ -75,6 +75,24 @@ Further views on the same root share that lease. RANGE/ALIAS pay 512, MOVE/LEN
 These private costs compose with setup and ordinary instructions; they do not
 change existing instruction prices.
 
+## UTF-8 validation
+
+Private opcode 127 (VIEW_UTF8) validates a live readonly Buffer view and
+defines one fresh bool register. It prepays 256 Fuel plus four per byte of
+the selected window. Empty windows produce true. Invalid or truncated UTF-8
+produces false even when adjacent backing bytes complete the sequence. The
+VM publishes the bool only after the scanner reaches a terminal status.
+The operation adds no payload storage and uses the existing read lease.
+
+The synchronous retained-value VM drains the cursor in advances of up to
+256 bytes. Engine step scheduling, guest source lowering and input-backed
+scans are separate integration work.
+
+Windows development and /O2 passed four selected checks in one native image
+each, including valid, truncated and empty windows, the exact Fuel boundary,
+malformed operands and normal/terminal lease cleanup. Local receipt:
+`build/value-bottom-smoke/20261127T150937Z-hgo8vm7p/receipt.json`.
+
 ## Verification and follow-up
 
 The focused runner is `python -B tools/verify-value-view-execution.py`, with

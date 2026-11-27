@@ -24,8 +24,8 @@ def discover():
             'admitted_32_deep_conditionals_execute_and_33_reject_without_native_stack_override'],
     }
     expected = runner.discover()
-    assert sum('::value_view_execution::' in name for name in expected) == 8
-    assert len(expected) == 24
+    assert sum('::value_view_execution::' in name for name in expected) == 10
+    assert len(expected) == 28
     return expected
 
 

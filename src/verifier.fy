@@ -238,8 +238,8 @@ fn Result<usize, errors::Error> function(ref ir::Program p, usize f, ref records
                     !readable(p,ref defined,b,start,end) || p.types[b]!=10){return .err(errors::instruction(pc));}
             }else if(op==102 || op==103){
                 if(!readable(p,ref defined,b,start,end) || p.types[b]!=if(op==102){10}else{12}){return .err(errors::instruction(pc));}
-            }else if(op==98){
-                // The independent typed CFG proved the exact live wrapper and
+            }else if(op==98 || op==127){
+                // The independent typed CFGs prove the live wrapper or view and
                 // canonical operands. Define one fresh ordinary bool here.
                 if(dst<start || dst>=end || p.types[dst]!=2 || p.slots[dst] ||
                     value_sites.parameters[dst]!=0 || p.array_parameters[dst]!=0 ||

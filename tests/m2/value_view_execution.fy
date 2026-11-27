@@ -289,3 +289,70 @@ fn programs::Program retained(ref values::Program u){
         assert(switch(vm::run(ref u.body,4000000)){case .ok(_):{false}case .err(e):{e.kind==5}});op+=1;
     }
 }
+
+fn values::Program utf8_windows(){
+    var values::Program u=base();
+    let usize lead=ok(ir::integer(ref mut u.body,194,10,71));
+    let usize tail=ok(ir::integer(ref mut u.body,162,10,71));
+    let usize yes=ok(ir::boolean(ref mut u.body,true,71));
+    discard emit(ref mut u,101,0,2,lead);
+    discard emit(ref mut u,101,0,3,tail);
+
+    discard window(ref mut u,105,0,0,1,4);
+    discard window(ref mut u,106,1,0,2,4);
+    discard window(ref mut u,106,2,0,2,3);
+    discard window(ref mut u,106,3,0,4,4);
+    close(ref mut u,0);
+
+    let usize valid=scalar(ref mut u,127,2,1,0);
+    check(ref mut u,valid,yes);
+    let usize truncated=scalar(ref mut u,127,2,2,0);
+    check(ref mut u,truncated,8);
+    let usize empty=scalar(ref mut u,127,2,3,0);
+    check(ref mut u,empty,yes);
+
+    close(ref mut u,1);
+    close(ref mut u,2);
+    close(ref mut u,3);
+    done(ref mut u);
+    return u;
+}
+
+@test fn void view_utf8_checks_valid_truncated_and_empty_windows(){
+    let values::Program u=utf8_windows();
+    runs(ref u);
+    var usize low=0;
+    var usize high=4000000;
+    while(low+1<high){
+        let usize middle=low+(high-low)/2;
+        if(vm::run_values(ref u,middle,0,limits()).is_ok){high=middle;}else{low=middle;}
+    }
+    fails(ref u,high-1,8);
+    assert(switch(vm::run_values(ref u,high,0,limits())){case .ok(v):{v==42}case .err(_):{false}});
+}
+
+@test fn void view_utf8_rejects_closed_views_and_malformed_scalar_results(){
+    let values::Program good=utf8_windows();
+    let usize pc=find(ref good,127);
+    let usize dst=good.body.code[pc*8+1] as usize;
+    var values::Program bad=good;
+    corrupt(ref mut bad,127,2,0);rejected(ref bad);
+    bad=good;corrupt(ref mut bad,127,3,1);rejected(ref bad);
+    bad=good;corrupt(ref mut bad,127,4,1);rejected(ref bad);
+    bad=good;bad.body.types[dst]=10;rejected(ref bad);
+    bad=good;corrupt(ref mut bad,127,1,8);rejected(ref bad);
+
+    var ir::Program plain=ir::empty();
+    let usize answer=ok(ir::literal(ref mut plain,42,71));
+    let usize boolean=ok(ir::boolean(ref mut plain,false,71));
+    plain.code[8]=127;
+    plain.code[10]=0;
+    let usize returned=ok(ir::raw(ref mut plain,8,0,answer,0,71));
+    let usize end=plain.count;
+    let usize registers=plain.registers;
+    plain.function_count=1;
+    plain.ends[0]=end;
+    plain.register_ends[0]=registers;
+    plain.return_types[0]=1;
+    assert(!verifier::inspect(ref plain).is_ok);
+}

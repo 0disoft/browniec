@@ -108,8 +108,9 @@ the pinned compiler, verified the fixture lock and byte-matched source inputs,
 and kept the existing allocator probe. Local receipt:
 `build/m2-buffer-failure/utf8-focused-receipt.json`.
 
-Guest instruction and source integration, input-backed scans and dynamic
-equality remain open.
+The [private VIEW_UTF8 instruction](value-view-execution.md#utf-8-validation)
+uses this scanner. Guest source lowering, input-backed scans and dynamic equality
+remain open.
 
 ## Verification and remaining integration
 

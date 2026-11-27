@@ -14,7 +14,7 @@ import std::vec as vec;
 // value slots or guest words. Only authenticated frame*16+id bindings select them.
 pub fn bool present(ref ir::Program p){
     var usize pc=0;while(pc<p.count){let u8 op=p.code[pc*8];
-        if(op>=105 && op<=114){return true;}pc+=1;}return false;
+        if((op>=105 && op<=114) || op==127){return true;}pc+=1;}return false;
 }
 pub fn usize setup_cost(){return roots::read_lease_cost();}
 pub fn usize metadata_charge(){return views::metadata_charge();}
@@ -74,12 +74,12 @@ pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,u
     ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,
     ref mut i64[] registers,ref mut usize fuel){
     if(registers.len!=128 || current.frame>=32 || current.generation==0 ||
-        vec::len<views::Pool>(pools)!=1 || op<105 || op>111){return .err(.State);}
+        vec::len<views::Pool>(pools)!=1 || ((op<105 || op>111) && op!=127)){return .err(.State);}
     let usize checked=frames::inspect_frame(plan,state,data,current)?;
     if(op<=106){if(dst>=16 || a>=16 || b>=128 || hi>=128){return .err(.Bounds);}}
     else if(op<=108){if(dst>=16 || a>=16 || b!=0 || hi!=0){return .err(.State);}}
     else if(op==109){if(dst>=16 || a!=0 || b!=0 || hi!=0){return .err(.State);}}
-    else{if(dst>=128 || a>=16 || b>=128 || hi!=0 || (op==110 && b!=0)){return .err(.State);}}
+    else{if(dst>=128 || a>=16 || b>=128 || hi!=0 || ((op==110 || op==127) && b!=0)){return .err(.State);}}
     // Unpack every scalar endpoint before touching a descriptor or root lease.
     let usize lo=if(op==105 || op==106 || op==111){index(registers[b])?}else{0};
     let usize end=if(op==105 || op==106){index(registers[hi])?}else{0};
@@ -98,6 +98,11 @@ pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,u
     if(op==109){return switch(views::close(pool,store,roots,scratch,source,selected)){
         case .ok(v):{.ok(v)}case .err(e):{.err(failure(e))}
     };}
+    if(op==127){
+        let bool valid=validate_utf8(pool,store,roots,scratch,source,selected,fuel)?;
+        registers[dst]=if(valid){1}else{0};
+        return .ok(0);
+    }
     if(op==110){
         let usize length=switch(views::length(pool,store,roots,scratch,source,selected,fuel)){
             case .ok(v):{v}case .err(e):{return .err(failure(e));}
@@ -148,4 +153,21 @@ pub fn Result<usize,frames::Error> transfer(ref layouts::Plan plan,ref mut frame
     let usize moved=frames::move_read_buffer(plan,state,data,temp,source,destination,store,backing,scratch,fuel)?;
     i=0;while(i<32){if(pool.rows[i].live && pool.rows[i].serial==serial){pool.rows[i].owner_binding=target;}i+=1;}
     return .ok(moved);
+}
+
+fn Result<bool,frames::Error> validate_utf8(ref views::Pool pool,ref roots::State store,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,
+    views::Ticket source,usize selected,ref mut usize fuel){
+    var views::Utf8Scan scan=switch(views::begin_utf8(pool,store,data,scratch,source,selected,fuel)){
+        case .ok(v):{v}case .err(e):{return .err(failure(e));}
+    };
+    while(true){
+        switch(views::step_utf8(pool,store,data,scratch,256,ref mut scan)){
+            case .ok(status):{switch(status){
+                case .Pending:{}case .Valid:{return .ok(true);}case .Invalid:{return .ok(false);}
+            };}
+            case .err(e):{return .err(failure(e));}
+        };
+    }
+    return .err(.State);
 }

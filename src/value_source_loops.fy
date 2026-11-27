@@ -209,7 +209,7 @@ fn Result<usize,errors::Error> view_transfer(ref values::Program unit,ref mut Or
     }else if(op==109){
         if(dst>=16 || row.roots[dst]==0){return .err(invalid(at));}
         row.roots[dst]=0;row.unretained[dst]=0;
-    }else if(op==110 || op==111 || op==113){
+    }else if(op==110 || op==111 || op==113 || op==127){
         if(a>=16 || row.roots[a]==0){return .err(invalid(at));}
     }
     if(op==9 || op==93 || op==114){var usize i=0;while(i<p.call_arities[map] as usize){
