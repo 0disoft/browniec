@@ -284,6 +284,22 @@ zero live SDK allocations at exit. The locked /O2 CLI passed a real adapter
 round trip. Local Engine receipt:
 `build/runtime-engine/20261120T213215101631Z/receipt.json`.
 
+At host termination, the Engine validates the retained charge and both payload
+ledgers before sealing output, removing the Exchange or issuing a refund. If
+settlement fails after the Exchange has committed a failure, the Instance keeps
+that event and the detached host observation, including the original timestamp,
+remaining Fuel and external-effect state. Quarantine keeps the private owner and
+its charge until destruction. A successful guest return still requires successful
+settlement before its output is available.
+
+The Windows development and /O2 Engine suite gave the live and combined ledgers
+different balances during cancellation, expiry and a fatal host reply. All three
+operations returned status 14 with zero SDK allocation attempts. The Instance
+kept its first cause, timestamp and remaining Fuel across later cancellations;
+no output was available. After restoring the test ledger, teardown refunded the
+retained reservation and both profiles ended with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261127T114204630026Z/receipt.json`.
+
 ### Containment before output publication
 
 Pending input/output execution checks the retained Program, bound input,

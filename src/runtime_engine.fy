@@ -2395,6 +2395,18 @@ fn u32 publish_host_result(ref mut host::Exchange exchange,ref mut output_progra
         .diagnostic=absent(),.output_bytes=final.length,.emits=final.emits,.cancelled=false};
     return 0;
 }
+// The Exchange can commit its first failure before the Engine can settle accounting.
+// Preserve that failure while quarantine keeps the private owner for destruction.
+fn u32 contain_host_terminal_fault(ref mut Meta m,ref vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
+    ref vec::Vec<Output> outputs,usize ii,ref HostTransition next){
+    if(next.scalar.phase==4){
+        let ref mut Instance child=vec::at_mut<Instance>(instances,ii);
+        child.event=next.event;
+        child.host_terminal=next.scalar;
+        child.phase=5;
+    }
+    return contain_execution_fault(m,programs,instances,outputs);
+}
 fn u32 drive_host(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,ref mut vec::Vec<Output> outputs,
     ref mut vec::Vec<Output> scratch,usize ii,u32 mode,usize quantum,usize run,usize request,u8 kind,ref u8[] payload,usize offset){
     let usize id=vec::at<Instance>(v,ii).id;
@@ -2408,6 +2420,22 @@ fn u32 drive_host(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instan
     if(status!=0){return failed(m,status);}
     if(mode==3){return success(m,request);}
     let Instance before=*vec::at<Instance>(v,ii);
+    if(next.trap_pc<256){
+        let usize pi=switch(program_index(p,before.program,false)){
+            case .ok(i):{i}case .err(_):{return contain_host_terminal_fault(m,p,v,outputs,ii,ref next);}
+        };
+        let ref Program program=vec::at<Program>(p,pi);
+        if(vec::len<host_program::Program>(ref program.host)!=1){return contain_host_terminal_fault(m,p,v,outputs,ii,ref next);}
+        let sources::Span span=host_program::instruction_span(vec::at<host_program::Program>(ref program.host,0),next.trap_pc);
+        if(span.source<sources::file_limit()){
+            next.event.diagnostic=diagnostics::Error{.code=errors::make(next.event.diagnostic.code.kind,span.start),.at=span};
+        }
+    }
+    let bool terminal=next.scalar.phase==3 || next.scalar.phase==4;
+    if(terminal && (!payload_ledger_intact(m) || before.output_bytes>m.heap.current ||
+        before.output_bytes>m.heap.instance_limit)){
+        return contain_host_terminal_fault(m,p,v,outputs,ii,ref next);
+    }
     let usize retained=if(next.scalar.phase==3 && before.output_allowed){
         {let ref mut Output saved=vec::at_mut<Output>(outputs,oi);
          status=unsafe{seal_host_raw(saved as ptr mut void)};}
@@ -2416,20 +2444,9 @@ fn u32 drive_host(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instan
         output_programs::heap_bytes(ref saved.run)
     }else{0};
     if(retained>before.output_bytes){return contain_execution_fault(m,p,v,outputs);}
-    if(next.trap_pc<256){
-        let usize pi=switch(program_index(p,before.program,false)){
-            case .ok(i):{i}case .err(_):{return contain_execution_fault(m,p,v,outputs);}
-        };
-        let ref Program program=vec::at<Program>(p,pi);
-        if(vec::len<host_program::Program>(ref program.host)!=1){return contain_execution_fault(m,p,v,outputs);}
-        let sources::Span span=host_program::instruction_span(vec::at<host_program::Program>(ref program.host,0),next.trap_pc);
-        if(span.source<sources::file_limit()){
-            next.event.diagnostic=diagnostics::Error{.code=errors::make(next.event.diagnostic.code.kind,span.start),.at=span};
-        }
-    }
     let ref mut Instance target=vec::at_mut<Instance>(v,ii);
     target.event=next.event;
-    if(next.scalar.phase==3 || next.scalar.phase==4){
+    if(terminal){
         if(next.scalar.phase!=3 || !target.output_allowed){
             remove_output(outputs,scratch,id);
             target.output_owned=false;

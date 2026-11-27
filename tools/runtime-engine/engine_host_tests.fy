@@ -1781,6 +1781,52 @@ fn Result<usize,u8> host_fault_quarantines_engine(u8 operation){
     assert(id(engine::destroy(ref mut owner))==0);
     return .ok(1);
 }
+fn Result<usize,u8> host_terminal_ledger_fault(u8 cause){
+    unsafe{bc_runtime_engine_test_set_clock(1000)};
+    let policy::Policy ceiling=parsed_policy(true)?;
+    let runs::RunConfig run=config(ref ceiling,true)?;
+    var engine::Engine owner=configured(ceiling)?;
+    let catalog::Catalog imports=catalog_from(json())?;
+    let u32[8] binding=digest(ref imports)?;
+    let ir::Program code=candidate()?;
+    let usize p=id(engine::retain_scalar_host(ref mut owner,ref code,imports,ref binding,ref run));
+    let usize prior=waiting(ref mut owner,p,ref run).run;
+    assert(event(engine::cancel_ready(ref mut owner,prior)).kind==3);
+    let usize peer=waiting(ref mut owner,p,ref run).run;
+    let engine::HostRequest asked=waiting(ref mut owner,p,ref run);
+    let host::ScalarEvent waiting_event=scalar(ref owner,asked.run);
+    let usize at=if(cause==2){request_info(ref owner,asked.run).deadline}else{1000};
+    let usize charge=instance_bytes(ref owner);
+    let usize attempts=unsafe{probe_attempts()};
+    unsafe{bc_runtime_engine_test_set_clock(at);bc_runtime_engine_test_toggle_execution_ledger(ref mut owner as ptr mut void)};
+    let Result<engine::Event,engine::Error> result=if(cause==1){engine::cancel_ready(ref mut owner,asked.run)}
+        else if(cause==2){engine::step_instance(ref mut owner,asked.run,1)}
+        else{engine::reply_scalar_host(ref mut owner,asked.run,asked.run,asked.request,2,b"")};
+    unsafe{bc_runtime_engine_test_toggle_execution_ledger(ref mut owner as ptr mut void)};
+    switch(result){case .ok(_):{assert(false);}case .err(e):{assert(e.status==14);}};
+    assert(unsafe{probe_attempts()}==attempts && instance_bytes(ref owner)==charge);
+    assert(scalar(ref owner,prior).host.cause==1);
+    assert(event(engine::observe(ref mut owner,peer)).diagnostic.code.kind==errors::engine_poisoned_kind());
+    let engine::Event observed=event(engine::observe(ref mut owner,asked.run));
+    assert(observed.kind==if(cause==1){3}else{2});
+    assert(observed.diagnostic.code.kind==if(cause==1){0}else if(cause==2){errors::deadline_kind()}else{errors::host_failure_kind()});
+    assert(observed.remaining==waiting_event.host.fuel && observed.fuel_known);
+    let host::ScalarEvent stopped=scalar(ref owner,asked.run);
+    assert(stopped.phase==4 && stopped.host.cause==cause && stopped.host.terminal_at==at);
+    assert(stopped.host.fuel==observed.remaining && stopped.host.external_effects_unknown==(waiting_event.host.calls!=0));
+    unsafe{bc_runtime_engine_test_set_clock(at+1)};
+    assert(event(engine::cancel_ready(ref mut owner,asked.run)).kind==observed.kind);
+    assert(scalar(ref owner,asked.run).host.terminal_at==at);
+    assert(!engine::take_output(ref mut owner,asked.run).is_ok);
+    assert(id(engine::destroy_instance(ref mut owner,asked.run))==asked.run);
+    assert(id(engine::destroy_instance(ref mut owner,peer))==peer);
+    assert(id(engine::destroy_instance(ref mut owner,prior))==prior);
+    assert(instance_bytes(ref owner)==0);
+    assert(id(engine::release_program(ref mut owner,p))==p);
+    assert(id(engine::destroy(ref mut owner))==0);
+    unsafe{bc_runtime_engine_test_use_os_clock();bc_runtime_engine_test_set_clock(1000)};
+    return .ok(1);
+}
 pub fn void run(){
     unsafe{bc_runtime_engine_test_set_clock(1000)};
     assert(admission().is_ok);
@@ -1794,6 +1840,12 @@ pub fn void run(){
     assert(host_fault_quarantines_engine(1).is_ok);
     assert(host_fault_quarantines_engine(2).is_ok);
     assert(host_fault_quarantines_engine(3).is_ok);
+    assert(host_terminal_ledger_fault(1).is_ok);
+    assert(unsafe{probe_live()}==0);
+    assert(host_terminal_ledger_fault(2).is_ok);
+    assert(unsafe{probe_live()}==0);
+    assert(host_terminal_ledger_fault(3).is_ok);
+    assert(unsafe{probe_live()}==0);
     assert(source_round_trip().is_ok);
     assert(declaration_quota_precedes_body().is_ok);
     preview_entry_binding_budget();
