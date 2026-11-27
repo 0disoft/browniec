@@ -42,11 +42,12 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(w.mode==0){let u8 minimum=w.minimum;return child(w,1,exact,minimum,depth,1);}w.phase=if(w.mode==1){20}else if(w.mode==2){40}else{60};return .ok(false);}
     if(phase==1){w.left=w.child;w.phase=2;return .ok(false);}
     if(phase==2){let u8 priority=context::precedence(s.kind);if(priority<w.minimum || priority==0){let context::Value result=context::expected(w.left,exact,s.begin)?;return finish(w,result);}
+        if(w.left.bottom){return ask(w,22,10);}
         w.operation=s.kind;w.priority=priority;w.at=s.begin;return ask(w,8,3);}
     if(phase==3){w.a=w.number;return take(s,w,scratch,0,4);}
     if(phase==4){if(w.operation==132 || w.operation==133){return ask(w,10,5);}let usize expected=w.left.exact;let u8 minimum=w.priority+1;return child(w,0,expected,minimum,depth+1,6);}
     if(phase==5){let u8 minimum=w.priority+1;return child(w,0,64,minimum,depth+1,6);}
-    if(phase==6){if(w.child.bottom){if(w.operation==132 || w.operation==133){return ask(w,12,8);}let context::Value result=w.child;return finish(w,result);}return ask(w,8,7);}
+    if(phase==6){if(w.child.bottom){if(w.operation==132 || w.operation==133){return ask(w,12,8);}return ask(w,23,10);}return ask(w,8,7);}
     if(phase==7){if(w.operation==132 || w.operation==133){return ask(w,11,8);}
         if(w.left.exact!=w.child.exact || (!types::integer(unit.body.types[w.a]) && w.operation!=128 && w.operation!=129)){return .err(errors::make(3,w.at));}
         let usize result=ir::emit(ref mut unit.body,context::opcode(w.operation),w.a,w.number,w.at)?;w.a=result;
@@ -54,6 +55,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         w.left=context::scalar(w.left.exact,result);w.phase=2;return .ok(false);}
     if(phase==8){w.left=context::scalar(w.left.exact,w.number);w.phase=2;return .ok(false);}
     if(phase==9){w.left=context::scalar(w.number,w.a);w.phase=2;return .ok(false);}
+    if(phase==10){return finish(w,context::bottom());}
     if(phase==20){return ask(w,6,21);}
     if(phase==21){let usize expected=if(w.number==1){64}else{exact};return child(w,2,expected,1,depth,22);}
     if(phase==22){w.left=w.child;w.phase=23;return .ok(false);}

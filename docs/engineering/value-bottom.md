@@ -70,8 +70,13 @@ The arms use the bindings from before the condition. Their guards, calls and
 join destinations stay in the candidate. A terminal `while` condition
 checks the body in a private candidate with the loop in scope. In emitted IR,
 a condition `continue` reaches the header and a condition `break` reaches the
-continuation. With no break, the whole loop is terminal. Switch subjects and
-some binary left operands still need terminal handling. Classic for headers
+continuation. With no break, the whole loop is terminal. A terminal binary
+operand checks subsequent operators and operands with their ordinary precedence
+in a private candidate. An operator with an available scalar operand type
+keeps that type requirement. A terminal left operand with no such type gets
+its constraints from the operator, the integer context if available, and the
+right operand. No operator or short-circuit guard from the checked suffix is
+published. Switch subjects still need terminal handling. Classic for headers
 retain their existing pure-expression restriction.
 The [void-bottom successor](value-void-bottom.md) now admits private
 `return <bottom>;` while keeping ordinary void-CALL/value operands rejected.

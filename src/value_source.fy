@@ -129,17 +129,31 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref u8[] source,ref mut
 fn Result<context::Value,errors::Error> expression_raw(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){
     if(depth>32){return .err(errors::make(4,s.begin));}
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    discard save_binary_entry(source,s,state,ref mut entry,minimum,255)?;
     var context::Value left=converted(source,s,unit,state,table,plan,paths,flow,exact,depth,staged)?;
     while(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
         let u8 operation=s.kind;let u8 priority=context::precedence(operation);let usize at=s.begin;
+        if(left.bottom){
+            discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref entry,exact,64,0,minimum,depth,staged)?;
+            return .ok(left);
+        }
         let usize a=context::as_scalar(unit,state,left,at)?;let usize next=lexer::next(source,s)?;
         if(operation==132 || operation==133){
             let boolean::Pending pending=boolean::begin(unit,state,paths,operation,a,at)?;
             let context::Value right=expression(source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
             left=raw_boolean_finish(unit,state,paths,flow,left,right,pending,at)?;continue;
         }
+        discard branches::release(ref mut entry,0,at)?;
+        discard save_binary_entry(source,s,state,ref mut entry,minimum,priority)?;
         let context::Value right=expression(source,s,unit,state,table,plan,paths,flow,left.exact,priority+1,depth+1,staged)?;
-        if(right.bottom){return .ok(right);}
+        if(right.bottom){
+            discard check_binary_type(unit,left.exact,operation,at)?;
+            if(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
+                discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref entry,exact,left.exact,operation,minimum,depth,staged)?;
+            }
+            return .ok(right);
+        }
         left=raw_binary_finish(unit,state,left,right,operation,a,at)?;
     }
     return context::expected(left,exact,s.begin);
@@ -289,6 +303,38 @@ fn Result<usize,errors::Error> save_before_operand(ref u8[] source,ref lexer::St
     if(needs_entry){discard branches::save(saved,state,s.begin)?;}
     return .ok(0);
 }
+// A right operand consumes operators above its own precedence. Save the
+// lexical entry only if a control block can precede a remaining operator.
+fn Result<bool,errors::Error> binary_after_control(ref u8[] source,ref lexer::State start,u8 minimum,u8 maximum){
+    var lexer::State look=lexer::snapshot(start);
+    var usize nesting=0;var bool control=false;var bool started=false;
+    while(look.kind!=0){
+        let u8 kind=look.kind;
+        if(nesting==0){
+            if(kind==93 || kind==125 || kind==41 || kind==59 || kind==44){return .ok(false);}
+            if(kind==46 && view_source::range_ahead_raw(source,ref look)?){return .ok(false);}
+            let u8 priority=context::precedence(kind);
+            if(started && priority!=0 && priority<=maximum){return .ok(control && priority>=minimum);}
+            if(priority!=0 || (!started && (kind==33 || kind==126))){
+                started=false;
+                discard lexer::next(source,ref mut look)?;
+                continue;
+            }
+        }
+        if(kind==123 || kind==40 || kind==91){nesting+=1;control=control || kind==123;}
+        else if(kind==125 || kind==41 || kind==93){nesting-=1;}
+        started=true;
+        discard lexer::next(source,ref mut look)?;
+    }
+    return .ok(false);
+}
+fn Result<usize,errors::Error> save_binary_entry(ref u8[] source,ref lexer::State s,ref bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> saved,u8 minimum,u8 maximum){
+    let bool needed=switch(binary_after_control(source,s,minimum,maximum)){case .ok(v):{v}case .err(_):{false}};
+    if(needed){discard branches::save(saved,state,s.begin)?;}
+    return .ok(0);
+}
+
 fn Result<usize,errors::Error> fork_dead_operand(ref mut vec::Vec<values::Program> code,
     ref mut vec::Vec<looping::State> loops,ref values::Program unit,ref looping::State flow,usize at){
     if(!vec::reserve<values::Program>(code,1).is_ok || !vec::push<values::Program>(code,*unit).is_ok ||
@@ -309,6 +355,63 @@ fn Result<usize,errors::Error> fork_dead_paths(ref mut vec::Vec<bindings::Snapsh
         i+=1;
     }
     return .ok(count);
+}
+
+fn bool comparison(u8 op){return op==128 || op==129 || op==60 || op==62 || op==130 || op==131;}
+fn bool logical(u8 op){return op==132 || op==133;}
+fn Result<usize,errors::Error> check_binary_type(ref values::Program unit,usize type,u8 op,usize at){
+    if(type==64){return .ok(type);}
+    let u8 tag=unit.catalog.nodes[type].first;
+    if(logical(op)){
+        if(tag!=2){return .err(wrong(at));}
+    }else if(op!=128 && op!=129 && !types::integer(tag)){return .err(wrong(at));}
+    return .ok(type);
+}
+fn Result<usize,errors::Error> binary_result_type(ref mut values::Program unit,usize type,u8 op,usize at){
+    discard check_binary_type(unit,type,op,at)?;
+    if(logical(op) || comparison(op)){return context::intern(unit,1,2,0,at);}
+    return .ok(type);
+}
+
+// Check the remainder with ordinary precedence, using a type ID for the
+// missing value. The original terminal edge and all its effects remain intact.
+fn Result<usize,errors::Error> check_dead_binary_suffix(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
+    ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize exact,usize left_type,u8 predecessor,u8 minimum,usize depth,bool staged){
+    let usize start=s.begin;
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,start)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,start)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    discard branches::select(candidate,ref mut candidate_state,saved,0,start)?;
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    var usize type=if(predecessor==0){left_type}else{binary_result_type(candidate,left_type,predecessor,start)?};
+    while(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
+        let u8 op=s.kind;let u8 priority=context::precedence(op);let usize at=s.begin;
+        var usize expected=type;
+        if(logical(op)){
+            discard binary_result_type(candidate,type,op,at)?;
+            expected=context::intern(candidate,1,2,0,at)?;
+        }else if(type==64 && !comparison(op) && exact<candidate.catalog.count &&
+            candidate.catalog.nodes[exact].kind==1 && types::integer(candidate.catalog.nodes[exact].first)){expected=exact;}
+        discard lexer::next(source,s)?;
+        discard save_binary_entry(source,s,ref candidate_state,ref mut entry,minimum,priority)?;
+        let context::Value right=expression(source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
+            expected,priority+1,depth+1,staged)?;
+        if(!right.bottom){
+            discard context::as_scalar(candidate,ref mut candidate_state,right,at)?;
+            expected=right.exact;
+        }else if(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
+            discard branches::select(candidate,ref mut candidate_state,ref entry,0,at)?;
+        }
+        type=binary_result_type(candidate,expected,op,at)?;
+        discard branches::release(ref mut entry,0,at)?;
+    }
+    return .ok(type);
 }
 
 fn Result<usize,errors::Error> check_dead_call_arguments(ref u8[] source,ref mut lexer::State s,ref values::Program unit,
@@ -1203,6 +1306,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
     var evaluation::State w=evaluation::begin(exact,minimum,depth,mode);
     var evaluation::State[3] parents=[evaluation::begin(64,1,0,0);3];var usize level=0;var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> receiver_entry=vec::empty<bindings::Snapshot>();
+    var vec::Vec<bindings::Snapshot> binary_entry=vec::empty<bindings::Snapshot>();
     while(true){
         if(w.done){let context::Value value=evaluation::prepared(ref w)?;if(level==0){return .ok(value);}
             level-=1;w=parents[level];let usize resumed=evaluation::resume_value(ref mut w,1,value)?;continue;}
@@ -1210,11 +1314,23 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref u8[] source,ref mut l
         let u8 request=w.request;
 
         if(request==1){
+            if(w.mode==0 && (w.phase==1 || (w.phase==6 && !logical(w.operation)))){
+                discard branches::release(ref mut binary_entry,0,s.begin)?;
+                discard save_binary_entry(source,s,state,ref mut binary_entry,w.minimum,if(w.phase==1){255}else{w.priority})?;
+            }
             if(w.child_depth==depth && w.child_mode==w.mode+1 && w.mode<3){
                 let usize child_exact=w.expected;let u8 child_minimum=w.child_minimum;let u8 child_mode=w.child_mode;
                 parents[level]=w;level+=1;w=evaluation::begin(child_exact,child_minimum,depth,child_mode);continue;}
             let context::Value value=evaluate_inner(source,s,unit,state,table,plan,paths,flow,w.expected,w.child_minimum,w.child_depth,w.child_mode,true,scratch)?;
             let usize resumed=evaluation::resume_value(ref mut w,request,value)?;}
+        else if(request==22 || request==23){
+            let usize type=if(request==22){64}else{check_binary_type(unit,w.left.exact,w.operation,w.at)?};
+            let u8 predecessor=if(request==22){0}else{w.operation};
+            if(context::precedence(s.kind)>=w.minimum && context::precedence(s.kind)!=0){
+                discard check_dead_binary_suffix(source,s,unit,state,table,plan,paths,flow,ref binary_entry,w.exact,type,predecessor,w.minimum,depth,true)?;
+            }
+            discard evaluation::resume_scalar(ref mut w,request,0)?;
+        }
         else if(request==7){
             let bool postfix=context::postfix_receiver(source,s)?;
             let bool saved=save_postfix_receiver(source,s,state,ref mut receiver_entry)?;

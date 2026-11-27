@@ -442,6 +442,31 @@ fn void rejected_by_lowerer(ref u8[] input,bool raw){
     }
 }
 
+@test fn void terminal_binary_operands_check_the_remaining_precedence_chain(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;return (if(true){return 42;}else{return 0;})+later(n)*2-3;}",
+            b"module main;fn i32 later(i32 n){return n+1;}fn i32 main(){let i32 n=7;return if(true){return 42;}else{return 0;};}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){return 1+ - - (if(true){return 42;}else{return 0;})+9;}",
+            b"module main;fn i32 main(){return 1+ - - (if(true){return 42;}else{return 0;});}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = (if(n==1){continue;}else{break;}) && (if(true){n+=100;break;}else{continue;}) || n==0;}if(n==2){return 42;}return 0;}",
+            b"module main;fn i32 main(){var n=0;while(n<2){n+=1;_ = if(n==1){continue;}else{break;};}if(n==2){return 42;}return 0;}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){_ = 1 < (if(true){return 42;}else{return 0;}) || false;}",
+            b"module main;fn i32 main(){_ = 1 < (if(true){return 42;}else{return 0;});}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})+false;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})&&3;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = 1+(if(true){return 42;}else{return 0;})+false;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})+;}",raw);
+        rejected_by_lowerer(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})+1*missing;}",raw);
+        i+=1;
+    }
+}
+
 @test fn void all_terminal_loop_value_arms_retain_break_continue_and_outer_mutations(){
     value(b"module main;fn i32 main(){var n=0;while(n<2){let dead=if(n==0){n+=1;continue;}else{n+=41;break;};}return n;}");
     value(b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,7);var n=0;while(n<2){let v=bytes::view(ref b);let dead=if(n==0){n+=1;continue;}else{break;};}bytes::write(ref mut b,0,42);if(bytes::read(ref b,0)==42){return 42;}return 0;}");
