@@ -16,6 +16,7 @@ import errors as errors;
 import functions as signatures;
 import value_properties as properties;
 import value_type_source as annotations;
+import value_view_source as view_source;
 import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
@@ -448,6 +449,41 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_view_annotation_fuel(){
+    let ref u8[] annotation=b"ref /* counted trivia */ u8[] view";
+    var lexer::State initial=lexer::empty();
+    assert(lexer::next(annotation,ref mut initial).is_ok);
+    var lexer::State cursor=initial;
+    let usize allowance=4096;
+    let usize deadline=100000000;
+    var usize remaining=allowance;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let Result<usize,errors::Error> result=view_source::annotation(annotation,ref mut cursor,deadline,ref mut remaining);
+    let usize checkpoints=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(result){case .ok(kind):{kind==view_source::type_id()}case .err(_):{false}});
+    let usize cost=allowance-remaining;
+    assert(cost>0 && checkpoints>4 && cursor.begin==annotation.len-4);
+
+    cursor=initial;
+    var usize short=cost-1;
+    assert(switch(view_source::annotation(annotation,ref mut cursor,0,ref mut short)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(short==0 && cursor.kind==initial.kind && cursor.begin==initial.begin && cursor.cursor==initial.cursor);
+
+    var usize exact=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints);};
+    let Result<usize,errors::Error> expired=view_source::annotation(annotation,ref mut cursor,deadline,ref mut exact);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(exact==0 && cursor.kind==initial.kind && cursor.begin==initial.begin && cursor.cursor==initial.cursor);
+
+    exact=cost;
+    assert(view_source::annotation(annotation,ref mut cursor,0,ref mut exact).is_ok);
+    assert(exact==0 && cursor.begin==annotation.len-4);
+}
+
 fn void typed_retention_fuel(){
     let values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -664,6 +700,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_annotation_fuel();
+    typed_view_annotation_fuel();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

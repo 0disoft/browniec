@@ -625,19 +625,20 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget com
 // or initialized destination is created on that path.
 fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,bool staged){
-    let bool mutable=word(source,s,b"var");let usize keyword=lexer::next(source,s)?;var usize type=64;
-    var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
+    let bool mutable=word(source,s,b"var");
+    let usize deadline=compile_budget.deadline;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    var usize type=64;
+    var lexer::State look=lexer::snapshot(s);
+    discard lexer::next_with_budget(source,ref mut look,deadline,ref mut compile_budget.fuel)?;
     if(look.kind!=61){
         let usize max_depth=compile_budget.depth;
         if(word(source,s,b"ref")){
             let usize annotation_at=s.begin;
-            type=view_source::annotation(source,s)?;
+            type=view_source::annotation(source,s,deadline,ref mut compile_budget.fuel)?;
             if(max_depth==1){return .err(errors::make(errors::compile_depth_kind(),annotation_at));}
         }else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
-        else{
-            let usize deadline=compile_budget.deadline;
-            type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;
-        }
+        else{type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;}
     }
     if(s.kind!=2 || !lexer::simple(source,s.begin,s.end) || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
     let usize begin=s.begin;let usize end=s.end;

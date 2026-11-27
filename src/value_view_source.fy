@@ -19,11 +19,16 @@ pub fn context::Value value(usize id,usize binding){
     return context::Value{.exact=65,.value=id,.typed=false,.nothing=false,.bottom=false,.binding=binding};
 }
 fn errors::Error wrong(usize at){return errors::make(3,at);}
-pub fn Result<usize,errors::Error> annotation(ref u8[] source,ref mut lexer::State s){
-    let usize at=s.begin;let usize keyword=lexer::word(source,s,b"ref")?;
-    if(s.kind==2 && lexer::equal(source[s.begin..s.end],b"mut")){return .err(wrong(at));}
-    let usize byte=lexer::word(source,s,b"u8")?;
-    let usize open=lexer::punctuation(source,s,91)?;let usize close=lexer::punctuation(source,s,93)?;
+pub fn Result<usize,errors::Error> annotation(ref u8[] source,ref mut lexer::State cursor,
+    usize deadline,ref mut usize fuel){
+    let usize at=cursor.begin;
+    var lexer::State candidate=lexer::snapshot(cursor);
+    discard lexer::word_with_budget(source,ref mut candidate,b"ref",deadline,fuel)?;
+    if(candidate.kind==2 && lexer::equal(source[candidate.begin..candidate.end],b"mut")){return .err(wrong(at));}
+    discard lexer::word_with_budget(source,ref mut candidate,b"u8",deadline,fuel)?;
+    discard lexer::punctuation_with_budget(source,ref mut candidate,91,deadline,fuel)?;
+    discard lexer::punctuation_with_budget(source,ref mut candidate,93,deadline,fuel)?;
+    *cursor=candidate;
     return .ok(type_id());
 }
 pub fn Result<bool,errors::Error> range_ahead_raw(ref u8[] source,ref lexer::State s){
