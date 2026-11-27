@@ -6,6 +6,7 @@ import value_frame_layout as layouts;
 import value_frame_meter as meter;
 import value_roots as roots;
 import buffer_growth as growth;
+import buffer_utf8_scan as utf8;
 import cells as cells;
 import ir as ir;
 import std::bytes as bytes;
@@ -69,6 +70,87 @@ pub fn Result<usize,frames::Error> shutdown(ref mut vec::Vec<views::Pool> pools,
         case .ok(v):{.ok(v)}case .err(e):{.err(failure(e))}
     };
 }
+// Invocation-local continuation. The existing view pool owns the leases;
+// abandoning this cursor leaves them available to normal VM cleanup.
+pub struct Predicate {
+    frames::Token frame;
+    usize destination;
+    u8 op;
+    views::Utf8Scan utf8;
+    views::EqualScan equality;
+}
+fn Predicate predicate(u8 op,usize dst,frames::Token frame){
+    let views::Ticket ticket=views::Ticket{.slot=0,.generation=0};
+    let views::Row row=views::Row{.generation=0,.live=false,.binding=0,.serial=0,
+        .owner_binding=0,.owner_slot=0,.owner_generation=0,.start=0,.length=0};
+    return Predicate{.frame=frame,.destination=dst,.op=op,
+        .utf8=views::Utf8Scan{.ticket=ticket,.source=row,.progress=utf8::start()},
+        .equality=views::EqualScan{.left_ticket=ticket,.left=row,.right_ticket=ticket,.right=row,.offset=0,.active=false}};
+}
+
+pub fn Result<Predicate,frames::Error> begin_predicate(u8 op,usize dst,usize a,usize b,frames::Token current,
+    ref layouts::Plan plan,ref frames::State state,ref vec::Vec<bytes::Buffer> data,
+    ref vec::Vec<views::Pool> pools,ref roots::State store,ref vec::Vec<bytes::Buffer> backing,
+    ref vec::Vec<bytes::Buffer> scratch,ref mut usize fuel){
+    if(dst>=128 || a>=16 || current.frame>=32 || current.generation==0 || vec::len<views::Pool>(pools)!=1 ||
+        (op!=127 && op!=128) || (op==127 && b!=0) || b>=16){return .err(.State);}
+    discard frames::inspect_frame(plan,state,data,current)?;
+    let ref views::Pool pool=vec::at<views::Pool>(pools,0);
+    let usize base=current.frame*16;let usize selected=base+a;
+    let views::Ticket left=switch(views::lookup(pool,store,backing,scratch,selected)){
+        case .ok(v):{v}case .err(e):{return .err(failure(e));}
+    };
+    var Predicate cursor=predicate(op,dst,current);
+    if(op==127){
+        cursor.utf8=switch(views::begin_utf8(pool,store,backing,scratch,left,selected,fuel)){
+            case .ok(v):{v}case .err(e):{return .err(failure(e));}
+        };
+        return .ok(cursor);
+    }
+    let usize right_binding=base+b;
+    let views::Ticket right=switch(views::lookup(pool,store,backing,scratch,right_binding)){
+        case .ok(v):{v}case .err(e):{return .err(failure(e));}
+    };
+    cursor.equality=switch(views::begin_equal(pool,store,backing,scratch,left,selected,right,right_binding,fuel)){
+        case .ok(v):{v}case .err(e):{return .err(failure(e));}
+    };
+    return .ok(cursor);
+}
+
+// True means the instruction has published. False leaves the destination
+// untouched. Each advance scans at most 256 bytes or comparison pairs.
+pub fn Result<bool,frames::Error> step_predicate(ref mut Predicate cursor,frames::Token current,
+    ref vec::Vec<views::Pool> pools,ref roots::State store,ref vec::Vec<bytes::Buffer> backing,
+    ref vec::Vec<bytes::Buffer> scratch,ref mut i64[] registers,usize allowance){
+    if(cursor.frame.frame!=current.frame || cursor.frame.generation!=current.generation ||
+        registers.len!=128 || cursor.destination>=128 || vec::len<views::Pool>(pools)!=1){return .err(.State);}
+    let ref views::Pool pool=vec::at<views::Pool>(pools,0);
+    var Option<bool> result=.none;
+    if(cursor.op==127){
+        let roots::Utf8Status status=switch(views::step_utf8(pool,store,backing,scratch,allowance,ref mut cursor.utf8)){
+            case .ok(v):{v}case .err(e):{return .err(failure(e));}
+        };
+        result=switch(status){
+            case .Pending:{.none}case .Valid:{.some(true)}case .Invalid:{.some(false)}
+        };
+    }else if(cursor.op==128){
+        let roots::EqualStatus status=switch(views::step_equal(pool,store,backing,scratch,allowance,ref mut cursor.equality)){
+            case .ok(v):{v}case .err(e):{return .err(failure(e));}
+        };
+        result=switch(status){
+            case .Pending:{.none}case .Equal:{.some(true)}case .Different:{.some(false)}
+        };
+    }else{return .err(.State);}
+    return switch(result){
+        case .none:{.ok(false)}
+        case .some(value):{
+            cursor.op=0;
+            registers[cursor.destination]=if(value){1}else{0};
+            .ok(true)
+        }
+    };
+}
+
 pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,usize hi,frames::Token current,
     ref layouts::Plan plan,ref frames::State state,ref vec::Vec<bytes::Buffer> data,
     ref mut vec::Vec<views::Pool> pools,ref mut roots::State store,
@@ -76,11 +158,17 @@ pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,u
     ref mut i64[] registers,ref mut usize fuel){
     if(registers.len!=128 || current.frame>=32 || current.generation==0 ||
         vec::len<views::Pool>(pools)!=1 || ((op<105 || op>111) && op!=127 && op!=128)){return .err(.State);}
+    if(op==127 || op==128){
+        if(hi!=0){return .err(.State);}
+        var Predicate cursor=begin_predicate(op,dst,a,b,current,plan,state,data,pools,store,roots,scratch,fuel)?;
+        while(true){if(step_predicate(ref mut cursor,current,pools,store,roots,scratch,registers,256)?){return .ok(0);}}
+        return .err(.State);
+    }
     let usize checked=frames::inspect_frame(plan,state,data,current)?;
     if(op<=106){if(dst>=16 || a>=16 || b>=128 || hi>=128){return .err(.Bounds);}}
     else if(op<=108){if(dst>=16 || a>=16 || b!=0 || hi!=0){return .err(.State);}}
     else if(op==109){if(dst>=16 || a!=0 || b!=0 || hi!=0){return .err(.State);}}
-    else{if(dst>=128 || a>=16 || b>=128 || hi!=0 || ((op==110 || op==127) && b!=0) || (op==128 && b>=16)){return .err(.State);}}
+    else{if(dst>=128 || a>=16 || b>=128 || hi!=0 || (op==110 && b!=0)){return .err(.State);}}
     // Unpack every scalar endpoint before touching a descriptor or root lease.
     let usize lo=if(op==105 || op==106 || op==111){index(registers[b])?}else{0};
     let usize end=if(op==105 || op==106){index(registers[hi])?}else{0};
@@ -99,12 +187,6 @@ pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,u
     if(op==109){return switch(views::close(pool,store,roots,scratch,source,selected)){
         case .ok(v):{.ok(v)}case .err(e):{.err(failure(e))}
     };}
-    if(op==127 || op==128){
-        let bool valid=if(op==127){validate_utf8(pool,store,roots,scratch,source,selected,fuel)?}
-            else{equal(pool,store,roots,scratch,source,selected,base+b,fuel)?};
-        registers[dst]=if(valid){1}else{0};
-        return .ok(0);
-    }
     if(op==110){
         let usize length=switch(views::length(pool,store,roots,scratch,source,selected,fuel)){
             case .ok(v):{v}case .err(e):{return .err(failure(e));}
@@ -155,41 +237,4 @@ pub fn Result<usize,frames::Error> transfer(ref layouts::Plan plan,ref mut frame
     let usize moved=frames::move_read_buffer(plan,state,data,temp,source,destination,store,backing,scratch,fuel)?;
     i=0;while(i<32){if(pool.rows[i].live && pool.rows[i].serial==serial){pool.rows[i].owner_binding=target;}i+=1;}
     return .ok(moved);
-}
-
-fn Result<bool,frames::Error> validate_utf8(ref views::Pool pool,ref roots::State store,
-    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,
-    views::Ticket source,usize selected,ref mut usize fuel){
-    var views::Utf8Scan scan=switch(views::begin_utf8(pool,store,data,scratch,source,selected,fuel)){
-        case .ok(v):{v}case .err(e):{return .err(failure(e));}
-    };
-    while(true){
-        switch(views::step_utf8(pool,store,data,scratch,256,ref mut scan)){
-            case .ok(status):{switch(status){
-                case .Pending:{}case .Valid:{return .ok(true);}case .Invalid:{return .ok(false);}
-            };}
-            case .err(e):{return .err(failure(e));}
-        };
-    }
-    return .err(.State);
-}
-
-fn Result<bool,frames::Error> equal(ref views::Pool pool,ref roots::State store,
-    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,
-    views::Ticket left,usize selected,usize right_binding,ref mut usize fuel){
-    let views::Ticket right=switch(views::lookup(pool,store,data,scratch,right_binding)){
-        case .ok(v):{v}case .err(e):{return .err(failure(e));}
-    };
-    var views::EqualScan scan=switch(views::begin_equal(pool,store,data,scratch,left,selected,right,right_binding,fuel)){
-        case .ok(v):{v}case .err(e):{return .err(failure(e));}
-    };
-    while(true){
-        switch(views::step_equal(pool,store,data,scratch,256,ref mut scan)){
-            case .ok(status):{switch(status){
-                case .Pending:{}case .Equal:{return .ok(true);}case .Different:{return .ok(false);}
-            };}
-            case .err(e):{return .err(failure(e));}
-        };
-    }
-    return .err(.State);
 }

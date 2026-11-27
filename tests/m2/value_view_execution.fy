@@ -225,6 +225,31 @@ fn values::Program bounds(u8 mode){
 fn programs::Program retained(ref values::Program u){
     return switch(programs::retain(u)){case .ok(v):{v}case .err(_):{assert(false);retained(u)}};
 }
+fn void exercise_predicate(u8 op,usize price,frames::Token token,ref programs::Program p,
+    ref frames::State state,ref vec::Vec<bytes::Buffer> data,ref vec::Vec<views::Pool> pools,
+    ref roots::State store,ref vec::Vec<bytes::Buffer> backing,ref vec::Vec<bytes::Buffer> scratch){
+    var i64[128] registers=[-1;128];
+    let usize right=if(op==128){1}else{0};
+    var usize fuel=price-1;
+    assert(!view_runtime::begin_predicate(op,9,0,right,token,programs::layout(p),state,data,
+        pools,store,backing,scratch,ref mut fuel).is_ok);
+    fuel=price;
+    var view_runtime::Predicate pending=switch(view_runtime::begin_predicate(op,9,0,right,token,
+        programs::layout(p),state,data,pools,store,backing,scratch,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(fuel==0);
+    let frames::Token stale=frames::Token{.frame=token.frame,.generation=token.generation+1};
+    assert(!view_runtime::step_predicate(ref mut pending,stale,pools,store,backing,scratch,ref mut registers,1).is_ok);
+    assert(!view_runtime::step_predicate(ref mut pending,token,pools,store,backing,scratch,ref mut registers,0).is_ok);
+    assert(switch(view_runtime::step_predicate(ref mut pending,token,pools,store,backing,scratch,ref mut registers,1)){
+        case .ok(done):{!done}case .err(_):{false}
+    } && registers[9]==-1 && fuel==0);
+    assert(switch(view_runtime::step_predicate(ref mut pending,token,pools,store,backing,scratch,ref mut registers,2)){
+        case .ok(done):{done}case .err(_):{false}
+    } && registers[9]==1 && fuel==0);
+    assert(!view_runtime::step_predicate(ref mut pending,token,pools,store,backing,scratch,ref mut registers,1).is_ok);
+}
 @test fn void zero_fuel_driver_cleanup_releases_live_read_leases_metadata_and_all_backing(){
     let values::Program u=complete();let programs::Program p=retained(ref u);
     let runtime::Budget budget=switch(runtime::budget(ref p,0,limits(),4000000)){
@@ -257,6 +282,22 @@ fn programs::Program retained(ref values::Program u){
     let views::Snapshot held=views::snapshot(vec::at<views::Pool>(ref pools,0));
     assert(held.live==2 && held.roots==1 && !held.closed);
     assert(vec::at<roots::State>(ref stores,0).external==4096 && vec::at<roots::State>(ref stores,0).table.slots[0].reading);
+    exercise_predicate(127,268,token,ref p,vec::at<frames::State>(ref states,0),ref data,ref pools,
+        vec::at<roots::State>(ref stores,0),ref backing,ref rs);
+    exercise_predicate(128,518,token,ref p,vec::at<frames::State>(ref states,0),ref data,ref pools,
+        vec::at<roots::State>(ref stores,0),ref backing,ref rs);
+    // Leave an in-progress predicate and the two live leases for driver cleanup.
+    registers[9]=-1;
+    fuel=518;
+    var view_runtime::Predicate abandoned=switch(view_runtime::begin_predicate(128,9,0,1,token,
+        programs::layout(ref p),vec::at<frames::State>(ref states,0),ref data,ref pools,
+        vec::at<roots::State>(ref stores,0),ref backing,ref rs,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(switch(view_runtime::step_predicate(ref mut abandoned,token,ref pools,
+        vec::at<roots::State>(ref stores,0),ref backing,ref rs,ref mut registers,1)){
+        case .ok(done):{!done}case .err(_):{false}
+    } && fuel==0 && registers[9]==-1);
     fuel=0;
     assert(switch(view_runtime::instruction(111,9,1,1,0,token,programs::layout(ref p),vec::at<frames::State>(ref states,0),
         ref data,ref mut pools,vec::at_mut<roots::State>(ref mut stores,0),ref backing,ref rs,ref mut registers,ref mut fuel)){
@@ -269,6 +310,8 @@ fn programs::Program retained(ref values::Program u){
         ref mut rs,ref mut pools,.err(errors::make(8,71)))){
         case .ok(_):{false}case .err(e):{e.kind==8 && e.offset==71}
     });
+    assert(!view_runtime::step_predicate(ref mut abandoned,token,ref pools,
+        vec::at<roots::State>(ref stores,0),ref backing,ref rs,ref mut registers,2).is_ok && registers[9]==-1);
     let ref roots::State store=vec::at<roots::State>(ref stores,0);
     let views::Snapshot cleared=views::snapshot(vec::at<views::Pool>(ref pools,0));
     assert(fuel==0 && cleared.closed && cleared.live==0 && cleared.roots==0);

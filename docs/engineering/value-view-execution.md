@@ -109,6 +109,27 @@ after one lease closes, same-root and separate-root windows, invalid UTF-8 and
 NUL bytes, empty and unequal ranges, malformed IR and the UTF-8 regression.
 Local receipt: `build/value-bottom-smoke/20261127T153145Z-fb52xvis/receipt.json`.
 
+### Predicate continuation
+
+Opcodes 127 and 128 share an invocation-local start/advance interface. Start
+authenticates the frame and prepays the existing full scan price. Each advance
+checks the frame generation and the lease and consumes at most 256 bytes or
+byte pairs, subject to the caller's allowance. Pending advances leave the bool
+register untouched. The terminal advance writes it once. Abandoning a pending
+scan leaves the existing leases with the invocation, where the normal driver
+cleanup releases them at zero remaining Fuel.
+
+The retained-value VM uses this interface and still drains the operation within
+one instruction dispatch. Scheduling the continuation across Engine steps
+requires connecting the retained-value invocation to the Engine's pending
+machine.
+
+Windows development and /O2 each passed four focused checks in one native
+image. The continuation check covers exact and insufficient Fuel, zero and
+mixed allowances, stale frame generation, a single bool write, and driver
+cleanup with a scan in progress. Local receipt:
+`build/value-bottom-smoke/20261127T160140Z-_z1x9ieh/receipt.json`.
+
 ## Verification and follow-up
 
 The focused runner is `python -B tools/verify-value-view-execution.py`, with
