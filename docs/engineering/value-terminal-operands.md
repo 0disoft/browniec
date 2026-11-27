@@ -27,6 +27,7 @@ exact types on every continuing operand.
 | Final append `ref` source | Preserve the destination loan/effects; require `)`, do not begin another loan or APPEND. |
 | View index or range upper endpoint | Preserve receiver capture and any lower endpoint. Require `]` and omit READ/RANGE. |
 | Slice receiver with both bounds omitted | Require `[..]` without capturing a receiver or emitting a range. |
+| Terminal receiver followed by an explicit index or range bound | Check each explicit operand as `usize` in a private compiler candidate, then preserve the terminal edge. |
 | Slice lower endpoint with the upper bound omitted | Preserve receiver capture. Require `..]` without computing the default length or emitting a range. |
 | Slice lower endpoint followed by an explicit upper bound | Type-check the upper endpoint as `usize` in a private compiler candidate. Keep the original terminal edge and omit every upper-endpoint instruction. |
 
@@ -45,12 +46,12 @@ Buffer mutation observes that those transient loans/views have ended.
 
 ## Grammar and rejection
 
-Terminal receivers with an explicit index or bound and a terminal write index
-still require the remaining unreachable-source checker. A terminal slice
-lower endpoint checks an explicit upper endpoint with the bindings from
-before the lower endpoint. The temporary candidate owns its IR, binding,
-branch and loop state, so nested control in the upper endpoint cannot change
-the emitted program or the already recorded exit.
+A terminal receiver checks explicit indices and range bounds with the bindings
+from before its postfix expression. A terminal slice lower endpoint checks
+an explicit upper endpoint with the bindings from before the lower endpoint.
+The temporary candidate owns its IR, binding, branch and loop state. Calls or
+loop transfers in a checked operand cannot change the emitted program or the
+already recorded exit. A terminal write index still needs this checking path.
 Early bottom cannot repair a missing argument, wrong arity or closing delimiter.
 Ordinary void CALLs remain distinct from bottom. Missing reference prefixes,
 immutable mutation, pins, overlapping loans and unhandled Results still reject.
@@ -106,8 +107,8 @@ Local receipt: `build/value-bottom-smoke/20261127T125915Z-tvsr39sa/receipt.json`
 
 ## Remaining work
 
-General unreachable checking, bottom conditions and subjects, terminal receivers
-with explicit bounds, nonfinal CALL arguments and arbitrary reference composition
+General unreachable checking, bottom conditions and subjects, terminal write
+indices, nonfinal CALL arguments and arbitrary reference composition
 remain open. Fresh loop-carried owners, general aggregates/modules/public
 admission, methods/public AllocError and the runtime/host/isolation/embed/platform
 inventory remain open. No public CLI, cross-platform, allocation-failure or full

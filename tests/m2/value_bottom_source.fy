@@ -95,7 +95,7 @@ fn void terminal_property(ref u8[] input,bool raw,usize expected_drops){
     rejected(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;}).is_ok();}");
     rejected(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;}).len.is_some.unknown;}");
     rejected(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;}).len.is_some();}");
-    rejected(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;})[0];}");
+    value(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;})[0];}");
     rejected(b"module main;fn i32 main(){let dead=(if(true){return 42;}else{return 0;})?;}");
     rejected(b"module main;fn void run(){}fn i32 main(){let dead=run().len;return 42;}");
 }
@@ -248,8 +248,7 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
         terminal_equivalent(
             b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;} ..];}",
             b"module main;fn i32 main(){let b=bytes::empty();let v=bytes::view(ref b);_ = v[if(true){return 42;}else{return 0;}];}",raw);
-        let ref u8[] malformed=b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[.];}";
-        terminal_slice_rejected(malformed,raw);
+        tail_error(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[.];}",raw,3,68);
         i+=1;
     }
 }
@@ -265,6 +264,29 @@ fn void terminal_slice_rejected(ref u8[] input,bool raw){
             b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();while(true){_ = v[if(true){break;}else{continue;} ..];}return 42;}",raw);
         tail_error(b"module main;fn i32 main(){let b=bytes::empty();_ = b.view()[if(true){return 42;}else{return 0;} .. false];}",raw,3,104);
         terminal_slice_rejected(b"module main;fn i32 main(){let b=bytes::empty();_ = b.view()[if(true){return 42;}else{return 0;} .. 1 2];}",raw);
+        i+=1;
+    }
+}
+@test fn void terminal_view_receiver_checks_explicit_indices_and_ranges(){
+    var usize i=0;
+    while(i<2){
+        let bool raw=i==0;
+        terminal_equivalent(
+            b"module main;fn usize bound(usize n){return n+1;}fn i32 main(){let usize n=7;_ = (if(true){return 42;}else{return 0;})[bound(n)];}",
+            b"module main;fn usize bound(usize n){return n+1;}fn i32 main(){let usize n=7;_ = (if(true){return 42;}else{return 0;});}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=7;_ = (if(false){return 0;}else{return 42;})[n..n+1][..n][n..].len;}",
+            b"module main;fn i32 main(){let usize n=7;_ = (if(false){return 0;}else{return 42;});}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();let usize n=7;_ = v[if(true){return 42;}else{return 0;}][n];}",
+            b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();let usize n=7;_ = v[if(true){return 42;}else{return 0;}];}",raw);
+        terminal_equivalent(
+            b"module main;fn i32 main(){let usize n=7;while(true){_ = (if(true){break;}else{continue;})[if(true){continue;}else{break;} .. n];}return 42;}",
+            b"module main;fn i32 main(){let usize n=7;while(true){_ = (if(true){break;}else{continue;});}return 42;}",raw);
+        tail_error(b"module main;fn i32 main(){let usize n=2;_ = (if(true){return 42;}else{return 0;})[false..n];}",raw,3,87);
+        tail_error(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[1..false];}",raw,3,76);
+        tail_error(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[1 2];}",raw,2,70);
+        tail_error(b"module main;fn i32 main(){_ = (if(true){return 42;}else{return 0;})[];}",raw,2,68);
         i+=1;
     }
 }
