@@ -50,6 +50,12 @@ def verify():
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
         'grants': capabilities, 'limits': policy['run'],
     })
+    write('typed-run.json', {
+        'schema': 'brownie.run/0.3', 'entry': {'module': 'main', 'function': 'main'},
+        'requires': [], 'grants': [],
+        'limits': {**policy['run'], 'memory_bytes': 4194304, 'input_bytes': 1,
+                   'fuel': 4000000, 'deadline_ms': 750},
+    })
     write('project.json', {
         'schema': 'brownie.project/0.3', 'name': 'fixture', 'entry': entry,
         'sources': [{'module': 'app', 'path': 'output.brc'}], 'requires': capabilities,
@@ -67,8 +73,8 @@ def verify():
     for profile, flags in [('development', []), ('release', ['--release'])]:
         run(f'{profile}-build', COMPILER, 'build', '--locked', *flags)
         exe = project / 'build/browniec.exe'
-        run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', timeout=30)
-        print(f'PASS {profile}: typed policy compile deadlines, typed input and execution deadlines, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
+        run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json', timeout=30)
+        print(f'PASS {profile}: typed policy compile and Instance preparation, typed input and execution deadlines, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
 if __name__ == '__main__':

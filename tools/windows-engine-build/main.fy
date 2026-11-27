@@ -300,6 +300,49 @@ fn void typed_input_deadline_during_copy(){
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,ref runs::RunConfig foreign){
+    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
+    let usize program=checked_id(engine::compile_value_input(e,guest));
+    assert(!engine::create_instance(e,program,4000000).is_ok);
+    assert(!engine::prepare_policy_value_instance(e,program,foreign,true,b"*").is_ok);
+    assert(!engine::prepare_policy_value_instance(e,program,run,false,b"").is_ok);
+    assert(!engine::prepare_policy_value_instance(e,program,run,true,b"**").is_ok);
+    let usize start=100000000;
+    let usize deadline=start+runs::run_limits(run).deadline_ms*10000;
+    unsafe{bc_typed_test_advance_on_read(start,deadline,4);};
+    expect_compile_timeout(engine::prepare_policy_value_instance(e,program,run,true,b"*"));
+    unsafe{bc_typed_test_restore_clock();};
+    let engine::Snapshot failed=switch(engine::inspect(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(failed.programs==1 && failed.instances==0 && failed.pins==0 && instance_bytes(e)==0);
+    var u8[1] caller=[42;1];
+    let usize first=checked_id(engine::prepare_policy_value_instance(e,program,run,true,ref caller));
+    caller[0]=77;
+    let usize second=checked_id(engine::prepare_policy_value_instance(e,program,run,true,ref caller));
+    caller[0]=0;
+    let usize charge=runs::run_limits(run).memory_bytes;
+    let usize fuel=runs::run_limits(run).fuel;
+    let engine::Event prepared=checked_event(engine::observe(e,first));
+    assert(first==program+1 && instance_bytes(e)==2*charge && prepared.kind==4 && prepared.remaining<fuel);
+    assert(engine::release_program(e,program).is_ok);
+    assert(!engine::prepare_policy_value_instance(e,program,run,true,b"*").is_ok);
+    let engine::Event first_result=checked_event(engine::step_instance(e,first,64));
+    assert(first_result.kind==1 && first_result.value==42 && instance_bytes(e)==charge);
+    let engine::Event second_result=checked_event(engine::step_instance(e,second,64));
+    assert(second_result.kind==1 && second_result.value==77 && second_result.remaining==first_result.remaining);
+    assert(instance_bytes(e)==0 && engine::destroy_instance(e,first).is_ok && engine::destroy_instance(e,second).is_ok);
+    assert(retained_bytes(e)==0);
+
+    let usize plain=checked_id(engine::compile_values(e,value_guest()));
+    let usize expired=checked_id(engine::prepare_policy_value_instance(e,plain,run,false,b""));
+    unsafe{bc_typed_test_advance_on_read(18446744073709551614,18446744073709551614,1);};
+    let engine::Event stopped=checked_event(engine::step_instance(e,expired,64));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(stopped.kind==2 && stopped.diagnostic.code.kind==errors::deadline_kind() && instance_bytes(e)==0);
+    assert(engine::destroy_instance(e,expired).is_ok && engine::release_program(e,plain).is_ok);
+}
+
 @effects(filesystem)
 fn i32 main(){
     retained_value_ownership();
@@ -311,9 +354,11 @@ fn i32 main(){
     typed_input_deadline_during_copy();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
+    let runs::RunConfig typed_run=switch(config::read_run(4,ref ceiling)){case .ok(v):{v}case .err(_):{return 13;}};
     let usize compile_ms=policies::compile_limits(ref ceiling).deadline_ms;
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};
     typed_policy_compile_deadline(ref mut e,compile_ms);
+    typed_policy_instances(ref mut e,ref typed_run,ref run);
     var u8[3072] path=[0;3072];
     let usize length=switch(process::arg(3,ref mut path)){case .ok(v):{v}case .err(_):{return 4;}};
     var u8[2048] raw=[0;2048];

@@ -235,6 +235,14 @@ uint32_t bc_runtime_engine_prepare_host(void *raw,uintptr_t program,const void *
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
  s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,sizeof(bc_host_exchange),(fy_byte_slice){data,length},selected);return finish(e,ticket,s);
 }
+#ifndef BC_ENGINE_SCALAR_PREVIEW
+uint32_t bc_runtime_engine_prepare_policy_value(void *raw,uintptr_t program,const void *run,
+ const uint8_t *data,uintptr_t length,uintptr_t selected){
+ bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
+ /* A zero exchange stride selects typed preparation with no host Exchange. */
+ s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,0,(fy_byte_slice){data,length},selected);return finish(e,ticket,s);
+}
+#endif
 uint32_t bc_runtime_engine_reply_host(void *raw,uintptr_t instance,uintptr_t run,uintptr_t request,
  uint8_t kind,const uint8_t *data,uintptr_t length,uintptr_t total,uintptr_t offset){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;

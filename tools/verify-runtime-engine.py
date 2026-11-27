@@ -358,12 +358,13 @@ def source_copy(path):
             function = 'fn u32 prepare_host_inner('
             variant_check = '    if(program_variants(program)!=1){return contain_execution_fault(m,p,v,outputs);}'
             host_shape = variant_check + '\n    if(vec::len<host_program::Program>(ref program.host)==0)'
-            capacity = '    if(stride==0 || vec::len<Instance>(v)>=vec::capacity<Instance>(v) ||'
+            capacity = ('    if(vec::len<Instance>(v)>=vec::capacity<Instance>(v) ||\n'
+                        '        vec::len<Output>(outputs)>=vec::capacity<Output>(outputs))')
             need(text.count(function) == text.count(host_shape) == text.count(capacity) == 1, 'Host preparation fault anchors changed')
             text = text.replace(function, 'unsafe extern C fn u32 bc_runtime_engine_test_host_prepare_fault(u32 stage);\n' + function, 1)
             text = text.replace(host_shape, host_shape.replace('program_variants(program)',
                                 '(if(unsafe{bc_runtime_engine_test_host_prepare_fault(1)}!=0){let usize zero=0;zero}else{program_variants(program)})'), 1)
-            text = text.replace(capacity, capacity.replace('if(stride', 'if(unsafe{bc_runtime_engine_test_host_prepare_fault(2)}!=0 || stride'), 1)
+            text = text.replace(capacity, capacity.replace('if(vec::len', 'if(unsafe{bc_runtime_engine_test_host_prepare_fault(2)}!=0 || vec::len'), 1)
             owned = 'let Result<usize,u32> bound_input=input_index(inputs,id);'
             bytes_check = 'if(input_bytes::capacity(input)!=current.input_bytes)'
             borrowed = 'let bool bound=input_index(inputs,id).is_ok;'

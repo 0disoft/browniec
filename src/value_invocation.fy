@@ -86,15 +86,10 @@ fn usize place_words(ref places::Requirement place){
 unsafe extern C fn usize width_raw();
 pub fn usize owner_vector_bytes(){return 8*unsafe{width_raw()};}
 
-// Reserve all eagerly allocated backing plus the maximum typed heap. The typed
-// quota includes metadata charges, the array arena, and transient Buffer growth.
-// The fixed term charges actual vector backing independently of guest Fuel.
-pub fn Result<usize,errors::Error> reservation(ref programs::Program program,usize array_limit,
-    growth::Limits limits){
+// Eager backing is charged separately from the typed heap allowance.
+pub fn Result<usize,errors::Error> fixed_reservation(ref programs::Program program){
     if(!programs::present(program)){return .err(errors::make(5,0));}
     let ref ir::Program body=ref programs::code(program).body;
-    let usize arena=if(body.arrays.count!=0 || body.records.count!=0){array_limit}else{0};
-    discard values::budget(program,arena,limits,18446744073709551615)?;
     let lists::Requirement list=lists::requirement(body)?;
     let places::Requirement place=places::requirement(body)?;
     let vec::Vec<arrays::State> empty_arrays_State=vec::empty<arrays::State>();
@@ -117,9 +112,7 @@ pub fn Result<usize,errors::Error> reservation(ref programs::Program program,usi
         vector_bytes(unsafe{ref empty_usize as ptr void},place_words(ref place))+vector_bytes(unsafe{ref empty_frames_State as ptr void},1)+vector_bytes(unsafe{ref empty_roots_State as ptr void},1)+
         vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},32)+vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},1)+2*vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},16)+
         vector_bytes(unsafe{ref empty_views_Pool as ptr void},if(view_runtime::present(body)){1}else{0});
-    let usize cap=if(limits.instance<limits.engine){limits.instance}else{limits.engine};
-    if(cap>18446744073709551615-fixed){return .err(errors::make(13,0));}
-    return .ok(fixed+cap);
+    return .ok(fixed+owner_vector_bytes());
 }
 
 fn Result<vec::Vec<usize>,errors::Error> frame_words(usize first){

@@ -195,8 +195,7 @@ Program memory. For an Engine created with a policy, both entry modes use
 `compile.deadline_ms` for checking and compiling. An explicit earlier
 deadline narrows that ceiling. Source size and emitted instruction, function
 and register limits are also checked against the policy. Individual lowering
-requests remain synchronous. Full typed compile work accounting and
-configured typed Instance preparation remain open.
+requests remain synchronous. Full typed compile work accounting remains open.
 
 The private Engine can adopt an independently verified typed Program. Its
 registry charges the SDK snapshot vector's allocated bytes once at admission.
@@ -209,6 +208,20 @@ exact and one-byte-short retained limits, and a zero retained balance after
 destruction.
 
 ### Engine-owned invocation
+
+A policy-owned Engine can prepare either typed entry shape with
+`prepare_policy_value_instance`. It rechecks the run settings against the
+Engine's policy and requires `main::main` with empty requires and grants.
+The run's memory limit includes eager native backing and the remaining heap
+allowance. The run sets Fuel, Buffer object size, input length and the monotonic
+deadline used during preparation and stepping. The fixed frame, owner and
+descriptor pools require ceilings of at least 32, 32 and 48 respectively.
+
+Preparation copies the input and checks the deadline before publishing the
+Instance, its Program pin and its current memory charge. The Windows Engine
+fixture verifies that an expired preparation leaves all three absent. It also
+verifies two independent inputs to a shared Program, terminal memory refunds
+and Program release while both Instances still hold pins.
 
 A trusted unconfigured Engine can prepare a typed Instance with an explicit
 typed heap ceiling. The Engine reserves the native vector backing and a
