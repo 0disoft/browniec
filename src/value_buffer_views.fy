@@ -16,6 +16,7 @@ pub struct Row { usize generation; bool live; usize binding; usize serial;
 pub struct Pool { Row[32] rows; bool closed; }
 pub struct Snapshot { usize live; usize roots; bool closed; }
 pub struct Utf8Scan { Ticket ticket; Row source; utf8::Progress progress; }
+pub struct EqualScan { Ticket left_ticket; Row left; Ticket right_ticket; Row right; usize offset; bool active; }
 pub enum Error { Fuel; State; Binding; Stale; Capacity; Bounds; Quota; Allocation; }
 pub fn usize capacity(){return 32;}
 pub fn usize metadata_charge(){return 4096;}
@@ -286,13 +287,47 @@ pub fn Result<roots::Utf8Status,Error> step_utf8(ref Pool pool,ref roots::State 
     if(!scan.progress.active || allowance==0){return .err(.State);}
     let ref Row source=ref scan.source;
     let Row row=resolve(pool,store,data,scratch,scan.ticket,source.binding)?;
-    if(row.serial!=source.serial || row.owner_binding!=source.owner_binding ||
-        row.owner_slot!=source.owner_slot || row.owner_generation!=source.owner_generation ||
-        row.start!=source.start || row.length!=source.length){return .err(.State);}
+    if(!same_window(row,*source)){return .err(.State);}
     return switch(roots::scan_utf8(store,data,scratch,row.serial,row.owner_binding,
         token(row),row.start,row.length,allowance,ref mut scan.progress)){
         case .ok(v):{.ok(v)}case .err(e):{.err(root_error(e))}
     };
+}
+fn bool same_window(Row a,Row b){
+    return a.serial==b.serial && a.owner_binding==b.owner_binding && a.owner_slot==b.owner_slot &&
+        a.owner_generation==b.owner_generation && a.start==b.start && a.length==b.length;
+}
+
+fn roots::ReadWindow window(Row row){
+    return roots::ReadWindow{.serial=row.serial,.binding=row.owner_binding,.token=token(row),
+        .start=row.start,.length=row.length};
+}
+
+pub fn Result<EqualScan,Error> begin_equal(ref Pool pool,ref roots::State store,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,
+    Ticket left,usize left_binding,Ticket right,usize right_binding,ref mut usize fuel){
+    discard header(pool)?;
+    let Row a=resolve_prepared(pool,store,data,scratch,left,left_binding)?;
+    let Row b=resolve_prepared(pool,store,data,scratch,right,right_binding)?;
+    let usize max_payload=18446744073709551103;
+    if(a.length>max_payload || b.length>max_payload-a.length){return .err(.Bounds);}
+    discard pay(512+a.length+b.length,fuel)?;
+    return .ok(EqualScan{.left_ticket=left,.left=a,.right_ticket=right,.right=b,.offset=0,.active=true});
+}
+
+pub fn Result<roots::EqualStatus,Error> step_equal(ref Pool pool,ref roots::State store,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,usize allowance,ref mut EqualScan scan){
+    if(!scan.active || allowance==0){return .err(.State);}
+    discard header(pool)?;
+    let Row a=resolve_prepared(pool,store,data,scratch,scan.left_ticket,scan.left.binding)?;
+    let Row b=resolve_prepared(pool,store,data,scratch,scan.right_ticket,scan.right.binding)?;
+    if(!same_window(a,scan.left) || !same_window(b,scan.right)){return .err(.State);}
+    let roots::EqualStatus status=switch(roots::equal_windows(store,data,scratch,window(a),window(b),
+        allowance,ref mut scan.offset)){
+        case .ok(value):{value}case .err(e):{return .err(root_error(e));}
+    };
+    scan.active=switch(status){case .Pending:{true}case .Equal:{false}case .Different:{false}};
+    return .ok(status);
 }
 // Opening prepays bounded close. The last sibling releases the one actual root
 // lease; failed authentication leaves the row live so explicit repair can retry.

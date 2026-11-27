@@ -93,6 +93,21 @@ each, including valid, truncated and empty windows, the exact Fuel boundary,
 malformed operands and normal/terminal lease cleanup. Local receipt:
 `build/value-bottom-smoke/20261127T150937Z-hgo8vm7p/receipt.json`.
 
+## Byte equality
+
+Private opcode 128 (VIEW_EQUAL) reads two live readonly Buffer views and
+defines one fresh bool register. Both view IDs receive independent liveness
+checks. The operation compares exact windows as bytes, including NUL and
+invalid UTF-8. It shares the [leased comparison cursor](value-buffer-views.md#resumable-byte-equality)
+and publishes the bool on completion. The synchronous VM drains the bounded
+cursor. Source lowering, Engine scheduling and mixed backing kinds remain open.
+
+Windows development and /O2 each passed four selected checks in one native
+image. The checks cover exact two-window Fuel, bounded progress, rejection
+after one lease closes, same-root and separate-root windows, invalid UTF-8 and
+NUL bytes, empty and unequal ranges, malformed IR and the UTF-8 regression.
+Local receipt: `build/value-bottom-smoke/20261127T153145Z-fb52xvis/receipt.json`.
+
 ## Verification and follow-up
 
 The focused runner is `python -B tools/verify-value-view-execution.py`, with

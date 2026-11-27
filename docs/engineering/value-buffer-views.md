@@ -110,7 +110,23 @@ and kept the existing allocator probe. Local receipt:
 
 The [private VIEW_UTF8 instruction](value-view-execution.md#utf-8-validation)
 uses this scanner through [private source lowering](value-view-source.md#utf-8-predicate).
-Input-backed scans and dynamic equality remain open.
+Input-backed scans remain open.
+
+## Resumable byte equality
+
+The two selected readonly Buffer windows may share a root or refer to
+different roots. The cursor records both exact tickets and windows. Each
+advance reauthenticates both leases and ranges before reading at most 256
+byte pairs or the caller's allowance, whichever is smaller. Matching steps
+commit the new offset. A stale ticket or zero allowance leaves it unchanged.
+
+Starting the comparison prepays 512 metadata Fuel plus both window lengths,
+including unequal lengths and early mismatches. The registry retains no extra
+lease and allocates no payload storage. The caller keeps both existing
+descriptors live and may abandon the cursor before closing them.
+
+The [private VIEW_EQUAL instruction](value-view-execution.md#byte-equality)
+uses this cursor.
 
 ## Verification and remaining integration
 

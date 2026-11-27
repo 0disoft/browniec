@@ -120,9 +120,9 @@ pub fn Result<Step,errors::Error> instruction_views(ref programs::Program progra
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}
         };return .ok(Step{.pc=pc+1,.remaining=remaining});
     }
-    if((op>=105 && op<=111) || op==127){
+    if((op>=105 && op<=111) || op==127 || op==128){
         var usize i=5;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}
-        if(op==127 && body.code[code+4]!=0){return .err(errors::make(5,offset));}
+        if((op==127 || op==128) && body.code[code+4]!=0){return .err(errors::make(5,offset));}
         switch(views::instruction(op,dst,a,b as usize,body.code[code+4] as usize,current,plan,state,data,
             pools,owned,roots,root_scratch,registers,ref mut remaining)){
             case .ok(_):{}case .err(e):{return .err(failure(e,offset));}

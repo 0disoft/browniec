@@ -356,3 +356,93 @@ fn values::Program utf8_windows(){
     plain.return_types[0]=1;
     assert(!verifier::inspect(ref plain).is_ok);
 }
+
+fn roots::State open_roots(ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> scratch,ref mut usize fuel){
+    return switch(roots::open(data,scratch,limits(),fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);open_roots(data,scratch,fuel)}
+    };
+}
+fn views::Pool open_views(ref mut roots::State store,ref vec::Vec<bytes::Buffer> data,
+    ref vec::Vec<bytes::Buffer> scratch,ref mut usize fuel){
+    return switch(views::open(store,data,scratch,limits(),fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);open_views(store,data,scratch,fuel)}
+    };
+}
+fn views::Ticket ticket(Result<views::Ticket,views::Error> r){
+    return switch(r){case .ok(v):{v}case .err(_):{assert(false);views::Ticket{.slot=32,.generation=0}}};
+}
+fn views::EqualScan scan(Result<views::EqualScan,views::Error> r){
+    return switch(r){case .ok(v):{v}case .err(_):{assert(false);scan(r)}};
+}
+fn u8 status(Result<roots::EqualStatus,views::Error> r){
+    return switch(r){
+        case .ok(x):{switch(x){case .Pending:{0}case .Equal:{1}case .Different:{2}}}
+        case .err(_):{3}
+    };
+}
+@test fn void equality_prepays_both_windows_and_reauthenticates_after_pause(){
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    var usize fuel=1000000;
+    var roots::State store=open_roots(ref mut data,ref mut scratch,ref mut fuel);
+    var u8[516] payload=[255;516];
+    payload[257]=0;
+    let usize first=switch(roots::insert(ref mut store,ref mut data,ref mut scratch,0,ref payload,limits(),ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);0}
+    };
+    payload[0]=1;payload[515]=2;
+    let usize second=switch(roots::insert(ref mut store,ref mut data,ref mut scratch,1,ref payload,limits(),ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);0}
+    };
+    var views::Pool pool=open_views(ref mut store,ref data,ref scratch,ref mut fuel);
+    let views::Ticket a=ticket(views::begin(ref mut pool,ref mut store,ref data,ref scratch,first,0,2,1,515,ref mut fuel));
+    let views::Ticket b=ticket(views::begin(ref mut pool,ref mut store,ref data,ref scratch,second,1,3,1,515,ref mut fuel));
+    let views::Ticket c=ticket(views::range(ref mut pool,ref mut store,ref data,ref scratch,b,3,4,0,513,ref mut fuel));
+    let usize charged=store.ledger.used;
+    fuel=1539;
+    assert(!views::begin_equal(ref pool,ref store,ref data,ref scratch,a,2,b,3,ref mut fuel).is_ok && fuel==1539);
+    fuel=1540;
+    var views::EqualScan progress=scan(views::begin_equal(ref pool,ref store,ref data,ref scratch,a,2,b,3,ref mut fuel));
+    assert(fuel==0 && status(views::step_equal(ref pool,ref store,ref data,ref scratch,1000,ref mut progress))==0);
+    assert(progress.offset==256);
+    assert(status(views::step_equal(ref pool,ref store,ref data,ref scratch,0,ref mut progress))==3 && progress.offset==256);
+    assert(status(views::step_equal(ref pool,ref store,ref data,ref scratch,255,ref mut progress))==0 && progress.offset==511);
+    assert(status(views::step_equal(ref pool,ref store,ref data,ref scratch,3,ref mut progress))==1 && progress.offset==514);
+    assert(!progress.active && store.ledger.used==charged);
+
+    fuel=1539;
+    var views::EqualScan shorter=scan(views::begin_equal(ref pool,ref store,ref data,ref scratch,a,2,c,4,ref mut fuel));
+    assert(fuel==0 && status(views::step_equal(ref pool,ref store,ref data,ref scratch,1,ref mut shorter))==2 && shorter.offset==0);
+    fuel=1540;
+    var views::EqualScan stale=scan(views::begin_equal(ref pool,ref store,ref data,ref scratch,a,2,b,3,ref mut fuel));
+    assert(status(views::step_equal(ref pool,ref store,ref data,ref scratch,1,ref mut stale))==0);
+    assert(views::close(ref mut pool,ref mut store,ref data,ref scratch,b,3).is_ok);
+    assert(status(views::step_equal(ref pool,ref store,ref data,ref scratch,1000,ref mut stale))==3 && stale.offset==1);
+    assert(views::shutdown(ref mut pool,ref mut store,ref data,ref scratch).is_ok);
+    assert(roots::drain(ref mut store,ref mut data,ref mut scratch).is_ok && store.ledger.used==0);
+}
+
+@test fn void equality_vm_proves_both_view_operands_and_publishes_the_boolean(){
+    var values::Program u=base();
+    let usize yes=ok(ir::boolean(ref mut u.body,true,71));
+    discard window(ref mut u,105,0,0,1,2);
+    discard window(ref mut u,105,1,0,3,4);
+    discard window(ref mut u,105,2,0,2,3);
+    discard window(ref mut u,106,3,2,1,1);
+    let usize same=scalar(ref mut u,128,2,0,1);
+    check(ref mut u,same,yes);
+    let usize different=scalar(ref mut u,128,2,0,2);
+    check(ref mut u,different,8);
+    let usize empty=scalar(ref mut u,128,2,3,3);
+    check(ref mut u,empty,yes);
+    close(ref mut u,0);
+    close(ref mut u,1);
+    close(ref mut u,2);
+    close(ref mut u,3);
+    done(ref mut u);runs(ref u);
+    var values::Program bad=u;
+    corrupt(ref mut bad,128,3,15);rejected(ref bad);
+    bad=u;corrupt(ref mut bad,128,2,15);rejected(ref bad);
+    bad=u;corrupt(ref mut bad,128,4,1);rejected(ref bad);
+    bad=u;corrupt(ref mut bad,128,1,8);rejected(ref bad);
+}

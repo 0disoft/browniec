@@ -23,6 +23,8 @@ pub struct State {
 }
 pub enum Error { Fuel; State; Binding; Serial; Owners; Quota; Allocation; Bounds; }
 pub enum Utf8Status { Pending; Valid; Invalid; }
+pub struct ReadWindow { usize serial; usize binding; owners::Token token; usize start; usize length; }
+pub enum EqualStatus { Pending; Equal; Different; }
 pub struct Snapshot { usize count; usize used; usize peak; usize next; bool closed; }
 // Logical policy charges, not native sizeof/RAM. Setup includes bounded failure
 // sweeping of all sixteen roots, without guest code or further Fuel admission.
@@ -207,6 +209,40 @@ pub fn Result<Utf8Status,Error> scan_utf8(ref State s,ref vec::Vec<bytes::Buffer
         case .err(e):{switch(e){case .Utf8:{.ok(.Invalid)}case .State:{.err(.State)}case .Token:{.err(.State)}}}
     };
 }
+fn Result<usize,Error> read_window_prepared(ref State s,ref vec::Vec<bytes::Buffer> roots,
+    usize count,ReadWindow window){
+    let usize i=resolve_prepared(s,roots,count,window.serial,window.binding,false)?;
+    let Row row=s.rows[i];
+    let owners::Owner owner=s.table.slots[row.slot];
+    if(row.slot!=window.token.slot || row.generation!=window.token.generation || !owner.reading){
+        return .err(.State);
+    }
+    if(window.start>owner.length || window.length>owner.length-window.start){return .err(.Bounds);}
+    return .ok(i);
+}
+
+pub fn Result<EqualStatus,Error> equal_windows(ref State s,ref vec::Vec<bytes::Buffer> roots,
+    ref vec::Vec<bytes::Buffer> scratch,ReadWindow left,ReadWindow right,usize allowance,ref mut usize offset){
+    if(allowance==0 || *offset>left.length || *offset>right.length){return .err(.State);}
+    let usize count=ready(s,roots,scratch)?;
+    let usize a=read_window_prepared(s,roots,count,left)?;
+    let usize b=read_window_prepared(s,roots,count,right)?;
+    if(left.length!=right.length){return .ok(.Different);}
+
+    let ref u8[] first=bytes::view(vec::at<bytes::Buffer>(roots,a));
+    let ref u8[] second=bytes::view(vec::at<bytes::Buffer>(roots,b));
+    let usize limit=if(allowance<256){allowance}else{256};
+    let usize remaining=left.length-*offset;
+    let usize end=*offset+if(limit<remaining){limit}else{remaining};
+    var usize at=*offset;
+    while(at<end){
+        if(first[left.start+at]!=second[right.start+at]){return .ok(.Different);}
+        at+=1;
+    }
+    *offset=end;
+    return .ok(if(end==left.length){.Equal}else{.Pending});
+}
+
 // Input is copied from a trusted native borrow, never a supplied owner word or
 // descriptor. All fallible construction is staged; rejection publishes no root.
 pub fn Result<usize,Error> insert(ref mut State s,ref mut vec::Vec<bytes::Buffer> roots,

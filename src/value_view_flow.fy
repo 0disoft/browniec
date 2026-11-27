@@ -66,8 +66,8 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         }else if(op==112){
             if(origins[b]==0){return .err(invalid(pc));}
             let usize checked=unpinned(ref origins,a,pc)?;
-        }else if(op==110 || op==111 || op==127){
-            if(origins[a]==0){return .err(invalid(pc));}
+        }else if(op==110 || op==111 || op==127 || op==128){
+            if(origins[a]==0 || (op==128 && origins[b]==0)){return .err(invalid(pc));}
         }else if(op==88 && unit.catalog.nodes[values::type_id(unit,a)].kind==4){
             let usize checked=unpinned(ref origins,dst,pc)?;
             i=0;while(i<16){if((origins[i]&bit(a))!=0){origins[i]=(origins[i]^bit(a))|bit(dst);}i+=1;}
@@ -134,7 +134,7 @@ pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::
             if(unit.parameters[unit.body.register_starts[f]+arg]>=17){needed=true;}arg+=1;
         }
         while(pc<unit.body.ends[f]){let usize at=pc*8;let u8 op=unit.body.code[at];
-            if(op>=105 && op<=114){needed=true;break;}
+            if(values::view_operation(op)){needed=true;break;}
             if(op==9 || op==93){let usize map=unit.body.code[at+3] as usize;arg=0;
                 while(arg<unit.body.call_arities[map] as usize){
                     if(unit.body.call_args[map*8+arg]>=224){needed=true;}arg+=1;
