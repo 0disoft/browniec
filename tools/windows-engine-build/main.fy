@@ -403,12 +403,18 @@ fn void typed_nested_lowering_fuel(){
     let usize cost=allowance-remaining;
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
-    // The outer return's assignment lookahead spends lexer Fuel after the
-    // nested expression. Subtract it along with the subsequent metadata batches.
-    let ref u8[] tail=b"return 0;}";
+    // Subtract the lexer visits on the inner semicolon and the outer return
+    // so the remaining allowance can end one unit short of a nested batch.
+    let ref u8[] tail=b";}return 0;}";
     var lexer::State cursor=lexer::empty();
     assert(lexer::next(tail,ref mut cursor).is_ok);
     var usize tail_fuel=budget::limit();
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    assert(lexer::next(tail,ref mut cursor).is_ok);
+    var lexer::State look=cursor;
+    assert(lexer::next_metered(tail,ref mut look,0,ref mut tail_fuel).is_ok);
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    assert(lexer::next(tail,ref mut cursor).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     var usize offered=cost-(budget::limit()-tail_fuel)-1;
     while(offered>=budget::limit()){
@@ -454,6 +460,10 @@ fn void typed_statement_fuel(){
     typed_statement_terminator_fuel(declaration,declaration.len-tail.len);
     typed_statement_terminator_fuel(scalar,scalar.len-tail.len);
     typed_statement_terminator_fuel(view,view.len-tail.len);
+    let ref u8[] returned=b"module main;fn i32 main(){return 42; /* counted trivia */ }";
+    let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
+    typed_statement_terminator_fuel(returned,returned.len-tail.len);
+    typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
 }
 
 fn void typed_annotation_fuel(){

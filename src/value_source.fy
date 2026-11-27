@@ -1128,14 +1128,14 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         terminal=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,59,staged)?==256;
     }else if(word(source,s,b"return")){
         state.reads=0;state.writes=0;
-        discard lexer::next(source,s)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         let usize result=plan.results[f];var context::Value value=context::nothing();
         if(result!=0){value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,result-1,1,0,staged)?;}
         else if(s.kind!=59){
             value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
             if(!value.bottom){return .err(wrong(at));}
         }
-        discard lexer::punctuation(source,s,59)?;
+        discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
         if(!value.bottom){
             if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_return(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
@@ -1145,10 +1145,10 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         }
         terminal=true;
     }else if(word(source,s,b"_")){
-        discard lexer::next(source,s)?;
-        discard lexer::punctuation(source,s,61)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::punctuation_with_budget(source,s,61,deadline,ref mut compile_budget.fuel)?;
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
-        discard lexer::punctuation(source,s,59)?;
+        discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
         terminal=value.bottom;
         if(!terminal){discard context::discard_value(unit,state,value,at)?;}
     }else{
@@ -1156,7 +1156,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
         terminal=value.bottom;
         if(terminal){
-            if(s.kind==59){discard lexer::next(source,s)?;}
+            if(s.kind==59){discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
         }else{
             if(yields && s.kind==125 && !value.nothing){
                 discard context::publish(unit,state,output,value,at)?;
@@ -1166,7 +1166,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
                 if(value.typed && must_use_result(ref unit.catalog,value.exact)){return .err(errors::make(18,at));}
                 return .err(wrong(at));
             }
-            discard lexer::punctuation(source,s,59)?;
+            discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
         }
     }
     if(diagnose_tail && terminal && has_statement_tail(s)){
