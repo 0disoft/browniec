@@ -101,6 +101,19 @@ pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Progra
     if(input.binding==64){discard bindings::close_view(unit,state,input.value,at)?;}
     return .ok(context::scalar(type,result));
 }
+// The left operand has already been captured before evaluating the right.
+pub fn Result<context::Value,errors::Error> equal(ref mut values::Program unit,
+    ref mut bindings::State state,usize left,context::Value right,usize exact,usize at){
+    let usize type=context::intern(unit,1,2,0,at)?;
+    if(right.bottom){return .ok(context::bottom_with_type(type));}
+    if(!reference(right)){return .err(wrong(at));}
+    discard context::expected(context::scalar(type,0),exact,at)?;
+    discard bindings::authenticate(unit,state,at)?;
+    let usize result=views::scalar(unit,ref state.views,128,left,right.value,at)?;
+    if(right.binding==64){discard bindings::close_view(unit,state,right.value,at)?;}
+    discard bindings::close_view(unit,state,left,at)?;
+    return .ok(context::scalar(type,result));
+}
 pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program unit,ref mut bindings::State state,
     usize receiver,usize lo,usize hi,bool range,usize at){
     let usize authenticated=bindings::authenticate(unit,state,at)?;

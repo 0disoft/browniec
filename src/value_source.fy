@@ -20,7 +20,6 @@ import value_source_headers as headers;
 import functions as signatures;
 import slice_result_source_origins as reference_origins;
 import lexer as lexer;
-import text_source as text_source;
 import locals as locals;
 import ir as ir;
 import types as types;
@@ -1454,6 +1453,68 @@ fn Result<context::Value,errors::Error> constructor_staged(ref u8[] source,ref m
     }return call_work::constructor_result(ref w);
 }
 
+fn Result<usize,errors::Error> check_dead_text_argument(ref u8[] source,ref mut lexer::State s,
+    ref values::Program unit,ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref vec::Vec<bindings::Snapshot> paths,ref looping::State flow,ref vec::Vec<bindings::Snapshot> entry,
+    usize depth,bool staged){
+    let usize at=s.begin;
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<looping::State> loops=vec::empty<looping::State>();
+    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
+    discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
+    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    var bindings::State candidate_state=*state;
+    discard branches::select(candidate,ref mut candidate_state,entry,0,at)?;
+    let context::Value argument=expression(source,s,candidate,ref mut candidate_state,table,plan,
+        ref mut fork_paths,candidate_flow,65,1,depth,staged)?;
+    if(!argument.bottom && !view_source::reference(argument)){return .err(wrong(at));}
+    return .ok(0);
+}
+
+fn Result<context::Value,errors::Error> text_predicate(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged,
+    ref mut evaluation::Scratch scratch){
+    let usize at=s.begin;
+    discard lexer::word(source,s,b"text")?;
+    discard lexer::punctuation(source,s,58)?;
+    discard lexer::punctuation(source,s,58)?;
+    let bool compare=word(source,s,b"equal");
+    discard lexer::word(source,s,if(compare){b"equal"}else{b"valid_utf8"})?;
+    discard lexer::punctuation(source,s,40)?;
+
+    var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    if(compare){discard save_before_operand(source,s,state,ref mut entry,true)?;}
+    let context::Value first=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
+    if(!compare){
+        discard lexer::punctuation(source,s,41)?;
+        return view_source::validate_utf8(unit,state,first,exact,at);
+    }
+
+    discard lexer::punctuation(source,s,44)?;
+    if(first.bottom){
+        discard check_dead_text_argument(source,s,unit,state,table,plan,paths,flow,ref entry,depth+1,staged)?;
+        discard branches::release(ref mut entry,0,at)?;
+        discard lexer::punctuation(source,s,41)?;
+        let usize type=context::intern(unit,1,2,0,at)?;
+        return .ok(context::bottom_with_type(type));
+    }
+    discard branches::release(ref mut entry,0,at)?;
+    let usize left=view_source::capture(unit,state,first,at)?;
+    let context::Value right=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
+    discard lexer::punctuation(source,s,41)?;
+    return view_source::equal(unit,state,left,right,exact,at);
+}
+
+fn Result<context::Value,errors::Error> text_predicate_raw(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth){
+    var evaluation::Scratch scratch=evaluation::scratch();
+    return text_predicate(source,s,unit,state,table,plan,paths,flow,exact,depth,false,ref mut scratch);
+}
+
 // Keep non-recursive ownership/CFG service temporaries off every live operand
 // frame. The raw fast paths above likewise never enter the stateful driver.
 fn Result<context::Value,errors::Error> evaluation_leaf(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -1465,10 +1526,7 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref u8[] source,ref mut 
             var lexer::State look=lexer::snapshot(s);
             discard lexer::next(source,ref mut look)?;
             if(look.kind==58){
-                let usize at=text_source::begin(source,s)?;
-                let context::Value input=evaluate_inner(source,s,unit,state,table,plan,paths,flow,65,1,w.depth+1,0,true,scratch)?;
-                discard lexer::punctuation(source,s,41)?;
-                return view_source::validate_utf8(unit,state,input,w.exact,at);
+                return text_predicate(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true,scratch);
             }
         }
         return primary_raw(source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
@@ -1519,10 +1577,7 @@ fn Result<context::Value,errors::Error> primary_raw(ref u8[] source,ref mut lexe
         var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
         if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
         if(look.kind==58 && word(source,s,b"text")){
-            let usize at=text_source::begin(source,s)?;
-            let context::Value input=expression(source,s,unit,state,table,plan,paths,flow,65,1,depth+1,staged)?;
-            discard lexer::punctuation(source,s,41)?;
-            return view_source::validate_utf8(unit,state,input,exact,at);
+            return text_predicate_raw(source,s,unit,state,table,plan,paths,flow,exact,depth);
         }
         if(look.kind==40){let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
             let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};

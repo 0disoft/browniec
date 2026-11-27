@@ -300,10 +300,11 @@ pub fn Result<usize,errors::Error> close(ref mut values::Program unit,ref mut St
 }
 pub fn Result<usize,errors::Error> scalar(ref mut values::Program unit,ref State state,
     u8 op,usize source,usize index,usize at){
-    if(op!=110 && op!=111 && op!=127){return .err(invalid(at));}
+    if(op!=110 && op!=111 && op!=127 && op!=128){return .err(invalid(at));}
     let usize mask=roots(state,source,at)?;let usize f=authenticate(unit,state,at)?;
-    if(op!=111){if(index!=0){return .err(invalid(at));}}
-    else{let usize checked=scalar_register(unit,f,index,at)?;}
+    if(op==111){discard scalar_register(unit,f,index,at)?;}
+    else if(op==128){discard roots(state,index,at)?;}
+    else if(index!=0){return .err(invalid(at));}
     let usize room=capacity(unit,1,at)?;let usize dst=unit.body.registers;
     if(dst==128){return .err(errors::make(4,at));}
     if(unit.body.types[dst]!=0 || unit.body.slots[dst] || unit.parameters[dst]!=0 ||

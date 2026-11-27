@@ -7,6 +7,9 @@ import verifier as verifier;
 import vm as vm;
 
 fn void run(ref u8[] input,usize expected_scans,bool raw){
+    run_predicate(input,127,expected_scans,raw);
+}
+fn void run_predicate(ref u8[] input,u8 op,usize expected_scans,bool raw){
     let Result<values::Program,errors::Error> compiled=if(raw){source::compile_raw(input)}else{source::compile(input)};
     switch(compiled){
         case .err(_):{assert(false);}
@@ -14,7 +17,7 @@ fn void run(ref u8[] input,usize expected_scans,bool raw){
             var usize scans=0;
             var usize pc=0;
             while(pc<unit.body.count){
-                if(unit.body.code[pc*8]==127){scans+=1;}
+                if(unit.body.code[pc*8]==op){scans+=1;}
                 pc+=1;
             }
             assert(scans==expected_scans && verifier::inspect_values(ref unit).is_ok);
@@ -42,4 +45,31 @@ fn void run(ref u8[] input,usize expected_scans,bool raw){
     assert(!source::compile(b"module main;fn i32 main(){let b=bytes::empty();_ = text::valid_utf8(b);return 42;}").is_ok);
     assert(!source::compile(b"module main;fn i32 main(){let b=bytes::empty();_ = text::valid_utf8(ref mut b);return 42;}").is_ok);
     assert(!source::compile(b"module main;fn i32 main(){let b=bytes::empty();return text::valid_utf8(b.view());}").is_ok);
+}
+
+@test fn void text_equality_compares_exact_windows_and_releases_temporaries(){
+    let ref u8[] guest=b"module main;fn i32 main(){var b=bytes::empty();_ = b.push(255);_ = b.push(0);_ = b.push(255);{let v=b.view();if(!text::equal(v[..1],v[2..]) || text::equal(v[..1],v[1..2]) || text::equal(v[..1],v[..2])){return 0;}}if(!text::equal(b.view()[3..],bytes::view(ref bytes::empty()))){return 0;}b.write(0,42);return b.read(0) as i32;}";
+    run_predicate(guest,128,4,false);
+    run_predicate(guest,128,4,true);
+}
+
+@test fn void text_equality_keeps_the_original_left_view_during_right_evaluation(){
+    let ref u8[] guest=b"module main;fn i32 main(){var a=bytes::empty();var b=bytes::empty();_ = a.push(42);_ = b.push(7);var ref u8[] v=a.view();let same=text::equal(v,if(true){v=b.view();a.view()}else{v=b.view();a.view()});a.write(0,42);if(same && v[0]==7){return a.read(0) as i32;}return 0;}";
+    run_predicate(guest,128,1,false);
+    run_predicate(guest,128,1,true);
+}
+
+fn void reject_equality(ref u8[] input){
+    assert(!source::compile(input).is_ok);
+}
+
+@test fn void text_equality_preserves_terminal_exits_and_checks_types(){
+    let ref u8[] left=b"module main;fn i32 main(){let b=bytes::empty();_ = text::equal(if(true){return 42;}else{return 0;},b.view());}";
+    let ref u8[] right=b"module main;fn i32 main(){let b=bytes::empty();let v=b.view();_ = text::equal(v,if(true){return 42;}else{return 0;});}";
+    run_predicate(left,128,0,false);
+    run_predicate(left,128,0,true);
+    run_predicate(right,128,0,false);
+    reject_equality(b"module main;fn i32 main(){_ = text::equal(if(true){return 42;}else{return 0;},3);}");
+    reject_equality(b"module main;fn i32 main(){let b=bytes::empty();_ = text::equal(b.view(),ref mut b);return 42;}");
+    reject_equality(b"module main;fn i32 main(){let b=bytes::empty();return text::equal(b.view(),b.view());}");
 }

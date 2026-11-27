@@ -100,7 +100,8 @@ defines one fresh bool register. Both view IDs receive independent liveness
 checks. The operation compares exact windows as bytes, including NUL and
 invalid UTF-8. It shares the [leased comparison cursor](value-buffer-views.md#resumable-byte-equality)
 and publishes the bool on completion. The synchronous VM drains the bounded
-cursor. Source lowering, Engine scheduling and mixed backing kinds remain open.
+cursor. [Source lowering](value-view-source.md#byte-equality) uses this
+instruction. Engine scheduling and mixed backing kinds remain open.
 
 Windows development and /O2 each passed four selected checks in one native
 image. The checks cover exact two-window Fuel, bounded progress, rejection

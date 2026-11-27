@@ -17,10 +17,19 @@ runner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(runner)
 
 
-def discover():
+def discover(selection):
+    if selection == 'text':
+        runner.MODULES = {'value_view_utf8_source': None}
+        expected = runner.discover()
+        assert len(expected) == 6
+        return expected
     runner.MODULES = {
         'value_view_source': None,
-        'value_view_utf8_source': None,
+        'value_view_utf8_source': [
+            'text_predicate_checks_selected_views_and_closes_temporaries',
+            'text_predicate_handles_calls_loops_and_terminal_arguments',
+            'text_predicate_requires_readonly_byte_views_and_bool_contexts',
+        ],
         'value_buffer_copy': None,
         'value_buffer_source': None,
         'value_view_execution': None,
@@ -40,15 +49,16 @@ def discover():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
+    parser.add_argument('--selection', choices=['views', 'text'], default='views')
     parser.add_argument('--discover', action='store_true')
     args = parser.parse_args()
     if not __debug__:
         raise SystemExit('Run without Python -O: verification assertions must remain enabled.')
-    expected = discover()
+    expected = discover(args.selection)
     if args.discover:
         print(json.dumps(sorted(expected), indent=2))
         return
-    directory = 'build/value-view-source'
+    directory = 'build/value-view-source' if args.selection == 'views' else 'build/value-view-source/text'
     profiles = ['development', 'release'] if args.profile == 'all' else [args.profile]
     for profile in profiles:
         output = ROOT / directory / profile

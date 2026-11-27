@@ -244,3 +244,19 @@ raw compilation, loops and calls, terminal arguments, temporary lease cleanup
 and typed rejection. The smoke driver adds diagnostics only on assertion
 failure. Local receipt:
 `build/value-bottom-smoke/20261127T152222Z-d66ll7dv/receipt.json`.
+
+## Byte equality
+
+The private retained-value compiler lowers `text::equal(left, right)` to
+[VIEW_EQUAL](value-view-execution.md#byte-equality). Both operands are
+`ref u8[]` and evaluate once in source order. A named left operand is captured
+before right-side evaluation, so reassignment of the name cannot change the
+comparison's selected bytes. Successful comparison closes its anonymous
+operands. An early exit preserves the existing cleanup path and emits no
+comparison. A terminal left argument still requires a well-typed right argument.
+
+Windows development and /O2 each passed six selected source checks in one
+native image. The checks cover selected windows, left-to-right capture during
+rebinding, temporary cleanup, both compiler paths, terminal operands, type
+rejection and the UTF-8 regressions. Local receipt:
+`build/value-bottom-smoke/20261127T155149Z-qk3jfj61/receipt.json`.
