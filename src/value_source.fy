@@ -981,7 +981,7 @@ fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=block(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,f,depth+1,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
-    if(!terminal){discard looping::transfer(candidate,ref mut candidate_state,ref mut fork_paths,candidate_flow,false,at)?;}
+    if(!terminal){discard looping::transfer_with_budget(candidate,ref mut candidate_state,ref mut fork_paths,candidate_flow,false,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(0);
 }
 
@@ -1038,13 +1038,13 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
-    if(!terminal){let usize repeated=looping::transfer(unit,state,paths,flow,false,at)?;}
+    if(!terminal){let usize repeated=looping::transfer_with_budget(unit,state,paths,flow,false,at,deadline,ref mut compile_budget.fuel)?;}
     if(classic){
         let bool reachable=looping::post(unit,state,paths,flow,at)?;
         if(reachable){
             if(has_post){var lexer::State cursor=lexer::snapshot(ref post);
                 let usize emitted=assignment(compile_budget,source,ref mut cursor,unit,state,table,plan,paths,flow,41,staged)?;}
-            let usize repeated=looping::repeat(unit,state,paths,flow,at)?;
+            let usize repeated=looping::repeat_with_budget(unit,state,paths,flow,at,deadline,ref mut compile_budget.fuel)?;
         }
     }
     let usize inferred=looping::infer(unit,paths,flow,condition,guard,at)?;
@@ -1086,7 +1086,7 @@ fn Result<usize,errors::Error> diagnose_after_transfer(ref mut LowerBudget compi
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool leave,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
-    discard looping::transfer(unit,state,paths,flow,leave,at)?;
+    discard looping::transfer_with_budget(unit,state,paths,flow,leave,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard bindings::select_path(unit,state,ref before,at)?;
     return diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
@@ -1208,7 +1208,7 @@ fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u
             if(has_statement_tail(s)){
                 discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
             }
-            let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
+            let usize jumped=looping::transfer_with_budget(unit,state,paths,flow,leave,at,compile_budget.deadline,ref mut compile_budget.fuel)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,true)?;
@@ -1251,7 +1251,7 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref mut LowerBudget compil
             if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
             }
-            let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
+            let usize jumped=looping::transfer_with_budget(unit,state,paths,flow,leave,at,compile_budget.deadline,ref mut compile_budget.fuel)?;terminal=true;
         }
         else if(word(source,s,b"if") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,diagnose_tail)?;

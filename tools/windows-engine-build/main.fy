@@ -7,6 +7,7 @@ import cli_run_configuration as config;
 import anchored_source_loader as anchors;
 import project_manifest as manifests;
 import std::bytes as bytes;
+import std::vec as vec;
 import std::process as process;
 import value_source as value_source;
 import value_program as value_program;
@@ -25,6 +26,7 @@ import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
 import value_source_bindings as bindings;
+import value_source_loops as loops;
 import value_view_bindings as view_bindings;
 import value_source_functions as formals;
 import value_source_propagation as propagation;
@@ -898,6 +900,45 @@ fn void typed_standalone_block_budget(){
     expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel+2*scope_cleanup_fuel(0,0));
 }
 
+fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    unit.catalog.count=1;
+    unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+    var bindings::State state=bindings::empty();
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var loops::State flow=loops::empty();
+    assert(loops::begin(ref unit,ref mut state,ref mut paths,ref mut flow,0,classic,17).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,0).is_ok);
+    assert(bindings::declare(ref unit,ref mut state,b"owner",0,5,0,0).is_ok);
+
+    let usize batch=budget::limit();
+    var usize fuel=2*batch-1;
+    assert(switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==batch-1 && unit.body.count==1 && state.live==1 && state.names.count==1);
+    assert(flow.owners[2]==0 && vec::len<bindings::Snapshot>(ref paths)==1);
+
+    let usize deadline=100000000;
+    fuel=4*batch;
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let bool expired=switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==2*batch && unit.body.count==1 && state.live==1 && state.names.count==1);
+    assert(flow.owners[2]==0 && vec::len<bindings::Snapshot>(ref paths)==1);
+
+    fuel=4*batch;
+    assert(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==3 && state.live==0 && state.names.count==0);
+    let bool forward=leave || classic;
+    assert(unit.body.code[8]==90 && unit.body.code[16]==if(forward){19}else{22});
+    assert(flow.owners[2]==if(forward){1}else{0});
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -1241,6 +1282,9 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
+    typed_loop_transfer_cleanup_budget(true,false);
+    typed_loop_transfer_cleanup_budget(false,false);
+    typed_loop_transfer_cleanup_budget(false,true);
     typed_branch_compile_budget();
     typed_standalone_block_budget();
     typed_block_lookahead_budget();

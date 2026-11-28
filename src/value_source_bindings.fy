@@ -413,6 +413,12 @@ pub fn Result<usize,errors::Error> close_views_with_budget(ref mut values::Progr
 // Dropping their last anonymous root is part of the same atomic admission.
 pub fn Result<usize,errors::Error> close_views_since(ref mut values::Program unit,ref mut State state,
     ref views::State baseline,usize at){
+    var usize fuel=budget::unlimited();
+    return close_views_since_with_budget(unit,state,baseline,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> close_views_since_with_budget(ref mut values::Program unit,ref mut State state,
+    ref views::State baseline,usize at,usize deadline,ref mut usize fuel){
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize checked=header(unit,state,at)?;
     let usize closing=views::anonymous_since(ref state.views,baseline,at)?;
     var usize owners=0;var usize kept=0;var usize closes=0;var usize i=0;
@@ -423,7 +429,7 @@ pub fn Result<usize,errors::Error> close_views_since(ref mut values::Program uni
     owners^=owners&kept;let usize drops=anonymous_drops(state,owners,at)?;
     if(unit.body.count>256 || closes+drops>256-unit.body.count){return .err(errors::make(4,at));}
     let usize closed=views::close_since(unit,ref mut state.views,baseline,at)?;
-    let usize dropped=drop_anonymous(unit,state,owners,at)?;
+    let usize dropped=drop_anonymous_until(unit,state,owners,at,deadline,fuel)?;
     return .ok(closed);
 }
 // RHS is an already captured anonymous view. Preserve the lexical destination

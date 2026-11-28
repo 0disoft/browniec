@@ -4,6 +4,7 @@ import value_source_control as branches;
 import value_ir as values;
 import ir as ir;
 import errors as errors;
+import metadata_budget as budget;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -82,7 +83,8 @@ pub fn Result<usize,errors::Error> begin(ref values::Program unit,ref mut bindin
     loops.depth+=1;return .ok(level);
 }
 fn Result<usize,errors::Error> clean(ref mut values::Program unit,ref mut bindings::State state,
-    ref vec::Vec<bindings::Snapshot> paths,ref Frame frame,usize at){
+    ref vec::Vec<bindings::Snapshot> paths,ref Frame frame,usize at,usize deadline,ref mut usize fuel){
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize authenticated=bindings::authenticate(unit,state,at)?;
     if(frame.entry>=branches::mark(paths)){return .err(invalid(at));}
     state.reads=vec::at<bindings::Snapshot>(paths,frame.entry).state.reads;
@@ -91,18 +93,27 @@ fn Result<usize,errors::Error> clean(ref mut values::Program unit,ref mut bindin
         ref vec::at<bindings::Snapshot>(paths,frame.entry).state.views,at)?;
     // An endpoint can leave while its anonymous receiver still pins a local root.
     // Release those captures before lexical cleanup attempts to DROP that root.
-    let usize closed=bindings::close_views_since(unit,state,ref baseline,at)?;
-    let usize named=bindings::leave_scope(unit,state,frame.names,at)?;
+    discard bindings::close_views_since_with_budget(unit,state,ref baseline,at,deadline,fuel)?;
+    if(deadline==0 && *fuel==budget::unlimited()){
+        discard bindings::leave_scope(unit,state,frame.names,at)?;
+    }else{
+        var usize batch=budget::prepay_until(fuel,deadline,at)?;
+        discard bindings::leave_scope_with_budget(unit,state,frame.names,at,deadline,ref mut batch)?;
+    }
     if(!views::same(ref state.views,ref baseline)){return .err(invalid(at));}
     let usize live=vec::at<bindings::Snapshot>(paths,frame.entry).state.live;
     let usize maybe=vec::at<bindings::Snapshot>(paths,frame.entry).state.maybe;
     let usize one=1;var usize id=state.next;
+    // DROP changes owner liveness but cannot change retained descriptors.
+    var usize retained=0;var usize v=0;while(v<16){
+        retained|=views::local_roots(ref state.views,v)&views::retained_roots(ref state.views,v);v+=1;}
     while(id!=0){id-=1;if(((state.live|state.maybe)&(one<<id))!=0 && ((live|maybe)&(one<<id))==0){
         // A fresh retained anonymous Buffer is normalized at its assignment
         // site; carry its real carrier rather than attempting a pinned DROP.
-        var usize retained=0;var usize v=0;while(v<16){
-            retained|=views::local_roots(ref state.views,v)&views::retained_roots(ref state.views,v);v+=1;}
-        if((retained&(one<<id))==0){let usize dropped=bindings::drop(unit,state,id,at)?;}
+        if((retained&(one<<id))==0){
+            discard budget::prepay_until(fuel,deadline,at)?;
+            discard bindings::drop(unit,state,id,at)?;
+        }
     }}return .ok(live);
 }
 // Backedges preserve the pre-existing initialization lattice. Additional roots
@@ -117,19 +128,31 @@ fn bool same_loop(ref bindings::State state,ref bindings::Snapshot entry){
 }
 pub fn Result<usize,errors::Error> repeat(ref mut values::Program unit,ref mut bindings::State state,
     ref vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize at){
+    var usize fuel=budget::unlimited();
+    return repeat_with_budget(unit,state,paths,loops,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> repeat_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize at,usize deadline,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32){return .err(errors::make(2,at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
-    let usize expected=clean(unit,state,paths,ref frame,at)?;
+    discard clean(unit,state,paths,ref frame,at,deadline,fuel)?;
+    discard budget::prepay_until(fuel,deadline,at)?;
     if(!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry))){return .err(invalid(at));}
     loops.frames[level].generated|=state.generated;
     return ir::raw(ref mut unit.body,22,0,frame.head,0,at);
 }
 pub fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,bool leave,usize at){
+    var usize fuel=budget::unlimited();
+    return transfer_with_budget(unit,state,paths,loops,leave,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> transfer_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,bool leave,usize at,usize deadline,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32){return .err(errors::make(2,at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
-    if(!leave && !frame.classic){return repeat(unit,state,paths,loops,at);}
-    let usize expected=clean(unit,state,paths,ref frame,at)?;
+    if(!leave && !frame.classic){return repeat_with_budget(unit,state,paths,loops,at,deadline,fuel);}
+    discard clean(unit,state,paths,ref frame,at,deadline,fuel)?;
+    discard budget::prepay_until(fuel,deadline,at)?;
     if(!leave && (!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry)))){return .err(invalid(at));}
     let usize saved=branches::save(paths,state,at)?;
     let usize pc=ir::raw(ref mut unit.body,19,0,0,0,at)?;
