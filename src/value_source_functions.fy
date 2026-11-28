@@ -142,7 +142,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
             return .err(invalid(begin));}i+=1;
     }
     if(needed>16-state.next){return .err(errors::make(4,at));}
-    let usize entered=bindings::enter_function(unit,state,f,at)?;
+    let usize entered=bindings::enter_function_with_budget(unit,state,f,at,deadline,fuel)?;
     let usize start=unit.body.registers;
     let usize code_start=unit.body.count;
     unit.body.starts[f]=code_start;unit.body.register_starts[f]=start;unit.body.arities[f]=arity;

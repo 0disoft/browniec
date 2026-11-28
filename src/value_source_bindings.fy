@@ -215,8 +215,18 @@ pub fn usize define_admitted(ref mut values::Program unit,ref mut State state,us
     return id;
 }
 pub fn Result<usize,errors::Error> enter_function(ref values::Program unit,ref mut State state,usize function,usize at){
-    let usize checked=header(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return enter_function_with_budget(unit,state,function,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> enter_function_with_budget(ref values::Program unit,ref mut State state,
+    usize function,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,16,at)?;
     if(function>=unit.body.function_count || state.names.count!=0 || (state.live|state.maybe)!=0 || views::count(ref state.views)!=0){return .err(invalid(at));}
+    // Reserve the view-table reset before publishing the new function.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     state.views=views::empty();state.views.function=function;
     state.names.function=function;return .ok(function);
 }

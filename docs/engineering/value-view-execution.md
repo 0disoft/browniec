@@ -224,7 +224,10 @@ existing charges and debits each instruction visit in the typed ownership and
 byte-view proofs. The typed visits also check the compile deadline. Exhaustion
 during proof leaves the Program registry and retained memory untouched.
 Signature scanning, typed function-plan preparation and the top-level lowering
-walk each prepay their existing 4,096-unit batch from the same balance. Returned
+walk share the compile deadline. At function entry, binding authentication,
+the 16-slot view scan and the view-table reset also check and debit the same
+budget before switching the active function.
+The three top-level stages each prepay their existing 4,096-unit batch. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.
 A fixed-point revisit charges the body again. The staged lowering drivers for
