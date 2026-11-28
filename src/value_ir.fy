@@ -113,8 +113,13 @@ pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool 
     var usize i=0;while(i<shapes.count){
         discard checkpoint(deadline)?;
         var usize identity=i;var usize j=0;
-        while(j<i){if(equivalent(unit.catalog.nodes[i],unit.catalog.nodes[j],ref proof.classes)){
-            identity=proof.classes[j];break;}j+=1;}
+        while(j<i){
+            discard checkpoint(deadline)?;
+            if(equivalent(unit.catalog.nodes[i],unit.catalog.nodes[j],ref proof.classes)){
+                identity=proof.classes[j];break;
+            }
+            j+=1;
+        }
         proof.classes[i]=identity;i+=1;
     }
     i=0;while(i<16){

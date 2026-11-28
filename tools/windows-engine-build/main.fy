@@ -196,9 +196,9 @@ fn void typed_frame_layout_deadline(){
     catalog.nodes[1]=scalar;
     let u8[16] empty=[0;16];
     let usize deadline=clock::now()+100000000;
-    // 100 catalog advances, two class rows, 16 slots and two alignment rows.
+    // 100 catalog advances, two class rows, one comparison, 16 slots and two alignment rows.
     // Stop during record inspection, properties, classification and both frame phases.
-    let usize[5] stops=[12,52,102,110,120];
+    let usize[6] stops=[12,52,102,103,111,121];
     var usize i=0;
     while(i<stops.len){
         let usize stop=stops[i];
@@ -210,9 +210,9 @@ fn void typed_frame_layout_deadline(){
         assert(expired && unsafe{bc_typed_test_clock_reads()}==stop);
         i+=1;
     }
-    unsafe{bc_typed_test_expire_on_read(deadline,121);};
+    unsafe{bc_typed_test_expire_on_read(deadline,122);};
     assert(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline).is_ok);
-    assert(unsafe{bc_typed_test_clock_reads()}==120);
+    assert(unsafe{bc_typed_test_clock_reads()}==121);
     unsafe{bc_typed_test_restore_clock();};
 }
 
@@ -3182,11 +3182,23 @@ fn void typed_proof_preparation_deadline(){
     var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
+    // The scalar entry uses no typed slots. Isolate the classification fixture.
+    unit.catalog=properties::empty();
     let usize deadline=clock::now()+100000000;
     unsafe{bc_typed_test_expire_on_read(deadline,100000);};
     assert(values::prepare_entry_until(ref unit,false,deadline).is_ok);
     let usize total=unsafe{bc_typed_test_clock_reads()};
     assert(total>100 && total<100000);
+
+    // Two new valid nodes add two classification rows and one comparison.
+    let properties::Node scalar=properties::Node{.kind=1,.first=10,.second=0,.extent=0};
+    unit.catalog.count=2;
+    unit.catalog.nodes[0]=scalar;
+    unit.catalog.nodes[1]=scalar;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    assert(values::prepare_entry_until(ref unit,false,deadline).is_ok);
+    let usize classified=unsafe{bc_typed_test_clock_reads()};
+    assert(classified==total+3);
 
     // An invalid final CALL row is rejected when live and remains unobserved
     // when that row's deadline expires. The last valid read seals the proof.
@@ -3194,11 +3206,11 @@ fn void typed_proof_preparation_deadline(){
     assert(switch(values::prepare_entry_until(ref unit,false,deadline)){
         case .ok(_):{false}case .err(e):{e.kind==5}
     });
-    unsafe{bc_typed_test_expire_on_read(deadline,total-1);};
+    unsafe{bc_typed_test_expire_on_read(deadline,classified-1);};
     assert(switch(values::prepare_entry_until(ref unit,false,deadline)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     });
-    assert(unsafe{bc_typed_test_clock_reads()}==total-1);
+    assert(unsafe{bc_typed_test_clock_reads()}==classified-1);
 
     // One verifier entry read precedes the catalog walk.
     unsafe{bc_typed_test_expire_on_read(deadline,12);};

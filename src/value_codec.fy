@@ -51,7 +51,13 @@ fn Result<Classes,errors::Error> classify(ref properties::Catalog catalog,usize 
     var Classes classes=Classes{.ids=[0;64]};var usize i=0;while(i<count){
         if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         var usize identity=i;var usize j=0;
-        while(j<i){if(equivalent(catalog.nodes[i],catalog.nodes[j],ref classes.ids)){identity=classes.ids[j];break;}j+=1;}
+        while(j<i){
+            if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+            if(equivalent(catalog.nodes[i],catalog.nodes[j],ref classes.ids)){
+                identity=classes.ids[j];break;
+            }
+            j+=1;
+        }
         classes.ids[i]=identity;i+=1;
     }
     return .ok(classes);
