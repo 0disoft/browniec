@@ -9,9 +9,18 @@ import std::bytes as bytes;
 fn void token(ref lexer::State a,ref lexer::State b){assert(a.cursor==b.cursor && a.begin==b.begin && a.end==b.end && a.kind==b.kind && a.value==b.value && a.tokens==b.tokens && a.min_magnitude==b.min_magnitude && a.context==b.context);}
 fn void result(Result<bool,errors::Error> a,Result<bool,errors::Error> b){switch(a){case .ok(x):{assert(switch(b){case .ok(y):{x==y}case .err(_):{false}});}case .err(x):{assert(switch(b){case .ok(_):{false}case .err(y):{x.kind==y.kind && x.offset==y.offset}});}};}
 fn void compare(ref u8[] source){var lexer::State s=lexer::empty();assert(lexer::next(source,ref mut s).is_ok);let lexer::State before=s;
-    result(context::postfix_receiver_raw(source,ref s),context::postfix_receiver(source,ref s));
-    result(context::tail_control_raw(source,ref s),context::tail_control(source,ref s));
-    result(context::tail_expression_raw(source,ref s),context::tail_expression(source,ref s));
+    var usize postfix_receiver_fuel=budget::unlimited();
+    result(context::postfix_receiver_raw(source,ref s),context::postfix_receiver(source,ref s,0,ref mut postfix_receiver_fuel));
+    postfix_receiver_fuel=4096;
+    result(context::postfix_receiver_raw(source,ref s),context::postfix_receiver(source,ref s,0,ref mut postfix_receiver_fuel));
+    var usize tail_control_fuel=budget::unlimited();
+    result(context::tail_control_raw(source,ref s),context::tail_control(source,ref s,0,ref mut tail_control_fuel));
+    tail_control_fuel=4096;
+    result(context::tail_control_raw(source,ref s),context::tail_control(source,ref s,0,ref mut tail_control_fuel));
+    var usize tail_expression_fuel=budget::unlimited();
+    result(context::tail_expression_raw(source,ref s),context::tail_expression(source,ref s,0,ref mut tail_expression_fuel));
+    tail_expression_fuel=4096;
+    result(context::tail_expression_raw(source,ref s),context::tail_expression(source,ref s,0,ref mut tail_expression_fuel));
     result(context::assignment_ahead_raw(source,ref s),context::assignment_ahead(source,ref s));token(ref before,ref s);
 }
 @test fn void typed_advisory_walks_keep_raw_decisions_errors_and_private_cursors(){

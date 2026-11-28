@@ -257,15 +257,21 @@ pub fn Result<Value,errors::Error> joined(ref mut values::Program unit,ref mut b
 
 fn u8 register_type(ref values::Program unit,usize index){let ref ir::Program body=ref unit.body;return body.types[index];}
 
-pub fn Result<bool,errors::Error> postfix_receiver(ref u8[] source,ref lexer::State cursor){
+pub fn Result<bool,errors::Error> postfix_receiver(ref u8[] source,ref lexer::State cursor,
+    usize deadline,ref mut usize fuel){
+    if(deadline!=0 || *fuel!=budget::unlimited()){return .ok(probes::prepare_metered(source,cursor,0,deadline,fuel)?==1);}
     if(source.len>4096){return postfix_receiver_raw(source,cursor);}return .ok(probes::prepare(source,cursor,0,0)?==1);
 }
 
-pub fn Result<bool,errors::Error> tail_control(ref u8[] source,ref lexer::State cursor){
+pub fn Result<bool,errors::Error> tail_control(ref u8[] source,ref lexer::State cursor,
+    usize deadline,ref mut usize fuel){
+    if(deadline!=0 || *fuel!=budget::unlimited()){return .ok(probes::prepare_metered(source,cursor,1,deadline,fuel)?==1);}
     if(source.len>4096){return tail_control_raw(source,cursor);}return .ok(probes::prepare(source,cursor,1,0)?==1);
 }
 
-pub fn Result<bool,errors::Error> tail_expression(ref u8[] source,ref lexer::State cursor){
+pub fn Result<bool,errors::Error> tail_expression(ref u8[] source,ref lexer::State cursor,
+    usize deadline,ref mut usize fuel){
+    if(deadline!=0 || *fuel!=budget::unlimited()){return .ok(probes::prepare_metered(source,cursor,2,deadline,fuel)?==1);}
     if(source.len>4096){return tail_expression_raw(source,cursor);}return .ok(probes::prepare(source,cursor,2,0)?==1);
 }
 

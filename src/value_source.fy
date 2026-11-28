@@ -239,7 +239,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_bud
 // The real parser still validates/evaluates every token exactly once.
 fn Result<context::Value,errors::Error> atom_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
-    let bool postfix=context::postfix_receiver(source,s)?;
+    let bool postfix=context::postfix_receiver(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> receiver_entry=vec::empty<bindings::Snapshot>();
     let bool saved=save_postfix_receiver(source,s,state,ref mut receiver_entry)?;
     let usize context=if(postfix || saved){64}else{exact};
@@ -1151,7 +1151,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         terminal=value.bottom;
         if(!terminal){discard context::discard_value(unit,state,value,at)?;}
     }else{
-        let usize exact=if(yields && context::tail_expression(source,s)?){output.exact}else{64};
+        let usize exact=if(yields && context::tail_expression(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?){output.exact}else{64};
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
         terminal=value.bottom;
         if(terminal){
@@ -1193,13 +1193,13 @@ fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
-        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
+        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,true)?;
             if(terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
-        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
+        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=selection(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,true)?;
             if(terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
@@ -1234,13 +1234,13 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref mut LowerBudget compil
             }
             let usize jumped=looping::transfer(unit,state,paths,flow,leave,at)?;terminal=true;
         }
-        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s)?)){
+        else if(word(source,s,b"if") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=conditional(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }
-        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s)?)){
+        else if(word(source,s,b"switch") && !(yields && context::tail_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?)){
             terminal=selection(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,diagnose_tail)?;
             if(diagnose_tail && terminal && has_statement_tail(s)){
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
@@ -1469,7 +1469,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compi
             discard evaluation::resume_scalar(ref mut w,request,0)?;
         }
         else if(request==7){
-            let bool postfix=context::postfix_receiver(source,s)?;
+            let bool postfix=context::postfix_receiver(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let bool saved=save_postfix_receiver(source,s,state,ref mut receiver_entry)?;
             let usize resumed=evaluation::resume_scalar(ref mut w,request,if(postfix || saved){1}else{0})?;
         }

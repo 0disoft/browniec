@@ -417,6 +417,7 @@ fn void typed_nested_lowering_fuel(){
     var lexer::State look=cursor;
     assert(lexer::next_metered(tail,ref mut look,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    assert(context::postfix_receiver(tail,ref cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next(tail,ref mut cursor).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     var usize offered=cost-(budget::limit()-tail_fuel)-1;
@@ -509,6 +510,60 @@ fn void typed_block_lookahead_budget(){
         case .ok(found):{!found}case .err(_):{false}
     });
     assert(remaining<allowance && cursor.cursor==start);
+}
+
+fn Result<bool,errors::Error> typed_lookahead(ref u8[] source,ref lexer::State start,u8 mode,
+    usize deadline,ref mut usize fuel){
+    if(mode==0){return context::postfix_receiver(source,start,deadline,fuel);}
+    if(mode==1){return context::tail_control(source,start,deadline,fuel);}
+    return context::tail_expression(source,start,deadline,fuel);
+}
+
+fn void typed_expression_lookahead_budget(ref u8[] source,u8 mode){
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(source,ref mut cursor).is_ok);
+    let usize start=cursor.cursor;
+    let usize allowance=4096;var usize remaining=allowance;
+    let usize deadline=100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let Result<bool,errors::Error> found=typed_lookahead(source,ref cursor,mode,deadline,ref mut remaining);
+    let usize checkpoints=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(found){case .ok(v):{v}case .err(_):{false}});
+    let usize cost=allowance-remaining;
+    assert(cost>1 && checkpoints>1);
+
+    var usize fuel=cost-1;
+    assert(switch(typed_lookahead(source,ref cursor,mode,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(fuel==0 && cursor.begin==0 && cursor.cursor==start);
+
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints);};
+    let Result<bool,errors::Error> expired=typed_lookahead(source,ref cursor,mode,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(cursor.begin==0 && cursor.cursor==start);
+
+    fuel=cost;
+    assert(switch(typed_lookahead(source,ref cursor,mode,0,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{false}
+    });
+    assert(fuel==0 && cursor.begin==0 && cursor.cursor==start);
+}
+
+fn void typed_expression_lookaheads(){
+    typed_expression_lookahead_budget(b"(x /* counted trivia */).is_ok;",0);
+    typed_expression_lookahead_budget(b"if(true){42}else{/* counted trivia */ 0}}",1);
+    typed_expression_lookahead_budget(b"foo(/* counted trivia */ 1) }",2);
+
+    var bytes::Buffer large=bytes::empty();
+    assert(bytes::append(ref mut large,b"x /*").is_ok);
+    let u8[256] padding=[32;256];var usize i=0;
+    while(i<16){assert(bytes::append(ref mut large,ref padding).is_ok);i+=1;}
+    assert(bytes::append(ref mut large,b"*/.len;").is_ok);
+    typed_expression_lookahead_budget(bytes::view(ref large),0);
 }
 
 fn void typed_branch_compile_budget(){
@@ -839,6 +894,7 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_branch_compile_budget();
     typed_block_lookahead_budget();
+    typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();

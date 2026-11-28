@@ -57,3 +57,21 @@ pub fn Result<usize,errors::Error> prepare(ref u8[] source,ref lexer::State s,u8
     var State w=begin(*s,mode,terminator);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,s.begin)?;let bool done=advance(source,ref mut w,ref mut meter)?;}return prepared(ref w);
 }
+
+// The synchronous typed compiler shares the probe decisions with the staged
+// driver, and charges the caller's balance for every lexer batch it visits.
+pub fn Result<usize,errors::Error> prepare_metered(ref u8[] source,ref lexer::State s,u8 mode,
+    usize deadline,ref mut usize fuel){
+    var State w=begin(*s,mode,0);
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        if(w.waiting){
+            discard lexer::next_metered(source,ref mut w.look,deadline,fuel)?;
+            w.waiting=false;
+        }else{
+            discard budget::reset(ref mut meter,w.look.begin)?;
+            discard advance(source,ref mut w,ref mut meter)?;
+        }
+    }
+    return prepared(ref w);
+}
