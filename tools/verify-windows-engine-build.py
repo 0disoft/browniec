@@ -53,6 +53,8 @@ def verify():
     write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3, 'fuel': 20000000}})
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('register-policy.json', {**policy, 'compile': {**policy['compile'], 'registers_per_function': 1}})
+    for name, working in [('loop-working-exact.json', 2176), ('loop-working-short.json', 2175)]:
+        write(name, {**policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': working}})
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
         'grants': capabilities, 'limits': policy['run'],
@@ -82,7 +84,8 @@ def verify():
         exe = project / 'build/browniec.exe'
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
             'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json',
-            'leaf-depth-policy.json', 'register-policy.json', timeout=30)
+            'leaf-depth-policy.json', 'register-policy.json', 'loop-working-exact.json',
+            'loop-working-short.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 

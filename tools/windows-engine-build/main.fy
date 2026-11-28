@@ -330,7 +330,7 @@ fn void typed_policy_register_deadline(){
     var usize fuel=limits.fuel-guest.len;
     assert(guest.len<=limits.tokens && guest.len<=limits.depth);
     unsafe{bc_typed_test_advance_on_read(deadline-1,deadline-1,1);};
-    let values::Program unit=switch(value_source::compile_entry_limited(guest,false,deadline,limits.depth,ref mut fuel)){
+    let values::Program unit=switch(value_source::compile_entry_limited(guest,false,deadline,limits.depth,budget::unlimited(),ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     let usize lowering=unsafe{bc_typed_test_clock_reads()};
@@ -1344,8 +1344,13 @@ fn void typed_loop_origin_budget(){
 
     // One scratch row, two convergence visits, and four post-convergence visits.
     let usize exact=budget::limit()+7;
-    var usize fuel=exact-1;
-    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,ref mut fuel)){
+    var usize fuel=exact;
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2175,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
+    });
+    assert(fuel==7 && unit.body.count==head+1 && unit.body.code[head*8]==22);
+    fuel=exact-1;
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2176,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
     });
     assert(fuel==0 && unit.body.count==head+1 && unit.body.code[head*8]==22);
@@ -1353,14 +1358,14 @@ fn void typed_loop_origin_budget(){
     let usize deadline=100000000;
     fuel=exact;
     unsafe{bc_typed_test_expire_on_read(deadline,3);};
-    let bool expired=switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,deadline,ref mut fuel)){
+    let bool expired=switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,deadline,2176,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==6 && unit.body.count==head+1 && unit.body.code[head*8]==22);
 
     fuel=exact;
-    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,ref mut fuel)){
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2176,ref mut fuel)){
         case .ok(steps):{steps==1}case .err(_):{false}
     });
     assert(fuel==0);
@@ -1406,7 +1411,7 @@ fn void typed_loop_carrier_patch_budget(){
         var usize fuel=if(mode==0){allowance}else if(mode==1){exact-1}else{exact};
         let usize limit=if(mode==0 || mode==2){deadline}else{0};
         if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads});};}
-        let Result<usize,errors::Error> result=loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,at,limit,ref mut fuel);
+        let Result<usize,errors::Error> result=loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,at,limit,budget::unlimited(),ref mut fuel);
         if(mode==0){reads=unsafe{bc_typed_test_clock_reads()};exact=allowance-fuel;}
         if(limit!=0){unsafe{bc_typed_test_restore_clock();};}
         if(mode==0 || mode==3){
@@ -3375,6 +3380,39 @@ fn void typed_origin_deadline(){
 }
 
 @effects(filesystem)
+fn void typed_policy_loop_working(usize argument,bool fits){
+    let policies::Policy policy=switch(config::read_policy(argument)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var engine::Engine e=switch(engine::create_with_policy(policy)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){var bool again=false;while(again){break;}return data[0] as i32;}";
+    if(fits){
+        assert(engine::check_value_input(ref e,guest).is_ok);
+        let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
+        assert(program==1 && engine::release_program(ref mut e,program).is_ok);
+    }else{
+        expect_loop_working_limit(engine::check_value_input(ref e,guest));
+        expect_loop_working_limit(engine::compile_value_input(ref mut e,guest));
+        assert(switch(engine::program_memory(ref e)){
+            case .ok(v):{v.program_bytes==0 && v.program_peak==0}
+            case .err(_):{false}
+        });
+        let usize program=checked_id(engine::compile_values(ref mut e,b"module main;fn i32 main(){return 42;}"));
+        assert(program==1 && engine::release_program(ref mut e,program).is_ok);
+    }
+    assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
+}
+
+fn void expect_loop_working_limit(Result<usize,engine::Error> result){
+    assert(switch(result){
+        case .ok(_):{false}
+        case .err(e):{e.status==8 && e.diagnostic.code.kind==errors::memory_limit_kind()}
+    });
+}
+
+@effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -3605,6 +3643,8 @@ fn i32 main(){
     typed_policy_record_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
+    typed_policy_loop_working(11,true);
+    typed_policy_loop_working(12,false);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();

@@ -408,7 +408,7 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
 }
 pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program unit,
     ref mut vec::Vec<bindings::Snapshot> paths,ref State loops,usize condition,usize guard,usize at,
-    usize deadline,ref mut usize fuel){
+    usize deadline,usize working,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32){return .err(invalid(at));}
     let Frame frame=loops.frames[loops.depth-1];let usize head=frame.head;let usize end=position(unit);
     if(frame.entry>=branches::mark(paths) || head>=end || end>256 ||
@@ -421,8 +421,13 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     // No header descriptor can evolve when all are Dead. Ordinary lexical view
     // cleanup already prevents body-local descriptors from escaping that shape.
     if(views::count(entry)==0){return .ok(0);}
+    // SDK reserve rounds the fresh block to powers of two, starting at eight.
+    // Origins has 34 usize words (272 bytes, naturally aligned on x64).
+    var usize capacity=8;
+    while(capacity<end-head){capacity*=2;}
+    if(capacity*272>working){return .err(errors::absent(errors::memory_limit_kind(),0));}
     var vec::Vec<Origins> states=vec::empty<Origins>();
-    if(!vec::reserve<Origins>(ref mut states,end-head).is_ok){return .err(errors::make(15,at));}
+    if(!vec::reserve<Origins>(ref mut states,capacity).is_ok){return .err(errors::make(15,at));}
     var usize pc=head;while(pc<end){
         discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
         if(!vec::push<Origins>(ref mut states,no_origins()).is_ok){return .err(errors::make(15,at));}

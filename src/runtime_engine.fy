@@ -810,11 +810,13 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
 }
 fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize fuel){
     let usize depth=if(e.meta.configured){policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).depth}else{0};
-    return value_source::compile_entry_limited(source,input,deadline,depth,fuel);
+    let usize working=memory::working_available(ref e.meta.programs);
+    return value_source::compile_entry_limited(source,input,deadline,depth,working,fuel);
 }
 fn Error value_source_error(errors::Error e){
     if(e.kind==15){return error(6);}
     if(e.kind==errors::compile_depth_kind()){return value_source_limit(e.offset);}
+    if(e.kind==errors::memory_limit_kind()){return Error{.status=8,.diagnostic=diagnostics::absent(e)};}
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 

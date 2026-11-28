@@ -1017,7 +1017,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
-            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
+            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
             let bool continues=looping::finish_with_budget(unit,state,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
             discard looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1047,7 +1047,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             let usize repeated=looping::repeat_with_budget(unit,state,paths,flow,at,deadline,ref mut compile_budget.fuel)?;
         }
     }
-    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
+    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
     discard looping::finish_with_budget(unit,state,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
     let usize released=looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
@@ -1319,7 +1319,7 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
     return .ok(position(unit));
 }
 // Diagnostic forks copy their semantic state but spend the same compile balance.
-struct LowerBudget { usize deadline; usize fuel; usize depth; }
+struct LowerBudget { usize deadline; usize fuel; usize depth; usize working; }
 fn Result<usize,errors::Error> check_policy_depth(ref LowerBudget limits,usize depth,usize at){
     if(limits.depth!=0 && depth>limits.depth){return .err(errors::make(errors::compile_depth_kind(),at));}
     return .ok(0);
@@ -1396,11 +1396,12 @@ pub fn Result<values::Program,errors::Error> compile_entry_until(ref u8[] source
     return compile_entry_metered(source,input,deadline,ref mut fuel);
 }
 pub fn Result<values::Program,errors::Error> compile_entry_metered(ref u8[] source,bool input,usize deadline,ref mut usize fuel){
-    return compile_entry_limited(source,input,deadline,0,fuel);
+    return compile_entry_limited(source,input,deadline,0,budget::unlimited(),fuel);
 }
-pub fn Result<values::Program,errors::Error> compile_entry_limited(ref u8[] source,bool input,usize deadline,usize depth,ref mut usize fuel){
+pub fn Result<values::Program,errors::Error> compile_entry_limited(ref u8[] source,bool input,usize deadline,
+    usize depth,usize working,ref mut usize fuel){
     var values::Program unit=empty_candidate();
-    var LowerBudget compile_budget=LowerBudget{.deadline=deadline,.fuel=*fuel,.depth=depth};
+    var LowerBudget compile_budget=LowerBudget{.deadline=deadline,.fuel=*fuel,.depth=depth,.working=working};
     let Result<usize,errors::Error> lowered=lower(ref mut compile_budget,source,ref mut unit,true,input);
     *fuel=compile_budget.fuel;
     return publish_candidate(ref unit,lowered);
@@ -1419,13 +1420,13 @@ fn Result<values::Program,errors::Error> publish_candidate(ref values::Program u
 pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
-    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0};
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0,.working=budget::unlimited()};
     let usize lowered=lower_raw(ref mut compile_budget,source,ref mut unit,false,false)?;return .ok(unit);
 }
 
 // Mutated candidates are observable only to private regression checks.
 pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){
-    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0};
+    var LowerBudget compile_budget=LowerBudget{.deadline=0,.fuel=budget::unlimited(),.depth=0,.working=budget::unlimited()};
     return lower(ref mut compile_budget,source,unit,staged,false);
 }
 

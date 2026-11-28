@@ -26,6 +26,10 @@ pub fn Observation observe(ref Budget b){
         .tracked_bytes=b.control+b.retained+b.external+b.compile_source,.tracked_peak=b.tracked_peak,.closed=b.closed,
         .working_limit=b.working_limit,.working_peak=b.working_peak,.external_bytes=b.external,.compile_source_bytes=b.compile_source};
 }
+pub fn usize working_available(ref Budget b){
+    let usize combined=b.engine-b.control-b.retained-b.external-b.compile_source;
+    return if(b.working_limit<combined){b.working_limit}else{combined};
+}
 pub fn Result<usize,Error> reserve_control(ref mut Budget b,usize bytes){
     if(b.closed){return .err(.State);}
     if(bytes>b.engine-b.control-b.retained-b.external-b.compile_source){return .err(.Quota);}
