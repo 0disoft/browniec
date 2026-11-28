@@ -565,7 +565,7 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
     }
     let bool range=view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?;var usize hi=0;
     if(range){let usize dot=lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;let usize second=lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
-        if(s.kind==93){hi=view_bindings::scalar(unit,ref state.views,110,receiver,0,at)?;}
+        if(s.kind==93){hi=view_bindings::scalar_with_budget(unit,ref state.views,110,receiver,0,at,deadline,ref mut compile_budget.fuel)?;}
         else{let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
             if(value.bottom){let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;return .ok(context::bottom());}
             hi=context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1892,7 +1892,7 @@ fn Result<context::Value,errors::Error> view_index_staged(ref mut LowerBudget co
                 child=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.type,1,depth+1,true)?;
             }
             else if(request==6){number=context::as_scalar_with_budget(unit,state,child,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else if(request==7){number=view_bindings::scalar(unit,ref state.views,110,w.receiver,0,w.at)?;}
+            else if(request==7){number=view_bindings::scalar_with_budget(unit,ref state.views,110,w.receiver,0,w.at,deadline,ref mut compile_budget.fuel)?;}
             else if(request==9){discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,true,12,false)?;}
             else{child=view_source::indexed_with_budget(unit,state,w.receiver,w.lo,w.hi,w.range,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             let usize resumed=view_work::resume_index(ref mut w,request,child,number)?;

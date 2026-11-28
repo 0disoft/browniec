@@ -377,16 +377,23 @@ pub fn void emit_close(ref mut values::Program unit,ref mut State state,usize id
 }
 pub fn Result<usize,errors::Error> scalar(ref mut values::Program unit,ref State state,
     u8 op,usize source,usize index,usize at){
+    var usize fuel=budget::unlimited();
+    return scalar_with_budget(unit,state,op,source,index,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> scalar_with_budget(ref mut values::Program unit,ref State state,
+    u8 op,usize source,usize index,usize at,usize deadline,ref mut usize fuel){
     if(op!=110 && op!=111 && op!=127 && op!=128){return .err(invalid(at));}
-    let usize mask=roots(state,source,at)?;let usize f=authenticate(unit,state,at)?;
+    discard roots(state,source,at)?;
+    let usize f=authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(op==111){discard scalar_register(unit,f,index,at)?;}
     else if(op==128){discard roots(state,index,at)?;}
     else if(index!=0){return .err(invalid(at));}
     let usize room=capacity(unit,1,at)?;let usize dst=unit.body.registers;
-    if(dst==128){return .err(errors::make(4,at));}
+    if(dst>=128){return .err(errors::make(4,at));}
     if(unit.body.types[dst]!=0 || unit.body.slots[dst] || unit.parameters[dst]!=0 ||
         unit.body.array_parameters[dst]!=0 || unit.body.record_parameters[dst]!=0 ||
         unit.body.slice_parameters[dst]!=0){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
     append(unit,op,dst,source,index,0,at);unit.body.types[dst]=if(op==110){12}else if(op==111){10}else{2};
     unit.body.registers=dst+1;return .ok(dst);
 }

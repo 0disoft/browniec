@@ -798,7 +798,7 @@ fn void typed_property_budget(){
     let usize suffix=budget::limit()-fuel;
     // Length adds a type after i32. Predicate adds one after i32 and Option<i32>.
     let usize proof=34*1024+66*16;
-    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1+proof+3);
+    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1+proof+3+144);
     expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix+scope_cleanup_fuel(1,1)+proof+4);
 }
 
@@ -2030,7 +2030,9 @@ fn void typed_view_effect_budget(bool range){
     };
     let usize deadline=100000000;
     let usize batch=budget::limit();
-    var usize fuel=7*batch;
+    let usize authentication=capture_auth_checkpoints(ref unit,ref state,19);
+    let usize begin_cost=7*batch+authentication;
+    var usize fuel=begin_cost;
     let usize before=unit.body.count;
     let usize reads=state.reads;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
@@ -2038,8 +2040,8 @@ fn void typed_view_effect_budget(bool range){
         ref mut unit,ref mut state,loan,64,19,deadline,ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(expired_begin){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-    assert(fuel==6*batch && unit.body.count==before && state.reads==reads);
-    fuel=7*batch;
+    assert(fuel==begin_cost-batch && unit.body.count==before && state.reads==reads);
+    fuel=begin_cost;
     let context::Value receiver=switch(view_source::begin_with_budget(
         ref mut unit,ref mut state,loan,64,19,0,ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -2050,7 +2052,10 @@ fn void typed_view_effect_budget(bool range){
     };
     let usize count=unit.body.count;
     // Range proof walks 143 entries, probes slots 0 and 1 and admits one append.
-    let usize cost=if(range){4*batch+146}else{5*batch+34*1024+66*16+3};
+    // Both variants authenticate the operands and again before CLOSE. The
+    // index closes the last view, so it also checks and drops the anonymous owner.
+    let usize cost=2*authentication+(if(range){4*batch+146+82}
+        else{5*batch+144+84+34*1024+66*16+3});
     fuel=cost;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
     let Result<context::Value,errors::Error> expired_index=view_source::indexed_with_budget(
@@ -2065,6 +2070,45 @@ fn void typed_view_effect_budget(bool range){
         case .ok(v):{view_source::reference(v)==range}case .err(_):{false}
     });
     assert(fuel==0 && !view_bindings::roots(ref state.views,receiver.value,19).is_ok);
+}
+
+fn void typed_view_scalar_publication_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,0,0,at).is_ok);
+    let usize before=unit.body.count;
+    let usize registers=unit.body.registers;
+    let usize cost=143+1;
+    var usize fuel=cost-1;
+    assert(switch(view_bindings::scalar_with_budget(ref mut unit,ref state.views,111,0,0,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==before && unit.body.registers==registers);
+    assert(unit.body.code[before*8]==0 && unit.body.types[registers]==0);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,cost);};
+    let Result<usize,errors::Error> expired=view_bindings::scalar_with_budget(
+        ref mut unit,ref state.views,111,0,0,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==before && unit.body.registers==registers);
+    assert(unit.body.code[before*8]==0 && unit.body.types[registers]==0);
+    assert(view_bindings::local_roots(ref state.views,0)==1);
+
+    fuel=cost;
+    assert(switch(view_bindings::scalar_with_budget(ref mut unit,ref state.views,111,0,0,at,0,ref mut fuel)){
+        case .ok(dst):{dst==registers}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==before+1 && unit.body.registers==registers+1);
+    assert(unit.body.code[before*8]==111 && unit.body.types[registers]==10);
 }
 
 fn void typed_view_range_publication_budget(){
@@ -2454,6 +2498,7 @@ fn i32 main(){
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);
+    typed_view_scalar_publication_budget();
     typed_view_range_publication_budget();
     typed_view_lexical_budget();
     retained_value_ownership();

@@ -91,13 +91,13 @@ pub fn Result<usize,errors::Error> lexical_roots_raw(ref bindings::State state,u
 pub fn Result<context::Value,errors::Error> length_raw(ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,context::Value input,usize deadline,ref mut usize fuel){
     let usize at=s.begin;
-    let usize authenticated=bindings::authenticate(unit,state,at)?;
+    let usize authenticated=bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
     let usize dot=lexer::next_with_budget(source,s,deadline,fuel)?;
     let usize name=lexer::word_with_budget(source,s,b"len",deadline,fuel)?;
     let usize roots=views::roots(ref state.views,input.value,at)?;
-    let usize result=views::scalar(unit,ref state.views,110,input.value,0,at)?;
-    if(input.binding==64){let usize closed=bindings::close_view(unit,state,input.value,at)?;}
-    let usize type=context::intern(unit,1,12,0,at)?;return .ok(context::scalar(type,result));
+    let usize result=views::scalar_with_budget(unit,ref state.views,110,input.value,0,at,deadline,fuel)?;
+    if(input.binding==64){let usize closed=bindings::close_view_with_budget(unit,state,input.value,at,deadline,fuel)?;}
+    let usize type=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;return .ok(context::scalar(type,result));
 }
 pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Program unit,
     ref mut bindings::State state,context::Value input,usize exact,usize at,usize deadline,ref mut usize fuel){
@@ -105,9 +105,9 @@ pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Progra
     if(input.bottom){return .ok(context::bottom_with_type(type));}
     if(!reference(input)){return .err(wrong(at));}
     discard context::expected(context::scalar(type,0),exact,at)?;
-    discard bindings::authenticate(unit,state,at)?;
-    let usize result=views::scalar(unit,ref state.views,127,input.value,0,at)?;
-    if(input.binding==64){discard bindings::close_view(unit,state,input.value,at)?;}
+    discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let usize result=views::scalar_with_budget(unit,ref state.views,127,input.value,0,at,deadline,fuel)?;
+    if(input.binding==64){discard bindings::close_view_with_budget(unit,state,input.value,at,deadline,fuel)?;}
     return .ok(context::scalar(type,result));
 }
 // The left operand has already been captured before evaluating the right.
@@ -117,20 +117,20 @@ pub fn Result<context::Value,errors::Error> equal(ref mut values::Program unit,
     if(right.bottom){return .ok(context::bottom_with_type(type));}
     if(!reference(right)){return .err(wrong(at));}
     discard context::expected(context::scalar(type,0),exact,at)?;
-    discard bindings::authenticate(unit,state,at)?;
-    let usize result=views::scalar(unit,ref state.views,128,left,right.value,at)?;
-    if(right.binding==64){discard bindings::close_view(unit,state,right.value,at)?;}
-    discard bindings::close_view(unit,state,left,at)?;
+    discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let usize result=views::scalar_with_budget(unit,ref state.views,128,left,right.value,at,deadline,fuel)?;
+    if(right.binding==64){discard bindings::close_view_with_budget(unit,state,right.value,at,deadline,fuel)?;}
+    discard bindings::close_view_with_budget(unit,state,left,at,deadline,fuel)?;
     return .ok(context::scalar(type,result));
 }
 pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program unit,ref mut bindings::State state,
     usize receiver,usize lo,usize hi,bool range,usize at,usize deadline,ref mut usize fuel){
     let usize authenticated=bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(range){let usize id=views::range_with_budget(unit,ref mut state.views,receiver,lo,hi,at,deadline,fuel)?;
-        let usize closed=bindings::close_view(unit,state,receiver,at)?;return .ok(value(id,64));
+        let usize closed=bindings::close_view_with_budget(unit,state,receiver,at,deadline,fuel)?;return .ok(value(id,64));
     }
-    let usize result=views::scalar(unit,ref state.views,111,receiver,lo,at)?;
-    let usize closed=bindings::close_view(unit,state,receiver,at)?;
+    let usize result=views::scalar_with_budget(unit,ref state.views,111,receiver,lo,at,deadline,fuel)?;
+    let usize closed=bindings::close_view_with_budget(unit,state,receiver,at,deadline,fuel)?;
     let usize type=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;return .ok(context::scalar(type,result));
 }
 
