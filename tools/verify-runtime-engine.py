@@ -298,7 +298,7 @@ def source_copy(path):
         return path.name,text.encode('utf-8')
     if path == ROOT / 'src/runtime_cleanup_work.fy':
         source = path.read_text(encoding='utf-8')
-        anchor = '    if(w.phase==1){'
+        anchor = '    if(w.phase==4){'
         need(source.count(anchor) == 1, 'Staged cleanup fault anchor changed')
         declaration = 'import errors as errors;'
         need(source.count(declaration) == 1, 'Staged cleanup import anchor changed')

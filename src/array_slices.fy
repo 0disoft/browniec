@@ -231,10 +231,8 @@ fn Result<usize, owners::Error> close_validated_slot(ref mut Pool pool, usize in
     return .ok(index);
 }
 
-// An unpublished plan owns both the slot and the session. Separate operations
-// let the caller borrow its fields in sequence and preserve the live ticket
-// if the owner rejects the end operation.
-pub fn Result<usize, owners::Error> end_cleanup_session(ref Slot entry,
+// Preserve the live ticket if the owner rejects the session end.
+fn Result<usize, owners::Error> end_cleanup_session(ref Slot entry,
     ref mut owners::Table table, usize capacity, bool last) {
     if (entry.exclusive) {
         if (!last) { return .err(.State); }

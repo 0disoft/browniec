@@ -821,7 +821,28 @@ pub fn Result<usize, Error> inspect_cleanup_order(ref Table table, usize row) {
 pub fn Result<usize, Error> inspect_cleanup_member(ref Table table, usize slot, bool retained) {
     if (slot >= 16) { return .err(.State); }
     let ref Owner owner = ref table.slots[slot];
-    if (!valid_membership(owner, retained) || owner.reading || owner.writing) { return .err(.State); }
+    if (!valid_membership(owner, retained)) { return .err(.State); }
+    return .ok(if (owner.reading || owner.writing) { 1 } else { 0 });
+}
+
+// Only staged cleanup uses the proved table. It may close sessions after
+// proof, but cannot change the allocation chain until all tickets retire.
+pub fn Result<usize, Error> inspect_proved_cleanup_lease(ref Table table,
+    ReadLease lease, ref View view, bool exclusive) {
+    if (view.root.slot != lease.root.slot || view.root.generation != lease.root.generation) { return .err(.Token); }
+    let Owner owner = lookup(table, lease.root)?;
+    if (owner.element == 0) { return .err(.Type); }
+    if (lease.generation == 0 || lease.generation != owner.read_generation ||
+        owner.writing != exclusive || owner.reading == exclusive) { return .err(.State); }
+    discard view_shape(ref owner, view)?;
+    return .ok(lease.root.slot);
+}
+pub fn Result<usize, Error> end_proved_cleanup_lease(ref mut Table table,
+    ReadLease lease, ref View view, bool exclusive) {
+    let usize slot = inspect_proved_cleanup_lease(table, lease, view, exclusive)?;
+    table.slots[slot].reading = false;
+    table.slots[slot].writing = false;
+    table.slots[slot].read_generation = next_generation(lease.generation);
     return .ok(slot);
 }
 

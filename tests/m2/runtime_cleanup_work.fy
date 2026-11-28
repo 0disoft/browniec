@@ -63,8 +63,14 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
         assert(!partial && index==w.index && phase==w.phase && allowance.last==1 && allowance.total==total+1);same(live,before);
         let usize fresh=budget::reset(ref mut allowance,0)?;
         let owners::Table preceding=scratch.runtime.owners;
-        let bool done=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance)?;same(live,before);
-        if(phase==2 && index!=0){
+        let Result<bool,errors::Error> advanced=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance);
+        same(live,before);
+        if(!advanced.is_ok && phase>=1 && phase<=4){
+            same_owners(ref scratch.runtime.owners,ref preceding);
+            same_pool(ref scratch.runtime.pool,ref before.runtime.pool);
+        }
+        let bool done=advanced?;
+        if(phase==5 && index!=0){
             let usize slot=index-1;
             let slices::Slot old=before.runtime.pool.slots[slot];
             if(old.live){
@@ -83,7 +89,7 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
                 assert(owner.reading==(!old.exclusive && another) && !owner.writing);
             }
         }
-        if(phase==5 || phase==6){
+        if(phase==2 || phase==3 || phase==4){
             same_owners(ref scratch.runtime.owners,ref preceding);
             assert(w.index==index+1 || (w.phase==phase+1 && w.index==0));
         }
@@ -169,6 +175,20 @@ fn Result<usize,errors::Error> orphaned_lease(){
     var runtime::State live=runtime::empty(64);var u8[64] data=[0;64];var usize i=0;
     while(i<16){assert(create(ref mut live,ref mut data).is_ok);i+=1;}
     live.runtime.owners.slots[15].end-=1;
+    let runtime::State before=live;
+    var runtime::State raw=live;
+    assert(!runtime::abort(ref mut raw,64,0).is_ok);same(ref raw,ref before);
+    assert(!drive(ref mut live,ref before).is_ok);same(ref live,ref before);
+}
+
+@test fn void duplicate_exclusive_ticket_rejects_before_any_session_ends(){
+    var runtime::State live=runtime::empty(64);var u8[64] data=[0;64];
+    let owners::Token root=switch(create(ref mut live,ref mut data)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(open(ref mut live,root,true).is_ok);
+    let slices::Slot writer=live.runtime.pool.slots[0];
+    live.runtime.pool.slots[15]=writer;
     let runtime::State before=live;
     var runtime::State raw=live;
     assert(!runtime::abort(ref mut raw,64,0).is_ok);same(ref raw,ref before);

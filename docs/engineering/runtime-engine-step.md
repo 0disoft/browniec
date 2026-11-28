@@ -199,24 +199,27 @@ groups compare staged cleanup with raw abort and cover full pools, stale lease
 generations and malformed descriptors. Local Engine receipt:
 `build/runtime-engine/20261120T180111816482Z/receipt.json`.
 
-The ordinary output continuation records each root's final ticket during the
-16-row preflight. Reverse retirement updates one slot in the private plan
-and ends its owner session only at the recorded ticket. This removes the
-per-retirement peer scan and copies of the pool and owner table. The live
-Runtime remains private and unchanged until the plan is published.
+The ordinary output continuation first proves the owner table. During the
+16-slot ticket preflight it checks each live ticket's root identity, lease
+generation and range against that proof, without rewalking the owner table.
+It records the first ticket per root, rejects duplicate exclusive tickets
+and verifies every open session has a ticket before retiring anything.
+Reverse retirement updates one slot in the private plan and releases the
+owner session only at the recorded final ticket. Session release rechecks
+the individual lease and preserves the allocation-chain proof.
 
 ## Zero-Fuel root cleanup
 
-After retiring the slice tickets, the pending output machine checks the arena
-header, then validates one allocation-order row per step. A reused bit mask
-rejects duplicate slots and records membership in the allocation chain.
-A second pass checks one slot per step for membership and orphaned sessions.
-Only after all checks pass does retirement invalidate one slot per step.
+The pending output machine checks the arena header, then validates one
+allocation-order row per step. A bit mask rejects duplicate slots and records
+membership in the allocation chain. A second pass checks one slot per step
+and records any open session. After ticket proof and retirement, root cleanup
+reuses the validated allocation chain and invalidates one slot per step.
 An already-dead extent keeps its advanced generation. A live slot at the
 maximum generation retires to zero, so no stale token can become valid again.
 
 The arena prefix is retained until the final slot clears. A failed proof
-discards the private plan before any root retires. The final Engine publication
+discards the private plan before any session or root retires. The final Engine publication
 applies the complete plan, preserving the first terminal cause and the Fuel
 balance. A full owner table now takes 33 proof calls: one for the header,
 16 for allocation extents and 16 for slot membership.
