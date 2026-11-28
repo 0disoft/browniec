@@ -1307,7 +1307,8 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
             let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;
         }
-        let usize ended=functions::finish(unit,ref state,f,cursor.begin)?;f+=1;
+        discard functions::finish_with_budget(unit,ref state,f,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
+        f+=1;
     }
     return .ok(position(unit));
 }
@@ -1361,7 +1362,10 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
         else if(w.request==4){let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,4,false)?;}
-        else if(w.request==5){let usize ended=functions::finish(unit,ref state,w.row,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,5,false)?;}
+        else if(w.request==5){
+            discard functions::finish_with_budget(unit,ref state,w.row,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
+            discard walk::resume_program(ref mut w,5,false)?;
+        }
     }
     discard compile_checkpoint(compile_budget.deadline)?;
     return .ok(position(unit));

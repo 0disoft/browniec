@@ -452,7 +452,7 @@ fn void typed_nested_lowering_fuel(){
     // The final i32 literal also visits its existing catalog row.
     // Restore the if entry, then select its only continuing arm.
     let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
-    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-163-2;
+    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-163-function_finish_fuel()-2;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
@@ -559,6 +559,10 @@ fn void typed_propagation_exit(){
     assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
 }
 
+// The final function scans 16 views and checks the budget before both the
+// scan and the function-end write.
+fn usize function_finish_fuel(){return 18;}
+
 fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator,usize exit_cost){
     let usize allowance=10000000;
     var usize remaining=allowance;
@@ -569,7 +573,7 @@ fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator,usize ex
 
     // Remove the subsequent scope cleanup and whole metadata batches until
     // the lexer falls one unit short while leaving the terminator.
-    var usize offered=cost-exit_cost-1;
+    var usize offered=cost-exit_cost-function_finish_fuel()-1;
     while(offered>=budget::limit()){
         var usize short=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut short)){
@@ -613,7 +617,7 @@ fn usize exact_typed_lowering_fuel(ref u8[] guest,bool input){
 }
 
 fn void expect_typed_lexer_fuel_limit(ref u8[] guest,bool input,usize at,usize suffix){
-    var usize offered=exact_typed_lowering_fuel(guest,input)-suffix-1;
+    var usize offered=exact_typed_lowering_fuel(guest,input)-suffix-function_finish_fuel()-1;
     while(offered>=budget::limit()){
         var usize short=offered;
         let errors::Error error=switch(value_source::compile_entry_metered(guest,input,0,ref mut short)){
@@ -731,6 +735,40 @@ fn void typed_binding_name_budget(){
     fuel=6;
     assert(bindings::declare_with_budget(ref unit,ref mut state,source,start,source.len,0,0,true,0,ref mut fuel).is_ok);
     assert(fuel==0 && state.names.count==2 && state.names.mutable[1] && state.bindings[1]==1);
+}
+
+fn void typed_function_finish_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    assert(ir::literal(ref mut unit.body,42,at).is_ok);
+    assert(ir::emit(ref mut unit.body,8,0,0,at).is_ok);
+    let bindings::State state=bindings::empty();
+    let usize exact=function_finish_fuel();
+    var usize fuel=exact-1;
+    assert(switch(formals::finish_with_budget(ref mut unit,ref state,0,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.ends[0]==0 && unit.body.register_ends[0]==0);
+
+    var usize stop=1;
+    while(stop<=2){
+        fuel=exact;
+        unsafe{bc_typed_test_expire_on_read(deadline,stop);};
+        let bool expired=switch(formals::finish_with_budget(ref mut unit,ref state,0,at,deadline,ref mut fuel)){
+            case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+        };
+        unsafe{bc_typed_test_restore_clock();};
+        assert(expired && fuel==exact-(stop-1)*17);
+        assert(unit.body.ends[0]==0 && unit.body.register_ends[0]==0);
+        stop+=1;
+    }
+
+    fuel=exact;
+    assert(formals::finish_with_budget(ref mut unit,ref state,0,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.ends[0]==2 && unit.body.register_ends[0]==1);
 }
 
 fn void typed_function_entry_budget(){
@@ -2956,6 +2994,7 @@ fn i32 main(){
     typed_binding_name_budget();
     typed_parameter_name_budget();
     typed_function_entry_budget();
+    typed_function_finish_budget();
     typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true,0);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true,2);

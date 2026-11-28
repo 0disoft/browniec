@@ -227,6 +227,9 @@ Signature scanning, typed function-plan preparation and the top-level lowering
 walk share the compile deadline. At function entry, binding authentication,
 the 16-slot view scan and the view-table reset also check and debit the same
 budget before switching the active function.
+At function exit the view scan and the write of the instruction and register
+end indices also use that budget. A stop before the write leaves both indices
+untouched.
 The three top-level stages each prepay their existing 4,096-unit batch. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.
