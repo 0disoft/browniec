@@ -100,36 +100,36 @@ fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.bo
 
 fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at,
-    usize deadline,usize working,ref mut usize fuel){
-    let usize entry=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
-    let ops::Case success=ops::case_value_with_budget(unit,state,subject,1,at,deadline,fuel)?;
+    usize deadline,usize working,ref mut branches::Meter meter){
+    let usize entry=branches::save_with_budget(paths,state,at,deadline,working,meter)?;
+    let ops::Case success=ops::case_value_with_budget(unit,state,subject,1,at,deadline,ref mut meter.fuel)?;
     // A whole-copyable anonymous subject survives CASE. A moved one is already
     // Dead, so the same idempotent DROP handles both ownership classes.
-    let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
-    let usize continuing=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
-    discard budget::visit(fuel,deadline,at)?;
+    let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,ref mut meter.fuel)?;
+    let usize continuing=branches::save_with_budget(paths,state,at,deadline,working,meter)?;
+    discard budget::visit(ref mut meter.fuel,deadline,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
-    let usize reset=branches::select_with_budget(unit,state,paths,entry,at,deadline,fuel)?;
+    let usize reset=branches::select_with_budget(unit,state,paths,entry,at,deadline,ref mut meter.fuel)?;
     let usize failure_start=position(unit);
-    discard budget::visit(fuel,deadline,at)?;
+    discard budget::visit(ref mut meter.fuel,deadline,at)?;
     let usize patched=ops::patch_case(unit,success.instruction,failure_start,at)?;
-    let ops::Case failure=ops::case_value_with_budget(unit,state,subject,0,at,deadline,fuel)?;
-    let usize released=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
-    let usize returned=ops::tag_with_budget(unit,state,result_type,failure.payload,0,at,deadline,fuel)?;
-    let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,fuel)?;
-    let usize terminal=emit_return_with_budget(ref mut unit.body,94,returned,at,deadline,fuel)?;
+    let ops::Case failure=ops::case_value_with_budget(unit,state,subject,0,at,deadline,ref mut meter.fuel)?;
+    let usize released=bindings::drop_with_budget(unit,state,subject,at,deadline,ref mut meter.fuel)?;
+    let usize returned=ops::tag_with_budget(unit,state,result_type,failure.payload,0,at,deadline,ref mut meter.fuel)?;
+    let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,ref mut meter.fuel)?;
+    let usize terminal=emit_return_with_budget(ref mut unit.body,94,returned,at,deadline,ref mut meter.fuel)?;
     // The mismatch instruction and its incoming CASE are published together.
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard budget::charge(fuel,2,at)?;
+    discard budget::charge(ref mut meter.fuel,2,at)?;
     let usize fail=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize canonical=ops::patch_case(unit,failure.instruction,fail,at)?;
 
     // Only CASE's separately reached successful edge can restore these names
     // and live bits. select keeps the global allocation high-water mark.
-    let usize selected=branches::select_with_budget(unit,state,paths,continuing,at,deadline,fuel)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,continuing,at,deadline,ref mut meter.fuel)?;
     let usize continuation=position(unit);
-    discard budget::visit(fuel,deadline,at)?;
+    discard budget::visit(ref mut meter.fuel,deadline,at)?;
     let usize skipped=ir::patch(ref mut unit.body,jump,continuation,at)?;
     return .ok(Expanded{.payload=success.payload,.exact=exact});
 }
@@ -140,11 +140,11 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
 // This emits existing instructions only; publication is not multi-op atomic.
 pub fn Result<Expanded,errors::Error> lower(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at){
-    var usize fuel=budget::unlimited();
-    return lower_with_budget(unit,state,paths,subject,result_type,at,0,budget::unlimited(),ref mut fuel);
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    return lower_with_budget(unit,state,paths,subject,result_type,at,0,budget::unlimited(),ref mut meter);
 }
 pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at,usize deadline,usize working,ref mut usize fuel){
+    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at,usize deadline,usize working,ref mut branches::Meter meter){
     let usize f=function(state);
     if(f>=16 || f>=unit.body.function_count || unit.body.function_count>16 ||
         state.next>16 || subject>=state.next || !values::slot(unit,subject,f) ||
@@ -161,9 +161,9 @@ pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program 
     let usize mark=branches::mark(paths);
     // Scoped snapshots are released on either outcome; callers still discard
     // the whole Program/State candidate if any instruction emission failed.
-    return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,working,fuel)){
+    return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,working,meter)){
         case .ok(value):{
-            switch(branches::release_with_budget(paths,mark,at,deadline,fuel)){
+            switch(branches::release_with_budget(paths,mark,at,deadline,ref mut meter.fuel)){
                 case .ok(_):{.ok(value)}
                 case .err(error):{let usize freed=branches::release(paths,mark,at)?;.err(error)}
             }

@@ -181,6 +181,13 @@ static uint32_t call_with_input(void *raw,uint32_t operation,uintptr_t id,uintpt
                                 uintptr_t deadline,fy_byte_slice input){
  bc_engine *e=raw;bc_engine_ticket ticket={0};bc_abi_thread_identity owner;
  uint32_t s=bc_abi_guard_enter(&owner);if(s)return s;
+ if(operation==16){
+  /* Typed lowering has released its scratch. Retain the observed peak without
+     starting an execution epoch or changing the last operation result. */
+  s=B18(&e->f_0,owner.thread,owner.lifetime);
+  if(!s)s=B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,operation,id,argument,deadline,input);
+  uint32_t end=bc_abi_guard_leave(owner);return end?end:s;
+ }
  s=B2(&e->f_0,owner.thread,owner.lifetime);
  if(s==8||s==14){
   s=B8(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,

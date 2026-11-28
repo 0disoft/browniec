@@ -799,7 +799,8 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut fuel)){
+    var usize peak=0;
+    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut peak,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
@@ -808,10 +809,10 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
         case .err(e):{.err(value_source_error(e))}
     };
 }
-fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize fuel){
+fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize peak,ref mut usize fuel){
     let usize depth=if(e.meta.configured){policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).depth}else{0};
     let usize working=memory::working_available(ref e.meta.programs);
-    return value_source::compile_entry_limited(source,input,deadline,depth,working,fuel);
+    return value_source::compile_entry_observed(source,input,deadline,depth,working,peak,fuel);
 }
 fn Error value_source_error(errors::Error e){
     if(e.kind==15){return error(6);}
@@ -836,15 +837,27 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,requested)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut fuel)){
-        case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
+    var usize peak=0;
+    let unit=switch(lower_value_entry(e,source,input,deadline,ref mut peak,ref mut fuel)){
+        case .ok(v):{v}
+        case .err(failure):{
+            discard record_value_peak(e,peak)?;
+            return .err(value_source_error(failure));
+        }
     };
+    discard record_value_peak(e,peak)?;
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
     let usize publication_work=preflight_value_publication(e,deadline)?;
     let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,publication_work,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
     return publish_values(e,retained,deadline);
+}
+
+fn Result<usize,Error> record_value_peak(ref mut Engine e,usize peak){
+    if(peak==0){return .ok(0);}
+    let u32 status=unsafe{call_raw(e as ptr mut void,16,0,peak)};
+    return if(status==0){.ok(peak)}else{.err(error(status))};
 }
 
 fn Result<usize,Error> preflight_value_publication(ref Engine e,usize deadline){
@@ -3487,6 +3500,7 @@ fn u32 dispatch_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Ve
     if(operation==12){return reserve_control_inner(m,argument);}
     if(operation==13){return release_control_inner(m,argument);}
     if(operation==14 || operation==15){return prepare_value_inner(m,p,v,outputs,id,argument,deadline,operation==15,input);}
+    if(operation==16){return if(memory::record_working_peak(ref mut m.programs,argument).is_ok){0}else{7};}
     return failed(m,1);
 }
 // After the last epoch, only bounded owner maintenance may run, under the

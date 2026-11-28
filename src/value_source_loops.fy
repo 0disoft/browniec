@@ -91,11 +91,11 @@ fn Result<usize,errors::Error> release_unbounded(ref mut vec::Vec<bindings::Snap
 }
 pub fn Result<usize,errors::Error> begin(ref values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize head,bool classic,usize at){
-    var usize fuel=budget::unlimited();
-    return begin_with_budget(unit,state,paths,loops,head,classic,at,0,budget::unlimited(),ref mut fuel);
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    return begin_with_budget(unit,state,paths,loops,head,classic,at,0,budget::unlimited(),ref mut meter);
 }
 pub fn Result<usize,errors::Error> begin_with_budget(ref values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize head,bool classic,usize at,usize deadline,usize working,ref mut usize fuel){
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize head,bool classic,usize at,usize deadline,usize working,ref mut branches::Meter meter){
     let usize authenticated=bindings::authenticate(unit,state,at)?;
     if(loops.depth>=32){return .err(errors::make(4,at));}
     let usize level=loops.depth;
@@ -105,7 +105,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref values::Program unit,re
     let usize outer_roots=state.loop_roots;
     if(views::count(ref state.views)!=0){let usize protected=bindings::protect_loop_roots(unit,state,at)?;}
     state.tracking=true;state.kills=0;state.generated=0;state.required=0;
-    let usize entry=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
+    let usize entry=branches::save_with_budget(paths,state,at,deadline,working,meter)?;
     loops.frames[level]=Frame{.entry=entry,.names=names,.head=head,.classic=classic,
         .outer_tracking=tracking,.outer_kills=kills,.outer_generated=generated,.outer_required=required,.generated=0,.outer_roots=outer_roots};
     loops.depth+=1;return .ok(level);
@@ -172,19 +172,19 @@ pub fn Result<usize,errors::Error> repeat_with_budget(ref mut values::Program un
 }
 pub fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,bool leave,usize at){
-    var usize fuel=budget::unlimited();
-    return transfer_with_budget(unit,state,paths,loops,leave,at,0,budget::unlimited(),ref mut fuel);
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    return transfer_with_budget(unit,state,paths,loops,leave,at,0,budget::unlimited(),ref mut meter);
 }
 pub fn Result<usize,errors::Error> transfer_with_budget(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,bool leave,usize at,usize deadline,usize working,ref mut usize fuel){
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,bool leave,usize at,usize deadline,usize working,ref mut branches::Meter meter){
     if(loops.depth==0 || loops.depth>32){return .err(errors::make(2,at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
-    if(!leave && !frame.classic){return repeat_with_budget(unit,state,paths,loops,at,deadline,fuel);}
-    discard clean(unit,state,paths,ref frame,at,deadline,fuel)?;
-    discard budget::prepay_until(fuel,deadline,at)?;
+    if(!leave && !frame.classic){return repeat_with_budget(unit,state,paths,loops,at,deadline,ref mut meter.fuel);}
+    discard clean(unit,state,paths,ref frame,at,deadline,ref mut meter.fuel)?;
+    discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
     if(!leave && (!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry)))){return .err(invalid(at));}
-    let usize saved=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
-    discard budget::visit(fuel,deadline,at)?;
+    let usize saved=branches::save_with_budget(paths,state,at,deadline,working,meter)?;
+    discard budget::visit(ref mut meter.fuel,deadline,at)?;
     let usize pc=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     loops.owners[pc]=level+1;loops.paths[pc]=saved+1;loops.leaves[pc]=leave;return .ok(pc);
 }
@@ -408,14 +408,14 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
 }
 pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program unit,
     ref mut vec::Vec<bindings::Snapshot> paths,ref State loops,usize condition,usize guard,usize at,
-    usize deadline,usize working,ref mut usize fuel){
+    usize deadline,usize working,ref mut branches::Meter meter){
     if(loops.depth==0 || loops.depth>32){return .err(invalid(at));}
     let Frame frame=loops.frames[loops.depth-1];let usize head=frame.head;let usize end=position(unit);
     if(frame.entry>=branches::mark(paths) || head>=end || end>256 ||
         unit.body.function_count>16 || unit.body.call_count>32){return .err(invalid(at));}
     if(guard!=256 && (condition>=branches::mark(paths) || guard<head || guard>=end ||
         unit.body.code[guard*8]!=20)){return .err(invalid(at));}
-    discard budget::prepay_until(fuel,deadline,at)?;
+    discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
     let ref views::State entry=ref vec::at<bindings::Snapshot>(paths,frame.entry).state.views;
     let usize authenticated=views::authenticate(unit,entry,at)?;
     // No header descriptor can evolve when all are Dead. Ordinary lexical view
@@ -425,13 +425,13 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     // Origins has 34 usize words (272 bytes, naturally aligned on x64).
     var usize capacity=8;
     while(capacity<end-head){capacity*=2;}
-    if(capacity*272>branches::working_after_snapshots(paths,working)){
+    if(!branches::admit_working(branches::working_after_snapshots(paths,working),capacity*272,ref mut meter.low)){
         return .err(errors::absent(errors::memory_limit_kind(),0));
     }
     var vec::Vec<Origins> states=vec::empty<Origins>();
     if(!vec::reserve<Origins>(ref mut states,capacity).is_ok){return .err(errors::make(15,at));}
     var usize pc=head;while(pc<end){
-        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        discard budget::visit(ref mut meter.fuel,deadline,unit.body.offsets[pc])?;
         if(!vec::push<Origins>(ref mut states,no_origins()).is_ok){return .err(errors::make(15,at));}
         pc+=1;
     }
@@ -448,7 +448,7 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     var bool again=true;var usize steps=0;
     while(again){again=false;pc=head;while(pc<end){
         // Empty scans also consume work, including the final convergence pass.
-        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        discard budget::visit(ref mut meter.fuel,deadline,unit.body.offsets[pc])?;
         if(!pending[pc]){pc+=1;continue;}pending[pc]=false;again=true;steps+=1;
         if(steps>205056){return .err(errors::make(4,at));} // 256*(1+2*16*24+2*16)
         let ref Origins input=vec::at<Origins>(ref states,pc-head);
@@ -472,7 +472,7 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     // Audit only after convergence. A later backedge must not make an earlier
     // mutation or compiler-generated anonymous seed DROP silently admissible.
     pc=head;while(pc<end){
-        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        discard budget::visit(ref mut meter.fuel,deadline,unit.body.offsets[pc])?;
         if(seen[pc]){
             let ref Origins row=vec::at<Origins>(ref states,pc-head);
             let usize checked=audit(unit,row,pc,unit.body.offsets[pc])?;
@@ -486,12 +486,12 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     }
     if(guard!=256){
         if(!seen[guard]){return .err(invalid(at));}
-        discard budget::visit(fuel,deadline,unit.body.offsets[guard])?;
+        discard budget::visit(ref mut meter.fuel,deadline,unit.body.offsets[guard])?;
         discard infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,condition),
             vec::at<Origins>(ref states,guard-head),at)?;
     }
     pc=head;while(pc<end){
-        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        discard budget::visit(ref mut meter.fuel,deadline,unit.body.offsets[pc])?;
         if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
             let usize path=loops.paths[pc];
             if(!seen[pc] || path==0 || path>branches::mark(paths)){return .err(invalid(at));}
@@ -500,7 +500,7 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
         }
         pc+=1;
     }
-    let usize completed=terminal_carriers(unit,ref states,ref seen,head,end,at,deadline,fuel)?;
+    let usize completed=terminal_carriers(unit,ref states,ref seen,head,end,at,deadline,ref mut meter.fuel)?;
     return .ok(steps);
 }
 fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,
@@ -517,7 +517,7 @@ fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut binding
 // Exit(p) = generated OR (p AND NOT kills), so this is the least fixed point.
 pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize condition,usize guard,usize at,
-    usize deadline,usize working,ref mut usize fuel){
+    usize deadline,usize working,ref mut branches::Meter meter){
     if(loops.depth==0 || loops.depth>32 || (guard!=256 && condition>=branches::mark(paths))){return .err(invalid(at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
     if(frame.entry>=branches::mark(paths)){return .err(invalid(at));}
@@ -525,7 +525,7 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
     if((pending&state.required)!=0){return .err(errors::make(18,at));}
     let usize end=position(unit);
     if(end>256){return .err(invalid(at));}
-    discard budget::prepay_until(fuel,deadline,at)?;
+    discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
     var usize common=if(guard==256){65535}else{vec::at<bindings::Snapshot>(paths,condition).state.live};
     var usize pc=0;while(pc<end){if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
         let usize path=loops.paths[pc];if(path==0 || path>branches::mark(paths)){return .err(invalid(at));}
@@ -541,34 +541,34 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
             if(pc==end){break;}
             path=loops.paths[pc]-1;jump=pc;pc+=1;
         }
-        discard budget::prepay_until(fuel,deadline,at)?;
-        let usize selected=branches::select_with_budget(unit,state,paths,path,at,deadline,fuel)?;
-        discard budget::visit(fuel,deadline,at)?;
+        discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
+        let usize selected=branches::select_with_budget(unit,state,paths,path,at,deadline,ref mut meter.fuel)?;
+        discard budget::visit(ref mut meter.fuel,deadline,at)?;
         let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
         if(jump!=guard){loops.owners[jump]=0;loops.paths[jump]=0;}
         state.pending=state.generated|(pending^(pending&state.kills));
-        discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,fuel)?;
-        discard trim(unit,state,common,at,deadline,fuel)?;
-        discard budget::prepay_until(fuel,deadline,at)?;
-        if(merged==128){merged=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;}
-        else{let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,merged),at,deadline,fuel)?;
+        discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,ref mut meter.fuel)?;
+        discard trim(unit,state,common,at,deadline,ref mut meter.fuel)?;
+        discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
+        if(merged==128){merged=branches::save_with_budget(paths,state,at,deadline,working,meter)?;}
+        else{let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,merged),at,deadline,ref mut meter.fuel)?;
             // Keep the joined summary in its pool slot, outside recursive frames.
             let bindings::Snapshot snapshot=bindings::snapshot(state);
             let ref mut bindings::Snapshot stored=vec::at_mut<bindings::Snapshot>(paths,merged);stored.state=snapshot.state;
         }
         if(count>=256){return .err(errors::make(4,at));}
-        discard budget::visit(fuel,deadline,at)?;
+        discard budget::visit(ref mut meter.fuel,deadline,at)?;
         jumps[count]=ir::raw(ref mut unit.body,19,0,0,0,at)?;count+=1;
         jump=256;
     }
     if(count==0){loops.depth-=1;return .ok(false);}
-    discard budget::prepay_until(fuel,deadline,at)?;
-    let usize selected=branches::select_with_budget(unit,state,paths,merged,at,deadline,fuel)?;
+    discard budget::prepay_until(ref mut meter.fuel,deadline,at)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,merged,at,deadline,ref mut meter.fuel)?;
     let usize target=position(unit);
     if(target>255){return .err(errors::make(4,at));}
     // Every jump in this batch was emitted above with a pending destination.
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard budget::charge(fuel,count,at)?;
+    discard budget::charge(ref mut meter.fuel,count,at)?;
     var usize i=0;
     while(i<count){discard ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
     let usize kills=state.kills;let usize generated=state.generated|(frame.generated^(frame.generated&kills));

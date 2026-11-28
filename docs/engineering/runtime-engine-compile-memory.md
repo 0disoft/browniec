@@ -83,6 +83,13 @@ maximum combined reservation, including compilation. It is no longer the sum of
 independent control and Program peaks. Destroy/owner moves preserve historical
 peaks; released pins remain charged until actual final-owner reclamation.
 
+Typed source compilation records the largest admitted heap reservation from
+lowering, including snapshot growth overlap, diagnostic copies and loop origin
+work. The Engine records the peak after the temporary owners have been released,
+including when lowering returns an error. The combined peak adds the live
+control, Program and external backing at that point. Check-only admission
+applies the same ceilings and leaves the Engine's counters untouched.
+
 The current transport pins 36 typed bindings and compares all 51 reviewed layouts
 against actual emitted declarations. Entry/InputEntry and a new Instance witness
 fix the concrete types used for backing facts and sizeof. Instance is 120 bytes;

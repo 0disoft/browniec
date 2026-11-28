@@ -30,6 +30,14 @@ pub fn usize working_available(ref Budget b){
     let usize combined=b.engine-b.control-b.retained-b.external-b.compile_source;
     return if(b.working_limit<combined){b.working_limit}else{combined};
 }
+// Synchronous typed lowering releases its temporary owners before returning.
+pub fn Result<usize,Error> record_working_peak(ref mut Budget b,usize bytes){
+    if(b.closed || bytes>working_available(b)){return .err(.State);}
+    if(bytes>b.working_peak){b.working_peak=bytes;}
+    let usize total=b.control+b.retained+b.external+b.compile_source+bytes;
+    if(total>b.tracked_peak){b.tracked_peak=total;}
+    return .ok(bytes);
+}
 pub fn Result<usize,Error> reserve_control(ref mut Budget b,usize bytes){
     if(b.closed){return .err(.State);}
     if(bytes>b.engine-b.control-b.retained-b.external-b.compile_source){return .err(.Quota);}
