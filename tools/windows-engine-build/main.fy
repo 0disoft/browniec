@@ -472,30 +472,50 @@ fn void typed_statement_fuel(){
     typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
 }
 
-fn void typed_terminal_call_budget(ref u8[] guest,bool input){
-    let ref u8[] tail=b") /* trivia after call */ ;}";
-    let usize close=guest.len-tail.len;
+fn usize exact_typed_lowering_fuel(ref u8[] guest,bool input){
     let usize allowance=10000000;var usize remaining=allowance;
     assert(value_source::compile_entry_metered(guest,input,0,ref mut remaining).is_ok);
     let usize cost=allowance-remaining;
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,input,0,ref mut exact).is_ok && exact==0);
+    return cost;
+}
 
-    var lexer::State cursor=lexer::empty();
-    assert(lexer::next(tail,ref mut cursor).is_ok && lexer::next(tail,ref mut cursor).is_ok);
-    var usize tail_fuel=4096;
-    assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut tail_fuel).is_ok);
-    let usize suffix=4096-tail_fuel;
-    var usize offered=cost-suffix-1;
+fn void expect_typed_lexer_fuel_limit(ref u8[] guest,bool input,usize at,usize suffix){
+    var usize offered=exact_typed_lowering_fuel(guest,input)-suffix-1;
     while(offered>=budget::limit()){
         var usize short=offered;
         let errors::Error error=switch(value_source::compile_entry_metered(guest,input,0,ref mut short)){
             case .ok(_):{assert(false);return;}case .err(e):{e}
         };
-        if(error.kind==4 && error.offset==close && short==0){return;}
+        if(error.kind==4 && error.offset==at && short==0){return;}
         offered-=budget::limit();
     }
     assert(false);
+}
+
+fn void typed_terminal_call_budget(ref u8[] guest,bool input){
+    let ref u8[] tail=b") /* trivia after call */ ;}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(tail,ref mut cursor).is_ok && lexer::next(tail,ref mut cursor).is_ok);
+    var usize fuel=4096;
+    assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
+    expect_typed_lexer_fuel_limit(guest,input,guest.len-tail.len,4096-fuel);
+}
+
+fn void typed_terminal_binary_budget(){
+    let ref u8[] guest=b"module main;fn i32 main(){return (if(true){return 42;}else{return 0;})+ /* trivia after operator */ 1;}";
+    let ref u8[] tail=b"+ /* trivia after operator */ 1;}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(tail,ref mut cursor).is_ok && lexer::next(tail,ref mut cursor).is_ok);
+    var usize fuel=4096;
+    assert(value_source::binary_after_control(tail,ref cursor,1,9,0,ref mut fuel).is_ok);
+    assert(value_source::binary_after_control(tail,ref cursor,10,255,0,ref mut fuel).is_ok);
+    assert(context::postfix_receiver(tail,ref cursor,0,ref mut fuel).is_ok);
+    assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut fuel).is_ok);
+    assert(lexer::next(tail,ref mut cursor).is_ok);
+    assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
+    expect_typed_lexer_fuel_limit(guest,false,guest.len-tail.len,4096-fuel);
 }
 
 fn void typed_block_lookahead_budget(){
@@ -944,6 +964,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
+    typed_terminal_binary_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
