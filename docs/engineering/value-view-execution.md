@@ -280,7 +280,10 @@ Byte-view length and Option/Result predicates debit lexer visits for the
 dot, property name and following trivia. Byte-view length also prepays its
 existing ownership and IR stages using the same compile balance.
 Diagnostic forks share the live balance with their parent, including when
-they discard the temporary IR and bindings. Synchronous operations inside
+they discard the temporary IR and bindings. A terminal operand's Program and
+loop-state copies each prepay a 4,096-unit batch. Their temporary vectors are
+handed to the diagnostic only after both copies and a final deadline check.
+Synchronous operations inside
 each admitted batch still run to their next boundary.
 
 After verification, compilation prepays a 4,096-unit layout batch, one

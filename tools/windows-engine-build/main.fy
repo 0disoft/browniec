@@ -1163,6 +1163,51 @@ fn void typed_path_save_budget(){
     }
 }
 
+fn Result<usize,errors::Error> typed_dead_operand_fork(ref values::Program unit,ref loops::State flow,
+    usize at,usize deadline,ref mut usize fuel){
+    var vec::Vec<values::Program> code=vec::empty<values::Program>();
+    var vec::Vec<loops::State> loop_state=vec::empty<loops::State>();
+    discard value_source::fork_dead_operand_with_budget(ref mut code,ref mut loop_state,unit,flow,at,deadline,fuel)?;
+    assert(vec::len<values::Program>(ref code)==1 && vec::len<loops::State>(ref loop_state)==1);
+    let ref mut values::Program copied=vec::at_mut<values::Program>(ref mut code,0);
+    let ref mut loops::State copied_flow=vec::at_mut<loops::State>(ref mut loop_state,0);
+    assert(copied.body.offsets[255]==at && copied_flow.paths[255]==at+1);
+    copied.body.offsets[255]=0;
+    copied_flow.paths[255]=0;
+    return .ok(0);
+}
+fn void typed_dead_operand_fork_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    let usize exact=2*budget::limit();
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.offsets[255]=at;
+    var loops::State flow=loops::empty();
+    flow.paths[255]=at+1;
+    var usize fuel=exact-1;
+    assert(switch(typed_dead_operand_fork(ref unit,ref flow,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==budget::limit()-1);
+
+    var usize read=1;
+    while(read<=3){
+        fuel=exact;
+        unsafe{bc_typed_test_expire_on_read(deadline,read);};
+        let bool expired=switch(typed_dead_operand_fork(ref unit,ref flow,at,deadline,ref mut fuel)){
+            case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+        };
+        unsafe{bc_typed_test_restore_clock();};
+        assert(expired && fuel==exact-(read-1)*budget::limit());
+        read+=1;
+    }
+
+    fuel=exact;
+    assert(typed_dead_operand_fork(ref unit,ref flow,at,0,ref mut fuel).is_ok && fuel==0);
+    assert(unit.body.offsets[255]==at && flow.paths[255]==at+1);
+}
+
 fn void typed_path_fork_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -2799,6 +2844,7 @@ fn i32 main(){
     typed_loop_snapshot_budget();
     typed_path_save_budget();
     typed_path_fork_budget();
+    typed_dead_operand_fork_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
     typed_branch_trim_budget(0);
