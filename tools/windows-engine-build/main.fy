@@ -1037,7 +1037,14 @@ fn void typed_branch_compile_budget(){
     let ref u8[] selection=b"module main;fn i32 main(){switch(.some(1)){case .some(n):{return n+41;}case .none:{return 0;}} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
     typed_statement_terminator_fuel(conditional,conditional.len-tail.len,0);
-    typed_statement_terminator_fuel(selection,selection.len-tail.len,0);
+    // The closing switch emits the failure instruction and patches the final CASE.
+    typed_statement_terminator_fuel(selection,selection.len-tail.len,2);
+
+    let ref u8[] terminal=b"module main;fn i32 main(){switch(if(true){return 42;}else{return 0;}){case .none:{}case .some(_):{}}}";
+    var usize short=exact_typed_lowering_fuel(terminal,false)-1;
+    assert(switch(value_source::compile_entry_metered(terminal,false,0,ref mut short)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
 }
 
 fn void typed_standalone_block_budget(){

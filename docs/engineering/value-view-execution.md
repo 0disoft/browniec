@@ -261,6 +261,9 @@ Standalone blocks also charge the opening and closing braces, including
 lexer work for trivia after either brace.
 If and switch lowering also meter the tokens they consume for branch delimiters,
 case patterns and payload bindings, including arms checked for diagnostics.
+Switch lowering charges the CASE patches and the unmatched-case instruction.
+It also meters activation of a synthetic diagnostic subject and cleanup of a
+subject restored for unreachable-tail diagnosis.
 The lookahead that detects blocks in conditions or statement operands charges
 the same lexer visits. It leaves lexical errors to actual lowering and stops
 immediately on Fuel exhaustion or deadline expiry.

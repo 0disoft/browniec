@@ -889,17 +889,20 @@ fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,
     let usize pool_mark=branches::mark(paths);let usize entry=branches::save_with_budget(paths,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let Arm first=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     let usize reset=branches::select_with_budget(unit,state,paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
     let usize next=position(unit);let usize patched=ops::patch_case(unit,first.instruction,next,at)?;
     let Arm second=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     if(first.variant==second.variant){return .err(wrong(at));}
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
+    discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
+    discard budget::charge(ref mut compile_budget.fuel,1,at)?;
     let usize failure=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize failed=ops::patch_case(unit,second.instruction,failure,at)?;
     let bool result=branches::join_with_budget(unit,state,paths,ref first.exit,ref second.exit,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(result && diagnose_tail && has_statement_tail(s)){
         discard branches::select_with_budget(unit,state,paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-        discard bindings::handle(unit,state,subject,at)?;
-        discard bindings::drop(unit,state,subject,at)?;
+        discard bindings::handle_with_budget(unit,state,subject,at,deadline,ref mut compile_budget.fuel)?;
+        discard bindings::drop_with_budget(unit,state,subject,at,deadline,ref mut compile_budget.fuel)?;
     }
     let usize freed=looping::release_with_budget(paths,flow,pool_mark,at,deadline,ref mut compile_budget.fuel)?;return .ok(result);
 }
@@ -939,7 +942,7 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
         type=context::intern_with_budget(candidate,if(option){5}else{6},payload,if(option){0}else{payload},at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     let usize subject=bindings::allocate_with_budget(candidate,ref mut candidate_state,type,at,deadline,ref mut compile_budget.fuel)?;
-    discard bindings::initialize(candidate,ref mut candidate_state,subject,at)?;
+    discard bindings::initialize_with_budget(candidate,ref mut candidate_state,subject,at,deadline,ref mut compile_budget.fuel)?;
     var context::Join output=context::joining(exact);
     return selection_arms(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
         f,depth,subject,ref mut output,yields,staged,false,unknown,at);
