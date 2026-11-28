@@ -1198,8 +1198,10 @@ fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
-            let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
-            let usize semi=lexer::punctuation(source,s,59)?;
+            let bool leave=word(source,s,b"break");
+            let usize deadline=compile_budget.deadline;
+            discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+            discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
             if(has_statement_tail(s)){
                 discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,false,leave,at)?;
             }
@@ -1239,8 +1241,10 @@ fn Result<walk::Outcome,errors::Error> walk_statement(ref mut LowerBudget compil
                 discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
             }
         }else if(word(source,s,b"break") || word(source,s,b"continue")){
-            let bool leave=word(source,s,b"break");let usize keyword=lexer::next(source,s)?;
-            let usize semi=lexer::punctuation(source,s,59)?;
+            let bool leave=word(source,s,b"break");
+            let usize deadline=compile_budget.deadline;
+            discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+            discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
             if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_transfer(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,leave,at)?;
             }

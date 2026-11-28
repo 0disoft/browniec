@@ -244,6 +244,7 @@ including trivia following the statement terminator. Classic for-header
 lookahead charges each lexer visit across the initializer, condition and
 post-expression. While and for lowering use the same balance for header and
 body delimiters, including validation of a body reached only for diagnostics.
+The same balance covers the break and continue keywords and their terminators.
 If and switch lowering also meter the tokens they consume for branch delimiters,
 case patterns and payload bindings, including arms checked for diagnostics.
 The lookahead that detects blocks in conditions or statement operands charges

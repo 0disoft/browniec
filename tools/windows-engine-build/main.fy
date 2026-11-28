@@ -678,6 +678,18 @@ fn void typed_loop_compile_budget(){
     let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
     typed_statement_terminator_fuel(loop,loop.len-tail.len);
+
+    let ref u8[] transfer_tail=b"; /* trivia after transfer */ }}";
+    let ref u8[] leaving=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){break; /* trivia after transfer */ }}";
+    let ref u8[] repeating=b"module main;fn i32 main(){return 42;}fn void helper(){for(;false;){continue; /* trivia after transfer */ }}";
+    var lexer::State transfer_cursor=lexer::empty();
+    assert(lexer::next(transfer_tail,ref mut transfer_cursor).is_ok);
+    assert(lexer::next(transfer_tail,ref mut transfer_cursor).is_ok);
+    var usize transfer_fuel=budget::limit();
+    assert(lexer::punctuation_metered(transfer_tail,ref mut transfer_cursor,125,0,ref mut transfer_fuel).is_ok);
+    let usize suffix=budget::limit()-transfer_fuel;
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix);
+    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix);
 }
 
 fn void typed_annotation_fuel(){
