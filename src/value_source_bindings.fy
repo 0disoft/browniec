@@ -175,8 +175,15 @@ fn usize allocate_admitted(ref mut values::Program unit,ref mut State state,usiz
 // Trusted lowering hook for an already admitted initializer/formal. It emits no
 // instruction. The parent must preflight its own operation before publishing it.
 pub fn Result<usize,errors::Error> initialize(ref values::Program unit,ref mut State state,usize id,usize at){
-    let usize checked=slot(unit,state,id,at)?;
-    if(((state.live|state.maybe)&bit(id))!=0){return .err(invalid(at));}
+    var usize fuel=budget::unlimited();
+    return initialize_with_budget(unit,state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> initialize_with_budget(ref values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(id>=state.next || !values::slot(unit,id,state.names.function) ||
+        ((state.live|state.maybe)&bit(id))!=0){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
     state.live|=bit(id);result_pending(unit,state,id);return .ok(id);
 }
 pub fn Result<usize,errors::Error> enter_function(ref values::Program unit,ref mut State state,usize function,usize at){
@@ -391,6 +398,27 @@ pub fn Result<usize,errors::Error> consume(ref values::Program unit,ref mut Stat
     if((state.loop_roots&bit(id))!=0 || views::pinned(ref state.views,id)){return .err(invalid(at));}
     if(((state.reads|state.writes)&bit(id))!=0 || (state.live&bit(id))==0){return .err(invalid(at));}
     state.live^=bit(id);result_handled(unit,state,id);return .ok(id);
+}
+// After CALL, settle a capture's handling obligation together with its
+// ownership transfer or the DROP of the caller's copy.
+pub fn Result<usize,errors::Error> settle_call_capture(ref mut values::Program unit,ref mut State state,
+    usize id,ref properties::Plan proof,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(id>=state.next || !values::slot(unit,id,state.names.function) ||
+        (state.live&bit(id))==0 || ((state.loop_roots|state.reads|state.writes)&bit(id))!=0){
+        return .err(invalid(at));
+    }
+    let usize exact=values::type_id(unit,id);
+    if(exact>=proof.count){return .err(invalid(at));}
+    let bool copyable=proof.properties[exact].copyable;
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,15,at)?;
+    if(views::pinned(ref state.views,id)){return .err(invalid(at));}
+    if(copyable && unit.body.count>=256){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    if(copyable){emit_drop(unit,state,id,true,at);}
+    else{state.live^=bit(id);result_handled(unit,state,id);}
+    return .ok(id);
 }
 // Idempotent cleanup. Possible-only anonymous Buffers use DROP_IF_LIVE115;
 // definite values retain DROP90. Neither path changes operation prices.

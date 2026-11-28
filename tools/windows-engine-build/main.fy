@@ -1916,6 +1916,59 @@ fn void typed_view_call_finish_budget(u8 scenario){
     assert(!view_bindings::live(ref state.views,0));
 }
 
+fn void typed_call_owned_handoff_budget(bool copyable){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    let usize deadline=100000000;
+    assert(context::intern(ref mut unit,1,1,0,at).is_ok);
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(context::intern(ref mut unit,6,if(copyable){0}else{1},0,at).is_ok);
+    assert(bindings::enable_results(ref unit,ref mut state,at).is_ok);
+    state.tracking=true;
+    assert(bindings::allocate(ref mut unit,ref mut state,2,at).is_ok);
+    assert(bindings::allocate(ref mut unit,ref mut state,2,at).is_ok);
+    assert(bindings::initialize(ref unit,ref mut state,0,at).is_ok);
+    let properties::Plan proof=switch(properties::inspect(ref unit.catalog)){
+        case .ok(p):{p}case .err(_):{assert(false);return;}
+    };
+    assert(proof.properties[2].copyable==copyable);
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize cost=auth+16+1;
+    var usize fuel=cost-1;
+    assert(switch(bindings::settle_call_capture(ref mut unit,ref mut state,0,ref proof,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==0 && state.live==1 && state.pending==1 && state.generated==1);
+
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+2);};
+    let Result<usize,errors::Error> expired_capture=bindings::settle_call_capture(
+        ref mut unit,ref mut state,0,ref proof,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_capture){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==0 && state.live==1 && state.pending==1 && state.generated==1);
+
+    fuel=cost;
+    assert(bindings::settle_call_capture(ref mut unit,ref mut state,0,ref proof,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.live==0 && state.pending==0 && state.generated==0 && state.required==0);
+    if(copyable){assert(unit.body.count==1 && unit.body.code[0]==90);}else{assert(unit.body.count==0);}
+
+    fuel=auth+1;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+1);};
+    let Result<usize,errors::Error> expired_result=bindings::initialize_with_budget(
+        ref unit,ref mut state,1,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && state.live==0 && state.pending==0 && state.generated==0);
+
+    fuel=auth+1;
+    assert(bindings::initialize_with_budget(ref unit,ref mut state,1,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.live==2 && state.pending==2 && state.generated==2);
+}
+
 fn void typed_buffer_finish_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -2396,6 +2449,8 @@ fn i32 main(){
     typed_view_call_finish_budget(1);
     typed_view_call_finish_budget(2);
     typed_view_call_finish_budget(3);
+    typed_call_owned_handoff_budget(false);
+    typed_call_owned_handoff_budget(true);
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);

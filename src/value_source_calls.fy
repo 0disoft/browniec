@@ -93,8 +93,7 @@ pub fn Result<bool,errors::Error> advance_finish(ref mut values::Program unit,re
     if(w.phase==3){let usize emitted=ir::raw(ref mut unit.body,if(w.result==66){114}else if(w.extended){93}else{9},if(w.returned.nothing){0}else{w.returned.value},w.target,w.map,at)?;
         w.row=0;w.request=2;w.phase=4;return .ok(false);}
     if(w.phase==4){if(i==w.count){w.phase=8;if(w.returned.typed){w.request=6;}return .ok(false);}
-        if(captures[i]>=17){w.request=3;w.phase=7;}else if(captures[i]!=16){w.request=4;w.phase=5;}else{w.row+=1;}return .ok(false);}
-    if(w.phase==5){w.request=5;w.phase=7;return .ok(false);}
+        if(captures[i]>=17){w.request=3;w.phase=7;}else if(captures[i]!=16){w.request=4;w.phase=7;}else{w.row+=1;}return .ok(false);}
     if(w.phase==7){w.row+=1;w.phase=4;return .ok(false);}
     if(w.phase==8){w.done=true;return .ok(true);}return .err(errors::make(5,at));
 }
@@ -110,10 +109,8 @@ pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::P
         if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,count,has_values,at,deadline,fuel)?;w.returned=prepared.returned;w.extended=prepared.extended;}
             else if(request==2){proof=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;}
             else if(request==3){discard bindings::close_view_with_budget(unit,state,captures[w.row]-17,at,deadline,fuel)?;}
-            else if(request==4){let usize handled=bindings::handle(unit,state,captures[w.row],at)?;}
-            else if(request==5){let usize id=captures[w.row];if(proof.properties[values::type_id(unit,id)].copyable){let usize dropped=bindings::drop(unit,state,id,at)?;}
-                else{let usize consumed=bindings::consume(unit,state,id,at)?;}}
-            else{let usize initialized=bindings::initialize(unit,state,w.returned.value,at)?;}
+            else if(request==4){discard bindings::settle_call_capture(unit,state,captures[w.row],ref proof,at,deadline,fuel)?;}
+            else{discard bindings::initialize_with_budget(unit,state,w.returned.value,at,deadline,fuel)?;}
             let usize resumed=resume_finish(ref mut w,request)?;}
     }return finish_result(ref w);
 }
