@@ -40,6 +40,11 @@ pub fn Snapshot snapshot(ref State state){return Snapshot{.state=State{
     .names=locals::snapshot(ref state.names),.bindings=state.bindings,.views=state.views,.next=state.next,.live=state.live,.maybe=state.maybe,.loop_roots=state.loop_roots,.reads=state.reads,.writes=state.writes,
     .enforce_results=state.enforce_results,.pending=state.pending,.tracking=state.tracking,
     .kills=state.kills,.generated=state.generated,.required=state.required}};}
+// Reserve one fixed copy of 64 lexical rows, 16 view rows and the header.
+pub fn Result<usize,errors::Error> admit_snapshot_copy(usize at,usize deadline,ref mut usize fuel){
+    discard budget::visit(fuel,deadline,at)?;
+    return budget::charge(fuel,80,at);
+}
 fn usize bit(usize id){let usize one=1;return one<<id;}
 // Callers admit <=64; the pinned language has no unchecked narrowing cast.
 fn u8 byte(usize value){var u8 result=0;var usize i=0;while(i<value){result+=1;i+=1;}return result;}

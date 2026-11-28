@@ -393,6 +393,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,start,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(start,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,start,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
@@ -433,6 +434,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var usize row=first;
@@ -468,6 +470,7 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(op==104){
@@ -506,6 +509,7 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref mut LowerBudget comp
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize type=context::intern_with_budget(candidate,1,tag,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -722,6 +726,7 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_bud
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var context::Join output=context::joining(exact);
@@ -923,6 +928,7 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var usize type=subject_type;
@@ -961,6 +967,7 @@ fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     let usize entry=candidate_flow.frames[candidate_flow.depth-1].entry;
     discard branches::select_with_budget(candidate,ref mut candidate_state,ref fork_paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1064,6 +1071,7 @@ fn Result<usize,errors::Error> diagnose_after_return(ref mut LowerBudget compile
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
     usize result,context::Value value,usize at){
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let bindings::Snapshot before=bindings::snapshot(state);
     discard emit_return(compile_budget,unit,state,result,value,at)?;
     discard bindings::select_path_with_budget(unit,state,ref before,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1072,6 +1080,7 @@ fn Result<usize,errors::Error> diagnose_after_return(ref mut LowerBudget compile
 fn Result<usize,errors::Error> diagnose_after_transfer(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool leave,usize at){
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let bindings::Snapshot before=bindings::snapshot(state);
     discard looping::transfer_with_budget(unit,state,paths,flow,leave,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard bindings::select_path_with_budget(unit,state,ref before,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1551,6 +1560,7 @@ fn Result<usize,errors::Error> check_dead_text_argument(ref mut LowerBudget comp
     var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
+    discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let context::Value argument=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,

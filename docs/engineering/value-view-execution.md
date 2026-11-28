@@ -283,8 +283,9 @@ Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. A terminal operand's Program and
 loop-state copies each prepay a 4,096-unit batch. Their temporary vectors are
 handed to the diagnostic only after both copies and a final deadline check.
-Synchronous operations inside
-each admitted batch still run to their next boundary.
+The diagnostic also checks the deadline and charges 81 units before copying
+the current bindings or saving them before return or loop-transfer cleanup.
+Synchronous operations inside each admitted batch still run to their next boundary.
 
 After verification, compilation prepays a 4,096-unit layout batch, one
 allocation, one unit per 64-byte block of the native snapshot, and one Engine

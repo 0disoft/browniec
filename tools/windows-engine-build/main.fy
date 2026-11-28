@@ -1176,6 +1176,25 @@ fn Result<usize,errors::Error> typed_dead_operand_fork(ref values::Program unit,
     copied_flow.paths[255]=0;
     return .ok(0);
 }
+fn void typed_diagnostic_binding_copy_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var usize fuel=80;
+    assert(switch(bindings::admit_snapshot_copy(at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==79);
+
+    fuel=81;
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let bool expired=switch(bindings::admit_snapshot_copy(at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==81);
+    assert(bindings::admit_snapshot_copy(at,0,ref mut fuel).is_ok && fuel==0);
+}
+
 fn void typed_dead_operand_fork_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -2845,6 +2864,7 @@ fn i32 main(){
     typed_path_save_budget();
     typed_path_fork_budget();
     typed_dead_operand_fork_budget();
+    typed_diagnostic_binding_copy_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
     typed_branch_trim_budget(0);
