@@ -1628,10 +1628,20 @@ fn void typed_path_save_budget(){
 }
 
 fn Result<usize,errors::Error> typed_dead_operand_fork(ref values::Program unit,ref loops::State flow,
-    usize at,usize deadline,ref mut usize fuel){
+    usize at,usize deadline,usize working,ref mut usize fuel){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<loops::State> loop_state=vec::empty<loops::State>();
-    discard value_source::fork_dead_operand_with_budget(ref mut code,ref mut loop_state,unit,flow,at,deadline,fuel)?;
+    let Result<usize,errors::Error> forked=value_source::fork_dead_operand_with_budget(
+        ref mut code,ref mut loop_state,unit,flow,at,deadline,working,fuel);
+    switch(forked){
+        case .ok(_):{}
+        case .err(e):{
+            if(e.kind==errors::memory_limit_kind()){
+                assert(vec::capacity<values::Program>(ref code)==0 && vec::capacity<loops::State>(ref loop_state)==0);
+            }
+            return .err(e);
+        }
+    };
     assert(vec::len<values::Program>(ref code)==1 && vec::len<loops::State>(ref loop_state)==1);
     let ref mut values::Program copied=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut loops::State copied_flow=vec::at_mut<loops::State>(ref mut loop_state,0);
@@ -1663,13 +1673,14 @@ fn void typed_dead_operand_fork_budget(){
     let usize at=19;
     let usize deadline=100000000;
     let usize exact=2*budget::limit();
+    let usize working=8*(15008+7432);
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
     unit.body.offsets[255]=at;
     var loops::State flow=loops::empty();
     flow.paths[255]=at+1;
     var usize fuel=exact-1;
-    assert(switch(typed_dead_operand_fork(ref unit,ref flow,at,0,ref mut fuel)){
+    assert(switch(typed_dead_operand_fork(ref unit,ref flow,at,0,working,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(fuel==budget::limit()-1);
@@ -1678,7 +1689,7 @@ fn void typed_dead_operand_fork_budget(){
     while(read<=3){
         fuel=exact;
         unsafe{bc_typed_test_expire_on_read(deadline,read);};
-        let bool expired=switch(typed_dead_operand_fork(ref unit,ref flow,at,deadline,ref mut fuel)){
+        let bool expired=switch(typed_dead_operand_fork(ref unit,ref flow,at,deadline,working,ref mut fuel)){
             case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
         };
         unsafe{bc_typed_test_restore_clock();};
@@ -1687,7 +1698,13 @@ fn void typed_dead_operand_fork_budget(){
     }
 
     fuel=exact;
-    assert(typed_dead_operand_fork(ref unit,ref flow,at,0,ref mut fuel).is_ok && fuel==0);
+    assert(switch(typed_dead_operand_fork(ref unit,ref flow,at,0,working-1,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
+    });
+    assert(fuel==budget::limit());
+
+    fuel=exact;
+    assert(typed_dead_operand_fork(ref unit,ref flow,at,0,working,ref mut fuel).is_ok && fuel==0);
     assert(unit.body.offsets[255]==at && flow.paths[255]==at+1);
 }
 
@@ -3402,17 +3419,12 @@ fn void typed_origin_deadline(){
 }
 
 @effects(filesystem)
-fn void typed_policy_working(usize argument,bool fits,bool loop){
+fn void typed_policy_working(usize argument,bool fits,ref u8[] guest){
     let policies::Policy policy=switch(config::read_policy(argument)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     var engine::Engine e=switch(engine::create_with_policy(policy)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
-    };
-    let ref u8[] guest=if(loop){
-        b"module main;fn i32 main(ref u8[] data){var bool again=false;while(again){break;}return data[0] as i32;}"
-    }else{
-        b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 42;}return data[0] as i32;}"
     };
     if(fits){
         assert(engine::check_value_input(ref e,guest).is_ok);
@@ -3669,10 +3681,15 @@ fn i32 main(){
     typed_policy_record_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
-    typed_policy_working(11,true,true);
-    typed_policy_working(12,false,true);
-    typed_policy_working(13,true,false);
-    typed_policy_working(14,false,false);
+    let ref u8[] loop=b"module main;fn i32 main(ref u8[] data){var bool again=false;while(again){break;}return data[0] as i32;}";
+    let ref u8[] branch=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 42;}return data[0] as i32;}";
+    let ref u8[] diagnostic=b"module main;fn i32 main(ref u8[] data){return (if(data.len==0){return 42;}else{return 0;})+1;}";
+    typed_policy_working(11,true,loop);
+    typed_policy_working(12,false,loop);
+    typed_policy_working(13,true,branch);
+    typed_policy_working(14,false,branch);
+    typed_policy_working(15,true,diagnostic);
+    typed_policy_working(16,false,diagnostic);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();

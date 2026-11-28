@@ -54,7 +54,10 @@ def verify():
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('register-policy.json', {**policy, 'compile': {**policy['compile'], 'registers_per_function': 1}})
     branch_working = 8 * 2336
-    for profile, working in [('loop', branch_working + 8 * 272), ('branch', branch_working)]:
+    diagnostic_working = 8 * (15008 + 7432) + 2 * branch_working
+    for profile, working in [
+        ('loop', branch_working + 8 * 272), ('branch', branch_working), ('diagnostic', diagnostic_working),
+    ]:
         for case, limit in [('exact', working), ('short', working - 1)]:
             write(f'{profile}-working-{case}.json', {
                 **policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': limit},
@@ -89,7 +92,8 @@ def verify():
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
             'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json',
             'leaf-depth-policy.json', 'register-policy.json', 'loop-working-exact.json',
-            'loop-working-short.json', 'branch-working-exact.json', 'branch-working-short.json', timeout=30)
+            'loop-working-short.json', 'branch-working-exact.json', 'branch-working-short.json',
+            'diagnostic-working-exact.json', 'diagnostic-working-short.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
