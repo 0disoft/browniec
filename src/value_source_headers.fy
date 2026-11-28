@@ -35,9 +35,18 @@ pub fn Scratch scratch(ref values::Program unit){let ref ir::Program body=ref un
 // Only pure scalar post-validation uses this scratch rollback. It never rewinds
 // a typed slot, name, owner, CALL, snapshot or native allocator.
 pub fn Result<usize,errors::Error> rewind(ref mut values::Program unit,Scratch before,usize at){
+    var usize fuel=budget::unlimited();
+    return rewind_with_budget(unit,before,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> rewind_with_budget(ref mut values::Program unit,Scratch before,
+    usize at,usize deadline,ref mut usize fuel){
     let ref mut ir::Program p=ref mut unit.body;
     if(before.code>p.count || p.count>256 || before.registers>p.registers || p.registers>128 ||
         before.constants>p.constant_count || p.constant_count>128){return .err(errors::make(3,at));}
+    // Prepay the entire bounded tail before clearing any cells or counters.
+    let usize rows=(p.registers-before.registers)+(p.constant_count-before.constants)+(p.count-before.code);
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,rows,at)?;
     var usize i=before.registers;while(i<p.registers){p.types[i]=0;p.slots[i]=false;i+=1;}
     i=before.constants;while(i<p.constant_count){p.constants[i]=0;i+=1;}
     i=before.code;while(i<p.count){var usize byte=i*8;while(byte<(i+1)*8){p.code[byte]=0;byte+=1;}p.offsets[i]=0;i+=1;}

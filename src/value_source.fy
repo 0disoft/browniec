@@ -955,7 +955,7 @@ fn Result<usize,errors::Error> checked_post(ref mut LowerBudget compile_budget,r
     if(index==64 || state.bindings[index]!=0){return .err(wrong(at));}
     let headers::Scratch before=headers::scratch(unit);
     let usize assigned=assignment(compile_budget,source,s,unit,state,table,plan,paths,flow,41,staged)?;
-    return headers::rewind(unit,before,at);
+    return headers::rewind_with_budget(unit,before,at,deadline,ref mut compile_budget.fuel);
 }
 fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,

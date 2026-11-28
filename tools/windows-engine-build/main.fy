@@ -1502,6 +1502,36 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     }
 }
 
+fn void typed_loop_post_rewind_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    assert(ir::literal(ref mut unit.body,42,at).is_ok);
+    let headers::Scratch before=headers::scratch(ref unit);
+    assert(ir::literal(ref mut unit.body,77,at+1).is_ok);
+    var usize fuel=3;
+    assert(switch(headers::rewind_with_budget(ref mut unit,before,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==2 && unit.body.count==2 && unit.body.registers==2 && unit.body.constant_count==2);
+    assert(unit.body.code[8]==1 && unit.body.offsets[1]==at+1 && unit.body.types[1]==1 && unit.body.constants[1]==77);
+
+    fuel=4;
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let bool expired=switch(headers::rewind_with_budget(ref mut unit,before,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==4 && unit.body.count==2 && unit.body.registers==2 && unit.body.constant_count==2);
+    assert(unit.body.code[8]==1 && unit.body.offsets[1]==at+1 && unit.body.types[1]==1 && unit.body.constants[1]==77);
+
+    assert(headers::rewind_with_budget(ref mut unit,before,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==1 && unit.body.registers==1 && unit.body.constant_count==1);
+    assert(unit.body.code[0]==1 && unit.body.offsets[0]==at && unit.body.types[0]==1 && unit.body.constants[0]==42);
+    assert(unit.body.code[8]==0 && unit.body.code[10]==0 && unit.body.offsets[1]==0 && unit.body.types[1]==0 && unit.body.constants[1]==0);
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -2897,6 +2927,7 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true,2);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false,0);
     typed_loop_compile_budget();
+    typed_loop_post_rewind_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
     typed_path_save_budget();

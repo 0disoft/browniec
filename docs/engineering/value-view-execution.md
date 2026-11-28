@@ -242,7 +242,9 @@ view destinations, including assignments in loop headers. Return, discard and
 expression statements also meter their consumed keywords and punctuation,
 including trivia following the statement terminator. Classic for-header
 lookahead charges each lexer visit across the initializer, condition and
-post-expression. While and for lowering use the same balance for header and
+post-expression. The first pass over a classic for post-expression uses scratch
+IR. Its rewind checks the deadline and prepays one unit per discarded register,
+constant and instruction before clearing the tail. While and for lowering use the same balance for header and
 body delimiters, including validation of a body reached only for diagnostics.
 The same balance covers the break and continue keywords and their terminators.
 Standalone blocks also charge the opening and closing braces, including
