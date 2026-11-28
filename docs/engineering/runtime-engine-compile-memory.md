@@ -103,9 +103,11 @@ Typed verification and retention prepay each catalog stage before advancing.
 The fixed record initialization costs 641 units. Record rows and layouts
 cost 17 each, dependency batches cost 16, and type rows and catalog setup
 and finish cost one each. An empty catalog costs 1,267 units, and adding one
-single-field record adds 33 units. Verification reserves 512 units for
-its bounded structural scans. Retention reserves 32 for frame slots and final
-function alignment, plus the existing publication cost.
+single-field record adds 33 units. Verification charges structural work as it
+advances: one unit per header, slot, function, parameter, entry and final check,
+and nine per CALL row (arity and eight arguments). A complete structural pass
+costs 451 units. Retention reserves 32 for frame slots and final function
+alignment, plus the existing publication cost.
 
 Canonical type equivalence separately charges one compile
 Fuel unit for each type row and one for each comparison, before accessing

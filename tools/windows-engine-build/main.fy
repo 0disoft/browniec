@@ -21,6 +21,7 @@ import functions as signatures;
 import argument_name_work as names;
 import locals as locals;
 import value_properties as properties;
+import value_properties_work as property_work;
 import value_type_source as annotations;
 import value_view_source as view_source;
 import value_source_headers as headers;
@@ -3298,37 +3299,59 @@ fn void typed_proof_classification_fuel(){
         unit.catalog.nodes[i]=properties::Node{.kind=2,.first=10,.second=0,.extent=i+1};
         i+=1;
     }
-    fuel=typed_empty_catalog_fuel()+5;
+    fuel=1+typed_empty_catalog_fuel()+5;
     assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4}
     });
     assert(fuel==0);
-    fuel=typed_empty_catalog_fuel()+6;
+    fuel=typed_empty_catalog_fuel()+6+451;
     assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
     fuel=baseline+6;
     assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
 }
 
 fn void typed_catalog_fuel(){
-    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
-        case .ok(v):{v}case .err(_):{assert(false);return;}
-    };
-    unit.catalog=properties::empty();
+    var properties::Catalog catalog=properties::empty();
     var usize fuel=typed_empty_catalog_fuel();
-    assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+    assert(property_work::describe_metered(ref catalog,0,ref mut fuel).is_ok && fuel==0);
 
-    unit.catalog.records.count=1;
-    unit.catalog.records.fields[0]=1;
-    unit.catalog.records.types[0]=10;
+    catalog.records.count=1;
+    catalog.records.fields[0]=1;
+    catalog.records.types[0]=10;
     // One nonempty record requires a layout and an extra dependency batch.
     let usize exact=typed_empty_catalog_fuel()+17+16;
     fuel=exact-1;
-    assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
+    assert(switch(property_work::describe_metered(ref catalog,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4}
     });
     assert(fuel==0);
     fuel=exact;
+    assert(property_work::describe_metered(ref catalog,0,ref mut fuel).is_ok && fuel==0);
+}
+
+fn void typed_structural_proof_fuel(){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    unit.catalog=properties::empty();
+    let usize structure=3+16+16+128+32*9;
+    let usize exact=typed_empty_catalog_fuel()+structure;
+    var usize fuel=exact;
     assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+
+    // Leave eight units at the final CALL row. Its malformed last argument
+    // must be inspected only when all nine units are available.
+    unit.body.call_args[255]=1;
+    fuel=exact-2;
+    assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(fuel==8);
+    fuel=exact-1;
+    assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==5}
+    });
+    assert(fuel==0);
 }
 
 fn void typed_proof_preparation_deadline(){
@@ -3365,14 +3388,14 @@ fn void typed_proof_preparation_deadline(){
     });
     assert(unsafe{bc_typed_test_clock_reads()}==classified-1);
 
-    // One verifier entry read precedes the catalog walk.
-    unsafe{bc_typed_test_expire_on_read(deadline,12);};
-    let usize admitted=512+1+641+8*17;
+    // The verifier entry and Program header precede the catalog walk.
+    unsafe{bc_typed_test_expire_on_read(deadline,13);};
+    let usize admitted=1+1+641+8*17;
     var usize fuel=admitted;
     assert(switch(verifier::inspect_value_entry_metered(ref unit,false,deadline,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     });
-    assert(fuel==0 && unsafe{bc_typed_test_clock_reads()}==12);
+    assert(fuel==0 && unsafe{bc_typed_test_clock_reads()}==13);
     unsafe{bc_typed_test_restore_clock();};
 }
 
@@ -3858,6 +3881,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_proof_classification_fuel();
     typed_catalog_fuel();
+    typed_structural_proof_fuel();
     typed_proof_preparation_deadline();
     typed_canonical_metadata_deadline(true);
     typed_canonical_metadata_deadline(false);

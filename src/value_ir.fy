@@ -93,9 +93,9 @@ fn Result<properties::Plan,errors::Error> prepare_properties(ref properties::Cat
     }
     return switch(properties::inspect(catalog)){case .ok(v):{.ok(v)}case .err(_):{.err(invalid(0))}};
 }
-fn Result<usize,errors::Error> checkpoint(usize deadline){
+fn Result<usize,errors::Error> visit(usize deadline,ref mut usize fuel,usize work){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    return .ok(0);
+    return budget::charge(fuel,work,0);
 }
 pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool input,usize deadline){
     var usize fuel=budget::unlimited();
@@ -103,6 +103,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool 
 }
 pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,bool input,
     usize deadline,ref mut usize fuel){
+    discard visit(deadline,fuel,1)?;
     let ref ir::Program p=ref unit.body;
     if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
@@ -111,7 +112,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     proof.sites.enabled=true;proof.sites.parameters=unit.parameters;proof.sites.results=unit.results;
     discard work::classify(ref unit.catalog,shapes.count,ref mut proof.classes,deadline,fuel)?;
     var usize i=0;while(i<16){
-        discard checkpoint(deadline)?;
+        discard visit(deadline,fuel,1)?;
         let usize encoded=unit.types[i] as usize;
         if(encoded>shapes.count || (encoded==0 && unit.functions[i]!=0) ||
             (encoded!=0 && unit.functions[i] as usize>=p.function_count)){return .err(invalid(0));}
@@ -120,7 +121,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     }
     var usize code=0;var usize registers=0;var usize formals=0;var usize f=0;let usize one=1;
     while(f<16){
-        discard checkpoint(deadline)?;
+        discard visit(deadline,fuel,1)?;
         let usize result=unit.results[f] as usize;
         if(f>=p.function_count){if(result!=0 || p.starts[f]!=0 || p.ends[f]!=0 ||
             p.register_starts[f]!=0 || p.register_ends[f]!=0 || p.arities[f]!=0 ||
@@ -138,7 +139,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
             }
             var usize views=0;
             var usize r=registers;while(r<p.register_ends[f]){
-                discard checkpoint(deadline)?;
+                discard visit(deadline,fuel,1)?;
                 let usize value=unit.parameters[r] as usize;
                 if(value!=0){
                     if(value>32 || r>=registers+p.arities[f] || p.types[r]!=0 || p.slots[r] ||
@@ -155,6 +156,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
             code=p.ends[f];registers=p.register_ends[f];
         }f+=1;
     }
+    discard visit(deadline,fuel,1)?;
     if(code!=p.count || registers!=p.registers || p.return_types[p.entry]!=1 ||
         unit.results[p.entry]!=0 || p.arities[p.entry]!=(if(input){1}else{0})){
         return .err(invalid(0));
@@ -164,18 +166,19 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
         if(formal<17 || formal>32){return .err(invalid(0));}
     }
     i=p.registers;while(i<128){
-        discard checkpoint(deadline)?;
+        discard visit(deadline,fuel,1)?;
         if(unit.parameters[i]!=0){return .err(invalid(0));}i+=1;
     }
     i=0;while(i<32){
-        discard checkpoint(deadline)?;
+        // Charge the arity and the eight argument checks as one bounded row.
+        discard visit(deadline,fuel,9)?;
         let usize count=p.call_arities[i] as usize;
         if(count>8 || (i>=p.call_count && count!=0)){return .err(invalid(0));}
         var usize j=0;while(j<8){
             if((i>=p.call_count || j>=count) && p.call_args[i*8+j]!=0){return .err(invalid(0));}j+=1;
         }i+=1;
     }
-    discard checkpoint(deadline)?;
+    discard visit(deadline,fuel,1)?;
     return .ok(proof);
 }
 // Structural CALL proof also runs before CFG traversal, including dead sites.
