@@ -799,7 +799,7 @@ fn Result<context::Value,errors::Error> if_value(ref mut LowerBudget compile_bud
     let usize at=s.begin;var context::Join output=context::joining(exact);
     let bool terminal=conditional_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,depth,ref mut output,true,staged,false,256)?;
     if(terminal){return .ok(context::bottom());}
-    return context::joined(unit,state,ref output,at);
+    return context::joined(unit,state,ref output,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 fn Result<bool,errors::Error> block(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
@@ -817,7 +817,7 @@ fn Result<context::Value,errors::Error> switch_value(ref mut LowerBudget compile
     let usize at=s.begin;let usize f=function_id(state);var context::Join output=context::joining(exact);
     let bool terminal=selection_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged,false)?;
     if(terminal){return .ok(context::bottom());}
-    return context::joined(unit,state,ref output,at);
+    return context::joined(unit,state,ref output,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 fn Result<bool,errors::Error> conditional(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,

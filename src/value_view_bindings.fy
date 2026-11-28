@@ -212,12 +212,25 @@ fn Result<usize,errors::Error> free_with_budget(ref State state,usize at,usize d
 // Active value joins reserve a destination across compiler alternative selection.
 // This does not create a live descriptor, emit IR or grant runtime authority.
 pub fn Result<usize,errors::Error> reserve(ref values::Program unit,ref mut State state,usize at){
-    let usize f=authenticate(unit,state,at)?;let usize id=free(state,at)?;
+    var usize fuel=budget::unlimited();
+    return reserve_with_budget(unit,state,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> reserve_with_budget(ref values::Program unit,ref mut State state,
+    usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let usize id=free_with_budget(state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
     state.reserved|=bit(id);return .ok(id);
 }
 pub fn Result<usize,errors::Error> unreserve(ref mut State state,usize id,usize at){
-    let usize checked=validate(state,at)?;
+    var usize fuel=budget::unlimited();
+    return unreserve_with_budget(state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> unreserve_with_budget(ref mut State state,usize id,usize at,
+    usize deadline,ref mut usize fuel){
+    discard validate_with_budget(state,at,deadline,fuel)?;
     if(id>=16 || (state.reserved&bit(id))==0){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
     state.reserved^=bit(id);return .ok(id);
 }
 fn Result<usize,errors::Error> scalar_register(ref values::Program unit,usize f,usize id,usize at){
@@ -277,10 +290,18 @@ pub fn Result<usize,errors::Error> alias_authenticated(ref mut values::Program u
 }
 pub fn Result<usize,errors::Error> move_to(ref mut values::Program unit,ref mut State state,
     usize source,usize destination,usize at){
-    let usize mask=roots(state,source,at)?;let usize f=authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return move_to_with_budget(unit,state,source,destination,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> move_to_with_budget(ref mut values::Program unit,ref mut State state,
+    usize source,usize destination,usize at,usize deadline,ref mut usize fuel){
+    let usize mask=roots(state,source,at)?;
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
     let usize retained=retained_mask_of(state,source);
     if(destination>=16 || state.origins[destination]!=0){return .err(invalid(at));}
-    let usize room=capacity(unit,1,at)?;
+    discard capacity(unit,1,at)?;
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,64,at)?;
     append(unit,108,destination,source,0,0,at);
     represent(state,destination,mask);represent_retention(state,destination,mask,retained);
     state.retained^=state.retained&bit(source);
@@ -428,8 +449,20 @@ pub fn Result<bool,errors::Error> advance_program_auth(ref values::Program unit,
     if(w.phase==6){if(i==24){w.done=true;return .ok(true);}if((w.dependencies&bit(i))!=0){let usize checked=origin_function(unit,w.function,i,w.at)?;}w.row+=1;return .ok(false);}
     return .err(errors::make(5,w.at));
 }
-pub fn Result<usize,errors::Error> validate(ref State state,usize at){var Auth w=auth(at,false);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=advance_auth(state,ref mut w,ref mut meter)?;}return auth_result(ref w);}
+pub fn Result<usize,errors::Error> validate(ref State state,usize at){
+    var usize fuel=budget::unlimited();
+    return validate_with_budget(state,at,0,ref mut fuel);
+}
+fn Result<usize,errors::Error> validate_with_budget(ref State state,usize at,usize deadline,ref mut usize fuel){
+    var Auth w=auth(at,false);var budget::State meter=budget::empty();
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    while(!w.done){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        discard budget::reset(ref mut meter,at)?;
+        discard advance_auth(state,ref mut w,ref mut meter)?;
+    }
+    return auth_result(ref w);
+}
 pub fn Result<usize,errors::Error> authenticate(ref values::Program unit,ref State state,usize at){
     var usize fuel=budget::unlimited();
     return authenticate_with_budget(unit,state,at,0,ref mut fuel);

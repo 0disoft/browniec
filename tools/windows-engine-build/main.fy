@@ -1623,6 +1623,63 @@ fn void typed_join_transfer_budget(bool named){
     assert(state.live==(if(named){3}else{2}));
 }
 
+fn void typed_view_join_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    let usize deadline=100000000;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,0,0,at).is_ok);
+    let usize before=unit.body.count;
+    let context::Value input=view_source::value(0,64);
+    var context::Join output=context::joining(65);
+    // Program proof, two slot probes, then admission of the reservation bit.
+    let usize reservation=143+2+1;
+    var usize fuel=reservation-1;
+    assert(switch(context::publish(ref mut unit,ref mut state,ref mut output,input,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && !output.have && state.views.reserved==0 && unit.body.count==before);
+    fuel=reservation;
+    assert(view_bindings::reserve_with_budget(ref unit,ref mut state.views,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.views.reserved==2);
+    output=context::Join{.exact=65,.destination=1,.have=true};
+
+    let usize capture=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize move_cost=capture+143+1+64;
+    fuel=move_cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,capture+143+1);};
+    let Result<usize,errors::Error> expired_move=context::publish(
+        ref mut unit,ref mut state,ref mut output,input,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_move){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==65 && unit.body.count==before && state.views.reserved==2);
+    assert(view_bindings::live(ref state.views,0) && !view_bindings::live(ref state.views,1));
+
+    fuel=move_cost;
+    assert(context::publish(ref mut unit,ref mut state,ref mut output,input,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==before+1 && unit.body.code[before*8]==108);
+    assert(!view_bindings::live(ref state.views,0) && view_bindings::local_roots(ref state.views,1)==1);
+
+    let usize release=100+1;
+    fuel=release;
+    unsafe{bc_typed_test_expire_on_read(deadline,release);};
+    let Result<context::Value,errors::Error> expired_release=context::joined(
+        ref mut unit,ref mut state,ref output,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_release){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && state.views.reserved==2 && unit.body.count==before+1);
+    fuel=release;
+    assert(switch(context::joined(ref mut unit,ref mut state,ref output,at,0,ref mut fuel)){
+        case .ok(v):{view_source::reference(v) && v.value==1}case .err(_):{false}
+    });
+    assert(fuel==0 && state.views.reserved==0 && unit.body.count==before+1);
+}
+
 fn void typed_assignment_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -2179,6 +2236,7 @@ fn i32 main(){
     typed_named_capture_budget(false);
     typed_join_transfer_budget(false);
     typed_join_transfer_budget(true);
+    typed_view_join_budget();
     typed_assignment_budget();
     typed_owner_slot_budget();
     typed_call_finish_budget(0);
