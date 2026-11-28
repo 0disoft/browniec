@@ -1736,7 +1736,7 @@ fn Result<context::Value,errors::Error> finish_buffer_method(ref mut LowerBudget
     let buffers::Reference loan=buffers::begin(unit,state,receiver,false,at)?;
     if(staged){
         if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-        if(op==106){return view_source::begin(unit,state,loan,64,at);}
+        if(op==106){return view_source::begin_with_budget(unit,state,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
         return buffers::finish(unit,state,op,loan,buffers::none(),0,0,64,at);
     }
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
@@ -1896,7 +1896,7 @@ fn Result<context::Value,errors::Error> view_index_staged(ref mut LowerBudget co
             else if(request==6){number=context::as_scalar(unit,state,child,w.at)?;}
             else if(request==7){number=view_bindings::scalar(unit,ref state.views,110,w.receiver,0,w.at)?;}
             else if(request==9){discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,true,12,false)?;}
-            else{child=view_source::indexed(unit,state,w.receiver,w.lo,w.hi,w.range,w.at)?;}
+            else{child=view_source::indexed_with_budget(unit,state,w.receiver,w.lo,w.hi,w.range,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             let usize resumed=view_work::resume_index(ref mut w,request,child,number)?;
         }
     }return view_work::index_result(ref w);
@@ -1913,7 +1913,7 @@ fn Result<context::Value,errors::Error> buffer_service(ref mut LowerBudget compi
             else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==11){child=buffers::empty(unit,state,w.exact,w.at)?;}
             else if(w.op==105){child=buffer_copy::finish(unit,state,paths,flow,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else if(w.op==106){child=view_source::begin(unit,state,w.first,w.exact,w.at)?;}
+            else if(w.op==106){child=view_source::begin_with_budget(unit,state,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else{child=buffers::finish(unit,state,w.op,w.first,w.second,w.index,w.value,w.exact,w.at)?;}
     w.number=number;return .ok(child);
 }

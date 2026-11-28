@@ -1179,6 +1179,55 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_view_effect_budget(bool range){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let context::Value source=switch(buffers::empty(ref mut unit,ref mut state,64,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let buffers::Reference loan=switch(buffers::begin(ref unit,ref mut state,source,false,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize deadline=100000000;
+    let usize batch=budget::limit();
+    var usize fuel=7*batch;
+    let usize before=unit.body.count;
+    let usize reads=state.reads;
+    unsafe{bc_typed_test_expire_on_read(deadline,2);};
+    let Result<context::Value,errors::Error> expired_begin=view_source::begin_with_budget(
+        ref mut unit,ref mut state,loan,64,19,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_begin){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==6*batch && unit.body.count==before && state.reads==reads);
+    fuel=7*batch;
+    let context::Value receiver=switch(view_source::begin_with_budget(
+        ref mut unit,ref mut state,loan,64,19,0,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(fuel==0);
+    let usize zero=switch(ir::integer(ref mut unit.body,0,12,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize count=unit.body.count;
+    let usize cost=(if(range){4}else{5})*batch;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,2);};
+    let Result<context::Value,errors::Error> expired_index=view_source::indexed_with_budget(
+        ref mut unit,ref mut state,receiver.value,zero,zero,range,19,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired_index){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==cost-batch && unit.body.count==count);
+    assert(view_bindings::roots(ref state.views,receiver.value,19).is_ok);
+    fuel=cost;
+    assert(switch(view_source::indexed_with_budget(
+        ref mut unit,ref mut state,receiver.value,zero,zero,range,19,0,ref mut fuel)){
+        case .ok(v):{view_source::reference(v)==range}case .err(_):{false}
+    });
+    assert(fuel==0 && !view_bindings::roots(ref state.views,receiver.value,19).is_ok);
+}
+
 fn void typed_view_annotation_fuel(){
     let ref u8[] annotation=b"ref /* counted trivia */ u8[] view";
     var lexer::State initial=lexer::empty();
@@ -1460,6 +1509,8 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_view_effect_budget(true);
+    typed_view_effect_budget(false);
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();
