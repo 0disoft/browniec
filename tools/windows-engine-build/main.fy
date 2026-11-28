@@ -26,6 +26,7 @@ import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
 import value_source_bindings as bindings;
+import value_source_control as branches;
 import value_source_loops as loops;
 import value_view_bindings as view_bindings;
 import value_source_functions as formals;
@@ -1148,6 +1149,51 @@ fn void typed_path_selection_budget(){
     fuel=exact;
     assert(bindings::select_path_with_budget(ref unit,ref mut state,ref entry,at,0,ref mut fuel).is_ok);
     assert(fuel==0 && state.live==0 && state.next==1 && unit.body.count==1);
+}
+
+fn void typed_branch_trim_budget(u8 scenario){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    var bindings::State state=bindings::empty();
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::raw(ref mut unit.body,19,0,0,0,at).is_ok);
+    let branches::Exit left=switch(branches::capture(ref mut paths,ref state,false,1,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(bindings::drop(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::raw(ref mut unit.body,19,0,0,0,at).is_ok);
+    let branches::Exit right=switch(branches::capture(ref mut paths,ref state,false,3,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize before=unit.body.count;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize selection=2*auth+15+2*81;
+    let usize first_drop=32+selection+1+auth+1;
+    let usize merge=3*auth+15+32+200+4*81+16;
+    let usize exact=first_drop+selection+1+merge;
+    var usize fuel=if(scenario==0){exact}else if(scenario==1){first_drop-1}else{first_drop};
+    if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,3*auth+35);};}
+    let Result<bool,errors::Error> joined=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
+        ref left,ref right,at,if(scenario==2){deadline}else{0},ref mut fuel);
+    if(scenario==2){unsafe{bc_typed_test_restore_clock();};}
+    if(scenario==0){
+        assert(switch(joined){case .ok(terminal):{!terminal}case .err(_):{false}});
+        assert(fuel==0 && state.live==0 && state.maybe==0 && unit.body.count==before+2);
+        assert(unit.body.code[before*8]==90 && unit.body.code[(before+1)*8]==19);
+        assert(unit.body.code[10] as usize==before && unit.body.code[26] as usize==before+2);
+    }else{
+        assert(switch(joined){case .ok(_):{false}case .err(e):{
+            if(scenario==1){e.kind==4 && e.offset==at}else{e.kind==errors::deadline_kind()}
+        }});
+        assert(fuel==if(scenario==1){0}else{1});
+        assert(state.live==1 && state.maybe==0 && unit.body.count==before);
+        assert(vec::len<bindings::Snapshot>(ref paths)==2);
+    }
 }
 
 fn void typed_path_merge_budget(){
@@ -2671,6 +2717,9 @@ fn i32 main(){
     typed_loop_snapshot_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
+    typed_branch_trim_budget(0);
+    typed_branch_trim_budget(1);
+    typed_branch_trim_budget(2);
     typed_tag_commit_budget();
     typed_buffer_copy_snapshot_budget(false,0,0);
     typed_buffer_copy_snapshot_budget(false,2,3);

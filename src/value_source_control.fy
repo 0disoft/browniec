@@ -45,11 +45,20 @@ pub fn Result<Exit,errors::Error> capture(ref mut vec::Vec<bindings::Snapshot> p
     let usize path=if(terminal){128}else{save(paths,state,at)?};
     return .ok(Exit{.path=path,.terminal=terminal,.jump=jump});
 }
-fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,usize common,usize at){
-    let usize one=1;var usize id=state.next;
-    while(id!=0){id-=1;if(((state.live|state.maybe)&(one<<id))!=0 && ((common|state.loop_roots)&(one<<id))==0){
-        let usize dropped=bindings::drop(unit,state,id,at)?;
-    }}return .ok(state.live);
+fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,
+    usize common,usize at,usize deadline,ref mut usize fuel){
+    let usize one=1;
+    let usize kept=common|state.loop_roots;
+    var usize id=state.next;
+    while(id!=0){
+        id-=1;
+        discard budget::visit(fuel,deadline,at)?;
+        let usize bit=one<<id;
+        if(((state.live|state.maybe)&bit)!=0 && (kept&bit)==0){
+            discard bindings::drop_with_budget(unit,state,id,at,deadline,fuel)?;
+        }
+    }
+    return .ok(state.live);
 }
 fn Result<usize,errors::Error> target(ref mut values::Program unit,usize jump,usize at){
     if(jump>=unit.body.count || unit.body.code[jump*8]!=19){return .err(errors::make(3,at));}
@@ -82,23 +91,25 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     let usize b_live=vec::at<bindings::Snapshot>(paths,right.path).state.live;
     let usize a_maybe=vec::at<bindings::Snapshot>(paths,left.path).state.maybe;
     let usize b_maybe=vec::at<bindings::Snapshot>(paths,right.path).state.maybe;
-    var usize roots=0;var usize id=0;while(id<16){
-        roots|=views::local_roots(ref vec::at<bindings::Snapshot>(paths,left.path).state.views,id);
-        roots|=views::local_roots(ref vec::at<bindings::Snapshot>(paths,right.path).state.views,id);id+=1;
-    }
-    let usize common=(a_live&b_live)|roots;
     if(a_live==b_live && a_maybe==b_maybe){
         let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
         let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,left.path),at,deadline,fuel)?;
         let usize a=target(unit,left.jump,at)?;let usize b=target(unit,right.jump,at)?;
         return .ok(false);
     }
+    var usize roots=0;var usize id=0;while(id<16){
+        discard budget::visit(fuel,deadline,at)?;
+        discard budget::charge(fuel,1,at)?;
+        roots|=views::local_roots(ref vec::at<bindings::Snapshot>(paths,left.path).state.views,id);
+        roots|=views::local_roots(ref vec::at<bindings::Snapshot>(paths,right.path).state.views,id);id+=1;
+    }
+    let usize common=(a_live&b_live)|roots;
     let usize selected_left=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
-    let usize a=target(unit,left.jump,at)?;let usize trimmed_left=trim(unit,state,common,at)?;
+    let usize a=target(unit,left.jump,at)?;let usize trimmed_left=trim(unit,state,common,at,deadline,fuel)?;
     let usize normalized=save(paths,state,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
-    let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at)?;
+    let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at,deadline,fuel)?;
     let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,normalized),at,deadline,fuel)?;
     let usize end=unit.body.count;let usize patched=ir::patch(ref mut unit.body,skip,end,at)?;
     return .ok(false);
