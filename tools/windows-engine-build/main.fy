@@ -252,6 +252,42 @@ fn void expect_source_limit(Result<usize,engine::Error> result,usize at){
 }
 
 @effects(filesystem)
+fn void typed_policy_register_deadline(){
+    let policies::Policy policy=switch(config::read_policy(10)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let limits=policies::compile_limits(ref policy);
+    var engine::Engine e=switch(engine::create_with_policy(policy)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] guest=b"module main;fn i32 helper(){return 1;}fn i32 main(){return 1+2;}";
+    let usize start=100000000;
+    let usize deadline=start+limits.deadline_ms*10000;
+    var usize fuel=limits.fuel-guest.len;
+    assert(guest.len<=limits.tokens && guest.len<=limits.depth);
+    unsafe{bc_typed_test_advance_on_read(deadline-1,deadline-1,1);};
+    let values::Program unit=switch(value_source::compile_entry_limited(guest,false,deadline,limits.depth,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize lowering=unsafe{bc_typed_test_clock_reads()};
+    let ref ir::Program body=ref unit.body;
+    assert(body.function_count==2 && body.register_ends[0]-body.register_starts[0]<=limits.registers_per_function);
+    assert(body.register_ends[1]-body.register_starts[1]>limits.registers_per_function);
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    assert(switch(engine::check_values(ref e,guest)){case .ok(_):{false}case .err(error):{error.status==8}});
+
+    // Two admission reads, then image entry and the first function before the second function expires.
+    let usize stop=lowering+5;
+    unsafe{bc_typed_test_advance_on_read(start,deadline,stop);};
+    expect_compile_timeout(engine::check_values(ref e,guest));
+    assert(unsafe{bc_typed_test_clock_reads()}==stop);
+    unsafe{bc_typed_test_advance_on_read(start,deadline,stop);};
+    expect_compile_timeout(engine::compile_values(ref mut e,guest));
+    assert(unsafe{bc_typed_test_clock_reads()}==stop);
+    unsafe{bc_typed_test_restore_clock();};
+    let memory::Observation usage=switch(engine::program_memory(ref e)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(usage.program_bytes==0 && usage.program_peak==0 && instance_bytes(ref e)==0);
+    let usize first=checked_id(engine::compile_values(ref mut e,b"module main;fn i32 main(){return 42;}"));
+    assert(first==1 && engine::release_program(ref mut e,first).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
+@effects(filesystem)
 fn void typed_policy_token_limit(){
     let policies::Policy policy=switch(config::read_policy(5)){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let usize deadline=100000000+policies::compile_limits(ref policy).deadline_ms*10000;
@@ -3433,6 +3469,7 @@ fn i32 main(){
     let usize compile_ms=policies::compile_limits(ref ceiling).deadline_ms;
     var engine::Engine e=switch(engine::create_with_policy(ceiling)){case .ok(v):{v}case .err(_):{return 3;}};
     typed_policy_compile_deadline(ref mut e,compile_ms);
+    typed_policy_register_deadline();
     typed_policy_instances(ref mut e,ref typed_run,ref run);
     var u8[3072] path=[0;3072];
     let usize length=switch(process::arg(3,ref mut path)){case .ok(v):{v}case .err(_):{return 4;}};

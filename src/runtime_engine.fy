@@ -702,9 +702,15 @@ fn Result<usize,Error> check_output_compile_image(ref output_programs::Program c
     return check_compile_image(ref image.body,limits);
 }
 fn Result<usize,Error> check_compile_image(ref ir::Program code,policy_limits::CompileLimits limits){
+    return check_compile_image_until(code,limits,0);
+}
+
+fn Result<usize,Error> check_compile_image_until(ref ir::Program code,policy_limits::CompileLimits limits,usize deadline){
+    if(deadline!=0 && clock::expired(deadline)){return .err(compile_timeout());}
     if(code.count>limits.instructions || code.function_count>limits.functions){return .err(error(8));}
     var usize f=0;
     while(f<code.function_count){
+        if(deadline!=0 && clock::expired(deadline)){return .err(compile_timeout());}
         if(code.register_ends[f]-code.register_starts[f]>limits.registers_per_function){return .err(error(8));}
         f+=1;
     }
@@ -780,7 +786,7 @@ fn Error value_source_limit(usize offset){
 fn Result<usize,Error> check_value_image(ref Engine e,ref value_ir::Program unit,usize deadline,ref mut usize fuel){
     if(!e.meta.configured){return .ok(unit.body.count);}
     let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));
-    let usize count=check_compile_image(ref unit.body,limits)?;
+    let usize count=check_compile_image_until(ref unit.body,limits,deadline)?;
     return switch(compile_types::fits_values(unit,limits.types,deadline,fuel)){
         case .ok(fits):{if(fits){.ok(count)}else{.err(error(8))}}
         case .err(e):{.err(value_source_error(e))}
