@@ -13,14 +13,17 @@ pub enum Error { Token; Owners; State; Bounds; }
 pub fn Table empty() {
     return Table{.slots=[Owner{.generation=1,.live=false,.length=0,.capacity=0,.reading=false};16]};
 }
+fn bool valid_slot(Owner owner) {
+    if(owner.live){
+        return owner.generation!=0 && owner.capacity%64==0 &&
+            owner.capacity<=18446744073709551551 && owner.length<=owner.capacity;
+    }
+    return owner.length==0 && owner.capacity==0 && !owner.reading;
+}
 fn bool valid(ref Table table) {
     var usize i=0;
     while(i<16) {
-        let Owner owner=table.slots[i];
-        if(owner.live) {
-            if(owner.generation==0 || owner.capacity%64!=0 ||
-                owner.capacity>18446744073709551551 || owner.length>owner.capacity) {return false;}
-        } else if(owner.length!=0 || owner.capacity!=0 || owner.reading) {return false;}
+        if(!valid_slot(table.slots[i])){return false;}
         i+=1;
     }
     return true;
@@ -35,17 +38,18 @@ fn Result<Owner,Error> resolve(ref Table table,Token token) {
 }
 // Metadata-only preflight for storage transactions, before native buffer access.
 pub fn Result<usize,Error> accounted(ref Table table) {
-    if(!valid(table)){return .err(.State);}
     var usize total=0;var usize i=0;
     while(i<16){
-        if(table.slots[i].live){
-            let usize charge=table.slots[i].capacity+64;
-            if(charge>18446744073709551615-total){return .err(.State);}
-            total+=charge;
-        }
+        total=account_slot(table.slots[i],total)?;
         i+=1;
     }
     return .ok(total);
+}
+pub fn Result<usize,Error> account_slot(Owner owner,usize total){
+    if(!valid_slot(owner)){return .err(.State);}
+    let usize charge=if(owner.live){owner.capacity+64}else{0};
+    if(charge>18446744073709551615-total){return .err(.State);}
+    return .ok(total+charge);
 }
 // Metadata-only preflight for storage transactions, before native buffer access.
 pub fn Result<Owner,Error> describe(ref Table table,Token token) {

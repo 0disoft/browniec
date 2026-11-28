@@ -18,6 +18,8 @@ import value_view_shutdown_tests as shutdown_tests;
 import array_list_vm as list_vm;
 import array_layout as array_layout;
 import array_owners as array_owners;
+import buffer_growth as root_growth;
+import value_roots as roots;
 import array_slices as array_slices;
 import array_vm as array_vm;
 import slice_authority as slice_authority;
@@ -135,6 +137,56 @@ fn engine::Event finish_typed_cancel(ref mut engine::Engine e,usize instance){
     let engine::Event first=checked_event(engine::cancel_ready(e,instance));
     return settle_typed(e,instance,first);
 }
+fn void typed_root_cleanup(){
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    let root_growth::Limits limits=root_growth::Limits{.object=4096,.instance=32768,.engine=32768};
+    var usize fuel=1000000;
+    var roots::State store=switch(roots::open(ref mut data,ref mut scratch,limits,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var usize i=0;
+    while(i<16){
+        assert(roots::insert(ref mut store,ref mut data,ref mut scratch,i,b"x",limits,ref mut fuel).is_ok);
+        i+=1;
+    }
+    let usize full=roots::metadata_charge()+16*128;
+    let usize peak=store.ledger.peak;
+    assert(store.ledger.used==full && peak==full+64);
+    let usize generation=store.rows[15].generation;
+    store.rows[15].generation=generation+1;
+    var roots::Drain work=switch(roots::begin_drain(ref store,ref data,ref scratch)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    i=0;
+    while(i<15){
+        assert(switch(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        assert(work.checked==i+1 && roots::snapshot(ref store,ref data).count==16 && store.ledger.used==full);
+        i+=1;
+    }
+    assert(!roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch).is_ok);
+    assert(work.checked==15 && roots::snapshot(ref store,ref data).count==16 && store.ledger.used==full);
+    store.rows[15].generation=generation;
+    assert(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch).is_ok);
+    assert(work.checked==16 && roots::snapshot(ref store,ref data).count==16);
+    i=16;
+    while(i>0){
+        let usize slot=store.rows[i-1].slot;
+        assert(switch(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        i-=1;
+        assert(!store.table.slots[slot].live && roots::snapshot(ref store,ref data).count==i);
+        assert(store.ledger.used==roots::metadata_charge()+i*128 && store.ledger.peak==peak);
+    }
+    assert(switch(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch)){
+        case .ok(done):{done}case .err(_):{false}
+    });
+    assert(store.closed && store.ledger.used==0 && store.ledger.peak==peak);
+}
+
 fn void typed_legacy_cleanup(){
     var array_vm::State state=array_vm::empty(64);
     var u8[64] data=[0;64];
@@ -3948,8 +4000,8 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
-    // 33 view, 3 root, 2 frame, 16 loan checks and 32 context resets.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,86);
+    // Root cleanup adds 16 authentication steps before the first refund.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,102);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);
@@ -4195,6 +4247,7 @@ fn i32 main(){
     typed_frame_layout_fuel();
     typed_retention_fuel();
     typed_scratch_reuse();
+    typed_root_cleanup();
     typed_legacy_cleanup();
     typed_proof_classification_fuel();
     typed_catalog_fuel();

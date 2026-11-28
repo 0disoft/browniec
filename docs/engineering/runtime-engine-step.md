@@ -244,8 +244,10 @@ allocations at Engine exit. Local Engine receipt:
 An owning typed invocation enters Stopping before releasing its native
 state. With a view pool, the Engine preflights the pool and retires at most
 one of its 32 descriptor slots per call. After releasing the pool metadata,
-it preflights the root store and retires one owning Buffer per call in
-reverse order. Frame teardown then retires one live frame per call in
+it authenticates one owner slot and one root row per call. No Buffer is
+retired until all 16 slots, native extents and the root ledger agree. Each
+following call retires one owning Buffer in reverse order and refunds its
+root charge. Frame teardown then retires one live frame per call in
 reverse order before releasing frame scratch. Place cleanup then clears up
 to 256 words per call and preserves the format prefix. Legacy loan cleanup
 validates one slot per call before closing any ticket, retires validated

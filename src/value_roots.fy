@@ -69,31 +69,41 @@ pub fn Result<State,Error> open(ref mut vec::Vec<bytes::Buffer> roots,
 }
 pub fn Snapshot snapshot(ref State s,ref vec::Vec<bytes::Buffer> roots){return Snapshot{.count=vec::len<bytes::Buffer>(roots),
     .used=s.ledger.used,.peak=s.ledger.peak,.next=s.next,.closed=s.closed};}
-fn Result<usize,Error> ready(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+fn Result<usize,Error> ready_count(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
     let usize count=vec::len<bytes::Buffer>(roots);
     if(s.closed || count>16 || vec::len<bytes::Buffer>(scratch)!=0 ||
         vec::capacity<bytes::Buffer>(roots)<16 || vec::capacity<bytes::Buffer>(scratch)<16 ||
         s.closing.active || !growth::settled(ref s.ledger)){return .err(.State);}
-    let usize accounted=switch(owners::accounted(ref s.table)){case .ok(v):{v}case .err(_):{return .err(.State);}};
+    return .ok(count);
+}
+fn Result<usize,Error> check_usage(ref State s,usize accounted){
     if(s.external%64!=0 || s.external>18446744073709551615-metadata_charge()){return .err(.State);}
     let usize metadata=metadata_charge()+s.external;
     if(accounted>18446744073709551615-metadata ||
         s.ledger.used!=metadata+accounted){return .err(.State);}
-    var usize occupied=0;var usize i=0;let usize one=1;
-    while(i<16){let Row row=s.rows[i];
-        if(i<count){
-            if(row.serial==0 || row.binding>input_binding() || row.slot>=16 || row.generation==0 ||
-                (s.next!=0 && row.serial>=s.next) || (occupied&(one<<row.slot))!=0){return .err(.State);}
-            // accounted authenticated every table slot above. Immutable s and
-            // synchronous checks keep that proof valid throughout this scan;
-            // only the row's identity remains to be matched, not the full table.
-            let owners::Owner owner=s.table.slots[row.slot];
-            if(!owner.live || owner.generation!=row.generation){return .err(.State);}
-            occupied|=one<<row.slot;var usize j=0;
-            while(j<i){if(s.rows[j].serial==row.serial || s.rows[j].binding==row.binding){return .err(.State);}j+=1;}
-        }else if(row.serial!=0 || row.binding!=512 || row.slot!=16 || row.generation!=0){return .err(.State);}
-        i+=1;
+    return .ok(accounted);
+}
+fn Result<usize,Error> check_row(ref State s,usize i,usize count,usize occupied){
+    let Row row=s.rows[i];
+    if(i>=count){
+        if(row.serial!=0 || row.binding!=512 || row.slot!=16 || row.generation!=0){return .err(.State);}
+        return .ok(occupied);
     }
+    let usize one=1;
+    if(row.serial==0 || row.binding>input_binding() || row.slot>=16 || row.generation==0 ||
+        (s.next!=0 && row.serial>=s.next) || (occupied&(one<<row.slot))!=0){return .err(.State);}
+    let owners::Owner owner=s.table.slots[row.slot];
+    if(!owner.live || owner.generation!=row.generation){return .err(.State);}
+    var usize j=0;
+    while(j<i){if(s.rows[j].serial==row.serial || s.rows[j].binding==row.binding){return .err(.State);}j+=1;}
+    return .ok(occupied|(one<<row.slot));
+}
+fn Result<usize,Error> ready(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+    let usize count=ready_count(s,roots,scratch)?;
+    let usize accounted=switch(owners::accounted(ref s.table)){case .ok(v):{v}case .err(_):{return .err(.State);}};
+    discard check_usage(s,accounted)?;
+    var usize occupied=0;var usize i=0;let usize one=1;
+    while(i<16){occupied=check_row(s,i,count,occupied)?;i+=1;}
     i=0;while(i<16){if(s.table.slots[i].live!=((occupied&(one<<i))!=0)){return .err(.State);}i+=1;}
     return .ok(count);
 }
@@ -563,17 +573,45 @@ pub fn Result<usize,Error> drain(ref mut State s,ref mut vec::Vec<bytes::Buffer>
 }
 
 // Held by the sole coordinator with its exact native root store.
-pub struct Drain { usize remaining; }
+pub struct Drain { usize remaining; usize checked; usize occupied; usize live; usize accounted; }
+pub fn Drain idle_drain(){return Drain{.remaining=0,.checked=0,.occupied=0,.live=0,.accounted=0};}
 pub fn Result<Drain,Error> begin_drain(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
     if(s.external!=0){return .err(.State);}
-    let usize count=if(s.closed){0}else{ready(s,roots,scratch)?};
-    return .ok(Drain{.remaining=count});
+    var Drain work=idle_drain();
+    if(!s.closed){work.remaining=ready_count(s,roots,scratch)?;}
+    return .ok(work);
+}
+fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::Vec<bytes::Buffer> roots){
+    let usize i=work.checked;
+    let owners::Owner owner=s.table.slots[i];
+    let usize accounted=switch(owners::account_slot(owner,work.accounted)){
+        case .ok(v):{v}case .err(_):{return .err(.State);}
+    };
+    let usize occupied=check_row(s,i,work.remaining,work.occupied)?;
+    if(i<work.remaining){
+        let owners::Owner matched=s.table.slots[s.rows[i].slot];
+        let ref bytes::Buffer buffer=vec::at<bytes::Buffer>(roots,i);
+        if(matched.reading || matched.length!=bytes::len(buffer) ||
+            matched.capacity!=bytes::capacity(buffer)){return .err(.State);}
+    }
+    let usize one=1;
+    let usize live=if(owner.live){work.live|(one<<i)}else{work.live};
+    if(i==15){
+        if(occupied!=live){return .err(.State);}
+        discard check_usage(s,accounted)?;
+    }
+    work.accounted=accounted;work.occupied=occupied;work.live=live;work.checked=i+1;
+    return .ok(work.checked);
 }
 pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
     ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> scratch){
     if(work.remaining!=vec::len<bytes::Buffer>(roots) || work.remaining>16 ||
         s.external!=0 || vec::len<bytes::Buffer>(scratch)!=0){return .err(.State);}
     if(s.closed){if(work.remaining==0){return .ok(true);}return .err(.State);}
+    if(work.checked<16){
+        discard check_drain_slot(work,s,roots)?;
+        return .ok(false);
+    }
     if(work.remaining!=0){
         discard destroy(s,roots,scratch,work.remaining-1)?;
         work.remaining-=1;return .ok(false);

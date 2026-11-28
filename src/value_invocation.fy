@@ -268,7 +268,7 @@ fn Outcome outcome(u8 phase,i64 value,errors::Error failure){
 }
 fn Cleanup idle_cleanup(){
     return Cleanup{.terminal=outcome(0,0,errors::absent(0,0)),.views=views::Shutdown{.next=0},
-        .roots=roots::Drain{.remaining=0},.loans=context::idle_cleanup(),.place=0,.phase=0};
+        .roots=roots::idle_drain(),.loans=context::idle_cleanup(),.place=0,.phase=0};
 }
 fn Outcome timeout(){return outcome(2,0,errors::absent(errors::deadline_kind(),0));}
 pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
