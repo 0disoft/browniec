@@ -263,6 +263,8 @@ existing lexer batches.
 When a call operand terminates, diagnostic lowering of the remaining
 arguments meters commas, shared-view argument prefixes and the closing
 parenthesis on the same compile balance.
+Text predicates meter their call tokens, and Buffer diagnostics meter
+argument prefixes, separators and terminal method closing parentheses.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

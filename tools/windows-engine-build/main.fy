@@ -472,15 +472,14 @@ fn void typed_statement_fuel(){
     typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
 }
 
-fn void typed_terminal_call_budget(){
-    let ref u8[] guest=b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}";
+fn void typed_terminal_call_budget(ref u8[] guest,bool input){
     let ref u8[] tail=b") /* trivia after call */ ;}";
     let usize close=guest.len-tail.len;
     let usize allowance=10000000;var usize remaining=allowance;
-    assert(value_source::compile_entry_metered(guest,true,0,ref mut remaining).is_ok);
+    assert(value_source::compile_entry_metered(guest,input,0,ref mut remaining).is_ok);
     let usize cost=allowance-remaining;
     var usize exact=cost;
-    assert(value_source::compile_entry_metered(guest,true,0,ref mut exact).is_ok && exact==0);
+    assert(value_source::compile_entry_metered(guest,input,0,ref mut exact).is_ok && exact==0);
 
     var lexer::State cursor=lexer::empty();
     assert(lexer::next(tail,ref mut cursor).is_ok && lexer::next(tail,ref mut cursor).is_ok);
@@ -490,7 +489,7 @@ fn void typed_terminal_call_budget(){
     var usize offered=cost-suffix-1;
     while(offered>=budget::limit()){
         var usize short=offered;
-        let errors::Error error=switch(value_source::compile_entry_metered(guest,true,0,ref mut short)){
+        let errors::Error error=switch(value_source::compile_entry_metered(guest,input,0,ref mut short)){
             case .ok(_):{assert(false);return;}case .err(e):{e}
         };
         if(error.kind==4 && error.offset==close && short==0){return;}
@@ -945,7 +944,9 @@ fn i32 main(){
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
-    typed_terminal_call_budget();
+    typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
+    typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
+    typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
     typed_branch_compile_budget();
     typed_block_lookahead_budget();

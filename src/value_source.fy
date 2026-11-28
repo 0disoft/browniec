@@ -467,6 +467,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
 fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,u8 op,usize depth,bool staged){
+    let usize deadline=compile_budget.deadline;
     let usize at=s.begin;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
@@ -478,7 +479,7 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
     var bindings::State candidate_state=*state;
     discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
     if(op==104){
-        discard buffers::prefix(source,s,false)?;
+        discard buffers::prefix_with_budget(source,s,false,deadline,ref mut compile_budget.fuel)?;
         let context::Value argument=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,64,1,depth,staged)?;
         if(!argument.bottom){
@@ -492,7 +493,7 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
         ref mut fork_paths,candidate_flow,scalar,1,depth,staged)?;
     if(!first.bottom){discard context::as_scalar(candidate,ref mut candidate_state,first,at)?;}
     if(op==101){
-        discard lexer::punctuation(source,s,44)?;
+        discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
         if(first.bottom){discard branches::select(candidate,ref mut candidate_state,saved,0,s.begin)?;}
         let usize byte=context::intern(candidate,1,10,0,at)?;
         let context::Value last=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
@@ -1565,34 +1566,35 @@ fn Result<context::Value,errors::Error> text_predicate(ref mut LowerBudget compi
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged,
     ref mut evaluation::Scratch scratch){
+    let usize deadline=compile_budget.deadline;
     let usize at=s.begin;
-    discard lexer::word(source,s,b"text")?;
-    discard lexer::punctuation(source,s,58)?;
-    discard lexer::punctuation(source,s,58)?;
+    discard lexer::word_with_budget(source,s,b"text",deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,58,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,58,deadline,ref mut compile_budget.fuel)?;
     let bool compare=word(source,s,b"equal");
-    discard lexer::word(source,s,if(compare){b"equal"}else{b"valid_utf8"})?;
-    discard lexer::punctuation(source,s,40)?;
+    discard lexer::word_with_budget(source,s,if(compare){b"equal"}else{b"valid_utf8"},deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
 
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     if(compare){discard save_before_operand(compile_budget,source,s,state,ref mut entry,true)?;}
     let context::Value first=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
     if(!compare){
-        discard lexer::punctuation(source,s,41)?;
+        discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
         return view_source::validate_utf8(unit,state,first,exact,at);
     }
 
-    discard lexer::punctuation(source,s,44)?;
+    discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
     if(first.bottom){
         discard check_dead_text_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,depth+1,staged)?;
         discard branches::release(ref mut entry,0,at)?;
-        discard lexer::punctuation(source,s,41)?;
+        discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
         let usize type=context::intern(unit,1,2,0,at)?;
         return .ok(context::bottom_with_type(type));
     }
     discard branches::release(ref mut entry,0,at)?;
     let usize left=view_source::capture(unit,state,first,at)?;
     let context::Value right=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
-    discard lexer::punctuation(source,s,41)?;
+    discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     return view_source::equal(unit,state,left,right,exact,at);
 }
 
@@ -1750,8 +1752,9 @@ fn Result<context::Value,errors::Error> terminal_buffer_method(ref mut LowerBudg
     ref values::Program unit,ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref vec::Vec<bindings::Snapshot> paths,ref looping::State flow,ref vec::Vec<bindings::Snapshot> entry,u8 op,
     usize depth,bool staged){
+    let usize deadline=compile_budget.deadline;
     discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,entry,op,depth+1,staged)?;
-    discard lexer::punctuation(source,s,41)?;
+    discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     return .ok(context::bottom());
 }
 

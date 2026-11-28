@@ -49,10 +49,15 @@ pub fn Result<u8,errors::Error> operation(ref u8[] source,ref mut lexer::State s
     let usize open=lexer::punctuation(source,s,40)?;return .ok(op);
 }
 pub fn Result<usize,errors::Error> prefix(ref u8[] source,ref mut lexer::State s,bool writing){
+    var usize fuel=budget::unlimited();
+    return prefix_with_budget(source,s,writing,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> prefix_with_budget(ref u8[] source,ref mut lexer::State s,bool writing,
+    usize deadline,ref mut usize fuel){
     let usize at=s.begin;if(!word(source,s,b"ref")){return .err(wrong(at));}
-    let usize keyword=lexer::next(source,s)?;
+    let usize keyword=lexer::next_with_budget(source,s,deadline,fuel)?;
     if(writing!=word(source,s,b"mut")){return .err(wrong(at));}
-    if(writing){let usize modifier=lexer::next(source,s)?;}return .ok(at);
+    if(writing){let usize modifier=lexer::next_with_budget(source,s,deadline,fuel)?;}return .ok(at);
 }
 pub fn Result<Reference,errors::Error> begin(ref values::Program unit,ref mut bindings::State state,
     context::Value value,bool writing,usize at){
