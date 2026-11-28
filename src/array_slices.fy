@@ -130,12 +130,22 @@ pub fn Result<Ticket, owners::Error> open_exclusive(ref mut Pool pool, ref mut o
 }
 pub fn Result<Ticket, owners::Error> subslice(ref mut Pool pool, Ticket parent,
     ref owners::Table table, usize start, usize end, usize capacity) {
+    let Subslice plan = prepare_subslice(pool, parent, table, start, end, capacity)?;
+    return .ok(publish_subslice(pool, plan));
+}
+// The caller pins the pool and owner table until this slot is published.
+pub struct Subslice { usize index; owners::View view; owners::ReadLease lease; }
+pub fn Result<Subslice, owners::Error> prepare_subslice(ref Pool pool, Ticket parent,
+    ref owners::Table table, usize start, usize end, usize capacity) {
     let usize source = resolve(pool, parent, table, capacity)?;
     let usize index = free_slot(pool)?;
     let Slot entry = pool.slots[source];
     if (entry.exclusive) { return .err(.State); }
     let owners::View view = owners::subview(table, ref entry.view, start, end, capacity)?;
-    return .ok(publish(pool, index, view, entry.lease, false));
+    return .ok(Subslice { .index=index, .view=view, .lease=entry.lease });
+}
+pub fn Ticket publish_subslice(ref mut Pool pool, Subslice plan) {
+    return publish(pool, plan.index, plan.view, plan.lease, false);
 }
 pub fn Result<usize, owners::Error> length(ref Pool pool, Ticket ticket, ref owners::Table table, usize capacity) {
     let usize index = resolve(pool, ticket, table, capacity)?;
@@ -198,30 +208,44 @@ pub fn Result<usize, owners::Error> close(ref mut Pool pool, Ticket ticket,
     let usize index = resolve(pool, ticket, table, capacity)?;
     return close_prepared(pool, index, table, capacity);
 }
+// Split admission from mutation for the caller that owns both private banks.
+// Pin both banks until the session ends and the selected slot retires.
+pub struct Close { usize index; Slot entry; bool last; }
+pub fn Result<Close, owners::Error> prepare_close(ref Pool pool, Ticket ticket,
+    ref owners::Table table, usize capacity) {
+    let usize index = resolve(pool, ticket, table, capacity)?;
+    return .ok(close_plan(pool, index));
+}
+pub fn Result<usize, owners::Error> end_prepared_close(ref Close plan,
+    ref mut owners::Table table, usize capacity) {
+    return end_cleanup_session(ref plan.entry, table, capacity, plan.last);
+}
+pub fn void publish_close(ref mut Pool pool, ref Close plan) {
+    retire(pool, plan.index);
+}
 // The caller authenticated this live slot and the entire pool. Retiring one
 // slot preserves every remaining descriptor: only the last reader ends its
 // root session, and a validated writer has no peers. Owner end APIs still
 // authenticate independently. No callback or outside mutation may intervene.
 fn Result<usize, owners::Error> close_prepared(ref mut Pool pool, usize index,
     ref mut owners::Table table, usize capacity) {
+    let Close plan = close_plan(pool, index);
+    discard end_prepared_close(ref plan, table, capacity)?;
+    publish_close(pool, ref plan);
+    return .ok(index);
+}
+fn Close close_plan(ref Pool pool, usize index) {
     let Slot entry = pool.slots[index];
-    if (entry.exclusive) { return close_validated_slot(pool, index, table, capacity, true); }
+    if (entry.exclusive) { return Close { .index=index, .entry=entry, .last=true }; }
     var usize i = 0;
     while (i < 16) {
         let Slot other = pool.slots[i];
         if (i != index && other.live && same_root(other.view.root, entry.view.root)) {
-            return close_validated_slot(pool, index, table, capacity, false);
+            return Close { .index=index, .entry=entry, .last=false };
         }
         i += 1;
     }
-    return close_validated_slot(pool, index, table, capacity, true);
-}
-fn Result<usize, owners::Error> close_validated_slot(ref mut Pool pool, usize index,
-    ref mut owners::Table table, usize capacity, bool last) {
-    let Slot entry = pool.slots[index];
-    discard end_cleanup_session(ref entry, table, capacity, last)?;
-    retire(pool, index);
-    return .ok(index);
+    return Close { .index=index, .entry=entry, .last=true };
 }
 
 // Preserve the live ticket if the owner rejects the session end.

@@ -87,19 +87,22 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     return .ok(0);
 }
 fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket current){
-    var slices::Pool pool=w.planned.pool;
     let usize capacity=w.capacity;
-    let usize closed=size(slices::close(ref mut pool,current,ref mut w.planned.owners,capacity))?;
-    w.planned.pool=pool;return .ok(closed);
-}
-fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,slices::Ticket current,usize frame){
-    var reborrow::Loan receipt=switch(authority::prepare_leave_child(ref w.planned.authority,frame)){
+    let slices::Close plan=switch(slices::prepare_close(ref w.planned.pool,current,ref w.planned.owners,capacity)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
-    var slices::Pool pool=w.planned.pool;
-    let slices::Ticket restored=ticket(reborrow::restore(ref mut pool,ref mut receipt,current,ref w.planned.owners,w.capacity))?;
+    discard size(slices::end_prepared_close(ref plan,ref mut w.planned.owners,capacity))?;
+    slices::publish_close(ref mut w.planned.pool,ref plan);
+    return .ok(plan.index);
+}
+fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,slices::Ticket current,usize frame){
+    let reborrow::Loan receipt=switch(authority::prepare_leave_child(ref w.planned.authority,frame)){
+        case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
+    };
+    let slices::Ticket restored=ticket(reborrow::prepare_restore(ref w.planned.pool,ref receipt,current,ref w.planned.owners,w.capacity))?;
+    reborrow::publish_rotation(ref mut w.planned.pool,restored,receipt.parent.view);
     authority::publish_leave_child(ref mut w.planned.authority);
-    w.planned.pool=pool;return .ok(restored);
+    return .ok(restored);
 }
 fn Result<usize,errors::Error> start_writers(ref mut State w,bool entering){
     var writers::State next=writers::empty();let usize count=w.count;
@@ -154,9 +157,11 @@ fn Result<usize,errors::Error> enter_stage(ref mut State w){
         if(w.index<arity){let usize i=w.index;let u8 tag=w.call.contract.tags[i];
             if(tag!=0){if((tag&128)!=0){let slices::Ticket moved=w.moved.tickets[w.count];w.call.issued[i]=moved;w.count+=1;}
                 else{let slices::Ticket parent=w.call.captures[i].ticket;let usize length=w.call.views[i].end-w.call.views[i].start;
-                    var slices::Pool pool=w.planned.pool;
-                    let slices::Ticket issued=ticket(slices::subslice(ref mut pool,parent,ref w.planned.owners,0,length,w.capacity))?;
-                    w.planned.pool=pool;w.call.issued[i]=issued;}
+                    let slices::Subslice plan=switch(slices::prepare_subslice(ref w.planned.pool,parent,ref w.planned.owners,0,length,w.capacity)){
+                        case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
+                    };
+                    let slices::Ticket issued=slices::publish_subslice(ref mut w.planned.pool,plan);
+                    w.call.issued[i]=issued;}
             }w.index+=1;return .ok(0);
         }
         w.call.remaining=w.fuel-runtime::cost();w.call.active=true;w.done=true;w.active=false;return .ok(0);
@@ -249,12 +254,12 @@ fn Result<usize,errors::Error> install(ref mut State w){
         if(!root(parent.root,w.selected_view.root) || w.selected_view.start<parent.start || w.selected_view.end>parent.end){return .err(invalid());}
         let usize start=w.selected_view.start-parent.start;let usize end=w.selected_view.end-parent.start;let usize frame=w.call.frame;
         let usize depth=size(authority::prepare_enter_child(ref w.planned.authority,frame))?;
-        var slices::Pool pool=w.planned.pool;
-        let reborrow::Loan receipt=switch(reborrow::begin(ref mut pool,current,ref w.planned.owners,start,end,w.capacity,depth)){
+        let reborrow::Loan receipt=switch(reborrow::prepare_begin(ref w.planned.pool,current,ref w.planned.owners,start,end,w.capacity,depth)){
             case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
         };
+        reborrow::publish_rotation(ref mut w.planned.pool,receipt.issued,receipt.selected);
         authority::publish_enter_child(ref mut w.planned.authority,receipt,frame);
-        w.planned.pool=pool;w.issued=receipt.issued;w.resumed[chosen]=none();
+        w.issued=receipt.issued;w.resumed[chosen]=none();
     }else{
         if(w.selected.generation==18446744073709551615){return .err(invalid());}
         w.issued=slices::Ticket{.slot=w.selected.slot,.generation=w.selected.generation+1};
@@ -321,8 +326,8 @@ fn Result<usize,errors::Error> return_stage(ref mut State w){
         w.done=true;w.active=false;return .ok(0);
     }return .err(invalid());
 }
-// Authority and owner mutations stay inside the private plan. Only ticket
-// mutations with a sibling table loan require a stage-local pool copy.
+// Authority, owner and individual ticket mutations stay inside the private
+// plan. The multi-writer handoff has its own unpublished pool.
 pub fn usize next_bound(ref State w){return 4096;}
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State original,ref mut budget::State allowance){
     if(!w.active || w.done || w.mode<1 || w.mode>3){return .err(invalid());}

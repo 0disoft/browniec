@@ -30,6 +30,12 @@ fn bool same(owners::View a,owners::View b) {
 // Bounds are relative to the parent's currently selected range, including empty.
 pub fn Result<Loan,owners::Error> begin(ref mut slices::Pool pool,slices::Ticket parent,
     ref owners::Table table,usize start,usize end,usize capacity,usize depth) {
+    let Loan receipt=prepare_begin(pool,parent,table,start,end,capacity,depth)?;
+    publish_rotation(pool,receipt.issued,receipt.selected);
+    return .ok(receipt);
+}
+pub fn Result<Loan,owners::Error> prepare_begin(ref slices::Pool pool,slices::Ticket parent,
+    ref owners::Table table,usize start,usize end,usize capacity,usize depth) {
     if(depth>=31) { return .err(.State); }
     let usize length=slices::length(pool,parent,table,capacity)?;
     let slices::Slot entry=pool.slots[parent.slot];
@@ -42,12 +48,17 @@ pub fn Result<Loan,owners::Error> begin(ref mut slices::Pool pool,slices::Ticket
     let slices::Ticket issued=slices::Ticket { .slot=parent.slot,.generation=parent.generation+1 };
     let Loan receipt=Loan { .parent=owners::WriteLease { .view=entry.view,.generation=entry.lease.generation },
         .selected=child,.issued=issued,.depth=depth,.active=true };
-    pool.slots[parent.slot].view=child;
-    pool.slots[parent.slot].generation=issued.generation;
     return .ok(receipt);
 }
 
 pub fn Result<slices::Ticket,owners::Error> restore(ref mut slices::Pool pool,ref mut Loan loan,
+    slices::Ticket current,ref owners::Table table,usize capacity) {
+    let slices::Ticket resumed=prepare_restore(pool,loan,current,table,capacity)?;
+    publish_rotation(pool,resumed,loan.parent.view);
+    *loan=empty();
+    return .ok(resumed);
+}
+pub fn Result<slices::Ticket,owners::Error> prepare_restore(ref slices::Pool pool,ref Loan loan,
     slices::Ticket current,ref owners::Table table,usize capacity) {
     if(!loan.active || loan.depth>=31) { return .err(.State); }
     if(loan.issued.slot>=16 || loan.issued.generation==0 || current.slot!=loan.issued.slot ||
@@ -62,13 +73,12 @@ pub fn Result<slices::Ticket,owners::Error> restore(ref mut slices::Pool pool,re
     let slices::Slot entry=pool.slots[current.slot];
     if(!entry.exclusive || !same(entry.view,selected) || entry.lease.generation!=loan.parent.generation ||
         entry.generation>18446744073709551615-(loan.depth+1)) { return .err(.State); }
-    let slices::Ticket resumed=slices::Ticket { .slot=current.slot,.generation=current.generation+1 };
-    pool.slots[current.slot].view=parent;
-    pool.slots[current.slot].generation=resumed.generation;
-    let Loan cleared=empty();
-    loan.parent=cleared.parent;loan.selected=cleared.selected;loan.issued=cleared.issued;
-    loan.depth=0;loan.active=false;
-    return .ok(resumed);
+    return .ok(slices::Ticket { .slot=current.slot,.generation=current.generation+1 });
+}
+// Publish only the prepared range and generation against the pinned pool.
+pub fn void publish_rotation(ref mut slices::Pool pool,slices::Ticket ticket,owners::View view) {
+    pool.slots[ticket.slot].view=view;
+    pool.slots[ticket.slot].generation=ticket.generation;
 }
 
 // Invocation abort, not a lexical child close. Drain the selected active slot,
