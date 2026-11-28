@@ -1978,21 +1978,22 @@ fn void typed_buffer_finish_budget(){
     let usize batch=budget::limit();
     let usize deadline=100000000;
     let usize proof=34*1024+66*16;
-    let usize empty_cost=3*batch+proof+2;
+    let usize empty_auth=capture_auth_checkpoints(ref unit,ref state,19);
+    let usize empty_cost=3*batch+2*proof+2+empty_auth+3;
     var usize fuel=empty_cost-1;
     assert(switch(buffers::empty_with_budget(ref mut unit,ref mut state,64,19,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
     });
-    assert(fuel==batch-1 && unit.body.count==0 && state.next==0);
+    assert(fuel==1 && unit.body.count==0 && state.next==0 && unit.types[0]==0 && state.live==0);
 
     unit.catalog=properties::empty();
     fuel=empty_cost;
-    unsafe{bc_typed_test_expire_on_read(deadline,105);};
+    unsafe{bc_typed_test_expire_on_read(deadline,206+empty_auth);};
     let Result<context::Value,errors::Error> expired=buffers::empty_with_budget(
         ref mut unit,ref mut state,64,19,deadline,ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-    assert(fuel==batch && unit.body.count==0 && state.next==0);
+    assert(fuel==3 && unit.body.count==0 && state.next==0 && unit.types[0]==0 && state.live==0);
 
     unit.catalog=properties::empty();
     fuel=empty_cost;
@@ -2017,6 +2018,40 @@ fn void typed_buffer_finish_budget(){
     assert(buffers::finish_with_budget(
         ref mut unit,ref mut state,99,loan,buffers::none(),0,0,64,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.reads==0 && state.live==0);
+}
+
+fn void typed_buffer_loan_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    let context::Value source=context::owned(0,0);
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize cost=auth+16+1;
+    var usize fuel=cost-1;
+    assert(switch(buffers::begin_with_budget(ref unit,ref mut state,source,true,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && state.reads==0 && state.writes==0 && unit.body.count==1);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+2);};
+    let Result<buffers::Reference,errors::Error> expired=buffers::begin_with_budget(
+        ref unit,ref mut state,source,true,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && state.reads==0 && state.writes==0 && unit.body.count==1);
+
+    fuel=cost;
+    let buffers::Reference loan=switch(buffers::begin_with_budget(ref unit,ref mut state,source,true,at,0,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(fuel==0 && loan.slot==0 && loan.writing && state.reads==0 && state.writes==1);
+    assert(buffers::end(ref mut state,loan,at).is_ok && state.writes==0 && unit.body.count==1);
 }
 
 fn Result<usize,errors::Error> buffer_operation(ref mut values::Program unit,ref mut bindings::State state,
@@ -2558,6 +2593,7 @@ fn i32 main(){
     typed_call_owned_handoff_budget(false);
     typed_call_owned_handoff_budget(true);
     typed_buffer_finish_budget();
+    typed_buffer_loan_budget();
     typed_buffer_publication_budget(100);
     typed_buffer_publication_budget(101);
     typed_buffer_publication_budget(102);

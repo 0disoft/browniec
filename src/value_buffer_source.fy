@@ -61,7 +61,12 @@ pub fn Result<usize,errors::Error> prefix_with_budget(ref u8[] source,ref mut le
 }
 pub fn Result<Reference,errors::Error> begin(ref values::Program unit,ref mut bindings::State state,
     context::Value value,bool writing,usize at){
-    let usize checked=bindings::authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return begin_with_budget(unit,state,value,writing,at,0,ref mut fuel);
+}
+pub fn Result<Reference,errors::Error> begin_with_budget(ref values::Program unit,ref mut bindings::State state,
+    context::Value value,bool writing,usize at,usize deadline,ref mut usize fuel){
+    discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(value.nothing || !value.typed || value.exact>=unit.catalog.count ||
         unit.catalog.nodes[value.exact].kind!=4 || value.value>=state.next ||
         !values::slot(unit,value.value,state.names.function) ||
@@ -71,7 +76,13 @@ pub fn Result<Reference,errors::Error> begin(ref values::Program unit,ref mut bi
             state.names.registers[index]!=208+value.value || (writing && !state.names.mutable[index])){return .err(wrong(at));}
     }
     let usize mask=bit(value.value);
-    if((state.writes&mask)!=0 || (writing && ((state.reads&mask)!=0 || views::pinned(ref state.views,value.value)))){return .err(wrong(at));}
+    if((state.writes&mask)!=0 || (writing && (state.reads&mask)!=0)){return .err(wrong(at));}
+    if(writing){
+        discard budget::visit(fuel,deadline,at)?;
+        discard budget::charge(fuel,15,at)?;
+        if(views::pinned(ref state.views,value.value)){return .err(wrong(at));}
+    }
+    discard budget::visit(fuel,deadline,at)?;
     let Reference result=Reference{.slot=value.value,.temporary=value.binding==64,
         .writing=writing,.reads=state.reads,.writes=state.writes};
     if(writing){state.writes|=mask;}else{state.reads|=mask;}return .ok(result);
@@ -90,10 +101,10 @@ pub fn Result<usize,errors::Error> end(ref mut bindings::State state,Reference l
     state.reads=loan.reads;state.writes=loan.writes;return .ok(loan.slot);
 }
 pub fn Result<context::Value,errors::Error> empty_raw(ref mut values::Program unit,ref mut bindings::State state,
-    usize exact,usize at){
-    let usize type=context::intern(unit,4,0,0,at)?;
+    usize exact,usize at,usize deadline,ref mut usize fuel){
+    let usize type=context::intern_with_budget(unit,4,0,0,at,deadline,fuel)?;
     let context::Value expected=context::expected(context::owned(type,0),exact,at)?;
-    let usize id=construction::empty_buffer(unit,state,type,at)?;return .ok(context::owned(type,id));
+    let usize id=construction::empty_buffer_with_budget(unit,state,type,at,deadline,fuel)?;return .ok(context::owned(type,id));
 }
 pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program unit,ref mut bindings::State state,
     u8 op,Reference first,Reference second,usize index,usize value,usize exact,usize at,usize deadline,ref mut usize fuel){
@@ -143,7 +154,7 @@ fn Result<bool,errors::Error> service_finish_with_budget(ref mut values::Program
     if(phase==5){w.failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=6;w.request=0;return .ok(false);}
     if(phase==6){w.type=context::intern_with_budget(unit,6,context::byte(w.success),context::byte(w.failure),at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
     if(phase==7){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=11;w.request=0;return .ok(false);}
-    if(phase==10){let usize id=construction::empty_buffer(unit,state,w.type,at)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}
+    if(phase==10){let usize id=construction::empty_buffer_with_budget(unit,state,w.type,at,deadline,fuel)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}
     if(phase==11){let usize id=ops::grow_with_budget(unit,state,w.op,w.type,w.first.slot,if(w.op==104){w.second.slot}else{w.value},at,deadline,fuel)?;w.result=context::owned(w.type,id);w.phase=8;w.request=0;return .ok(false);}
     if(phase==8){
         if(w.op==112){discard bindings::close_view_with_budget(unit,state,w.value,at,deadline,fuel)?;}

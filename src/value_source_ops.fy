@@ -48,11 +48,19 @@ fn void append(ref mut values::Program unit,u8 op,usize dst,usize a,u8 b,usize a
     unit.body.offsets[pc]=at;unit.body.count=pc+1;
 }
 pub fn Result<usize,errors::Error> empty_buffer(ref mut values::Program unit,ref mut bindings::State state,usize exact_type,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
-    let usize checked=destination(ref plan,state,exact_type,at)?;
+    var usize fuel=budget::unlimited();
+    return empty_buffer_with_budget(unit,state,exact_type,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> empty_buffer_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize exact_type,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard destination(ref plan,state,exact_type,at)?;
     if(unit.catalog.nodes[exact_type].kind!=4){return .err(invalid(at));}
-    let usize dst=bindings::allocate(unit,state,exact_type,at)?;
-    append(unit,95,dst,0,0,at);return bindings::initialize(unit,state,dst,at);
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,2,at)?;
+    let usize dst=bindings::define_admitted(unit,state,exact_type);
+    append(unit,95,dst,0,0,at);
+    return .ok(dst);
 }
 pub fn Result<usize,errors::Error> scalar_value(ref mut values::Program unit,ref mut bindings::State state,
     usize register,usize exact_type,usize at){
