@@ -126,7 +126,10 @@ pub fn Result<usize,Error> admit_metadata(ref mut State s,ref vec::Vec<bytes::Bu
 // Prepaid cleanup needs no guest Fuel; only this store's external balance refunds.
 pub fn Result<usize,Error> release_metadata(ref mut State s,ref vec::Vec<bytes::Buffer> roots,
     ref vec::Vec<bytes::Buffer> scratch,usize charge){
-    let usize count=ready(s,roots,scratch)?;
+    discard ready(s,roots,scratch)?;
+    return release_external(s,charge);
+}
+fn Result<usize,Error> release_external(ref mut State s,usize charge){
     if(charge==0 || charge%64!=0 || charge>s.external){return .err(.State);}
     var growth::Ledger ledger=s.ledger;
     let usize used=switch(growth::release_metadata(charge,ref mut ledger)){
@@ -573,22 +576,22 @@ pub fn Result<usize,Error> drain(ref mut State s,ref mut vec::Vec<bytes::Buffer>
 }
 
 // Held by the sole coordinator with its exact native root store.
-pub struct Drain { usize remaining; usize checked; usize occupied; usize live; usize accounted; }
-pub fn Drain idle_drain(){return Drain{.remaining=0,.checked=0,.occupied=0,.live=0,.accounted=0};}
+pub struct Drain { usize remaining; usize checked; usize occupied; usize live; usize accounted; usize row_indices; }
+pub fn Drain idle_drain(){return Drain{.remaining=0,.checked=0,.occupied=0,.live=0,.accounted=0,.row_indices=0};}
 pub fn Result<Drain,Error> begin_drain(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
     if(s.external!=0){return .err(.State);}
     var Drain work=idle_drain();
     if(!s.closed){work.remaining=ready_count(s,roots,scratch)?;}
     return .ok(work);
 }
-fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::Vec<bytes::Buffer> roots){
+fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::Vec<bytes::Buffer> roots,bool retiring){
     let usize i=work.checked;
     let owners::Owner owner=s.table.slots[i];
     let usize accounted=switch(owners::account_slot(owner,work.accounted)){
         case .ok(v):{v}case .err(_):{return .err(.State);}
     };
     let usize occupied=check_row(s,i,work.remaining,work.occupied)?;
-    if(i<work.remaining){
+    if(retiring && i<work.remaining){
         let owners::Owner matched=s.table.slots[s.rows[i].slot];
         let ref bytes::Buffer buffer=vec::at<bytes::Buffer>(roots,i);
         if(matched.reading || matched.length!=bytes::len(buffer) ||
@@ -600,9 +603,59 @@ fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::
         if(occupied!=live){return .err(.State);}
         discard check_usage(s,accounted)?;
     }
+    // Every authenticated owner slot occurs at most once. Four bits store
+    // its dense root index, with the occupied mask distinguishing vacancies.
+    if(!retiring && i<work.remaining){work.row_indices|=i<<(4*s.rows[i].slot);}
     work.accounted=accounted;work.occupied=occupied;work.live=live;work.checked=i+1;
     return .ok(work.checked);
 }
+// View shutdown exclusively owns the root store and only clears read leases
+// or releases the pool charge. It does not remove or rearrange any root.
+pub fn Result<Drain,Error> begin_read_cleanup(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+    var Drain work=idle_drain();
+    work.remaining=ready_count(s,roots,scratch)?;
+    return .ok(work);
+}
+pub fn Result<usize,Error> advance_read_cleanup(ref mut Drain work,ref State s,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+    if(work.checked>=16 || work.remaining!=ready_count(s,roots,scratch)?){return .err(.State);}
+    return check_drain_slot(work,s,roots,false);
+}
+fn Result<usize,Error> check_read_cleanup(ref Drain work,ref State s,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+    if(work.checked!=16 || work.remaining!=ready_count(s,roots,scratch)?){return .err(.State);}
+    return check_usage(s,work.accounted);
+}
+pub fn Result<usize,Error> retire_read_view(ref Drain work,ref mut State s,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,
+    owners::Token token,usize start,usize length,bool last){
+    discard check_read_cleanup(work,s,roots,scratch)?;
+    let usize one=1;
+    if(token.slot<16 && (work.occupied&(one<<token.slot))!=0){
+        let usize i=(work.row_indices>>(4*token.slot))&15;
+        let Row row=s.rows[i];
+        if(i<work.remaining && row.serial==serial && row.binding==binding && row.slot==token.slot &&
+            row.generation==token.generation){
+            let owners::Owner owner=s.table.slots[token.slot];
+            let ref bytes::Buffer root=vec::at<bytes::Buffer>(roots,i);
+            if(!owner.live || !owner.reading || owner.generation!=token.generation ||
+                owner.length!=bytes::len(root) || owner.capacity!=bytes::capacity(root) ||
+                start>owner.length || length>owner.length-start){return .err(.State);}
+            if(last){s.table.slots[token.slot].reading=false;}
+            return .ok(i);
+        }
+    }
+    // Only malformed descriptors need the serial lookup. Preserve the original
+    // missing serial and binding errors before reporting a wrong owner token.
+    discard resolve_mode(s,roots,scratch,serial,binding,false)?;
+    return .err(.State);
+}
+pub fn Result<usize,Error> release_read_cleanup(ref Drain work,ref mut State s,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize charge){
+    discard check_read_cleanup(work,s,roots,scratch)?;
+    return release_external(s,charge);
+}
+
 // The completed proof stays valid while this cursor exclusively owns the drain.
 // Recheck the retiring slot and charge, then drop exactly the last native root.
 fn Result<usize,Error> retire_drain_root(ref mut Drain work,ref mut State s,ref mut vec::Vec<bytes::Buffer> roots){
@@ -636,7 +689,7 @@ pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
         s.external!=0 || vec::len<bytes::Buffer>(scratch)!=0){return .err(.State);}
     if(s.closed){if(work.remaining==0){return .ok(true);}return .err(.State);}
     if(work.checked<16){
-        discard check_drain_slot(work,s,roots)?;
+        discard check_drain_slot(work,s,roots,true)?;
         return .ok(false);
     }
     if(work.remaining!=0){

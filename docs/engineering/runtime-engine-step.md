@@ -244,9 +244,11 @@ allocations at Engine exit. Local Engine receipt:
 An owning typed invocation enters Stopping before releasing its native
 state. With a view pool, the Engine checks one header row per call and
 preserves all descriptors and leases until all 32 rows pass. This check
-records the last descriptor for each root serial. Retirement checks that
-marker to release the shared read lease on the last alias and advances
-at most one slot per call. After releasing the pool metadata,
+records the last descriptor for each root serial. Before retirement, another
+16 calls authenticate the root table and build an owner-slot index. Each
+retirement rechecks the indexed root's identity, lease and native extent.
+It releases the shared read lease on the last alias and advances at most
+one descriptor per call. After releasing the pool metadata,
 it authenticates one owner slot and one root row per call. No Buffer is
 retired until all 16 slots, native extents and the root ledger agree. Each
 following call rechecks only the retiring owner slot, native extent and

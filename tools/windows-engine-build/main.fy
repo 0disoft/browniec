@@ -106,7 +106,7 @@ fn engine::Event settle_typed_count(ref mut engine::Engine e,usize instance,engi
     assert(first.kind==4 && first.value==0 && charged>0);
     var usize i=0;
     var engine::Event pending=first;
-    while(i<217 && pending.kind==4){
+    while(i<233 && pending.kind==4){
         pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
             else{checked_event(engine::step_instance(e,instance,4096))};
         i+=1;
@@ -4008,8 +4008,8 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
-    // View and root cleanup authenticate 32 and 16 slots, respectively.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,134);
+    // View cleanup authenticates 32 header and 16 root slots before retirement.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,150);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);

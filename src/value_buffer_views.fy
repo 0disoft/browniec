@@ -372,10 +372,10 @@ pub fn Snapshot snapshot(ref Pool pool){
 }
 // The coordinator keeps this cursor with the same private pool and root store.
 // Once begun, only shutdown may mutate them until retirement completes.
-pub struct Shutdown { usize next; usize checked; usize last_aliases; }
+pub struct Shutdown { usize next; usize checked; usize last_aliases; roots::Drain roots; }
 
 pub fn Shutdown idle_shutdown(){
-    return Shutdown{.next=0,.checked=0,.last_aliases=0};
+    return Shutdown{.next=0,.checked=0,.last_aliases=0,.roots=roots::idle_drain()};
 }
 pub fn Shutdown begin_shutdown(ref Pool pool){
     var Shutdown work=idle_shutdown();
@@ -413,20 +413,32 @@ pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool po
         work.last_aliases=check_shutdown_row(pool,work.checked,work.last_aliases)?;
         work.checked+=1;return .ok(false);
     }
+    if(work.roots.checked<16){
+        if(work.roots.checked==0){
+            work.roots=switch(roots::begin_read_cleanup(store,data,scratch)){
+                case .ok(v):{v}case .err(e):{return .err(root_error(e));}
+            };
+        }
+        switch(roots::advance_read_cleanup(ref mut work.roots,store,data,scratch)){
+            case .ok(_):{}case .err(e):{return .err(root_error(e));}
+        };
+        return .ok(false);
+    }
     if(work.next<32){
         let usize index=work.next;
         let Row row=get(pool,index);
         if(row.live){
-            // Retirement preserves the header proof; lease state is checked afresh.
-            let Ticket source=Ticket{.slot=index,.generation=row.generation};
-            let Row authenticated=resolve_prepared(pool,store,data,scratch,source,row.binding)?;
             let usize one=1;
             let bool last=(work.last_aliases&(one<<index))!=0;
-            discard retire_view(pool,store,data,scratch,index,authenticated,last)?;
+            switch(roots::retire_read_view(ref work.roots,store,data,scratch,row.serial,row.owner_binding,
+                token(row),row.start,row.length,last)){
+                case .ok(_):{}case .err(e):{return .err(root_error(e));}
+            };
+            put(pool,index,blank(if(row.generation==18446744073709551615){0}else{row.generation+1}));
         }
         work.next+=1;return .ok(false);
     }
-    switch(roots::release_metadata(store,data,scratch,metadata_charge())){
+    switch(roots::release_read_cleanup(ref work.roots,store,data,scratch,metadata_charge())){
         case .ok(_):{}case .err(e):{return .err(root_error(e));}
     };
     pool.closed=true;work.next=33;return .ok(true);

@@ -375,6 +375,21 @@ fn void shutdown_same(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::B
     bad.rows[31].binding=last_binding;
     assert(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
     assert(closing.checked==32 && closing.next==0 && closing.last_aliases==4294901760);
+    let usize root_generation=partial.rows[15].generation;
+    partial.rows[15].generation=root_generation+1;
+    i=0;while(i<15){
+        assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        assert(closing.roots.checked==i+1 && closing.next==0);
+        i+=1;
+    }
+    assert(!views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
+    assert(closing.roots.checked==15 && closing.next==0 && views::snapshot(ref bad).live==32);
+    i=0;while(i<16){assert(partial.table.slots[i].reading);i+=1;}
+    partial.rows[15].generation=root_generation;
+    assert(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
+    assert(closing.roots.checked==16 && closing.next==0);
     i=0;while(i<31){
         assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
             case .ok(done):{!done}case .err(_):{false}
