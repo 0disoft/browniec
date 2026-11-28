@@ -1396,6 +1396,52 @@ fn void typed_view_capture_budget(){
         view_bindings::local_roots(ref state.views,2)==1);
 }
 
+fn void typed_view_return_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;unit.body.arities[0]=2;unit.body.registers=2;
+    unit.parameters[0]=17;unit.parameters[1]=18;unit.results[0]=17;
+    var view_bindings::State state=view_bindings::empty();
+    state.origins[0]=17;state.origins[1]=18;state.names[63]=1;
+    let view_bindings::State before=state;
+    let usize at=19;
+    var view_bindings::Auth auth=view_bindings::auth(at,true);
+    var budget::State meter=budget::empty();var usize proof=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,at).is_ok);
+        assert(view_bindings::advance_program_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
+        proof+=1;
+    }
+    let usize cost=proof+65;
+    var usize fuel=cost;
+    assert(switch(view_bindings::take_return_with_budget(ref unit,ref mut state,1,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==3 && e.offset==at}
+    });
+    assert(fuel==65 && view_bindings::same(ref state,ref before));
+
+    fuel=cost-1;
+    assert(switch(view_bindings::take_return_with_budget(ref unit,ref mut state,0,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==63 && unit.body.count==0 && view_bindings::same(ref state,ref before));
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,proof+1);};
+    let Result<usize,errors::Error> expired=view_bindings::take_return_with_budget(
+        ref unit,ref mut state,0,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==65 && unit.body.count==0 && view_bindings::same(ref state,ref before));
+
+    fuel=cost;
+    assert(switch(view_bindings::take_return_with_budget(ref unit,ref mut state,0,at,0,ref mut fuel)){
+        case .ok(id):{id==0}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==0 && state.names[63]==0 && state.origins[1]==18);
+    assert(!view_bindings::live(ref state,0) && view_bindings::live(ref state,1));
+}
+
 fn void typed_view_discard_budget(bool shared){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -2084,6 +2130,7 @@ fn i32 main(){
     typed_scalar_materialization_budget();
     typed_scalar_read_budget();
     typed_view_capture_budget();
+    typed_view_return_budget();
     typed_view_discard_budget(false);
     typed_view_discard_budget(true);
     typed_result_discard_budget(false);

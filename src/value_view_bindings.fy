@@ -306,10 +306,18 @@ pub fn Result<usize,errors::Error> call_result(ref mut values::Program unit,ref 
 // handoff and terminal RETURN113; cleanup must leave the runtime view untouched.
 pub fn Result<usize,errors::Error> take_return(ref values::Program unit,ref mut State state,
     usize id,usize at){
-    let usize mask=roots(state,id,at)?;let usize f=authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return take_return_with_budget(unit,state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> take_return_with_budget(ref values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    let usize f=authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(!live(state,id)){return .err(invalid(at));}
     let usize selected=unit.results[f] as usize;
-    if(selected<17 || selected>24){return .err(invalid(at));}
-    if(mask!=bit(selected-1)){return .err(invalid(at));}
+    if(selected<17 || selected>24 || mask_of(state,id)!=bit(selected-1)){return .err(invalid(at));}
+    // Reserve all lexical entries that forget may visit before detaching the view.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,64,at)?;
     forget(state,id);return .ok(id);
 }
 pub fn Result<usize,errors::Error> close(ref mut values::Program unit,ref mut State state,usize id,usize at){
@@ -414,5 +422,18 @@ pub fn Result<bool,errors::Error> advance_program_auth(ref values::Program unit,
 }
 pub fn Result<usize,errors::Error> validate(ref State state,usize at){var Auth w=auth(at,false);var budget::State meter=budget::empty();
     while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=advance_auth(state,ref mut w,ref mut meter)?;}return auth_result(ref w);}
-pub fn Result<usize,errors::Error> authenticate(ref values::Program unit,ref State state,usize at){var Auth w=auth(at,true);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=advance_program_auth(unit,state,ref mut w,ref mut meter)?;}return auth_result(ref w);}
+pub fn Result<usize,errors::Error> authenticate(ref values::Program unit,ref State state,usize at){
+    var usize fuel=budget::unlimited();
+    return authenticate_with_budget(unit,state,at,0,ref mut fuel);
+}
+fn Result<usize,errors::Error> authenticate_with_budget(ref values::Program unit,ref State state,
+    usize at,usize deadline,ref mut usize fuel){
+    var Auth w=auth(at,true);var budget::State meter=budget::empty();
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    while(!w.done){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        discard budget::reset(ref mut meter,at)?;
+        discard advance_program_auth(unit,state,ref mut w,ref mut meter)?;
+    }
+    return auth_result(ref w);
+}

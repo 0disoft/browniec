@@ -1058,8 +1058,9 @@ fn Result<usize,errors::Error> emit_return(ref mut LowerBudget compile_budget,
     discard compile_checkpoint(deadline)?;
     if(result==66){
         let usize captured=view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-        let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
+        let usize selected=view_bindings::take_return_with_budget(unit,ref mut state.views,captured,at,deadline,ref mut compile_budget.fuel)?;
         discard propagation::finish_function_with_budget(unit,state,16,at,deadline,ref mut compile_budget.fuel)?;
+        discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
         return ir::raw(ref mut unit.body,113,0,selected,0,at);
     }
     discard bindings::close_views_with_budget(unit,state,at,deadline,ref mut compile_budget.fuel)?;
