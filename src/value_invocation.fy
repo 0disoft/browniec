@@ -267,7 +267,7 @@ fn Outcome outcome(u8 phase,i64 value,errors::Error failure){
     return Outcome{.phase=phase,.cleanup_failed=false,.stopping=false,.value=value,.error=failure};
 }
 fn Cleanup idle_cleanup(){
-    return Cleanup{.terminal=outcome(0,0,errors::absent(0,0)),.views=views::Shutdown{.next=0},
+    return Cleanup{.terminal=outcome(0,0,errors::absent(0,0)),.views=views::idle_shutdown(),
         .roots=roots::idle_drain(),.loans=context::idle_cleanup(),.place=0,.phase=0};
 }
 fn Outcome timeout(){return outcome(2,0,errors::absent(errors::deadline_kind(),0));}
@@ -398,9 +398,7 @@ fn Result<Cleanup,errors::Error> begin_cleanup(Outcome terminal,ref vec::Vec<vie
     var Cleanup work=idle_cleanup();
     work.terminal=terminal;work.terminal.stopping=true;
     if(count==0){work.phase=1;return .ok(work);}
-    work.views=switch(views::begin_shutdown(vec::at<views::Pool>(pools,0))){
-        case .ok(v):{v}case .err(e):{return .err(values::failure(view_runtime::failure(e),0));}
-    };
+    work.views=views::begin_shutdown(vec::at<views::Pool>(pools,0));
     return .ok(work);
 }
 fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut vec::Vec<views::Pool> pools,

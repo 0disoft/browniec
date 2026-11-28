@@ -357,10 +357,24 @@ fn void shutdown_same(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::B
     assert(comparisons==2101);
     // A late bad window retains exactly the failing row and its physical lease.
     var views::Pool bad=p;var roots::State partial=s;bad.rows[31].start=18446744073709551615;
-    var views::Shutdown closing=switch(views::begin_shutdown(ref bad)){
-        case .ok(v):{v}case .err(_):{assert(false);return;}
-    };
-    assert(closing.next==0 && views::snapshot(ref bad).live==32);
+    let usize last_binding=bad.rows[31].binding;
+    let usize first_binding=bad.rows[0].binding;
+    bad.rows[31].binding=first_binding;
+    var views::Shutdown closing=views::begin_shutdown(ref bad);
+    i=0;while(i<31){
+        assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        assert(closing.checked==i+1 && closing.next==0 && bad.rows[i].live);
+        i+=1;
+    }
+    assert(!views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
+    assert(closing.checked==31 && closing.next==0 && views::snapshot(ref bad).live==32);
+    assert(partial.external==views::metadata_charge());
+    i=0;while(i<16){assert(partial.table.slots[i].reading);i+=1;}
+    bad.rows[31].binding=last_binding;
+    assert(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
+    assert(closing.checked==32 && closing.next==0);
     i=0;while(i<31){
         assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
             case .ok(done):{!done}case .err(_):{false}

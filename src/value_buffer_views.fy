@@ -53,6 +53,18 @@ pub fn Result<Pool,Error> open(ref mut roots::State store,ref vec::Vec<bytes::Bu
     };
     return .ok(Pool{.rows=[blank(1);32],.closed=false});
 }
+fn bool valid_header_row(Row row){
+    if(row.live){
+        return row.generation!=0 && row.binding<512 && row.serial!=0 &&
+            row.owner_binding<=roots::input_binding() && row.owner_slot<16 && row.owner_generation!=0;
+    }
+    return row.binding==512 && row.serial==0 && row.owner_binding==512 &&
+        row.owner_slot==16 && row.owner_generation==0 && row.start==0 && row.length==0;
+}
+fn bool same_header_owner(Row first,Row second){
+    return first.owner_binding==second.owner_binding && first.owner_slot==second.owner_slot &&
+        first.owner_generation==second.owner_generation;
+}
 fn Result<usize,Error> header(ref Pool pool){
     if(pool.closed){return .err(.State);}
     // Call-local scratch only: exact binding bits and one representative per
@@ -61,22 +73,19 @@ fn Result<usize,Error> header(ref Pool pool){
     var usize[8] bindings=[0;8];var u8[64] serials=[32;64];
     let usize one=1;var u8 index=0;
     while(index<32){let Row row=get(pool,index as usize);
+        if(!valid_header_row(row)){return .err(.State);}
         if(row.live){
-            if(row.generation==0 || row.binding>=512 || row.serial==0 || row.owner_binding>roots::input_binding() ||
-                row.owner_slot>=16 || row.owner_generation==0){return .err(.State);}
             let usize word=row.binding/64;let usize bit=one<<(row.binding%64);
             if((bindings[word]&bit)!=0){return .err(.State);}bindings[word]|=bit;
             var usize bucket=row.serial%64;
             while(serials[bucket]!=32){let Row other=get(pool,serials[bucket] as usize);
                 if(other.serial==row.serial){
-                    if(other.owner_binding!=row.owner_binding || other.owner_slot!=row.owner_slot ||
-                        other.owner_generation!=row.owner_generation){return .err(.State);}
+                    if(!same_header_owner(other,row)){return .err(.State);}
                     break;
                 }bucket=(bucket+1)%64;
             }
             if(serials[bucket]==32){serials[bucket]=index;}
-        }else if(row.binding!=512 || row.serial!=0 || row.owner_binding!=512 ||
-            row.owner_slot!=16 || row.owner_generation!=0 || row.start!=0 || row.length!=0){return .err(.State);}
+        }
         index+=1;
     }return .ok(0);
 }
@@ -358,17 +367,40 @@ pub fn Snapshot snapshot(ref Pool pool){
 }
 // The coordinator keeps this cursor with the same private pool and root store.
 // Once begun, only shutdown may mutate them until retirement completes.
-pub struct Shutdown { usize next; }
+pub struct Shutdown { usize next; usize checked; }
 
-pub fn Result<Shutdown,Error> begin_shutdown(ref Pool pool){
-    if(!pool.closed){discard header(pool)?;}
-    return .ok(Shutdown{.next=if(pool.closed){33}else{0}});
+pub fn Shutdown idle_shutdown(){
+    return Shutdown{.next=0,.checked=0};
+}
+pub fn Shutdown begin_shutdown(ref Pool pool){
+    var Shutdown work=idle_shutdown();
+    if(pool.closed){work.next=33;}
+    return work;
 }
 
+// Earlier slots already passed their own checks and stay immutable until
+// retirement. One step verifies the current row and its ties to earlier rows.
+fn Result<usize,Error> check_shutdown_row(ref Pool pool,usize index){
+    let Row row=get(pool,index);
+    if(!valid_header_row(row)){return .err(.State);}
+    if(!row.live){return .ok(0);}
+    var usize i=0;
+    while(i<index){
+        let Row previous=get(pool,i);
+        if(previous.live && (previous.binding==row.binding ||
+            (previous.serial==row.serial && !same_header_owner(previous,row)))){return .err(.State);}
+        i+=1;
+    }
+    return .ok(0);
+}
 pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool pool,ref mut roots::State store,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
     if(work.next==33 && pool.closed){return .ok(true);}
     if(pool.closed || work.next>32){return .err(.State);}
+    if(work.checked<32){
+        discard check_shutdown_row(pool,work.checked)?;
+        work.checked+=1;return .ok(false);
+    }
     if(work.next<32){
         let usize index=work.next;
         let Row row=get(pool,index);
@@ -388,7 +420,7 @@ pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool po
 
 pub fn Result<usize,Error> shutdown(ref mut Pool pool,ref mut roots::State store,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
-    var Shutdown work=begin_shutdown(pool)?;
+    var Shutdown work=begin_shutdown(pool);
     while(!advance_shutdown(ref mut work,pool,store,data,scratch)?){}
     return .ok(0);
 }
