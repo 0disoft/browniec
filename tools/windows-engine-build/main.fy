@@ -1130,13 +1130,19 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     let usize batch=budget::limit();
     // The staged copy admits all 37 services and the two snapshot cleanup batches.
     let usize stages=if(staged){39}else{2};
-    // Reuse Buffer, then prove four new catalog entries.
-    let usize catalog_cost=if(staged){4*(34*1024+66*16)+19}else{0};
-    let usize catalog_reads=if(staged && stop>=37){419}else{0};
-    var usize fuel=stages*batch+catalog_cost;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,19);
+    // Four new types, three setup proofs, and one ledger proof per DROP.
+    let usize child_cost=7*(34*1024+66*16)+19+9*auth+28;
+    let usize child_reads=7*100+19+9*auth+9;
+    // Snapshot release precedes the final DROP in both traversals.
+    let usize source_drop=auth+1;
+    let bool during_release=!staged || stop==37;
+    let usize before_stop=if(staged && stop==2){0}
+        else if(during_release){child_reads-source_drop}else{child_reads};
+    var usize fuel=stages*batch+child_cost;
     let usize before_copy=unit.body.count;
     let usize reads=state.reads;
-    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop+catalog_reads);};}
+    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop+before_stop);};}
     let Result<context::Value,errors::Error> result=if(staged){
         buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
     }else{
@@ -1145,7 +1151,8 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     if(stop!=0){
         unsafe{bc_typed_test_restore_clock();};
         assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-        assert(fuel==(stages-stop+1)*batch+(if(catalog_reads==0){catalog_cost}else{0}) &&
+        let usize child_remaining=if(staged && stop==2){child_cost}else if(during_release){source_drop}else{0};
+        assert(fuel==(stages-stop+1)*batch+child_remaining &&
             vec::len<bindings::Snapshot>(ref paths)==snapshots);
         if(staged && stop==2){assert(unit.body.count==before_copy && state.reads==reads);}
     }else{

@@ -29,22 +29,22 @@ pub fn Result<context::Value,errors::Error> finish_view_raw(ref mut values::Prog
 fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize source,bool view,bool temporary,usize exact,usize at,usize deadline,ref mut usize fuel){
-    let usize buffer=context::intern(unit,4,0,0,at)?;
-    let usize error=context::intern(unit,1,10,0,at)?;
-    let usize result=context::intern(unit,6,context::byte(buffer),context::byte(error),at)?;
+    let usize buffer=context::intern_with_budget(unit,4,0,0,at,deadline,fuel)?;
+    let usize error=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;
+    let usize result=context::intern_with_budget(unit,6,context::byte(buffer),context::byte(error),at,deadline,fuel)?;
     let context::Value expected=context::expected(context::owned(result,0),exact,at)?;
-    let usize size=context::intern(unit,1,12,0,at)?;
-    let usize growth=context::intern(unit,6,context::byte(size),context::byte(error),at)?;
-    let usize destination=bindings::allocate(unit,state,result,at)?;
-    let usize copied=ops::empty_buffer(unit,state,buffer,at)?;
-    let usize outcome=buffer_ops::grow(unit,state,if(view){112}else{104},growth,copied,source,at)?;
+    let usize size=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;
+    let usize growth=context::intern_with_budget(unit,6,context::byte(size),context::byte(error),at,deadline,fuel)?;
+    let usize destination=bindings::allocate_with_budget(unit,state,result,at,deadline,fuel)?;
+    let usize copied=ops::empty_buffer_with_budget(unit,state,buffer,at,deadline,fuel)?;
+    let usize outcome=buffer_ops::grow_with_budget(unit,state,if(view){112}else{104},growth,copied,source,at,deadline,fuel)?;
     // The operation retains no native view; its anonymous capture can close now.
-    if(view){let usize closed=bindings::close_view(unit,state,source,at)?;}
+    if(view){let usize closed=bindings::close_view_with_budget(unit,state,source,at,deadline,fuel)?;}
     let usize mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
 
     let ops::Case success=ops::case_value(unit,state,outcome,1,at)?;
-    let usize released=bindings::drop(unit,state,outcome,at)?;
-    let usize length=bindings::drop(unit,state,success.payload,at)?;
+    let usize released=bindings::drop_with_budget(unit,state,outcome,at,deadline,fuel)?;
+    let usize length=bindings::drop_with_budget(unit,state,success.payload,at,deadline,fuel)?;
     let usize built=ops::tag_into(unit,state,destination,copied,1,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let branches::Exit left=branches::capture(paths,state,false,skip,at)?;
@@ -53,10 +53,10 @@ fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     let usize alternative=unit.body.count;
     let usize patched=ops::patch_case(unit,success.instruction,alternative,at)?;
     let ops::Case failure=ops::case_value(unit,state,outcome,0,at)?;
-    let usize released_error=bindings::drop(unit,state,outcome,at)?;
+    let usize released_error=bindings::drop_with_budget(unit,state,outcome,at,deadline,fuel)?;
     let usize built_error=ops::tag_into(unit,state,destination,failure.payload,0,at)?;
-    let usize error_payload=bindings::drop(unit,state,failure.payload,at)?;
-    let usize empty_owner=bindings::drop(unit,state,copied,at)?;
+    let usize error_payload=bindings::drop_with_budget(unit,state,failure.payload,at,deadline,fuel)?;
+    let usize empty_owner=bindings::drop_with_budget(unit,state,copied,at,deadline,fuel)?;
     // The preceding success CASE already proves this error CASE exhaustive.
     // Keep its impossible mismatch edge on a real failure instruction for the
     // independent CFG instead of letting it fall through uninitialized output.
@@ -67,7 +67,7 @@ fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     let usize trap=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let bool joined=branches::join(unit,state,paths,ref left,ref right,at)?;
     let usize freed=looping::release_with_budget(paths,flow,mark,at,deadline,fuel)?;
-    if(temporary){let usize dropped=bindings::drop(unit,state,source,at)?;}
+    if(temporary){let usize dropped=bindings::drop_with_budget(unit,state,source,at,deadline,fuel)?;}
     return .ok(context::owned(result,destination));
 }
 
@@ -94,15 +94,15 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==5){let context::Value expected=context::expected(context::owned(w.result,0),w.exact,w.at)?;w.phase=6;w.request=0;return .ok(false);}
     if(phase==6){w.size=context::intern_with_budget(unit,1,12,0,w.at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
     if(phase==7){w.growth=context::intern_with_budget(unit,6,context::byte(w.size),context::byte(w.error),w.at,deadline,fuel)?;w.phase=8;w.request=0;return .ok(false);}
-    if(phase==8){w.destination=bindings::allocate(unit,state,w.result,w.at)?;w.phase=9;w.request=0;return .ok(false);}
-    if(phase==9){w.copied=ops::empty_buffer(unit,state,w.buffer,w.at)?;w.phase=10;w.request=0;return .ok(false);}
-    if(phase==10){w.outcome=buffer_ops::grow(unit,state,if(w.view){112}else{104},w.growth,w.copied,w.source,w.at)?;w.phase=11;w.request=0;return .ok(false);}
-    if(phase==11){if(w.view){let usize closed=bindings::close_view(unit,state,w.source,w.at)?;}w.phase=12;w.request=0;return .ok(false);}
+    if(phase==8){w.destination=bindings::allocate_with_budget(unit,state,w.result,w.at,deadline,fuel)?;w.phase=9;w.request=0;return .ok(false);}
+    if(phase==9){w.copied=ops::empty_buffer_with_budget(unit,state,w.buffer,w.at,deadline,fuel)?;w.phase=10;w.request=0;return .ok(false);}
+    if(phase==10){w.outcome=buffer_ops::grow_with_budget(unit,state,if(w.view){112}else{104},w.growth,w.copied,w.source,w.at,deadline,fuel)?;w.phase=11;w.request=0;return .ok(false);}
+    if(phase==11){if(w.view){let usize closed=bindings::close_view_with_budget(unit,state,w.source,w.at,deadline,fuel)?;}w.phase=12;w.request=0;return .ok(false);}
     if(phase==12){w.mark=branches::mark(paths);w.phase=13;w.request=0;return .ok(false);}
     if(phase==13){w.entry=branches::save(paths,state,w.at)?;w.phase=14;w.request=0;return .ok(false);}
     if(phase==14){w.success=ops::case_value(unit,state,w.outcome,1,w.at)?;w.phase=15;w.request=0;return .ok(false);}
-    if(phase==15){let usize released=bindings::drop(unit,state,w.outcome,w.at)?;w.phase=16;w.request=0;return .ok(false);}
-    if(phase==16){let usize length=bindings::drop(unit,state,w.success.payload,w.at)?;w.phase=17;w.request=0;return .ok(false);}
+    if(phase==15){let usize released=bindings::drop_with_budget(unit,state,w.outcome,w.at,deadline,fuel)?;w.phase=16;w.request=0;return .ok(false);}
+    if(phase==16){let usize length=bindings::drop_with_budget(unit,state,w.success.payload,w.at,deadline,fuel)?;w.phase=17;w.request=0;return .ok(false);}
     if(phase==17){let usize built=ops::tag_into(unit,state,w.destination,w.copied,1,w.at)?;w.phase=18;w.request=0;return .ok(false);}
     if(phase==18){w.skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;w.phase=19;w.request=0;return .ok(false);}
     if(phase==19){w.left=branches::capture(paths,state,false,w.skip,w.at)?;w.phase=20;w.request=0;return .ok(false);}
@@ -110,10 +110,10 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==21){w.alternative=unit.body.count;w.phase=22;w.request=0;return .ok(false);}
     if(phase==22){let usize patched=ops::patch_case(unit,w.success.instruction,w.alternative,w.at)?;w.phase=23;w.request=0;return .ok(false);}
     if(phase==23){w.failure=ops::case_value(unit,state,w.outcome,0,w.at)?;w.phase=24;w.request=0;return .ok(false);}
-    if(phase==24){let usize released_error=bindings::drop(unit,state,w.outcome,w.at)?;w.phase=25;w.request=0;return .ok(false);}
+    if(phase==24){let usize released_error=bindings::drop_with_budget(unit,state,w.outcome,w.at,deadline,fuel)?;w.phase=25;w.request=0;return .ok(false);}
     if(phase==25){let usize built_error=ops::tag_into(unit,state,w.destination,w.failure.payload,0,w.at)?;w.phase=26;w.request=0;return .ok(false);}
-    if(phase==26){let usize error_payload=bindings::drop(unit,state,w.failure.payload,w.at)?;w.phase=27;w.request=0;return .ok(false);}
-    if(phase==27){let usize empty_owner=bindings::drop(unit,state,w.copied,w.at)?;w.phase=28;w.request=0;return .ok(false);}
+    if(phase==26){let usize error_payload=bindings::drop_with_budget(unit,state,w.failure.payload,w.at,deadline,fuel)?;w.phase=27;w.request=0;return .ok(false);}
+    if(phase==27){let usize empty_owner=bindings::drop_with_budget(unit,state,w.copied,w.at,deadline,fuel)?;w.phase=28;w.request=0;return .ok(false);}
     if(phase==28){w.error_skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;w.phase=29;w.request=0;return .ok(false);}
     if(phase==29){w.right=branches::capture(paths,state,false,w.error_skip,w.at)?;w.phase=30;w.request=0;return .ok(false);}
     if(phase==30){w.impossible=unit.body.count;w.phase=31;w.request=0;return .ok(false);}
@@ -121,7 +121,7 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==32){let usize trap=ir::raw(ref mut unit.body,25,0,0,0,w.at)?;w.phase=33;w.request=0;return .ok(false);}
     if(phase==33){let bool joined=branches::join(unit,state,paths,ref w.left,ref w.right,w.at)?;w.phase=34;w.request=0;return .ok(false);}
     if(phase==34){let usize freed=looping::release_with_budget(paths,flow,w.mark,w.at,deadline,fuel)?;w.phase=35;w.request=0;return .ok(false);}
-    if(phase==35){if(w.temporary){let usize dropped=bindings::drop(unit,state,w.source,w.at)?;}w.phase=36;w.request=0;return .ok(false);}
+    if(phase==35){if(w.temporary){let usize dropped=bindings::drop_with_budget(unit,state,w.source,w.at,deadline,fuel)?;}w.phase=36;w.request=0;return .ok(false);}
     if(phase==36){w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,w.at));
 }
 
