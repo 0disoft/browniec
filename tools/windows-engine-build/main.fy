@@ -3465,6 +3465,13 @@ fn usize expect_compile_working(Result<usize,engine::Error> result,bool fits,ref
     return 0;
 }
 
+@effects(console,filesystem)
+fn void typed_binary_working(){
+    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){let i32 n=(if(data.len==0){39}else{74})+1;return n+(if(data.len==0){1}else{2})+1;}";
+    typed_policy_working(21,true,guest);
+    typed_policy_working(22,false,guest);
+}
+
 @effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -3726,6 +3733,7 @@ fn i32 main(){
     typed_policy_working(18,false,operand_first);
     typed_policy_working(17,true,paths_first);
     typed_policy_working(18,false,paths_first);
+    typed_binary_working();
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();

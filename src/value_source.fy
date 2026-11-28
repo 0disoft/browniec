@@ -136,12 +136,14 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,u8 minimum,usize depth,bool staged){
     discard check_depth(compile_budget,depth,s.begin)?;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
-    discard save_binary_entry(compile_budget,source,s,state,ref mut entry,minimum,255)?;
+    let usize parent=compile_budget.working;
+    discard save_binary_entry(compile_budget,source,s,state,paths,ref mut entry,minimum,255,parent)?;
     var context::Value left=converted(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged)?;
     while(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
         let u8 operation=s.kind;let u8 priority=context::precedence(operation);let usize at=s.begin;
         if(left.bottom){
             discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,exact,64,0,minimum,depth,staged)?;
+            compile_budget.working=parent;
             return .ok(context::bottom());
         }
         let usize a=context::as_scalar_with_budget(unit,state,left,at,compile_budget.deadline,ref mut compile_budget.fuel)?;let usize next=lexer::next(source,s)?;
@@ -151,17 +153,19 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
             left=raw_boolean_finish(compile_budget,unit,state,paths,flow,left,right,pending,at)?;continue;
         }
         discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-        discard save_binary_entry(compile_budget,source,s,state,ref mut entry,minimum,priority)?;
+        discard save_binary_entry(compile_budget,source,s,state,paths,ref mut entry,minimum,priority,parent)?;
         let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,left.exact,priority+1,depth+1,staged)?;
         if(right.bottom){
             discard check_binary_type(unit,left.exact,operation,at)?;
             if(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
                 discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,exact,left.exact,operation,minimum,depth,staged)?;
             }
+            compile_budget.working=parent;
             return .ok(context::bottom());
         }
         left=raw_binary_finish(compile_budget,unit,state,left,right,operation,a,at)?;
     }
+    compile_budget.working=parent;
     return context::expected(left,exact,s.begin);
 }
 // Keep casts outside atom: recursive unary operands must finish before widening.
@@ -342,9 +346,13 @@ pub fn Result<bool,errors::Error> binary_after_control(ref u8[] source,ref lexer
     return .ok(false);
 }
 fn Result<usize,errors::Error> save_binary_entry(ref mut LowerBudget compile_budget,ref u8[] source,ref lexer::State s,ref bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> saved,u8 minimum,u8 maximum){
+    ref vec::Vec<bindings::Snapshot> paths,ref mut vec::Vec<bindings::Snapshot> saved,u8 minimum,u8 maximum,usize parent){
     let bool needed=binary_after_control(source,s,minimum,maximum,compile_budget.deadline,ref mut compile_budget.fuel)?;
-    if(needed){discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
+    if(needed){
+        let usize available=branches::working_after_snapshots(paths,parent);
+        discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,available,ref mut compile_budget.fuel)?;
+        compile_budget.working=branches::working_after_snapshots(saved,parent);
+    }
     return .ok(0);
 }
 
@@ -414,9 +422,9 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     let usize parent_working=compile_budget.working;
-    let usize working=branches::working_after_snapshots(saved,parent_working);
     var vec::Vec<bindings::Snapshot> fork_paths=fork_diagnostic_paths(
-        compile_budget,ref mut code,ref mut loops,unit,flow,paths,start,working)?;
+        compile_budget,ref mut code,ref mut loops,unit,flow,paths,start,parent_working)?;
+    let usize fork_working=compile_budget.working;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     discard bindings::admit_snapshot_copy(start,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -433,7 +441,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
         }else if(type==64 && !comparison(op) && exact<candidate.catalog.count &&
             candidate.catalog.nodes[exact].kind==1 && types::integer(candidate.catalog.nodes[exact].first)){expected=exact;}
         discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
-        discard save_binary_entry(compile_budget,source,s,ref candidate_state,ref mut entry,minimum,priority)?;
+        discard save_binary_entry(compile_budget,source,s,ref candidate_state,ref fork_paths,ref mut entry,minimum,priority,fork_working)?;
         let context::Value right=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
             expected,priority+1,depth+1,staged)?;
         if(!right.bottom){
@@ -1546,8 +1554,9 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compi
     var evaluation::State[3] parents=[evaluation::begin(64,1,0,0);3];var usize level=0;var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> receiver_entry=vec::empty<bindings::Snapshot>();
     var vec::Vec<bindings::Snapshot> binary_entry=vec::empty<bindings::Snapshot>();
+    let usize parent_working=compile_budget.working;
     while(true){
-        if(w.done){let context::Value value=evaluation::prepared(ref w)?;if(level==0){return .ok(value);}
+        if(w.done){let context::Value value=evaluation::prepared(ref w)?;if(level==0){compile_budget.working=parent_working;return .ok(value);}
             level-=1;w=parents[level];let usize resumed=evaluation::resume_value(ref mut w,1,value)?;continue;}
         let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;
         if(w.phase==0 && (w.mode==0 || w.mode==3)){discard check_policy_depth(compile_budget,w.depth,s.begin)?;}
@@ -1557,7 +1566,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compi
         if(request==1){
             if(w.mode==0 && (w.phase==1 || (w.phase==6 && !logical(w.operation)))){
                 discard branches::release_with_budget(ref mut binary_entry,0,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                discard save_binary_entry(compile_budget,source,s,state,ref mut binary_entry,w.minimum,if(w.phase==1){255}else{w.priority})?;
+                discard save_binary_entry(compile_budget,source,s,state,paths,ref mut binary_entry,w.minimum,if(w.phase==1){255}else{w.priority},parent_working)?;
             }
             if(w.child_depth==depth && w.child_mode==w.mode+1 && w.mode<3){
                 let usize child_exact=w.expected;let u8 child_minimum=w.child_minimum;let u8 child_mode=w.child_mode;

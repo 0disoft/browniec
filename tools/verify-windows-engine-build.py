@@ -58,7 +58,7 @@ def verify():
     for profile, working in [
         ('loop', branch_working + 8 * 272), ('branch', branch_working),
         ('diagnostic', diagnostic_working), ('block', 2 * branch_working),
-        ('terminal-loop', diagnostic_working),
+        ('terminal-loop', diagnostic_working), ('binary', 3 * branch_working),
     ]:
         for case, limit in [('exact', working), ('short', working - 1)]:
             write(f'{profile}-working-{case}.json', {
@@ -97,7 +97,8 @@ def verify():
             'loop-working-short.json', 'branch-working-exact.json', 'branch-working-short.json',
             'diagnostic-working-exact.json', 'diagnostic-working-short.json',
             'block-working-exact.json', 'block-working-short.json',
-            'terminal-loop-working-exact.json', 'terminal-loop-working-short.json', timeout=30)
+            'terminal-loop-working-exact.json', 'terminal-loop-working-short.json',
+            'binary-working-exact.json', 'binary-working-short.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 
