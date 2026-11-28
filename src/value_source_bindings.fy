@@ -250,11 +250,14 @@ pub fn Result<usize,errors::Error> lookup(ref u8[] source,ref State state,usize 
     if(index==64 || state.bindings[index]==0){return .err(invalid(begin));}return .ok(index);
 }
 fn Result<usize,errors::Error> binding(ref values::Program unit,ref State state,usize index,usize at){
-    let usize checked=header(unit,state,at)?;
+    discard header(unit,state,at)?;
+    return checked_binding(unit,state,index,at);
+}
+fn Result<usize,errors::Error> checked_binding(ref values::Program unit,ref State state,usize index,usize at){
     if(index>=state.names.count || state.bindings[index]==0){return .err(invalid(at));}
     let usize id=(state.bindings[index] as usize)-1;
-    let usize valid=slot(unit,state,id,at)?;
-    if(state.names.registers[index]!=208+id){return .err(invalid(at));}
+    if(id>=state.next || !values::slot(unit,id,state.names.function) ||
+        state.names.registers[index]!=208+id){return .err(invalid(at));}
     return .ok(id);
 }
 // Emits COPY89 for whole-copyable types, otherwise MOVE88, into an exact-type
@@ -460,31 +463,60 @@ pub fn Result<usize,errors::Error> assign_view(ref mut values::Program unit,ref 
 // any DROP/name removal, including late malformed bindings or full instruction IR.
 // Ordinary locals share the Table but require their parent's separate cleanup.
 pub fn Result<usize,errors::Error> leave_scope(ref mut values::Program unit,ref mut State state,usize mark,usize at){
-    let usize checked=header(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return leave_scope_with_budget(unit,state,mark,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> leave_scope_with_budget(ref mut values::Program unit,ref mut State state,
+    usize mark,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     if(mark>state.names.count){return .err(invalid(at));}
     var usize drops=0;var usize roots=0;var usize seen=0;var usize i=0;
-    while(i<state.names.count){if(state.bindings[i]!=0){
-        let usize id=binding(unit,state,i,at)?;
-        if((seen&bit(id))!=0){return .err(invalid(at));}seen|=bit(id);
-        if(i>=mark && (state.live&bit(id))!=0){
-            if(((state.reads|state.writes)&bit(id))!=0){return .err(invalid(at));}
-            if((state.pending&bit(id))!=0){return .err(errors::make(18,at));}drops+=1;roots|=bit(id);}
-    }i+=1;}
+    while(i<state.names.count){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        if(state.bindings[i]!=0){
+            let usize id=checked_binding(unit,state,i,at)?;
+            if((seen&bit(id))!=0){return .err(invalid(at));}
+            seen|=bit(id);
+            if(i>=mark && (state.live&bit(id))!=0){
+                if(((state.reads|state.writes)&bit(id))!=0){return .err(invalid(at));}
+                if((state.pending&bit(id))!=0){return .err(errors::make(18,at));}
+                drops+=1;
+                roots|=bit(id);
+            }
+        }
+        i+=1;
+    }
     var usize closes=0;var usize closing=0;i=mark;while(i<state.names.count){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
         if(state.views.names[i]!=0){let usize id=(state.views.names[i] as usize)-1;closing|=bit(id);closes+=1;}i+=1;
     }
     var usize anonymous=0;var usize kept=0;
-    i=0;while(i<16){if(state.views.origins[i]!=0){let usize owners=views::local_roots(ref state.views,i);
-        if((closing&bit(i))==0){
-            kept|=owners;if((roots&owners)!=0){return .err(invalid(at));}
-        }else{anonymous|=owners;}
-    }i+=1;}
+    i=0;while(i<16){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        if(state.views.origins[i]!=0){
+            let usize owners=views::local_roots(ref state.views,i);
+            if((closing&bit(i))==0){
+                kept|=owners;
+                if((roots&owners)!=0){return .err(invalid(at));}
+            }else{anonymous|=owners;}
+        }
+        i+=1;
+    }
     // Named CALL results can retain anonymous actuals. Their last lexical view
     // owns root cleanup, unless another (including anonymous) descriptor survives.
-    anonymous^=anonymous&(kept|state.loop_roots);i=0;while(i<16){if((anonymous&bit(i))!=0){
-        if(named_owner(state,i)){anonymous^=bit(i);}else{drops+=anonymous_drop(state,i,at)?;}
-    }i+=1;}
+    anonymous^=anonymous&(kept|state.loop_roots|seen);i=0;
+    while(i<16){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        if((anonymous&bit(i))!=0){drops+=anonymous_drop(state,i,at)?;}
+        i+=1;
+    }
     if(unit.body.count>256 || drops+closes>256-unit.body.count){return .err(errors::make(4,at));}
+    // Admit the bounded publication before changing IR or lexical state.
+    if(limited){
+        discard budget::visit(fuel,deadline,at)?;
+        discard budget::charge(fuel,state.names.count-mark+drops+closes,at)?;
+    }
     // CLOSE every departing alias/range before dropping any referenced root.
     i=state.names.count;while(i>mark){i-=1;if(state.views.names[i]!=0){
         let usize id=(state.views.names[i] as usize)-1;
@@ -668,5 +700,17 @@ pub fn Result<bool,errors::Error> advance_auth(ref values::Program unit,ref Stat
     } w.row+=1;return .ok(false);}
     return .err(errors::make(5,at));
 }
-fn Result<usize,errors::Error> header(ref values::Program unit,ref State state,usize at){var Auth w=auth(at);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=advance_auth(unit,state,ref mut w,ref mut meter)?;}return auth_result(state,ref w);}
+fn Result<usize,errors::Error> header(ref values::Program unit,ref State state,usize at){
+    var usize fuel=budget::unlimited();
+    return header_with_budget(unit,state,at,false,0,ref mut fuel);
+}
+fn Result<usize,errors::Error> header_with_budget(ref values::Program unit,ref State state,
+    usize at,bool limited,usize deadline,ref mut usize fuel){
+    var Auth w=auth(at);var budget::State meter=budget::empty();
+    while(!w.done){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
+        discard budget::reset(ref mut meter,at)?;
+        discard advance_auth(unit,state,ref mut w,ref mut meter)?;
+    }
+    return auth_result(state,ref w);
+}

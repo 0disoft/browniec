@@ -860,7 +860,7 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
-    if(!terminal){let usize released=bindings::leave_scope(unit,state,mark,at)?;}
+    if(!terminal){let usize released=bindings::leave_scope_with_budget(unit,state,mark,at,deadline,ref mut compile_budget.fuel)?;}
     let branches::Exit exit=exit_arm(unit,state,paths,terminal,at)?;
     return .ok(Arm{.exit=exit,.instruction=branch.instruction,.variant=variant});
 }
@@ -1050,7 +1050,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     let usize inferred=looping::infer(unit,paths,flow,condition,guard,at)?;
     discard looping::finish(unit,state,paths,flow,condition,guard,at)?;
     let usize released=looping::release(paths,flow,pool,at)?;
-    if(classic){let usize dropped=bindings::leave_scope(unit,state,outer,at)?;}
+    if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(false);
 }
 fn Result<usize,errors::Error> emit_return(ref mut values::Program unit,ref mut bindings::State state,
@@ -1229,7 +1229,7 @@ fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u
         }
     }
     if(yields && !terminal && !produced){return .err(wrong(s.begin));}
-    if(!terminal){let usize dropped=bindings::leave_scope(unit,state,mark,s.begin)?;}
+    if(!terminal){let usize dropped=bindings::leave_scope_with_budget(unit,state,mark,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     return .ok(terminal);
 }
 fn Result<walk::Outcome,errors::Error> walk_statement(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -1279,7 +1279,7 @@ fn Result<bool,errors::Error> scope(ref mut LowerBudget compile_budget,ref u8[] 
         let bool done=walk::advance_scope(s,name_count(state),ref mut w,ref mut meter)?;
         if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
             let usize resumed=walk::resume_scope(ref mut w,1,result?)?;}
-        else if(w.request==2){let usize dropped=bindings::leave_scope(unit,state,w.mark,s.begin)?;
+        else if(w.request==2){let usize dropped=bindings::leave_scope_with_budget(unit,state,w.mark,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize resumed=walk::resume_scope(ref mut w,2,walk::outcome(false,false))?;}
     }return walk::scope_result(ref w);
 }

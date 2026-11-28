@@ -25,6 +25,7 @@ import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
 import value_source_bindings as bindings;
+import value_view_bindings as view_bindings;
 import value_source_functions as formals;
 import value_source_ops as value_ops;
 import ir as ir;
@@ -441,7 +442,58 @@ fn void typed_nested_lowering_fuel(){
     assert(false);
 }
 
-fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator){
+// A closing scope visits each departing name twice during preflight and
+// reserves one publication unit per name and emitted CLOSE or DROP.
+fn usize scope_cleanup_fuel(usize names,usize operations){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    var usize fuel=budget::limit();
+    assert(bindings::leave_scope_with_budget(ref mut unit,ref mut state,0,0,0,ref mut fuel).is_ok);
+    return budget::limit()-fuel+3*names+operations;
+}
+
+fn void typed_scope_cleanup_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    unit.catalog.count=1;
+    unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+    var bindings::State state=bindings::empty();
+    let ref u8[] names=b"owner window";
+    let usize reg=switch(ir::integer(ref mut unit.body,0,12,0)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,0).is_ok);
+    assert(bindings::declare(ref unit,ref mut state,names,0,5,0,0).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,reg,reg,0).is_ok);
+    assert(bindings::declare_view(ref unit,ref mut state,names,6,12,0,false).is_ok);
+    let usize before=unit.body.count;
+
+    let usize exact=scope_cleanup_fuel(2,2);
+    var usize fuel=exact-1;
+    assert(switch(bindings::leave_scope_with_budget(ref mut unit,ref mut state,0,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==3 && unit.body.count==before && state.names.count==2 && state.live==1 && state.views.origins[0]!=0);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,exact-4);};
+    let bool expired=switch(bindings::leave_scope_with_budget(ref mut unit,ref mut state,0,19,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==5 && unit.body.count==before && state.names.count==2 && state.live==1 && state.views.origins[0]!=0);
+
+    fuel=exact;
+    assert(bindings::leave_scope_with_budget(ref mut unit,ref mut state,0,19,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==before+2 && state.names.count==0 && state.live==0 && state.views.origins[0]==0);
+    assert(unit.body.code[before*8]==109 && unit.body.code[(before+1)*8]==90);
+}
+
+fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator,usize exit_cost){
     let usize allowance=10000000;
     var usize remaining=allowance;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut remaining).is_ok);
@@ -449,9 +501,9 @@ fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator){
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
 
-    // After this token the remaining work consists of whole metadata batches.
-    // Remove them until the lexer falls one unit short while leaving the terminator.
-    var usize offered=cost-1;
+    // Remove the subsequent scope cleanup and whole metadata batches until
+    // the lexer falls one unit short while leaving the terminator.
+    var usize offered=cost-exit_cost-1;
     while(offered>=budget::limit()){
         var usize short=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut short)){
@@ -469,13 +521,13 @@ fn void typed_statement_fuel(){
     let ref u8[] scalar=b"module main;fn i32 main(){return 42;}fn void helper(){var local=40;local+=2; /* counted trivia */ }";
     let ref u8[] view=b"module main;fn i32 main(){return 42;}fn void helper(){let b=bytes::empty();var ref u8[] r=bytes::view(ref b);r=bytes::view(ref b); /* counted trivia */ }";
     let ref u8[] tail=b"; /* counted trivia */ }";
-    typed_statement_terminator_fuel(declaration,declaration.len-tail.len);
-    typed_statement_terminator_fuel(scalar,scalar.len-tail.len);
-    typed_statement_terminator_fuel(view,view.len-tail.len);
+    typed_statement_terminator_fuel(declaration,declaration.len-tail.len,scope_cleanup_fuel(1,0));
+    typed_statement_terminator_fuel(scalar,scalar.len-tail.len,scope_cleanup_fuel(1,0));
+    typed_statement_terminator_fuel(view,view.len-tail.len,scope_cleanup_fuel(2,2));
     let ref u8[] returned=b"module main;fn i32 main(){return 42; /* counted trivia */ }";
     let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
-    typed_statement_terminator_fuel(returned,returned.len-tail.len);
-    typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
+    typed_statement_terminator_fuel(returned,returned.len-tail.len,0);
+    typed_statement_terminator_fuel(discarded,discarded.len-tail.len,scope_cleanup_fuel(0,0));
 }
 
 fn usize exact_typed_lowering_fuel(ref u8[] guest,bool input){
@@ -654,8 +706,9 @@ fn void typed_property_budget(){
     var usize fuel=budget::limit();
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
     let usize suffix=budget::limit()-fuel;
-    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix);
-    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix);
+    // The parameter is visible in the body but leaves at function exit.
+    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1);
+    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix+scope_cleanup_fuel(1,1));
 }
 
 fn void typed_block_lookahead_budget(){
@@ -783,8 +836,8 @@ fn void typed_branch_compile_budget(){
     let ref u8[] conditional=b"module main;fn i32 main(){if(true){return 42;}else{return 0;} /* counted trivia */ }";
     let ref u8[] selection=b"module main;fn i32 main(){switch(.some(1)){case .some(n):{return n+41;}case .none:{return 0;}} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
-    typed_statement_terminator_fuel(conditional,conditional.len-tail.len);
-    typed_statement_terminator_fuel(selection,selection.len-tail.len);
+    typed_statement_terminator_fuel(conditional,conditional.len-tail.len,0);
+    typed_statement_terminator_fuel(selection,selection.len-tail.len,0);
 }
 
 fn void typed_standalone_block_budget(){
@@ -798,7 +851,7 @@ fn void typed_standalone_block_budget(){
     assert(lexer::next(opening,ref mut cursor).is_ok && lexer::next(opening,ref mut cursor).is_ok);
     var usize fuel=budget::limit();
     assert(lexer::punctuation_metered(opening,ref mut cursor,125,0,ref mut fuel).is_ok);
-    expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel);
+    expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel+2*scope_cleanup_fuel(0,0));
 }
 
 fn void typed_loop_compile_budget(){
@@ -831,7 +884,7 @@ fn void typed_loop_compile_budget(){
 
     let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
-    typed_statement_terminator_fuel(loop,loop.len-tail.len);
+    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0));
 
     let ref u8[] transfer_tail=b"; /* trivia after transfer */ }}";
     let ref u8[] leaving=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){break; /* trivia after transfer */ }}";
@@ -842,8 +895,9 @@ fn void typed_loop_compile_budget(){
     var usize transfer_fuel=budget::limit();
     assert(lexer::punctuation_metered(transfer_tail,ref mut transfer_cursor,125,0,ref mut transfer_fuel).is_ok);
     let usize suffix=budget::limit()-transfer_fuel;
-    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix);
-    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix);
+    let usize empty_cleanup=scope_cleanup_fuel(0,0);
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup);
+    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup);
 }
 
 fn void typed_annotation_fuel(){
@@ -1130,6 +1184,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
+    typed_scope_cleanup_budget();
     typed_terminal_binary_budget();
     typed_primary_budget();
     typed_name_budget();
