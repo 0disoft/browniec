@@ -4,6 +4,7 @@ import value_properties as properties;
 import value_properties_work as work;
 import runtime_clock as clock;
 import errors as errors;
+import metadata_budget as budget;
 
 // Typed value extension of the actual eight-byte IR. Only the independently
 // retained private value VM admits it; ordinary/image/reference routes reject.
@@ -102,27 +103,19 @@ fn Result<usize,errors::Error> checkpoint(usize deadline){
     return .ok(0);
 }
 pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool input,usize deadline){
+    var usize fuel=budget::unlimited();
+    return prepare_entry_metered(unit,input,deadline,ref mut fuel);
+}
+pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,bool input,
+    usize deadline,ref mut usize fuel){
     let ref ir::Program p=ref unit.body;
     if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
     let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline)?;
     var Prepared proof=Prepared{.properties=shapes,.classes=[0;64],.sites=empty()};
     proof.sites.enabled=true;proof.sites.parameters=unit.parameters;proof.sites.results=unit.results;
-    // Canonical equivalence handles duplicated DAG nodes without treating plain
-    // records with equal layouts as the same nominal type. At most 2016 pairs.
-    var usize i=0;while(i<shapes.count){
-        discard checkpoint(deadline)?;
-        var usize identity=i;var usize j=0;
-        while(j<i){
-            discard checkpoint(deadline)?;
-            if(equivalent(unit.catalog.nodes[i],unit.catalog.nodes[j],ref proof.classes)){
-                identity=proof.classes[j];break;
-            }
-            j+=1;
-        }
-        proof.classes[i]=identity;i+=1;
-    }
-    i=0;while(i<16){
+    discard classify(ref unit.catalog,shapes.count,ref mut proof.classes,deadline,fuel)?;
+    var usize i=0;while(i<16){
         discard checkpoint(deadline)?;
         let usize encoded=unit.types[i] as usize;
         if(encoded>shapes.count || (encoded==0 && unit.functions[i]!=0) ||
@@ -189,6 +182,26 @@ pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool 
     }
     discard checkpoint(deadline)?;
     return .ok(proof);
+}
+// Classify independently in dependency order. Nominal records keep their
+// identities, and duplicate structural nodes stop at their first match.
+fn Result<usize,errors::Error> classify(ref properties::Catalog catalog,usize count,
+    ref mut usize[] classes,usize deadline,ref mut usize fuel){
+    var usize i=0;while(i<count){
+        discard checkpoint(deadline)?;
+        discard budget::charge(fuel,1,0)?;
+        var usize identity=i;var usize j=0;
+        while(j<i){
+            discard checkpoint(deadline)?;
+            discard budget::charge(fuel,1,0)?;
+            if(equivalent(catalog.nodes[i],catalog.nodes[j],classes)){
+                identity=classes[j];break;
+            }
+            j+=1;
+        }
+        classes[i]=identity;i+=1;
+    }
+    return .ok(count);
 }
 // Structural CALL proof also runs before CFG traversal, including dead sites.
 // Only the independent owner/view planes can establish actual liveness.

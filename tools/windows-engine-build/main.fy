@@ -3266,6 +3266,33 @@ fn void typed_retention_fuel(){
     assert(exact==0 && value_program::present(ref retained));
 }
 
+fn void typed_proof_classification_fuel(){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    unit.catalog=properties::empty();
+    let usize allowance=100000;
+    var usize fuel=allowance;
+    assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut fuel).is_ok);
+    let usize baseline=allowance-fuel;
+
+    // Three distinct structural nodes take three rows and three comparisons.
+    unit.catalog.count=3;
+    var usize i=0;while(i<3){
+        unit.catalog.nodes[i]=properties::Node{.kind=2,.first=10,.second=0,.extent=i+1};
+        i+=1;
+    }
+    fuel=5;
+    assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(fuel==0);
+    fuel=6;
+    assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+    fuel=baseline+6;
+    assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+}
+
 fn void typed_proof_preparation_deadline(){
     var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3790,6 +3817,7 @@ fn i32 main(){
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
+    typed_proof_classification_fuel();
     typed_proof_preparation_deadline();
     typed_canonical_metadata_deadline(true);
     typed_canonical_metadata_deadline(false);

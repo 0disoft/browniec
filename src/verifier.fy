@@ -520,7 +520,7 @@ pub fn Result<ValueProof,errors::Error> inspect_value_entry_metered(ref value_ir
     usize deadline,ref mut usize fuel){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard budget::prepay(fuel,0)?;
-    let value_ir::Prepared values=value_ir::prepare_entry_until(unit,input,deadline)?;
+    let value_ir::Prepared values=value_ir::prepare_entry_metered(unit,input,deadline,fuel)?;
     let usize flow=value_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     let statics::Sites statics=statics::empty();
     let reborrows::Sites loans=validate_values_metered(ref unit.body,true,4,ref statics,ref values.sites,

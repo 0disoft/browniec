@@ -97,6 +97,16 @@ using an old numerical generated type ID can otherwise select an unrelated
 struct after metadata changes. Current inline Engine is 736 bytes; control heap
 is 7,872 bytes for one slot and 62,976 at all-64 counts.
 
+## Typed verifier equivalence Fuel
+
+The typed verifier keeps its fixed preparation allowance for catalog and
+structural metadata. Canonical type equivalence separately charges one compile
+Fuel unit for each type row and one for each comparison, before accessing
+the candidate nodes. Matching duplicate types stop at the first equivalent
+row. The 64-node catalog allows at most 2,080 additional units (64 rows and
+2,016 comparisons). The same budget flows through Engine check and retention,
+and the absolute deadline is checked before each debit.
+
 ## Configured compile deadlines
 
 The private Engine takes the duration from its owned Policy and samples
