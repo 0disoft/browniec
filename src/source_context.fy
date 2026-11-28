@@ -115,11 +115,21 @@ pub fn usize lookup_raw(ref u8[] source,ref Table t,usize a,usize b,bool record)
 }
 // Owning source-name adapter; scope and spelling checks resume independently.
 pub fn usize lookup(ref u8[] source,ref Table t,usize a,usize b,bool record){
+    var usize fuel=budget::unlimited();
+    return switch(lookup_metered(source,t,a,b,record,0,ref mut fuel)){
+        case .ok(id):{id}case .err(_):{if(record){32}else{16}}
+    };
+}
+pub fn Result<usize,errors::Error> lookup_metered(ref u8[] source,ref Table t,usize a,usize b,bool record,
+    usize deadline,ref mut usize fuel){
     let usize absent=if(record){32}else{16};
     var staged_names::State w=staged_names::begin(a,b,record);var budget::State meter=budget::empty();
-    while(!w.done){if(!budget::reset(ref mut meter,0).is_ok){return absent;}
-        if(!staged_names::advance(source,t,ref mut w,ref mut meter).is_ok){return absent;}}
-    return w.result;
+    while(!w.done){
+        discard budget::visit(fuel,deadline,a)?;
+        if(!budget::reset(ref mut meter,0).is_ok){return .ok(absent);}
+        if(!staged_names::advance(source,t,ref mut w,ref mut meter).is_ok){return .ok(absent);}
+    }
+    return .ok(w.result);
 }
 pub fn Result<usize,errors::Error> definition(ref u8[] source,ref Table t,usize id,bool record){
     if(!valid(source,t) || (record && id>=t.record_count) || (!record && id>=t.function_count)){return .err(errors::make(5,0));}

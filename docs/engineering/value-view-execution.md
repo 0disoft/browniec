@@ -273,6 +273,9 @@ trivia before checking the right operand.
 Primary operands meter literal, name and namespace token advances. Name
 lowering reuses its lexer snapshot to consume a successfully scanned token
 without rescanning the intervening trivia.
+Local and function name resolution also debit the compile balance at each
+lookup stage, including chunks of up to 64 spelling bytes. This covers local
+reads and writes, duplicate bindings, and call target resolution.
 Byte-view length and Option/Result predicates debit lexer visits for the
 dot, property name and following trivia. Byte-view length also prepays its
 existing ownership and IR stages using the same compile balance.

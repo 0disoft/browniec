@@ -14,6 +14,8 @@ import runtime_program_memory as memory;
 import runtime_clock as clock;
 import errors as errors;
 import functions as signatures;
+import argument_name_work as names;
+import locals as locals;
 import value_properties as properties;
 import value_type_source as annotations;
 import value_view_source as view_source;
@@ -528,7 +530,46 @@ fn void typed_primary_budget(){
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
     let usize suffix=budget::limit()-fuel;
     expect_typed_lexer_fuel_limit(literal,false,literal.len-tail.len-2,suffix);
-    expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix);
+    expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix+2);
+}
+
+fn void typed_name_budget(){
+    let ref u8[] spelling=b"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    let ref u8[] source=b"x abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz";
+    let usize end=2+spelling.len;
+    let usize query=end+1;
+    var locals::Table table=locals::empty();
+    assert(locals::declare(ref mut table,0,1,0,false).is_ok);
+    assert(locals::declare(ref mut table,2,end,1,false).is_ok);
+    var signatures::Table functions=signatures::empty();
+    functions.count=2;functions.begins[0]=0;functions.ends[0]=1;
+    functions.begins[1]=2;functions.ends[1]=end;
+
+    var usize fuel=4;
+    assert(switch(names::local_metered(source,ref table,query,source.len,0,ref mut fuel)){
+        case .ok(row):{row==1}case .err(_):{false}
+    } && fuel==0);
+    fuel=4;
+    assert(switch(names::target_metered(source,ref functions,query,source.len,0,ref mut fuel)){
+        case .ok(row):{row==1}case .err(_):{false}
+    } && fuel==0);
+    fuel=3;
+    assert(switch(names::local_metered(source,ref table,query,source.len,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==query}
+    } && fuel==0);
+    fuel=3;
+    assert(switch(names::target_metered(source,ref functions,query,source.len,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==query}
+    } && fuel==0);
+
+    let usize deadline=100000000;
+    fuel=4;
+    unsafe{bc_typed_test_expire_on_read(deadline,4);};
+    let bool expired=switch(names::target_metered(source,ref functions,query,source.len,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==1);
 }
 
 fn void typed_property_budget(){
@@ -1018,6 +1059,7 @@ fn i32 main(){
     typed_statement_fuel();
     typed_terminal_binary_budget();
     typed_primary_budget();
+    typed_name_budget();
     typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);

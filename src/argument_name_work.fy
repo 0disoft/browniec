@@ -38,8 +38,15 @@ pub fn Result<usize,errors::Error> local_metered(ref u8[] source,ref locals::Tab
     return drain(source,ref names.begins,ref names.ends,names.count,a,b,64,deadline,fuel);
 }
 pub fn Result<usize,errors::Error> target(ref u8[] source,ref functions::Table t,usize a,usize b){
-    if(t.count>16 || a>b || b>source.len){return .ok(16);}
-    if(t.context.modules!=0){let usize id=context::lookup(source,ref t.context,a,b,false);return .ok(if(id<t.count){id}else{16});}
     var usize fuel=budget::unlimited();
-    return drain(source,ref t.begins,ref t.ends,t.count,a,b,16,0,ref mut fuel);
+    return target_metered(source,t,a,b,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> target_metered(ref u8[] source,ref functions::Table t,
+    usize a,usize b,usize deadline,ref mut usize fuel){
+    if(t.count>16 || a>b || b>source.len){return .ok(16);}
+    if(t.context.modules!=0){
+        let usize id=context::lookup_metered(source,ref t.context,a,b,false,deadline,fuel)?;
+        return .ok(if(id<t.count){id}else{16});
+    }
+    return drain(source,ref t.begins,ref t.ends,t.count,a,b,16,deadline,fuel);
 }
