@@ -3482,6 +3482,22 @@ fn void typed_call_working(){
     typed_policy_working(24,false,diagnostic);
 }
 
+@effects(console,filesystem)
+fn void typed_builtin_operand_working(){
+    let ref u8[] write=b"module main;fn i32 main(ref u8[] data){var b=bytes::empty();_ = b.push(0);b.write(if(data.len==0){0}else{1},42);return b.read(0) as i32;}";
+    let ref u8[] slice=b"module main;fn i32 main(ref u8[] data){_ = data[if(data.len==0){0}else{1} .. 2];return 42;}";
+    let ref u8[] terminal_receiver=b"module main;fn i32 main(ref u8[] data){_ = (if(data.len==0){return 42;}else{return 77;}).read(0);}";
+    let ref u8[] terminal_text=b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(data.len==0){return 42;}else{return 77;},data);}";
+    typed_policy_working(21,true,write);
+    typed_policy_working(22,false,write);
+    typed_policy_working(21,true,slice);
+    typed_policy_working(22,false,slice);
+    typed_policy_working(15,true,terminal_receiver);
+    typed_policy_working(16,false,terminal_receiver);
+    typed_policy_working(15,true,terminal_text);
+    typed_policy_working(16,false,terminal_text);
+}
+
 @effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -3745,6 +3761,7 @@ fn i32 main(){
     typed_policy_working(18,false,paths_first);
     typed_binary_working();
     typed_call_working();
+    typed_builtin_operand_working();
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
