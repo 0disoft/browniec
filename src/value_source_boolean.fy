@@ -22,7 +22,7 @@ pub fn Result<Pending,errors::Error> begin(ref mut values::Program unit,ref bind
 }
 pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,Pending pending,
-    usize right,usize at){
+    usize right,usize at,usize deadline,ref mut usize fuel){
     if(right>=unit.body.registers || unit.body.types[right]!=2){return .err(errors::make(3,at));}
     let usize stored=ir::raw(ref mut unit.body,18,pending.slot,right,0,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
@@ -32,6 +32,6 @@ pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut b
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let branches::Exit skipped=branches::capture(paths,state,false,skip,at)?;
     let bool joined=branches::join(unit,state,paths,ref evaluated,ref skipped,at)?;
-    let usize freed=looping::release(paths,flow,pending.pool,at)?;
+    let usize freed=looping::release_with_budget(paths,flow,pending.pool,at,deadline,fuel)?;
     return ir::emit(ref mut unit.body,17,pending.slot,0,at);
 }

@@ -1025,6 +1025,48 @@ fn void typed_loop_edge_budget(bool leave){
     else{assert(flow.depth==1 && unit.body.count==1);}
 }
 
+fn void typed_loop_snapshot_budget(){
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    assert(vec::reserve<bindings::Snapshot>(ref mut paths,4).is_ok);
+    var bindings::State state=bindings::empty();
+    var usize row=0;
+    while(row<4){
+        state.names.pending_places=row;
+        assert(vec::push<bindings::Snapshot>(ref mut paths,bindings::snapshot(ref state)).is_ok);
+        row+=1;
+    }
+    var loops::State flow=loops::empty();
+    flow.owners[2]=1;flow.paths[2]=3;
+    flow.owners[8]=2;flow.paths[8]=4;
+    let usize batch=budget::limit();
+
+    var usize fuel=2*batch-1;
+    assert(switch(loops::release_with_budget(ref mut paths,ref mut flow,1,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==batch-1 && vec::len<bindings::Snapshot>(ref paths)==4);
+    assert(flow.paths[2]==3 && flow.paths[8]==4 && vec::at<bindings::Snapshot>(ref paths,1).state.names.pending_places==1);
+
+    let usize deadline=100000000;
+    fuel=2*batch;
+    unsafe{bc_typed_test_expire_on_read(deadline,2);};
+    let bool expired=switch(loops::release_with_budget(ref mut paths,ref mut flow,1,19,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==batch && vec::len<bindings::Snapshot>(ref paths)==4);
+    assert(flow.paths[2]==3 && flow.paths[8]==4 && vec::at<bindings::Snapshot>(ref paths,1).state.names.pending_places==1);
+
+    fuel=2*batch;
+    assert(switch(loops::release_with_budget(ref mut paths,ref mut flow,1,19,0,ref mut fuel)){
+        case .ok(count):{count==3}case .err(_):{false}
+    });
+    assert(fuel==0 && vec::len<bindings::Snapshot>(ref paths)==3 && flow.paths[2]==2 && flow.paths[8]==3);
+    assert(vec::at<bindings::Snapshot>(ref paths,0).state.names.pending_places==0);
+    assert(vec::at<bindings::Snapshot>(ref paths,1).state.names.pending_places==2);
+    assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -1369,6 +1411,7 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
     typed_loop_origin_budget();
+    typed_loop_snapshot_budget();
     typed_loop_edge_budget(true);
     typed_loop_edge_budget(false);
     typed_loop_transfer_cleanup_budget(true,false);

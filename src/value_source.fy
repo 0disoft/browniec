@@ -148,7 +148,7 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
         if(operation==132 || operation==133){
             let boolean::Pending pending=boolean::begin(unit,state,paths,operation,a,at)?;
             let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
-            left=raw_boolean_finish(unit,state,paths,flow,left,right,pending,at)?;continue;
+            left=raw_boolean_finish(compile_budget,unit,state,paths,flow,left,right,pending,at)?;continue;
         }
         discard branches::release(ref mut entry,0,at)?;
         discard save_binary_entry(compile_budget,source,s,state,ref mut entry,minimum,priority)?;
@@ -790,7 +790,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
     if(result && diagnose_tail && has_statement_tail(s)){
         discard branches::select(unit,state,paths,entry,at)?;
     }
-    discard looping::release(paths,flow,mark,at)?;
+    discard looping::release_with_budget(paths,flow,mark,at,deadline,ref mut compile_budget.fuel)?;
     return .ok(result);
 }
 fn Result<context::Value,errors::Error> if_value(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -908,7 +908,7 @@ fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,
         discard bindings::handle(unit,state,subject,at)?;
         discard bindings::drop(unit,state,subject,at)?;
     }
-    let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
+    let usize freed=looping::release_with_budget(paths,flow,pool_mark,at,deadline,ref mut compile_budget.fuel)?;return .ok(result);
 }
 fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::State s,usize deadline,ref mut usize fuel){
     var lexer::State look=lexer::snapshot(s);
@@ -1020,7 +1020,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
             discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
             let bool continues=looping::finish_with_budget(unit,state,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
-            discard looping::release(paths,flow,pool,at)?;
+            discard looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref entry,0,at)?;}
             return .ok(!continues);
         }
@@ -1049,7 +1049,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     }
     let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
     discard looping::finish_with_budget(unit,state,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
-    let usize released=looping::release(paths,flow,pool,at)?;
+    let usize released=looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(false);
 }
@@ -1656,7 +1656,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
                 else if(request==8){context::as_scalar(unit,state,if(w.phase==7 || w.phase==71){w.child}else{w.left},w.at)?}
                 else if(request==9){context::intern(unit,1,w.tag,0,w.at)?}
                 else if(request==10){w.pending=boolean::begin(unit,state,paths,w.operation,w.a,w.at)?;0}
-                else if(request==11){boolean::finish(unit,state,paths,flow,w.pending,w.number,w.at)?}
+                else if(request==11){boolean::finish(unit,state,paths,flow,w.pending,w.number,w.at,deadline,ref mut compile_budget.fuel)?}
                 else if(request==12){
                     let branches::Exit evaluated=branches::capture(paths,state,true,0,w.at)?;
                     let usize selected=branches::select(unit,state,paths,w.pending.entry,w.at)?;
@@ -1664,7 +1664,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
                     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;
                     let branches::Exit skipped=branches::capture(paths,state,false,skip,w.at)?;
                     let bool joined=branches::join(unit,state,paths,ref evaluated,ref skipped,w.at)?;
-                    let usize freed=looping::release(paths,flow,w.pending.pool,w.at)?;
+                    let usize freed=looping::release_with_budget(paths,flow,w.pending.pool,w.at,deadline,ref mut compile_budget.fuel)?;
                     ir::emit(ref mut unit.body,17,w.pending.slot,0,w.at)?}
                 else if(request==13){if(view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){1}else{0}}
                 else if(request==16 || request==20){let usize f=function_id(state);let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
@@ -1688,7 +1688,8 @@ fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_
     return primary_leaf_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);
 }
 
-fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value left,context::Value right,boolean::Pending pending,usize at){
+fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value left,context::Value right,boolean::Pending pending,usize at){
+            let usize deadline=compile_budget.deadline;
             if(right.bottom){
                 let branches::Exit evaluated=branches::capture(paths,state,true,0,at)?;
                 let usize selected=branches::select(unit,state,paths,pending.entry,at)?;
@@ -1696,12 +1697,12 @@ fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut values::Progr
                 let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
                 let branches::Exit skipped=branches::capture(paths,state,false,skip,at)?;
                 let bool joined=branches::join(unit,state,paths,ref evaluated,ref skipped,at)?;
-                let usize freed=looping::release(paths,flow,pending.pool,at)?;
+                let usize freed=looping::release_with_budget(paths,flow,pending.pool,at,deadline,ref mut compile_budget.fuel)?;
                 let usize result=ir::emit(ref mut unit.body,17,pending.slot,0,at)?;
                 return .ok(context::scalar(left.exact,result));
             }
             let usize b=context::as_scalar(unit,state,right,at)?;
-            let usize result=boolean::finish(unit,state,paths,flow,pending,b,at)?;
+            let usize result=boolean::finish(unit,state,paths,flow,pending,b,at,deadline,ref mut compile_budget.fuel)?;
             return .ok(context::scalar(left.exact,result));
 
 }

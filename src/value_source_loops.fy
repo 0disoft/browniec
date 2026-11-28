@@ -27,13 +27,35 @@ fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.bo
 // once, then rewrite each pending edge once; no per-snapshot transfer scans.
 pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut State loops,usize mark,usize at){
+    var usize fuel=budget::unlimited();
+    return release_with_budget(paths,loops,mark,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> release_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
+    ref mut State loops,usize mark,usize at,usize deadline,ref mut usize fuel){
     let usize count=branches::mark(paths);if(mark>count){return .err(invalid(at));}
-    // Preserve the legacy helper's behavior for manually supplied oversized pools.
     if(mark==count){return .ok(mark);}
-    if(count>128 || count-mark==1){return release_unbounded(paths,loops,mark,at);}
+    // Oversized pools are only supported by the unmetered metadata oracle.
+    if(count>128){
+        if(deadline!=0 || *fuel!=budget::unlimited()){return .err(errors::make(4,at));}
+        return release_unbounded(paths,loops,mark,at);
+    }
+    discard budget::prepay_until(fuel,deadline,at)?;
+    if(count-mark==1){
+        // The single-row path cannot relocate a retained snapshot.
+        var usize pc=0;
+        while(pc<256){
+            if(loops.owners[pc]!=0 && loops.paths[pc]==count){return .ok(count);}
+            pc+=1;
+        }
+        discard budget::prepay_until(fuel,deadline,at)?;
+        return branches::release(paths,mark,at);
+    }
     var usize[128] remap=[0;128];var bool retained=false;var usize pc=0;
     while(pc<256){let usize prior=loops.paths[pc];
         if(loops.owners[pc]!=0 && prior>mark && prior<=count){remap[prior-1]=1;retained=true;}pc+=1;}
+    // Admit bounded copies, edge rewrites and pops before mutating either
+    // side of the relocation. Expiry leaves the references paired with rows.
+    discard budget::prepay_until(fuel,deadline,at)?;
     if(!retained){return branches::release(paths,mark,at);}
     var usize write=mark;var usize read=mark;
     while(read<count){if(remap[read]!=0){
