@@ -4,6 +4,7 @@ import value_ir as values;
 import ir as ir;
 import errors as errors;
 import metadata_budget as budget;
+import runtime_clock as clock;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -110,9 +111,22 @@ fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut binding
     }
     return .ok(state.live);
 }
-fn Result<usize,errors::Error> target(ref mut values::Program unit,usize jump,usize at){
-    if(jump>=unit.body.count || unit.body.code[jump*8]!=19){return .err(errors::make(3,at));}
-    let usize pc=unit.body.count;return ir::patch(ref mut unit.body,jump,pc,at);
+// Preflight both peers before writing either when they share a destination.
+fn Result<usize,errors::Error> target(ref mut ir::Program body,ref usize[] jumps,
+    usize at,usize deadline,ref mut usize fuel){
+    let usize pc=body.count;
+    if(pc>255){return .err(errors::make(4,at));}
+    var usize i=0;
+    while(i<jumps.len){
+        let usize jump=jumps[i];
+        if(jump>=pc || body.code[jump*8]!=19){return .err(errors::make(3,at));}
+        i+=1;
+    }
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard budget::charge(fuel,jumps.len,at)?;
+    i=0;
+    while(i<jumps.len){discard ir::patch(body,jumps[i],pc,at)?;i+=1;}
+    return .ok(pc);
 }
 // Merge only continuing edges. If a name moved on one edge, explicitly drop its
 // still-live value on the other edge and mark it Dead after the join. This admits
@@ -130,11 +144,11 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     if(left.terminal && right.terminal){return .ok(true);}
     if(left.terminal){
         let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
-        let usize patched=target(unit,right.jump,at)?;return .ok(false);
+        let usize[1] jumps=[right.jump];discard target(ref mut unit.body,ref jumps,at,deadline,fuel)?;return .ok(false);
     }
     if(right.terminal){
         let usize selected=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
-        let usize patched=target(unit,left.jump,at)?;return .ok(false);
+        let usize[1] jumps=[left.jump];discard target(ref mut unit.body,ref jumps,at,deadline,fuel)?;return .ok(false);
     }
     if(left.path>=mark(paths) || right.path>=mark(paths)){return .err(errors::make(3,at));}
     let usize a_live=vec::at<bindings::Snapshot>(paths,left.path).state.live;
@@ -144,7 +158,7 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     if(a_live==b_live && a_maybe==b_maybe){
         let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
         let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,left.path),at,deadline,fuel)?;
-        let usize a=target(unit,left.jump,at)?;let usize b=target(unit,right.jump,at)?;
+        let usize[2] jumps=[left.jump,right.jump];discard target(ref mut unit.body,ref jumps,at,deadline,fuel)?;
         return .ok(false);
     }
     var usize roots=0;var usize id=0;while(id<16){
@@ -155,12 +169,18 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     }
     let usize common=(a_live&b_live)|roots;
     let usize selected_left=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
-    let usize a=target(unit,left.jump,at)?;let usize trimmed_left=trim(unit,state,common,at,deadline,fuel)?;
+    let usize[1] left_jump=[left.jump];
+    discard target(ref mut unit.body,ref left_jump,at,deadline,fuel)?;
+    let usize trimmed_left=trim(unit,state,common,at,deadline,fuel)?;
     let usize normalized=save_with_budget(paths,state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
-    let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at,deadline,fuel)?;
+    let usize[1] right_jump=[right.jump];
+    discard target(ref mut unit.body,ref right_jump,at,deadline,fuel)?;
+    let usize trimmed_right=trim(unit,state,common,at,deadline,fuel)?;
     let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,normalized),at,deadline,fuel)?;
-    let usize end=unit.body.count;let usize patched=ir::patch(ref mut unit.body,skip,end,at)?;
+    let usize[1] skip_jump=[skip];
+    discard target(ref mut unit.body,ref skip_jump,at,deadline,fuel)?;
     return .ok(false);
 }

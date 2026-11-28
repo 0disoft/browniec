@@ -267,6 +267,9 @@ Short-circuit Boolean lowering checks the deadline and prepays its slot and
 guard, the continuing operand's store and jump, the guard patch and skipped-edge
 jump, and the final slot read. A terminal operand shares the join and spends no
 Fuel for the store and jump that it omits.
+Continuing branch joins check the deadline and charge each jump patch and
+the extra jump used to normalize different ownership states. Two jumps that
+share a destination are validated and charged together before either is patched.
 Switch lowering charges the CASE patches and the unmatched-case instruction.
 It also meters activation of a synthetic diagnostic subject and cleanup of a
 subject restored for unreachable-tail diagnosis.

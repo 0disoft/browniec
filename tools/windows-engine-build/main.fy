@@ -453,7 +453,7 @@ fn void typed_nested_lowering_fuel(){
     // The final i32 literal also visits its existing catalog row.
     // Restore the if entry, then select its only continuing arm.
     let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
-    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-163-function_finish_fuel()-4;
+    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-163-function_finish_fuel()-5;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
@@ -1515,6 +1515,52 @@ fn void typed_path_selection_budget(){
     assert(fuel==0 && state.live==0 && state.next==1 && unit.body.count==1);
 }
 
+fn void typed_branch_peer_patches(){
+    let usize at=19;
+    let usize deadline=100000000;
+    let usize allowance=100000;
+    var usize exact=0;
+    var usize reads=0;
+    var usize mode=0;
+    while(mode<4){
+        var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+            .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+        unit.body.function_count=1;
+        var bindings::State state=bindings::empty();
+        var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+        assert(ir::raw(ref mut unit.body,19,0,0,0,at).is_ok);
+        assert(ir::raw(ref mut unit.body,19,0,0,0,at).is_ok);
+        let branches::Exit left=switch(branches::capture(ref mut paths,ref state,false,0,at)){
+            case .ok(v):{v}case .err(_):{assert(false);return;}
+        };
+        let branches::Exit right=switch(branches::capture(ref mut paths,ref state,false,1,at)){
+            case .ok(v):{v}case .err(_):{assert(false);return;}
+        };
+        var usize fuel=if(mode==0){allowance}else if(mode==1){exact-1}else{exact};
+        let usize limit=if(mode==0 || mode==2){deadline}else{0};
+        if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads});};}
+        let Result<bool,errors::Error> result=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
+            ref left,ref right,at,limit,ref mut fuel);
+        if(mode==0){
+            reads=unsafe{bc_typed_test_clock_reads()};
+            exact=allowance-fuel;
+        }
+        if(limit!=0){unsafe{bc_typed_test_restore_clock();};}
+        if(mode==0 || mode==3){
+            assert(switch(result){case .ok(terminal):{!terminal}case .err(_):{false}});
+            assert(unit.body.code[2]==2 && unit.body.code[10]==2);
+            if(mode==3){assert(fuel==0);}
+        }else{
+            assert(switch(result){case .ok(_):{false}case .err(e):{
+                if(mode==1){e.kind==4 && e.offset==at}else{e.kind==errors::deadline_kind()}
+            }});
+            assert(unit.body.code[2]==0 && unit.body.code[10]==0 && fuel==mode);
+        }
+        assert(unit.body.count==2 && branches::mark(ref paths)==2);
+        mode+=1;
+    }
+}
+
 fn void typed_branch_trim_budget(u8 scenario){
     let usize at=19;
     let usize deadline=100000000;
@@ -1537,11 +1583,11 @@ fn void typed_branch_trim_budget(u8 scenario){
     let usize before=unit.body.count;
     let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
     let usize selection=2*auth+15+2*81;
-    let usize first_drop=32+selection+1+auth+1;
+    let usize first_drop=32+selection+1+1+auth+1;
     let usize merge=3*auth+15+32+200+4*81+16;
-    let usize exact=first_drop+163+selection+1+merge;
+    let usize exact=first_drop+163+1+selection+1+1+merge+1;
     var usize fuel=if(scenario==0){exact}else if(scenario==1){first_drop-1}else{first_drop};
-    if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,3*auth+35);};}
+    if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,3*auth+36);};}
     let Result<bool,errors::Error> joined=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
         ref left,ref right,at,if(scenario==2){deadline}else{0},ref mut fuel);
     if(scenario==2){unsafe{bc_typed_test_restore_clock();};}
@@ -1655,8 +1701,9 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     // Merge the left exit (five slots), including both view shape proofs.
     let usize merging=3*auth+(16-5)+32+200;
     // Three saves, with reserve only for the first.
-    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81+merging+4*81+16+3*163+1;
-    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4+merging+5+3;
+    // The two continuing jumps share one deadline check and spend two units.
+    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81+merging+4*81+16+3*163+1+2;
+    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4+merging+5+3+1;
     // Snapshot release precedes the final DROP in both traversals.
     let usize source_drop=auth+1;
     let bool during_release=!staged || stop==37;
@@ -3187,6 +3234,7 @@ fn i32 main(){
     typed_diagnostic_binding_copy_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
+    typed_branch_peer_patches();
     typed_branch_trim_budget(0);
     typed_branch_trim_budget(1);
     typed_branch_trim_budget(2);
