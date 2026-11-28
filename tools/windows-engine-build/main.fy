@@ -3798,6 +3798,25 @@ fn void typed_input_execution(){
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
+fn void typed_input_memory_boundary(){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize program=checked_id(engine::compile_value_input(ref mut e,
+        b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}"));
+    let usize instance=checked_id(engine::create_instance(ref mut e,program,4000000));
+    // Controller, root/frame/view metadata, empty entry and scratch charges,
+    // then an empty input owner overlapping the rounded one-byte replacement.
+    let usize exact=65536+4096+12288+4096+2*64+64+128;
+    assert(switch(engine::prepare_value_input(ref mut e,instance,exact-1,0,b"*")){
+        case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==13}
+    });
+    assert(instance_bytes(ref e)==0);
+    assert(checked_event(engine::prepare_value_input(ref mut e,instance,exact,0,b"*")).kind==4);
+    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,64));
+    assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,instance).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_input_deadline_during_copy(){
     var engine::Engine e=owner_with_program_limit(8388608);
     let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){return data[4096] as i32;}";
@@ -4089,6 +4108,7 @@ fn i32 main(){
     typed_deadline_inside_batch();
     typed_input_check();
     typed_input_execution();
+    typed_input_memory_boundary();
     typed_input_deadline_during_copy();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};

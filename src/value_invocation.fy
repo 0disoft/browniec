@@ -146,12 +146,13 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     let ref ir::Program body=ref programs::code(program).body;
     let bool aggregates=body.arrays.count!=0 || body.records.count!=0;
     let usize arena=if(aggregates){array_limit}else{0};
-    let values::Budget budget=values::budget(program,arena,limits,fuel)?;
     let usize preparation=if(aggregates){1+arena}else{0};
     let ref programs::Scratch scratch=programs::scratch(program);
     let ref lists::Requirement list=ref scratch.list;
     let ref places::Requirement place=ref scratch.place;
-    if(fuel<budget.initial+preparation+list.cost+place.cost){return .err(errors::make(8,0));}
+    let Option<usize> input_length=if(has_input){.some(input.len)}else{.none};
+    let values::Budget budget=values::budget_entry(program,arena,limits,fuel,
+        preparation+list.cost+place.cost,input_length)?;
     discard check_prepare_deadline(deadline)?;
     let bytes::Buffer payload=if(aggregates){arrays::prepare(arena)?}else{bytes::empty()};
     var vec::Vec<arrays::State> array_state=vec::empty<arrays::State>();

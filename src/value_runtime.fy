@@ -33,6 +33,10 @@ fn Result<usize,errors::Error> number(Result<usize,meter::Error> r,usize offset)
 // Existing ordinary aggregate backing is counted separately at its exact extent.
 pub fn usize context_charge(){return 65536;}
 pub fn Result<Budget,errors::Error> budget(ref programs::Program program,usize arena,growth::Limits limits,usize fuel){
+    return budget_entry(program,arena,limits,fuel,0,.none);
+}
+pub fn Result<Budget,errors::Error> budget_entry(ref programs::Program program,usize arena,
+    growth::Limits limits,usize fuel,usize scratch_cost,Option<usize> input){
     if(arena>65536){return .err(errors::make(13,0));}
     let growth::Limits remaining=switch(meter::remaining(context_charge()+arena,limits)){
         case .ok(v):{v}case .err(_):{return .err(errors::make(13,0));}
@@ -50,7 +54,26 @@ pub fn Result<Budget,errors::Error> budget(ref programs::Program program,usize a
     let usize minimum=owners::metadata_charge()+meter::metadata_charge()+number(meter::charge(largest),0)?+number(meter::charge(width),0)?+
         if(view_enabled){views::metadata_charge()}else{0};
     let usize admitted=number(meter::admit(0,minimum,ref empty,remaining),0)?;
-    return .ok(Budget{.values=remaining,.initial=initial+extra_setup});
+    let usize setup=initial+extra_setup;
+    if(fuel-setup<scratch_cost){return .err(errors::make(8,0));}
+    switch(input){
+        case .none:{}
+        case .some(length):{discard admit_input(length,minimum,remaining,fuel-setup-scratch_cost)?;}
+    };
+    return .ok(Budget{.values=remaining,.initial=setup});
+}
+fn Result<usize,errors::Error> admit_input(usize length,usize minimum,growth::Limits limits,usize fuel){
+    let usize copy=switch(owners::create_cost(length)){
+        case .ok(v):{v}case .err(_):{return .err(errors::make(14,0));}
+    };
+    if(fuel<copy){return .err(errors::make(8,0));}
+    // Use the same empty-owner and overlapping growth admission as insertion.
+    var growth::Ledger ledger=growth::unowned();
+    if(!growth::admit_metadata(minimum,limits,ref mut ledger).is_ok ||
+        !growth::admit_empty(limits,ref mut ledger).is_ok){return .err(errors::make(13,0));}
+    if(length!=0 && !growth::plan(0,length,limits,ref ledger).is_ok){return .err(errors::make(13,0));}
+    if(fuel-copy<view_pool::begin_cost()+owners::read_lease_cost()){return .err(errors::make(8,0));}
+    return .ok(length);
 }
 pub fn Result<usize,errors::Error> setup(ref programs::Program program,
     ref mut vec::Vec<frames::State> states,ref mut vec::Vec<owners::State> owner_states,

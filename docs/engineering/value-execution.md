@@ -88,6 +88,10 @@ register and scratch banks, and before typed frame setup. The input path also
 checks between copy chunks. A stop during setup discards unpublished owners.
 The Engine commits the payload debit, Program pin and configured Instance ID
 only after preparation succeeds and the final deadline check passes.
+Before preparing invocation backing, typed input admission checks the
+copy and lease Fuel and the same rounded growth allowance used during
+insertion. The memory check includes the empty root and its replacement
+while both reservations overlap.
 
 Typed Program retention derives the array-list and pending-place scratch plans
 from verified code once, under the compile Fuel and deadline. The immutable
