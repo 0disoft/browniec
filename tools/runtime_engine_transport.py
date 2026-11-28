@@ -53,7 +53,7 @@ def project_layouts(t, c, *, host_compile=True):
     c['valueInvocationType']=invocation_types.pop()
     c['valueInvocationCursorType']=arg(64,1)
     assert arg(64,0)==field_type(c['programType'],10)
-    for field in range(1,25):
+    for field in range(1,26):
         assert arg(64,field)==field_type(c['valueInvocationType'],field)
     c['sourceIndexType']=field_type(c['entryTypes']['ordinary'],0)
     c['sourceIndexVectorType']=field_type(c['sourceIndexType'],0)

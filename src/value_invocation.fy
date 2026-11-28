@@ -53,6 +53,7 @@ pub resource Invocation {
     vec::Vec<bytes::Buffer> root_data;
     vec::Vec<bytes::Buffer> root_scratch;
     vec::Vec<views::Pool> views;
+    Cleanup stopping;
     cleanup { }
 }
 
@@ -238,7 +239,8 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
         .calls=call_sites,.children=child_sites,.records=record_state,.registers=registers,
         .return_pcs=return_pcs,.return_dsts=return_dsts,.functions=functions,.list_cells=list_cells,
         .list_scratch=list_scratch,.place_state=place_state,.frames=frame_state,.roots=root_state,
-        .frame_data=frame_data,.frame_scratch=frame_scratch,.root_data=root_data,.root_scratch=root_scratch,.views=pool});
+        .frame_data=frame_data,.frame_scratch=frame_scratch,.root_data=root_data,.root_scratch=root_scratch,.views=pool,
+        .stopping=idle_cleanup()});
 }
 
 fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_input,ref u8[] input,
@@ -258,11 +260,14 @@ fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_
 @link_name("bc_value_invocation_drive")
 unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
 
-pub struct Outcome { u8 phase; bool cleanup_failed; i64 value; errors::Error error; }
+pub struct Outcome { u8 phase; bool cleanup_failed; bool stopping; i64 value; errors::Error error; }
+struct Cleanup { Outcome terminal; views::Shutdown views; }
 // phase: 0 pending, 1 returned, 2 guest failure, 3 cancelled, 4 invalid request.
 fn Outcome outcome(u8 phase,i64 value,errors::Error failure){
-    return Outcome{.phase=phase,.cleanup_failed=false,.value=value,.error=failure};
+    return Outcome{.phase=phase,.cleanup_failed=false,.stopping=false,.value=value,.error=failure};
 }
+fn Cleanup idle_cleanup(){return Cleanup{.terminal=outcome(0,0,errors::absent(0,0)),.views=views::Shutdown{.next=0}};}
+fn Outcome timeout(){return outcome(2,0,errors::absent(errors::deadline_kind(),0));}
 pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
     if(state.cursor.done || visits==0 || visits>4096 || allowance==0 || !programs::present(program)){
         return outcome(4,0,errors::make(5,0));
@@ -294,7 +299,8 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     ref mut vec::Vec<frames::State> frames,ref mut vec::Vec<roots::State> roots,
     ref mut vec::Vec<bytes::Buffer> frame_data,ref mut vec::Vec<bytes::Buffer> frame_scratch,
     ref mut vec::Vec<bytes::Buffer> root_data,ref mut vec::Vec<bytes::Buffer> root_scratch,
-    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,usize deadline,ptr void saved_program,ref mut Outcome result){
+    ref mut vec::Vec<views::Pool> views,ref mut Cleanup stopping,usize visits,usize allowance,usize deadline,
+    u32 staged,ptr void saved_program,ref mut Outcome result){
     // Retain the typed transport witness outside the valid quantum range.
     if(visits>4096){unsafe{binding_raw(64)};return;}
     if(cursor.done || !programs::present(program)){*result=outcome(4,0,errors::make(5,0));return;}
@@ -303,22 +309,54 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     let ref mut arrays::State arena=vec::at_mut<arrays::State>(arrays,0);
     let ref mut slices::State loan=vec::at_mut<slices::State>(loans,0);
     let ref mut borrowed::Frames borrowed_frames=vec::at_mut<borrowed::Frames>(borrows,0);
-    let Result<Option<i64>,errors::Error> executed=if(visits==0){.err(errors::absent(errors::cancelled_kind(),0))}
-        else{dispatch(program,cursor,*limits,arena,payload,loan,borrowed_frames,auth,calls,children,records,
-            registers,return_pcs,return_dsts,functions,list_cells,list_scratch,place_state,
-            frames,roots,frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance,deadline)};
-    var Outcome terminal=outcome(0,0,errors::make(0,0));
-    switch(executed){
-        case .err(e):{terminal=outcome(if(visits==0){3}else{2},0,e);}
-        case .ok(v):{switch(v){
-            case .none:{*result=terminal;return;}
-            case .some(value):{terminal=outcome(1,value,errors::make(0,0));}
-        };}
-    };
+    var Outcome terminal=stopping.terminal;
+    var Option<errors::Error> view_error=.none;
+    if(terminal.stopping){
+        let Result<bool,errors::Error> advanced=advance_view_cleanup(stopping,views,roots,root_data,root_scratch);
+        switch(advanced){
+            case .ok(done):{if(!done){*result=terminal;return;}}
+            case .err(e):{view_error=.some(e);}
+        };
+        terminal.stopping=false;
+    }else{
+        if(deadline!=0 && clock::expired(deadline)){terminal=timeout();}
+        else if(visits==0){terminal=outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
+        else{
+            let Result<Option<i64>,errors::Error> executed=dispatch(program,cursor,*limits,arena,payload,loan,
+                borrowed_frames,auth,calls,children,records,registers,return_pcs,return_dsts,functions,list_cells,
+                list_scratch,place_state,frames,roots,frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance,deadline);
+            terminal=switch(executed){
+                case .err(e):{outcome(2,0,e)}
+                case .ok(v):{switch(v){
+                    case .none:{outcome(0,0,errors::absent(0,0))}
+                    case .some(value):{outcome(1,value,errors::absent(0,0))}
+                }}
+            };
+            if(terminal.phase<=1 && deadline!=0 && clock::expired(deadline)){terminal=timeout();}
+            if(terminal.phase==0){*result=terminal;return;}
+        }
+        cursor.predicate.op=0;
+        if(staged!=0 && vec::len<views::Pool>(views)!=0 && !(terminal.phase==2 && terminal.error.kind==5)){
+            switch(begin_view_cleanup(views,roots)){
+                case .ok(work):{
+                    cursor.done=false;
+                    terminal.stopping=true;
+                    *stopping=Cleanup{.terminal=terminal,.views=work};
+                    *result=terminal;return;
+                }
+                case .err(e):{view_error=.some(e);}
+            };
+        }else{
+            view_error=switch(view_runtime::shutdown(views,roots,root_data,root_scratch)){
+                case .ok(_):{.none}case .err(e):{.some(values::failure(e,0))}
+            };
+        }
+    }
     places::abort(place_state);
     // Check cleanup independently of the guest diagnostic so it can surface.
-    let Result<i64,errors::Error> values_cleaned=values::finish_views(frames,roots,frame_data,frame_scratch,
-        root_data,root_scratch,views,.ok(0));
+    let Result<i64,errors::Error> view_cleanup=switch(view_error){case .none:{.ok(0)}case .some(e):{.err(e)}};
+    let Result<i64,errors::Error> values_cleaned=values::finish(frames,roots,frame_data,frame_scratch,
+        root_data,root_scratch,view_cleanup);
     let ref mut authority::State receipts=vec::at_mut<authority::State>(auth,0);
     let ref mut calls::Bindings call_sites=vec::at_mut<calls::Bindings>(calls,0);
     let ref mut children::Bindings child_sites=vec::at_mut<children::Bindings>(children,0);
@@ -331,7 +369,24 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
             terminal.cleanup_failed=true;
             terminal
         }
-        case .ok(_):{terminal}
+        case .ok(_):{
+            if(terminal.phase==1 && deadline!=0 && clock::expired(deadline)){timeout()}else{terminal}
+        }
+    };
+}
+
+fn Result<views::Shutdown,errors::Error> begin_view_cleanup(ref vec::Vec<views::Pool> pools,ref vec::Vec<roots::State> stores){
+    if(vec::len<views::Pool>(pools)!=1 || vec::len<roots::State>(stores)!=1){return .err(errors::make(5,0));}
+    return switch(views::begin_shutdown(vec::at<views::Pool>(pools,0))){
+        case .ok(v):{.ok(v)}case .err(e):{.err(values::failure(view_runtime::failure(e),0))}
+    };
+}
+fn Result<bool,errors::Error> advance_view_cleanup(ref mut Cleanup work,ref mut vec::Vec<views::Pool> pools,
+    ref mut vec::Vec<roots::State> stores,ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
+    if(vec::len<views::Pool>(pools)!=1 || vec::len<roots::State>(stores)!=1){return .err(errors::make(5,0));}
+    return switch(views::advance_shutdown(ref mut work.views,vec::at_mut<views::Pool>(pools,0),
+        vec::at_mut<roots::State>(stores,0),data,scratch)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(values::failure(view_runtime::failure(e),0))}
     };
 }
 
@@ -363,12 +418,13 @@ pub fn void retain_native_binding(){
     var vec::Vec<bytes::Buffer> root_data=vec::empty<bytes::Buffer>();
     var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
     var vec::Vec<views::Pool> views=vec::empty<views::Pool>();
+    var Cleanup stopping=idle_cleanup();
     var Outcome result=outcome(4,0,errors::make(5,0));
     drive_inner(ref program,ref mut cursor,ref limits,ref mut arrays,ref mut payload,ref mut loans,
         ref mut borrows,ref mut auth,ref mut call_sites,ref mut child_sites,ref mut records,ref mut registers,
         ref mut return_pcs,ref mut return_dsts,ref mut functions,ref mut list_cells,ref mut list_scratch,
         ref mut place_state,ref mut frames,ref mut roots,ref mut frame_data,ref mut frame_scratch,
-        ref mut root_data,ref mut root_scratch,ref mut views,4097,0,0,null,ref mut result);
+        ref mut root_data,ref mut root_scratch,ref mut views,ref mut stopping,4097,0,0,0,null,ref mut result);
 }
 
 fn Result<Option<i64>,errors::Error> dispatch(ref programs::Program program,ref mut execution::Cursor cursor,

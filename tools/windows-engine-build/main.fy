@@ -79,6 +79,47 @@ fn engine::Event checked_event(Result<engine::Event,engine::Error> value){
         case .err(_):{assert(false);checked_event(value)}
     };
 }
+fn engine::InstanceStatus checked_status(ref engine::Engine e,usize instance){
+    return switch(engine::instance_status(e,instance)){
+        case .ok(v):{v}case .err(_):{assert(false);checked_status(e,instance)}
+    };
+}
+fn engine::Event settle_typed(ref mut engine::Engine e,usize instance,engine::Event first){
+    let engine::InstanceStatus before=checked_status(e,instance);
+    if(!is_stopping(before.state)){return first;}
+    let usize charged=instance_bytes(e);
+    assert(first.kind==4 && first.value==0 && charged>0);
+    var usize i=0;
+    while(i<32){
+        let engine::Event pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
+            else{checked_event(engine::step_instance(e,instance,4096))};
+        let engine::InstanceStatus current=checked_status(e,instance);
+        assert(pending.kind==4 && pending.value==0 && pending.remaining==first.remaining);
+        assert(is_stopping(current.state) && current.event.kind==before.event.kind && current.event.value==0 &&
+            current.event.diagnostic.code.kind==before.event.diagnostic.code.kind && current.event.remaining==first.remaining);
+        assert(checked_event(engine::observe(e,instance)).kind==4 && instance_bytes(e)==charged);
+        i+=1;
+    }
+    let engine::Event finished=checked_event(engine::step_instance(e,instance,1));
+    assert(finished.kind!=4 && finished.remaining==first.remaining && instance_bytes(e)<charged);
+    assert(switch(checked_status(e,instance).state){
+        case .Terminal:{true}case .Ready:{false}case .Running:{false}case .WaitingHost:{false}case .Stopping:{false}
+    });
+    return finished;
+}
+fn bool is_stopping(engine::InstanceState state){
+    return switch(state){
+        case .Stopping:{true}case .Ready:{false}case .Running:{false}case .WaitingHost:{false}case .Terminal:{false}
+    };
+}
+fn engine::Event finish_typed_step(ref mut engine::Engine e,usize instance,usize quantum){
+    let engine::Event first=checked_event(engine::step_instance(e,instance,quantum));
+    return settle_typed(e,instance,first);
+}
+fn engine::Event finish_typed_cancel(ref mut engine::Engine e,usize instance){
+    let engine::Event first=checked_event(engine::cancel_ready(e,instance));
+    return settle_typed(e,instance,first);
+}
 fn usize checked_id(Result<usize,engine::Error> value){
     return switch(value){case .ok(v):{v}case .err(_):{assert(false);0}};
 }
@@ -114,10 +155,10 @@ fn void retained_value_ownership(){
     assert(instance_bytes(ref e)==2*reserved);
     let engine::Event first_pending=checked_event(engine::step_instance(ref mut e,first,1));
     assert(first_pending.kind==4 && first_pending.value==0);
-    let engine::Event second_returned=checked_event(engine::step_instance(ref mut e,second,64));
+    let engine::Event second_returned=finish_typed_step(ref mut e,second,64);
     assert(second_returned.kind==1 && second_returned.value==42 && instance_bytes(ref e)==reserved);
     assert(checked_event(engine::observe(ref mut e,first)).remaining==first_pending.remaining);
-    let engine::Event cancelled=checked_event(engine::cancel_ready(ref mut e,first));
+    let engine::Event cancelled=finish_typed_cancel(ref mut e,first);
     assert(cancelled.kind==3 && cancelled.value==0 && cancelled.remaining==first_pending.remaining);
     assert(!engine::step_instance(ref mut e,first,1).is_ok && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,second).is_ok && retained_bytes(ref e)==charged);
@@ -164,12 +205,12 @@ fn void typed_cleanup_first_cause(usize mode){
     unsafe{bc_typed_test_fail_cleanup();};
     if(mode==1){unsafe{bc_typed_test_expire_on_read(deadline,1);};}
     let engine::Event event=if(mode<2){
-        checked_event(engine::cancel_ready(ref mut e,instance))
-    }else{checked_event(engine::step_instance(ref mut e,instance,64))};
+        finish_typed_cancel(ref mut e,instance)
+    }else{finish_typed_step(ref mut e,instance,64)};
     if(mode==1){unsafe{bc_typed_test_restore_clock();};}
     let u8 kind=if(mode==0){0}else if(mode==1){errors::deadline_kind()}else if(mode==2){14}else{errors::engine_poisoned_kind()};
     assert(event.kind==(if(mode==0){3}else{2}) && event.value==0 && event.diagnostic.code.kind==kind);
-    let engine::Event repeated=checked_event(engine::cancel_ready(ref mut e,instance));
+    let engine::Event repeated=finish_typed_cancel(ref mut e,instance);
     assert(repeated.kind==event.kind && repeated.diagnostic.code.kind==kind && repeated.remaining==event.remaining);
     assert(instance_bytes(ref e)==0);
     assert(switch(engine::create_instance(ref mut e,program,4000000)){
@@ -201,15 +242,15 @@ fn void typed_deadline(){
     assert(reads==3 && instance_bytes(ref e)==0);
     let engine::Event prepared=checked_event(engine::prepare_value_instance_until(ref mut e,first,1048576,deadline));
     assert(checked_event(engine::prepare_value_instance_until(ref mut e,second,1048576,deadline)).kind==4);
-    let engine::Event cancelled=checked_event(engine::cancel_ready(ref mut e,second));
+    let engine::Event cancelled=finish_typed_cancel(ref mut e,second);
     assert(cancelled.kind==3);
     assert(instance_bytes(ref e)>0);
     while(clock::now()<deadline){}
-    let engine::Event expired=checked_event(engine::step_instance(ref mut e,first,64));
+    let engine::Event expired=finish_typed_step(ref mut e,first,64);
     assert(expired.kind==2 && expired.value==0 && expired.diagnostic.code.kind==errors::deadline_kind());
     assert(expired.remaining==prepared.remaining && instance_bytes(ref e)==0);
-    assert(checked_event(engine::cancel_ready(ref mut e,first)).diagnostic.code.kind==errors::deadline_kind());
-    assert(checked_event(engine::cancel_ready(ref mut e,second)).kind==3);
+    assert(finish_typed_cancel(ref mut e,first).diagnostic.code.kind==errors::deadline_kind());
+    assert(finish_typed_cancel(ref mut e,second).kind==3);
     assert(engine::destroy_instance(ref mut e,first).is_ok && engine::destroy_instance(ref mut e,second).is_ok);
     assert(engine::release_program(ref mut e,id).is_ok && engine::destroy(ref mut e).is_ok);
 }
@@ -778,7 +819,7 @@ fn void typed_propagation_exit(){
     let usize id=checked_id(engine::compile_values(ref mut e,guest));
     let usize instance=checked_id(engine::create_instance(ref mut e,id,4000000));
     assert(checked_event(engine::prepare_value_instance(ref mut e,instance,1048576)).kind==4);
-    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,128));
+    let engine::Event result=finish_typed_step(ref mut e,instance,128);
     assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,instance).is_ok && engine::release_program(ref mut e,id).is_ok);
     assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
@@ -1299,7 +1340,7 @@ fn void typed_boolean_execution(){
     let usize id=checked_id(engine::compile_values(ref mut e,guest));
     let usize instance=checked_id(engine::create_instance(ref mut e,id,4000000));
     assert(checked_event(engine::prepare_value_instance(ref mut e,instance,1048576)).kind==4);
-    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,128));
+    let engine::Event result=finish_typed_step(ref mut e,instance,128);
     assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,instance).is_ok && engine::release_program(ref mut e,id).is_ok);
     assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
@@ -3355,7 +3396,7 @@ fn void typed_scratch_reuse(){
         steps+=1;
     }
     assert(left.kind==1 && left.value==42 && instance_bytes(ref e)==fixed+heap);
-    let engine::Event right=checked_event(engine::step_instance(ref mut e,second,64));
+    let engine::Event right=finish_typed_step(ref mut e,second,64);
     assert(right.kind==1 && right.value==42 && right.remaining==left.remaining && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,first).is_ok && engine::destroy_instance(ref mut e,second).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
@@ -3772,12 +3813,12 @@ fn void typed_deadline_inside_batch(){
     let usize reserved=instance_bytes(ref e);
     // First check at step entry, second before the first visit, third before the second visit.
     unsafe{bc_typed_test_expire_on_read(deadline,3);};
-    let engine::Event expired=checked_event(engine::step_instance(ref mut e,timed,4096));
+    let engine::Event expired=finish_typed_step(ref mut e,timed,4096);
     unsafe{bc_typed_test_restore_clock();};
     assert(expired.kind==2 && expired.value==0 && expired.diagnostic.code.kind==errors::deadline_kind());
     assert(expired.remaining==one.remaining && instance_bytes(ref e)==reserved/2);
     assert(checked_event(engine::cancel_ready(ref mut e,timed)).diagnostic.code.kind==errors::deadline_kind());
-    let engine::Event completed=checked_event(engine::step_instance(ref mut e,control,64));
+    let engine::Event completed=finish_typed_step(ref mut e,control,64);
     assert(completed.kind==1 && completed.value==42 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,timed).is_ok && engine::destroy_instance(ref mut e,control).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
@@ -3813,8 +3854,8 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,second,1048576,0,ref caller)).kind==4);
     caller[0]=0;
     assert(checked_event(engine::step_instance(ref mut e,first,1)).kind==4);
-    let engine::Event second_result=checked_event(engine::step_instance(ref mut e,second,64));
-    let engine::Event first_result=checked_event(engine::step_instance(ref mut e,first,64));
+    let engine::Event second_result=finish_typed_step(ref mut e,second,64);
+    let engine::Event first_result=finish_typed_step(ref mut e,first,64);
     assert(first_result.kind==1 && first_result.value==42);
     assert(second_result.kind==1 && second_result.value==77);
     assert(first_result.remaining==second_result.remaining && instance_bytes(ref e)==0);
@@ -3824,9 +3865,9 @@ fn void typed_input_execution(){
     let usize cancelled=checked_id(engine::create_instance(ref mut e,program,4000000));
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
-    let engine::Event stopped=checked_event(engine::cancel_ready(ref mut e,cancelled));
+    let engine::Event stopped=finish_typed_cancel(ref mut e,cancelled);
     assert(stopped.kind==3 && stopped.value==0);
-    let engine::Event empty_result=checked_event(engine::step_instance(ref mut e,empty,64));
+    let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,empty).is_ok && engine::destroy_instance(ref mut e,cancelled).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
@@ -3845,7 +3886,7 @@ fn void typed_input_memory_boundary(){
     });
     assert(instance_bytes(ref e)==0);
     assert(checked_event(engine::prepare_value_input(ref mut e,instance,exact,0,b"*")).kind==4);
-    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,64));
+    let engine::Event result=finish_typed_step(ref mut e,instance,64);
     assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,instance).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
@@ -3882,7 +3923,7 @@ fn void typed_input_deadline_during_copy(bool cleanup_fault){
     bytes::view_mut(ref mut caller)[4096]=77;
     assert(checked_event(engine::prepare_value_input(ref mut e,instance,1048576,deadline,bytes::view(ref caller))).kind==4);
     bytes::view_mut(ref mut caller)[4096]=0;
-    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,64));
+    let engine::Event result=finish_typed_step(ref mut e,instance,64);
     assert(result.kind==1 && result.value==77 && instance_bytes(ref e)==0);
     assert(engine::destroy_instance(ref mut e,instance).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
@@ -3915,9 +3956,9 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     assert(first==program+1 && instance_bytes(e)==2*charge && prepared.kind==4 && prepared.remaining<fuel);
     assert(engine::release_program(e,program).is_ok);
     assert(!engine::prepare_policy_value_instance(e,program,run,true,b"*").is_ok);
-    let engine::Event first_result=checked_event(engine::step_instance(e,first,64));
+    let engine::Event first_result=finish_typed_step(e,first,64);
     assert(first_result.kind==1 && first_result.value==42 && instance_bytes(e)==charge);
-    let engine::Event second_result=checked_event(engine::step_instance(e,second,64));
+    let engine::Event second_result=finish_typed_step(e,second,64);
     assert(second_result.kind==1 && second_result.value==77 && second_result.remaining==first_result.remaining);
     assert(instance_bytes(e)==0 && engine::destroy_instance(e,first).is_ok && engine::destroy_instance(e,second).is_ok);
     assert(retained_bytes(e)==0);
@@ -3930,7 +3971,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     let usize expired=checked_id(engine::prepare_policy_value_instance(e,plain,run,false,b""));
     assert(expired==plain+1);
     unsafe{bc_typed_test_advance_on_read(18446744073709551614,18446744073709551614,1);};
-    let engine::Event stopped=checked_event(engine::step_instance(e,expired,64));
+    let engine::Event stopped=finish_typed_step(e,expired,64);
     unsafe{bc_typed_test_restore_clock();};
     assert(stopped.kind==2 && stopped.diagnostic.code.kind==errors::deadline_kind() && instance_bytes(e)==0);
     assert(engine::destroy_instance(e,expired).is_ok && engine::release_program(e,plain).is_ok);
@@ -3939,7 +3980,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
 fn void typed_policy_preparation_cleanup_fault(ref mut engine::Engine e,ref runs::RunConfig run){
     let usize program=checked_id(engine::compile_value_input(e,returned_view_guest()));
     let usize first=checked_id(engine::prepare_policy_value_instance(e,program,run,true,b"*"));
-    let engine::Event completed=checked_event(engine::step_instance(e,first,64));
+    let engine::Event completed=finish_typed_step(e,first,64);
     assert(completed.kind==1 && completed.value==42 && instance_bytes(e)==0);
     let usize start=100000000;
     let usize deadline=start+runs::run_limits(run).deadline_ms*10000;

@@ -1598,6 +1598,7 @@ pub fn Result<InstanceStatus,Error> instance_status(ref Engine e,usize instance)
     };
     let ref Instance current=vec::at<Instance>(ref e.instances,ii);
     if(current.phase==3){return pending_instance_status(e,current);}
+    if(current.phase==7){return .ok(InstanceStatus{.state=.Stopping,.event=current.event});}
     let InstanceState state=if(current.phase==0){.Ready}else if(current.phase==2 || current.phase==5){.Terminal}
         else if(current.phase==4 && current.event.kind==4){.WaitingHost}else{.Running};
     return .ok(InstanceStatus{.state=state,.event=current.event});
@@ -1647,6 +1648,7 @@ fn void poison_children(ref mut Meta m,ref vec::Vec<Program> programs,ref mut ve
     }
 }
 fn Event poison_event(ref vec::Vec<Program> programs,ref Instance child,ref vec::Vec<Output> outputs){
+    if(child.phase==7 && child.event.kind!=4){return child.event;}
     if(child.phase==3){
         switch(output_index(outputs,child.id)){
             case .ok(i):{
@@ -2972,7 +2974,7 @@ fn u32 destroy_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut
 fn u32 execute_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
     let Instance current=*vec::at<Instance>(v,ii);
-    if(current.phase==1 || current.phase==3 || current.phase==4 || current.phase==6){return failed(m,3);}if(current.phase==2){return failed(m,11);}
+    if(current.phase==1 || current.phase==3 || current.phase==4 || current.phase==6 || current.phase==7){return failed(m,3);}if(current.phase==2){return failed(m,11);}
     let usize pi=switch(program_index(p,current.program,false)){
         case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}
     };
@@ -3321,39 +3323,36 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
         vec::len<value_invocations::Invocation>(ref vec::at<Output>(owners,oi).values)!=1){
         return contain_execution_fault(m,programs,instances,owners);
     }
-    var bool expired=value_deadline_reached(before.deadline);
     var usize remaining=before.event.remaining;
-    var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.cleanup_failed=false,.value=0,.error=errors::make(5,0)};
+    var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.cleanup_failed=false,.stopping=false,.value=0,.error=errors::make(5,0)};
     {
         let ref mut Output owner=vec::at_mut<Output>(owners,oi);
         let ref value_programs::Program retained=ref program.values;
-        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,if(expired){0}else{quantum},before.deadline,
+        unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,quantum,before.deadline,
             ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
-        if((outcome.phase==0 || outcome.phase==1) && value_deadline_reached(before.deadline)){
-            expired=true;
-            if(outcome.phase==0){
-                unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,0,0,
-                    ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
-            }
-        }
     }
-    let u8 kind=if(expired){2}else if(outcome.phase==0){4}else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
+    let u8 kind=if(outcome.phase==0 || (outcome.phase==1 && outcome.stopping)){4}
+        else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
     let bool poisoned=outcome.cleanup_failed || outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
-    let diagnostics::Error diagnostic=if(expired){value_timeout()}
-        else if(outcome.phase==2 && outcome.error.kind!=5){diagnostics::absent(outcome.error)}
+    let diagnostics::Error diagnostic=if(outcome.phase==2 && outcome.error.kind!=5){diagnostics::absent(outcome.error)}
         else if(kind==2 && poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
         else{absent()};
     let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
-    if(kind!=4){
+    let bool finished=!outcome.stopping && kind!=4;
+    if(finished){
         remove_output_at(owners,scratch,oi);
         release_payload(m,before.output_bytes);
     }
     {let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
         target.event=event;
-        if(kind!=4){target.phase=2;target.output_bytes=0;target.output_owned=false;}
+        if(finished){target.phase=2;target.output_bytes=0;target.output_owned=false;}
+        else if(outcome.stopping){target.phase=7;}
     }
     if(poisoned){poison_children(m,programs,instances,owners);}
-    m.event=event;return success(m,id);
+    m.event=if(outcome.stopping){pending_value_cleanup(remaining)}else{event};return success(m,id);
+}
+fn Event pending_value_cleanup(usize remaining){
+    return Event{.kind=4,.value=0,.diagnostic=absent(),.remaining=remaining,.fuel_known=true};
 }
 fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
     ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> scratch,usize id,usize quantum){
@@ -3362,7 +3361,7 @@ fn u32 step_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::V
     let Instance before=*vec::at<Instance>(v,ii);
     if(before.phase==2){return failed(m,11);}
     if(before.phase==4){return drive_host(m,p,v,outputs,scratch,ii,0,quantum,0,0,0,b"",0);}
-    if(before.phase==6){return drive_value_inner(m,p,v,outputs,scratch,ii,quantum);}
+    if(before.phase==6 || before.phase==7){return drive_value_inner(m,p,v,outputs,scratch,ii,quantum);}
     if(before.phase!=3){return failed(m,3);}
     let usize pi=switch(program_index(p,before.program,false)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
     let ref Program code=vec::at<Program>(p,pi);
@@ -3434,13 +3433,15 @@ fn u32 execute_borrowed_input_inner(ref mut Meta m,ref vec::Vec<Program> p,ref m
 }
 fn u32 observe_inner(ref mut Meta m,ref vec::Vec<Instance> v,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
-    m.event=vec::at<Instance>(v,ii).event;return success(m,id);
+    let ref Instance item=vec::at<Instance>(v,ii);
+    m.event=if(item.phase==7){pending_value_cleanup(item.event.remaining)}else{item.event};
+    return success(m,id);
 }
 fn u32 cancel_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,ref mut vec::Vec<Output> scratch,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
     let Instance before=*vec::at<Instance>(v,ii);
     if(before.phase==4){return drive_host(m,p,v,outputs,scratch,ii,1,1,0,0,0,b"",0);}
-    if(before.phase==6){return drive_value_inner(m,p,v,outputs,scratch,ii,0);}
+    if(before.phase==6 || before.phase==7){return drive_value_inner(m,p,v,outputs,scratch,ii,0);}
     if(before.phase==3){
         let usize oi=switch(output_index(outputs,id)){case .ok(x):{x}case .err(_):{return contain_execution_fault(m,p,v,outputs);}};
         if(!instance_payload_intact(m,ref before)){return contain_execution_fault(m,p,v,outputs);}

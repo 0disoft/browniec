@@ -239,6 +239,20 @@ denial during cleanup, stable terminal observations and zero live SDK
 allocations at Engine exit. Local Engine receipt:
 `build/runtime-engine/20261120T183146980285Z/receipt.json`.
 
+## Typed view cleanup
+
+An owning typed invocation with a view pool preflights the pool when it
+enters Stopping. Each subsequent step or cancellation retires at most one
+of the 32 descriptor slots without consuming guest Fuel. A final call
+releases the pool metadata, runs the frame and root teardown, and refunds
+the Instance reservation. The Program stays pinned until Instance destruction.
+
+While stopping, step, cancel and observe report Pending. The owner-thread
+status query exposes the latched cancellation or error and remaining Fuel.
+Successful returns stay private until cleanup and the final deadline check
+pass. Later cancellation and expiry preserve an already latched failure.
+Frame and root teardown still run together in the final call.
+
 ## Containment after a cleanup invariant failure
 
 If staged cleanup rejects private metadata, the Engine discards that plan
