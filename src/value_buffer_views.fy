@@ -347,11 +347,16 @@ fn Result<usize,Error> close_prepared(ref mut Pool pool,ref mut roots::State sto
     var usize siblings=0;var usize i=0;
     while(i<32){if(i!=source.slot && get(pool,i).live &&
         get(pool,i).serial==row.serial){siblings+=1;}i+=1;}
-    if(siblings==0){switch(roots::end_read(store,data,scratch,row.serial,row.owner_binding,token(row))){
+    discard retire_view(pool,store,data,scratch,source.slot,row,siblings==0)?;
+    return .ok(siblings);
+}
+fn Result<usize,Error> retire_view(ref mut Pool pool,ref mut roots::State store,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,usize index,Row row,bool last){
+    if(last){switch(roots::end_read(store,data,scratch,row.serial,row.owner_binding,token(row))){
         case .ok(_):{}case .err(e):{return .err(root_error(e));}
     };}
-    put(pool,source.slot,blank(if(row.generation==18446744073709551615){0}else{row.generation+1}));
-    return .ok(siblings);
+    put(pool,index,blank(if(row.generation==18446744073709551615){0}else{row.generation+1}));
+    return .ok(index);
 }
 pub fn Result<usize,Error> close(ref mut Pool pool,ref mut roots::State store,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch,Ticket source,usize selected){
@@ -367,10 +372,10 @@ pub fn Snapshot snapshot(ref Pool pool){
 }
 // The coordinator keeps this cursor with the same private pool and root store.
 // Once begun, only shutdown may mutate them until retirement completes.
-pub struct Shutdown { usize next; usize checked; }
+pub struct Shutdown { usize next; usize checked; usize last_aliases; }
 
 pub fn Shutdown idle_shutdown(){
-    return Shutdown{.next=0,.checked=0};
+    return Shutdown{.next=0,.checked=0,.last_aliases=0};
 }
 pub fn Shutdown begin_shutdown(ref Pool pool){
     var Shutdown work=idle_shutdown();
@@ -380,25 +385,32 @@ pub fn Shutdown begin_shutdown(ref Pool pool){
 
 // Earlier slots already passed their own checks and stay immutable until
 // retirement. One step verifies the current row and its ties to earlier rows.
-fn Result<usize,Error> check_shutdown_row(ref Pool pool,usize index){
+fn Result<usize,Error> check_shutdown_row(ref Pool pool,usize index,usize last_aliases){
     let Row row=get(pool,index);
     if(!valid_header_row(row)){return .err(.State);}
-    if(!row.live){return .ok(0);}
+    if(!row.live){return .ok(last_aliases);}
+    let usize one=1;
+    var usize prior=last_aliases;
     var usize i=0;
     while(i<index){
         let Row previous=get(pool,i);
-        if(previous.live && (previous.binding==row.binding ||
-            (previous.serial==row.serial && !same_header_owner(previous,row)))){return .err(.State);}
+        if(previous.live){
+            if(previous.binding==row.binding){return .err(.State);}
+            if(previous.serial==row.serial){
+                if(!same_header_owner(previous,row)){return .err(.State);}
+                prior&=~(one<<i);
+            }
+        }
         i+=1;
     }
-    return .ok(0);
+    return .ok(prior|(one<<index));
 }
 pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool pool,ref mut roots::State store,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
     if(work.next==33 && pool.closed){return .ok(true);}
     if(pool.closed || work.next>32){return .err(.State);}
     if(work.checked<32){
-        discard check_shutdown_row(pool,work.checked)?;
+        work.last_aliases=check_shutdown_row(pool,work.checked,work.last_aliases)?;
         work.checked+=1;return .ok(false);
     }
     if(work.next<32){
@@ -408,7 +420,9 @@ pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool po
             // Retirement preserves the header proof; lease state is checked afresh.
             let Ticket source=Ticket{.slot=index,.generation=row.generation};
             let Row authenticated=resolve_prepared(pool,store,data,scratch,source,row.binding)?;
-            discard close_prepared(pool,store,data,scratch,source,authenticated)?;
+            let usize one=1;
+            let bool last=(work.last_aliases&(one<<index))!=0;
+            discard retire_view(pool,store,data,scratch,index,authenticated,last)?;
         }
         work.next+=1;return .ok(false);
     }

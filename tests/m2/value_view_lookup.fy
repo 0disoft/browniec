@@ -370,11 +370,11 @@ fn void shutdown_same(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::B
     }
     assert(!views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
     assert(closing.checked==31 && closing.next==0 && views::snapshot(ref bad).live==32);
-    assert(partial.external==views::metadata_charge());
+    assert(closing.last_aliases==2147450880 && partial.external==views::metadata_charge());
     i=0;while(i<16){assert(partial.table.slots[i].reading);i+=1;}
     bad.rows[31].binding=last_binding;
     assert(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch).is_ok);
-    assert(closing.checked==32 && closing.next==0);
+    assert(closing.checked==32 && closing.next==0 && closing.last_aliases==4294901760);
     i=0;while(i<31){
         assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
             case .ok(done):{!done}case .err(_):{false}
