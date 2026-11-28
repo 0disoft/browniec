@@ -5,6 +5,7 @@ import value_ir as values;
 import ir as ir;
 import errors as errors;
 import metadata_budget as budget;
+import runtime_clock as clock;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -165,6 +166,7 @@ pub fn Result<usize,errors::Error> repeat_with_budget(ref mut values::Program un
     discard clean(unit,state,paths,ref frame,at,deadline,fuel)?;
     discard budget::prepay_until(fuel,deadline,at)?;
     if(!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry))){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
     loops.frames[level].generated|=state.generated;
     return ir::raw(ref mut unit.body,22,0,frame.head,0,at);
 }
@@ -182,6 +184,7 @@ pub fn Result<usize,errors::Error> transfer_with_budget(ref mut values::Program 
     discard budget::prepay_until(fuel,deadline,at)?;
     if(!leave && (!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry)))){return .err(invalid(at));}
     let usize saved=branches::save_with_budget(paths,state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
     let usize pc=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     loops.owners[pc]=level+1;loops.paths[pc]=saved+1;loops.leaves[pc]=leave;return .ok(pc);
 }
@@ -198,6 +201,7 @@ pub fn Result<bool,errors::Error> post_with_budget(ref mut values::Program unit,
         discard budget::prepay_until(fuel,deadline,at)?;
         if(!any){let usize selected=branches::select_with_budget(unit,state,paths,saved-1,at,deadline,fuel)?;any=true;}
         else{let usize merged=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,saved-1),at,deadline,fuel)?;}
+        discard budget::visit(fuel,deadline,at)?;
         let usize patched=ir::patch(ref mut unit.body,pc,target,at)?;
         loops.owners[pc]=0;loops.paths[pc]=0;
     }pc+=1;}return .ok(any);
@@ -526,9 +530,10 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
         }
         discard budget::prepay_until(fuel,deadline,at)?;
         let usize selected=branches::select_with_budget(unit,state,paths,path,at,deadline,fuel)?;
+        discard budget::visit(fuel,deadline,at)?;
+        let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
         if(jump!=guard){loops.owners[jump]=0;loops.paths[jump]=0;}
         state.pending=state.generated|(pending^(pending&state.kills));
-        let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
         discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,fuel)?;
         discard trim(unit,state,common,at,deadline,fuel)?;
         discard budget::prepay_until(fuel,deadline,at)?;
@@ -539,13 +544,20 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
             let ref mut bindings::Snapshot stored=vec::at_mut<bindings::Snapshot>(paths,merged);stored.state=snapshot.state;
         }
         if(count>=256){return .err(errors::make(4,at));}
+        discard budget::visit(fuel,deadline,at)?;
         jumps[count]=ir::raw(ref mut unit.body,19,0,0,0,at)?;count+=1;
         jump=256;
     }
     if(count==0){loops.depth-=1;return .ok(false);}
     discard budget::prepay_until(fuel,deadline,at)?;
     let usize selected=branches::select_with_budget(unit,state,paths,merged,at,deadline,fuel)?;
-    let usize target=position(unit);var usize i=0;while(i<count){let usize patched=ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
+    let usize target=position(unit);
+    if(target>255){return .err(errors::make(4,at));}
+    // Every jump in this batch was emitted above with a pending destination.
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard budget::charge(fuel,count,at)?;
+    var usize i=0;
+    while(i<count){discard ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
     let usize kills=state.kills;let usize generated=state.generated|(frame.generated^(frame.generated&kills));
     let usize required=state.required;
     if(frame.outer_tracking){

@@ -259,6 +259,10 @@ IR. Its rewind checks the deadline and prepays one unit per discarded register,
 constant and instruction before clearing the tail. While and for lowering use the same balance for header and
 body delimiters, including validation of a body reached only for diagnostics.
 The same balance covers the break and continue keywords and their terminators.
+Loop lowering charges the synthesized condition, guard, backedge and forward
+exit instructions, and each patch to a continue or exit edge. The final exit
+jumps share one deadline check and reserve the full patch cost before writing
+any of their destinations.
 Standalone blocks also charge the opening and closing braces, including
 lexer work for trivia after either brace.
 If and switch lowering also meter the tokens they consume for branch delimiters,

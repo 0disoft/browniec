@@ -2,7 +2,7 @@
   "schema": "browniec.private-runtime-engine-transport/v1",
   "compilerRevision": "801c5d8caa64d19aab8925763d6bf07f65f26418",
   "compilerSha256": "13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab",
-  "transportSha256": "322c00426675a265ee4cf4592de7c46050e2030ab17e92f3ab563af6019ebd15",
+  "transportSha256": "83105c43144c13625f4bfc55a19e4fa19002a9cba13a9deee66ea81e215865c8",
   "engineType": "fy_resource_49",
   "incomingType": "fy_resource_46",
   "bindings": {
@@ -1426,7 +1426,7 @@
     },
     {
       "path": "src/value_source.fy",
-      "sha256": "f303ab007840f76cbae252507cab365e4e394ce17d70d4e6e91c506acdd3a32a"
+      "sha256": "85549904ff7cfac0d9197d6406dbc291e99602a8093834d25adf920acfc99a54"
     },
     {
       "path": "src/value_source_bindings.fy",
@@ -1458,7 +1458,7 @@
     },
     {
       "path": "src/value_source_loops.fy",
-      "sha256": "c9ef45053112b7ae69139a61641f2333b4ae457caecb48f5dae291ab64e39bde"
+      "sha256": "f9a803871b3637615e059e67dc637b92176552bfe14ab676a1b25c99de07e7bf"
     },
     {
       "path": "src/value_source_ops.fy",

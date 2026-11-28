@@ -1008,7 +1008,10 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     let usize head=position(unit);let usize level=looping::begin_with_budget(unit,state,paths,flow,head,classic,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(classic){discard headers::pure_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;}
     var usize test=0;
-    if(classic && s.kind==59){test=ir::boolean(ref mut unit.body,true,at)?;}
+    if(classic && s.kind==59){
+        discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
+        test=ir::boolean(ref mut unit.body,true,at)?;
+    }
     else{
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
         if(condition.bottom){
@@ -1024,6 +1027,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     }
     if(register_type(unit,test)!=2){return .err(wrong(at));}
     discard lexer::punctuation_with_budget(source,s,if(classic){59}else{41},deadline,ref mut compile_budget.fuel)?;
+    discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize condition=branches::save_with_budget(paths,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let bool has_post=classic && s.kind!=41;let lexer::State post=lexer::snapshot(s);

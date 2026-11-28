@@ -1165,7 +1165,7 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
     assert(flow.owners[2]==0 && vec::len<bindings::Snapshot>(ref paths)==1);
 
     let bool forward=leave || classic;
-    fuel=4*batch+if(forward){163}else{0};
+    fuel=4*batch+1+if(forward){163}else{0};
     assert(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.live==0 && state.names.count==0);
     assert(unit.body.code[8]==90 && unit.body.code[16]==if(forward){19}else{22});
@@ -1232,7 +1232,7 @@ fn void typed_loop_edge_budget(bool leave){
 
     let usize batch=budget::limit();
     let usize selection=2*capture_auth_checkpoints(ref unit,ref state,19)+16+2*81;
-    let usize exact=if(leave){5*batch+2*selection+163}else{2*batch+selection};
+    let usize exact=if(leave){5*batch+2*selection+163+3}else{2*batch+selection+1};
     var usize fuel=2*batch-1;
     assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
@@ -1249,6 +1249,16 @@ fn void typed_loop_edge_budget(bool leave){
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==exact-batch && unit.body.count==1 && unit.body.code[2]==0);
     assert(flow.depth==1 && flow.owners[0]==1 && flow.paths[0]==2);
+
+    if(!leave){
+        // The selected continue snapshot must remain paired with its jump
+        // when the work reaches the patch with no Fuel left.
+        fuel=exact-1;
+        assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,false,0,ref mut fuel)){
+            case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+        });
+        assert(fuel==0 && unit.body.code[2]==0 && flow.owners[0]==1 && flow.paths[0]==2);
+    }
 
     fuel=exact;
     assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
@@ -1791,7 +1801,7 @@ fn void typed_loop_compile_budget(){
     let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
     let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
-    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0)+2*selection+164);
+    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0)+2*selection+168);
 
     let ref u8[] transfer_tail=b"; /* trivia after transfer */ }}";
     let ref u8[] leaving=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){break; /* trivia after transfer */ }}";
@@ -1805,8 +1815,8 @@ fn void typed_loop_compile_budget(){
     let usize empty_cleanup=scope_cleanup_fuel(0,0);
     // The break edge joins the condition's false edge before the final restore.
     let usize merge=3*(empty_cleanup-33)+16+32+200+4*81+16;
-    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection+merge+2*163+1);
-    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection+2*163+1);
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection+merge+2*163+8);
+    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection+2*163+7);
 }
 
 fn void typed_annotation_fuel(){
