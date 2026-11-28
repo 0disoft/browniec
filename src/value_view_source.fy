@@ -197,8 +197,22 @@ pub fn Result<bool,errors::Error> advance_lexical(ref bindings::State state,ref 
     if(w.phase==3){if(w.row==state.names.count){if(!w.allowed){return .err(wrong(at));}w.owner+=1;w.phase=2;return .ok(false);}
         if(state.bindings[w.row] as usize==w.owner+1){w.allowed=true;}w.row+=1;return .ok(false);}return .err(errors::make(5,at));
 }
-pub fn Result<usize,errors::Error> lexical_roots(ref bindings::State state,usize id,usize at){var Lexical w=lexical(id,at);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;let bool done=advance_lexical(state,ref mut w,ref mut meter)?;if(w.request!=0){let usize serviced=service_lexical(state,ref mut w)?;}}return .ok(w.roots);}
+pub fn Result<usize,errors::Error> lexical_roots(ref bindings::State state,usize id,usize at){
+    var usize fuel=budget::unlimited();
+    return lexical_roots_with_budget(state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> lexical_roots_with_budget(ref bindings::State state,usize id,usize at,
+    usize deadline,ref mut usize fuel){
+    var Lexical w=lexical(id,at);
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        discard budget::visit(fuel,deadline,at)?;
+        discard budget::reset(ref mut meter,at)?;
+        discard advance_lexical(state,ref mut w,ref mut meter)?;
+        if(w.request!=0){discard service_lexical(state,ref mut w)?;}
+    }
+    return .ok(w.roots);
+}
 
 pub fn Result<usize,errors::Error> service_lexical(ref bindings::State state,ref mut Lexical w){if(w.done || w.request!=1){return .err(errors::make(5,w.at));}
     let usize roots=views::roots(ref state.views,w.id,w.at)?;w.roots=roots;w.request=0;return .ok(roots);}

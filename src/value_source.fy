@@ -663,7 +663,7 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     if(value.bottom){return .ok(64);}
     if(view_source::reference(value)){
         let usize id=view_source::capture_with_budget(unit,state,value,begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
-        let usize roots=view_source::lexical_roots(state,id,begin)?;
+        discard view_source::lexical_roots_with_budget(state,id,begin,deadline,ref mut compile_budget.fuel)?;
         return bindings::declare_view_with_budget(unit,state,source,begin,end,id,mutable,deadline,ref mut compile_budget.fuel);
     }
     if(value.typed){let usize id=context::as_value_with_budget(unit,state,value,begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -692,7 +692,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
         discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
         if(rhs.bottom){return .ok(256);}
         let usize id=view_source::capture_with_budget(unit,state,rhs,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-        let usize roots=view_source::lexical_roots(state,id,at)?;
+        discard view_source::lexical_roots_with_budget(state,id,at,deadline,ref mut compile_budget.fuel)?;
         return bindings::assign_view(unit,state,index,id,at);
     }
     let bool typed=state.bindings[index]!=0;let usize dst=state.names.registers[index];
