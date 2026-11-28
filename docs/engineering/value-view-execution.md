@@ -263,6 +263,10 @@ Standalone blocks also charge the opening and closing braces, including
 lexer work for trivia after either brace.
 If and switch lowering also meter the tokens they consume for branch delimiters,
 case patterns and payload bindings, including arms checked for diagnostics.
+Short-circuit Boolean lowering checks the deadline and prepays its slot and
+guard, the continuing operand's store and jump, the guard patch and skipped-edge
+jump, and the final slot read. A terminal operand shares the join and spends no
+Fuel for the store and jump that it omits.
 Switch lowering charges the CASE patches and the unmatched-case instruction.
 It also meters activation of a synthetic diagnostic subject and cleanup of a
 subject restored for unreachable-tail diagnosis.

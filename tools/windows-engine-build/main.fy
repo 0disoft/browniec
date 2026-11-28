@@ -27,6 +27,7 @@ import slice_result_source_origins as origins;
 import value_ir as values;
 import value_source_bindings as bindings;
 import value_source_control as branches;
+import value_source_boolean as boolean;
 import value_source_loops as loops;
 import value_view_bindings as view_bindings;
 import value_source_functions as formals;
@@ -1053,6 +1054,54 @@ fn void typed_expression_lookaheads(){
     while(i<16){assert(bytes::append(ref mut large,ref padding).is_ok);i+=1;}
     assert(bytes::append(ref mut large,b"*/.len;").is_ok);
     typed_expression_lookahead_budget(bytes::view(ref large),0);
+}
+
+fn void typed_boolean_compile_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    let usize left=switch(ir::boolean(ref mut unit.body,true,at)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var bindings::State state=bindings::empty();
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var usize fuel=2;
+    assert(switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==2 && unit.body.registers==1 && unit.body.count==1 && branches::mark(ref paths)==0);
+
+    fuel=3+164;
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let Result<boolean::Pending,errors::Error> stopped=boolean::begin_with_budget(
+        ref mut unit,ref state,ref mut paths,132,left,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(stopped){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==3+164 && unit.body.registers==1 && unit.body.count==1 && branches::mark(ref paths)==0);
+
+    let boolean::Pending pending=switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(fuel==0 && unit.body.registers==2 && unit.body.count==3 && branches::mark(ref paths)==1);
+    assert(unit.body.code[8]==18 && unit.body.code[16]==20);
+
+    var loops::State flow=loops::empty();
+    fuel=1;
+    assert(switch(boolean::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,pending,left,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==1 && unit.body.count==3 && branches::mark(ref paths)==1);
+}
+
+fn void typed_boolean_execution(){
+    let ref u8[] guest=b"module main;fn i32 main(){var n=0;let c=true || if(true){n+=1;return 0;}else{return 0;};if(c && n==0){return 42;}return 0;}";
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize id=checked_id(engine::compile_values(ref mut e,guest));
+    let usize instance=checked_id(engine::create_instance(ref mut e,id,4000000));
+    assert(checked_event(engine::prepare_value_instance(ref mut e,instance,1048576)).kind==4);
+    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,128));
+    assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,instance).is_ok && engine::release_program(ref mut e,id).is_ok);
+    assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
 }
 
 fn void typed_branch_compile_budget(){
@@ -3153,6 +3202,8 @@ fn i32 main(){
     typed_loop_transfer_cleanup_budget(true,false);
     typed_loop_transfer_cleanup_budget(false,false);
     typed_loop_transfer_cleanup_budget(false,true);
+    typed_boolean_compile_budget();
+    typed_boolean_execution();
     typed_branch_compile_budget();
     typed_standalone_block_budget();
     typed_block_lookahead_budget();

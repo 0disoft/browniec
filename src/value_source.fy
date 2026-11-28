@@ -1664,15 +1664,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
                 else if(request==9){context::intern_with_budget(unit,1,w.tag,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
                 else if(request==10){w.pending=boolean::begin_with_budget(unit,state,paths,w.operation,w.a,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;0}
                 else if(request==11){boolean::finish(unit,state,paths,flow,w.pending,w.number,w.at,deadline,ref mut compile_budget.fuel)?}
-                else if(request==12){
-                    let branches::Exit evaluated=branches::capture_with_budget(paths,state,true,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                    let usize selected=branches::select_with_budget(unit,state,paths,w.pending.entry,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                    let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,w.pending.guard,target,w.at)?;
-                    let usize skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;
-                    let branches::Exit skipped=branches::capture_with_budget(paths,state,false,skip,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                    let bool joined=branches::join_with_budget(unit,state,paths,ref evaluated,ref skipped,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                    let usize freed=looping::release_with_budget(paths,flow,w.pending.pool,w.at,deadline,ref mut compile_budget.fuel)?;
-                    ir::emit(ref mut unit.body,17,w.pending.slot,0,w.at)?}
+                else if(request==12){boolean::finish_terminal(unit,state,paths,flow,w.pending,w.at,deadline,ref mut compile_budget.fuel)?}
                 else if(request==13){if(view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){1}else{0}}
                 else if(request==16 || request==20){let usize f=function_id(state);let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
                     if(request==20){propagation::terminal(unit,w.left.exact,result,w.at)?}
@@ -1695,22 +1687,14 @@ fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_
 }
 
 fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value left,context::Value right,boolean::Pending pending,usize at){
-            let usize deadline=compile_budget.deadline;
-            if(right.bottom){
-                let branches::Exit evaluated=branches::capture_with_budget(paths,state,true,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                let usize selected=branches::select_with_budget(unit,state,paths,pending.entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,pending.guard,target,at)?;
-                let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
-                let branches::Exit skipped=branches::capture_with_budget(paths,state,false,skip,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                let bool joined=branches::join_with_budget(unit,state,paths,ref evaluated,ref skipped,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                let usize freed=looping::release_with_budget(paths,flow,pending.pool,at,deadline,ref mut compile_budget.fuel)?;
-                let usize result=ir::emit(ref mut unit.body,17,pending.slot,0,at)?;
-                return .ok(context::scalar(left.exact,result));
-            }
-            let usize b=context::as_scalar_with_budget(unit,state,right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-            let usize result=boolean::finish(unit,state,paths,flow,pending,b,at,deadline,ref mut compile_budget.fuel)?;
-            return .ok(context::scalar(left.exact,result));
-
+    let usize deadline=compile_budget.deadline;
+    if(right.bottom){
+        let usize result=boolean::finish_terminal(unit,state,paths,flow,pending,at,deadline,ref mut compile_budget.fuel)?;
+        return .ok(context::scalar(left.exact,result));
+    }
+    let usize b=context::as_scalar_with_budget(unit,state,right,at,deadline,ref mut compile_budget.fuel)?;
+    let usize result=boolean::finish(unit,state,paths,flow,pending,b,at,deadline,ref mut compile_budget.fuel)?;
+    return .ok(context::scalar(left.exact,result));
 }
 fn Result<context::Value,errors::Error> raw_binary_finish(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,context::Value left,context::Value right,u8 operation,usize a,usize at){
         let usize b=context::as_scalar_with_budget(unit,state,right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
