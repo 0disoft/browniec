@@ -88,11 +88,6 @@ fn Result<usize,errors::Error> slot(ref values::Program unit,ref State state,usi
     if(id>=state.next || !values::slot(unit,id,state.names.function)){return .err(invalid(at));}
     return .ok(id);
 }
-fn Result<bool,errors::Error> copyable(ref values::Program unit,usize id,usize at){
-    let properties::Plan plan=switch(source_properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(at));}
-    };return .ok(plan.properties[values::type_id(unit,id)].copyable);
-}
 // Opt-in belongs to the private source compiler; explicit IR helpers keep their
 // original cleanup behavior. Enabling cannot retroactively exempt live values.
 pub fn Result<usize,errors::Error> enable_results(ref values::Program unit,ref mut State state,usize at){
@@ -268,35 +263,44 @@ fn Result<usize,errors::Error> checked_binding(ref values::Program unit,ref Stat
 // supplied Dead destination. Every rejection leaves code/count/offsets/state intact.
 pub fn Result<usize,errors::Error> use_binding(ref mut values::Program unit,ref mut State state,
     usize index,usize destination,usize at){
-    let usize source=binding(unit,state,index,at)?;
-    let usize checked=slot(unit,state,destination,at)?;
-    if(((state.loop_roots)&(bit(source)|bit(destination)))!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
-    if(((state.reads|state.writes)&(bit(source)|bit(destination)))!=0 ||
-        (state.live&bit(source))==0 || ((state.live|state.maybe)&bit(destination))!=0 ||
-        unit.types[source]!=unit.types[destination]){return .err(invalid(at));}
-    let bool copied=copyable(unit,source,at)?;
-    if(unit.body.count>=256){return .err(errors::make(4,at));}
-    append(unit,if(copied){89}else{88},destination,source,at);
-    if(!copied){state.live^=bit(source);}state.live|=bit(destination);
-    result_handled(unit,state,source);result_pending(unit,state,destination);return .ok(destination);
+    var usize fuel=budget::unlimited();
+    return use_binding_with_budget(unit,state,index,destination,at,0,ref mut fuel);
 }
-// Publish an anonymous branch result into a preallocated Dead join slot. Each
-// independently selected CFG edge may use that same destination. Unlike a named
-// read, this always consumes the source, including whole-copyable values.
+pub fn Result<usize,errors::Error> use_binding_with_budget(ref mut values::Program unit,ref mut State state,
+    usize index,usize destination,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
+    let usize source=checked_binding(unit,state,index,at)?;
+    if(destination>=state.next || !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
+    return transfer(unit,state,destination,source,true,at,limited,deadline,fuel);
+}
+// An anonymous branch result always moves, including a whole-copyable value.
 pub fn Result<usize,errors::Error> move_value(ref mut values::Program unit,ref mut State state,
     usize destination,usize source,usize at){
-    let usize checked=slot(unit,state,source,at)?;
-    let usize valid=slot(unit,state,destination,at)?;
-    if(((state.loop_roots)&(bit(source)|bit(destination)))!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
-    if(((state.reads|state.writes)&(bit(source)|bit(destination)))!=0 ||
+    var usize fuel=budget::unlimited();
+    return move_value_with_budget(unit,state,destination,source,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> move_value_with_budget(ref mut values::Program unit,ref mut State state,
+    usize destination,usize source,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
+    if(source>=state.next || destination>=state.next || !values::slot(unit,source,state.names.function) ||
+        !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
+    return transfer(unit,state,destination,source,false,at,limited,deadline,fuel);
+}
+fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut State state,
+    usize destination,usize source,bool allow_copy,usize at,bool limited,usize deadline,ref mut usize fuel){
+    let usize operands=bit(source)|bit(destination);
+    if((state.loop_roots&operands)!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
+    if(((state.reads|state.writes)&operands)!=0 ||
         (state.live&bit(source))==0 || ((state.live|state.maybe)&bit(destination))!=0 ||
         unit.types[source]!=unit.types[destination]){return .err(invalid(at));}
-    let properties::Plan plan=switch(source_properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(at));}
-    };
+    let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
+    let bool copied=allow_copy && plan.properties[values::type_id(unit,source)].copyable;
     if(unit.body.count>=256){return .err(errors::make(4,at));}
-    append(unit,88,destination,source,at);
-    state.live^=bit(source);state.live|=bit(destination);
+    if(limited){discard budget::visit(fuel,deadline,at)?;}
+    append(unit,if(copied){89}else{88},destination,source,at);
+    if(!copied){state.live^=bit(source);}state.live|=bit(destination);
     result_handled(unit,state,source);result_pending(unit,state,destination);return .ok(destination);
 }
 // Replace the fixed lexical slot, or reinitialize it after a move. The RHS is

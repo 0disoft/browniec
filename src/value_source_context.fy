@@ -215,7 +215,7 @@ pub fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer:
 pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false};}
 
 pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut Join output,Value value,usize at){
+    ref mut Join output,Value value,usize at,usize deadline,ref mut usize fuel){
     if(value.bottom){return .err(wrong(at));}
     if(!value.nothing && value.exact==65 && (output.exact==64 || output.exact==65)){
         if(!output.have){output.destination=views::reserve(unit,ref mut state.views,at)?;
@@ -229,15 +229,15 @@ pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut 
     let u8 tag=unit.catalog.nodes[value.exact].first;
     if(!output.have){
         output.destination=if(scalar){ir::slot(ref mut unit.body,tag,at)?}
-            else{bindings::allocate(unit,state,value.exact,at)?};
+            else{bindings::allocate_with_budget(unit,state,value.exact,at,deadline,fuel)?};
         output.exact=value.exact;output.have=true;
     }
     if(scalar){let usize reg=as_scalar(unit,state,value,at)?;
         return ir::raw(ref mut unit.body,18,output.destination,reg,0,at);
     }
-    if(value.binding!=64){return bindings::use_binding(unit,state,value.binding,output.destination,at);}
+    if(value.binding!=64){return bindings::use_binding_with_budget(unit,state,value.binding,output.destination,at,deadline,fuel);}
     let usize id=as_value(unit,state,value,at)?;
-    return bindings::move_value(unit,state,output.destination,id,at);
+    return bindings::move_value_with_budget(unit,state,output.destination,id,at,deadline,fuel);
 }
 
 pub fn Result<Value,errors::Error> joined(ref mut values::Program unit,ref mut bindings::State state,

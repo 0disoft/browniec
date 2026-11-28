@@ -191,6 +191,12 @@ fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize millisecond
     let usize deadline=start+milliseconds*10000;
     let ref u8[] guest=b"module main;fn i32 main(){var b=bytes::empty();b=bytes::empty();_ = bytes::push(ref mut b,42);_ = b.copy();_ = bytes::copy(ref b.view()[0..]);_ = b.len();return 42;}";
     let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
+    let ref u8[] join_guest=b"module main;fn i32 main(){let b=if(false){bytes::empty()}else{let c=bytes::empty();c};_ = b;return 42;}";
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    assert(checked_id(engine::check_values(e,join_guest))>0);
+    let usize join_reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_advance_on_read(start,deadline,join_reads);};
+    expect_compile_timeout(engine::check_values(e,join_guest));
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_values(e,guest))>0);
     let usize check_reads=unsafe{bc_typed_test_clock_reads()};
@@ -1206,6 +1212,57 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_join_transfer_budget(bool named){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    let usize scalar=switch(context::intern(ref mut unit,1,1,0,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize exact=switch(context::intern(ref mut unit,5,context::byte(scalar),0,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(bindings::allocate(ref mut unit,ref mut state,exact,at).is_ok);
+    assert(bindings::allocate(ref mut unit,ref mut state,exact,at).is_ok);
+    assert(bindings::initialize(ref unit,ref mut state,0,at).is_ok);
+    var context::Value input=context::owned(exact,0);
+    if(named){
+        assert(bindings::declare(ref unit,ref mut state,b"n",0,1,0,exact).is_ok);
+        input.binding=0;
+    }
+    var context::Join output=context::Join{.exact=exact,.destination=1,.have=true};
+    var bindings::Auth auth=bindings::auth(at);
+    var budget::State meter=budget::empty();
+    var usize checkpoints=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,at).is_ok);
+        assert(bindings::advance_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
+        checkpoints+=1;
+    }
+    let usize cost=checkpoints+34*1024+66*16+1;
+    var usize fuel=cost-1;
+    assert(switch(context::publish(ref mut unit,ref mut state,ref mut output,input,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==0 && state.live==1);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints+101);};
+    let Result<usize,errors::Error> expired=context::publish(
+        ref mut unit,ref mut state,ref mut output,input,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==0 && state.live==1);
+
+    fuel=cost;
+    assert(context::publish(ref mut unit,ref mut state,ref mut output,input,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==1 && unit.body.code[0]==(if(named){89}else{88}));
+    assert(state.live==(if(named){3}else{2}));
+}
+
 fn void typed_assignment_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1704,6 +1761,8 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_join_transfer_budget(false);
+    typed_join_transfer_budget(true);
     typed_assignment_budget();
     typed_owner_slot_budget();
     typed_call_finish_budget(0);

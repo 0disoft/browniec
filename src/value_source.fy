@@ -1173,7 +1173,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
             if(s.kind==59){discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
         }else{
             if(yields && s.kind==125 && !value.nothing){
-                discard context::publish(unit,state,output,value,at)?;
+                discard context::publish(unit,state,output,value,at,deadline,ref mut compile_budget.fuel)?;
                 return .ok(walk::outcome(false,true));
             }
             if(!value.nothing){
