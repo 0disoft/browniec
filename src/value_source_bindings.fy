@@ -83,6 +83,10 @@ pub fn Result<usize,errors::Error> header_raw(ref values::Program unit,ref State
 pub fn Result<usize,errors::Error> authenticate(ref values::Program unit,ref State state,usize at){
     return header(unit,state,at);
 }
+pub fn Result<usize,errors::Error> authenticate_with_budget(ref values::Program unit,ref State state,
+    usize at,usize deadline,ref mut usize fuel){
+    return header_with_budget(unit,state,at,deadline!=0 || *fuel!=budget::unlimited(),deadline,fuel);
+}
 fn Result<usize,errors::Error> slot(ref values::Program unit,ref State state,usize id,usize at){
     let usize checked=header(unit,state,at)?;
     if(id>=state.next || !values::slot(unit,id,state.names.function)){return .err(invalid(at));}

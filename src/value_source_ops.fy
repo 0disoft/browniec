@@ -5,6 +5,7 @@ import value_properties as properties;
 import value_source_properties as source_properties;
 import errors as errors;
 import ir as ir;
+import metadata_budget as budget;
 
 pub struct Case { usize instruction; usize payload; }
 
@@ -14,11 +15,14 @@ fn u8 byte(usize value){var u8 result=0;var usize i=0;while(i<value){result+=1;i
 // Validate the same monotonic ledger as bindings before any allocation/emission.
 // Function ends are finalized by the caller after lowering the complete body.
 pub fn Result<properties::Plan,errors::Error> preflight(ref values::Program unit,ref bindings::State state,usize at){
+    var usize fuel=budget::unlimited();
+    return preflight_with_budget(unit,state,at,0,ref mut fuel);
+}
+fn Result<properties::Plan,errors::Error> preflight_with_budget(ref values::Program unit,ref bindings::State state,
+    usize at,usize deadline,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
-    let usize checked=bindings::authenticate(unit,state,at)?;
-    let properties::Plan plan=switch(source_properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(at));}
-    };
+    discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
     if(body.count>=256 || body.registers>128){return .err(errors::make(4,at));}
     let usize f=state.names.function;
     if(body.register_starts[f]>body.registers){
@@ -52,15 +56,24 @@ pub fn Result<usize,errors::Error> empty_buffer(ref mut values::Program unit,ref
 }
 pub fn Result<usize,errors::Error> scalar_value(ref mut values::Program unit,ref mut bindings::State state,
     usize register,usize exact_type,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
-    let usize checked=destination(ref plan,state,exact_type,at)?;
+    var usize fuel=budget::unlimited();
+    return scalar_value_with_budget(unit,state,register,exact_type,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> scalar_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize register,usize exact_type,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    let usize dst=destination(ref plan,state,exact_type,at)?;
     let properties::Node node=unit.catalog.nodes[exact_type];let usize f=state.names.function;
     if(node.kind!=1 || register>=unit.body.registers || register<unit.body.register_starts[f] ||
         unit.body.types[register]!=node.first || unit.body.slots[register] || unit.parameters[register]!=0 ||
         unit.body.array_parameters[register]!=0 || unit.body.record_parameters[register]!=0 ||
         unit.body.slice_parameters[register]!=0){return .err(invalid(at));}
-    let usize dst=bindings::allocate(unit,state,exact_type,at)?;
-    append(unit,97,dst,register,0,at);return bindings::initialize(unit,state,dst,at);
+    discard budget::visit(fuel,deadline,at)?;
+    // The proof admits a fresh scalar slot. Scalar initialization has no Result obligation.
+    unit.types[dst]=byte(exact_type+1);unit.functions[dst]=byte(f);
+    append(unit,97,dst,register,0,at);
+    state.next=dst+1;state.live|=bit(dst);
+    return .ok(dst);
 }
 pub fn Result<usize,errors::Error> scalar_read(ref mut values::Program unit,ref mut bindings::State state,usize source,usize at){
     let properties::Plan plan=preflight(unit,state,at)?;

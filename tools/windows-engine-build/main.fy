@@ -1267,6 +1267,54 @@ fn void typed_catalog_intern_budget(){
     assert(fuel==0 && unit.catalog.count==1 && unit.catalog.nodes[0].kind==1);
 }
 
+fn usize capture_auth_checkpoints(ref values::Program unit,ref bindings::State state,usize at){
+    var bindings::Auth auth=bindings::auth(at);
+    var budget::State meter=budget::empty();
+    var usize checkpoints=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,at).is_ok);
+        assert(bindings::advance_auth(unit,state,ref mut auth,ref mut meter).is_ok);
+        checkpoints+=1;
+    }
+    return checkpoints;
+}
+
+fn void typed_scalar_materialization_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,1,1,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,42,1,at).is_ok);
+    let context::Value input=context::scalar(0,0);
+    let usize checkpoints=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize cost=checkpoints+34*1024+66*16+1;
+    var usize fuel=cost-1;
+    assert(switch(context::as_value_with_budget(ref mut unit,ref mut state,input,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==1 && unit.body.code[8]==0 &&
+        unit.types[0]==0 && state.next==0 && state.live==0);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints+101);};
+    let Result<usize,errors::Error> expired=context::as_value_with_budget(
+        ref mut unit,ref mut state,input,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==1 && unit.body.code[8]==0 &&
+        unit.types[0]==0 && state.next==0 && state.live==0);
+
+    fuel=cost;
+    assert(switch(context::as_value_with_budget(ref mut unit,ref mut state,input,at,0,ref mut fuel)){
+        case .ok(id):{id==0}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==2 && unit.body.code[8]==97);
+    assert(unit.types[0]==1 && state.next==1 && state.live==1 && state.pending==0);
+}
+
 fn void typed_named_capture_budget(bool copyable){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1278,14 +1326,7 @@ fn void typed_named_capture_budget(bool copyable){
     assert(bindings::initialize(ref unit,ref mut state,0,at).is_ok);
     assert(bindings::declare(ref unit,ref mut state,b"n",0,1,0,0).is_ok);
     var context::Value input=context::owned(0,0);input.binding=0;
-    var bindings::Auth auth=bindings::auth(at);
-    var budget::State meter=budget::empty();
-    var usize checkpoints=0;
-    while(!auth.done){
-        assert(budget::reset(ref mut meter,at).is_ok);
-        assert(bindings::advance_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
-        checkpoints+=1;
-    }
+    let usize checkpoints=capture_auth_checkpoints(ref unit,ref state,at);
     let usize cost=checkpoints+34*1024+66*16+1;
     var usize fuel=cost-1;
     assert(switch(context::as_value_with_budget(ref mut unit,ref mut state,input,at,0,ref mut fuel)){
@@ -1865,6 +1906,7 @@ fn i32 main(){
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     typed_catalog_intern_budget();
+    typed_scalar_materialization_budget();
     typed_named_capture_budget(true);
     typed_named_capture_budget(false);
     typed_join_transfer_budget(false);
