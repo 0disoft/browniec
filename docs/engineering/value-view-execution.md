@@ -244,6 +244,8 @@ including trivia following the statement terminator. Classic for-header
 lookahead charges each lexer visit across the initializer, condition and
 post-expression. While and for lowering use the same balance for header and
 body delimiters, including validation of a body reached only for diagnostics.
+If and switch lowering also meter the tokens they consume for branch delimiters,
+case patterns and payload bindings, including arms checked for diagnostics.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

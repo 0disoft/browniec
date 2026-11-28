@@ -404,14 +404,14 @@ fn void typed_nested_lowering_fuel(){
     let usize cost=allowance-remaining;
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
-    // Subtract the lexer visits on the inner semicolon and the outer return
-    // so the remaining allowance can end one unit short of a nested batch.
+    // Subtract the lexer visits on the inner semicolon, the branch close
+    // and the outer return to end one unit short of a nested batch.
     let ref u8[] tail=b";}return 0;}";
     var lexer::State cursor=lexer::empty();
     assert(lexer::next(tail,ref mut cursor).is_ok);
     var usize tail_fuel=budget::limit();
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
-    assert(lexer::next(tail,ref mut cursor).is_ok);
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     var lexer::State look=cursor;
     assert(lexer::next_metered(tail,ref mut look,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
@@ -465,6 +465,14 @@ fn void typed_statement_fuel(){
     let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
     typed_statement_terminator_fuel(returned,returned.len-tail.len);
     typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
+}
+
+fn void typed_branch_compile_budget(){
+    let ref u8[] conditional=b"module main;fn i32 main(){if(true){return 42;}else{return 0;} /* counted trivia */ }";
+    let ref u8[] selection=b"module main;fn i32 main(){switch(.some(1)){case .some(n):{return n+41;}case .none:{return 0;}} /* counted trivia */ }";
+    let ref u8[] tail=b"} /* counted trivia */ }";
+    typed_statement_terminator_fuel(conditional,conditional.len-tail.len);
+    typed_statement_terminator_fuel(selection,selection.len-tail.len);
 }
 
 fn void typed_loop_compile_budget(){
@@ -785,6 +793,7 @@ fn i32 main(){
     typed_nested_lowering_fuel();
     typed_statement_fuel();
     typed_loop_compile_budget();
+    typed_branch_compile_budget();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();

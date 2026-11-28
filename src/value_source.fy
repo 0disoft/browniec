@@ -745,44 +745,45 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_bud
 fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,usize validated_test){
+    let usize deadline=compile_budget.deadline;
     discard check_depth(compile_budget,depth,s.begin)?;
     let usize at=s.begin;let usize f=function_id(state);
     var usize test=validated_test;
     if(test==256){
-        discard lexer::next(source,s)?;
-        discard lexer::punctuation(source,s,40)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
         let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
         if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
-            discard lexer::punctuation(source,s,41)?;
+            discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_if_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
             if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
             return .ok(true);
         }
         test=context::as_scalar(unit,state,condition,at)?;
         if(register_type(unit,test)!=2){return .err(wrong(at));}
-        discard lexer::punctuation(source,s,41)?;
+        discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     }
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
-    discard lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool ended=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
-    discard lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     let branches::Exit left=exit_arm(unit,state,paths,ended,at)?;
     discard branches::select(unit,state,paths,entry,at)?;
     let usize alternative=position(unit);
     discard ir::patch(ref mut unit.body,guard,alternative,at)?;
     var bool terminal=false;
     if(yields || word(source,s,b"else")){
-        discard lexer::word(source,s,b"else")?;
+        discard lexer::word_with_budget(source,s,b"else",deadline,ref mut compile_budget.fuel)?;
         if(word(source,s,b"if")){
             terminal=conditional_paths(compile_budget,source,s,unit,state,table,plan,paths,flow,depth+1,output,yields,staged,false,256)?;
         }else{
-            discard lexer::punctuation(source,s,123)?;
+            discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
             terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
-            discard lexer::punctuation(source,s,125)?;
+            discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
         }
     }
     let branches::Exit right=exit_arm(unit,state,paths,terminal,at)?;
@@ -828,16 +829,18 @@ fn Result<bool,errors::Error> conditional(ref mut LowerBudget compile_budget,ref
 struct Arm { branches::Exit exit; usize instruction; u8 variant; }
 fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,ref mut context::Join output,bool yields,bool staged,bool discard_payload){
+    let usize deadline=compile_budget.deadline;
     let usize at=s.begin;let usize mark=name_count(state);
-    let usize keyword=lexer::word(source,s,b"case")?;let usize dot=lexer::punctuation(source,s,46)?;
+    discard lexer::word_with_budget(source,s,b"case",deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
     let bool option=unit.catalog.nodes[values::type_id(unit,subject)].kind==5;
     let bool positive=word(source,s,if(option){b"some"}else{b"ok"});
     if(!positive && !word(source,s,if(option){b"none"}else{b"err"})){return .err(wrong(s.begin));}
-    let u8 variant=if(positive){1}else{0};let usize name=lexer::next(source,s)?;
+    let u8 variant=if(positive){1}else{0};discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let ops::Case branch=ops::case_value(unit,state,subject,variant,at)?;
     let usize release=bindings::drop(unit,state,subject,at)?;
     if(branch.payload!=16){
-        let usize open=lexer::punctuation(source,s,40)?;
+        discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         if(s.kind!=2){return .err(errors::make(2,s.begin));}
         let usize begin=s.begin;let usize end=s.end;
         if(word(source,s,b"_")){let usize handled=bindings::handle(unit,state,branch.payload,at)?;
@@ -851,25 +854,29 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
                 let usize bound=locals::declare(ref mut state.names,begin,end,value,false)?;
             }else{let usize bound=bindings::declare(unit,state,source,begin,end,branch.payload,type)?;}
         }
-        let usize capture=lexer::next(source,s)?;let usize close=lexer::punctuation(source,s,41)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     }
-    let usize colon=lexer::punctuation(source,s,58)?;let usize brace=lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,58,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
-    let usize close=lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(!terminal){let usize released=bindings::leave_scope(unit,state,mark,at)?;}
     let branches::Exit exit=exit_arm(unit,state,paths,terminal,at)?;
     return .ok(Arm{.exit=exit,.instruction=branch.instruction,.variant=variant});
 }
 fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
+    let usize deadline=compile_budget.deadline;
     discard check_depth(compile_budget,depth,s.begin)?;let usize at=s.begin;
-    let usize keyword=lexer::next(source,s)?;let usize open=lexer::punctuation(source,s,40)?;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
     if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
-        discard lexer::punctuation(source,s,41)?;
+        discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
         discard check_dead_switch_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output.exact,yields,staged)?;
         if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
         return .ok(true);
@@ -877,8 +884,8 @@ fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget
     if(value.nothing || value.exact>=unit.catalog.count ||
         (unit.catalog.nodes[value.exact].kind!=5 && unit.catalog.nodes[value.exact].kind!=6)){return .err(wrong(at));}
     let usize subject=context::as_value(unit,state,value,at)?;
-    discard lexer::punctuation(source,s,41)?;
-    discard lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     return selection_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
 }
 
@@ -886,13 +893,14 @@ fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,
     ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,bool discard_payload,usize at){
+    let usize deadline=compile_budget.deadline;
     let usize pool_mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
     let Arm first=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     let usize reset=branches::select(unit,state,paths,entry,at)?;
     let usize next=position(unit);let usize patched=ops::patch_case(unit,first.instruction,next,at)?;
     let Arm second=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     if(first.variant==second.variant){return .err(wrong(at));}
-    let usize end=lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     let usize failure=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize failed=ops::patch_case(unit,second.instruction,failure,at)?;
     let bool result=branches::join(unit,state,paths,ref first.exit,ref second.exit,at)?;
@@ -903,10 +911,10 @@ fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,
     }
     let usize freed=looping::release(paths,flow,pool_mark,at)?;return .ok(result);
 }
-fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::State s){
+fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::State s,usize deadline,ref mut usize fuel){
     var lexer::State look=lexer::snapshot(s);
-    discard lexer::word(source,ref mut look,b"case")?;
-    discard lexer::punctuation(source,ref mut look,46)?;
+    discard lexer::word_with_budget(source,ref mut look,b"case",deadline,fuel)?;
+    discard lexer::punctuation_with_budget(source,ref mut look,46,deadline,fuel)?;
     if(word(source,ref look,b"some") || word(source,ref look,b"none")){return .ok(true);}
     if(word(source,ref look,b"ok") || word(source,ref look,b"err")){return .ok(false);}
     return .err(wrong(look.begin));
@@ -915,12 +923,13 @@ fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::S
 fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize f,usize depth,usize subject_type,usize exact,bool yields,bool staged){
+    let usize deadline=compile_budget.deadline;
     let usize at=s.begin;
-    discard lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool unknown=subject_type==64;
     if(!unknown && (subject_type>=unit.catalog.count ||
         (unit.catalog.nodes[subject_type].kind!=5 && unit.catalog.nodes[subject_type].kind!=6))){return .err(wrong(at));}
-    let bool option=if(unknown){dead_switch_is_option(source,s)?}else{false};
+    let bool option=if(unknown){dead_switch_is_option(source,s,deadline,ref mut compile_budget.fuel)?}else{false};
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
