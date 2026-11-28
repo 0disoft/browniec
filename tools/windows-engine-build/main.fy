@@ -1863,6 +1863,59 @@ fn void typed_call_finish_budget(usize stop){
     }
 }
 
+fn void typed_view_call_finish_budget(u8 scenario){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,0,0,at).is_ok);
+    let usize before=unit.body.count;
+    var signatures::Table table=signatures::empty();
+    table.return_slice_inputs[0]=1;
+    var formals::Plan plan=formals::Plan{.results=[0;16],.parameters=[0;128]};
+    plan.results[0]=66;
+    let usize[1] arguments=[224];
+    let usize[1] captures=[17];
+    let usize batch=budget::limit();
+    let usize reservation=143+2+1;
+    let usize authentication=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize close_cost=authentication+16+1+65;
+    let usize exact=9*batch+reservation+34*1024+66*16+close_cost;
+    var usize fuel=if(scenario==1){batch+reservation-1}else{exact};
+    let usize deadline=if(scenario>=2){100000000}else{0};
+    if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,1+reservation);};}
+    if(scenario==3){
+        // Finish CALL and its type proof, then stop at the last CLOSE checkpoint.
+        unsafe{bc_typed_test_expire_on_read(deadline,6+reservation+34+66+authentication+16+1);};
+    }
+    let Result<context::Value,errors::Error> result=calls::finish_with_budget(
+        ref mut unit,ref mut state,ref table,ref plan,0,ref arguments,ref captures,1,true,at,deadline,ref mut fuel);
+    if(scenario>=2){unsafe{bc_typed_test_restore_clock();};}
+    if(scenario==1 || scenario==2){
+        assert(switch(result){case .ok(_):{false}case .err(e):{
+            if(scenario==1){e.kind==4 && e.offset==at}else{e.kind==errors::deadline_kind()}
+        }});
+        assert(fuel==(if(scenario==1){0}else{exact-batch-reservation+1}));
+        assert(unit.body.count==before && unit.body.call_count==0 && state.live==1);
+        assert(view_bindings::live(ref state.views,0) && !view_bindings::live(ref state.views,1));
+        return;
+    }
+    assert(unit.body.call_count==1 && unit.body.code[before*8]==114 && state.live==1);
+    assert(view_bindings::retainable(ref state.views,1) && view_bindings::local_roots(ref state.views,1)==1);
+    if(scenario==3){
+        assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+        assert(fuel==3*batch+66 && unit.body.count==before+1 && view_bindings::live(ref state.views,0));
+        return;
+    }
+    assert(switch(result){case .ok(v):{view_source::reference(v) && v.value==1}case .err(_):{false}});
+    assert(fuel==0 && unit.body.count==before+2 && unit.body.code[(before+1)*8]==109);
+    assert(!view_bindings::live(ref state.views,0));
+}
+
 fn void typed_buffer_finish_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -2339,6 +2392,10 @@ fn i32 main(){
     typed_call_finish_budget(5);
     typed_call_finish_budget(6);
     typed_call_finish_budget(41);
+    typed_view_call_finish_budget(0);
+    typed_view_call_finish_budget(1);
+    typed_view_call_finish_budget(2);
+    typed_view_call_finish_budget(3);
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);

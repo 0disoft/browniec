@@ -333,8 +333,16 @@ pub fn Result<usize,errors::Error> formal(ref mut values::Program unit,ref mut S
 // descriptor pins even an anonymous actual until the last returned alias closes.
 pub fn Result<usize,errors::Error> call_result(ref mut values::Program unit,ref mut State state,
     usize actual_view,usize at){
-    let usize mask=roots(state,actual_view,at)?;let usize f=authenticate(unit,state,at)?;
-    let usize dst=free(state,at)?;represent(state,dst,mask);
+    var usize fuel=budget::unlimited();
+    return call_result_with_budget(unit,state,actual_view,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> call_result_with_budget(ref values::Program unit,ref mut State state,
+    usize actual_view,usize at,usize deadline,ref mut usize fuel){
+    let usize mask=roots(state,actual_view,at)?;
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let usize dst=free_with_budget(state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
+    represent(state,dst,mask);
     represent_retention(state,dst,mask,mask);return .ok(dst);
 }
 // Detach only the compile-time descriptor. No allocation may occur between this

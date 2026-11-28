@@ -64,7 +64,7 @@ fn Result<Reserved,errors::Error> reserve_result(ref mut values::Program unit,re
         let usize input=table.return_slice_inputs[target] as usize;
         if(input==0 || input>count){return .err(wrong(at));}let usize selected=input-1;
         if(selected>=count || arguments[selected]<224 || arguments[selected]>=240){return .err(wrong(at));}
-        let usize view=views::call_result(unit,ref mut state.views,arguments[selected]-224,at)?;
+        let usize view=views::call_result_with_budget(unit,ref mut state.views,arguments[selected]-224,at,deadline,fuel)?;
         returned=view_source::value(view,64);
     }else if(result!=0 && unit.catalog.nodes[result-1].kind!=1){extended=true;
         returned=context::owned(result-1,bindings::allocate_with_budget(unit,state,result-1,at,deadline,fuel)?);
@@ -109,7 +109,7 @@ pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::P
         let bool done=advance_finish(unit,plan,ref proof,arguments,captures,ref mut w,ref mut meter)?;let u8 request=w.request;
         if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,count,has_values,at,deadline,fuel)?;w.returned=prepared.returned;w.extended=prepared.extended;}
             else if(request==2){proof=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;}
-            else if(request==3){let usize closed=bindings::close_view(unit,state,captures[w.row]-17,at)?;}
+            else if(request==3){discard bindings::close_view_with_budget(unit,state,captures[w.row]-17,at,deadline,fuel)?;}
             else if(request==4){let usize handled=bindings::handle(unit,state,captures[w.row],at)?;}
             else if(request==5){let usize id=captures[w.row];if(proof.properties[values::type_id(unit,id)].copyable){let usize dropped=bindings::drop(unit,state,id,at)?;}
                 else{let usize consumed=bindings::consume(unit,state,id,at)?;}}
