@@ -755,15 +755,27 @@ fn Result<branches::Exit,errors::Error> exit_arm(ref mut values::Program unit,re
 
 
 
+fn Result<usize,errors::Error> save_control_entry(ref mut LowerBudget compile_budget,
+    ref u8[] source,ref lexer::State s,ref bindings::State state,
+    ref vec::Vec<bindings::Snapshot> paths,ref mut vec::Vec<bindings::Snapshot> saved){
+    let usize parent=compile_budget.working;
+    let usize deadline=compile_budget.deadline;
+    if(context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?){
+        let usize available=branches::working_after_snapshots(paths,parent);
+        discard branches::save_with_budget(saved,state,s.begin,deadline,available,ref mut compile_budget.fuel)?;
+        compile_budget.working=branches::working_after_snapshots(saved,parent);
+    }
+    return .ok(parent);
+}
+
 fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     let usize parent_working=compile_budget.working;
-    let usize working=branches::working_after_snapshots(saved,parent_working);
     var vec::Vec<bindings::Snapshot> fork_paths=fork_diagnostic_paths(
-        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,working)?;
+        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,parent_working)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -788,18 +800,19 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
         discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
-        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save_with_budget(ref mut saved,state,s.begin,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
+        let usize parent=save_control_entry(compile_budget,source,s,state,paths,ref mut saved)?;
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_if_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
             if(diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
+            compile_budget.working=parent;
             return .ok(true);
         }
         test=context::as_scalar_with_budget(unit,state,condition,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         if(register_type(unit,test)!=2){return .err(wrong(at));}
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
+        compile_budget.working=parent;
     }
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
     let usize mark=branches::mark(paths);let usize entry=branches::save_with_budget(paths,state,at,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;
@@ -906,13 +919,13 @@ fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
-    let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-    if(needs_entry){discard branches::save_with_budget(ref mut saved,state,s.begin,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
+    let usize parent=save_control_entry(compile_budget,source,s,state,paths,ref mut saved)?;
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
         discard check_dead_switch_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output.exact,yields,staged)?;
         if(diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
+        compile_budget.working=parent;
         return .ok(true);
     }
     if(value.nothing || value.exact>=unit.catalog.count ||
@@ -920,7 +933,9 @@ fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget
     let usize subject=context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
-    return selection_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
+    let Result<bool,errors::Error> arms=selection_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,diagnose_tail,false,at);
+    compile_budget.working=parent;
+    return arms;
 }
 
 fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -970,9 +985,8 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     let usize parent_working=compile_budget.working;
-    let usize working=branches::working_after_snapshots(saved,parent_working);
     var vec::Vec<bindings::Snapshot> fork_paths=fork_diagnostic_paths(
-        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,working)?;
+        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,parent_working)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1050,10 +1064,9 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         }
     }
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
-    if(!classic && diagnose_tail){
-        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save_with_budget(ref mut entry,state,s.begin,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
-    }
+    let usize parent=if(!classic && diagnose_tail){
+        save_control_entry(compile_budget,source,s,state,paths,ref mut entry)?
+    }else{compile_budget.working};
     let usize head=position(unit);let usize level=looping::begin_with_budget(unit,state,paths,flow,head,classic,at,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;
     if(classic){discard headers::pure_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;}
     var usize test=0;
@@ -1066,11 +1079,11 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
-            let usize working=branches::working_after_snapshots(ref entry,compile_budget.working);
-            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,working,ref mut compile_budget.fuel)?;
+            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
             let bool continues=looping::finish_with_budget(unit,state,paths,flow,128,256,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
             discard looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
+            compile_budget.working=parent;
             return .ok(!continues);
         }
         test=context::as_scalar_with_budget(unit,state,condition,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1097,11 +1110,11 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             let usize repeated=looping::repeat_with_budget(unit,state,paths,flow,at,deadline,ref mut compile_budget.fuel)?;
         }
     }
-    let usize working=branches::working_after_snapshots(ref entry,compile_budget.working);
-    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,working,ref mut compile_budget.fuel)?;
+    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
     discard looping::finish_with_budget(unit,state,paths,flow,condition,guard,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
     let usize released=looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
+    compile_budget.working=parent;
     return .ok(false);
 }
 fn Result<usize,errors::Error> emit_return(ref mut LowerBudget compile_budget,

@@ -10,6 +10,7 @@ import host_catalog as host_catalog;
 import std::bytes as bytes;
 import std::vec as vec;
 import std::process as process;
+import std::io as io;
 import value_source as value_source;
 import value_program as value_program;
 import value_frame_layout as frame_layout;
@@ -3418,7 +3419,7 @@ fn void typed_origin_deadline(){
     assert(fuel==0 && table.return_slice_inputs[0]==0);
 }
 
-@effects(filesystem)
+@effects(console,filesystem)
 fn void typed_policy_working(usize argument,bool fits,ref u8[] guest){
     let policies::Policy policy=switch(config::read_policy(argument)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3427,12 +3428,12 @@ fn void typed_policy_working(usize argument,bool fits,ref u8[] guest){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     if(fits){
-        assert(engine::check_value_input(ref e,guest).is_ok);
-        let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
+        discard expect_compile_working(engine::check_value_input(ref e,guest),true,guest);
+        let usize program=expect_compile_working(engine::compile_value_input(ref mut e,guest),true,guest);
         assert(program==1 && engine::release_program(ref mut e,program).is_ok);
     }else{
-        expect_compile_working_limit(engine::check_value_input(ref e,guest));
-        expect_compile_working_limit(engine::compile_value_input(ref mut e,guest));
+        discard expect_compile_working(engine::check_value_input(ref e,guest),false,guest);
+        discard expect_compile_working(engine::compile_value_input(ref mut e,guest),false,guest);
         assert(switch(engine::program_memory(ref e)){
             case .ok(v):{v.program_bytes==0 && v.program_peak==0}
             case .err(_):{false}
@@ -3443,11 +3444,25 @@ fn void typed_policy_working(usize argument,bool fits,ref u8[] guest){
     assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
 }
 
-fn void expect_compile_working_limit(Result<usize,engine::Error> result){
-    assert(switch(result){
-        case .ok(_):{false}
-        case .err(e):{e.status==8 && e.diagnostic.code.kind==errors::memory_limit_kind()}
-    });
+@effects(console)
+fn usize expect_compile_working(Result<usize,engine::Error> result,bool fits,ref u8[] guest){
+    switch(result){
+        case .ok(n):{if(fits){return n;}}
+        case .err(e):{
+            if(!fits && e.status==8 && e.diagnostic.code.kind==errors::memory_limit_kind()){return 0;}
+            discard io::write_stderr("Engine status ");
+            discard io::write_stderr_usize(e.status as usize);
+            discard io::write_stderr(", diagnostic ");
+            discard io::write_stderr_usize(e.diagnostic.code.kind as usize);
+            discard io::write_stderr(", offset ");
+            discard io::write_stderr_usize(e.diagnostic.code.offset);
+            discard io::write_stderr("\n");
+        }
+    };
+    discard io::write_stderr_bytes(guest);
+    discard io::write_stderr("\n");
+    assert(false);
+    return 0;
 }
 
 @effects(filesystem)
@@ -3671,7 +3686,7 @@ fn void typed_compilation_slot(ref mut engine::Engine e,ref manifests::Project p
     unsafe{bc_typed_test_restore_clock();};
 }
 
-@effects(filesystem)
+@effects(console,filesystem)
 fn i32 main(){
     typed_policy_token_limit();
     typed_policy_depth_limit();
@@ -3696,6 +3711,15 @@ fn i32 main(){
     typed_policy_working(18,false,block_first);
     typed_policy_working(17,true,branch_first);
     typed_policy_working(18,false,branch_first);
+    let ref u8[] condition=b"module main;fn i32 main(ref u8[] data){if(if(data.len==0){true}else{false}){return 42;}return 77;}";
+    let ref u8[] selection=b"module main;fn i32 main(ref u8[] data){switch(.some(if(data.len==0){42}else{77})){case .some(n):{return n;}case .none:{return 0;}}}";
+    let ref u8[] terminal_loop=b"module main;fn i32 main(ref u8[] data){while(if(data.len==0){return 42;}else{return 77;}){break;}}";
+    typed_policy_working(17,true,condition);
+    typed_policy_working(18,false,condition);
+    typed_policy_working(17,true,selection);
+    typed_policy_working(18,false,selection);
+    typed_policy_working(19,true,terminal_loop);
+    typed_policy_working(20,false,terminal_loop);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
