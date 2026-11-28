@@ -143,10 +143,12 @@ def check_output_table(exe, identity, host_check, host_run, project_host_check, 
     project = ROOT / 'examples/projects/hello/project.json'
     shipping = ROOT / 'examples/shipping-fee.brc'
     sources = {'check': [answer], 'run': [answer], 'eval-i32': [identity, 41],
-               'test-i32': [shipping, shipping.with_suffix('.csv')]}
+               'test-i32': [shipping, shipping.with_suffix('.csv')],
+               'catalog-diff': [host_check[3], host_check[3], '--deny-new-write']}
     tokens = {'--version': b'Brownie C experimental:', 'check': b'checked',
               'run': b'return_i32=77', 'eval-i32': b'return_i32=41',
               'test-i32': b'test-i32: 2 cases passed',
+              'catalog-diff': b'no new write declarations',
               'inspect': b'Brownie C private IR diagnostics;'}
     rows = json.loads((ROOT / 'docs-site/cli-output.json').read_bytes())
     for row in rows:
@@ -475,6 +477,54 @@ def check_host_project_input(exe, check_args, run_args):
         error = check_json(exe, check_args, 3, version=2)
         assert error['kind'] == 'type' and error['location']['path'] == 'app.brc', error
     print('PASS: project guest bytes reach catalog-bound requests from files, stdin and empty input')
+
+
+def check_catalog_diff(exe, catalog, folder):
+    original = json.loads(catalog.read_bytes())
+    read = original['imports'][0]
+    old = folder / 'catalog-old.json'
+    new = folder / 'catalog-new.json'
+    args = ['catalog-diff', old, new, '--deny-new-write']
+    clear = b'no new write declarations\n'
+    finding = b'host::example::check\n'
+
+    def write(path, entries):
+        imports = [dict(entry, id=index) for index, entry in enumerate(entries)]
+        path.write_text(json.dumps(dict(original, imports=imports)), encoding='utf-8')
+
+    def expect(code, stdout):
+        ran = invoke(exe, args, code)
+        assert ran.stdout == stdout and not ran.stderr, ran
+
+    write(old, [read])
+    new.write_text(json.dumps(original, indent=4).replace('"check"', r'"\u0063heck"'), encoding='utf-8')
+    expect(0, clear)
+    write(new, [dict(read, effect='write')])
+    expect(4, finding)
+    write(old, [])
+    expect(4, finding)
+
+    writer = dict(read, effect='write')
+    earlier = dict(read, module='host::example0', symbol='added')
+    write(old, [writer])
+    write(new, [earlier, writer])
+    expect(0, clear)
+    write(old, [])
+    write(new, [dict(earlier, effect='write'), writer])
+    expect(4, b'host::example0::added\n' + finding)
+    write(new, [read])
+    expect(0, clear)
+
+    new.write_bytes(b'{}')
+    invalid = invoke(exe, args, 2)
+    assert not invalid.stdout and b'usage' in invalid.stderr, invalid
+    new.unlink()
+    missing = invoke(exe, args, 7)
+    assert not missing.stdout and b'input_io' in missing.stderr, missing
+    for bad in (args[:-1], [*args, '--json']):
+        invalid = invoke(exe, bad, 2)
+        assert not invalid.stdout and b'usage' in invalid.stderr, invalid
+    print('PASS: catalog write changes by decoded name, stable across reassigned IDs')
 
 
 def check_host_catalog(exe, args):
@@ -1378,10 +1428,17 @@ def main():
     parser.add_argument('--adapter-exe', type=Path, help='Built tools/runtime-engine/adapter-fixture.c')
     parser.add_argument('--stdin-deadline-only', action='store_true',
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
+    parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog write comparisons')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
     adapter = settings.adapter_exe.resolve(strict=True) if settings.adapter_exe else None
     print(f'CLI SHA-256: {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+
+    if settings.catalog_diff_only:
+        with TemporaryDirectory(prefix='browniec-catalog-') as temp:
+            folder = Path(temp)
+            check_catalog_diff(exe, make_host_check(folder)[3], folder)
+        return
 
     if settings.stdin_deadline_only:
         with TemporaryDirectory(prefix='browniec-stdin-') as temp:
@@ -1405,6 +1462,7 @@ def main():
             adapter_dir = Path(temp) / 'process-adapter'
             adapter_dir.mkdir()
             check_process_adapter(exe, adapter, adapter_dir)
+        check_catalog_diff(exe, host_check[3], Path(temp))
         check_host_catalog(exe, host_check)
         check_host_project(exe, project_host_check, project_host_run)
         check_host_project_input(exe, project_host_check, project_host_run)

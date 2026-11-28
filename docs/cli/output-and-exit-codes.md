@@ -31,6 +31,11 @@ reports the one-based row, expected result and actual result. A guest failure
 reports the row and the same diagnostic and exit code as `eval-i32`. Invalid
 case rows and batch allowance violations use exit 2.
 
+`catalog-diff OLD NEW --deny-new-write` writes text to stdout. A clean check
+prints `no new write declarations` and exits 0. A denied check prints one decoded
+qualified name per line in catalog order and exits 4. Invalid arguments or
+catalogs exit 2, and file or output I/O failures exit 7.
+
 The private typed-source compiler additionally uses diagnostic kind 18,
 `must_use_result`, with the compile-error exit class 3. It identifies an unhandled
 Result at scope/return/overwrite and early propagation boundaries independently

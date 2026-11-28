@@ -16,6 +16,7 @@
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
+| browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows, two local catalog files, no guest or host execution |
 | browniec check --project FILE | Check an explicit source map and its named entry | Windows, zero-argument i32 entry, empty requirements |
 | browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE | Verify a project and its typed host imports | Windows, public i32 entry, text or JSON |

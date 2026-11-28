@@ -219,6 +219,15 @@ the CLI contract checker alongside the existing locked release binary.
 The local Engine receipt is
 `build/runtime-engine/20261120T155908271691Z/receipt.json`.
 
+## Host catalog write changes
+
+On Windows, run `browniec catalog-diff OLD NEW --deny-new-write` before deploying
+a catalog. Both files use the strict [host catalog format](../engineering/host-catalog.md).
+New write declarations and read-to-write transitions are compared by decoded
+qualified name. Whitespace, JSON escapes and reassigned import IDs do not
+affect this check. It reads only the two catalogs and starts no guest or host
+code. Runtime grants are outside this comparison.
+
 ## Single-source guest input
 
 On Windows, `run SOURCE --input FILE` and `run SOURCE --stdin` select

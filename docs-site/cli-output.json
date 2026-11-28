@@ -511,6 +511,17 @@
     ]
   },
   {
+    "command": "catalog-diff",
+    "arguments": "OLD NEW --deny-new-write",
+    "formats": [
+      {
+        "option": "",
+        "channel": "stdout",
+        "schema": null
+      }
+    ]
+  },
+  {
     "command": "test-i32",
     "arguments": "SOURCE CASES [--fuel N]",
     "formats": [
