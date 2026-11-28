@@ -91,8 +91,9 @@ pub fn usize owner_vector_bytes(){return 8*unsafe{width_raw()};}
 pub fn Result<usize,errors::Error> fixed_reservation(ref programs::Program program){
     if(!programs::present(program)){return .err(errors::make(5,0));}
     let ref ir::Program body=ref programs::code(program).body;
-    let lists::Requirement list=lists::requirement(body)?;
-    let places::Requirement place=places::requirement(body)?;
+    let ref programs::Scratch scratch=programs::scratch(program);
+    let ref lists::Requirement list=ref scratch.list;
+    let ref places::Requirement place=ref scratch.place;
     let vec::Vec<arrays::State> empty_arrays_State=vec::empty<arrays::State>();
     let vec::Vec<slices::State> empty_slices_State=vec::empty<slices::State>();
     let vec::Vec<borrowed::Frames> empty_borrowed_Frames=vec::empty<borrowed::Frames>();
@@ -110,7 +111,7 @@ pub fn Result<usize,errors::Error> fixed_reservation(ref programs::Program progr
         vector_bytes(unsafe{ref empty_borrowed_Frames as ptr void},1)+vector_bytes(unsafe{ref empty_authority_State as ptr void},1)+
         vector_bytes(unsafe{ref empty_calls_Bindings as ptr void},1)+vector_bytes(unsafe{ref empty_children_Bindings as ptr void},1)+vector_bytes(unsafe{ref empty_records_State as ptr void},1)+
         vector_bytes(unsafe{ref empty_i64 as ptr void},4096)+3*vector_bytes(unsafe{ref empty_usize as ptr void},32)+vector_bytes(unsafe{ref empty_i64 as ptr void},list.length)+list.bytes+
-        vector_bytes(unsafe{ref empty_usize as ptr void},place_words(ref place))+vector_bytes(unsafe{ref empty_frames_State as ptr void},1)+vector_bytes(unsafe{ref empty_roots_State as ptr void},1)+
+        vector_bytes(unsafe{ref empty_usize as ptr void},place_words(place))+vector_bytes(unsafe{ref empty_frames_State as ptr void},1)+vector_bytes(unsafe{ref empty_roots_State as ptr void},1)+
         vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},32)+vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},1)+2*vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},16)+
         vector_bytes(unsafe{ref empty_views_Pool as ptr void},if(view_runtime::present(body)){1}else{0});
     return .ok(fixed+owner_vector_bytes());
@@ -147,8 +148,9 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     let usize arena=if(aggregates){array_limit}else{0};
     let values::Budget budget=values::budget(program,arena,limits,fuel)?;
     let usize preparation=if(aggregates){1+arena}else{0};
-    let lists::Requirement list=lists::requirement(body)?;
-    let places::Requirement place=places::requirement(body)?;
+    let ref programs::Scratch scratch=programs::scratch(program);
+    let ref lists::Requirement list=ref scratch.list;
+    let ref places::Requirement place=ref scratch.place;
     if(fuel<budget.initial+preparation+list.cost+place.cost){return .err(errors::make(8,0));}
     discard check_prepare_deadline(deadline)?;
     let bytes::Buffer payload=if(aggregates){arrays::prepare(arena)?}else{bytes::empty()};
@@ -172,9 +174,9 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     let vec::Vec<usize> return_pcs=frame_words(0)?;
     let vec::Vec<usize> return_dsts=frame_words(0)?;
     let vec::Vec<usize> functions=frame_words(body.entry)?;
-    let vec::Vec<i64> list_cells=lists::prepare_values(ref list)?;
-    let bytes::Buffer list_scratch=lists::prepare_encoded(ref list)?;
-    let vec::Vec<usize> place_state=places::prepare_metered(ref place,fuel-preparation-list.cost)?;
+    let vec::Vec<i64> list_cells=lists::prepare_values(list)?;
+    let bytes::Buffer list_scratch=lists::prepare_encoded(list)?;
+    let vec::Vec<usize> place_state=places::prepare_metered(place,fuel-preparation-list.cost)?;
     var vec::Vec<frames::State> frame_state=vec::empty<frames::State>();
     var vec::Vec<roots::State> root_state=vec::empty<roots::State>();
     var vec::Vec<bytes::Buffer> frame_data=vec::empty<bytes::Buffer>();

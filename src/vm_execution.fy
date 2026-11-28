@@ -145,8 +145,9 @@ fn Result<i64,errors::Error> core_values(ref ir::Program p,usize fuel,
     ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,i64 argument){
     if(authority.len>1 || call_sites.len!=authority.len || child_bindings.len!=authority.len){return .err(errors::make(5,0));}
     if(authority.len==0 && reborrows::present(p)) { return .err(errors::make(5,0)); }
-    let lists::Requirement list_plan=lists::requirement(p)?;
-    let places::Requirement place_plan=places::requirement(p)?;
+    let bool typed=value_program::present(admitted);
+    let lists::Requirement list_plan=if(typed){value_program::scratch(admitted).list}else{lists::requirement(p)?};
+    let places::Requirement place_plan=if(typed){value_program::scratch(admitted).place}else{places::requirement(p)?};
     if(fuel<list_plan.cost+place_plan.cost){return .err(errors::make(8,0));}
     var vec::Vec<i64> list_cells=lists::prepare_values(ref list_plan)?;
     var bytes::Buffer list_scratch=lists::prepare_encoded(ref list_plan)?;

@@ -3293,21 +3293,31 @@ fn void typed_retention_fuel(){
     // Retention visits three catalog type rows and three comparisons, then
     // derives sixteen slots and aligns the single function before publication.
     let usize layout=typed_empty_catalog_fuel()+6+17;
-    var usize short=proof+layout-1;
+    // No list literal or aggregate place. The two place passes each visit every instruction.
+    let usize scratch=2*unit.body.count;
+    var usize exhausted=proof+unit.body.count-1;
+    assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exhausted)){
+        case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
+    });
+    assert(exhausted==unit.body.count-1);
+    var usize short=proof+scratch+layout-1;
     assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
     assert(short==0);
-    short=proof+layout+publication-1;
+    short=proof+scratch+layout+publication-1;
     assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
     assert(short==publication-1);
-    var usize exact=proof+layout+publication;
+    var usize exact=proof+scratch+layout+publication;
     let value_program::Program retained=switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exact)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     assert(exact==0 && value_program::present(ref retained));
+    let ref value_program::Scratch saved=value_program::scratch(ref retained);
+    assert(saved.list.length==0 && saved.list.bytes==0 && saved.list.cost==0);
+    assert(saved.place.width==0 && saved.place.cost==0);
 }
 
 fn void typed_proof_classification_fuel(){

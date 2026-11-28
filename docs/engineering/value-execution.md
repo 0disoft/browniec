@@ -89,6 +89,13 @@ checks between copy chunks. A stop during setup discards unpublished owners.
 The Engine commits the payload debit, Program pin and configured Instance ID
 only after preparation succeeds and the final deadline check passes.
 
+Typed Program retention derives the array-list and pending-place scratch plans
+from verified code once, under the compile Fuel and deadline. The immutable
+snapshot stores both plans. Engine reservation, Instance preparation and
+synchronous typed execution use those same plans. The private Engine previously
+ran each planner twice per Instance. Scratch backing remains invocation-owned
+and uses the existing runtime setup Fuel and memory prices.
+
 
 Existing ordinary opcode prices, public default256 and cap16000000 do not change.
 This private route adds an explicit controller charge of 65536 logical bytes and
