@@ -590,7 +590,9 @@ fn void typed_statement_fuel(){
     let usize capture_proof=scope_cleanup_fuel(0,0)-33;
     // The lexical proof visits the header, 16 roots, two names and both end markers.
     let usize lexical_proof=2+17+2+1;
-    typed_statement_terminator_fuel(view,view.len-tail.len,scope_cleanup_fuel(2,2)+capture_proof+lexical_proof);
+    // Rebinding with the same named root has no departing owner or loop carrier.
+    let usize replacement=capture_proof+2+2*16+1+2*65+1+2*16;
+    typed_statement_terminator_fuel(view,view.len-tail.len,scope_cleanup_fuel(2,2)+capture_proof+lexical_proof+replacement);
     let ref u8[] returned=b"module main;fn i32 main(){return 42; /* counted trivia */ }";
     let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
     typed_statement_terminator_fuel(returned,returned.len-tail.len,0);
@@ -1682,6 +1684,62 @@ fn void typed_view_join_budget(){
     assert(fuel==0 && state.views.reserved==0 && unit.body.count==before+1);
 }
 
+fn void typed_view_replacement_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,0,0,at).is_ok);
+    assert(view_bindings::call_result(ref mut unit,ref mut state.views,0,at).is_ok);
+    assert(bindings::close_view(ref mut unit,ref mut state,0,at).is_ok);
+    assert(bindings::declare_view(ref unit,ref mut state,b"v",0,1,1,true).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,1,0,0,at).is_ok);
+    assert(view_bindings::call_result(ref mut unit,ref mut state.views,0,at).is_ok);
+    assert(bindings::close_view(ref mut unit,ref mut state,0,at).is_ok);
+    state.tracking=true;
+
+    let usize before=unit.body.count;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize scans=1+3*16+2;
+    let usize property_fuel=34*1024+66*16;
+    let usize writes=2*65+1+2*16+19+1;
+    let usize cost=auth+scans+property_fuel+1+writes;
+    var usize fuel=cost-1;
+    assert(switch(bindings::assign_view_with_budget(ref mut unit,ref mut state,0,2,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==writes-1 && unit.body.count==before && state.next==2 && state.live==3);
+    assert(state.views.names[0]==2 && view_bindings::local_roots(ref state.views,1)==1 &&
+        view_bindings::local_roots(ref state.views,2)==2 && unit.types[2]==0);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+1+3*16+34+66+1);};
+    let Result<usize,errors::Error> expired=bindings::assign_view_with_budget(
+        ref mut unit,ref mut state,0,2,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==writes+1 && unit.body.count==before && state.next==2 && state.live==3);
+    assert(state.views.names[0]==2 && view_bindings::local_roots(ref state.views,1)==1 &&
+        view_bindings::local_roots(ref state.views,2)==2 && unit.types[2]==0);
+
+    fuel=cost;
+    assert(switch(bindings::assign_view_with_budget(ref mut unit,ref mut state,0,2,at,0,ref mut fuel)){
+        case .ok(id):{id==1}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==before+5 && state.next==3 && state.live==4);
+    assert(state.views.names[0]==2 && view_bindings::local_roots(ref state.views,1)==4 &&
+        view_bindings::retainable(ref state.views,1) && !view_bindings::live(ref state.views,2));
+    assert(unit.body.code[before*8]==109 && unit.body.code[(before+1)*8]==115 &&
+        unit.body.code[(before+2)*8]==88 && unit.body.code[(before+3)*8]==108 &&
+        unit.body.code[(before+4)*8]==90);
+}
+
 fn void typed_assignment_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -2273,6 +2331,7 @@ fn i32 main(){
     typed_join_transfer_budget(false);
     typed_join_transfer_budget(true);
     typed_view_join_budget();
+    typed_view_replacement_budget();
     typed_assignment_budget();
     typed_owner_slot_budget();
     typed_call_finish_budget(0);

@@ -693,7 +693,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
         if(rhs.bottom){return .ok(256);}
         let usize id=view_source::capture_with_budget(unit,state,rhs,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         discard view_source::lexical_roots_with_budget(state,id,at,deadline,ref mut compile_budget.fuel)?;
-        return bindings::assign_view(unit,state,index,id,at);
+        return bindings::assign_view_with_budget(unit,state,index,id,at,deadline,ref mut compile_budget.fuel);
     }
     let bool typed=state.bindings[index]!=0;let usize dst=state.names.registers[index];
     let usize type=if(typed){values::type_id(unit,(state.bindings[index] as usize)-1)}else{

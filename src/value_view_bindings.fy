@@ -295,19 +295,25 @@ pub fn Result<usize,errors::Error> move_to(ref mut values::Program unit,ref mut 
 }
 pub fn Result<usize,errors::Error> move_to_with_budget(ref mut values::Program unit,ref mut State state,
     usize source,usize destination,usize at,usize deadline,ref mut usize fuel){
-    let usize mask=roots(state,source,at)?;
+    discard roots(state,source,at)?;
     discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
-    let usize retained=retained_mask_of(state,source);
     if(destination>=16 || state.origins[destination]!=0){return .err(invalid(at));}
     discard capacity(unit,1,at)?;
     discard budget::visit(fuel,deadline,at)?;
     discard budget::charge(fuel,64,at)?;
+    emit_move(unit,state,source,destination,at);
+    return .ok(destination);
+}
+// The owning compiler may commit a previously proved CLOSE and MOVE together.
+pub fn void emit_move(ref mut values::Program unit,ref mut State state,
+    usize source,usize destination,usize at){
+    let usize mask=mask_of(state,source);
+    let usize retained=retained_mask_of(state,source);
     append(unit,108,destination,source,0,0,at);
     represent(state,destination,mask);represent_retention(state,destination,mask,retained);
     state.retained^=state.retained&bit(source);
     state.origins[source]=0;state.sets[source]=0;state.retained_sets[source]=0;
     var usize i=0;while(i<64){if(state.names[i] as usize==source+1){state.names[i]=byte(destination+1);}i+=1;}
-    return .ok(destination);
 }
 // Detach names on CLOSE so a reused Dead ID cannot revive a stale lexical name.
 // The owning layer retains the shared Table entry until lexical scope removal.
@@ -415,6 +421,11 @@ pub fn Result<usize,errors::Error> close_since(ref mut values::Program unit,ref 
 pub fn Result<usize,errors::Error> relocate(ref mut State state,usize source,usize destination,usize at){
     let usize checked=validate(state,at)?;
     if(source>=16 || destination>=16 || source==destination || pinned(state,destination)){return .err(invalid(at));}
+    relocate_admitted(state,source,destination);
+    return .ok(destination);
+}
+// A newly allocated owner slot cannot occur in an authenticated descriptor.
+pub fn void relocate_admitted(ref mut State state,usize source,usize destination){
     var usize i=0;while(i<16){if(live(state,i)){
         let usize roots=mask_of(state,i);let usize retained=retained_mask_of(state,i);
         if((roots&bit(source))!=0){
@@ -422,7 +433,7 @@ pub fn Result<usize,errors::Error> relocate(ref mut State state,usize source,usi
             let usize keep=if((retained&bit(source))!=0){(retained^bit(source))|bit(destination)}else{retained};
             represent(state,i,next);represent_retention(state,i,next,keep);
         }
-    }i+=1;}return .ok(destination);
+    }i+=1;}
 }
 
 // Read-only cursor: one descriptor/name/dependency per stage, no authority.

@@ -165,9 +165,12 @@ pub fn Result<usize,errors::Error> allocate_with_budget(ref mut values::Program 
     if(state.next==16){return .err(errors::make(4,at));}
     let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
     if(exact_type>=plan.count){return .err(invalid(at));}
+    return .ok(allocate_admitted(unit,state,exact_type));
+}
+fn usize allocate_admitted(ref mut values::Program unit,ref mut State state,usize exact_type){
     let usize id=state.next;
     unit.types[id]=byte(exact_type+1);unit.functions[id]=byte(state.names.function);
-    state.next=id+1;return .ok(id);
+    state.next=id+1;return id;
 }
 // Trusted lowering hook for an already admitted initializer/formal. It emits no
 // instruction. The parent must preflight its own operation before publishing it.
@@ -429,19 +432,10 @@ fn Result<usize,errors::Error> anonymous_drop(ref State state,usize owner,usize 
     if(((state.reads|state.writes)&bit(owner))!=0){return .err(invalid(at));}
     if((state.pending&bit(owner))!=0){return .err(errors::make(18,at));}return .ok(1);
 }
-fn usize other_roots(ref State state,usize except){
-    var usize roots=0;var usize i=0;while(i<16){
-        if(i!=except){roots|=views::local_roots(ref state.views,i);}i+=1;
-    }return roots;
-}
 fn Result<usize,errors::Error> anonymous_drops(ref State state,usize roots,usize at){
     var usize drops=0;var usize i=0;while(i<16){
         if((roots&bit(i))!=0){drops+=anonymous_drop(state,i,at)?;}i+=1;
     }return .ok(drops);
-}
-fn Result<usize,errors::Error> drop_anonymous(ref mut values::Program unit,ref mut State state,usize roots,usize at){
-    var usize fuel=budget::unlimited();
-    return drop_anonymous_until(unit,state,roots,at,0,ref mut fuel);
 }
 fn Result<usize,errors::Error> drop_anonymous_until(ref mut values::Program unit,ref mut State state,
     usize roots,usize at,usize deadline,ref mut usize fuel){
@@ -541,46 +535,76 @@ pub fn Result<usize,errors::Error> close_views_since_with_budget(ref mut values:
 // ID/mutability while replacing its descriptor; payload remains read-only.
 pub fn Result<usize,errors::Error> assign_view(ref mut values::Program unit,ref mut State state,
     usize index,usize source,usize at){
-    let usize checked=header(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return assign_view_with_budget(unit,state,index,source,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> assign_view_with_budget(ref mut values::Program unit,ref mut State state,
+    usize index,usize source,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(index>=state.names.count || state.views.names[index]==0 || !state.names.mutable[index]){return .err(invalid(at));}
     let usize destination=(state.views.names[index] as usize)-1;
-    let usize old_roots=views::roots(ref state.views,destination,at)?;
     let usize new_roots=views::roots(ref state.views,source,at)?;
-    var usize i=0;while(i<state.names.count){if(state.views.names[i] as usize==source+1){return .err(invalid(at));}i+=1;}
+    var usize i=0;while(i<state.names.count){
+        discard budget::visit(fuel,deadline,at)?;
+        if(state.views.names[i] as usize==source+1){return .err(invalid(at));}i+=1;
+    }
     let usize owners=views::local_roots(ref state.views,destination);
-    let usize kept=other_roots(state,destination);let usize departing=owners^(owners&kept);
-    let usize drops=anonymous_drops(state,departing,at)?;
-    // A fresh retained RHS needs a distinct scratch and cycling carrier: evaluate
-    // it completely before closing the old descriptor or retiring any owner.
+    var usize kept=0;i=0;while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if(i!=destination){kept|=views::local_roots(ref state.views,i);}i+=1;
+    }
+    let usize departing=owners^(owners&kept);
+    var usize dropping=0;var usize drops=0;i=0;
+    while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if((departing&bit(i))!=0){
+            discard budget::charge(fuel,state.names.count,at)?;
+            if(anonymous_drop(state,i,at)?!=0){dropping|=bit(i);drops+=1;}
+        }i+=1;
+    }
+    // Fresh retained RHS roots in a loop get distinct cycling carriers.
     var usize fresh=0;var usize carriers=0;
     if(state.tracking){
         let usize candidates=new_roots&views::retained_roots(ref state.views,source)&
             (state.live|state.maybe)&(~state.loop_roots);
         var usize root=0;while(root<16){
-            if((candidates&bit(root))!=0 && !named_owner(state,root)){fresh|=bit(root);carriers+=1;}
+            discard budget::visit(fuel,deadline,at)?;
+            if((candidates&bit(root))!=0){
+                discard budget::charge(fuel,state.names.count,at)?;
+                if(!named_owner(state,root)){fresh|=bit(root);carriers+=1;}
+            }
             root+=1;
         }
     }
     if(carriers>16-state.next || unit.body.count>256 || 2+drops+2*carriers>256-unit.body.count){
         return .err(errors::make(4,at));
     }
-    let usize closed=views::close(unit,ref mut state.views,destination,at)?;
+    if(carriers!=0){
+        // Header authentication proved the roots' types are existing Buffer rows.
+        discard source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
+    }
+    discard budget::visit(fuel,deadline,at)?;
+    // CLOSE and MOVE visit 64 names each. Each carrier writes one slot and two
+    // instructions and redirects 16 descriptors. Both root loops are bounded.
+    discard budget::charge(fuel,2*65+1+2*16+19*carriers+drops,at)?;
+    views::emit_close(unit,ref mut state.views,destination,at);
     var usize root=0;while(root<16){
         if((fresh&bit(root))!=0){
             let bool definite=(state.live&bit(root))!=0;
             let usize exact=values::type_id(unit,root);
-            let usize carrier=allocate(unit,state,exact,at)?;
+            let usize carrier=allocate_admitted(unit,state,exact);
             append(unit,115,carrier,0,at);
             append(unit,if(definite){88}else{129},carrier,root,at);
-            discard views::relocate(ref mut state.views,root,carrier,at)?;
+            views::relocate_admitted(ref mut state.views,root,carrier);
             if(definite){state.live^=bit(root)|bit(carrier);}
             else{state.maybe^=bit(root)|bit(carrier);}
         }
         root+=1;
     }
-    let usize moved=views::move_to(unit,ref mut state.views,source,destination,at)?;
+    views::emit_move(unit,ref mut state.views,source,destination,at);
     state.views.names[index]=byte(destination+1);
-    let usize dropped=drop_anonymous(unit,state,departing,at)?;return .ok(destination);
+    root=16;while(root>0){root-=1;if((dropping&bit(root))!=0){emit_drop(unit,state,root,false,at);}}
+    return .ok(destination);
 }
 // mark is names.count at scope entry. Admit the ENTIRE reverse cleanup before
 // any DROP/name removal, including late malformed bindings or full instruction IR.
