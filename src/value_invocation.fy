@@ -254,10 +254,10 @@ fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_
 @link_name("bc_value_invocation_drive")
 unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
 
-pub struct Outcome { u8 phase; i64 value; errors::Error error; }
+pub struct Outcome { u8 phase; bool cleanup_failed; i64 value; errors::Error error; }
 // phase: 0 pending, 1 returned, 2 guest failure, 3 cancelled, 4 invalid request.
 fn Outcome outcome(u8 phase,i64 value,errors::Error failure){
-    return Outcome{.phase=phase,.value=value,.error=failure};
+    return Outcome{.phase=phase,.cleanup_failed=false,.value=value,.error=failure};
 }
 pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
     if(state.cursor.done || visits==0 || visits>4096 || allowance==0 || !programs::present(program)){
@@ -322,7 +322,11 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
         loan,arena,payload,values_cleaned);
     cursor.done=true;cursor.predicate.op=0;
     *result=switch(drained){
-        case .err(e):{outcome(4,0,e)}
+        case .err(e):{
+            if(terminal.phase==1){terminal=outcome(4,0,e);}
+            terminal.cleanup_failed=true;
+            terminal
+        }
         case .ok(_):{terminal}
     };
 }

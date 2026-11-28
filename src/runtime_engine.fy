@@ -3316,7 +3316,7 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
     }
     var bool expired=value_deadline_reached(before.deadline);
     var usize remaining=before.event.remaining;
-    var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.value=0,.error=errors::make(5,0)};
+    var value_invocations::Outcome outcome=value_invocations::Outcome{.phase=4,.cleanup_failed=false,.value=0,.error=errors::make(5,0)};
     {
         let ref mut Output owner=vec::at_mut<Output>(owners,oi);
         let ref value_programs::Program retained=ref program.values;
@@ -3331,9 +3331,11 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
         }
     }
     let u8 kind=if(expired){2}else if(outcome.phase==0){4}else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
-    let bool poisoned=outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
-    let diagnostics::Error diagnostic=if(poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
-        else if(expired){value_timeout()}else if(kind==2){diagnostics::absent(outcome.error)}else{absent()};
+    let bool poisoned=outcome.cleanup_failed || outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
+    let diagnostics::Error diagnostic=if(expired){value_timeout()}
+        else if(outcome.phase==2 && outcome.error.kind!=5){diagnostics::absent(outcome.error)}
+        else if(kind==2 && poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
+        else{absent()};
     let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
     if(kind!=4){
         remove_output_at(owners,scratch,oi);

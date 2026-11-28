@@ -123,6 +123,10 @@ native ledgers rather than guest bytes or masks. It preserves the original
 execution error; a cleanup error replaces only a successful outcome. Normal
 frame exit and failure draining require no additional guest Fuel. Ordinary
 place abort and canonical owner/loan cleanup keep their existing outer ordering.
+A typed Engine cleanup fault also poisons the Engine. The terminating Instance
+keeps its cancellation, deadline or guest error. A successful result is
+withheld if cleanup fails. Existing terminal observations and owning teardown
+remain available after poison.
 
 ## Verification scope
 

@@ -31,6 +31,20 @@ def verify():
     engine_source = project / source
     clock = (ROOT / 'tools/windows-engine-build/test-clock.inc').read_bytes()
     engine_source.write_bytes(clock + engine_source.read_bytes())
+    invocation = project / 'src/value_invocation.fy'
+    invocation_source = invocation.read_bytes()
+    anchor = b'    *result=switch(drained){'
+    assert invocation_source.count(anchor) == 1
+    helper = (
+        b'\nunsafe extern C fn u32 bc_typed_test_take_cleanup_fault();\n'
+        b'fn Result<i64,errors::Error> observe_test_cleanup(Result<i64,errors::Error> drained){\n'
+        b'    if(unsafe{bc_typed_test_take_cleanup_fault()}!=0){discard drained;return .err(errors::make(5,0));}\n'
+        b'    return drained;\n'
+        b'}\n'
+    )
+    invocation.write_bytes(invocation_source.replace(anchor,
+        b'    *result=switch(observe_test_cleanup(drained)){') + helper)
+
     bindings = re.findall(r'^#define B\d+ fy_private_fn_([0-9a-f]+) /\* (\S+) \*/$',
                           (ROOT / source).read_text(encoding='utf-8'), re.MULTILINE)
     assert len(bindings) == len({name for _, name in bindings})

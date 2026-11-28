@@ -37,4 +37,16 @@ static void test_interrupt_time(ULONGLONG *now) {
     *now = reads_until_expiry ? test_before : test_after;
 }
 
+static uint32_t test_cleanup_fault;
+
+void bc_typed_test_fail_cleanup(void) {
+    test_cleanup_fault = 1;
+}
+
+uint32_t bc_typed_test_take_cleanup_fault(void) {
+    uint32_t fault = test_cleanup_fault;
+    test_cleanup_fault = 0;
+    return fault;
+}
+
 #define BC_ENGINE_INTERRUPT_TIME test_interrupt_time

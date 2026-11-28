@@ -146,6 +146,39 @@ fn void retained_value_ownership(){
     assert(retained_bytes(ref short)==0 && engine::destroy(ref mut short).is_ok);
 }
 
+unsafe extern C fn void bc_typed_test_fail_cleanup();
+
+fn void typed_cleanup_first_cause(usize mode){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize program=if(mode==2){
+        checked_id(engine::compile_value_input(ref mut e,
+            b"module main;fn i32 main(ref u8[] data){return data[1] as i32;}"))
+    }else{checked_id(engine::compile_values(ref mut e,b"module main;fn i32 main(){return 42;}"))};
+    let usize instance=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize deadline=if(mode==1){clock::now()+10000000}else{0};
+    let engine::Event ready=if(mode==2){
+        checked_event(engine::prepare_value_input(ref mut e,instance,1048576,0,b"*"))
+    }else{checked_event(engine::prepare_value_instance_until(ref mut e,instance,1048576,deadline))};
+    assert(ready.kind==4 && instance_bytes(ref e)>0);
+    unsafe{bc_typed_test_fail_cleanup();};
+    if(mode==1){unsafe{bc_typed_test_expire_on_read(deadline,1);};}
+    let engine::Event event=if(mode<2){
+        checked_event(engine::cancel_ready(ref mut e,instance))
+    }else{checked_event(engine::step_instance(ref mut e,instance,64))};
+    if(mode==1){unsafe{bc_typed_test_restore_clock();};}
+    let u8 kind=if(mode==0){0}else if(mode==1){errors::deadline_kind()}else if(mode==2){14}else{errors::engine_poisoned_kind()};
+    assert(event.kind==(if(mode==0){3}else{2}) && event.value==0 && event.diagnostic.code.kind==kind);
+    let engine::Event repeated=checked_event(engine::cancel_ready(ref mut e,instance));
+    assert(repeated.kind==event.kind && repeated.diagnostic.code.kind==kind && repeated.remaining==event.remaining);
+    assert(instance_bytes(ref e)==0);
+    assert(switch(engine::create_instance(ref mut e,program,4000000)){
+        case .ok(_):{false}case .err(e):{e.status==14}
+    });
+    assert(engine::destroy_instance(ref mut e,instance).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_deadline(){
     var engine::Engine e=owner_with_program_limit(8388608);
     let usize id=checked_id(engine::retain_values(ref mut e,verified_value_program()));
@@ -4104,6 +4137,10 @@ fn i32 main(){
     retained_value_ownership();
     typed_compile_deadline();
     typed_frame_layout_deadline();
+    typed_cleanup_first_cause(0);
+    typed_cleanup_first_cause(1);
+    typed_cleanup_first_cause(2);
+    typed_cleanup_first_cause(3);
     typed_deadline();
     typed_deadline_inside_batch();
     typed_input_check();
