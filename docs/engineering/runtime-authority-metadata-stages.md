@@ -70,7 +70,12 @@ Fuel; argument authentication and owned preparation never publish those banks.
 1. Prepare the invocation context with fresh 4096-unit stages: frame/Fuel/place
    prefix, argument header, one argument, origin selection, owned header, one
    capture, one CALL66 Held site, one owned descriptor, then final adoption.
-2. Reserve a snapshot stage, then reconstruct authority over separate stages.
+2. Stage the call or return receipt, then snapshot the pinned Runtime in four
+   fresh batches. Each batch copies up to eight authority rows and, for the
+   first two batches, eight owner and ticket rows. The last batch installs
+   the table headers. Reconstruction starts only after the snapshot is
+   complete. Snapshot batches spend no guest Fuel and leave the original
+   metadata intact.
 3. Build the copy recipe in fresh 4096-unit stages: initialize/inspect the
    catalog, traverse up to sixteen dependency edges, lay out one node (up to
    sixteen fields), plan up to eight arguments, and cache masks/bool positions.

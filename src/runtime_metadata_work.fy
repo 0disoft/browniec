@@ -13,6 +13,7 @@ import errors as errors;
 // Invocation-local unpublished transaction. The owning caller pins the exact
 // original Runtime and runs no guest operation/callback until publish or abort.
 // There are no payload bytes, guest pointers or authenticated Program caches.
+const u8 snapshot_phase=12;
 pub struct State {
     runtime::Runtime planned; runtime::Call call; writers::State writer;
     slices::Arguments moved; slices::Ticket[8] resumed; slices::Ticket[8] inputs;
@@ -41,35 +42,49 @@ fn Result<slices::Ticket,errors::Error> ticket(Result<slices::Ticket,owners::Err
 fn bool same(slices::Ticket a,slices::Ticket b){return a.slot==b.slot && a.generation==b.generation;}
 fn bool root(owners::Token a,owners::Token b){return a.slot==b.slot && a.generation==b.generation;}
 fn bool view(owners::View a,owners::View b){return root(a.root,b.root) && a.element==b.element && a.length==b.length && a.start==b.start && a.end==b.end;}
-fn void snapshot(ref mut State w,ref runtime::State original){
-    let ref authority::State a=ref original.runtime.authority;let ref slices::Pool p=ref original.runtime.pool;
-    let ref owners::Table o=ref original.runtime.owners;
-    w.planned.authority=*a;w.planned.pool=*p;w.planned.owners=*o;
+fn void snapshot_chunk(ref mut State w,ref runtime::Runtime original){
+    var usize index=w.index;
+    let usize end=if(index+8<31){index+8}else{31};
+    while(index<end){
+        authority::copy_entry(ref mut w.planned.authority,ref original.authority,index);
+        if(index<16){
+            w.planned.pool.slots[index]=original.pool.slots[index];
+            w.planned.owners.slots[index]=original.owners.slots[index];
+            w.planned.owners.order[index]=original.owners.order[index];
+        }
+        index+=1;
+    }
+    if(end==31){
+        w.planned.authority.depth=original.authority.depth;
+        w.planned.authority.frame=original.authority.frame;
+        w.planned.owners.depth=original.owners.depth;
+        w.planned.owners.arena=original.owners.arena;
+        w.phase=0;w.index=0;
+    }else{w.index=end;}
 }
-// Charge the snapshot stage before calling either start API. Even failed start
-// never touches the original runtime or the caller's linear Call receipt.
-pub fn Result<usize,errors::Error> start_enter(ref mut State w,ref runtime::State original,runtime::Contract binding,
+// Stage the receipt before copying the pinned runtime on later advances.
+pub fn Result<usize,errors::Error> start_enter(ref mut State w,runtime::Contract binding,
     ref runtime::Capture[] captures,usize capacity,usize fuel){
     if(fuel<runtime::cost()){return .err(errors::make(8,0));}
     if(binding.arity>8 || captures.len!=binding.arity || binding.selected>binding.arity ||
         (binding.selected!=0 && binding.tags[binding.selected-1]==0)){return .err(invalid());}
     if(w.active){return .err(invalid());}
-    w.active=true;w.done=false;w.mode=1;w.phase=0;w.index=0;w.count=0;w.capacity=capacity;w.fuel=fuel;
-    snapshot(w,original);w.call=empty_call();w.call.contract=binding;
+    w.active=true;w.done=false;w.mode=1;w.phase=snapshot_phase;w.index=0;w.count=0;w.capacity=capacity;w.fuel=fuel;
+    w.call=empty_call();w.call.contract=binding;
     var usize i=0;while(i<captures.len){w.call.captures[i]=captures[i];i+=1;}
     return .ok(0);
 }
-pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::State original,ref runtime::Call call,
+pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Call call,
     slices::Ticket selected,ref owners::Token[] roots,usize capacity,usize fuel,bool borrowed){
     if(fuel<if(borrowed){runtime::handoff_cost()}else{runtime::leave_cost()}){return .err(errors::make(8,0));}
     if(w.active){return .err(invalid());}
-    w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=0;w.index=0;w.count=0;
+    w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
     w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
     w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;
     w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
-    snapshot(w,original);return .ok(0);
+    return .ok(0);
 }
 fn Result<usize,errors::Error> start_writers(ref mut State w,ref mut authority::State stack,ref mut slices::Pool pool,ref mut owners::Table table,bool entering){
     var writers::State next=writers::empty();let usize count=w.count;
@@ -284,10 +299,14 @@ fn Result<usize,errors::Error> return_stage(ref mut State w,ref mut authority::S
 // bounded writer substep. The bound includes all copied authority banks, not
 // only the visible outer loop. No credits are carried to the next dispatch.
 pub fn usize next_bound(ref State w){return 4096;}
-pub fn Result<bool,errors::Error> advance(ref mut State w,ref mut budget::State allowance){
+pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State original,ref mut budget::State allowance){
     if(!w.active || w.done || w.mode<1 || w.mode>3){return .err(invalid());}
     while(!w.done){
         let usize bound=next_bound(w);if(!budget::admit(allowance,bound,0)?){return .ok(false);}
+        if(w.phase==snapshot_phase){
+            if(w.index>=31 || w.index%8!=0){w.active=false;return .err(invalid());}
+            snapshot_chunk(w,ref original.runtime);return .ok(false);
+        }
         let ref authority::State original_stack=ref w.planned.authority;
         let ref slices::Pool original_pool=ref w.planned.pool;
         let ref owners::Table original_table=ref w.planned.owners;

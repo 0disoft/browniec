@@ -34,6 +34,11 @@ fn void put(ref mut State state,usize index,Entry entry) {
     state.children[index]=entry.child;state.kinds[index]=entry.kind;state.frames[index]=entry.frame;
 }
 
+// Both banks are invocation-private. The original stays pinned during copying.
+pub fn void copy_entry(ref mut State target,ref State source,usize index){
+    put(target,index,get(source,index));
+}
+
 // Only after cleanup has authenticated/drained the pinned pool. No receipt is
 // trusted or restored here; initialize exactly one unpublished authority row.
 pub fn void reset_cleanup_entry(ref mut State state,usize index){assert(index<31);put(state,index,unused());}

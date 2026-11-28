@@ -67,15 +67,20 @@ fn Result<usize,errors::Error> drive(ref mut work::State w,ref runtime::State li
     var runtime::State before=runtime::empty(64);copy_metadata(ref live.runtime,ref mut before.runtime);
     var budget::State allowance=budget::empty();let bool admitted=budget::admit(ref mut allowance,512,0)?;assert(admitted);
     let u8 phase=w.phase;let usize index=w.index;let bool active=w.active;let bool done=w.done;
-    let bool deferred=work::advance(w,ref mut allowance)?;assert(!deferred);
+    let bool deferred=work::advance(w,live,ref mut allowance)?;assert(!deferred);
     assert(w.phase==phase && w.index==index && w.active==active && w.done==done);
     assert(allowance.last==512 && allowance.total==512 && allowance.stages==1);
-    same_metadata(ref live.runtime,ref before.runtime);same_metadata(ref w.planned,ref before.runtime);
-    var usize dispatches=0;while(dispatches<256){
+    same_metadata(ref live.runtime,ref before.runtime);assert(w.planned.owners.arena.limit==0);
+    let usize fuel=w.fuel;var usize dispatches=0;while(dispatches<256){
         let usize reset=budget::reset(ref mut allowance,0)?;assert(reset==4096 && allowance.last==0);
-        let Result<bool,errors::Error> result=work::advance(w,ref mut allowance);dispatches+=1;
+        let Result<bool,errors::Error> result=work::advance(w,live,ref mut allowance);dispatches+=1;
         assert(allowance.last==4096 && allowance.last<=budget::limit() && allowance.total==512+dispatches*4096 && allowance.stages==1+dispatches);
         same_metadata(ref live.runtime,ref before.runtime);
+        if(dispatches<=4){
+            assert(w.fuel==fuel && w.index==if(dispatches<4){dispatches*8}else{0});
+            if(dispatches==4){same_metadata(ref w.planned,ref before.runtime);}
+            else{assert(w.planned.owners.arena.limit==0);}
+        }
         let bool finished=switch(result){case .ok(v):{v}case .err(e):{assert(!w.active && !w.done);return .err(e);}};
         if(finished){assert(w.done && !w.active && dispatches>1);return .ok(dispatches);}
         assert(w.active && !w.done);
@@ -96,7 +101,7 @@ fn Result<usize,errors::Error> shared_return(){
     var runtime::Call call=runtime::enter_call(ref mut live,binding,ref args,64,runtime::cost()+7)?;
     assert(call.issued[0].slot!=call.issued[1].slot);let slices::Ticket selected=sub(ref mut live,call.issued[0])?;
     let owners::Token[1] roots=[owners::Token{.slot=0,.generation=0}];var work::State w=work::empty();
-    let usize started=work::start_return(ref mut w,ref live,ref call,selected,ref roots[..0],64,runtime::handoff_cost()+23,true)?;
+    let usize started=work::start_return(ref mut w,ref call,selected,ref roots[..0],64,runtime::handoff_cost()+23,true)?;
     let usize dispatches=drive(ref mut w,ref live)?;assert(call.active && call.remaining==7);
     let usize compared=handoff_oracle(ref live,ref call,selected,ref w)?;
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
@@ -131,7 +136,7 @@ fn Result<usize,errors::Error> full_pool(){
     assert(live.runtime.owners.depth==16 && live.runtime.owners.arena.used==64);
     let runtime::Contract binding=runtime::Contract{.tags=[10,0,0,0,0,0,0,0],.arity=1,.selected=1};
     let runtime::Capture[1] args=[runtime::capture(inputs[0],false,false)];let errors::Error expected=full_oracle(ref live,binding,ref args);
-    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,ref live,binding,ref args,64,runtime::cost()+7)?;
+    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,binding,ref args,64,runtime::cost()+7)?;
     switch(drive(ref mut w,ref live)){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==expected.kind && e.offset==expected.offset);}};
     assert(!w.active && !w.done && w.phase==3 && w.index==0 && w.planned.authority.depth==1 && w.planned.authority.frame==1);
     assert(live.runtime.authority.depth==0 && live.runtime.authority.frame==0);

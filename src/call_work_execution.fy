@@ -254,13 +254,13 @@ fn Result<bool,errors::Error> advance_staged_inner(ref mut staged_call::State wo
     if(work.phase==1){
         if(byte_allowance!=4096 || allowance.last!=0){return .ok(false);}
         if(!budget::admit(allowance,4096,offset)?){return .ok(false);}
-        let usize started=metadata::start_enter(ref mut work.metadata,state,c.contract,
+        let usize started=metadata::start_enter(ref mut work.metadata,c.contract,
             ref c.prepared.captures[..c.contract.arity],data.len,saved.captured-c.prepared.owned)?;
         work.phase=2;return .ok(false);
     }
     if(work.phase==2){
         if(byte_allowance!=4096 || allowance.last!=0){return .ok(false);}
-        let bool done=metadata::advance(ref mut work.metadata,allowance)?;
+        let bool done=metadata::advance(ref mut work.metadata,state,allowance)?;
         if(done){let usize begun=switch(copy_plans::begin(copy_plan,!c.prepared.records)){case .ok(v):{v}case .err(e):{return .err(arrays::failure(e,offset));}};work.phase=3;}return .ok(false);
     }
     if(work.phase==3){

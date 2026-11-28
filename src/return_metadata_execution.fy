@@ -240,12 +240,12 @@ fn Result<bool,errors::Error> progress(ref mut State s,ref mut metadata::State w
         if(borrowed(s)){count=switch(records::compact_roots(bindings,ref mut roots)){
             case .ok(v):{v}case .err(e):{return .err(native_error(s,e,offset));}};}
         let runtime::Call call=frames::current(bindings);
-        let usize started=switch(metadata::start_return(work,state,ref call,s.selected,ref roots[..count],capacity,s.native_fuel,borrowed(s))){
+        let usize started=switch(metadata::start_return(work,ref call,s.selected,ref roots[..count],capacity,s.native_fuel,borrowed(s))){
             case .ok(v):{v}case .err(e):{return .err(native_error(s,e,offset));}
         };s.phase=2;return .ok(false);
     }
     if(work.capacity!=capacity || work.fuel!=s.native_fuel || work.call.frame!=s.frame-1 || work.mode!=if(borrowed(s)){3}else{2}){return .err(invalid(offset));}
-    if(s.phase==2){let bool finished=switch(metadata::advance(work,allowance)){
+    if(s.phase==2){let bool finished=switch(metadata::advance(work,state,allowance)){
         case .ok(v):{v}case .err(e):{return .err(native_error(s,e,offset));}
     };if(finished){s.phase=3;}return .ok(false);}
     if(!work.done || work.active){return .err(invalid(offset));}

@@ -99,7 +99,7 @@ fn Result<usize,errors::Error> drive(ref mut work::State w,ref runtime::State li
     while(dispatches<1024){
         let usize reset=budget::reset(ref mut allowance,0)?;
         assert(reset==4096 && allowance.last==0);
-        let Result<bool,errors::Error> progressed=work::advance(w,ref mut allowance);
+        let Result<bool,errors::Error> progressed=work::advance(w,live,ref mut allowance);
         assert(allowance.last<=4096);same_metadata(ref live.runtime,ref before.runtime);dispatches+=1;
         let bool done=switch(progressed){case .ok(v):{v}case .err(e):{assert(!w.active && !w.done);return .err(e);}};
         assert(allowance.stages==dispatches && allowance.last==4096);
@@ -133,7 +133,7 @@ fn Result<usize,errors::Error> eight_checked(){
     var u8[64] data=[0;64];var runtime::State live=runtime::empty(64);var runtime::Capture[8] args=[runtime::capture(none(),false,false);8];
     let i64[8] values=[1,2,3,4,5,6,7,8];
     let usize setup=writers(ref mut live,ref mut data,ref mut args)?;var work::State w=work::empty();
-    let usize started=work::start_enter(ref mut w,ref live,eight(),ref args,64,runtime::cost()+17)?;
+    let usize started=work::start_enter(ref mut w,eight(),ref args,64,runtime::cost()+17)?;
     let usize entered=drive(ref mut w,ref live,0)?;let usize checked=entry_oracle(ref live,eight(),ref args,ref w)?;
     work::publish(ref w,ref mut live);var runtime::Call call=w.call;assert(call.remaining==17);
     same_metadata(ref live.runtime,ref w.planned);
@@ -142,7 +142,7 @@ fn Result<usize,errors::Error> eight_checked(){
         let usize written=size(slices::write(ref live.runtime.pool,call.issued[i],ref live.runtime.owners,0,values[i],ref mut data))?;i+=1;
     }
     let owners::Token[1] roots=[owners::Token{.slot=0,.generation=0}];let runtime::Call receipt=call;
-    let usize returning=work::start_return(ref mut w,ref live,ref call,none(),ref roots[..0],64,runtime::leave_cost()+19,false)?;
+    let usize returning=work::start_return(ref mut w,ref call,none(),ref roots[..0],64,runtime::leave_cost()+19,false)?;
     let usize left=drive(ref mut w,ref live,0)?;same_call(ref call,ref receipt);
     let usize verified=return_oracle(ref live,ref call,none(),ref roots[..0],false,ref w)?;
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
@@ -162,7 +162,7 @@ fn void exclusive_borrowed_nested_children_and_local_root_cleanup_match_handoff_
 fn Result<usize,errors::Error> borrowed_checked(){
     var u8[64] data=[0;64];var runtime::State live=runtime::empty(64);let owners::Token root=create(ref mut live,ref mut data)?;
     let slices::Ticket parent=open(ref mut live,root,true)?;let runtime::Capture[1] args=[runtime::capture(parent,false,false)];
-    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,ref live,borrowed(),ref args,64,runtime::cost()+17)?;
+    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,borrowed(),ref args,64,runtime::cost()+17)?;
     let usize entered=drive(ref mut w,ref live,0)?;let usize checked=entry_oracle(ref live,borrowed(),ref args,ref w)?;
     work::publish(ref w,ref mut live);var runtime::Call call=w.call;
     let slices::Ticket first=child(ref mut live,call.issued[0],1,4)?;let slices::Ticket leaf=child(ref mut live,first,0,2)?;
@@ -170,7 +170,7 @@ fn Result<usize,errors::Error> borrowed_checked(){
     let owners::Token local=create(ref mut live,ref mut data)?;let slices::Ticket local_reader=open(ref mut live,local,false)?;
     let slices::Ticket extra=sub(ref mut live,local_reader,1,3)?;
     let owners::Token[1] roots=[local];let runtime::Call receipt=call;
-    let usize returning=work::start_return(ref mut w,ref live,ref call,leaf,ref roots,64,runtime::handoff_cost()+19,true)?;
+    let usize returning=work::start_return(ref mut w,ref call,leaf,ref roots,64,runtime::handoff_cost()+19,true)?;
     let usize left=drive(ref mut w,ref live,0)?;same_call(ref call,ref receipt);
     let usize verified=return_oracle(ref live,ref call,leaf,ref roots,true,ref w)?;
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
@@ -197,7 +197,7 @@ fn Result<usize,errors::Error> enter_failure(usize mode){
     if(mode==0){args[7].ticket.generation+=1;}
     if(mode==1){let usize slot=args[7].ticket.slot;live.runtime.pool.slots[slot].generation=18446744073709551614;args[7].ticket.generation=18446744073709551614;}
     let usize fuel=if(mode==2){runtime::cost()-1}else{runtime::cost()+17};let errors::Error expected=entry_failure_oracle(ref live,ref args,fuel);
-    var work::State w=work::empty();let Result<usize,errors::Error> started=work::start_enter(ref mut w,ref live,eight(),ref args,64,fuel);
+    var work::State w=work::empty();let Result<usize,errors::Error> started=work::start_enter(ref mut w,eight(),ref args,64,fuel);
     if(mode==2){switch(started){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==8 && e.kind==expected.kind && e.offset==expected.offset);}};assert(!w.active && !w.done);}
     else{let usize begun=started?;switch(drive(ref mut w,ref live,0)){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==expected.kind && e.offset==expected.offset);}};assert(!w.active && !w.done);}
     // Dropping the failed unpublished Work must leave every original writer usable.
@@ -206,7 +206,7 @@ fn Result<usize,errors::Error> enter_failure(usize mode){
     }return .ok(0);
 }
 fn Result<usize,errors::Error> cancel_plan(ref runtime::State live,ref runtime::Capture[] args){
-    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,live,eight(),args,64,runtime::cost()+17)?;
+    var work::State w=work::empty();let usize started=work::start_enter(ref mut w,eight(),args,64,runtime::cost()+17)?;
     let usize pending=drive(ref mut w,live,3)?;assert(w.active && !w.done);
     assert(w.planned.pool.slots[args[0].ticket.slot].generation==args[0].ticket.generation+1);
     return .ok(pending); // Scope exit discards a genuinely rotated private plan.
@@ -231,7 +231,7 @@ fn Result<usize,errors::Error> late_failure(){
     var runtime::Call call=runtime::enter_call(ref mut live,binding,ref args,64,runtime::cost()+17)?;let runtime::Call receipt=call;let slices::Ticket selected=call.issued[0];
     let usize written=size(slices::write(ref live.runtime.pool,selected,ref live.runtime.owners,0,42,ref mut data))?;
     let errors::Error expected=late_failure_oracle(ref live,ref call,selected);let owners::Token[1] roots=[owners::Token{.slot=0,.generation=0}];
-    var work::State w=work::empty();let usize started=work::start_return(ref mut w,ref live,ref call,selected,ref roots[..0],64,runtime::handoff_cost()+19,true)?;
+    var work::State w=work::empty();let usize started=work::start_return(ref mut w,ref call,selected,ref roots[..0],64,runtime::handoff_cost()+19,true)?;
     switch(drive(ref mut w,ref live,0)){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==expected.kind && e.offset==expected.offset);}};
     assert(w.phase==9 && !w.active && !w.done);same_call(ref call,ref receipt);
     assert(w.planned.pool.slots[selected.slot].generation!=selected.generation);
