@@ -24,6 +24,9 @@ import value_source_context as context;
 import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
+import value_source_bindings as bindings;
+import value_source_ops as value_ops;
+import ir as ir;
 import verifier as verifier;
 import metadata_budget as budget;
 
@@ -572,6 +575,38 @@ fn void typed_name_budget(){
     assert(expired && fuel==1);
 }
 
+fn void typed_binding_name_budget(){
+    // Names differ in the second 64-byte chunk. One active scalar participates
+    // in the same namespace as the Buffer being declared.
+    let ref u8[] source=b"abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmn abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmz";
+    let usize width=66;let usize start=width+1;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;unit.catalog.count=1;
+    unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+    var bindings::State state=bindings::empty();
+    assert(locals::declare(ref mut state.names,0,width,0,false).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,start).is_ok);
+
+    var usize fuel=5;
+    assert(switch(bindings::declare_with_budget(ref unit,ref mut state,source,start,source.len,0,0,true,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==start}
+    });
+    assert(fuel==0 && state.names.count==1 && state.bindings[1]==0);
+
+    let usize deadline=100000000;fuel=6;
+    unsafe{bc_typed_test_expire_on_read(deadline,5);};
+    let bool expired=switch(bindings::declare_with_budget(ref unit,ref mut state,source,start,source.len,0,0,true,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==2 && state.names.count==1 && state.bindings[1]==0);
+
+    fuel=6;
+    assert(bindings::declare_with_budget(ref unit,ref mut state,source,start,source.len,0,0,true,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.names.count==2 && state.names.mutable[1] && state.bindings[1]==1);
+}
+
 fn void typed_property_budget(){
     let ref u8[] length=b"module main;fn i32 main(){return 42;}fn void helper(ref u8[] data){_ = data.len /* trivia after property */ ;}";
     let ref u8[] predicate=b"module main;fn i32 main(){return 42;}fn void helper(){let Option<i32> n=.none;_ = n.is_none /* trivia after property */ ;}";
@@ -1060,6 +1095,7 @@ fn i32 main(){
     typed_terminal_binary_budget();
     typed_primary_budget();
     typed_name_budget();
+    typed_binding_name_budget();
     typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);

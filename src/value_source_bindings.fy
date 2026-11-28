@@ -3,6 +3,7 @@ import value_ir as values;
 import value_properties as properties;
 import value_source_properties as source_properties;
 import locals as locals;
+import argument_name_work as names;
 import lexer as lexer;
 import errors as errors;
 import metadata_budget as budget;
@@ -182,34 +183,50 @@ pub fn Result<usize,errors::Error> enter_function(ref values::Program unit,ref m
 // header ensures even locals::declare failure cannot expose a partial binding.
 pub fn Result<usize,errors::Error> declare(ref values::Program unit,ref mut State state,
     ref u8[] source,usize begin,usize end,usize id,usize exact_type){
+    var usize fuel=budget::unlimited();
+    return declare_with_budget(unit,state,source,begin,end,id,exact_type,false,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> declare_with_budget(ref values::Program unit,ref mut State state,
+    ref u8[] source,usize begin,usize end,usize id,usize exact_type,bool mutable,usize deadline,ref mut usize fuel){
     let usize checked=slot(unit,state,id,begin)?;
-    if(!lexer::simple(source,begin,end) || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
+    if(!lexer::simple_with_budget(source,begin,end,deadline,fuel)? || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
     if((state.loop_roots&bit(id))!=0 || exact_type>=unit.catalog.count || values::type_id(unit,id)!=exact_type || (state.live&bit(id))==0){return .err(invalid(begin));}
-    // Ordinary and typed names share one Table and one uniqueness rule.
-    let usize valid=spans(source,state,begin)?;
-    if(locals::find(source,ref state.names,begin,end)!=64){return .err(invalid(begin));}
+    discard unique_name(source,state,begin,end,deadline,fuel)?;
     var usize i=0;while(i<state.names.count){if(state.bindings[i] as usize==id+1){return .err(invalid(begin));}i+=1;}
     var locals::Table staged=locals::snapshot(ref state.names);
-    let usize index=locals::declare(ref mut staged,begin,end,208+id,false)?;
+    let usize index=locals::declare(ref mut staged,begin,end,208+id,mutable)?;
     state.names=staged;state.bindings[index]=byte(id+1);return .ok(index);
 }
 // Same atomic declaration/uniqueness rules; mutability changes only after success.
 pub fn Result<usize,errors::Error> declare_mut(ref values::Program unit,ref mut State state,
     ref u8[] source,usize begin,usize end,usize id,usize exact_type){
-    let usize index=declare(unit,state,source,begin,end,id,exact_type)?;
-    state.names.mutable[index]=true;return .ok(index);
+    var usize fuel=budget::unlimited();
+    return declare_with_budget(unit,state,source,begin,end,id,exact_type,true,0,ref mut fuel);
 }
 // Views share the ordinary/owned name namespace, but never own a value slot.
 pub fn Result<usize,errors::Error> declare_view(ref values::Program unit,ref mut State state,
     ref u8[] source,usize begin,usize end,usize id,bool mutable){
+    var usize fuel=budget::unlimited();
+    return declare_view_with_budget(unit,state,source,begin,end,id,mutable,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> declare_view_with_budget(ref values::Program unit,ref mut State state,
+    ref u8[] source,usize begin,usize end,usize id,bool mutable,usize deadline,ref mut usize fuel){
     let usize checked=header(unit,state,begin)?;let usize roots=views::roots(ref state.views,id,begin)?;
-    if(!lexer::simple(source,begin,end) || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
-    let usize valid=spans(source,state,begin)?;
-    if(locals::find(source,ref state.names,begin,end)!=64){return .err(invalid(begin));}
+    if(!lexer::simple_with_budget(source,begin,end,deadline,fuel)? || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
+    discard unique_name(source,state,begin,end,deadline,fuel)?;
     var usize i=0;while(i<state.names.count){if(state.views.names[i] as usize==id+1){return .err(invalid(begin));}i+=1;}
     var locals::Table staged=locals::snapshot(ref state.names);
     let usize index=locals::declare(ref mut staged,begin,end,224+id,mutable)?;
     state.names=staged;state.bindings[index]=0;state.views.names[index]=byte(id+1);return .ok(index);
+}
+// Ordinary, owned and view names share the same active namespace.
+fn Result<usize,errors::Error> unique_name(ref u8[] source,ref State state,usize begin,usize end,
+    usize deadline,ref mut usize fuel){
+    discard spans(source,state,begin)?;
+    let usize prior=if(deadline==0 && *fuel==budget::unlimited()){locals::find(source,ref state.names,begin,end)}
+        else{names::local_metered(source,ref state.names,begin,end,deadline,fuel)?};
+    if(prior!=64){return .err(invalid(begin));}
+    return .ok(0);
 }
 pub fn Result<usize,errors::Error> lookup_view(ref u8[] source,ref State state,usize begin,usize end){
     if(state.names.count>64 || !lexer::simple(source,begin,end)){return .err(errors::make(2,begin));}

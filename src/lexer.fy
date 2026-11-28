@@ -187,7 +187,27 @@ pub fn Result<State,errors::Error> scoped(ref u8[] source,usize start,usize end,
 }
 pub fn bool simple(ref u8[] source,usize start,usize end){
     if(start>=end || end>source.len || !letter(source[start])){return false;}
-    var usize i=start+1;while(i<end){if(!letter(source[i]) && !digit(source[i])){return false;}i+=1;}return true;
+    return identifier_tail(source,start+1,end);
+}
+fn bool identifier_tail(ref u8[] source,usize start,usize end){
+    var usize i=start;while(i<end){if(!letter(source[i]) && !digit(source[i])){return false;}i+=1;}return true;
+}
+pub fn Result<bool,errors::Error> simple_with_budget(ref u8[] source,usize start,usize end,
+    usize deadline,ref mut usize fuel){
+    if(deadline==0 && *fuel==budget::unlimited()){return .ok(simple(source,start,end));}
+    if(start>=end || end>source.len){return .ok(false);}
+    discard budget::visit(fuel,deadline,start)?;
+    if(!letter(source[start])){return .ok(false);}
+    var usize cursor=start+1;
+    var usize stop=if(end-start>64){start+64}else{end};
+    while(true){
+        if(!identifier_tail(source,cursor,stop)){return .ok(false);}
+        if(stop==end){return .ok(true);}
+        cursor=stop;
+        discard budget::visit(fuel,deadline,start)?;
+        stop=if(end-cursor>64){cursor+64}else{end};
+    }
+    return .ok(false);
 }
 fn Result<usize,errors::Error> qualified(ref u8[] source,ref mut State s){
     let usize first=scan(source,s)?;

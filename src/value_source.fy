@@ -653,7 +653,7 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
         }else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
         else{type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;}
     }
-    if(s.kind!=2 || !lexer::simple(source,s.begin,s.end) || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
+    if(s.kind!=2 || !lexer::simple_with_budget(source,s.begin,s.end,deadline,ref mut compile_budget.fuel)? || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
     let usize begin=s.begin;let usize end=s.end;
     if(name_work::local_metered(source,ref state.names,begin,end,deadline,ref mut compile_budget.fuel)?!=64){return .err(wrong(begin));}
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
@@ -664,11 +664,10 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     if(view_source::reference(value)){
         let usize id=view_source::capture(unit,state,value,begin)?;
         let usize roots=view_source::lexical_roots(state,id,begin)?;
-        return bindings::declare_view(unit,state,source,begin,end,id,mutable);
+        return bindings::declare_view_with_budget(unit,state,source,begin,end,id,mutable,deadline,ref mut compile_budget.fuel);
     }
     if(value.typed){let usize id=context::as_value(unit,state,value,begin)?;
-        return if(mutable){bindings::declare_mut(unit,state,source,begin,end,id,value.exact)}
-        else{bindings::declare(unit,state,source,begin,end,id,value.exact)};}
+        return bindings::declare_with_budget(unit,state,source,begin,end,id,value.exact,mutable,deadline,ref mut compile_budget.fuel);}
     let usize reg=context::as_scalar(unit,state,value,begin)?;
     if(mutable){let u8 tag=register_type(unit,reg);let usize slot=ir::slot(ref mut unit.body,tag,begin)?;
         let usize stored=ir::raw(ref mut unit.body,18,slot,reg,0,begin)?;
@@ -852,7 +851,7 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
                 let usize value=ops::scalar_read(unit,state,branch.payload,at)?;
                 let usize dropped=bindings::drop(unit,state,branch.payload,at)?;
                 let usize bound=locals::declare(ref mut state.names,begin,end,value,false)?;
-            }else{let usize bound=bindings::declare(unit,state,source,begin,end,branch.payload,type)?;}
+            }else{let usize bound=bindings::declare_with_budget(unit,state,source,begin,end,branch.payload,type,false,deadline,ref mut compile_budget.fuel)?;}
         }
         discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
