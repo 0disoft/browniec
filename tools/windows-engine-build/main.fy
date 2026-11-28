@@ -6,6 +6,7 @@ import runtime_run_config as runs;
 import cli_run_configuration as config;
 import anchored_source_loader as anchors;
 import project_manifest as manifests;
+import host_catalog as host_catalog;
 import std::bytes as bytes;
 import std::vec as vec;
 import std::process as process;
@@ -3490,9 +3491,15 @@ fn void expect_compile_busy(Result<usize,engine::Error> result){
     assert(switch(result){case .ok(_):{false}case .err(e):{e.status==3}});
 }
 
+fn host_catalog::Catalog empty_host_catalog(){
+    return switch(host_catalog::parse(b"{\"schema\":\"brownie.catalog/1\",\"imports\":[]}")){
+        case .ok(v):{v}case .err(_):{assert(false);empty_host_catalog()}
+    };
+}
+
 @effects(filesystem)
 fn void typed_compilation_slot(ref mut engine::Engine e,ref manifests::Project project,
-    ref u8[] path,ref runs::RunConfig run){
+    ref u8[] path,ref runs::RunConfig run,ref runs::RunConfig typed_run){
     var u8[2048] raw=[0;2048];
     var anchors::Root anchor=switch(anchors::open_project(path,ref mut raw)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3512,6 +3519,14 @@ fn void typed_compilation_slot(ref mut engine::Engine e,ref manifests::Project p
     expect_compile_busy(engine::compile_values(e,guest));
     expect_compile_busy(engine::compile_value_input(e,input_guest));
     expect_compile_busy(engine::compile_values_until(e,input_guest,true,start-1));
+    expect_compile_busy(engine::compile_project(e,project,b"",65536));
+    expect_compile_busy(engine::compile_project_input(e,project,b"",65536));
+    expect_compile_busy(engine::compile_project_output(e,project,b"",run,65536));
+    expect_compile_busy(engine::compile_anchored_project_output(e,project,ref mut anchor,run,65536));
+    let u32[8] digest=[0;8];
+    expect_compile_busy(engine::compile_scalar_host(e,guest,empty_host_catalog(),ref digest,typed_run));
+    let ir::Program code=ir::empty();
+    expect_compile_busy(engine::retain_scalar_host(e,ref code,empty_host_catalog(),ref digest,typed_run));
     assert(unsafe{bc_typed_test_clock_reads()}==0);
     let memory::Observation after=switch(engine::program_memory(e)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3670,7 +3685,7 @@ fn i32 main(){
     let manifests::Project project=switch(manifests::parse(ref raw[..anchors::manifest_bytes(ref anchor)])){
         case .ok(v):{v}case .err(_):{return 6;}
     };
-    typed_compilation_slot(ref mut e,ref project,ref path[..length],ref run);
+    typed_compilation_slot(ref mut e,ref project,ref path[..length],ref run,ref typed_run);
     let usize program=switch(engine::compile_anchored_project_output(ref mut e,ref project,ref mut anchor,ref run,65536)){
         case .ok(v):{v}case .err(_):{return 7;}
     };

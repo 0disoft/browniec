@@ -555,6 +555,7 @@ fn Result<policy_limits::CompileLimits,Error> source_host_limits(ref Engine e,re
 }
 fn Result<policy_limits::CompileLimits,Error> configured_compile_limits(ref Engine e){
     if(e.meta.poisoned){return .err(error(14));}
+    if(e.meta.programs.compile_source!=0){return .err(error(3));}
     if(e.meta.admission==0 || e.meta.next==0 || vec::len<Program>(ref e.programs)>=e.meta.limits.programs){return .err(error(8));}
     return .ok(policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)));
 }
@@ -870,6 +871,7 @@ fn Result<usize,Error> publish_values(ref mut Engine e,value_programs::Program p
 pub fn Result<usize,Error> retain_scalar_host(ref mut Engine e,ref ir::Program code,host_catalog::Catalog imports,
     ref u32[] digest,ref run_config::RunConfig run){
     let usize checked=check_run_policy(e,run)?;
+    discard configured_compile_limits(e)?;
     let usize deadline=compile_deadline(e,0)?;
     var usize fuel=metadata_budget::unlimited();
     return retain_verified_host(e,code,imports,digest,run,deadline,host_program::unknown_sources(),ref mut fuel,4096);
@@ -1186,6 +1188,7 @@ fn Result<usize,Error> prepare_pending_project(ref Engine e){
 pub fn Result<usize,Error> compile_granted_output(ref mut Engine e,modules::Index index,
     ref run_config::RunConfig run,usize image_limit){
     let usize checked=check_run_policy(e,run)?;
+    discard unsafe{compile_preflight(e,3,null)}?;
     let usize deadline=compile_deadline(e,0)?;
     let input_entries::InputEntry selected=switch(input_entries::select_i32_input(
         index,run_config::module_name(run),run_config::function_name(run))){
@@ -1726,7 +1729,7 @@ fn Result<usize,Error> compile_preflight(ref mut Engine e,u32 mode,ptr void sele
 }
 fn u32 compile_preflight_inner(ref mut Meta m,ref vec::Vec<Program> programs,u32 mode,usize index,usize width){
     if(m.closed){return 2;}if(m.poisoned){return 14;}
-    if(mode==0 && m.programs.compile_source!=0){return 3;}
+    if(m.programs.compile_source!=0){return 3;}
     if(m.admission==0 || m.next==0 || vec::len<Program>(programs)>=m.limits.programs){return 8;}
     if(mode>3){return 1;}
     let retention::Plan possible=switch(retention_plan(m,if(mode==0){0}else{if(mode==1){1}else{2}})){
