@@ -48,7 +48,6 @@ import value_program as value_programs;
 import value_source as value_source;
 import verifier as verifier;
 import value_invocation as value_invocations;
-import value_runtime as value_runtime;
 import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
 import value_ir as value_ir;
@@ -3265,19 +3264,20 @@ fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output>
     ref value_programs::Program program,usize id,usize fuel,value_growth::Limits limits,usize array_limit,
     usize charge,usize deadline,bool has_input,ref u8[] input){
     if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
-    let ref ir::Program body=ref value_programs::code(program).body;
-    let usize arena=if(body.arrays.count!=0 || body.records.count!=0){array_limit}else{0};
-    switch(value_runtime::budget(program,arena,limits,18446744073709551615)){
-        case .ok(_):{}case .err(e):{return .err(value_reservation_error(m,e));}
+    let Option<usize> input_length=if(has_input){.some(input.len)}else{.none};
+    var value_invocations::Preparation setup=switch(value_invocations::plan_entry(program,fuel,array_limit,limits,input_length)){
+        case .ok(v):{v}case .err(e):{return .err(value_reservation_error(m,e));}
     };
     let live::Plan plan=switch(prepare_payload(m,0,charge,0)){
         case .ok(v):{v}case .err(s):{return .err(failed(m,s));}
     };
+    switch(value_invocations::admit_entry(program,ref mut setup)){
+        case .ok(_):{}case .err(e):{m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return .err(4);}
+    };
+    if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
     if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return .err(failed(m,6));}
-    let value_invocations::Invocation invocation=switch(if(has_input){
-        value_invocations::prepare_input(program,fuel,array_limit,limits,input,deadline)
-    }else{value_invocations::prepare_until(program,fuel,array_limit,limits,deadline)}){
+    let value_invocations::Invocation invocation=switch(value_invocations::prepare_entry(program,setup,input,deadline)){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return .err(failed(m,6));}
             m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return .err(4);

@@ -127,34 +127,64 @@ fn Result<vec::Vec<usize>,errors::Error> frame_words(usize first){
     return .ok(cells);
 }
 
-pub fn Result<Invocation,errors::Error> prepare_until(ref programs::Program program,
-    usize fuel,usize array_limit,growth::Limits limits,usize deadline){
-    return prepare_entry(program,fuel,array_limit,limits,false,b"",deadline);
+// The owning Engine pins Program storage through planning and construction.
+pub resource Preparation {
+    ptr void program; usize fuel; usize arena; usize array_work;
+    usize input_length; values::EntryBudget entry; bool has_input; bool admitted;
+    cleanup { }
 }
-pub fn Result<Invocation,errors::Error> prepare_input(ref programs::Program program,
-    usize fuel,usize array_limit,growth::Limits limits,ref u8[] input,usize deadline){
-    return prepare_entry(program,fuel,array_limit,limits,true,input,deadline);
+pub fn Result<Preparation,errors::Error> plan_entry(ref programs::Program program,usize fuel,
+    usize array_limit,growth::Limits limits,Option<usize> input){
+    if(!programs::present(program)){return .err(errors::make(5,0));}
+    let bool has_input=programs::accepts_input(program);
+    let usize input_length=switch(input){
+        case .none:{if(has_input){return .err(errors::make(5,0));}0}
+        case .some(length):{
+            if(!has_input){return .err(errors::make(5,0));}
+            if(length>input_bytes::hard_limit()){return .err(errors::make(13,0));}
+            length
+        }
+    };
+    let ref ir::Program body=ref programs::code(program).body;
+    let bool aggregates=body.arrays.count!=0 || body.records.count!=0;
+    let usize arena=if(aggregates){array_limit}else{0};
+    let values::EntryBudget entry=values::entry_budget(program,arena,limits,18446744073709551615)?;
+    return .ok(Preparation{.program=unsafe{body as ptr void},.fuel=fuel,.arena=arena,
+        .array_work=if(aggregates){1+arena}else{0},.input_length=input_length,.entry=entry,.has_input=has_input,.admitted=false});
 }
+fn bool matches(ref programs::Program program,ref Preparation plan){
+    if(!programs::present(program)){return false;}
+    let ref ir::Program body=ref programs::code(program).body;
+    return unsafe{(body as ptr void)==plan.program};
+}
+pub fn Result<usize,errors::Error> admit_entry(ref programs::Program program,ref mut Preparation plan){
+    if(!matches(program,plan)){return .err(errors::make(5,0));}
+    let ref programs::Scratch scratch=programs::scratch(program);
+    let Option<usize> input=if(plan.has_input){.some(plan.input_length)}else{.none};
+    discard values::admit_entry(plan.entry,plan.fuel,
+        plan.array_work+scratch.list.cost+scratch.place.cost,input)?;
+    plan.admitted=true;
+    return .ok(0);
+}
+
 fn Result<usize,errors::Error> check_prepare_deadline(usize deadline){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(0);
 }
-fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
-    usize fuel,usize array_limit,growth::Limits limits,bool has_input,ref u8[] input,usize deadline){
-    if(!programs::present(program) || programs::accepts_input(program)!=has_input){return .err(errors::make(5,0));}
-    if(input.len>input_bytes::hard_limit()){return .err(errors::make(13,0));}
+pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
+    Preparation plan,ref u8[] input,usize deadline){
+    if(!plan.admitted || !matches(program,ref plan)){return .err(errors::make(5,0));}
+    if(input.len!=plan.input_length){return .err(errors::make(5,0));}
+    let bool has_input=plan.has_input;
     let ref ir::Program body=ref programs::code(program).body;
-    let bool aggregates=body.arrays.count!=0 || body.records.count!=0;
-    let usize arena=if(aggregates){array_limit}else{0};
-    let usize preparation=if(aggregates){1+arena}else{0};
+    let usize arena=plan.arena;
+    let usize preparation=plan.array_work;
+    let usize fuel=plan.fuel;
+    let growth::Limits limits=plan.entry.budget.values;
     let ref programs::Scratch scratch=programs::scratch(program);
     let ref lists::Requirement list=ref scratch.list;
     let ref places::Requirement place=ref scratch.place;
-    let Option<usize> input_length=if(has_input){.some(input.len)}else{.none};
-    let values::Budget budget=values::budget_entry(program,arena,limits,fuel,
-        preparation+list.cost+place.cost,input_length)?;
-    discard check_prepare_deadline(deadline)?;
-    let bytes::Buffer payload=if(aggregates){arrays::prepare(arena)?}else{bytes::empty()};
+    let bytes::Buffer payload=if(preparation!=0){arrays::prepare(arena)?}else{bytes::empty()};
     var vec::Vec<arrays::State> array_state=vec::empty<arrays::State>();
     if(!vec::push<arrays::State>(ref mut array_state,arrays::empty(arena)).is_ok){return .err(errors::make(15,0));}
     var vec::Vec<slices::State> loans=vec::empty<slices::State>();
@@ -186,10 +216,10 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
     discard check_prepare_deadline(deadline)?;
     var usize remaining=values::setup(program,ref mut frame_state,ref mut root_state,ref mut frame_data,
-        ref mut frame_scratch,ref mut root_data,ref mut root_scratch,budget.values,fuel-preparation)?;
+        ref mut frame_scratch,ref mut root_data,ref mut root_scratch,limits,fuel-preparation)?;
     var vec::Vec<views::Pool> pool=vec::empty<views::Pool>();
     let Option<errors::Error> input_failure=switch(open_views(program,has_input,input,ref mut pool,ref frame_state,
-        ref mut root_state,ref mut root_data,ref mut root_scratch,budget.values,ref mut remaining,deadline)){
+        ref mut root_state,ref mut root_data,ref mut root_scratch,limits,ref mut remaining,deadline)){
         case .ok(bound):{if(bound){.none}else{.some(errors::absent(errors::deadline_kind(),0))}}
         case .err(e):{.some(values::failure(e,0))}
     };
@@ -199,7 +229,7 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
         return .err(e);
     }case .none:{}};
     return .ok(Invocation{.program=unsafe{body as ptr void},
-        .cursor=execution::begin(body,remaining-list.cost-place.cost),.limits=budget.values,
+        .cursor=execution::begin(body,remaining-list.cost-place.cost),.limits=limits,
         .arrays=array_state,.payload=payload,.loans=loans,.borrows=borrows,.authority=auth,
         .calls=call_sites,.children=child_sites,.records=record_state,.registers=registers,
         .return_pcs=return_pcs,.return_dsts=return_dsts,.functions=functions,.list_cells=list_cells,

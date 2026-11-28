@@ -22,6 +22,7 @@ import std::vec as vec;
 // execution supplies empty vectors and acquires no typed-domain allocation.
 pub struct Step { usize pc; usize remaining; }
 pub struct Budget { growth::Limits values; usize initial; }
+pub struct EntryBudget { Budget budget; usize minimum; }
 pub fn errors::Error failure(frames::Error e,usize offset){return errors::make(switch(e){
     case .Fuel:{8}case .Quota:{13}case .Allocation:{15}case .Bounds:{14}
     case .State:{5}case .Type:{5}case .Value:{5}case .Owner:{5}
@@ -33,10 +34,11 @@ fn Result<usize,errors::Error> number(Result<usize,meter::Error> r,usize offset)
 // Existing ordinary aggregate backing is counted separately at its exact extent.
 pub fn usize context_charge(){return 65536;}
 pub fn Result<Budget,errors::Error> budget(ref programs::Program program,usize arena,growth::Limits limits,usize fuel){
-    return budget_entry(program,arena,limits,fuel,0,.none);
+    let EntryBudget entry=entry_budget(program,arena,limits,fuel)?;
+    return .ok(entry.budget);
 }
-pub fn Result<Budget,errors::Error> budget_entry(ref programs::Program program,usize arena,
-    growth::Limits limits,usize fuel,usize scratch_cost,Option<usize> input){
+pub fn Result<EntryBudget,errors::Error> entry_budget(ref programs::Program program,usize arena,
+    growth::Limits limits,usize fuel){
     if(arena>65536){return .err(errors::make(13,0));}
     let growth::Limits remaining=switch(meter::remaining(context_charge()+arena,limits)){
         case .ok(v):{v}case .err(_):{return .err(errors::make(13,0));}
@@ -54,13 +56,15 @@ pub fn Result<Budget,errors::Error> budget_entry(ref programs::Program program,u
     let usize minimum=owners::metadata_charge()+meter::metadata_charge()+number(meter::charge(largest),0)?+number(meter::charge(width),0)?+
         if(view_enabled){views::metadata_charge()}else{0};
     let usize admitted=number(meter::admit(0,minimum,ref empty,remaining),0)?;
-    let usize setup=initial+extra_setup;
-    if(fuel-setup<scratch_cost){return .err(errors::make(8,0));}
-    switch(input){
-        case .none:{}
-        case .some(length):{discard admit_input(length,minimum,remaining,fuel-setup-scratch_cost)?;}
+    return .ok(EntryBudget{.budget=Budget{.values=remaining,.initial=initial+extra_setup},.minimum=minimum});
+}
+pub fn Result<usize,errors::Error> admit_entry(EntryBudget entry,usize fuel,usize scratch_cost,Option<usize> input){
+    let usize setup=entry.budget.initial;
+    if(fuel<setup || fuel-setup<scratch_cost){return .err(errors::make(8,0));}
+    return switch(input){
+        case .none:{.ok(0)}
+        case .some(length):{admit_input(length,entry.minimum,entry.budget.values,fuel-setup-scratch_cost)}
     };
-    return .ok(Budget{.values=remaining,.initial=setup});
 }
 fn Result<usize,errors::Error> admit_input(usize length,usize minimum,growth::Limits limits,usize fuel){
     let usize copy=switch(owners::create_cost(length)){
