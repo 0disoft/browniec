@@ -269,7 +269,11 @@ stays pinned until Instance destruction.
 While stopping, step, cancel and observe report Pending. The owner-thread
 status query exposes the latched cancellation or error and remaining Fuel.
 Successful returns stay private until cleanup and the final deadline check
-pass. Later cancellation and expiry preserve an already latched failure.
+pass. During cleanup of a private return, each step checks the deadline and
+a cancellation request first checks whether the deadline has already elapsed.
+The first observed stop replaces the unpublished return and keeps the cleanup
+cursor and remaining Fuel. Later cancellation and expiry preserve the latched
+cause.
 
 ## Containment after a cleanup invariant failure
 

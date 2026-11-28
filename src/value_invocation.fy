@@ -322,6 +322,14 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     var Option<errors::Error> view_error=.none;
     let bool resuming=terminal.stopping;
     if(resuming){
+        // The returned value stays private until cleanup completes. Latch a
+        // stop while it can still prevent publication, without restarting cleanup.
+        if(terminal.phase==1){
+            if(deadline!=0 && clock::expired(deadline)){terminal=timeout();}
+            else if(visits==0){terminal=outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
+            terminal.stopping=true;
+            stopping.terminal=terminal;
+        }
         if(stopping.phase==4){
             if(stopping.place!=vec::len<usize>(place_state)){
                 let bool done=places::advance_abort(place_state,ref mut stopping.place);

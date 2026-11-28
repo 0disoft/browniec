@@ -108,7 +108,7 @@ fn engine::Event settle_typed_count(ref mut engine::Engine e,usize instance,engi
     var usize i=0;
     var engine::Event pending=first;
     while(i<266 && pending.kind==4){
-        pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
+        pending=if(i%2==0 && before.event.kind!=4){checked_event(engine::cancel_ready(e,instance))}
             else{checked_event(engine::step_instance(e,instance,4096))};
         i+=1;
         if(pending.kind!=4){break;}
@@ -392,6 +392,40 @@ fn void typed_cleanup_first_cause(usize mode){
     assert(switch(engine::create_instance(ref mut e,program,4000000)){
         case .ok(_):{false}case .err(e):{e.status==14}
     });
+    assert(engine::destroy_instance(ref mut e,instance).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
+fn void typed_stop_before_publication(usize mode){
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize program=checked_id(engine::compile_values(ref mut e,b"module main;fn i32 main(){return 42;}"));
+    let usize instance=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize deadline=clock::now()+100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,10000);};
+    assert(checked_event(engine::prepare_value_instance_until(ref mut e,instance,1048576,deadline)).kind==4);
+    let engine::Event returned=checked_event(engine::step_instance(ref mut e,instance,64));
+    let engine::InstanceStatus pending=checked_status(ref e,instance);
+    assert(is_stopping(pending.state) && pending.event.kind==4 && returned.kind==4 && returned.value==0);
+    let usize charged=instance_bytes(ref e);
+    assert(charged>0);
+    if(mode!=0){unsafe{bc_typed_test_expire_on_read(deadline,1);};}
+    let engine::Event stopped=if(mode==1){checked_event(engine::step_instance(ref mut e,instance,64))}
+        else{checked_event(engine::cancel_ready(ref mut e,instance))};
+    let u8 kind=if(mode==0){3}else{2};
+    let u8 cause=if(mode==0){0}else{errors::deadline_kind()};
+    // The first stop is latched during cleanup. Later expiry or cancellation
+    // preserves it and leaves the reservation in place until terminal cleanup.
+    let engine::InstanceStatus latched=checked_status(ref e,instance);
+    assert(is_stopping(latched.state) && latched.event.kind==kind && latched.event.diagnostic.code.kind==cause);
+    assert(stopped.kind==4 && stopped.value==0 && stopped.remaining==returned.remaining && instance_bytes(ref e)==charged);
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let engine::Event terminal=settle_typed(ref mut e,instance,stopped);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(terminal.kind==kind && terminal.value==0 && terminal.diagnostic.code.kind==cause &&
+        terminal.remaining==returned.remaining && instance_bytes(ref e)==0);
+    let engine::Event repeated=checked_event(engine::cancel_ready(ref mut e,instance));
+    assert(repeated.kind==kind && repeated.diagnostic.code.kind==cause && repeated.remaining==returned.remaining);
     assert(engine::destroy_instance(ref mut e,instance).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
     assert(engine::destroy(ref mut e).is_ok);
@@ -4431,6 +4465,9 @@ fn i32 main(){
     typed_cleanup_first_cause(1);
     typed_cleanup_first_cause(2);
     typed_cleanup_first_cause(3);
+    typed_stop_before_publication(0);
+    typed_stop_before_publication(1);
+    typed_stop_before_publication(2);
     typed_deadline();
     typed_deadline_inside_batch();
     typed_input_check();
