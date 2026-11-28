@@ -152,13 +152,13 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
             let usize index=locals::declare(ref mut state.names,signatures.param_begins[p],signatures.param_ends[p],r,false)?;
             state.bindings[index]=0;
         }else{
-            let usize slot=bindings::allocate(unit,state,id,signatures.param_begins[p])?;
+            let usize slot=bindings::allocate_with_budget(unit,state,id,signatures.param_begins[p],deadline,fuel)?;
             let usize live=bindings::initialize(unit,state,slot,signatures.param_begins[p])?;
             let usize index=bindings::declare_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id,false,deadline,fuel)?;
             unit.body.types[r]=0;unit.body.slots[r]=false;unit.parameters[r]=byte(slot+1);
         }i+=1;
     }
-    if(typed){let usize anchor=bindings::allocate(unit,state,result-1,at)?;unit.results[f]=byte(anchor+1);}
+    if(typed){let usize anchor=bindings::allocate_with_budget(unit,state,result-1,at,deadline,fuel)?;unit.results[f]=byte(anchor+1);}
     return .ok(f);
 }
 // Parent emits the terminal instruction/cleanup and clears all lexical names

@@ -57,7 +57,7 @@ pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program u
 pub struct Reserved { context::Value returned; bool extended; }
 fn Result<Reserved,errors::Error> reserve_result(ref mut values::Program unit,ref mut bindings::State state,
     ref signatures::Table table,ref functions::Plan plan,usize target,ref usize[] arguments,
-    ref usize[] captures,usize count,bool has_values,usize at){
+    usize count,bool has_values,usize at,usize deadline,ref mut usize fuel){
     let usize i=count;var bool extended=has_values;
     let usize result=plan.results[target];var context::Value returned=context::nothing();
     if(result==66){extended=true;
@@ -67,7 +67,7 @@ fn Result<Reserved,errors::Error> reserve_result(ref mut values::Program unit,re
         let usize view=views::call_result(unit,ref mut state.views,arguments[selected]-224,at)?;
         returned=view_source::value(view,64);
     }else if(result!=0 && unit.catalog.nodes[result-1].kind!=1){extended=true;
-        returned=context::owned(result-1,bindings::allocate(unit,state,result-1,at)?);
+        returned=context::owned(result-1,bindings::allocate_with_budget(unit,state,result-1,at,deadline,fuel)?);
     }else if(result!=0){
         if(register_count(unit)>=128){return .err(errors::make(4,at));}
         let usize reg=register_count(unit);unit.body.registers=reg+1;
@@ -107,7 +107,7 @@ pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::P
         discard budget::prepay_until(fuel,deadline,at)?;
         discard budget::reset(ref mut meter,at)?;
         let bool done=advance_finish(unit,plan,ref proof,arguments,captures,ref mut w,ref mut meter)?;let u8 request=w.request;
-        if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,captures,count,has_values,at)?;w.returned=prepared.returned;w.extended=prepared.extended;}
+        if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,count,has_values,at,deadline,fuel)?;w.returned=prepared.returned;w.extended=prepared.extended;}
             else if(request==2){proof=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;}
             else if(request==3){let usize closed=bindings::close_view(unit,state,captures[w.row]-17,at)?;}
             else if(request==4){let usize handled=bindings::handle(unit,state,captures[w.row],at)?;}

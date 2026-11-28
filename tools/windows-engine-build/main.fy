@@ -1185,6 +1185,43 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_owner_slot_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    let usize at=19;
+    let usize exact=switch(context::intern(ref mut unit,4,0,0,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var bindings::State state=bindings::empty();
+    let usize deadline=100000000;
+    let usize allowance=100000;
+    var usize fuel=allowance;
+    unsafe{bc_typed_test_expire_on_read(deadline,allowance);};
+    assert(bindings::allocate_with_budget(ref mut unit,ref mut state,exact,at,deadline,ref mut fuel).is_ok);
+    let usize checkpoints=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    let usize cost=allowance-fuel;
+    assert(checkpoints>100 && cost>35872 && state.next==1 && state.live==0 && (unit.types[0] as usize)==exact+1);
+
+    state=bindings::empty();unit.types[0]=0;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints);};
+    let Result<usize,errors::Error> expired=bindings::allocate_with_budget(
+        ref mut unit,ref mut state,exact,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==16 && state.next==0 && state.live==0 && unit.types[0]==0);
+    fuel=cost-1;
+    assert(switch(bindings::allocate_with_budget(ref mut unit,ref mut state,exact,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==15 && state.next==0 && state.live==0 && unit.types[0]==0);
+    fuel=cost;
+    assert(bindings::allocate_with_budget(ref mut unit,ref mut state,exact,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.next==1 && state.live==0 && (unit.types[0] as usize)==exact+1);
+}
+
 fn void typed_call_finish_budget(usize stop){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1599,6 +1636,7 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_owner_slot_budget();
     typed_call_finish_budget(0);
     typed_call_finish_budget(1);
     typed_call_finish_budget(5);

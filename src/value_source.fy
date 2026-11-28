@@ -945,7 +945,7 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
         let u8 payload=context::byte(context::intern(candidate,1,1,0,at)?);
         type=context::intern(candidate,if(option){5}else{6},payload,if(option){0}else{payload},at)?;
     }
-    let usize subject=bindings::allocate(candidate,ref mut candidate_state,type,at)?;
+    let usize subject=bindings::allocate_with_budget(candidate,ref mut candidate_state,type,at,deadline,ref mut compile_budget.fuel)?;
     discard bindings::initialize(candidate,ref mut candidate_state,subject,at)?;
     var context::Join output=context::joining(exact);
     return selection_arms(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,

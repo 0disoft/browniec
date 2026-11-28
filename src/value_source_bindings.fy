@@ -156,11 +156,15 @@ fn void append(ref mut values::Program unit,u8 op,usize dst,usize source,usize a
 // type is a ZERO-BASED exact catalog node, not an active payload or shape class.
 // Allocation yields Dead. No slot is reclaimed, even after function completion.
 pub fn Result<usize,errors::Error> allocate(ref mut values::Program unit,ref mut State state,usize exact_type,usize at){
-    let usize checked=header(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return allocate_with_budget(unit,state,exact_type,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> allocate_with_budget(ref mut values::Program unit,ref mut State state,
+    usize exact_type,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     if(state.next==16){return .err(errors::make(4,at));}
-    let properties::Plan plan=switch(source_properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(at));}
-    };
+    let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
     if(exact_type>=plan.count){return .err(invalid(at));}
     let usize id=state.next;
     unit.types[id]=byte(exact_type+1);unit.functions[id]=byte(state.names.function);
