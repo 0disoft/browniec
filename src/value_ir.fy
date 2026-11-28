@@ -79,12 +79,6 @@ fn bool buffer_result(ref Program unit,usize id,usize f){
     let properties::Node err=unit.catalog.nodes[node.second as usize];
     return ok.kind==1 && ok.first==12 && err.kind==1 && err.first==10;
 }
-fn bool equivalent(properties::Node a,properties::Node b,ref usize[] classes){
-    if(a.kind!=b.kind || a.extent!=b.extent){return false;}
-    if(a.kind==5 || a.kind==6){return classes[a.first as usize]==classes[b.first as usize] &&
-        (a.kind!=6 || classes[a.second as usize]==classes[b.second as usize]);}
-    return a.first==b.first && a.second==b.second;
-}
 pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
     return prepare_entry(unit,false);
 }
@@ -114,7 +108,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline)?;
     var Prepared proof=Prepared{.properties=shapes,.classes=[0;64],.sites=empty()};
     proof.sites.enabled=true;proof.sites.parameters=unit.parameters;proof.sites.results=unit.results;
-    discard classify(ref unit.catalog,shapes.count,ref mut proof.classes,deadline,fuel)?;
+    discard work::classify(ref unit.catalog,shapes.count,ref mut proof.classes,deadline,fuel)?;
     var usize i=0;while(i<16){
         discard checkpoint(deadline)?;
         let usize encoded=unit.types[i] as usize;
@@ -182,26 +176,6 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     }
     discard checkpoint(deadline)?;
     return .ok(proof);
-}
-// Classify independently in dependency order. Nominal records keep their
-// identities, and duplicate structural nodes stop at their first match.
-fn Result<usize,errors::Error> classify(ref properties::Catalog catalog,usize count,
-    ref mut usize[] classes,usize deadline,ref mut usize fuel){
-    var usize i=0;while(i<count){
-        discard checkpoint(deadline)?;
-        discard budget::charge(fuel,1,0)?;
-        var usize identity=i;var usize j=0;
-        while(j<i){
-            discard checkpoint(deadline)?;
-            discard budget::charge(fuel,1,0)?;
-            if(equivalent(catalog.nodes[i],catalog.nodes[j],classes)){
-                identity=classes[j];break;
-            }
-            j+=1;
-        }
-        classes[i]=identity;i+=1;
-    }
-    return .ok(count);
 }
 // Structural CALL proof also runs before CFG traversal, including dead sites.
 // Only the independent owner/view planes can establish actual liveness.

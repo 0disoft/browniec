@@ -241,7 +241,7 @@ fn void typed_frame_layout_deadline(){
         unsafe{bc_typed_test_expire_on_read(deadline,stop);};
         let bool expired=switch(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline)){
             case .ok(_):{false}
-            case .err(e):{switch(e){case .Deadline:{true}case .Metadata:{false}case .Type:{false}case .Layout:{false}}}
+            case .err(e):{switch(e){case .Deadline:{true}case .Metadata:{false}case .Type:{false}case .Layout:{false}case .Fuel:{false}}}
         };
         assert(expired && unsafe{bc_typed_test_clock_reads()}==stop);
         i+=1;
@@ -3243,9 +3243,16 @@ fn void typed_view_annotation_fuel(){
 }
 
 fn void typed_retention_fuel(){
-    let values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
+    // Three rows, none equivalent: three rows plus three pair comparisons.
+    unit.catalog=properties::empty();
+    unit.catalog.count=3;
+    var usize i=0;while(i<3){
+        unit.catalog.nodes[i]=properties::Node{.kind=2,.first=10,.second=0,.extent=i+1};
+        i+=1;
+    }
     let value_program::Program empty=value_program::absent();
     let usize width=unsafe{compile_fact(ref empty as ptr void,2,0)};
     assert(width>0);
@@ -3259,7 +3266,12 @@ fn void typed_retention_fuel(){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
     assert(short==budget::limit()+publication-1);
-    var usize exact=short+proof+1;
+    short=proof+budget::limit()+publication+5;
+    assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
+        case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
+    });
+    assert(short==0);
+    var usize exact=proof+budget::limit()+publication+6;
     let value_program::Program retained=switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exact)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };

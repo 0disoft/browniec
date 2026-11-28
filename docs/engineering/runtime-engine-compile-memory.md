@@ -104,8 +104,10 @@ structural metadata. Canonical type equivalence separately charges one compile
 Fuel unit for each type row and one for each comparison, before accessing
 the candidate nodes. Matching duplicate types stop at the first equivalent
 row. The 64-node catalog allows at most 2,080 additional units (64 rows and
-2,016 comparisons). The same budget flows through Engine check and retention,
-and the absolute deadline is checked before each debit.
+2,016 comparisons). Retention uses the same classification routine to build
+the immutable codec layout and charges its own visits against the remaining
+compile Fuel. Both passes check the absolute deadline before each debit. Layout
+admission must finish before allocation of the retained Program snapshot.
 
 ## Configured compile deadlines
 

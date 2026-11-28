@@ -3,8 +3,9 @@ import value_codec as codec;
 import value_properties as value_properties;
 import runtime_clock as clock;
 import errors as errors;
+import metadata_budget as budget;
 
-pub enum Error { Metadata; Type; Layout; Deadline; }
+pub enum Error { Metadata; Type; Layout; Deadline; Fuel; }
 struct Slots {
     u8[16] types; u8[16] functions; usize[16] offsets;
     usize[16] widths; usize count; usize largest;
@@ -18,10 +19,17 @@ pub fn Result<Plan,Error> retain(ref value_properties::Catalog catalog,
 }
 pub fn Result<Plan,Error> retain_until(ref value_properties::Catalog catalog,
     ref u8[] types,ref u8[] functions,usize function_count,usize deadline){
+    var usize fuel=budget::unlimited();
+    return retain_metered(catalog,types,functions,function_count,deadline,ref mut fuel);
+}
+pub fn Result<Plan,Error> retain_metered(ref value_properties::Catalog catalog,
+    ref u8[] types,ref u8[] functions,usize function_count,usize deadline,ref mut usize fuel){
     if(types.len!=16 || functions.len!=16 || function_count==0 || function_count>16){return .err(.Metadata);}
-    let codec::Layout layout=switch(codec::retain_until(catalog,deadline)){
+    let codec::Layout layout=switch(codec::retain_metered(catalog,deadline,fuel)){
         case .ok(v):{v}
-        case .err(e):{return .err(if(e.kind==errors::deadline_kind()){.Deadline}else{.Layout});}
+        case .err(e):{
+            return .err(if(e.kind==errors::deadline_kind()){.Deadline}else if(e.kind==4){.Fuel}else{.Layout});
+        }
     };
     let Slots slots=derive(ref layout,types,functions,function_count,deadline)?;
     return .ok(Plan{.layout=layout,.slots=slots});

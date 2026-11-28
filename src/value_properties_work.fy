@@ -74,3 +74,32 @@ pub fn Result<bool,raw::Error> advance(ref raw::Catalog catalog,ref mut State w,
         w.row+=1;return .ok(false);}
     return .err(.Metadata);
 }
+
+fn bool equivalent(raw::Node a,raw::Node b,ref usize[] classes){
+    if(a.kind!=b.kind || a.extent!=b.extent){return false;}
+    if(a.kind==5 || a.kind==6){return classes[a.first as usize]==classes[b.first as usize] &&
+        (a.kind!=6 || classes[a.second as usize]==classes[b.second as usize]);}
+    return a.first==b.first && a.second==b.second;
+}
+fn Result<usize,errors::Error> class_visit(usize deadline,ref mut usize fuel){
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return budget::charge(fuel,1,0);
+}
+// Classify independently in dependency order. Nominal records keep their
+// identities, and duplicate structural nodes stop at their first match.
+pub fn Result<usize,errors::Error> classify(ref raw::Catalog catalog,usize count,
+    ref mut usize[] classes,usize deadline,ref mut usize fuel){
+    var usize i=0;while(i<count){
+        discard class_visit(deadline,fuel)?;
+        var usize identity=i;var usize j=0;
+        while(j<i){
+            discard class_visit(deadline,fuel)?;
+            if(equivalent(catalog.nodes[i],catalog.nodes[j],classes)){
+                identity=classes[j];break;
+            }
+            j+=1;
+        }
+        classes[i]=identity;i+=1;
+    }
+    return .ok(count);
+}

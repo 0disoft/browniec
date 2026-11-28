@@ -4,7 +4,7 @@ import struct_layout as records;
 import scalar_codec as scalar;
 import cells as cells;
 import value_properties_work as work;
-import runtime_clock as clock;
+import metadata_budget as budget;
 import errors as errors;
 
 // Private immutable native layout. Copyable analysis data never substitutes for
@@ -23,20 +23,20 @@ pub struct Selection { bool matched; bool payload; usize type_id; usize offset; 
 // authenticate active before observing selection, including its Type error.
 pub struct InspectedSelection { Active active; Result<Selection,Error> selection; }
 struct Cursor { usize depth; usize[16] records; usize[16] fields; usize[16] bases; usize[16] ends; }
-fn bool equivalent(properties::Node a,properties::Node b,ref usize[] classes){
-    if(a.kind!=b.kind || a.extent!=b.extent){return false;}
-    if(a.kind==5 || a.kind==6){return classes[a.first as usize]==classes[b.first as usize] &&
-        (a.kind!=6 || classes[a.second as usize]==classes[b.second as usize]);}
-    return a.first==b.first && a.second==b.second;
-}
 pub fn Result<Layout,Error> retain(ref properties::Catalog catalog){
     return switch(retain_until(catalog,0)){case .ok(v):{.ok(v)}case .err(_):{.err(.Layout)}};
 }
 
 pub fn Result<Layout,errors::Error> retain_until(ref properties::Catalog catalog,usize deadline){
+    var usize fuel=budget::unlimited();
+    return retain_metered(catalog,deadline,ref mut fuel);
+}
+
+pub fn Result<Layout,errors::Error> retain_metered(ref properties::Catalog catalog,usize deadline,ref mut usize fuel){
     let properties::Inspected checked=inspect_catalog(catalog,deadline)?;
     let ref properties::Plan shapes=ref checked.shapes;
-    let Classes classes=classify(catalog,shapes.count,deadline)?;
+    var Classes classes=Classes{.ids=[0;64]};
+    discard work::classify(catalog,shapes.count,ref mut classes.ids,deadline,fuel)?;
     return .ok(Layout{.catalog=*catalog,.shapes=*shapes,.records=checked.records,.classes=classes});
 }
 
@@ -47,21 +47,6 @@ fn Result<properties::Inspected,errors::Error> inspect_catalog(ref properties::C
     };
 }
 
-fn Result<Classes,errors::Error> classify(ref properties::Catalog catalog,usize count,usize deadline){
-    var Classes classes=Classes{.ids=[0;64]};var usize i=0;while(i<count){
-        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        var usize identity=i;var usize j=0;
-        while(j<i){
-            if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-            if(equivalent(catalog.nodes[i],catalog.nodes[j],ref classes.ids)){
-                identity=classes.ids[j];break;
-            }
-            j+=1;
-        }
-        classes.ids[i]=identity;i+=1;
-    }
-    return .ok(classes);
-}
 pub fn usize count(ref Layout layout){return layout.shapes.count;}
 pub fn Result<properties::Property,Error> shape(ref Layout layout,usize id){
     if(id>=layout.shapes.count){return .err(.Type);}return .ok(layout.shapes.properties[id]);
