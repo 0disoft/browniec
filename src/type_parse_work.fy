@@ -3,6 +3,7 @@ import lexer as lexer;
 import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
+import runtime_clock as clock;
 
 // Private primitive/wrapper grammar continuation for immutable <=4096-byte
 // lowering input. Every token request resumes the lexical kernel independently.
@@ -54,9 +55,16 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
 
 // Owning compatibility adapter. Parent semantic traversal remains synchronous.
 pub fn Result<u8,errors::Error> parse(ref u8[] source,ref mut lexer::State target){
+    return parse_until(source,target,0);
+}
+pub fn Result<u8,errors::Error> parse_until(ref u8[] source,ref mut lexer::State target,usize deadline){
     var State w=begin(*target);var budget::State meter=budget::empty();
-    while(!w.done){let usize allowance=budget::reset(ref mut meter,0)?;
+    while(!w.done){
+        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset(ref mut meter,0)?;
         switch(advance(source,ref mut w,ref mut meter)){
             case .ok(_):{}case .err(e):{*target=observed(ref w);return .err(e);}};}
-    *target=observed(ref w);return prepared(ref w);
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let lexer::State complete=observed(ref w);
+    *target=complete;return prepared(ref w);
 }

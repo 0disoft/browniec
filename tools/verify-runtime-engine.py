@@ -262,7 +262,7 @@ def source_copy(path):
         text = path.read_text(encoding='utf-8')
         declaration = 'pub fn Result<usize,errors::Error> infer_until('
         signature = 'ref mut functions::Table t,usize deadline){'
-        walk = '            let u8 found=walk::body(source,t,ref t.return_slice_inputs,f)?;'
+        walk = '            let u8 found=walk::body(source,t,ref t.return_slice_inputs,f,deadline)?;'
         need(text.count(declaration) == text.count(signature) == text.count(walk) == 1,
              'Source origin deadline probe anchors changed')
         text = text.replace(declaration, 'unsafe extern C fn void bc_runtime_engine_test_origin_begin(usize deadline);\n'

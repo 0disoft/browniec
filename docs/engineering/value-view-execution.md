@@ -237,7 +237,8 @@ untouched.
 The three top-level stages each prepay their existing 4,096-unit batch. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.
-A fixed-point revisit charges the body again. The staged lowering drivers for
+The origin walk checks the deadline within token and type parsing batches,
+including trivia. A fixed-point revisit charges the body again. The staged lowering drivers for
 nested scopes, expressions, cast lookahead, arguments, constructors, Buffer
 calls and view indexing also prepay each existing batch and check the deadline.
 Explicit owning local type annotations use that balance for their parser and

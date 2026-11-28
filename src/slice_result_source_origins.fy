@@ -30,7 +30,7 @@ pub fn Result<usize,errors::Error> infer_metered(ref u8[] source,ref mut functio
             // Revisited bodies spend Fuel again. The span ends at the closing
             // brace, so include that token in the reservation.
             discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
-            let u8 found=walk::body(source,t,ref t.return_slice_inputs,f)?;
+            let u8 found=walk::body(source,t,ref t.return_slice_inputs,f,deadline)?;
             if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
             if(found==0){if(unresolved==16){unresolved=f;}}
             else if(t.return_slice_inputs[f]!=0 && t.return_slice_inputs[f]!=found){return .err(errors::make(3,t.begins[f]));}

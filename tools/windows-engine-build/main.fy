@@ -2887,6 +2887,32 @@ fn void typed_origin_fuel(){
     assert(exact==0 && table.return_slice_inputs[0]==1);
 }
 
+fn void typed_origin_deadline(){
+    let ref u8[] guest=b"module main;fn ref u8[] bad(ref u8[] p){return /* trivia */ ref 1;}fn i32 main(){return 42;}";
+    var properties::Catalog catalog=properties::empty();
+    var signatures::Table table=switch(signatures::scan_values(guest,ref mut catalog)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    table.reference_returns=true;
+    let usize width=table.body_ends[0]-table.bodies[0]+1;
+    var usize fuel=width;
+    assert(switch(origins::infer_metered(guest,ref mut table,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==3}
+    });
+    assert(fuel==0 && table.return_slice_inputs[0]==0);
+    fuel=width;
+    let usize deadline=100000000;
+    // The first two reads admit the pass and body. Expire inside its lexer,
+    // before observing the invalid return origin.
+    unsafe{bc_typed_test_expire_on_read(deadline,4);};
+    let Result<usize,errors::Error> expired=origins::infer_metered(guest,ref mut table,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    });
+    assert(fuel==0 && table.return_slice_inputs[0]==0);
+}
+
 @effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -3058,6 +3084,7 @@ fn i32 main(){
     typed_policy_type_limit();
     typed_policy_compile_fuel();
     typed_origin_fuel();
+    typed_origin_deadline();
     typed_retention_fuel();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
