@@ -1,6 +1,7 @@
 """Check the public scalar CLI contract using an already built executable."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import base64
 import hashlib
 import json
@@ -9,6 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+from time import monotonic
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -1237,6 +1239,62 @@ def check_inspection_limits(exe, folder):
     print('PASS: limits at 15/16/17 functions, 4096/4097 source bytes, and retained IR')
 
 
+def check_stdin_deadlines(exe, folder):
+    source = folder / 'stdin.brc'
+    manifest = folder / 'stdin-project.json'
+    manifest.write_text(json.dumps({
+        'schema': 'brownie.project/0.3', 'name': 'stdin-test',
+        'entry': {'module': 'main', 'function': 'main'},
+        'sources': [{'module': 'main', 'path': source.name}], 'requires': [],
+    }), encoding='utf-8')
+    source.write_bytes(b'module main;pub fn i32 main(ref u8[] data){if(data.len==0){return 0;}return 2;}')
+    commands = [
+        ['run', source, '--stdin', '--fuel', 16000000],
+        ['run', '--project', manifest, '--stdin', '--fuel', 16000000],
+    ]
+    profile = 'brownie.m2-reference/1'
+    for args in commands:
+        for data, length in ((b'', 0), (b'A\x00', 2)):
+            assert check_json(exe, args, 0, version=2, profile=profile,
+                              value=length, input_bytes=data) is None
+
+    def open_pipe(args, timeout, partial=False):
+        start = monotonic()
+        command = [str(exe), *map(str, args), '--json-v2']
+        with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE) as guest:
+            try:
+                if partial:
+                    assert guest.stdin.write(b'A\x00') == 2
+                    guest.stdin.flush()
+                code = guest.wait(timeout=timeout)
+                elapsed = monotonic() - start
+                stdout = guest.stdout.read()
+                stderr = guest.stderr.read()
+            finally:
+                if guest.poll() is None:
+                    guest.kill()
+        assert not stderr and stdout.endswith(b'\n') and len(stdout.splitlines()) == 1, (args, stdout, stderr)
+        return code, json.loads(stdout), elapsed
+
+    # Share the 30-second wall-clock wait while keeping both writers open.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pending = [pool.submit(open_pipe, args, 45, True) for args in commands]
+        for result in pending:
+            code, obj, elapsed = result.result()
+            assert elapsed >= 29 and code == 5 and obj == {
+                'schema': 'browniec.result/v2', 'profile': profile, 'command': 'run',
+                'status': 'error', 'return_i32': None,
+                'error': {'kind': 'deadline', 'location': {'kind': 'none'}},
+            }, (code, obj, elapsed)
+
+    source.write_bytes(b'module main;pub fn i32 main(ref u8[] data){return true;}')
+    for args in commands:
+        code, obj, _ = open_pipe(args, 10)
+        assert code == 3 and obj['return_i32'] is None and obj['error']['kind'] == 'type', (code, obj)
+    print('PASS: both stdin routes enforce a deadline, accept EOF and report compile errors first')
+
+
 def check_source_input(exe, folder):
     source = folder / 'source-input.brc'
     payload = folder / 'source-input.bin'
@@ -1318,10 +1376,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--adapter-exe', type=Path, help='Built tools/runtime-engine/adapter-fixture.c')
+    parser.add_argument('--stdin-deadline-only', action='store_true',
+                        help='Run the two ordinary Windows stdin routes with the real 30-second default')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
     adapter = settings.adapter_exe.resolve(strict=True) if settings.adapter_exe else None
     print(f'CLI SHA-256: {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+
+    if settings.stdin_deadline_only:
+        with TemporaryDirectory(prefix='browniec-stdin-') as temp:
+            check_stdin_deadlines(exe, Path(temp))
+        return
 
     shipping = ROOT / 'examples/shipping-fee.brc'
     with TemporaryDirectory(prefix='browniec-cli-') as temp:

@@ -224,7 +224,8 @@ The local Engine receipt is
 On Windows, `run SOURCE --input FILE` and `run SOURCE --stdin` select
 `pub fn i32 main(ref u8[] data)` in `module main`. Compilation verifies that entry
 before opening guest input. It uses the same binary reader, 1 MiB limit and Fuel
-schedule as ordinary project input below. Source diagnostics report offsets in
+schedule as ordinary project input below, including the 30-second deadline for
+a redirected byte pipe to reach EOF. Source diagnostics report offsets in
 `SOURCE`. The input options are mutually exclusive and available only on `run`.
 
 ## Project selection

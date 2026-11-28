@@ -144,7 +144,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
     };
     if(show_sources){return source_manifest::publish(ref project.metadata,input_programs::snapshot(ref program));}
     if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),8);}
-    let input::Snapshot payload=switch(binary::read_with_limit(selection,input::hard_limit(),30000)){
+    let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,true,e,8);}
     };
     return switch(input_programs::run(ref program,ref payload,fuel)){

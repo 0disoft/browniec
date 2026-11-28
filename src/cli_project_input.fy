@@ -9,7 +9,7 @@ pub struct Selection { usize argument; bool stdin; }
 
 @effects(filesystem)
 pub fn Result<input::Snapshot,errors::Error> read(Selection selection){
-    return read_with_limit(selection,input::hard_limit(),0);
+    return read_with_limit(selection,input::hard_limit(),30000);
 }
 
 @effects(filesystem)
