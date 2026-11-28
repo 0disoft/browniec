@@ -403,7 +403,13 @@ Preparation is synchronous. With a deadline, the input copy checks the clock
 before each chunk of up to 4 KiB and the Engine checks again before publishing
 the Instance. The copy reserves its backing once. Expiry between chunks drops
 the unpublished prefix without attaching a root, descriptor or Instance
-reservation. Interruption within other single-visit bulk operations remains open.
+reservation. Expiry after the input view is bound closes the view and drains its
+root before returning. If rollback reports an invariant failure, the Engine
+preserves the original preparation diagnostic and quarantines live children.
+Published terminal events remain observable. The Windows Engine fixture injects
+cleanup failure during both partial-copy and post-binding deadline rollback
+and checks that no new reservation or Program pin is published. Interruption
+within other single-visit bulk operations remains open.
 
 ## Verification and follow-up
 

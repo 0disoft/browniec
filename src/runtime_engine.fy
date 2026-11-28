@@ -3208,8 +3208,12 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
     if(bytes>18446744073709551615-fixed){return failed(m,8);}
     let value_growth::Limits limits=value_growth::Limits{.object=bytes,.instance=bytes,.engine=bytes};
     let usize charge=fixed+bytes;
-    let Result<usize,u32> staged=prepare_value_owner(m,owners,ref program.values,id,before.fuel,limits,65536,charge,deadline,has_input,input);
-    switch(staged){case .ok(_):{}case .err(status):{return status;}};
+    var bool cleanup_failed=false;
+    let Result<usize,u32> staged=prepare_value_owner(m,owners,ref program.values,id,before.fuel,limits,65536,charge,deadline,has_input,input,ref mut cleanup_failed);
+    switch(staged){case .ok(_):{}case .err(status):{
+        if(cleanup_failed){poison_children(m,programs,instances,owners);}
+        return status;
+    }};
     let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
     target.phase=6;target.event=m.event;target.output_bytes=charge;target.output_owned=true;target.deadline=deadline;
     return success(m,id);
@@ -3247,9 +3251,13 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     let value_growth::Limits limits=value_growth::Limits{.object=run_limits.object_bytes,.instance=heap,.engine=heap};
     let usize id=m.next;
     let usize charge=run_limits.memory_bytes;
+    var bool cleanup_failed=false;
     let Result<usize,u32> staged=prepare_value_owner(m,owners,ref program.values,id,run_limits.fuel,limits,arena,
-        charge,deadline,has_input,input);
-    switch(staged){case .ok(_):{}case .err(status):{return status;}};
+        charge,deadline,has_input,input,ref mut cleanup_failed);
+    switch(staged){case .ok(_):{}case .err(status):{
+        if(cleanup_failed){poison_children(m,programs,instances,owners);}
+        return status;
+    }};
     assert(vec::push<Instance>(instances,Instance{.id=id,.program=code,.fuel=run_limits.fuel,.phase=6,.output_owned=true,
         .event=m.event,.output_limit=0,.output_allowed=false,.input_bound=false,.input_bytes=0,.output_bytes=charge,
         .host_terminal=host::empty_scalar_event(),.deadline=deadline}).is_ok);
@@ -3262,7 +3270,7 @@ fn u32 value_reservation_error(ref mut Meta m,errors::Error e){
 }
 fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output> owners,
     ref value_programs::Program program,usize id,usize fuel,value_growth::Limits limits,usize array_limit,
-    usize charge,usize deadline,bool has_input,ref u8[] input){
+    usize charge,usize deadline,bool has_input,ref u8[] input,ref mut bool cleanup_failed){
     if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     let Option<usize> input_length=if(has_input){.some(input.len)}else{.none};
     var value_invocations::Preparation setup=switch(value_invocations::plan_entry(program,fuel,array_limit,limits,input_length)){
@@ -3277,13 +3285,12 @@ fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output>
     if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
     if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return .err(failed(m,6));}
-    let value_invocations::Invocation invocation=switch(value_invocations::prepare_entry(program,setup,input,deadline)){
+    let value_invocations::Invocation invocation=switch(value_invocations::prepare_entry(program,setup,input,deadline,cleanup_failed)){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return .err(failed(m,6));}
             m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return .err(4);
         }
     };
-    if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     let usize remaining=value_invocations::observe(ref invocation).remaining;
     assert(vec::push<value_invocations::Invocation>(ref mut saved,invocation).is_ok);
     assert(vec::push<Output>(owners,Output{.instance=id,.run=output_programs::vacant(0),

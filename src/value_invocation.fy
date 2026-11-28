@@ -172,7 +172,7 @@ fn Result<usize,errors::Error> check_prepare_deadline(usize deadline){
     return .ok(0);
 }
 pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
-    Preparation plan,ref u8[] input,usize deadline){
+    Preparation plan,ref u8[] input,usize deadline,ref mut bool cleanup_failed){
     if(!plan.admitted || !matches(program,ref plan)){return .err(errors::make(5,0));}
     if(input.len!=plan.input_length){return .err(errors::make(5,0));}
     let bool has_input=plan.has_input;
@@ -220,12 +220,16 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     var vec::Vec<views::Pool> pool=vec::empty<views::Pool>();
     let Option<errors::Error> input_failure=switch(open_views(program,has_input,input,ref mut pool,ref frame_state,
         ref mut root_state,ref mut root_data,ref mut root_scratch,limits,ref mut remaining,deadline)){
-        case .ok(bound):{if(bound){.none}else{.some(errors::absent(errors::deadline_kind(),0))}}
+        case .ok(bound):{
+            if(bound && check_prepare_deadline(deadline).is_ok){.none}
+            else{.some(errors::absent(errors::deadline_kind(),0))}
+        }
         case .err(e):{.some(values::failure(e,0))}
     };
     switch(input_failure){case .some(e):{
-        discard values::finish_views(ref mut frame_state,ref mut root_state,ref mut frame_data,
-            ref mut frame_scratch,ref mut root_data,ref mut root_scratch,ref mut pool,.err(e));
+        let Result<i64,errors::Error> prepared_cleanup=values::finish_views(ref mut frame_state,ref mut root_state,ref mut frame_data,
+            ref mut frame_scratch,ref mut root_data,ref mut root_scratch,ref mut pool,.ok(0));
+        *cleanup_failed=!prepared_cleanup.is_ok;
         return .err(e);
     }case .none:{}};
     return .ok(Invocation{.program=unsafe{body as ptr void},

@@ -3850,7 +3850,7 @@ fn void typed_input_memory_boundary(){
     assert(engine::release_program(ref mut e,program).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
-fn void typed_input_deadline_during_copy(){
+fn void typed_input_deadline_during_copy(bool cleanup_fault){
     var engine::Engine e=owner_with_program_limit(8388608);
     let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){return data[4096] as i32;}";
     let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
@@ -3860,12 +3860,24 @@ fn void typed_input_deadline_during_copy(){
     let usize deadline=clock::now()+100000000;
     // After four setup checks and the first 4 KiB copy, before the last byte.
     unsafe{bc_typed_test_expire_on_read(deadline,6);};
+    if(cleanup_fault){unsafe{bc_typed_test_fail_cleanup();};}
     let Result<engine::Event,engine::Error> timed=engine::prepare_value_input(ref mut e,instance,1048576,deadline,bytes::view(ref caller));
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(timed){
         case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==errors::deadline_kind()}
     });
     assert(instance_bytes(ref e)==0);
+    if(cleanup_fault){
+        let engine::Event frozen=checked_event(engine::observe(ref mut e,instance));
+        assert(frozen.kind==2 && frozen.diagnostic.code.kind==errors::engine_poisoned_kind());
+        assert(switch(engine::create_instance(ref mut e,program,4000000)){
+            case .ok(_):{false}case .err(e):{e.status==14}
+        });
+        assert(engine::destroy_instance(ref mut e,instance).is_ok);
+        assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
+        assert(engine::destroy(ref mut e).is_ok);
+        return;
+    }
     bytes::view_mut(ref mut caller)[4096]=77;
     assert(checked_event(engine::prepare_value_input(ref mut e,instance,1048576,deadline,bytes::view(ref caller))).kind==4);
     bytes::view_mut(ref mut caller)[4096]=0;
@@ -3921,6 +3933,31 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     unsafe{bc_typed_test_restore_clock();};
     assert(stopped.kind==2 && stopped.diagnostic.code.kind==errors::deadline_kind() && instance_bytes(e)==0);
     assert(engine::destroy_instance(e,expired).is_ok && engine::release_program(e,plain).is_ok);
+}
+
+fn void typed_policy_preparation_cleanup_fault(ref mut engine::Engine e,ref runs::RunConfig run){
+    let usize program=checked_id(engine::compile_value_input(e,returned_view_guest()));
+    let usize first=checked_id(engine::prepare_policy_value_instance(e,program,run,true,b"*"));
+    let engine::Event completed=checked_event(engine::step_instance(e,first,64));
+    assert(completed.kind==1 && completed.value==42 && instance_bytes(e)==0);
+    let usize start=100000000;
+    let usize deadline=start+runs::run_limits(run).deadline_ms*10000;
+    // Expire at the publication check after the input view has been bound.
+    unsafe{bc_typed_test_advance_on_read(start,deadline,7);bc_typed_test_fail_cleanup();};
+    expect_compile_timeout(engine::prepare_policy_value_instance(e,program,run,true,b"*"));
+    assert(unsafe{bc_typed_test_clock_reads()}==7);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(engine::inspect(e)){
+        case .ok(v):{v.programs==1 && v.instances==1 && v.pins==1}case .err(_):{false}
+    });
+    assert(instance_bytes(e)==0);
+    assert(switch(engine::prepare_policy_value_instance(e,program,run,true,b"*")){
+        case .ok(_):{false}case .err(e):{e.status==14}
+    });
+    let engine::Event frozen=checked_event(engine::observe(e,first));
+    assert(frozen.kind==1 && frozen.value==42 && frozen.remaining==completed.remaining);
+    assert(engine::destroy_instance(e,first).is_ok && engine::release_program(e,program).is_ok);
+    assert(retained_bytes(e)==0);
 }
 
 fn void expect_compile_busy(Result<usize,engine::Error> result){
@@ -4146,7 +4183,8 @@ fn i32 main(){
     typed_input_check();
     typed_input_execution();
     typed_input_memory_boundary();
-    typed_input_deadline_during_copy();
+    typed_input_deadline_during_copy(false);
+    typed_input_deadline_during_copy(true);
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     let runs::RunConfig typed_run=switch(config::read_run(4,ref ceiling)){case .ok(v):{v}case .err(_):{return 13;}};
@@ -4189,6 +4227,7 @@ fn i32 main(){
     assert(engine::output_available(ref result) && bytes::equal(engine::output_view(ref result),b"A\x00"));
     assert(engine::destroy_instance(ref mut e,instance).is_ok);
     assert(engine::release_program(ref mut e,program).is_ok);
+    typed_policy_preparation_cleanup_fault(ref mut e,ref typed_run);
     assert(engine::destroy(ref mut e).is_ok);
     return 0;
 }
