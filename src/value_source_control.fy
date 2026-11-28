@@ -73,6 +73,18 @@ pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> 
         switch(vec::pop<bindings::Snapshot>(paths)){case .some(_):{}case .none:{return .err(errors::make(3,at));}};
     }return .ok(mark);
 }
+pub fn Result<usize,errors::Error> release_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
+    usize keep,usize at,usize deadline,ref mut usize fuel){
+    let usize count=mark(paths);
+    if(keep>count){return .err(errors::make(3,at));}
+    if(keep==count){return .ok(keep);}
+    if(count>128){return .err(errors::make(4,at));}
+    // Admit the entire bounded tail before popping any rows. Each pop takes
+    // one snapshot out of storage, touching its bindings, views and header.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,81*(count-keep),at)?;
+    return release(paths,keep,at);
+}
 pub fn Result<Exit,errors::Error> capture(ref mut vec::Vec<bindings::Snapshot> paths,ref bindings::State state,
     bool terminal,usize jump,usize at){
     var usize fuel=budget::unlimited();

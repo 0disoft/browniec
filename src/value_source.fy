@@ -81,7 +81,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
             discard lexer::punctuation(source,s,44)?;
             discard check_dead_buffer_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,op,depth+1,staged)?;
         }
-        discard branches::release(ref mut operand_entry,0,at)?;
+        discard branches::release_with_budget(ref mut operand_entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     if(receiver.bottom){
         let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());
@@ -150,7 +150,7 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
             let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
             left=raw_boolean_finish(compile_budget,unit,state,paths,flow,left,right,pending,at)?;continue;
         }
-        discard branches::release(ref mut entry,0,at)?;
+        discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         discard save_binary_entry(compile_budget,source,s,state,ref mut entry,minimum,priority)?;
         let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,left.exact,priority+1,depth+1,staged)?;
         if(right.bottom){
@@ -227,7 +227,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_bud
         if(exact==65){arguments[i]=224+id;captures[i]=17+id;extended=true;}
         else if(unit.catalog.nodes[exact].kind==1){arguments[i]=id;}
         else{arguments[i]=208+id;captures[i]=id;extended=true;}
-        discard branches::release(ref mut entry,0,at)?;
+        discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         i+=1;
     }
     let usize close=lexer::punctuation(source,s,41)?;
@@ -417,7 +417,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
             discard branches::select_with_budget(candidate,ref mut candidate_state,ref entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         }
         type=binary_result_type(compile_budget,candidate,expected,op,at)?;
-        discard branches::release(ref mut entry,0,at)?;
+        discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     return .ok(type);
 }
@@ -454,7 +454,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
             discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
             if(value.bottom){discard branches::select_with_budget(candidate,ref mut candidate_state,ref entry,0,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         }
-        discard branches::release(ref mut entry,0,at)?;
+        discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     return lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel);
 }
@@ -1470,7 +1470,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut LowerBudget compi
 
         if(request==1){
             if(w.mode==0 && (w.phase==1 || (w.phase==6 && !logical(w.operation)))){
-                discard branches::release(ref mut binary_entry,0,s.begin)?;
+                discard branches::release_with_budget(ref mut binary_entry,0,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 discard save_binary_entry(compile_budget,source,s,state,ref mut binary_entry,w.minimum,if(w.phase==1){255}else{w.priority})?;
             }
             if(w.child_depth==depth && w.child_mode==w.mode+1 && w.mode<3){
@@ -1523,7 +1523,7 @@ fn Result<context::Value,errors::Error> call_staged(ref mut LowerBudget compile_
                 value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
                 number=capture_call_argument(compile_budget,unit,state,value,w.exact,at)?;
-                discard branches::release(ref mut entry,0,at)?;
+                discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             }else if(request==4){
                 discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,w.row+1,at,depth+1,true)?;
             }else{value=source_calls::finish_with_budget(unit,state,table,plan,target,ref w.arguments,ref w.captures,w.row,w.extended,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1593,12 +1593,12 @@ fn Result<context::Value,errors::Error> text_predicate(ref mut LowerBudget compi
     discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
     if(first.bottom){
         discard check_dead_text_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,depth+1,staged)?;
-        discard branches::release(ref mut entry,0,at)?;
+        discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
         let usize type=context::intern_with_budget(unit,1,2,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         return .ok(context::bottom_with_type(type));
     }
-    discard branches::release(ref mut entry,0,at)?;
+    discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize left=view_source::capture_with_budget(unit,state,first,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let context::Value right=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
     discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
@@ -1827,7 +1827,7 @@ fn Result<context::Value,errors::Error> buffer_call_staged(ref mut LowerBudget c
                     discard save_before_operand(compile_budget,source,s,state,ref mut operand_entry,true)?;
                 }
                 child=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,0,true,scratch)?;
-                if(!child.bottom){discard branches::release(ref mut operand_entry,0,at)?;}
+                if(!child.bottom){discard branches::release_with_budget(ref mut operand_entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             }else if(request==6){
                 discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,true,10,false)?;
             }else if(request==12){

@@ -148,7 +148,12 @@ pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program 
     // Scoped snapshots are released on either outcome; callers still discard
     // the whole Program/State candidate if any instruction emission failed.
     return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,fuel)){
-        case .ok(value):{let usize freed=branches::release(paths,mark,at)?;.ok(value)}
+        case .ok(value):{
+            switch(branches::release_with_budget(paths,mark,at,deadline,fuel)){
+                case .ok(_):{.ok(value)}
+                case .err(error):{let usize freed=branches::release(paths,mark,at)?;.err(error)}
+            }
+        }
         case .err(error):{let usize freed=branches::release(paths,mark,at)?;.err(error)}
     };
 }

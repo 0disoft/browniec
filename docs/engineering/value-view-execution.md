@@ -285,6 +285,10 @@ loop-state copies each prepay a 4,096-unit batch. Their temporary vectors are
 handed to the diagnostic only after both copies and a final deadline check.
 The diagnostic also checks the deadline and charges 81 units before copying
 the current bindings or saving them before return or loop-transfer cleanup.
+Explicit release of temporary operand and propagation snapshots checks the
+deadline and prepays 81 units per removed row before changing the pool.
+Propagation also releases its scratch rows when the candidate is rejected,
+preserving the error that stopped compilation.
 Synchronous operations inside each admitted batch still run to their next boundary.
 
 After verification, compilation prepays a 4,096-unit layout batch, one

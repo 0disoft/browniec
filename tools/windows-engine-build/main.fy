@@ -1120,6 +1120,44 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
+fn void typed_path_release_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var bindings::State state=bindings::empty();
+    var usize row=0;
+    while(row<3){
+        state.names.pending_places=row;
+        assert(branches::save(ref mut paths,ref state,at).is_ok);
+        row+=1;
+    }
+    let usize capacity=vec::capacity<bindings::Snapshot>(ref paths);
+    let usize exact=1+2*81;
+    var usize fuel=exact-1;
+    assert(switch(branches::release_with_budget(ref mut paths,1,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==exact-2 && branches::mark(ref paths)==3);
+
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let bool expired=switch(branches::release_with_budget(ref mut paths,1,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==exact && branches::mark(ref paths)==3);
+    row=0;
+    while(row<3){
+        assert(vec::at<bindings::Snapshot>(ref paths,row).state.names.pending_places==row);
+        row+=1;
+    }
+
+    assert(branches::release_with_budget(ref mut paths,1,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && branches::mark(ref paths)==1 && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
+    assert(vec::at<bindings::Snapshot>(ref paths,0).state.names.pending_places==0);
+    assert(branches::release_with_budget(ref mut paths,1,at,0,ref mut fuel).is_ok && fuel==0);
+}
+
 fn void typed_path_save_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -2862,6 +2900,7 @@ fn i32 main(){
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
     typed_path_save_budget();
+    typed_path_release_budget();
     typed_path_fork_budget();
     typed_dead_operand_fork_budget();
     typed_diagnostic_binding_copy_budget();
