@@ -85,8 +85,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==46){if(w.left.nothing || !w.left.typed){return .err(errors::make(3,w.at));}return ask(w,17,47);}
     if(phase==47){w.a=w.number;return ask(w,16,48);}
     if(phase==48){if(unit.catalog.nodes[w.expanded.exact].kind==1){return ask(w,18,49);}w.left=context::owned(w.expanded.exact,w.expanded.payload);w.phase=43;return .ok(false);}
-    if(phase==49){w.a=w.number;return ask(w,19,51);}
-    if(phase==51){w.left=context::scalar(w.expanded.exact,w.a);w.phase=43;return .ok(false);}
+    if(phase==49){w.left=context::scalar(w.expanded.exact,w.number);w.phase=43;return .ok(false);}
     if(phase==52){
         w.operation=buffers::method(source,s);
         if(w.operation!=0){return take(s,w,scratch,2,56);}

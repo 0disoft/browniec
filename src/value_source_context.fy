@@ -258,7 +258,7 @@ pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut 
             else{bindings::allocate_with_budget(unit,state,value.exact,at,deadline,fuel)?};
         output.exact=value.exact;output.have=true;
     }
-    if(scalar){let usize reg=as_scalar(unit,state,value,at)?;
+    if(scalar){let usize reg=as_scalar_with_budget(unit,state,value,at,deadline,fuel)?;
         return ir::raw(ref mut unit.body,18,output.destination,reg,0,at);
     }
     if(value.binding!=64){return bindings::use_binding_with_budget(unit,state,value.binding,output.destination,at,deadline,fuel);}
@@ -351,6 +351,15 @@ fn Result<usize,errors::Error> captured(ref mut values::Program unit,ref mut bin
 }
 pub fn Result<usize,errors::Error> capture(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,0);}
 pub fn Result<usize,errors::Error> as_scalar(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,1);}
+pub fn Result<usize,errors::Error> as_scalar_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    Value value,usize at,usize deadline,ref mut usize fuel){
+    if(deadline==0 && *fuel==budget::unlimited()){return as_scalar(unit,state,value,at);}
+    if(value.bottom || value.nothing || value.exact>=unit.catalog.count ||
+        unit.catalog.nodes[value.exact].kind!=1){return .err(wrong(at));}
+    if(!value.typed){return .ok(value.value);}
+    let usize id=as_value_with_budget(unit,state,value,at,deadline,fuel)?;
+    return ops::scalar_read_with_budget(unit,state,id,true,at,deadline,fuel);
+}
 pub fn Result<usize,errors::Error> as_value(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,2);}
 pub fn Result<usize,errors::Error> as_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
     Value value,usize at,usize deadline,ref mut usize fuel){

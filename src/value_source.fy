@@ -116,7 +116,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
                 }
                 let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());
             }
-            let usize register=context::as_scalar(unit,state,argument,at)?;
+            let usize register=context::as_scalar_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             if(op==100 || op==101){index=register;}else{value=register;}
         }
     }
@@ -124,7 +124,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
         let usize scalar=context::intern_with_budget(unit,1,10,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
         if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
-        value=context::as_scalar(unit,state,argument,at)?;
+        value=context::as_scalar_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     let usize close=lexer::punctuation(source,s,41)?;
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
@@ -144,7 +144,7 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
             discard check_dead_binary_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,exact,64,0,minimum,depth,staged)?;
             return .ok(context::bottom());
         }
-        let usize a=context::as_scalar(unit,state,left,at)?;let usize next=lexer::next(source,s)?;
+        let usize a=context::as_scalar_with_budget(unit,state,left,at,compile_budget.deadline,ref mut compile_budget.fuel)?;let usize next=lexer::next(source,s)?;
         if(operation==132 || operation==133){
             let boolean::Pending pending=boolean::begin(unit,state,paths,operation,a,at)?;
             let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
@@ -200,7 +200,7 @@ fn Result<context::Value,errors::Error> constructor_raw(ref mut LowerBudget comp
 fn Result<usize,errors::Error> capture_call_argument(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     context::Value value,usize exact,usize at){
     if(exact==65){return view_source::capture(unit,state,value,at);}
-    if(unit.catalog.nodes[exact].kind==1){return context::as_scalar(unit,state,value,at);}
+    if(unit.catalog.nodes[exact].kind==1){return context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     return context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 
@@ -417,7 +417,7 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
         let context::Value right=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
             expected,priority+1,depth+1,staged)?;
         if(!right.bottom){
-            discard context::as_scalar(candidate,ref mut candidate_state,right,at)?;
+            discard context::as_scalar_with_budget(candidate,ref mut candidate_state,right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             expected=right.exact;
         }else if(context::precedence(s.kind)>=minimum && context::precedence(s.kind)!=0){
             discard branches::select(candidate,ref mut candidate_state,ref entry,0,at)?;
@@ -492,14 +492,14 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
     let usize scalar=context::intern_with_budget(candidate,1,if(op==102){10}else{12},0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let context::Value first=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
         ref mut fork_paths,candidate_flow,scalar,1,depth,staged)?;
-    if(!first.bottom){discard context::as_scalar(candidate,ref mut candidate_state,first,at)?;}
+    if(!first.bottom){discard context::as_scalar_with_budget(candidate,ref mut candidate_state,first,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     if(op==101){
         discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
         if(first.bottom){discard branches::select(candidate,ref mut candidate_state,saved,0,s.begin)?;}
         let usize byte=context::intern_with_budget(candidate,1,10,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let context::Value last=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,byte,1,depth,staged)?;
-        if(!last.bottom){discard context::as_scalar(candidate,ref mut candidate_state,last,at)?;}
+        if(!last.bottom){discard context::as_scalar_with_budget(candidate,ref mut candidate_state,last,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     }
     return .ok(0);
 }
@@ -522,7 +522,7 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref mut LowerBudget comp
     if(!subscript || !view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){
         let context::Value bound=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
-        if(!bound.bottom){discard context::as_scalar(candidate,ref mut candidate_state,bound,at)?;}
+        if(!bound.bottom){discard context::as_scalar_with_budget(candidate,ref mut candidate_state,bound,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         else if(subscript && view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){
             discard branches::select(candidate,ref mut candidate_state,saved,0,at)?;
         }
@@ -533,7 +533,7 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref mut LowerBudget comp
         if(s.kind!=93){
             let context::Value upper=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
                 ref mut fork_paths,candidate_flow,type,1,depth,staged)?;
-            if(!upper.bottom){discard context::as_scalar(candidate,ref mut candidate_state,upper,at)?;}
+            if(!upper.bottom){discard context::as_scalar_with_budget(candidate,ref mut candidate_state,upper,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         }
     }
     return .ok(0);
@@ -561,14 +561,14 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
             discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
             return .ok(context::bottom());
         }
-        lo=context::as_scalar(unit,state,value,at)?;
+        lo=context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     let bool range=view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?;var usize hi=0;
     if(range){let usize dot=lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;let usize second=lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
         if(s.kind==93){hi=view_bindings::scalar(unit,ref state.views,110,receiver,0,at)?;}
         else{let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,depth+1,staged)?;
             if(value.bottom){let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;return .ok(context::bottom());}
-            hi=context::as_scalar(unit,state,value,at)?;
+            hi=context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         }
     }
     let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
@@ -604,7 +604,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget com
         }
         let context::Value value=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth+1,staged)?;
         if(value.bottom){return .ok(context::bottom());}
-        let usize reg=context::as_scalar(unit,state,value,at)?;
+        let usize reg=context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         if((op==33 && register_type(unit,reg)!=2) || (op==45 && !types::signed(register_type(unit,reg))) || (op==126 && !types::integer(register_type(unit,reg)))){return .err(wrong(at));}
         let usize result=ir::emit(ref mut unit.body,if(op==45){7}else if(op==33){10}else{27},reg,0,at)?;
         return .ok(context::scalar(value.exact,result));
@@ -668,7 +668,7 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     }
     if(value.typed){let usize id=context::as_value_with_budget(unit,state,value,begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
         return bindings::declare_with_budget(unit,state,source,begin,end,id,value.exact,mutable,deadline,ref mut compile_budget.fuel);}
-    let usize reg=context::as_scalar(unit,state,value,begin)?;
+    let usize reg=context::as_scalar_with_budget(unit,state,value,begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(mutable){let u8 tag=register_type(unit,reg);let usize slot=ir::slot(ref mut unit.body,tag,begin)?;
         let usize stored=ir::raw(ref mut unit.body,18,slot,reg,0,begin)?;
         return locals::declare(ref mut state.names,begin,end,slot,true);
@@ -708,7 +708,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
     discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
     if(rhs.bottom){return .ok(256);}
     if(typed){let usize value=context::as_value_with_budget(unit,state,rhs,at,compile_budget.deadline,ref mut compile_budget.fuel)?;return bindings::assign_with_budget(unit,state,index,value,at,deadline,ref mut compile_budget.fuel);}
-    let usize right=context::as_scalar(unit,state,rhs,at)?;
+    let usize right=context::as_scalar_with_budget(unit,state,rhs,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize value=if(token==61){right}else{ir::emit(ref mut unit.body,context::compound(token),left,right,at)?};
     return ir::raw(ref mut unit.body,18,dst,value,0,at);
 }
@@ -761,7 +761,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
             if(diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref saved,0,at)?;}
             return .ok(true);
         }
-        test=context::as_scalar(unit,state,condition,at)?;
+        test=context::as_scalar_with_budget(unit,state,condition,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         if(register_type(unit,test)!=2){return .err(wrong(at));}
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     }
@@ -848,8 +848,7 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
             if(discard_payload || locals::reserved(source[begin..end]) || name_work::local_metered(source,ref state.names,begin,end,deadline,ref mut compile_budget.fuel)?!=64){return .err(wrong(begin));}
             let usize type=values::type_id(unit,branch.payload);
             if(unit.catalog.nodes[type].kind==1){
-                let usize value=ops::scalar_read(unit,state,branch.payload,at)?;
-                let usize dropped=bindings::drop(unit,state,branch.payload,at)?;
+                let usize value=ops::scalar_read_with_budget(unit,state,branch.payload,true,at,deadline,ref mut compile_budget.fuel)?;
                 let usize bound=locals::declare(ref mut state.names,begin,end,value,false)?;
             }else{let usize bound=bindings::declare_with_budget(unit,state,source,begin,end,branch.payload,type,false,deadline,ref mut compile_budget.fuel)?;}
         }
@@ -1024,7 +1023,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref entry,0,at)?;}
             return .ok(!continues);
         }
-        test=context::as_scalar(unit,state,condition,at)?;
+        test=context::as_scalar_with_budget(unit,state,condition,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     if(register_type(unit,test)!=2){return .err(wrong(at));}
     discard lexer::punctuation_with_budget(source,s,if(classic){59}else{41},deadline,ref mut compile_budget.fuel)?;
@@ -1653,7 +1652,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
     let usize deadline=compile_budget.deadline;
     let u8 request=w.request;
             let usize result=if(request==6){if(cast_follows(compile_budget,source,s)?){1}else{0}}
-                else if(request==8){context::as_scalar(unit,state,if(w.phase==7 || w.phase==71){w.child}else{w.left},w.at)?}
+                else if(request==8){context::as_scalar_with_budget(unit,state,if(w.phase==7 || w.phase==71){w.child}else{w.left},w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
                 else if(request==9){context::intern_with_budget(unit,1,w.tag,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
                 else if(request==10){w.pending=boolean::begin(unit,state,paths,w.operation,w.a,w.at)?;0}
                 else if(request==11){boolean::finish(unit,state,paths,flow,w.pending,w.number,w.at,deadline,ref mut compile_budget.fuel)?}
@@ -1671,8 +1670,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
                     if(request==20){propagation::terminal(unit,w.left.exact,result,w.at)?}
                     else{w.expanded=propagation::lower_with_budget(unit,state,paths,w.a,result,w.at,deadline,ref mut compile_budget.fuel)?;0}}
                 else if(request==17){context::as_value_with_budget(unit,state,w.left,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
-                else if(request==18){ops::scalar_read(unit,state,w.expanded.payload,w.at)?}
-                else{bindings::drop(unit,state,w.expanded.payload,w.at)?};
+                else{ops::scalar_read_with_budget(unit,state,w.expanded.payload,true,w.at,deadline,ref mut compile_budget.fuel)?};
 
     return .ok(result);
 }
@@ -1701,13 +1699,13 @@ fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut LowerBudget c
                 let usize result=ir::emit(ref mut unit.body,17,pending.slot,0,at)?;
                 return .ok(context::scalar(left.exact,result));
             }
-            let usize b=context::as_scalar(unit,state,right,at)?;
+            let usize b=context::as_scalar_with_budget(unit,state,right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize result=boolean::finish(unit,state,paths,flow,pending,b,at,deadline,ref mut compile_budget.fuel)?;
             return .ok(context::scalar(left.exact,result));
 
 }
 fn Result<context::Value,errors::Error> raw_binary_finish(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,context::Value left,context::Value right,u8 operation,usize a,usize at){
-        let usize b=context::as_scalar(unit,state,right,at)?;
+        let usize b=context::as_scalar_with_budget(unit,state,right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         if(left.exact!=right.exact || (!types::integer(register_type(unit,a)) && operation!=128 && operation!=129)){
             return .err(wrong(at));
         }
@@ -1724,7 +1722,7 @@ fn Result<context::Value,errors::Error> raw_cast_suffix(ref mut LowerBudget comp
         // Terminal work was already emitted. Validate every suffix without
         // inventing a register/capture/destination or replaying that work.
         if(value.bottom){value=context::bottom();continue;}
-        let usize input=context::as_scalar(unit,state,value,at)?;
+        let usize input=context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let usize result=ir::widen(ref mut unit.body,input,target,at)?;
         let usize type=context::intern_with_budget(unit,1,target,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         value=context::scalar(type,result);
@@ -1806,8 +1804,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut LowerBudget c
             let usize subject=context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let propagation::Expanded expanded=propagation::lower_with_budget(unit,state,paths,subject,result,at,deadline,ref mut compile_budget.fuel)?;
             if(unit.catalog.nodes[expanded.exact].kind==1){
-                let usize read=ops::scalar_read(unit,state,expanded.payload,at)?;
-                let usize dropped=bindings::drop(unit,state,expanded.payload,at)?;
+                let usize read=ops::scalar_read_with_budget(unit,state,expanded.payload,true,at,deadline,ref mut compile_budget.fuel)?;
                 value=context::scalar(expanded.exact,read);
             }else{value=context::owned(expanded.exact,expanded.payload);}
         }
@@ -1893,7 +1890,7 @@ fn Result<context::Value,errors::Error> view_index_staged(ref mut LowerBudget co
                 if(w.phase==6){discard save_before_operand(compile_budget,source,s,state,ref mut saved,false)?;}
                 child=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.type,1,depth+1,true)?;
             }
-            else if(request==6){number=context::as_scalar(unit,state,child,w.at)?;}
+            else if(request==6){number=context::as_scalar_with_budget(unit,state,child,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==7){number=view_bindings::scalar(unit,ref state.views,110,w.receiver,0,w.at)?;}
             else if(request==9){discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth+1,true,12,false)?;}
             else{child=view_source::indexed_with_budget(unit,state,w.receiver,w.lo,w.hi,w.range,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1907,7 +1904,7 @@ fn Result<context::Value,errors::Error> buffer_service(ref mut LowerBudget compi
     if(request==2){number=context::intern_with_budget(unit,w.kind,w.tag,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==3){w.first=buffers::begin(unit,state,child,w.writing,w.at)?;}
             else if(request==4){w.second=buffers::begin(unit,state,child,false,w.at)?;}
-            else if(request==5){number=context::as_scalar(unit,state,child,w.at)?;}
+            else if(request==5){number=context::as_scalar_with_budget(unit,state,child,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==7){number=name_work::local_metered(source,ref state.names,s.begin,s.end,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==8){number=view_source::capture(unit,state,child,w.at)?;}
             else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1937,7 +1934,7 @@ fn Result<context::Value,errors::Error> buffer_scalar_raw(ref mut LowerBudget co
     let usize scalar=context::intern_with_budget(unit,1,if(op==102){10}else{12},0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let context::Value argument=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
     if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
-    let usize register=context::as_scalar(unit,state,argument,at)?;
+    let usize register=context::as_scalar_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize close=lexer::punctuation(source,s,41)?;
     return buffers::finish_raw(unit,state,op,first,buffers::none(),if(op==100){register}else{0},if(op==100){0}else{register},exact,at);
 }

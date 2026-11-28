@@ -76,7 +76,14 @@ pub fn Result<usize,errors::Error> scalar_value_with_budget(ref mut values::Prog
     return .ok(dst);
 }
 pub fn Result<usize,errors::Error> scalar_read(ref mut values::Program unit,ref mut bindings::State state,usize source,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return scalar_read_with_budget(unit,state,source,false,at,0,ref mut fuel);
+}
+// A consumed scalar cannot carry a Result obligation, a Buffer loan or a view root
+// after authentication. Admit its read and drop together before writing either.
+pub fn Result<usize,errors::Error> scalar_read_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize source,bool consume,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
     let usize checked=live(unit,state,source,at)?;
     let properties::Node node=unit.catalog.nodes[values::type_id(unit,source)];
     if(node.kind!=1){return .err(invalid(at));}
@@ -85,7 +92,14 @@ pub fn Result<usize,errors::Error> scalar_read(ref mut values::Program unit,ref 
     if(unit.body.types[dst]!=0 || unit.body.slots[dst] || unit.parameters[dst]!=0 ||
         unit.body.array_parameters[dst]!=0 || unit.body.record_parameters[dst]!=0 ||
         unit.body.slice_parameters[dst]!=0){return .err(invalid(at));}
+    if(consume && unit.body.count==255){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    if(consume){discard budget::charge(fuel,1,at)?;}
     append(unit,96,dst,source,0,at);unit.body.types[dst]=node.first;unit.body.registers=dst+1;
+    if(consume){
+        append(unit,90,source,0,0,at);
+        state.live^=bit(source);
+    }
     return .ok(dst);
 }
 // A predicate allocates only an ordinary bool register. Whole-wrapper liveness,
