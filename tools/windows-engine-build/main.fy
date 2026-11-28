@@ -152,6 +152,15 @@ fn void typed_deadline(){
     });
     assert(instance_bytes(ref e)==0);
     let usize deadline=clock::now()+10000000;
+    // Deadline reached after allocation of unpublished backing, before registers.
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let Result<engine::Event,engine::Error> timed=engine::prepare_value_instance_until(ref mut e,first,1048576,deadline);
+    let usize reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(timed){
+        case .ok(_):{false}case .err(e):{e.status==4 && e.diagnostic.code.kind==errors::deadline_kind()}
+    });
+    assert(reads==3 && instance_bytes(ref e)==0);
     let engine::Event prepared=checked_event(engine::prepare_value_instance_until(ref mut e,first,1048576,deadline));
     assert(checked_event(engine::prepare_value_instance_until(ref mut e,second,1048576,deadline)).kind==4);
     let engine::Event cancelled=checked_event(engine::cancel_ready(ref mut e,second));
@@ -3730,8 +3739,8 @@ fn void typed_input_deadline_during_copy(){
     var bytes::Buffer caller=bytes::empty();
     assert(bytes::resize_zeroed(ref mut caller,4097).is_ok);
     let usize deadline=clock::now()+100000000;
-    // The third observation is after the first 4 KiB chunk, before the last byte.
-    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    // After four setup checks and the first 4 KiB copy, before the last byte.
+    unsafe{bc_typed_test_expire_on_read(deadline,6);};
     let Result<engine::Event,engine::Error> timed=engine::prepare_value_input(ref mut e,instance,1048576,deadline,bytes::view(ref caller));
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(timed){
@@ -3756,7 +3765,7 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     assert(!engine::prepare_policy_value_instance(e,program,run,true,b"**").is_ok);
     let usize start=100000000;
     let usize deadline=start+runs::run_limits(run).deadline_ms*10000;
-    unsafe{bc_typed_test_advance_on_read(start,deadline,4);};
+    unsafe{bc_typed_test_advance_on_read(start,deadline,7);};
     expect_compile_timeout(engine::prepare_policy_value_instance(e,program,run,true,b"*"));
     unsafe{bc_typed_test_restore_clock();};
     let engine::Snapshot failed=switch(engine::inspect(e)){
@@ -3782,7 +3791,12 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     assert(retained_bytes(e)==0);
 
     let usize plain=checked_id(engine::compile_values(e,value_guest()));
+    unsafe{bc_typed_test_advance_on_read(start,deadline,4);};
+    expect_compile_timeout(engine::prepare_policy_value_instance(e,plain,run,false,b""));
+    assert(unsafe{bc_typed_test_clock_reads()}==4 && instance_bytes(e)==0);
+    unsafe{bc_typed_test_restore_clock();};
     let usize expired=checked_id(engine::prepare_policy_value_instance(e,plain,run,false,b""));
+    assert(expired==plain+1);
     unsafe{bc_typed_test_advance_on_read(18446744073709551614,18446744073709551614,1);};
     let engine::Event stopped=checked_event(engine::step_instance(e,expired,64));
     unsafe{bc_typed_test_restore_clock();};

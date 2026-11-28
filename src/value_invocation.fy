@@ -21,6 +21,7 @@ import slice_reborrow_context as context;
 import ir as ir;
 import errors as errors;
 import runtime_input as input_bytes;
+import runtime_clock as clock;
 import std::bytes as bytes;
 import std::vec as vec;
 
@@ -125,13 +126,17 @@ fn Result<vec::Vec<usize>,errors::Error> frame_words(usize first){
     return .ok(cells);
 }
 
-pub fn Result<Invocation,errors::Error> prepare(ref programs::Program program,
-    usize fuel,usize array_limit,growth::Limits limits){
-    return prepare_entry(program,fuel,array_limit,limits,false,b"",0);
+pub fn Result<Invocation,errors::Error> prepare_until(ref programs::Program program,
+    usize fuel,usize array_limit,growth::Limits limits,usize deadline){
+    return prepare_entry(program,fuel,array_limit,limits,false,b"",deadline);
 }
 pub fn Result<Invocation,errors::Error> prepare_input(ref programs::Program program,
     usize fuel,usize array_limit,growth::Limits limits,ref u8[] input,usize deadline){
     return prepare_entry(program,fuel,array_limit,limits,true,input,deadline);
+}
+fn Result<usize,errors::Error> check_prepare_deadline(usize deadline){
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return .ok(0);
 }
 fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     usize fuel,usize array_limit,growth::Limits limits,bool has_input,ref u8[] input,usize deadline){
@@ -145,6 +150,7 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     let lists::Requirement list=lists::requirement(body)?;
     let places::Requirement place=places::requirement(body)?;
     if(fuel<budget.initial+preparation+list.cost+place.cost){return .err(errors::make(8,0));}
+    discard check_prepare_deadline(deadline)?;
     let bytes::Buffer payload=if(aggregates){arrays::prepare(arena)?}else{bytes::empty()};
     var vec::Vec<arrays::State> array_state=vec::empty<arrays::State>();
     if(!vec::push<arrays::State>(ref mut array_state,arrays::empty(arena)).is_ok){return .err(errors::make(15,0));}
@@ -160,6 +166,7 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     if(!vec::push<children::Bindings>(ref mut child_sites,children::empty()).is_ok){return .err(errors::make(15,0));}
     var vec::Vec<records::State> record_state=vec::empty<records::State>();
     if(!vec::push<records::State>(ref mut record_state,records::empty()).is_ok){return .err(errors::make(15,0));}
+    discard check_prepare_deadline(deadline)?;
     let lists::Requirement bank=lists::Requirement{.length=4096,.bytes=32768,.cost=0};
     let vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
     let vec::Vec<usize> return_pcs=frame_words(0)?;
@@ -174,6 +181,7 @@ fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     var vec::Vec<bytes::Buffer> frame_scratch=vec::empty<bytes::Buffer>();
     var vec::Vec<bytes::Buffer> root_data=vec::empty<bytes::Buffer>();
     var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
+    discard check_prepare_deadline(deadline)?;
     var usize remaining=values::setup(program,ref mut frame_state,ref mut root_state,ref mut frame_data,
         ref mut frame_scratch,ref mut root_data,ref mut root_scratch,budget.values,fuel-preparation)?;
     var vec::Vec<views::Pool> pool=vec::empty<views::Pool>();

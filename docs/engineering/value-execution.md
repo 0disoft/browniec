@@ -82,6 +82,14 @@ their matching typed activation. Entry still returns an ordinary i32.
 
 ## Fuel, quotas and terminal cleanup
 
+Typed Engine preparation uses the same absolute run deadline for entries with
+and without input. It checks before backing allocation, before preparing the
+register and scratch banks, and before typed frame setup. The input path also
+checks between copy chunks. A stop during setup discards unpublished owners.
+The Engine commits the payload debit, Program pin and configured Instance ID
+only after preparation succeeds and the final deadline check passes.
+
+
 Existing ordinary opcode prices, public default256 and cap16000000 do not change.
 This private route adds an explicit controller charge of 65536 logical bytes and
 65536 Fuel, plus the existing root/frame setup and entry templates. This is a

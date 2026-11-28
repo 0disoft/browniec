@@ -3277,7 +3277,7 @@ fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output>
     if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return .err(failed(m,6));}
     let value_invocations::Invocation invocation=switch(if(has_input){
         value_invocations::prepare_input(program,fuel,array_limit,limits,input,deadline)
-    }else{value_invocations::prepare(program,fuel,array_limit,limits)}){
+    }else{value_invocations::prepare_until(program,fuel,array_limit,limits,deadline)}){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return .err(failed(m,6));}
             m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return .err(4);
