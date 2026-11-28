@@ -3,6 +3,8 @@ import value_properties as raw;
 import struct_layout_work as records;
 import types as scalar;
 import metadata_budget as budget;
+import errors as errors;
+import runtime_clock as clock;
 // Owner pins the exact candidate Catalog. Record shape/dependency/layout work
 // resumes in its existing kernel; canonical nodes and reserved tails use one row.
 pub struct State { raw::Plan result; records::State records; usize row; usize visits; u8 phase; bool done; }
@@ -10,6 +12,26 @@ fn raw::Property blank(){return raw::Property{.bytes=0,.alignment=0,.payload_off
 fn raw::Property plain(usize size,usize alignment){return raw::Property{.bytes=size,.alignment=alignment,.payload_offset=0,.wrapper_depth=0,.copyable=true,.contains_buffer=false};}
 pub fn State empty(){return State{.result=raw::Plan{.count=0,.properties=[blank();64]},.records=records::empty(),.row=0,.visits=0,.phase=0,.done=false};}
 pub fn Result<raw::Plan,raw::Error> prepared(ref State w){if(!w.done){return .err(.Metadata);}return .ok(w.result);}
+
+// Synchronous check and retention already prepay the catalog pass. The staged
+// kernel still consults the same absolute deadline before every advance.
+pub fn Result<raw::Inspected,errors::Error> describe_until(ref raw::Catalog catalog,usize deadline){
+    var State layout=empty();
+    discard finish_until(catalog,ref mut layout,deadline)?;
+    return .ok(raw::Inspected{.shapes=layout.result,.records=layout.records.plan});
+}
+
+fn Result<usize,errors::Error> finish_until(ref raw::Catalog catalog,ref mut State layout,usize deadline){
+    var budget::State meter=budget::empty();
+    while(!layout.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset(ref mut meter,0)?;
+        switch(advance(catalog,layout,ref mut meter)){
+            case .ok(_):{}case .err(_):{return .err(errors::make(5,0));}
+        };
+    }
+    return .ok(layout.result.count);
+}
 // Reuse control storage between private checks without constructing/copying a
 // large nested layout/Plan temporary. Clear result rows in separate stages.
 pub fn Result<bool,raw::Error> restart(ref mut State w){

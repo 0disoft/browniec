@@ -3175,6 +3175,38 @@ fn void typed_retention_fuel(){
     assert(exact==0 && value_program::present(ref retained));
 }
 
+fn void typed_proof_preparation_deadline(){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize deadline=clock::now()+100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    assert(values::prepare_entry_until(ref unit,false,deadline).is_ok);
+    let usize total=unsafe{bc_typed_test_clock_reads()};
+    assert(total>100 && total<100000);
+
+    // An invalid final CALL row is rejected when live and remains unobserved
+    // when that row's deadline expires. The last valid read seals the proof.
+    unit.body.call_args[255]=1;
+    assert(switch(values::prepare_entry_until(ref unit,false,deadline)){
+        case .ok(_):{false}case .err(e):{e.kind==5}
+    });
+    unsafe{bc_typed_test_expire_on_read(deadline,total-1);};
+    assert(switch(values::prepare_entry_until(ref unit,false,deadline)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    });
+    assert(unsafe{bc_typed_test_clock_reads()}==total-1);
+
+    // One verifier entry read precedes the catalog walk.
+    unsafe{bc_typed_test_expire_on_read(deadline,12);};
+    var usize fuel=budget::limit();
+    assert(switch(verifier::inspect_value_entry_metered(ref unit,false,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    });
+    assert(fuel==0 && unsafe{bc_typed_test_clock_reads()}==12);
+    unsafe{bc_typed_test_restore_clock();};
+}
+
 fn void typed_origin_fuel(){
     let ref u8[] guest=returned_view_guest();
     var properties::Catalog catalog=properties::empty();
@@ -3392,6 +3424,7 @@ fn i32 main(){
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
+    typed_proof_preparation_deadline();
     typed_nested_lowering_fuel();
     typed_statement_fuel();
     typed_scope_cleanup_budget();

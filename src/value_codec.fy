@@ -4,7 +4,6 @@ import struct_layout as records;
 import scalar_codec as scalar;
 import cells as cells;
 import value_properties_work as work;
-import metadata_budget as budget;
 import runtime_clock as clock;
 import errors as errors;
 
@@ -42,31 +41,10 @@ pub fn Result<Layout,errors::Error> retain_until(ref properties::Catalog catalog
 }
 
 fn Result<properties::Inspected,errors::Error> inspect_catalog(ref properties::Catalog catalog,usize deadline){
-    if(deadline!=0){return inspect_catalog_until(catalog,deadline);}
+    if(deadline!=0){return work::describe_until(catalog,deadline);}
     return switch(properties::inspect_described(catalog)){
         case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,0))}
     };
-}
-
-// The compile policy already prepays this layout work. Check its clock at
-// each bounded record or property stage before retaining either checked plan.
-fn Result<properties::Inspected,errors::Error> inspect_catalog_until(ref properties::Catalog catalog,usize deadline){
-    var work::State layout=work::empty();
-    discard finish_catalog(catalog,ref mut layout,deadline)?;
-    let ref records::Plan record_plan=ref layout.records.plan;
-    return .ok(properties::Inspected{.shapes=layout.result,.records=*record_plan});
-}
-
-fn Result<usize,errors::Error> finish_catalog(ref properties::Catalog catalog,ref mut work::State layout,usize deadline){
-    var budget::State meter=budget::empty();
-    while(!layout.done){
-        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        discard budget::reset(ref mut meter,0)?;
-        switch(work::advance(catalog,layout,ref mut meter)){
-            case .ok(_):{}case .err(_):{return .err(errors::make(5,0));}
-        };
-    }
-    return .ok(layout.result.count);
 }
 
 fn Result<Classes,errors::Error> classify(ref properties::Catalog catalog,usize count,usize deadline){

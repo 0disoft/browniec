@@ -1,6 +1,8 @@
 module value_ir;
 import ir as ir;
 import value_properties as properties;
+import value_properties_work as work;
+import runtime_clock as clock;
 import errors as errors;
 
 // Typed value extension of the actual eight-byte IR. Only the independently
@@ -86,29 +88,47 @@ pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
     return prepare_entry(unit,false);
 }
 pub fn Result<Prepared,errors::Error> prepare_entry(ref Program unit,bool input){
+    return prepare_entry_until(unit,input,0);
+}
+fn Result<properties::Plan,errors::Error> prepare_properties(ref properties::Catalog catalog,usize deadline){
+    if(deadline!=0){
+        let properties::Inspected layout=work::describe_until(catalog,deadline)?;
+        return .ok(layout.shapes);
+    }
+    return switch(properties::inspect(catalog)){case .ok(v):{.ok(v)}case .err(_):{.err(invalid(0))}};
+}
+fn Result<usize,errors::Error> checkpoint(usize deadline){
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return .ok(0);
+}
+pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool input,usize deadline){
     let ref ir::Program p=ref unit.body;
     if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
-    let properties::Plan shapes=switch(properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(0));}
-    };
+    let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline)?;
     var Prepared proof=Prepared{.properties=shapes,.classes=[0;64],.sites=empty()};
     proof.sites.enabled=true;proof.sites.parameters=unit.parameters;proof.sites.results=unit.results;
     // Canonical equivalence handles duplicated DAG nodes without treating plain
     // records with equal layouts as the same nominal type. At most 2016 pairs.
-    var usize i=0;while(i<shapes.count){var usize identity=i;var usize j=0;
+    var usize i=0;while(i<shapes.count){
+        discard checkpoint(deadline)?;
+        var usize identity=i;var usize j=0;
         while(j<i){if(equivalent(unit.catalog.nodes[i],unit.catalog.nodes[j],ref proof.classes)){
             identity=proof.classes[j];break;}j+=1;}
         proof.classes[i]=identity;i+=1;
     }
-    i=0;while(i<16){let usize encoded=unit.types[i] as usize;
+    i=0;while(i<16){
+        discard checkpoint(deadline)?;
+        let usize encoded=unit.types[i] as usize;
         if(encoded>shapes.count || (encoded==0 && unit.functions[i]!=0) ||
             (encoded!=0 && unit.functions[i] as usize>=p.function_count)){return .err(invalid(0));}
         if(encoded!=0 && unit.catalog.nodes[encoded-1].kind==1){proof.sites.scalar_tags[i]=unit.catalog.nodes[encoded-1].first;}
         i+=1;
     }
     var usize code=0;var usize registers=0;var usize formals=0;var usize f=0;let usize one=1;
-    while(f<16){let usize result=unit.results[f] as usize;
+    while(f<16){
+        discard checkpoint(deadline)?;
+        let usize result=unit.results[f] as usize;
         if(f>=p.function_count){if(result!=0 || p.starts[f]!=0 || p.ends[f]!=0 ||
             p.register_starts[f]!=0 || p.register_ends[f]!=0 || p.arities[f]!=0 ||
             p.return_types[f]!=0 || p.array_results[f]!=0 || p.record_results[f]!=0){return .err(invalid(0));}}
@@ -124,7 +144,9 @@ pub fn Result<Prepared,errors::Error> prepare_entry(ref Program unit,bool input)
                     unit.parameters[registers+result-17]<17 || unit.parameters[registers+result-17]>32){return .err(invalid(code));}
             }
             var usize views=0;
-            var usize r=registers;while(r<p.register_ends[f]){let usize value=unit.parameters[r] as usize;
+            var usize r=registers;while(r<p.register_ends[f]){
+                discard checkpoint(deadline)?;
+                let usize value=unit.parameters[r] as usize;
                 if(value!=0){
                     if(value>32 || r>=registers+p.arities[f] || p.types[r]!=0 || p.slots[r] ||
                         p.array_parameters[r]!=0 || p.record_parameters[r]!=0 || p.slice_parameters[r]!=0){return .err(invalid(code));}
@@ -148,14 +170,19 @@ pub fn Result<Prepared,errors::Error> prepare_entry(ref Program unit,bool input)
         let usize formal=unit.parameters[p.register_starts[p.entry]] as usize;
         if(formal<17 || formal>32){return .err(invalid(0));}
     }
-    i=p.registers;while(i<128){if(unit.parameters[i]!=0){return .err(invalid(0));}i+=1;}
+    i=p.registers;while(i<128){
+        discard checkpoint(deadline)?;
+        if(unit.parameters[i]!=0){return .err(invalid(0));}i+=1;
+    }
     i=0;while(i<32){
+        discard checkpoint(deadline)?;
         let usize count=p.call_arities[i] as usize;
         if(count>8 || (i>=p.call_count && count!=0)){return .err(invalid(0));}
         var usize j=0;while(j<8){
             if((i>=p.call_count || j>=count) && p.call_args[i*8+j]!=0){return .err(invalid(0));}j+=1;
         }i+=1;
     }
+    discard checkpoint(deadline)?;
     return .ok(proof);
 }
 // Structural CALL proof also runs before CFG traversal, including dead sites.
