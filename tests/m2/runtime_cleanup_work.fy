@@ -62,12 +62,23 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
         let bool partial=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance)?;
         assert(!partial && index==w.index && phase==w.phase && allowance.last==1 && allowance.total==total+1);same(live,before);
         let usize fresh=budget::reset(ref mut allowance,0)?;
-        let owners::Table preceding=scratch.runtime.owners;
+        var owners::Table expected_owners=scratch.runtime.owners;
+        var slices::Pool expected_pool=scratch.runtime.pool;
         let Result<bool,errors::Error> advanced=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance);
         same(live,before);
-        if(!advanced.is_ok && phase>=1 && phase<=4){
-            same_owners(ref scratch.runtime.owners,ref preceding);
-            same_pool(ref scratch.runtime.pool,ref before.runtime.pool);
+        if(phase>=1 && phase<=4){
+            if(advanced.is_ok){
+                if(phase==1){
+                    expected_owners.depth=before.runtime.owners.depth;
+                    expected_owners.arena=before.runtime.owners.arena;
+                }else if(phase==3){
+                    expected_owners.slots[index]=before.runtime.owners.slots[index];
+                }else if(phase==4){
+                    expected_pool.slots[index]=before.runtime.pool.slots[index];
+                }
+            }
+            same_owners(ref scratch.runtime.owners,ref expected_owners);
+            same_pool(ref scratch.runtime.pool,ref expected_pool);
         }
         let bool done=advanced?;
         if(phase==5 && index!=0){
@@ -90,7 +101,6 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
             }
         }
         if(phase==2 || phase==3 || phase==4){
-            same_owners(ref scratch.runtime.owners,ref preceding);
             assert(w.index==index+1 || (w.phase==phase+1 && w.index==0));
         }
         if(phase==7){
@@ -115,7 +125,7 @@ fn Result<usize,errors::Error> parity(bool mixed,bool corrupt){
     if(corrupt){state.runtime.authority.depth=99;state.runtime.authority.kinds[30]=9;}
     let runtime::State before=state;var runtime::State raw=state;
     let usize aborted=runtime::abort(ref mut raw,64,0)?;assert(aborted==0);
-    let usize stages=drive(ref mut state,ref before)?;assert(stages==114);same(ref state,ref raw);return .ok(0);
+    let usize stages=drive(ref mut state,ref before)?;assert(stages==113);same(ref state,ref raw);return .ok(0);
 }
 @test fn void saturated_mixed_sessions_and_owners_match_raw_zero_fuel_cleanup(){assert(parity(true,false).is_ok);}
 @test fn void corrupt_authority_receipts_do_not_block_authenticated_cleanup(){assert(parity(true,true).is_ok);}
@@ -144,7 +154,7 @@ fn Result<usize,errors::Error> owner_generations(){
     var runtime::State raw=live;
     let usize aborted=runtime::abort(ref mut raw,64,0)?;
     let usize stages=drive(ref mut live,ref before)?;
-    assert(aborted==0 && stages==100 && live.runtime.owners.arena.used==0);
+    assert(aborted==0 && stages==99 && live.runtime.owners.arena.used==0);
     same(ref raw,ref live);
     assert(live.runtime.owners.slots[dead.slot].generation==dead.generation+1);
     assert(live.runtime.owners.slots[retiring.slot].generation==0);

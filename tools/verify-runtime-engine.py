@@ -298,14 +298,15 @@ def source_copy(path):
         return path.name,text.encode('utf-8')
     if path == ROOT / 'src/runtime_cleanup_work.fy':
         source = path.read_text(encoding='utf-8')
-        anchor = '    if(w.phase==4){'
+        anchor = '        let slices::Slot entry=live.runtime.pool.slots[w.index];'
         need(source.count(anchor) == 1, 'Staged cleanup fault anchor changed')
         declaration = 'import errors as errors;'
         need(source.count(declaration) == 1, 'Staged cleanup import anchor changed')
         source = source.replace(declaration, declaration +
                                 '\nunsafe extern C fn u32 bc_runtime_engine_test_cleanup_fault();', 1)
-        source = source.replace(anchor, anchor + '\n        if(w.index==15 && unsafe{bc_runtime_engine_test_cleanup_fault()}!=0){'
-                                'planned.pool.slots[15].exclusive=true;}', 1)
+        source = source.replace(anchor, anchor.replace('let ', 'var ', 1) +
+                                '\n        if(w.index==15 && unsafe{bc_runtime_engine_test_cleanup_fault()}!=0){'
+                                'entry.exclusive=true;}', 1)
         return path.name, source.encode('utf-8')
     if path == ROOT / 'src/host_exchange.fy':
         text = path.read_text(encoding='utf-8')

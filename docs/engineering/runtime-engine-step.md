@@ -224,6 +224,12 @@ applies the complete plan, preserving the first terminal cause and the Fuel
 balance. A full owner table now takes 33 proof calls: one for the header,
 16 for allocation extents and 16 for slot membership.
 
+The header step stages only the arena and depth. Allocation order is read
+from the pinned original. The membership and ticket steps stage one owner
+or ticket row per call after validation. This removes the initial 32-row
+snapshot and its dedicated step. Full-table cleanup takes 113 work calls
+before publication.
+
 Seven focused groups and the owning Engine passed in Windows development and
 /O2. The groups compare against raw abort, check one-slot progress and cover
 generation exhaustion, dead extents and late orphaned leases. The Engine

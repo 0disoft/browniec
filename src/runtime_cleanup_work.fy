@@ -16,7 +16,7 @@ pub struct State { usize capacity; usize index; u8 phase; bool active; bool done
 pub fn State empty(){return State{.capacity=0,.index=0,.phase=0,.active=false,.done=false,.tickets=0};}
 pub fn Result<usize,errors::Error> begin(ref mut State w,usize capacity){
     if(w.active){return .err(errors::make(5,0));}
-    w.capacity=capacity;w.index=0;w.phase=0;w.active=true;w.done=false;w.tickets=0;return .ok(0);
+    w.capacity=capacity;w.index=0;w.phase=1;w.active=true;w.done=false;w.tickets=0;return .ok(0);
 }
 fn Result<usize,errors::Error> count(Result<usize,owners::Error> r){
     return switch(r){case .ok(v):{.ok(v)}case .err(e):{.err(arrays::failure(e,0))}};
@@ -26,18 +26,18 @@ fn u32 slot_bit(usize index){
     return masks[index];
 }
 fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime planned,ref runtime::State live){
-    if(w.phase==0){
-        let ref runtime::Runtime original=ref live.runtime;
-        let ref slices::Pool pool=ref original.pool;let ref owners::Table table=ref original.owners;
-        planned.pool=*pool;planned.owners=*table;w.phase=1;return .ok(0);
-    }
+    // The original stays pinned. Copy only the rows needed by retirement,
+    // and read allocation order directly from the original table.
+    let ref owners::Table original=ref live.runtime.owners;
     if(w.phase==1){
-        let usize depth=count(owners::begin_root_cleanup(ref planned.owners,w.capacity))?;
+        let usize depth=count(owners::begin_root_cleanup(original,w.capacity))?;
+        planned.owners.depth=depth;
+        planned.owners.arena=original.arena;
         w.phase=if(depth==0){3}else{2};
         return .ok(0);
     }
     if(w.phase==2){
-        let usize slot=count(owners::inspect_cleanup_order(ref planned.owners,w.index))?;
+        let usize slot=count(owners::inspect_cleanup_order(original,w.index))?;
         let u32 bit=slot_bit(slot);
         if((w.tickets&bit)!=0){return .err(errors::make(5,0));}
         w.tickets|=bit;
@@ -48,14 +48,15 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
     if(w.phase==3){
         let u32 bit=slot_bit(w.index);
         let bool retained=(w.tickets&bit)!=0;
-        let usize leased=count(owners::inspect_cleanup_member(ref planned.owners,w.index,retained))?;
+        let usize leased=count(owners::inspect_cleanup_member(original,w.index,retained))?;
+        planned.owners.slots[w.index]=original.slots[w.index];
         if(leased!=0){w.tickets|=bit<<16;}
         w.index+=1;
         if(w.index==16){w.phase=4;w.index=0;w.tickets>>=16;}
         return .ok(0);
     }
     if(w.phase==4){
-        let slices::Slot entry=planned.pool.slots[w.index];
+        let slices::Slot entry=live.runtime.pool.slots[w.index];
         if(entry.live){
             if(entry.generation==0){return .err(errors::make(5,0));}
             let usize slot=count(owners::inspect_proved_cleanup_lease(ref planned.owners,entry.lease,ref entry.view,entry.exclusive))?;
@@ -64,9 +65,10 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
             if(first){w.tickets^=root;w.tickets|=slot_bit(w.index)<<16;}
             else if(entry.exclusive){return .err(errors::make(5,0));}
         }else if(entry.exclusive){return .err(errors::make(5,0));}
+        if(w.index==15 && (w.tickets&65535)!=0){return .err(errors::make(5,0));}
+        planned.pool.slots[w.index]=entry;
         w.index+=1;
         if(w.index==16){
-            if((w.tickets&65535)!=0){return .err(errors::make(5,0));}
             w.phase=5;
         }
         return .ok(0);
@@ -105,7 +107,7 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
 }
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref mut runtime::Runtime planned,
     ref runtime::State live,ref mut budget::State allowance){
-    if(!w.active || w.done || w.phase>7 ||
+    if(!w.active || w.done || w.phase==0 || w.phase>7 ||
         ((w.phase==2 || w.phase==3 || w.phase==4 || w.phase==7) && w.index>=16) ||
         (w.phase==5 && w.index>16) || (w.phase==6 && w.index>=31)){return .err(errors::make(5,0));}
     if(allowance.last!=0){return .ok(false);}
