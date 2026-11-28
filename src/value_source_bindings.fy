@@ -603,7 +603,7 @@ pub fn Result<usize,errors::Error> select_path(ref values::Program unit,ref mut 
     let usize valid=header(unit,ref staged,at)?;
     var usize seen=0;i=0;while(i<staged.names.count){
         if(staged.names.begins[i]>staged.names.ends[i]){return .err(invalid(at));}
-        if(staged.bindings[i]!=0){let usize id=binding(unit,ref staged,i,at)?;
+        if(staged.bindings[i]!=0){let usize id=checked_binding(unit,ref staged,i,at)?;
             if(id>=prior.next || (seen&bit(id))!=0){return .err(invalid(at));}seen|=bit(id);}
         i+=1;
     }
@@ -663,6 +663,12 @@ pub fn Result<usize,errors::Error> protect_loop_roots(ref values::Program unit,r
 // Every independently reached exit releases only this loop's protection. Roots
 // still selected by a descriptor retain their ordinary last-alias cleanup.
 pub fn Result<usize,errors::Error> release_loop_roots(ref mut values::Program unit,ref mut State state,usize outer,usize at){
+    var usize fuel=budget::unlimited();
+    return release_loop_roots_with_budget(unit,state,outer,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> release_loop_roots_with_budget(ref mut values::Program unit,ref mut State state,
+    usize outer,usize at,usize deadline,ref mut usize fuel){
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize checked=header(unit,state,at)?;
     if((outer&state.loop_roots)!=outer){return .err(invalid(at));}
     let usize released=state.loop_roots^outer;var usize roots=0;var usize i=0;
@@ -672,7 +678,9 @@ pub fn Result<usize,errors::Error> release_loop_roots(ref mut values::Program un
     var usize drops=0;i=0;
     while(i<16){if((departing&bit(i))!=0){drops+=1;}i+=1;}
     if(unit.body.count>256 || drops>256-unit.body.count){return .err(errors::make(4,at));}
-    state.loop_roots=outer;let usize dropped=drop_anonymous(unit,state,departing,at)?;return .ok(released);
+    state.loop_roots=outer;
+    discard drop_anonymous_until(unit,state,departing,at,deadline,fuel)?;
+    return .ok(released);
 }
 
 pub struct Auth { views::Auth view; usize at; usize row; usize owner; usize roots; u8 phase; bool done; }

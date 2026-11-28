@@ -160,12 +160,15 @@ pub fn Result<usize,errors::Error> transfer_with_budget(ref mut values::Program 
 }
 // All for-continue edges preserve the header initialized set. Merge their Result
 // summaries before emitting the one shared scalar post and backward transfer.
-pub fn Result<bool,errors::Error> post(ref mut values::Program unit,ref mut bindings::State state,
-    ref vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize at){
+pub fn Result<bool,errors::Error> post_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize at,usize deadline,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32){return .err(invalid(at));}
     let usize target=position(unit);var bool any=false;var usize pc=0;
+    if(target>256){return .err(invalid(at));}
+    discard budget::prepay_until(fuel,deadline,at)?;
     while(pc<target){if(loops.owners[pc]==loops.depth && !loops.leaves[pc]){
         let usize saved=loops.paths[pc];if(saved==0 || saved>branches::mark(paths)){return .err(invalid(at));}
+        discard budget::prepay_until(fuel,deadline,at)?;
         if(!any){let usize selected=branches::select(unit,state,paths,saved-1,at)?;any=true;}
         else{let usize merged=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,saved-1),at)?;}
         let usize patched=ir::patch(ref mut unit.body,pc,target,at)?;
@@ -456,24 +459,29 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     let usize completed=terminal_carriers(unit,ref states,ref seen,head,end,at,deadline,fuel)?;
     return .ok(steps);
 }
-fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,usize common,usize at){
+fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,
+    usize common,usize at,usize deadline,ref mut usize fuel){
     var usize kept=common|state.loop_roots;var usize view=0;while(view<16){kept|=views::local_roots(ref state.views,view);view+=1;}
     let usize one=1;var usize id=state.next;
     while(id!=0){id-=1;if(((state.live|state.maybe)&(one<<id))!=0 && (kept&(one<<id))==0){
-        let usize dropped=bindings::drop(unit,state,id,at)?;
+        discard budget::prepay_until(fuel,deadline,at)?;
+        discard bindings::drop(unit,state,id,at)?;
     }}return .ok(state.live);
 }
 // H = initial pending OR generated at any backedge. There are no cross-bit
 // dependencies: every new Result evaluation generates its own obligation.
 // Exit(p) = generated OR (p AND NOT kills), so this is the least fixed point.
-pub fn Result<bool,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize condition,usize guard,usize at){
+pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize condition,usize guard,usize at,
+    usize deadline,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32 || (guard!=256 && condition>=branches::mark(paths))){return .err(invalid(at));}
     let usize level=loops.depth-1;let Frame frame=loops.frames[level];
     if(frame.entry>=branches::mark(paths)){return .err(invalid(at));}
     let usize pending=vec::at<bindings::Snapshot>(paths,frame.entry).state.pending|frame.generated;
     if((pending&state.required)!=0){return .err(errors::make(18,at));}
     let usize end=position(unit);
+    if(end>256){return .err(invalid(at));}
+    discard budget::prepay_until(fuel,deadline,at)?;
     var usize common=if(guard==256){65535}else{vec::at<bindings::Snapshot>(paths,condition).state.live};
     var usize pc=0;while(pc<end){if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
         let usize path=loops.paths[pc];if(path==0 || path>branches::mark(paths)){return .err(invalid(at));}
@@ -487,13 +495,16 @@ pub fn Result<bool,errors::Error> finish(ref mut values::Program unit,ref mut bi
         if(jump==256){
             while(pc<end && (loops.owners[pc]!=loops.depth || !loops.leaves[pc])){pc+=1;}
             if(pc==end){break;}
-            path=loops.paths[pc]-1;jump=pc;loops.owners[pc]=0;loops.paths[pc]=0;pc+=1;
+            path=loops.paths[pc]-1;jump=pc;pc+=1;
         }
+        discard budget::prepay_until(fuel,deadline,at)?;
+        if(jump!=guard){loops.owners[jump]=0;loops.paths[jump]=0;}
         let usize selected=branches::select(unit,state,paths,path,at)?;
         state.pending=state.generated|(pending^(pending&state.kills));
         let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
-        let usize released=bindings::release_loop_roots(unit,state,frame.outer_roots,at)?;
-        let usize cleaned=trim(unit,state,common,at)?;
+        discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,fuel)?;
+        discard trim(unit,state,common,at,deadline,fuel)?;
+        discard budget::prepay_until(fuel,deadline,at)?;
         if(merged==128){merged=branches::save(paths,state,at)?;}
         else{let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,merged),at)?;
             // Keep the joined summary in its pool slot, outside recursive frames.
@@ -505,6 +516,7 @@ pub fn Result<bool,errors::Error> finish(ref mut values::Program unit,ref mut bi
         jump=256;
     }
     if(count==0){loops.depth-=1;return .ok(false);}
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize target=position(unit);var usize i=0;while(i<count){let usize patched=ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
     let usize selected=branches::select(unit,state,paths,merged,at)?;
     let usize kills=state.kills;let usize generated=state.generated|(frame.generated^(frame.generated&kills));

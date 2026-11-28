@@ -1019,7 +1019,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
             discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
-            let bool continues=looping::finish(unit,state,paths,flow,128,256,at)?;
+            let bool continues=looping::finish_with_budget(unit,state,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
             discard looping::release(paths,flow,pool,at)?;
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select(unit,state,ref entry,0,at)?;}
             return .ok(!continues);
@@ -1040,7 +1040,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(!terminal){let usize repeated=looping::transfer_with_budget(unit,state,paths,flow,false,at,deadline,ref mut compile_budget.fuel)?;}
     if(classic){
-        let bool reachable=looping::post(unit,state,paths,flow,at)?;
+        let bool reachable=looping::post_with_budget(unit,state,paths,flow,at,deadline,ref mut compile_budget.fuel)?;
         if(reachable){
             if(has_post){var lexer::State cursor=lexer::snapshot(ref post);
                 let usize emitted=assignment(compile_budget,source,ref mut cursor,unit,state,table,plan,paths,flow,41,staged)?;}
@@ -1048,7 +1048,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         }
     }
     let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
-    discard looping::finish(unit,state,paths,flow,condition,guard,at)?;
+    discard looping::finish_with_budget(unit,state,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
     let usize released=looping::release(paths,flow,pool,at)?;
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(false);

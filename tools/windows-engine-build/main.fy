@@ -981,6 +981,50 @@ fn void typed_loop_origin_budget(){
     assert(fuel==0);
 }
 
+fn Result<bool,errors::Error> settle_loop_edge(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut loops::State flow,bool leave,usize deadline,ref mut usize fuel){
+    if(leave){return loops::finish_with_budget(unit,state,paths,flow,128,256,19,deadline,fuel);}
+    return loops::post_with_budget(unit,state,paths,flow,19,deadline,fuel);
+}
+
+fn void typed_loop_edge_budget(bool leave){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var loops::State flow=loops::empty();
+    assert(loops::begin(ref unit,ref mut state,ref mut paths,ref mut flow,0,true,17).is_ok);
+    assert(loops::transfer(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19).is_ok);
+
+    let usize batch=budget::limit();
+    let usize exact=if(leave){5*batch}else{2*batch};
+    var usize fuel=2*batch-1;
+    assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==batch-1 && unit.body.count==1 && unit.body.code[2]==0);
+    assert(flow.depth==1 && flow.owners[0]==1 && flow.paths[0]==2);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,2);};
+    let bool expired=switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==exact-batch && unit.body.count==1 && unit.body.code[2]==0);
+    assert(flow.depth==1 && flow.owners[0]==1 && flow.paths[0]==2);
+
+    fuel=exact;
+    assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
+        case .ok(reached):{reached}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.code[2]==1 && flow.owners[0]==0 && flow.paths[0]==0);
+    if(leave){assert(flow.depth==0 && unit.body.count==2 && unit.body.code[10]==2);}
+    else{assert(flow.depth==1 && unit.body.count==1);}
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -1325,6 +1369,8 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
     typed_loop_origin_budget();
+    typed_loop_edge_budget(true);
+    typed_loop_edge_budget(false);
     typed_loop_transfer_cleanup_budget(true,false);
     typed_loop_transfer_cleanup_budget(false,false);
     typed_loop_transfer_cleanup_budget(false,true);
