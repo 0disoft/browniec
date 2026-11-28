@@ -324,16 +324,20 @@ fn Result<usize,errors::Error> infer_exit(ref values::Program unit,ref mut bindi
 // islands. Preserve the original return bytes/offset, and preflight ALL capacity
 // before modifying any instruction. No source or executable effect is replayed.
 fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
-    ref vec::Vec<Origins> states,ref bool[] seen,usize head,usize end,usize at){
+    ref vec::Vec<Origins> states,ref bool[] seen,usize head,usize end,usize at,usize deadline,ref mut usize fuel){
     var usize carriers=0;var usize pc=head+1;
-    while(pc<end){let usize offset=pc*8;
+    while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        let usize offset=pc*8;
         if((unit.body.code[offset]==88 || unit.body.code[offset]==129) && unit.body.code[offset-8]==115 &&
             unit.body.code[offset+1]==unit.body.code[offset-7]){
             carriers|=bit(unit.body.code[offset+1] as usize);
         }pc+=1;
     }
     var usize needed=0;pc=head;
-    while(pc<end){let u8 op=unit.body.code[pc*8];
+    while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        let u8 op=unit.body.code[pc*8];
         if(seen[pc] && (op==8 || op==39 || op==50 || op==82 || op==94 || op==113)){
             let ref Origins row=vec::at<Origins>(states,pc-head);let usize keep=if(op==94){bit(unit.body.code[pc*8+2] as usize)}else{0};
             let usize departing=(row.possible&carriers)^(row.possible&carriers&keep);
@@ -341,7 +345,9 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
         }pc+=1;
     }
     if(unit.body.count>256 || needed>256-unit.body.count){return .err(errors::make(4,at));}
-    pc=head;while(pc<end){let usize offset=pc*8;let u8 op=unit.body.code[offset];
+    pc=head;while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        let usize offset=pc*8;let u8 op=unit.body.code[offset];
         if(seen[pc] && (op==8 || op==39 || op==50 || op==82 || op==94 || op==113)){
             let ref Origins row=vec::at<Origins>(states,pc-head);let usize keep=if(op==94){bit(unit.body.code[offset+2] as usize)}else{0};
             let usize departing=(row.possible&carriers)^(row.possible&carriers&keep);
@@ -360,14 +366,16 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
         }pc+=1;
     }return .ok(needed);
 }
-pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref State loops,usize condition,usize guard,usize at){
+pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program unit,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref State loops,usize condition,usize guard,usize at,
+    usize deadline,ref mut usize fuel){
     if(loops.depth==0 || loops.depth>32){return .err(invalid(at));}
     let Frame frame=loops.frames[loops.depth-1];let usize head=frame.head;let usize end=position(unit);
     if(frame.entry>=branches::mark(paths) || head>=end || end>256 ||
         unit.body.function_count>16 || unit.body.call_count>32){return .err(invalid(at));}
     if(guard!=256 && (condition>=branches::mark(paths) || guard<head || guard>=end ||
         unit.body.code[guard*8]!=20)){return .err(invalid(at));}
+    discard budget::prepay_until(fuel,deadline,at)?;
     let ref views::State entry=ref vec::at<bindings::Snapshot>(paths,frame.entry).state.views;
     let usize authenticated=views::authenticate(unit,entry,at)?;
     // No header descriptor can evolve when all are Dead. Ordinary lexical view
@@ -375,8 +383,11 @@ pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
     if(views::count(entry)==0){return .ok(0);}
     var vec::Vec<Origins> states=vec::empty<Origins>();
     if(!vec::reserve<Origins>(ref mut states,end-head).is_ok){return .err(errors::make(15,at));}
-    var usize pc=head;while(pc<end){if(!vec::push<Origins>(ref mut states,no_origins()).is_ok){
-        return .err(errors::make(15,at));}pc+=1;}
+    var usize pc=head;while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        if(!vec::push<Origins>(ref mut states,no_origins()).is_ok){return .err(errors::make(15,at));}
+        pc+=1;
+    }
     var Origins seed=no_origins();var usize i=0;
     let ref bindings::State initial=ref vec::at<bindings::Snapshot>(paths,frame.entry).state;
     while(i<initial.next){if(unit.catalog.nodes[values::type_id(unit,i)].kind==4){
@@ -389,6 +400,8 @@ pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
     let usize started=origin_edge(ref mut states,ref mut seen,ref mut pending,head,end,head,ref seed,at)?;
     var bool again=true;var usize steps=0;
     while(again){again=false;pc=head;while(pc<end){
+        // Empty scans also consume work, including the final convergence pass.
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
         if(!pending[pc]){pc+=1;continue;}pending[pc]=false;again=true;steps+=1;
         if(steps>205056){return .err(errors::make(4,at));} // 256*(1+2*16*24+2*16)
         let ref Origins input=vec::at<Origins>(ref states,pc-head);
@@ -411,25 +424,36 @@ pub fn Result<usize,errors::Error> infer(ref mut values::Program unit,
     }}
     // Audit only after convergence. A later backedge must not make an earlier
     // mutation or compiler-generated anonymous seed DROP silently admissible.
-    pc=head;while(pc<end){if(seen[pc]){
-        let ref Origins row=vec::at<Origins>(ref states,pc-head);
-        let usize checked=audit(unit,row,pc,unit.body.offsets[pc])?;
-        if(unit.body.code[pc*8]==113){let usize selected=unit.results[entry.function] as usize;
-            let usize source=unit.body.code[pc*8+2] as usize;
-            if(selected<17 || selected>24 || row.roots[source]!=bit(selected-1)){return .err(invalid(at));}}
-    }pc+=1;}
+    pc=head;while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        if(seen[pc]){
+            let ref Origins row=vec::at<Origins>(ref states,pc-head);
+            let usize checked=audit(unit,row,pc,unit.body.offsets[pc])?;
+            if(unit.body.code[pc*8]==113){
+                let usize selected=unit.results[entry.function] as usize;
+                let usize source=unit.body.code[pc*8+2] as usize;
+                if(selected<17 || selected>24 || row.roots[source]!=bit(selected-1)){return .err(invalid(at));}
+            }
+        }
+        pc+=1;
+    }
     if(guard!=256){
         if(!seen[guard]){return .err(invalid(at));}
+        discard budget::visit(fuel,deadline,unit.body.offsets[guard])?;
         discard infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,condition),
             vec::at<Origins>(ref states,guard-head),at)?;
     }
-    pc=head;while(pc<end){if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
-        let usize path=loops.paths[pc];
-        if(!seen[pc] || path==0 || path>branches::mark(paths)){return .err(invalid(at));}
-        let usize inferred=infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,path-1),
-            vec::at<Origins>(ref states,pc-head),at)?;
-    }pc+=1;}
-    let usize completed=terminal_carriers(unit,ref states,ref seen,head,end,at)?;
+    pc=head;while(pc<end){
+        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
+        if(loops.owners[pc]==loops.depth && loops.leaves[pc]){
+            let usize path=loops.paths[pc];
+            if(!seen[pc] || path==0 || path>branches::mark(paths)){return .err(invalid(at));}
+            let usize inferred=infer_exit(unit,vec::at_mut<bindings::Snapshot>(paths,path-1),
+                vec::at<Origins>(ref states,pc-head),at)?;
+        }
+        pc+=1;
+    }
+    let usize completed=terminal_carriers(unit,ref states,ref seen,head,end,at,deadline,fuel)?;
     return .ok(steps);
 }
 fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,usize common,usize at){

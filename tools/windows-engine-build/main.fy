@@ -939,6 +939,48 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
     assert(flow.owners[2]==if(forward){1}else{0});
 }
 
+fn void typed_loop_origin_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    unit.catalog.count=1;
+    unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+    var bindings::State state=bindings::empty();
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var loops::State flow=loops::empty();
+    let usize reg=switch(ir::integer(ref mut unit.body,0,12,0)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,0).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,reg,reg,0).is_ok);
+    let usize head=unit.body.count;
+    assert(loops::begin(ref unit,ref mut state,ref mut paths,ref mut flow,head,false,17).is_ok);
+    assert(ir::raw(ref mut unit.body,22,0,head,0,19).is_ok);
+
+    // One scratch row, two convergence visits, and four post-convergence visits.
+    let usize exact=budget::limit()+7;
+    var usize fuel=exact-1;
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==0 && unit.body.count==head+1 && unit.body.code[head*8]==22);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let bool expired=switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==6 && unit.body.count==head+1 && unit.body.code[head*8]==22);
+
+    fuel=exact;
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,ref mut fuel)){
+        case .ok(steps):{steps==1}case .err(_):{false}
+    });
+    assert(fuel==0);
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -1282,6 +1324,7 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
+    typed_loop_origin_budget();
     typed_loop_transfer_cleanup_budget(true,false);
     typed_loop_transfer_cleanup_budget(false,false);
     typed_loop_transfer_cleanup_budget(false,true);
