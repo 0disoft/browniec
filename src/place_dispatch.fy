@@ -87,7 +87,14 @@ pub fn Result<usize,errors::Error> bound(ref ir::Program p,usize pc,usize functi
 // Setup prices already include bounded metadata destruction. Zero-Fuel failure
 // cleanup touches no owners or payload; exact formats keep their own prefixes.
 pub fn void abort(ref mut vec::Vec<usize> state){
-    let usize count=vec::len<usize>(state);let usize prefix=count%32;
-    let ref mut usize[] words=vec::view_mut_usize(state);var usize i=prefix;
-    while(i<count){words[i]=0;i+=1;}
+    var usize next=vec::len<usize>(state)%32;
+    while(!advance_abort(state,ref mut next)){}
+}
+pub fn bool advance_abort(ref mut vec::Vec<usize> state,ref mut usize next){
+    let ref mut usize[] words=vec::view_mut_usize(state);
+    let usize start=*next;
+    assert(start>=words.len%32 && start<=words.len);
+    let usize count=if(words.len-start>256){256}else{words.len-start};
+    var usize i=0;while(i<count){words[start+i]=0;i+=1;}
+    *next=start+count;return *next==words.len;
 }

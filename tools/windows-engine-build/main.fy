@@ -16,6 +16,16 @@ import value_program as value_program;
 import value_invocation as invocation;
 import value_view_shutdown_tests as shutdown_tests;
 import array_list_vm as list_vm;
+import array_layout as array_layout;
+import array_owners as array_owners;
+import array_slices as array_slices;
+import array_vm as array_vm;
+import slice_authority as slice_authority;
+import slice_authority_call_vm as slice_calls;
+import slice_call_vm as slice_frames;
+import slice_reborrow_context as slice_context;
+import slice_reborrow_vm as slice_sites;
+import slice_vm as slice_vm;
 import place_dispatch as place_vm;
 import compiler as compiler;
 import value_frame_layout as frame_layout;
@@ -94,7 +104,7 @@ fn engine::Event settle_typed_count(ref mut engine::Engine e,usize instance,engi
     assert(first.kind==4 && first.value==0 && charged>0);
     var usize i=0;
     var engine::Event pending=first;
-    while(i<85 && pending.kind==4){
+    while(i<185 && pending.kind==4){
         pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
             else{checked_event(engine::step_instance(e,instance,4096))};
         i+=1;
@@ -124,6 +134,43 @@ fn engine::Event finish_typed_step(ref mut engine::Engine e,usize instance,usize
 fn engine::Event finish_typed_cancel(ref mut engine::Engine e,usize instance){
     let engine::Event first=checked_event(engine::cancel_ready(e,instance));
     return settle_typed(e,instance,first);
+}
+fn void typed_legacy_cleanup(){
+    var array_vm::State state=array_vm::empty(64);
+    var u8[64] data=[0;64];
+    let array_layout::Array layout=switch(array_layout::scalar(10,4)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let array_owners::Token root=switch(array_owners::create(ref layout,0,ref mut data,ref mut state.owners)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var slice_vm::State loan=slice_vm::empty();
+    assert(array_slices::open(ref mut loan.pool,ref mut state.owners,root,0,4,64).is_ok);
+    assert(array_slices::open(ref mut loan.pool,ref mut state.owners,root,1,3,64).is_ok);
+    var slice_authority::State authority=slice_authority::empty();
+    var slice_calls::Bindings calls=slice_calls::empty();
+    var slice_sites::Bindings sites=slice_sites::empty();
+    var slice_frames::Frames frames=slice_frames::empty();
+    var slice_context::Cleanup work=slice_context::idle_cleanup();
+    // A stale later ticket must fail before the first valid lease is retired.
+    loan.pool.slots[1].lease.generation+=1;
+    assert(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+        ref mut frames,ref mut loan,ref mut state,64).is_ok);
+    assert(!slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+        ref mut frames,ref mut loan,ref mut state,64).is_ok);
+    assert(array_slices::live_count(ref loan.pool)==2 && state.owners.slots[root.slot].reading && work.index==1);
+    loan.pool.slots[1].lease.generation-=1;
+    var usize i=1;
+    while(i<64){
+        assert(switch(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+            ref mut frames,ref mut loan,ref mut state,64)){
+            case .ok(done):{done==(i==63)}case .err(_):{false}
+        });
+        assert(array_slices::live_count(ref loan.pool)==(if(i<30){2}else if(i==30){1}else{0}));
+        assert(state.owners.slots[root.slot].reading==(i<31));
+        i+=1;
+    }
+    assert(slice_context::ready(ref authority,ref calls,ref sites,ref loan,ref frames).is_ok);
 }
 fn usize checked_id(Result<usize,engine::Error> value){
     return switch(value){case .ok(v):{v}case .err(_):{assert(false);0}};
@@ -3396,7 +3443,7 @@ fn void typed_scratch_reuse(){
     assert(instance_bytes(ref e)==2*(fixed+heap));
     var engine::Event left=first_ready;
     var usize steps=0;
-    while(left.kind==4 && steps<64){
+    while(left.kind==4 && steps<192){
         left=checked_event(engine::step_instance(ref mut e,first,1));
         steps+=1;
     }
@@ -3871,8 +3918,8 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
-    // 33 view, 3 root, 2 frame and 1 final context advance.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,39);
+    // 33 view, 3 root, 2 frame, 16 loan checks and 32 context resets.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,86);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);
@@ -4118,6 +4165,7 @@ fn i32 main(){
     typed_frame_layout_fuel();
     typed_retention_fuel();
     typed_scratch_reuse();
+    typed_legacy_cleanup();
     typed_proof_classification_fuel();
     typed_catalog_fuel();
     typed_structural_proof_fuel();

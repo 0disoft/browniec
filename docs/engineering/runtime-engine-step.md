@@ -246,15 +246,18 @@ state. With a view pool, the Engine preflights the pool and retires at most
 one of its 32 descriptor slots per call. After releasing the pool metadata,
 it preflights the root store and retires one owning Buffer per call in
 reverse order. Frame teardown then retires one live frame per call in
-reverse order before releasing frame scratch. These steps use no guest Fuel.
-The Instance reservation is refunded on final publication. The Program stays
-pinned until Instance destruction.
+reverse order before releasing frame scratch. Place cleanup then clears up
+to 256 words per call and preserves the format prefix. Legacy loan cleanup
+validates one slot per call before closing any ticket, retires validated
+tickets in reverse order, and clears one frame's binding and receipt maps per
+call. The final alias releases the owner session. These steps use no guest
+Fuel. The Instance reservation is refunded on final publication. The Program
+stays pinned until Instance destruction.
 
 While stopping, step, cancel and observe report Pending. The owner-thread
 status query exposes the latched cancellation or error and remaining Fuel.
 Successful returns stay private until cleanup and the final deadline check
 pass. Later cancellation and expiry preserve an already latched failure.
-The final call still handles place and legacy loan context cleanup together.
 
 ## Containment after a cleanup invariant failure
 

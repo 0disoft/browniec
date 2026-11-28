@@ -261,14 +261,14 @@ fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_
 unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
 
 pub struct Outcome { u8 phase; bool cleanup_failed; bool stopping; i64 value; errors::Error error; }
-struct Cleanup { Outcome terminal; views::Shutdown views; roots::Drain roots; u8 phase; }
+struct Cleanup { Outcome terminal; views::Shutdown views; roots::Drain roots; context::Cleanup loans; usize place; u8 phase; }
 // phase: 0 pending, 1 returned, 2 guest failure, 3 cancelled, 4 invalid request.
 fn Outcome outcome(u8 phase,i64 value,errors::Error failure){
     return Outcome{.phase=phase,.cleanup_failed=false,.stopping=false,.value=value,.error=failure};
 }
 fn Cleanup idle_cleanup(){
     return Cleanup{.terminal=outcome(0,0,errors::absent(0,0)),.views=views::Shutdown{.next=0},
-        .roots=roots::Drain{.remaining=0},.phase=0};
+        .roots=roots::Drain{.remaining=0},.loans=context::idle_cleanup(),.place=0,.phase=0};
 }
 fn Outcome timeout(){return outcome(2,0,errors::absent(errors::deadline_kind(),0));}
 pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
@@ -312,12 +312,26 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     let ref mut arrays::State arena=vec::at_mut<arrays::State>(arrays,0);
     let ref mut slices::State loan=vec::at_mut<slices::State>(loans,0);
     let ref mut borrowed::Frames borrowed_frames=vec::at_mut<borrowed::Frames>(borrows,0);
+    let ref mut authority::State receipts=vec::at_mut<authority::State>(auth,0);
+    let ref mut calls::Bindings call_sites=vec::at_mut<calls::Bindings>(calls,0);
+    let ref mut children::Bindings child_sites=vec::at_mut<children::Bindings>(children,0);
     var Outcome terminal=stopping.terminal;
     var Option<errors::Error> view_error=.none;
     let bool resuming=terminal.stopping;
     if(resuming){
-        let Result<bool,errors::Error> advanced=advance_cleanup(stopping,views,frames,roots,
-            frame_data,frame_scratch,root_data,root_scratch);
+        if(stopping.phase==4){
+            if(stopping.place!=vec::len<usize>(place_state)){
+                let bool done=places::advance_abort(place_state,ref mut stopping.place);
+                *result=terminal;
+                if(done){stopping.phase=5;}
+                return;
+            }
+            stopping.phase=5;
+        }
+        let Result<bool,errors::Error> advanced=if(stopping.phase==5){
+            context::advance_cleanup(ref mut stopping.loans,child_sites,call_sites,receipts,
+                borrowed_frames,loan,arena,bytes::len(payload))
+        }else{advance_cleanup(stopping,views,frames,roots,frame_data,frame_scratch,root_data,root_scratch)};
         switch(advanced){
             case .ok(done):{if(!done){*result=terminal;return;}}
             case .err(e):{view_error=.some(e);}
@@ -345,7 +359,7 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
             switch(begin_cleanup(terminal,views,roots)){
                 case .ok(work):{
                     cursor.done=false;
-                    *stopping=work;
+                    *stopping=work;stopping.place=vec::len<usize>(place_state)%32;
                     *result=work.terminal;return;
                 }
                 case .err(e):{view_error=.some(e);}
@@ -356,16 +370,14 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
             };
         }
     }
-    places::abort(place_state);
+    if(!resuming){places::abort(place_state);}
     // Check cleanup independently of the guest diagnostic so it can surface.
     let Result<i64,errors::Error> view_cleanup=switch(view_error){case .none:{.ok(0)}case .some(e):{.err(e)}};
-    let Result<i64,errors::Error> values_cleaned=if(resuming){view_cleanup}
-        else{values::finish(frames,roots,frame_data,frame_scratch,root_data,root_scratch,view_cleanup)};
-    let ref mut authority::State receipts=vec::at_mut<authority::State>(auth,0);
-    let ref mut calls::Bindings call_sites=vec::at_mut<calls::Bindings>(calls,0);
-    let ref mut children::Bindings child_sites=vec::at_mut<children::Bindings>(children,0);
-    let Result<i64,errors::Error> drained=context::finish(child_sites,call_sites,receipts,borrowed_frames,
-        loan,arena,payload,values_cleaned);
+    let Result<i64,errors::Error> drained=if(resuming){view_cleanup}else{
+        let Result<i64,errors::Error> values_cleaned=values::finish(frames,roots,frame_data,frame_scratch,
+            root_data,root_scratch,view_cleanup);
+        context::finish(child_sites,call_sites,receipts,borrowed_frames,loan,arena,payload,values_cleaned)
+    };
     cursor.done=true;cursor.predicate.op=0;
     *result=switch(drained){
         case .err(e):{
@@ -378,6 +390,7 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
         }
     };
 }
+
 
 fn Result<Cleanup,errors::Error> begin_cleanup(Outcome terminal,ref vec::Vec<views::Pool> pools,ref vec::Vec<roots::State> stores){
     let usize count=vec::len<views::Pool>(pools);
@@ -420,7 +433,6 @@ fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut vec::
         };
         return .ok(false);
     }
-    if(work.phase==4){return .ok(true);}
     return .err(errors::make(5,0));
 }
 fn Result<bool,errors::Error> advance_view_cleanup(ref mut Cleanup work,ref mut vec::Vec<views::Pool> pools,
