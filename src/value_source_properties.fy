@@ -12,8 +12,22 @@ pub fn Result<properties::Plan,properties::Error> inspect(ref properties::Catalo
     return work::prepared(ref w);
 }
 
+fn errors::Error invalid(properties::Error problem,usize at,bool signature){
+    if(!signature){return errors::make(3,at);}
+    let u8 kind=switch(problem){case .Metadata:{5}case .Type:{3}case .Depth:{4}case .Size:{4}};
+    return errors::make(kind,at);
+}
 pub fn Result<properties::Plan,errors::Error> inspect_with_budget(ref properties::Catalog catalog,
     usize at,usize deadline,ref mut usize fuel){
+    return inspect_metered(catalog,at,deadline,fuel,false);
+}
+pub fn Result<usize,errors::Error> validate_signature_with_budget(ref properties::Catalog catalog,
+    usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=inspect_metered(catalog,at,deadline,fuel,true)?;
+    return .ok(plan.count);
+}
+fn Result<properties::Plan,errors::Error> inspect_metered(ref properties::Catalog catalog,
+    usize at,usize deadline,ref mut usize fuel,bool signature){
     var work::State w=work::empty();
     var budget::State meter=budget::empty();
     while(!w.done){
@@ -22,11 +36,11 @@ pub fn Result<properties::Plan,errors::Error> inspect_with_budget(ref properties
         discard budget::reset(ref mut meter,at)?;
         switch(work::advance(catalog,ref mut w,ref mut meter)){
             case .ok(_):{}
-            case .err(_):{return .err(errors::make(3,at));}
+            case .err(e):{return .err(invalid(e,at,signature));}
         };
     }
     return switch(work::prepared(ref w)){
         case .ok(plan):{.ok(plan)}
-        case .err(_):{.err(errors::make(3,at))}
+        case .err(e):{.err(invalid(e,at,signature))}
     };
 }

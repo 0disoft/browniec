@@ -1,5 +1,6 @@
 module value_source_functions;
 import value_properties as properties;
+import value_source_properties as source_properties;
 import value_signature_source as signature;
 import value_source_bindings as bindings;
 import value_view_bindings as views;
@@ -22,7 +23,7 @@ fn Result<usize,errors::Error> reference(u8 element,u8 tag,usize length,u8 recor
     if(element!=10 || tag!=0 || length!=0 || record!=0){return .err(invalid(at));}
     return .ok(66);
 }
-fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functions::Table signatures,usize f){
+fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functions::Table signatures,usize f,usize deadline,ref mut usize fuel){
     let usize at=signatures.begins[f];
     if(signatures.return_slice_elements[f]!=0){
         let usize checked=reference(signatures.return_slice_elements[f],signatures.return_types[f],
@@ -33,15 +34,15 @@ fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functi
         return .ok(checked);
     }
     if(signatures.return_slice_inputs[f]!=0 || signatures.return_slice_candidates[f]!=0){return .err(invalid(at));}
-    return exact(catalog,signatures.return_types[f],signatures.return_lengths[f],signatures.return_records[f],true,at);
+    return exact(catalog,signatures.return_types[f],signatures.return_lengths[f],signatures.return_records[f],true,at,deadline,fuel);
 }
-fn Result<usize,errors::Error> parameter(ref properties::Catalog catalog,ref functions::Table signatures,usize p){
+fn Result<usize,errors::Error> parameter(ref properties::Catalog catalog,ref functions::Table signatures,usize p,usize deadline,ref mut usize fuel){
     if(signatures.param_slices[p]){
         return reference(signatures.param_slice_elements[p],signatures.param_types[p],signatures.param_lengths[p],
             signatures.param_records[p],signatures.param_begins[p]);
     }
     if(signatures.param_slice_elements[p]!=0){return .err(invalid(signatures.param_begins[p]));}
-    return exact(catalog,signatures.param_types[p],signatures.param_lengths[p],signatures.param_records[p],false,signatures.param_begins[p]);
+    return exact(catalog,signatures.param_types[p],signatures.param_lengths[p],signatures.param_records[p],false,signatures.param_begins[p],deadline,fuel);
 }
 fn Result<usize,errors::Error> inspected(ref properties::Catalog catalog,usize at){
     return switch(properties::inspect(catalog)){
@@ -52,10 +53,11 @@ fn Result<usize,errors::Error> inspected(ref properties::Catalog catalog,usize a
     };
 }
 fn Result<usize,errors::Error> exact(ref properties::Catalog catalog,u8 tag,usize length,u8 record,
-    bool result,usize at){
+    bool result,usize at,usize deadline,ref mut usize fuel){
     if(tag==13 && result && length==0 && record==0){return .ok(0);}
     if(signature::typed(tag)){
         if(length!=0 || record!=0){return .err(invalid(at));}
+        discard budget::visit(fuel,deadline,at)?;
         return .ok(signature::type_id(tag,catalog,at)?+1);
     }
     let u8 kind=if(record!=0){3}else if(length!=0){2}else{1};
@@ -63,12 +65,15 @@ fn Result<usize,errors::Error> exact(ref properties::Catalog catalog,u8 tag,usiz
         return .err(invalid(at));
     }
     let usize first=if(record!=0){(record as usize)-1}else{tag as usize};
-    var usize i=0;while(i<catalog.count){let properties::Node n=catalog.nodes[i];
+    var usize i=0;while(i<catalog.count){
+        discard budget::visit(fuel,deadline,at)?;
+        let properties::Node n=catalog.nodes[i];
         if(n.kind==kind && n.first as usize==first && n.second==0 && n.extent==length){return .ok(i+1);}i+=1;
     }return .err(invalid(at));
 }
 pub fn Result<Plan,errors::Error> prepare_raw(ref properties::Catalog catalog,ref functions::Table signatures){
     let usize checked=inspected(catalog,0)?;
+    var usize fuel=budget::unlimited();
     if(signatures.count>16){return .err(errors::make(4,0));}
     if(signatures.count==0 || signatures.entry>=signatures.count){return .err(invalid(0));}
     var Plan plan=Plan{.results=[0;16],.parameters=[0;128]};
@@ -79,14 +84,14 @@ pub fn Result<Plan,errors::Error> prepare_raw(ref properties::Catalog catalog,re
         }else{
             let usize at=signatures.begins[f];
             if(signatures.arities[f]>8){return .err(errors::make(4,at));}
-            plan.results[f]=result(catalog,signatures,f)?;
+            plan.results[f]=result(catalog,signatures,f,0,ref mut fuel)?;
         }
         var usize i=0;while(i<8){let usize p=f*8+i;
             if(f>=signatures.count || i>=signatures.arities[f]){
                 if(signatures.param_types[p]!=0 || signatures.param_lengths[p]!=0 || signatures.param_records[p]!=0 ||
                     signatures.param_slices[p] || signatures.param_slice_elements[p]!=0){return .err(invalid(0));}
             }else{
-                plan.parameters[p]=parameter(catalog,signatures,p)?;
+                plan.parameters[p]=parameter(catalog,signatures,p,0,ref mut fuel)?;
             }i+=1;
         }f+=1;
     }
@@ -118,15 +123,15 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
     if((f==0 && (unit.body.count!=0 || unit.body.registers!=0)) ||
         (f!=0 && (unit.body.ends[f-1]!=unit.body.count || unit.body.register_ends[f-1]!=unit.body.registers ||
             state.names.function!=f-1))){return .err(invalid(at));}
-    let usize checked=inspected(ref unit.catalog,at)?;
-    let usize result=result(ref unit.catalog,signatures,f)?;
+    discard source_properties::validate_signature_with_budget(ref unit.catalog,at,deadline,fuel)?;
+    let usize result=result(ref unit.catalog,signatures,f,deadline,fuel)?;
     if(result!=plan.results[f]){return .err(invalid(at));}
     let bool typed=result!=0 && result!=66 && unit.catalog.nodes[result-1].kind!=1;
     let u8 tag=if(result==0){13}else if(typed || reference_result){0}else{unit.catalog.nodes[result-1].first};
     if(unit.body.return_types[f]!=tag){return .err(invalid(at));}
     var usize needed=if(typed){1}else{0};var usize i=0;
     while(i<arity){let usize p=f*8+i;let usize begin=signatures.param_begins[p];let usize end=signatures.param_ends[p];
-        let usize encoded=parameter(ref unit.catalog,signatures,p)?;
+        let usize encoded=parameter(ref unit.catalog,signatures,p,deadline,fuel)?;
         if(encoded!=plan.parameters[p]){return .err(invalid(begin));}
         if(!lexer::simple_with_budget(source,begin,end,deadline,fuel)? || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
         if(names::prior_parameter_metered(source,signatures,f*8,p,deadline,fuel)?){return .err(invalid(begin));}

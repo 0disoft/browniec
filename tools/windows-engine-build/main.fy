@@ -726,22 +726,43 @@ fn void typed_parameter_name_budget(){
 
     // Two spelling chunks per name, then one row, two comparison chunks
     // and the final row check for the unequal pair.
-    var usize fuel=7;
+    let usize proof=34*1024+66*16;
+    let usize lookup=3;
+    var usize fuel=proof+lookup+7;
     let usize at=table.param_begins[1];
     assert(switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(fuel==0 && state.names.count==0 && unit.body.registers==0 && unit.body.arities[0]==0);
 
-    let usize deadline=100000000;fuel=8;
-    unsafe{bc_typed_test_expire_on_read(deadline,7);};
+    let usize deadline=100000000;
+    fuel=proof+lookup+8;
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let bool proof_expired=switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(proof_expired && fuel==proof+lookup+8-16-1024);
+    assert(state.names.count==0 && unit.body.registers==0 && unit.body.arities[0]==0);
+
+    fuel=proof+lookup+8;
+    // After the 100 proof advances and return lookup, stop at the first parameter lookup.
+    unsafe{bc_typed_test_expire_on_read(deadline,102);};
+    let bool lookup_expired=switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(lookup_expired && fuel==10 && state.names.count==0 && unit.body.registers==0);
+
+    fuel=proof+lookup+8;
+    unsafe{bc_typed_test_expire_on_read(deadline,110);};
     let bool expired=switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,deadline,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==2 && state.names.count==0 && unit.body.registers==0 && unit.body.arities[0]==0);
 
-    fuel=8;
+    fuel=proof+lookup+8;
     assert(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,0,ref mut fuel).is_ok);
     assert(fuel==0 && state.names.count==2 && unit.body.registers==2 && unit.body.arities[0]==2);
 }
