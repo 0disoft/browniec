@@ -13,12 +13,14 @@ import value_view_bindings as views;
 // Keep large snapshots off recursive parser frames. Scoped indices identify
 // compiler-only entries in one invocation-local owning vector, never VM handles.
 pub struct Exit { usize path; bool terminal; usize jump; }
+// One binding State per Snapshot on the reviewed x64 compiler.
+fn usize snapshot_width(){return 2336;}
 pub fn Result<usize,errors::Error> save(ref mut vec::Vec<bindings::Snapshot> paths,ref bindings::State state,usize at){
     var usize fuel=budget::unlimited();
-    return save_with_budget(paths,state,at,0,ref mut fuel);
+    return save_with_budget(paths,state,at,0,budget::unlimited(),ref mut fuel);
 }
 pub fn Result<usize,errors::Error> save_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
-    ref bindings::State state,usize at,usize deadline,ref mut usize fuel){
+    ref bindings::State state,usize at,usize deadline,usize working,ref mut usize fuel){
     let usize n=vec::len<bindings::Snapshot>(paths);
     if(n>=128){return .err(errors::make(4,at));}
     let bool grow=n==vec::capacity<bindings::Snapshot>(paths);
@@ -28,7 +30,11 @@ pub fn Result<usize,errors::Error> save_with_budget(ref mut vec::Vec<bindings::S
     discard budget::visit(fuel,deadline,at)?;
     discard budget::charge(fuel,2*81+growth,at)?;
     if(grow){
-        let usize capacity=if(n==0){4}else{n*2};
+        let usize capacity=if(n==0){8}else{n*2};
+        // SDK reserve keeps the old block live until the replacement is ready.
+        if((n+capacity)*snapshot_width()>working){
+            return .err(errors::absent(errors::memory_limit_kind(),0));
+        }
         if(!vec::reserve<bindings::Snapshot>(paths,capacity).is_ok){return .err(errors::make(15,at));}
     }
     let bindings::Snapshot snapshot=bindings::snapshot(state);
@@ -47,13 +53,18 @@ pub fn Result<usize,errors::Error> select_with_budget(ref values::Program unit,r
 }
 // Dead-code diagnostics use the same snapshot indices as the live candidate.
 pub fn Result<vec::Vec<bindings::Snapshot>,errors::Error> fork_with_budget(
-    ref vec::Vec<bindings::Snapshot> paths,usize at,usize deadline,ref mut usize fuel){
+    ref vec::Vec<bindings::Snapshot> paths,usize at,usize deadline,usize working,ref mut usize fuel){
     var vec::Vec<bindings::Snapshot> forked=vec::empty<bindings::Snapshot>();
     let usize count=mark(paths);
     if(count>128){return .err(errors::make(4,at));}
     if(count!=0){
         discard budget::visit(fuel,deadline,at)?;
-        if(!vec::reserve<bindings::Snapshot>(ref mut forked,count).is_ok){return .err(errors::make(15,at));}
+        var usize capacity=8;
+        while(capacity<count){capacity*=2;}
+        if(capacity*snapshot_width()>working_after_snapshots(paths,working)){
+            return .err(errors::absent(errors::memory_limit_kind(),0));
+        }
+        if(!vec::reserve<bindings::Snapshot>(ref mut forked,capacity).is_ok){return .err(errors::make(15,at));}
     }
     var usize i=0;
     while(i<count){
@@ -68,9 +79,8 @@ pub fn Result<vec::Vec<bindings::Snapshot>,errors::Error> fork_with_budget(
     return .ok(forked);
 }
 pub fn usize working_after_snapshots(ref vec::Vec<bindings::Snapshot> paths,usize working){
-    // The x64 Snapshot contains one 2,336-byte binding State.
     // Popped snapshots still occupy the vector's reserved backing.
-    let usize bytes=vec::capacity<bindings::Snapshot>(paths)*2336;
+    let usize bytes=vec::capacity<bindings::Snapshot>(paths)*snapshot_width();
     return if(bytes>working){0}else{working-bytes};
 }
 pub fn usize mark(ref vec::Vec<bindings::Snapshot> paths){return vec::len<bindings::Snapshot>(paths);}
@@ -95,11 +105,11 @@ pub fn Result<usize,errors::Error> release_with_budget(ref mut vec::Vec<bindings
 pub fn Result<Exit,errors::Error> capture(ref mut vec::Vec<bindings::Snapshot> paths,ref bindings::State state,
     bool terminal,usize jump,usize at){
     var usize fuel=budget::unlimited();
-    return capture_with_budget(paths,state,terminal,jump,at,0,ref mut fuel);
+    return capture_with_budget(paths,state,terminal,jump,at,0,budget::unlimited(),ref mut fuel);
 }
 pub fn Result<Exit,errors::Error> capture_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
-    ref bindings::State state,bool terminal,usize jump,usize at,usize deadline,ref mut usize fuel){
-    let usize path=if(terminal){128}else{save_with_budget(paths,state,at,deadline,fuel)?};
+    ref bindings::State state,bool terminal,usize jump,usize at,usize deadline,usize working,ref mut usize fuel){
+    let usize path=if(terminal){128}else{save_with_budget(paths,state,at,deadline,working,fuel)?};
     return .ok(Exit{.path=path,.terminal=terminal,.jump=jump});
 }
 fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,
@@ -143,10 +153,10 @@ fn Result<usize,errors::Error> target(ref mut ir::Program body,ref usize[] jumps
 pub fn Result<bool,errors::Error> join(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref Exit left,ref Exit right,usize at){
     var usize fuel=budget::unlimited();
-    return join_with_budget(unit,state,paths,left,right,at,0,ref mut fuel);
+    return join_with_budget(unit,state,paths,left,right,at,0,budget::unlimited(),ref mut fuel);
 }
 pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,ref Exit left,ref Exit right,usize at,usize deadline,ref mut usize fuel){
+    ref mut vec::Vec<bindings::Snapshot> paths,ref Exit left,ref Exit right,usize at,usize deadline,usize working,ref mut usize fuel){
     if(left.terminal && right.terminal){return .ok(true);}
     if(left.terminal){
         let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
@@ -178,7 +188,7 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     let usize[1] left_jump=[left.jump];
     discard target(ref mut unit.body,ref left_jump,at,deadline,fuel)?;
     let usize trimmed_left=trim(unit,state,common,at,deadline,fuel)?;
-    let usize normalized=save_with_budget(paths,state,at,deadline,fuel)?;
+    let usize normalized=save_with_budget(paths,state,at,deadline,working,fuel)?;
     discard budget::visit(fuel,deadline,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;

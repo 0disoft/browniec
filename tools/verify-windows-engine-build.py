@@ -53,9 +53,12 @@ def verify():
     write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3, 'fuel': 20000000}})
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('register-policy.json', {**policy, 'compile': {**policy['compile'], 'registers_per_function': 1}})
-    loop_working = 8 * (2336 + 272)
-    for name, working in [('loop-working-exact.json', loop_working), ('loop-working-short.json', loop_working - 1)]:
-        write(name, {**policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': working}})
+    branch_working = 8 * 2336
+    for profile, working in [('loop', branch_working + 8 * 272), ('branch', branch_working)]:
+        for case, limit in [('exact', working), ('short', working - 1)]:
+            write(f'{profile}-working-{case}.json', {
+                **policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': limit},
+            })
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
         'grants': capabilities, 'limits': policy['run'],
@@ -86,7 +89,7 @@ def verify():
         run(f'{profile}-run', exe, 'policy.json', 'run.json', 'project.json', 'typed-run.json',
             'token-policy.json', 'type-policy.json', 'fuel-policy.json', 'depth-policy.json',
             'leaf-depth-policy.json', 'register-policy.json', 'loop-working-exact.json',
-            'loop-working-short.json', timeout=30)
+            'loop-working-short.json', 'branch-working-exact.json', 'branch-working-short.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 

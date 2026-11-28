@@ -100,13 +100,13 @@ fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.bo
 
 fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at,
-    usize deadline,ref mut usize fuel){
-    let usize entry=branches::save_with_budget(paths,state,at,deadline,fuel)?;
+    usize deadline,usize working,ref mut usize fuel){
+    let usize entry=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
     let ops::Case success=ops::case_value_with_budget(unit,state,subject,1,at,deadline,fuel)?;
     // A whole-copyable anonymous subject survives CASE. A moved one is already
     // Dead, so the same idempotent DROP handles both ownership classes.
     let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
-    let usize continuing=branches::save_with_budget(paths,state,at,deadline,fuel)?;
+    let usize continuing=branches::save_with_budget(paths,state,at,deadline,working,fuel)?;
     discard budget::visit(fuel,deadline,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
@@ -141,10 +141,10 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
 pub fn Result<Expanded,errors::Error> lower(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at){
     var usize fuel=budget::unlimited();
-    return lower_with_budget(unit,state,paths,subject,result_type,at,0,ref mut fuel);
+    return lower_with_budget(unit,state,paths,subject,result_type,at,0,budget::unlimited(),ref mut fuel);
 }
 pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at,usize deadline,ref mut usize fuel){
+    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at,usize deadline,usize working,ref mut usize fuel){
     let usize f=function(state);
     if(f>=16 || f>=unit.body.function_count || unit.body.function_count>16 ||
         state.next>16 || subject>=state.next || !values::slot(unit,subject,f) ||
@@ -161,7 +161,7 @@ pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program 
     let usize mark=branches::mark(paths);
     // Scoped snapshots are released on either outcome; callers still discard
     // the whole Program/State candidate if any instruction emission failed.
-    return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,fuel)){
+    return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,working,fuel)){
         case .ok(value):{
             switch(branches::release_with_budget(paths,mark,at,deadline,fuel)){
                 case .ok(_):{.ok(value)}

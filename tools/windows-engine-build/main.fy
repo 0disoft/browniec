@@ -703,7 +703,7 @@ fn void typed_propagation_patch_budget(){
         let usize limit=if(mode==0 || mode==2){deadline}else{0};
         if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads-1});};}
         let Result<propagation::Expanded,errors::Error> result=propagation::lower_with_budget(
-            ref mut unit,ref mut state,ref mut paths,subject,1,at,limit,ref mut fuel);
+            ref mut unit,ref mut state,ref mut paths,subject,1,at,limit,budget::unlimited(),ref mut fuel);
         if(mode==0){reads=unsafe{bc_typed_test_clock_reads()};exact=allowance-fuel;}
         if(limit!=0){unsafe{bc_typed_test_restore_clock();};}
         assert(branches::mark(ref paths)==0);
@@ -1217,7 +1217,7 @@ fn void typed_boolean_compile_budget(){
     var bindings::State state=bindings::empty();
     var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var usize fuel=2;
-    assert(switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,ref mut fuel)){
+    assert(switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(fuel==2 && unit.body.registers==1 && unit.body.count==1 && branches::mark(ref paths)==0);
@@ -1225,12 +1225,12 @@ fn void typed_boolean_compile_budget(){
     fuel=3+164;
     unsafe{bc_typed_test_expire_on_read(deadline,1);};
     let Result<boolean::Pending,errors::Error> stopped=boolean::begin_with_budget(
-        ref mut unit,ref state,ref mut paths,132,left,at,deadline,ref mut fuel);
+        ref mut unit,ref state,ref mut paths,132,left,at,deadline,budget::unlimited(),ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(stopped){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
     assert(fuel==3+164 && unit.body.registers==1 && unit.body.count==1 && branches::mark(ref paths)==0);
 
-    let boolean::Pending pending=switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,ref mut fuel)){
+    let boolean::Pending pending=switch(boolean::begin_with_budget(ref mut unit,ref state,ref mut paths,132,left,at,0,budget::unlimited(),ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     assert(fuel==0 && unit.body.registers==2 && unit.body.count==3 && branches::mark(ref paths)==1);
@@ -1238,7 +1238,7 @@ fn void typed_boolean_compile_budget(){
 
     var loops::State flow=loops::empty();
     fuel=1;
-    assert(switch(boolean::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,pending,left,at,0,ref mut fuel)){
+    assert(switch(boolean::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,pending,left,at,0,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(fuel==1 && unit.body.count==3 && branches::mark(ref paths)==1);
@@ -1300,7 +1300,7 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
 
     let usize batch=budget::limit();
     var usize fuel=2*batch-1;
-    assert(switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel)){
+    assert(switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
     });
     assert(fuel==batch-1 && unit.body.count==1 && state.live==1 && state.names.count==1);
@@ -1309,7 +1309,7 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
     let usize deadline=100000000;
     fuel=4*batch;
     unsafe{bc_typed_test_expire_on_read(deadline,3);};
-    let bool expired=switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,deadline,ref mut fuel)){
+    let bool expired=switch(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,deadline,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
@@ -1318,7 +1318,7 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
 
     let bool forward=leave || classic;
     fuel=4*batch+1+if(forward){163}else{0};
-    assert(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel).is_ok);
+    assert(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,budget::unlimited(),ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.live==0 && state.names.count==0);
     assert(unit.body.code[8]==90 && unit.body.code[16]==if(forward){19}else{22});
     assert(flow.owners[2]==if(forward){1}else{0});
@@ -1439,7 +1439,7 @@ fn void typed_loop_carrier_patch_budget(){
 
 fn Result<bool,errors::Error> settle_loop_edge(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut loops::State flow,bool leave,usize deadline,ref mut usize fuel){
-    if(leave){return loops::finish_with_budget(unit,state,paths,flow,128,256,19,deadline,fuel);}
+    if(leave){return loops::finish_with_budget(unit,state,paths,flow,128,256,19,deadline,budget::unlimited(),fuel);}
     return loops::post_with_budget(unit,state,paths,flow,19,deadline,fuel);
 }
 
@@ -1577,34 +1577,46 @@ fn void typed_path_save_budget(){
     let usize deadline=100000000;
     var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var bindings::State state=bindings::empty();
+    let usize initial=8*2336;
     var usize fuel=164;
-    assert(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel).is_ok && fuel==0);
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,initial-1,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
+    });
+    assert(branches::mark(ref paths)==0 && vec::capacity<bindings::Snapshot>(ref paths)==0);
+    fuel=164;
+    assert(branches::save_with_budget(ref mut paths,ref state,at,0,initial,ref mut fuel).is_ok && fuel==0);
     let usize capacity=vec::capacity<bindings::Snapshot>(ref paths);
     var usize row=1;
     while(row<capacity){
         state.names.pending_places=row;
         fuel=163;
-        assert(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel).is_ok && fuel==0);
+        assert(branches::save_with_budget(ref mut paths,ref state,at,0,budget::unlimited(),ref mut fuel).is_ok && fuel==0);
         row+=1;
     }
     state.names.pending_places=capacity;
     let usize exact=164+81*capacity;
     fuel=exact-1;
-    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel)){
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(vec::len<bindings::Snapshot>(ref paths)==capacity && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
 
     fuel=exact;
     unsafe{bc_typed_test_expire_on_read(deadline,1);};
-    let bool expired=switch(branches::save_with_budget(ref mut paths,ref state,at,deadline,ref mut fuel)){
+    let bool expired=switch(branches::save_with_budget(ref mut paths,ref state,at,deadline,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==exact);
     assert(vec::len<bindings::Snapshot>(ref paths)==capacity && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
 
-    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel)){
+    let usize growth=3*capacity*2336;
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,growth-1,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
+    });
+    assert(branches::mark(ref paths)==capacity && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
+    fuel=exact;
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,growth,ref mut fuel)){
         case .ok(index):{index==capacity}case .err(_):{false}
     });
     assert(fuel==0 && vec::len<bindings::Snapshot>(ref paths)==capacity+1);
@@ -1691,21 +1703,28 @@ fn void typed_path_fork_budget(){
 
     let usize exact=1+2*163;
     var usize fuel=exact-1;
-    assert(switch(branches::fork_with_budget(ref paths,at,0,ref mut fuel)){
+    assert(switch(branches::fork_with_budget(ref paths,at,0,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
     });
     assert(fuel==161 && branches::mark(ref paths)==2);
 
     fuel=exact;
     unsafe{bc_typed_test_expire_on_read(deadline,3);};
-    let bool expired=switch(branches::fork_with_budget(ref paths,at,deadline,ref mut fuel)){
+    let bool expired=switch(branches::fork_with_budget(ref paths,at,deadline,budget::unlimited(),ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==163 && branches::mark(ref paths)==2);
 
+    let usize working=16*2336;
     fuel=exact;
-    var vec::Vec<bindings::Snapshot> forked=switch(branches::fork_with_budget(ref paths,at,0,ref mut fuel)){
+    assert(switch(branches::fork_with_budget(ref paths,at,0,working-1,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
+    });
+    assert(branches::mark(ref paths)==2 && vec::capacity<bindings::Snapshot>(ref paths)==8);
+
+    fuel=exact;
+    var vec::Vec<bindings::Snapshot> forked=switch(branches::fork_with_budget(ref paths,at,0,working,ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     assert(fuel==0 && branches::mark(ref forked)==2);
@@ -1773,7 +1792,7 @@ fn void typed_branch_peer_patches(){
         let usize limit=if(mode==0 || mode==2){deadline}else{0};
         if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads});};}
         let Result<bool,errors::Error> result=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
-            ref left,ref right,at,limit,ref mut fuel);
+            ref left,ref right,at,limit,budget::unlimited(),ref mut fuel);
         if(mode==0){
             reads=unsafe{bc_typed_test_clock_reads()};
             exact=allowance-fuel;
@@ -1822,7 +1841,7 @@ fn void typed_branch_trim_budget(u8 scenario){
     var usize fuel=if(scenario==0){exact}else if(scenario==1){first_drop-1}else{first_drop};
     if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,3*auth+36);};}
     let Result<bool,errors::Error> joined=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
-        ref left,ref right,at,if(scenario==2){deadline}else{0},ref mut fuel);
+        ref left,ref right,at,if(scenario==2){deadline}else{0},budget::unlimited(),ref mut fuel);
     if(scenario==2){unsafe{bc_typed_test_restore_clock();};}
     if(scenario==0){
         assert(switch(joined){case .ok(terminal):{!terminal}case .err(_):{false}});
@@ -1947,9 +1966,9 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     let usize reads=state.reads;
     if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop+before_stop);};}
     let Result<context::Value,errors::Error> result=if(staged){
-        buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
+        buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,budget::unlimited(),ref mut fuel)
     }else{
-        buffer_copy::finish_raw(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
+        buffer_copy::finish_raw(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,budget::unlimited(),ref mut fuel)
     };
     if(stop!=0){
         unsafe{bc_typed_test_restore_clock();};
@@ -3383,21 +3402,25 @@ fn void typed_origin_deadline(){
 }
 
 @effects(filesystem)
-fn void typed_policy_loop_working(usize argument,bool fits){
+fn void typed_policy_working(usize argument,bool fits,bool loop){
     let policies::Policy policy=switch(config::read_policy(argument)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     var engine::Engine e=switch(engine::create_with_policy(policy)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
-    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){var bool again=false;while(again){break;}return data[0] as i32;}";
+    let ref u8[] guest=if(loop){
+        b"module main;fn i32 main(ref u8[] data){var bool again=false;while(again){break;}return data[0] as i32;}"
+    }else{
+        b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 42;}return data[0] as i32;}"
+    };
     if(fits){
         assert(engine::check_value_input(ref e,guest).is_ok);
         let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
         assert(program==1 && engine::release_program(ref mut e,program).is_ok);
     }else{
-        expect_loop_working_limit(engine::check_value_input(ref e,guest));
-        expect_loop_working_limit(engine::compile_value_input(ref mut e,guest));
+        expect_compile_working_limit(engine::check_value_input(ref e,guest));
+        expect_compile_working_limit(engine::compile_value_input(ref mut e,guest));
         assert(switch(engine::program_memory(ref e)){
             case .ok(v):{v.program_bytes==0 && v.program_peak==0}
             case .err(_):{false}
@@ -3408,7 +3431,7 @@ fn void typed_policy_loop_working(usize argument,bool fits){
     assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
 }
 
-fn void expect_loop_working_limit(Result<usize,engine::Error> result){
+fn void expect_compile_working_limit(Result<usize,engine::Error> result){
     assert(switch(result){
         case .ok(_):{false}
         case .err(e):{e.status==8 && e.diagnostic.code.kind==errors::memory_limit_kind()}
@@ -3646,8 +3669,10 @@ fn i32 main(){
     typed_policy_record_depth();
     typed_policy_type_limit();
     typed_policy_compile_fuel();
-    typed_policy_loop_working(11,true);
-    typed_policy_loop_working(12,false);
+    typed_policy_working(11,true,true);
+    typed_policy_working(12,false,true);
+    typed_policy_working(13,true,false);
+    typed_policy_working(14,false,false);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
