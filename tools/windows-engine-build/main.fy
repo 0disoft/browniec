@@ -1203,7 +1203,10 @@ fn void typed_call_finish_budget(usize stop){
     let usize[1] arguments=[argument];
     let usize[1] captures=[16];
     let usize batch=budget::limit();
-    var usize fuel=8*batch;
+    // An empty record catalog takes 34 record advances. Launch, type rows and
+    // completion add 66 property advances.
+    let usize allowance=8*batch+34*1024+66*16;
+    var usize fuel=allowance;
     let usize deadline=if(stop==0){0}else{100000000};
     if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop);};}
     let Result<context::Value,errors::Error> result=calls::finish_with_budget(
@@ -1211,7 +1214,9 @@ fn void typed_call_finish_budget(usize stop){
     if(stop!=0){
         unsafe{bc_typed_test_restore_clock();};
         assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-        assert(fuel==(9-stop)*batch && unit.body.count==1);
+        let usize call_work=(if(stop<=5){stop-1}else{5})*batch;
+        let usize proof_work=if(stop==41){16+34*1024}else{0};
+        assert(fuel==allowance-call_work-proof_work && unit.body.count==(if(stop<=5){1}else{2}));
         assert(unit.body.call_count==(if(stop==1){0}else{1}));
     }else{
         assert(switch(result){case .ok(v):{v.exact==exact && v.value==1 && !v.typed}case .err(_):{false}});
@@ -1597,6 +1602,8 @@ fn i32 main(){
     typed_call_finish_budget(0);
     typed_call_finish_budget(1);
     typed_call_finish_budget(5);
+    typed_call_finish_budget(6);
+    typed_call_finish_budget(41);
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);

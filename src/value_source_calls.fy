@@ -108,7 +108,7 @@ pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::P
         discard budget::reset(ref mut meter,at)?;
         let bool done=advance_finish(unit,plan,ref proof,arguments,captures,ref mut w,ref mut meter)?;let u8 request=w.request;
         if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,captures,count,has_values,at)?;w.returned=prepared.returned;w.extended=prepared.extended;}
-            else if(request==2){proof=switch(source_properties::inspect(ref unit.catalog)){case .ok(p):{p}case .err(_):{return .err(wrong(at));}};}
+            else if(request==2){proof=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;}
             else if(request==3){let usize closed=bindings::close_view(unit,state,captures[w.row]-17,at)?;}
             else if(request==4){let usize handled=bindings::handle(unit,state,captures[w.row],at)?;}
             else if(request==5){let usize id=captures[w.row];if(proof.properties[values::type_id(unit,id)].copyable){let usize dropped=bindings::drop(unit,state,id,at)?;}

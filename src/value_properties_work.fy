@@ -25,6 +25,9 @@ fn Result<raw::Property,raw::Error> wrapper(raw::Property a,raw::Property b){
     return .ok(raw::Property{.bytes=used+padding,.alignment=alignment,.payload_offset=alignment,.wrapper_depth=depth+1,
         .copyable=a.copyable && b.copyable,.contains_buffer=a.contains_buffer || b.contains_buffer});
 }
+// Record work clears at most 640 scratch entries in its largest stage.
+// Other stages inspect or prepare at most one canonical property row.
+pub fn usize compile_fuel_bound(ref State w){return if(w.phase==1){1024}else{16};}
 pub fn Result<bool,raw::Error> advance(ref raw::Catalog catalog,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==1){let bool done=switch(records::advance(ref mut w.records,ref catalog.records,meter)){
