@@ -218,3 +218,15 @@ Execution results and exact implementation/input identities are recorded in the
 Full Engine transport, retained/source CALL integration, public CLI, standalone
 memory and full release gates are outside this focused change. Known legacy
 compiler and stack failures are not claimed fixed; broader completion stays paused.
+
+## Resumable shutdown
+
+The same shutdown path can advance one descriptor slot at a time. The
+coordinator checks the pool header once and keeps the cursor with the
+same private pool and root store. Each advance authenticates and retires
+at most one slot. Another advance refunds the pool charge after slot 32.
+Each live row still resolves its exact lease, and closing the last
+sibling ends that lease. A failed slot leaves the cursor on that slot.
+
+The synchronous invocation path drives these same stages to completion.
+Suspending Engine cleanup between stages is still pending.

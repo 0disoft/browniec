@@ -14,6 +14,7 @@ import std::io as io;
 import value_source as value_source;
 import value_program as value_program;
 import value_invocation as invocation;
+import value_view_shutdown_tests as shutdown_tests;
 import array_list_vm as list_vm;
 import place_dispatch as place_vm;
 import compiler as compiler;
@@ -4185,6 +4186,7 @@ fn i32 main(){
     typed_input_memory_boundary();
     typed_input_deadline_during_copy(false);
     typed_input_deadline_during_copy(true);
+    shutdown_tests::shutdown_matches_original_for_all_pool_sizes_faults_partial_progress_and_retirement();
     let policies::Policy ceiling=switch(config::read_policy(1)){case .ok(v):{v}case .err(_):{return 1;}};
     let runs::RunConfig run=switch(config::read_run(2,ref ceiling)){case .ok(v):{v}case .err(_):{return 2;}};
     let runs::RunConfig typed_run=switch(config::read_run(4,ref ceiling)){case .ok(v):{v}case .err(_):{return 13;}};

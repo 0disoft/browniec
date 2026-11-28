@@ -23,6 +23,13 @@ def verify():
         shutil.copytree(ROOT / folder, project / folder)
     shutil.copyfile(ROOT / 'fairy.toml', project / 'fairy.toml')
     shutil.copyfile(ROOT / 'tools/windows-engine-build/main.fy', project / 'src/main.fy')
+    lookup = (ROOT / 'tests/m2/value_view_lookup.fy').read_bytes()
+    declaration = b'@test fn void shutdown_matches_original_for_all_pool_sizes_faults_partial_progress_and_retirement('
+    assert lookup.count(declaration) == 1
+    (project / 'src/value_view_shutdown_tests.fy').write_bytes(
+        lookup.replace(b'module tests::m2::value_view_lookup;', b'module value_view_shutdown_tests;')
+        .replace(declaration, declaration.replace(b'@test', b'pub'))
+        .replace(b'@test ', b''))
 
     def write(name, value):
         (project / name).write_text(json.dumps(value) + '\n', encoding='utf-8', newline='\n')

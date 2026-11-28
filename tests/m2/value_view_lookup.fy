@@ -16,7 +16,7 @@ fn Result<usize,views::Error> header(ref views::Pool pool){
     if(pool.closed){return .err(.State);}var usize i=0;
     while(i<32){let views::Row row=get(pool,i);
         if(row.live){
-            if(row.generation==0 || row.binding>=512 || row.serial==0 || row.owner_binding>=512 ||
+            if(row.generation==0 || row.binding>=512 || row.serial==0 || row.owner_binding>roots::input_binding() ||
                 row.owner_slot>=16 || row.owner_generation==0){return .err(.State);}
             var usize j=0;while(j<i){let views::Row other=get(pool,j);if(other.live){
                 if(other.binding==row.binding || (other.serial==row.serial &&
@@ -357,11 +357,30 @@ fn void shutdown_same(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::B
     assert(comparisons==2101);
     // A late bad window retains exactly the failing row and its physical lease.
     var views::Pool bad=p;var roots::State partial=s;bad.rows[31].start=18446744073709551615;
-    let Result<usize,views::Error> failed=views::shutdown(ref mut bad,ref mut partial,ref data,ref scratch);
+    var views::Shutdown closing=switch(views::begin_shutdown(ref bad)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(closing.next==0 && views::snapshot(ref bad).live==32);
+    i=0;while(i<31){
+        assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        assert(closing.next==i+1 && views::snapshot(ref bad).live==31-i && partial.external==views::metadata_charge());
+        assert(!bad.rows[i].live && bad.rows[i+1].live && partial.table.slots[i%16].reading==(i<16));
+        i+=1;
+    }
+    let Result<bool,views::Error> failed=views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch);
     assert(switch(failed){case .ok(_):{false}case .err(e):{code(e)==2}});
-    assert(views::snapshot(ref bad).live==1 && !bad.closed && partial.external==views::metadata_charge());
+    assert(closing.next==31 && views::snapshot(ref bad).live==1 && !bad.closed && partial.external==views::metadata_charge());
     i=0;while(i<16){assert(partial.table.slots[i].reading==(i==15));i+=1;}
-    bad.rows[31].start=0;assert(ok(views::shutdown(ref mut bad,ref mut partial,ref data,ref scratch))==0);
+    bad.rows[31].start=0;
+    assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
+        case .ok(done):{!done}case .err(_):{false}
+    });
+    assert(closing.next==32 && !partial.table.slots[15].reading && partial.external==views::metadata_charge());
+    assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
+        case .ok(done):{done}case .err(_):{false}
+    });
     assert(bad.closed && partial.external==0);
     fuel=0;assert(ok(views::shutdown(ref mut p,ref mut s,ref data,ref scratch))==0 && fuel==0);
     assert(root_ok(roots::drain(ref mut s,ref mut data,ref mut scratch))==0 && s.ledger.used==0 && fuel==0);

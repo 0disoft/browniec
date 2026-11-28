@@ -356,18 +356,39 @@ pub fn Snapshot snapshot(ref Pool pool){
         if(first){count+=1;}
     }i+=1;}return Snapshot{.live=live,.roots=count,.closed=pool.closed};
 }
-pub fn Result<usize,Error> shutdown(ref mut Pool pool,ref mut roots::State store,
+// The coordinator keeps this cursor with the same private pool and root store.
+// Once begun, only shutdown may mutate them until retirement completes.
+pub struct Shutdown { usize next; }
+
+pub fn Result<Shutdown,Error> begin_shutdown(ref Pool pool){
+    if(!pool.closed){discard header(pool)?;}
+    return .ok(Shutdown{.next=if(pool.closed){33}else{0}});
+}
+
+pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool pool,ref mut roots::State store,
     ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
-    if(pool.closed){return .ok(0);}let usize checked=header(pool)?;var usize i=0;
-    while(i<32){let Row row=get(pool,i);if(row.live){
-        // Prior successful retirements preserve the initial header proof. Root
-        // leases may have changed, so authenticate every exact operand afresh.
-        let Ticket source=Ticket{.slot=i,.generation=row.generation};
-        let Row authenticated=resolve_prepared(pool,store,data,scratch,source,row.binding)?;
-        let usize closed=close_prepared(pool,store,data,scratch,source,authenticated)?;
-    }i+=1;}
+    if(work.next==33 && pool.closed){return .ok(true);}
+    if(pool.closed || work.next>32){return .err(.State);}
+    if(work.next<32){
+        let usize index=work.next;
+        let Row row=get(pool,index);
+        if(row.live){
+            // Retirement preserves the header proof; lease state is checked afresh.
+            let Ticket source=Ticket{.slot=index,.generation=row.generation};
+            let Row authenticated=resolve_prepared(pool,store,data,scratch,source,row.binding)?;
+            discard close_prepared(pool,store,data,scratch,source,authenticated)?;
+        }
+        work.next+=1;return .ok(false);
+    }
     switch(roots::release_metadata(store,data,scratch,metadata_charge())){
         case .ok(_):{}case .err(e):{return .err(root_error(e));}
     };
-    pool.closed=true;return .ok(0);
+    pool.closed=true;work.next=33;return .ok(true);
+}
+
+pub fn Result<usize,Error> shutdown(ref mut Pool pool,ref mut roots::State store,
+    ref vec::Vec<bytes::Buffer> data,ref vec::Vec<bytes::Buffer> scratch){
+    var Shutdown work=begin_shutdown(pool)?;
+    while(!advance_shutdown(ref mut work,pool,store,data,scratch)?){}
+    return .ok(0);
 }
