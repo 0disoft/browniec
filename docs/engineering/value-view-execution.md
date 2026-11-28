@@ -186,6 +186,8 @@ The private Engine accepts single-module typed source directly.
 `compile_values` proves the same entry and retains its immutable Program in the
 Engine registry. The byte-input counterparts require `i32 main(ref u8[] data)`.
 Both entry modes share source-size admission and independent verification.
+Both check-only paths recheck the deadline after proof returns, before reporting
+the instruction count.
 
 `compile_values_until` accepts an absolute monotonic deadline for either entry
 shape. The compiler checks it around signature and origin analysis, between

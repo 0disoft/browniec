@@ -447,11 +447,41 @@ fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize millisecond
     assert(retained_bytes(e)==0 && instance_bytes(e)==0);
 
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    let usize held=checked_id(engine::compile_values(e,guest));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(held==first+1);
+    let memory::Observation held_usage=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_value_input(e,input_guest))>0);
+    let usize input_check_reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_advance_on_read(start,deadline,input_check_reads);};
+    expect_compile_timeout(engine::check_value_input(e,input_guest));
+
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     let usize next=checked_id(engine::compile_value_input(e,input_guest));
+    let usize input_compile_reads=unsafe{bc_typed_test_clock_reads()};
     unsafe{bc_typed_test_restore_clock();};
-    assert(next==first+1 && engine::release_program(e,next).is_ok && retained_bytes(e)==0);
+    assert(next==held+1 && engine::release_program(e,next).is_ok);
+    let memory::Observation baseline=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(baseline.program_bytes==held_usage.program_bytes && baseline.program_bytes>0);
+    unsafe{bc_typed_test_advance_on_read(start,deadline,input_compile_reads);};
+    expect_compile_timeout(engine::compile_value_input(e,input_guest));
+    unsafe{bc_typed_test_restore_clock();};
+    let memory::Observation after=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(after.program_bytes==baseline.program_bytes && after.program_peak==baseline.program_peak);
+    assert(after.tracked_bytes==baseline.tracked_bytes && after.compile_source_bytes==0 && instance_bytes(e)==0);
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    let usize retry=checked_id(engine::compile_value_input(e,input_guest));
+    unsafe{bc_typed_test_restore_clock();};
+    assert(retry==next+1 && engine::release_program(e,retry).is_ok);
+    assert(engine::release_program(e,held).is_ok && retained_bytes(e)==0);
 }
 
 fn void expect_source_limit(Result<usize,engine::Error> result,usize at){

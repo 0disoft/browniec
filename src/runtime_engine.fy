@@ -803,10 +803,12 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
-    return switch(verifier::inspect_value_entry_metered(ref unit,input,deadline,ref mut fuel)){
-        case .ok(_):{.ok(unit.body.count)}
-        case .err(e):{.err(value_source_error(e))}
+    switch(verifier::inspect_value_entry_metered(ref unit,input,deadline,ref mut fuel)){
+        case .ok(_):{}
+        case .err(e):{return .err(value_source_error(e));}
     };
+    if(deadline!=0 && clock::expired(deadline)){return .err(compile_timeout());}
+    return .ok(unit.body.count);
 }
 fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize peak,ref mut usize fuel){
     let usize depth=if(e.meta.configured){policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).depth}else{0};
