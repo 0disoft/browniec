@@ -260,6 +260,9 @@ Byte-view indexing and slicing share one metered range probe, including
 trivia between the two dots. Raw lowering and terminal-operand diagnostics
 also debit their consumed delimiters. The staged index driver charges its
 existing lexer batches.
+When a call operand terminates, diagnostic lowering of the remaining
+arguments meters commas, shared-view argument prefixes and the closing
+parenthesis on the same compile balance.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

@@ -430,7 +430,8 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
 fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize target,usize first,usize at,usize depth,bool staged){
-    discard lexer::punctuation(source,s,44)?;
+    let usize deadline=compile_budget.deadline;
+    discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
@@ -446,7 +447,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
     while(row<arity){
         let usize exact=plan.parameters[target*8+row]-1;
         if(exact==65){
-            discard lexer::word(source,s,b"ref")?;
+            discard lexer::word_with_budget(source,s,b"ref",deadline,ref mut compile_budget.fuel)?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}
         }
         if(row+1<arity){discard save_before_operand(compile_budget,source,s,ref candidate_state,ref mut entry,true)?;}
@@ -455,12 +456,12 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
         row+=1;
         if(!value.bottom){discard capture_call_argument(candidate,ref mut candidate_state,value,exact,at)?;}
         if(row<arity){
-            discard lexer::punctuation(source,s,44)?;
+            discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
             if(value.bottom){discard branches::select(candidate,ref mut candidate_state,ref entry,0,s.begin)?;}
         }
         discard branches::release(ref mut entry,0,at)?;
     }
-    return lexer::punctuation(source,s,41);
+    return lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel);
 }
 
 fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
