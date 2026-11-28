@@ -252,6 +252,10 @@ immediately on Fuel exhaustion or deadline expiry.
 Postfix receiver and value-arm tail lookahead also meter each lexer batch,
 including trivia and scans of sources larger than 4,096 bytes. They preserve
 lexical diagnostics and keep the original parser cursor unchanged.
+Advisory scans that decide whether to save entry bindings for a subscript,
+method, later argument, slice endpoint or binary operand share the same
+budget. They defer lexical errors to the real parser and propagate a stop
+before saving the candidate bindings.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

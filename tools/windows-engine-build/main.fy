@@ -417,7 +417,9 @@ fn void typed_nested_lowering_fuel(){
     var lexer::State look=cursor;
     assert(lexer::next_metered(tail,ref mut look,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    assert(value_source::binary_after_control(tail,ref cursor,1,255,0,ref mut tail_fuel).is_ok);
     assert(context::postfix_receiver(tail,ref cursor,0,ref mut tail_fuel).is_ok);
+    assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next(tail,ref mut cursor).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     var usize offered=cost-(budget::limit()-tail_fuel)-1;
@@ -516,7 +518,11 @@ fn Result<bool,errors::Error> typed_lookahead(ref u8[] source,ref lexer::State s
     usize deadline,ref mut usize fuel){
     if(mode==0){return context::postfix_receiver(source,start,deadline,fuel);}
     if(mode==1){return context::tail_control(source,start,deadline,fuel);}
-    return context::tail_expression(source,start,deadline,fuel);
+    if(mode==2){return context::tail_expression(source,start,deadline,fuel);}
+    if(mode==3){return value_source::postfix_arguments_after_control(source,start,deadline,fuel);}
+    if(mode==4){return value_source::operand_after_control(source,start,false,deadline,fuel);}
+    if(mode==5){return value_source::operand_after_control(source,start,true,deadline,fuel);}
+    return value_source::binary_after_control(source,start,1,255,deadline,fuel);
 }
 
 fn void typed_expression_lookahead_budget(ref u8[] source,u8 mode){
@@ -557,6 +563,25 @@ fn void typed_expression_lookaheads(){
     typed_expression_lookahead_budget(b"(x /* counted trivia */).is_ok;",0);
     typed_expression_lookahead_budget(b"if(true){42}else{/* counted trivia */ 0}}",1);
     typed_expression_lookahead_budget(b"foo(/* counted trivia */ 1) }",2);
+    typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ [i]",3);
+    typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ .read(i)",3);
+    typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) .. /* trivia */ i]",4);
+    typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ , i)",5);
+    typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ + i",6);
+
+    // Defer a lexical error to the parser but continue to debit lookahead.
+    let ref u8[] malformed=b"x . /* trivia */ @";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(malformed,ref mut cursor).is_ok);
+    var u8 mode=3;
+    while(mode<=6){
+        var usize fuel=4096;
+        assert(switch(typed_lookahead(malformed,ref cursor,mode,0,ref mut fuel)){
+            case .ok(v):{!v}case .err(_):{false}
+        });
+        assert(fuel<4096 && cursor.begin==0 && cursor.cursor==1);
+        mode+=1;
+    }
 
     var bytes::Buffer large=bytes::empty();
     assert(bytes::append(ref mut large,b"x /*").is_ok);
