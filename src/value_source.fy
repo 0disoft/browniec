@@ -192,8 +192,8 @@ fn Result<context::Value,errors::Error> constructor_raw(ref mut LowerBudget comp
         if(exact==64){wrapper=context::intern_with_budget(unit,5,context::byte(value.exact),0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         payload=context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
-    let usize built=ops::tag(unit,state,wrapper,payload,if(some || ok){1}else{0},at)?;
-    if(payload!=16){let usize released=bindings::drop(unit,state,payload,at)?;}
+    let usize built=ops::tag_with_budget(unit,state,wrapper,payload,if(some || ok){1}else{0},at,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    if(payload!=16){let usize released=bindings::drop_with_budget(unit,state,payload,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     return .ok(context::owned(wrapper,built));
 }
 
@@ -836,14 +836,14 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
     let bool positive=word(source,s,if(option){b"some"}else{b"ok"});
     if(!positive && !word(source,s,if(option){b"none"}else{b"err"})){return .err(wrong(s.begin));}
     let u8 variant=if(positive){1}else{0};discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
-    let ops::Case branch=ops::case_value(unit,state,subject,variant,at)?;
-    let usize release=bindings::drop(unit,state,subject,at)?;
+    let ops::Case branch=ops::case_value_with_budget(unit,state,subject,variant,at,deadline,ref mut compile_budget.fuel)?;
+    let usize release=bindings::drop_with_budget(unit,state,subject,at,deadline,ref mut compile_budget.fuel)?;
     if(branch.payload!=16){
         discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         if(s.kind!=2){return .err(errors::make(2,s.begin));}
         let usize begin=s.begin;let usize end=s.end;
-        if(word(source,s,b"_")){let usize handled=bindings::handle(unit,state,branch.payload,at)?;
-            let usize dropped=bindings::drop(unit,state,branch.payload,at)?;}
+        if(word(source,s,b"_")){let usize handled=bindings::handle_with_budget(unit,state,branch.payload,at,deadline,ref mut compile_budget.fuel)?;
+            let usize dropped=bindings::drop_with_budget(unit,state,branch.payload,at,deadline,ref mut compile_budget.fuel)?;}
         else{
             if(discard_payload || locals::reserved(source[begin..end]) || name_work::local_metered(source,ref state.names,begin,end,deadline,ref mut compile_budget.fuel)?!=64){return .err(wrong(begin));}
             let usize type=values::type_id(unit,branch.payload);
@@ -1548,8 +1548,8 @@ fn Result<context::Value,errors::Error> constructor_staged(ref mut LowerBudget c
             if(request==1){value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,true)?;}
             else if(request==2){number=context::intern_with_budget(unit,5,context::byte(value.exact),0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==3){number=context::as_value_with_budget(unit,state,value,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else if(request==4){number=ops::tag(unit,state,w.wrapper,w.payload,if(w.some || w.ok){1}else{0},w.at)?;}
-            else{number=bindings::drop(unit,state,w.payload,w.at)?;}
+            else if(request==4){number=ops::tag_with_budget(unit,state,w.wrapper,w.payload,if(w.some || w.ok){1}else{0},w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
+            else{number=bindings::drop_with_budget(unit,state,w.payload,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             let usize resumed=call_work::resume_constructor(ref mut w,request,value,number)?;}
     }return call_work::constructor_result(ref w);
 }

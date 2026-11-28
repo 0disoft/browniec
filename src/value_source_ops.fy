@@ -6,6 +6,7 @@ import value_source_properties as source_properties;
 import errors as errors;
 import ir as ir;
 import metadata_budget as budget;
+import value_view_bindings as views;
 
 pub struct Case { usize instruction; usize payload; }
 
@@ -114,7 +115,12 @@ pub fn Result<usize,errors::Error> scalar_read_with_budget(ref mut values::Progr
 // including active/inactive Buffer alternatives, is unchanged on every path.
 pub fn Result<usize,errors::Error> tag_test(ref mut values::Program unit,ref mut bindings::State state,
     usize source,u8 variant,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return tag_test_with_budget(unit,state,source,variant,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> tag_test_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize source,u8 variant,usize at,usize deadline,ref mut usize fuel){
+    discard preflight_with_budget(unit,state,at,deadline,fuel)?;
     let usize checked=live(unit,state,source,at)?;
     let properties::Node node=unit.catalog.nodes[values::type_id(unit,source)];
     if((node.kind!=5 && node.kind!=6) || variant>1){return .err(invalid(at));}
@@ -123,83 +129,103 @@ pub fn Result<usize,errors::Error> tag_test(ref mut values::Program unit,ref mut
     if(unit.body.types[dst]!=0 || unit.body.slots[dst] || unit.parameters[dst]!=0 ||
         unit.body.array_parameters[dst]!=0 || unit.body.record_parameters[dst]!=0 ||
         unit.body.slice_parameters[dst]!=0){return .err(invalid(at));}
-    let usize handled=bindings::handle(unit,state,source,at)?;
+    discard admit_payload(state,source,false,at,deadline,fuel)?;
+    bindings::handle_admitted(unit,state,source,false);
     append(unit,98,dst,source,variant,at);unit.body.types[dst]=2;unit.body.registers=dst+1;
     return .ok(dst);
 }
-// Shared admission for fresh and preallocated wrappers. All fallible payload
-// checks, including handle/consume loan checks, precede allocation or emission.
+// Charge a move's view-pin scan before touching either slot or IR.
+fn Result<usize,errors::Error> admit_payload(ref bindings::State state,usize id,bool moved,
+    usize at,usize deadline,ref mut usize fuel){
+    if(((state.reads|state.writes)&bit(id))!=0){return .err(invalid(at));}
+    if(moved){
+        if((state.loop_roots&bit(id))!=0){return .err(invalid(at));}
+        discard budget::visit(fuel,deadline,at)?;
+        discard budget::charge(fuel,15,at)?;
+        if(views::pinned(ref state.views,id)){return .err(invalid(at));}
+    }
+    return budget::visit(fuel,deadline,at);
+}
+
 fn Result<bool,errors::Error> tag_payload(ref values::Program unit,ref bindings::State state,
-    ref properties::Plan plan,usize exact_type,usize payload,u8 variant,usize at){
+    ref properties::Plan plan,usize exact_type,usize payload,u8 variant,usize at,usize deadline,ref mut usize fuel){
     let properties::Node node=unit.catalog.nodes[exact_type];
     if((node.kind!=5 && node.kind!=6) || variant>1){return .err(invalid(at));}
-    let bool none=node.kind==5 && variant==0;var bool moved=false;
-    if(none){if(payload!=16){return .err(invalid(at));}}
-    else{
-        let usize admitted=live(unit,state,payload,at)?;
-        let usize child=if(variant==1){node.first as usize}else{node.second as usize};
-        if(values::type_id(unit,payload)!=child || ((state.reads|state.writes)&bit(payload))!=0){
-            return .err(invalid(at));}
-        moved=!plan.properties[child].copyable;
+    if(node.kind==5 && variant==0){
+        if(payload!=16){return .err(invalid(at));}
+        discard budget::visit(fuel,deadline,at)?;
+        return .ok(false);
     }
+    discard live(unit,state,payload,at)?;
+    let usize child=if(variant==1){node.first as usize}else{node.second as usize};
+    if(values::type_id(unit,payload)!=child){return .err(invalid(at));}
+    let bool moved=!plan.properties[child].copyable;
+    discard admit_payload(state,payload,moved,at,deadline,fuel)?;
     return .ok(moved);
 }
-// Called only with an admitted Dead destination and payload. Metadata hooks
-// cannot reject after this preflight; no slot or register cursor changes here.
-fn Result<usize,errors::Error> publish_tag(ref mut values::Program unit,ref mut bindings::State state,
+
+// Option.none uses payload16 in lowering and a0 in IR. Copyable payloads
+// remain live until the caller drops its anonymous value.
+fn void publish_tag(ref mut values::Program unit,ref mut bindings::State state,
     usize dst,usize payload,u8 variant,bool moved,usize at){
-    let bool none=payload==16;
-    if(!none){let usize handled=bindings::handle(unit,state,payload,at)?;}
-    append(unit,91,dst,if(none){0}else{payload},variant,at);
-    if(moved){let usize consumed=bindings::consume(unit,state,payload,at)?;}
-    return bindings::initialize(unit,state,dst,at);
+    if(payload!=16){bindings::handle_admitted(unit,state,payload,moved);}
+    append(unit,91,dst,if(payload==16){0}else{payload},variant,at);
 }
-// exact_type and child IDs are canonical zero-based catalog nodes. Option.none
-// requires payload16 (never a real slot), encoded as a0. Copyable children stay
-// live: the parent explicitly drops anonymous children after successful wrapping.
 pub fn Result<usize,errors::Error> tag(ref mut values::Program unit,ref mut bindings::State state,
     usize exact_type,usize payload,u8 variant,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
-    let usize checked=destination(ref plan,state,exact_type,at)?;
-    let bool moved=tag_payload(unit,state,ref plan,exact_type,payload,variant,at)?;
-    let usize dst=bindings::allocate(unit,state,exact_type,at)?;
-    return publish_tag(unit,state,dst,payload,variant,moved,at);
+    var usize fuel=budget::unlimited();
+    return tag_with_budget(unit,state,exact_type,payload,variant,at,0,ref mut fuel);
 }
-// Initialize an existing exact Option/Result slot on this CFG path. Unlike tag,
-// this remains usable at the sixteen-slot high-water mark and never allocates.
+pub fn Result<usize,errors::Error> tag_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize exact_type,usize payload,u8 variant,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard destination(ref plan,state,exact_type,at)?;
+    let bool moved=tag_payload(unit,state,ref plan,exact_type,payload,variant,at,deadline,fuel)?;
+    let usize dst=bindings::define_admitted(unit,state,exact_type);
+    publish_tag(unit,state,dst,payload,variant,moved,at);
+    return .ok(dst);
+}
+
+// Initialize a Dead destination without allocating a fresh slot.
 pub fn Result<usize,errors::Error> tag_into(ref mut values::Program unit,ref mut bindings::State state,
-    usize destination,usize payload,u8 variant,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
-    if(destination>=state.next || !values::slot(unit,destination,state.names.function) ||
-        ((state.live|state.maybe)&bit(destination))!=0){return .err(invalid(at));}
-    let bool moved=tag_payload(unit,state,ref plan,values::type_id(unit,destination),payload,variant,at)?;
-    return publish_tag(unit,state,destination,payload,variant,moved,at);
+    usize dst,usize payload,u8 variant,usize at){
+    var usize fuel=budget::unlimited();
+    return tag_into_with_budget(unit,state,dst,payload,variant,at,0,ref mut fuel);
 }
-// Select the matching compiler path only. The caller keeps the entry snapshot
-// for the mismatch block and selects it with bindings::select_path; snapshots
-// describe compiler metadata and never transfer native ownership. Copyable
-// subjects remain live and require the caller's explicit anonymous-value DROP.
-// Option.none has payload16 (no allocation), encoded with the canonical dst0.
+pub fn Result<usize,errors::Error> tag_into_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize dst,usize payload,u8 variant,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    if(dst>=state.next || !values::slot(unit,dst,state.names.function) ||
+        ((state.live|state.maybe)&bit(dst))!=0){return .err(invalid(at));}
+    let bool moved=tag_payload(unit,state,ref plan,values::type_id(unit,dst),payload,variant,at,deadline,fuel)?;
+    publish_tag(unit,state,dst,payload,variant,moved,at);
+    bindings::initialize_admitted(unit,state,dst);
+    return .ok(dst);
+}
+
+// Select the matching compiler path. The caller keeps the entry snapshot for
+// the mismatch block and explicitly drops any surviving copyable subject.
 pub fn Result<Case,errors::Error> case_value(ref mut values::Program unit,ref mut bindings::State state,
     usize source,u8 variant,usize at){
-    let properties::Plan plan=preflight(unit,state,at)?;
-    let usize checked=live(unit,state,source,at)?;
+    var usize fuel=budget::unlimited();
+    return case_value_with_budget(unit,state,source,variant,at,0,ref mut fuel);
+}
+pub fn Result<Case,errors::Error> case_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize source,u8 variant,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard live(unit,state,source,at)?;
     let usize exact_type=values::type_id(unit,source);
     let properties::Node node=unit.catalog.nodes[exact_type];
     if((node.kind!=5 && node.kind!=6) || variant>1){return .err(invalid(at));}
-    let bool none=node.kind==5 && variant==0;var usize payload=16;
-    if(!none){
-        let usize child=if(variant==1){node.first as usize}else{node.second as usize};
-        let usize admitted=destination(ref plan,state,child,at)?;
-        payload=admitted;
-    }
-    let usize handled=bindings::handle(unit,state,source,at)?;
-    if(!none){let usize allocated=bindings::allocate(unit,state,
-        if(variant==1){node.first as usize}else{node.second as usize},at)?;}
+    let bool none=node.kind==5 && variant==0;
+    let usize child=if(variant==1){node.first as usize}else{node.second as usize};
+    if(!none){discard destination(ref plan,state,child,at)?;}
+    let bool moved=!plan.properties[exact_type].copyable;
+    discard admit_payload(state,source,moved,at,deadline,fuel)?;
+    let usize payload=if(none){16}else{bindings::define_admitted(unit,state,child)};
     let usize instruction=unit.body.count;
+    bindings::handle_admitted(unit,state,source,moved);
     append(unit,92,if(none){0}else{payload},source,variant,at);
-    if(!plan.properties[exact_type].copyable){let usize consumed=bindings::consume(unit,state,source,at)?;}
-    if(!none){let usize initialized=bindings::initialize(unit,state,payload,at)?;}
     return .ok(Case{.instruction=instruction,.payload=payload});
 }
 // A forward block may not have been emitted yet (including target == count).

@@ -207,8 +207,8 @@ pub fn Result<Value,errors::Error> predicate(ref u8[] source,ref mut lexer::Stat
     let bool negative=word(source,s,if(kind==5){b"is_none"}else{b"is_err"});
     if((kind!=5 && kind!=6) || (!positive && !negative)){return .err(wrong(at));}
     let usize name=lexer::next_with_budget(source,s,deadline,fuel)?;
-    let usize result=ops::tag_test(unit,state,value.value,if(positive){1}else{0},at)?;
-    if(value.binding==64){let usize dropped=bindings::drop(unit,state,value.value,at)?;}
+    let usize result=ops::tag_test_with_budget(unit,state,value.value,if(positive){1}else{0},at,deadline,fuel)?;
+    if(value.binding==64){let usize dropped=bindings::drop_with_budget(unit,state,value.value,at,deadline,fuel)?;}
     let usize boolean=intern_with_budget(unit,1,2,0,at,deadline,fuel)?;return .ok(scalar(boolean,result));
 }
 

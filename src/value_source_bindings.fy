@@ -120,9 +120,22 @@ fn void result_required(ref values::Program unit,ref mut State state,usize id){
 // Handling is compile-time only, including explicit discard and non-consuming
 // predicates. Non-Result values have no obligation; their ownership is untouched.
 pub fn Result<usize,errors::Error> handle(ref values::Program unit,ref mut State state,usize id,usize at){
-    let usize checked=slot(unit,state,id,at)?;
-    if(((state.reads|state.writes)&bit(id))!=0 || (state.live&bit(id))==0){return .err(invalid(at));}
-    result_handled(unit,state,id);return .ok(id);
+    var usize fuel=budget::unlimited();
+    return handle_with_budget(unit,state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> handle_with_budget(ref values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(id>=state.next || !values::slot(unit,id,state.names.function) ||
+        ((state.reads|state.writes)&bit(id))!=0 || (state.live&bit(id))==0){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
+    handle_admitted(unit,state,id,false);
+    return .ok(id);
+}
+// Caller admits the live slot, loans and any move pin checks before mutation.
+pub fn void handle_admitted(ref values::Program unit,ref mut State state,usize id,bool moved){
+    if(moved){state.live^=bit(id);}
+    result_handled(unit,state,id);
 }
 // keep16 denotes an ordinary return; otherwise exempt only the retained typed
 // return slot. Preflight precedes all function cleanup and emits no instructions.
@@ -187,7 +200,7 @@ pub fn Result<usize,errors::Error> initialize_with_budget(ref values::Program un
     initialize_admitted(unit,state,id);
     return .ok(id);
 }
-fn void initialize_admitted(ref values::Program unit,ref mut State state,usize id){
+pub fn void initialize_admitted(ref values::Program unit,ref mut State state,usize id){
     state.live|=bit(id);result_pending(unit,state,id);
 }
 // The caller proves the type, open owner slot, and its defining instruction.

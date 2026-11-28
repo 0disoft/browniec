@@ -94,19 +94,19 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at,
     usize deadline,ref mut usize fuel){
     let usize entry=branches::save(paths,state,at)?;
-    let ops::Case success=ops::case_value(unit,state,subject,1,at)?;
+    let ops::Case success=ops::case_value_with_budget(unit,state,subject,1,at,deadline,fuel)?;
     // A whole-copyable anonymous subject survives CASE. A moved one is already
     // Dead, so the same idempotent DROP handles both ownership classes.
-    let usize dropped=bindings::drop(unit,state,subject,at)?;
+    let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
     let usize continuing=branches::save(paths,state,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
     let usize reset=branches::select(unit,state,paths,entry,at)?;
     let usize failure_start=position(unit);
     let usize patched=ops::patch_case(unit,success.instruction,failure_start,at)?;
-    let ops::Case failure=ops::case_value(unit,state,subject,0,at)?;
-    let usize released=bindings::drop(unit,state,subject,at)?;
-    let usize returned=ops::tag(unit,state,result_type,failure.payload,0,at)?;
+    let ops::Case failure=ops::case_value_with_budget(unit,state,subject,0,at,deadline,fuel)?;
+    let usize released=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
+    let usize returned=ops::tag_with_budget(unit,state,result_type,failure.payload,0,at,deadline,fuel)?;
     let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,fuel)?;
     let usize terminal=ir::raw(ref mut unit.body,94,0,returned,0,at)?;
     let usize fail=ir::raw(ref mut unit.body,25,0,0,0,at)?;

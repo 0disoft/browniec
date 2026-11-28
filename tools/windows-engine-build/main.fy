@@ -800,7 +800,10 @@ fn void typed_property_budget(){
     // Length adds a type after i32. Predicate adds one after i32 and Option<i32>.
     let usize proof=34*1024+66*16;
     expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1+proof+3+144);
-    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix+scope_cleanup_fuel(1,1)+proof+4);
+    // TAG_TEST authenticates the ledger and proves the catalog before emission.
+    let usize tag_test=scope_cleanup_fuel(0,0)-33+proof+1;
+    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,
+        suffix+scope_cleanup_fuel(1,1)+proof+4+tag_test);
 }
 
 fn void typed_block_lookahead_budget(){
@@ -1113,6 +1116,37 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
+fn void typed_tag_commit_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    assert(bindings::enable_results(ref unit,ref mut state,at).is_ok);
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(context::intern(ref mut unit,6,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize exact=auth+34*1024+66*16+16+1;
+    let usize before=unit.body.count;
+    var usize fuel=exact-1;
+    let Result<usize,errors::Error> limited=value_ops::tag_with_budget(
+        ref mut unit,ref mut state,1,0,1,at,0,ref mut fuel);
+    assert(switch(limited){case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}});
+    assert(unit.body.count==before && state.next==1 && state.live==1 && state.pending==0);
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+100+2);};
+    let Result<usize,errors::Error> expired=value_ops::tag_with_budget(
+        ref mut unit,ref mut state,1,0,1,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==before && state.next==1 && state.live==1 && state.pending==0);
+    fuel=exact;
+    assert(value_ops::tag_with_budget(ref mut unit,ref mut state,1,0,1,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==before+1 && state.next==2 && state.live==2 && state.pending==2);
+}
+
 fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1131,9 +1165,10 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     // The staged copy admits all 37 services and the two snapshot cleanup batches.
     let usize stages=if(staged){39}else{2};
     let usize auth=capture_auth_checkpoints(ref unit,ref state,19);
-    // Four new types, three setup proofs, and one ledger proof per DROP.
-    let usize child_cost=7*(34*1024+66*16)+19+9*auth+28;
-    let usize child_reads=7*100+19+9*auth+9;
+    // Four type internings, three setup proofs, and four CASE/TAG proofs.
+    // Only TAG of the copied Buffer scans the view pins before moving.
+    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16;
+    let usize child_reads=11*100+19+13*auth+9+4+1;
     // Snapshot release precedes the final DROP in both traversals.
     let usize source_drop=auth+1;
     let bool during_release=!staged || stop==37;
@@ -2554,6 +2589,7 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
+    typed_tag_commit_budget();
     typed_buffer_copy_snapshot_budget(false,0,0);
     typed_buffer_copy_snapshot_budget(false,2,3);
     typed_buffer_copy_snapshot_budget(true,0,0);
