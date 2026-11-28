@@ -63,6 +63,7 @@ fn Result<usize, errors::Error> function(ref ir::Program p, usize f, ref records
     var registers::Set defined = registers::empty();
     var usize i = start;
     while (i < end) {
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if (p.record_parameters[i] == 0 && p.slice_parameters[i] == 0 && static_sites.parameters[i]==0 && value_sites.parameters[i]==0 && !types::valid(p.types[i]) && !(host_profile && (p.types[i]==14 || types::host_storage(p.types[i])))) { return .err(errors::instruction(p.starts[f])); }
         if (i < start + arity) {
             if (p.slots[i]) { return .err(errors::instruction(p.starts[f])); }
@@ -426,12 +427,13 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
     if (p.count == 0 || p.count > 256 || p.registers == 0 || p.registers > 128 || p.constant_count > 128 ||
         p.function_count == 0 || p.function_count > 16 || p.entry >= p.function_count || p.call_count > 32) { return .err(errors::absent(5,0)); }
     discard budget::prepay(fuel,0)?;
-    if (!arrays::valid(ref p.arrays)) { return .err(errors::absent(5,0)); }
+    discard arrays::validate_until(ref p.arrays,deadline)?;
     if(host_profile){if(p.list_used>4096){return .err(errors::absent(5,0));}}
     else{let usize list_metadata=list_work::inspect_until(p,deadline)?;}
     let records::Prepared shapes = record_work::prepare_until(ref p.records,deadline)?;
     var usize id = 0;
     while (id < 16) {
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if ((id < p.arrays.count && p.array_functions[id] as usize >= p.function_count) ||
             (id >= p.arrays.count && p.array_functions[id] != 0) ||
             (id < p.records.count && p.record_functions[id] as usize >= p.function_count) ||
@@ -457,6 +459,7 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
     var usize code_end = 0;
     var usize register_end = 0;
     while (f < p.function_count) {
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if (p.record_results[f]==0 && static_sites.results[f]==0 && value_sites.results[f]==0 && p.return_types[f]!=13 && !types::valid(p.return_types[f]) &&
             !(host_profile && types::host_result_type(p.return_types[f]))) { return .err(errors::instruction(code_end)); }
         if (p.starts[f] != code_end || p.ends[f] <= code_end || p.ends[f] > p.count ||
@@ -488,7 +491,11 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
     discard budget::prepay(fuel,0)?;
     let usize selected_places=places::inspect_prepared_until(p,ref shapes,deadline)?;
     var usize call = 0;
-    while (call < p.call_count) { if (!used_calls[call]) { return .err(errors::absent(5,0)); } call += 1; }
+    while (call < p.call_count) {
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        if (!used_calls[call]) { return .err(errors::absent(5,0)); }
+        call += 1;
+    }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(loans);
 }

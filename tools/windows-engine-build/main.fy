@@ -3215,6 +3215,38 @@ fn Result<usize,errors::Error> inspect_typed_flow(ref values::Program unit,ref v
     return value_flow::inspect_metered(unit,proof,deadline,fuel);
 }
 
+fn void typed_canonical_metadata_deadline(bool catalog){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize deadline=clock::now()+100000000;
+    var usize previous=0;
+    var usize row=0;
+    while(row<16){
+        if(catalog){unit.body.arrays.lengths[row]=1;}
+        else{unit.body.array_functions[row]=1;}
+        unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+        assert(switch(verifier::inspect_value_entry_until(ref unit,false,deadline)){
+            case .ok(_):{false}case .err(e):{e.kind==5}
+        });
+        let usize stop=unsafe{bc_typed_test_clock_reads()};
+        if(row!=0){assert(stop==previous+15);}
+
+        // Expiry must win at the exact row that would reject malformed metadata.
+        unsafe{bc_typed_test_expire_on_read(deadline,stop);};
+        assert(switch(verifier::inspect_value_entry_until(ref unit,false,deadline)){
+            case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+        });
+        assert(unsafe{bc_typed_test_clock_reads()}==stop);
+        unsafe{bc_typed_test_restore_clock();};
+        if(catalog){unit.body.arrays.lengths[row]=0;}
+        else{unit.body.array_functions[row]=0;}
+        previous=stop;
+        row+=15;
+    }
+    assert(verifier::inspect_values(ref unit).is_ok);
+}
+
 fn void typed_flow_coverage_budget(bool views){
     let values::Program unit=switch(value_source::compile(value_guest())){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3468,6 +3500,8 @@ fn i32 main(){
     typed_origin_deadline();
     typed_retention_fuel();
     typed_proof_preparation_deadline();
+    typed_canonical_metadata_deadline(true);
+    typed_canonical_metadata_deadline(false);
     typed_flow_coverage_budget(false);
     typed_flow_coverage_budget(true);
     typed_nested_lowering_fuel();
