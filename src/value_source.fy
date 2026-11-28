@@ -214,17 +214,19 @@ fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_bud
     let usize open=lexer::punctuation(source,s,40)?;
     var usize[8] arguments=[0;8];var usize[8] captures=[16;8];var usize i=0;var bool extended=false;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    let usize parent=compile_budget.working;
     while(i<table.arities[target]){
         if(i!=0){let usize comma=lexer::punctuation(source,s,44)?;}
         let usize exact=plan.parameters[target*8+i]-1;
         if(exact==65){let usize prefix=lexer::word(source,s,b"ref")?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}}
-        if(i+1<table.arities[target]){discard save_before_operand(compile_budget,source,s,state,ref mut entry,true)?;}
+        if(i+1<table.arities[target]){discard save_call_entry(compile_budget,source,s,state,paths,ref mut entry,parent)?;}
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
         if(value.bottom){
             if(i+1<table.arities[target]){
                 discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,i+1,at,depth+1,staged)?;
             }else{discard lexer::punctuation(source,s,41)?;}
+            compile_budget.working=parent;
             return .ok(value);
         }
         let usize id=capture_call_argument(compile_budget,unit,state,value,exact,at)?;
@@ -235,7 +237,11 @@ fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_bud
         i+=1;
     }
     let usize close=lexer::punctuation(source,s,41)?;
-    if(staged){return source_calls::finish_with_budget(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at,compile_budget.deadline,ref mut compile_budget.fuel);}return source_calls::finish_raw(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at);
+    let Result<context::Value,errors::Error> result=if(staged){
+        source_calls::finish_with_budget(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at,compile_budget.deadline,ref mut compile_budget.fuel)
+    }else{source_calls::finish_raw(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at)};
+    compile_budget.working=parent;
+    return result;
 }
 
 // Look only across the current primary/unary operand. A postfix receiver cannot
@@ -313,6 +319,15 @@ fn Result<usize,errors::Error> save_before_operand(ref mut LowerBudget compile_b
     // The real lowerer reports lexical errors in normal evaluation order.
     let bool needs_entry=operand_after_control(source,s,comma_suffix,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(needs_entry){discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
+    return .ok(0);
+}
+fn Result<usize,errors::Error> save_call_entry(ref mut LowerBudget compile_budget,
+    ref u8[] source,ref lexer::State s,ref bindings::State state,
+    ref vec::Vec<bindings::Snapshot> paths,ref mut vec::Vec<bindings::Snapshot> entry,usize parent){
+    compile_budget.working=branches::working_after_snapshots(paths,parent);
+    discard save_before_operand(compile_budget,source,s,state,entry,true)?;
+    // Popping an argument snapshot leaves its backing live for later arguments.
+    compile_budget.working=branches::working_after_snapshots(entry,parent);
     return .ok(0);
 }
 // A right operand consumes operators above its own precedence. Save the
@@ -466,9 +481,9 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     let usize parent_working=compile_budget.working;
-    let usize working=branches::working_after_snapshots(saved,parent_working);
     var vec::Vec<bindings::Snapshot> fork_paths=fork_diagnostic_paths(
-        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,working)?;
+        compile_budget,ref mut code,ref mut loops,unit,flow,paths,at,parent_working)?;
+    let usize fork_working=compile_budget.working;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -482,7 +497,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
             discard lexer::word_with_budget(source,s,b"ref",deadline,ref mut compile_budget.fuel)?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}
         }
-        if(row+1<arity){discard save_before_operand(compile_budget,source,s,ref candidate_state,ref mut entry,true)?;}
+        if(row+1<arity){discard save_call_entry(compile_budget,source,s,ref candidate_state,ref fork_paths,ref mut entry,fork_working)?;}
         let context::Value value=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
@@ -1611,10 +1626,11 @@ fn Result<context::Value,errors::Error> call_staged(ref mut LowerBudget compile_
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     var call_work::Arguments w=call_work::arguments(target,at,depth);var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
+    let usize parent=compile_budget.working;
     while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,at)?;let bool done=call_work::advance_arguments(source,s,unit,table,plan,ref mut w,ref mut meter)?;
         let u8 request=w.request;if(request!=0){var context::Value value=w.value;var usize number=0;
             if(request==1){
-                if(w.row+1<table.arities[target]){discard save_before_operand(compile_budget,source,s,state,ref mut entry,true)?;}
+                if(w.row+1<table.arities[target]){discard save_call_entry(compile_budget,source,s,state,paths,ref mut entry,parent)?;}
                 value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
                 number=capture_call_argument(compile_budget,unit,state,value,w.exact,at)?;
@@ -1623,7 +1639,9 @@ fn Result<context::Value,errors::Error> call_staged(ref mut LowerBudget compile_
                 discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,w.row+1,at,depth+1,true)?;
             }else{value=source_calls::finish_with_budget(unit,state,table,plan,target,ref w.arguments,ref w.captures,w.row,w.extended,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             let usize resumed=call_work::resume_argument(ref mut w,request,value,number)?;}
-    }return call_work::arguments_result(ref w);
+    }
+    compile_budget.working=parent;
+    return call_work::arguments_result(ref w);
 }
 fn Result<context::Value,errors::Error> constructor(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){

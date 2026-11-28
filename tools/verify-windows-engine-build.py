@@ -59,10 +59,15 @@ def verify():
         ('loop', branch_working + 8 * 272), ('branch', branch_working),
         ('diagnostic', diagnostic_working), ('block', 2 * branch_working),
         ('terminal-loop', diagnostic_working), ('binary', 3 * branch_working),
+        ('call-diagnostic', diagnostic_working + 2 * branch_working),
     ]:
         for case, limit in [('exact', working), ('short', working - 1)]:
+            compile_policy = {**policy['compile'], 'source_bytes': 256, 'working_bytes': limit}
+            if profile == 'call-diagnostic':
+                # Leave Fuel for the remaining argument checks in the diagnostic fork.
+                compile_policy['fuel'] = 20000000
             write(f'{profile}-working-{case}.json', {
-                **policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': limit},
+                **policy, 'compile': compile_policy,
             })
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
@@ -98,7 +103,8 @@ def verify():
             'diagnostic-working-exact.json', 'diagnostic-working-short.json',
             'block-working-exact.json', 'block-working-short.json',
             'terminal-loop-working-exact.json', 'terminal-loop-working-short.json',
-            'binary-working-exact.json', 'binary-working-short.json', timeout=30)
+            'binary-working-exact.json', 'binary-working-short.json',
+            'call-diagnostic-working-exact.json', 'call-diagnostic-working-short.json', timeout=30)
         print(f'PASS {profile}: typed compile token, depth, type and Fuel limits, compile and execution deadlines, Instance preparation, Engine return 77 and sealed bytes A\\0 ({project})', flush=True)
 
 

@@ -3472,6 +3472,16 @@ fn void typed_binary_working(){
     typed_policy_working(22,false,guest);
 }
 
+@effects(console,filesystem)
+fn void typed_call_working(){
+    let ref u8[] call=b"module main;fn i32 pick(i32 a,i32 b){return a;}fn i32 main(ref u8[] data){return pick(if(data.len==0){42}else{77},0);}";
+    typed_policy_working(21,true,call);
+    typed_policy_working(22,false,call);
+    let ref u8[] diagnostic=b"module main;fn i32 pick(i32 a,i32 b,i32 c){return a;}fn i32 main(ref u8[] data){return pick(if(data.len==0){return 42;}else{return 77;},if(data.len==1){3}else{4},0);}";
+    typed_policy_working(23,true,diagnostic);
+    typed_policy_working(24,false,diagnostic);
+}
+
 @effects(filesystem)
 fn void typed_policy_compile_fuel(){
     let policies::Policy policy=switch(config::read_policy(7)){case .ok(v):{v}case .err(_):{assert(false);return;}};
@@ -3734,6 +3744,7 @@ fn i32 main(){
     typed_policy_working(17,true,paths_first);
     typed_policy_working(18,false,paths_first);
     typed_binary_working();
+    typed_call_working();
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
