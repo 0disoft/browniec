@@ -356,20 +356,6 @@ fn Result<usize,errors::Error> fork_dead_operand(ref mut vec::Vec<values::Progra
     }
     return .ok(0);
 }
-fn Result<usize,errors::Error> fork_dead_paths(ref mut vec::Vec<bindings::Snapshot> fork_paths,
-    ref vec::Vec<bindings::Snapshot> paths,usize at){
-    let usize count=branches::mark(paths);
-    if(count!=0 && !vec::reserve<bindings::Snapshot>(fork_paths,count).is_ok){return .err(errors::make(15,at));}
-    var usize i=0;
-    while(i<count){
-        if(!vec::push<bindings::Snapshot>(fork_paths,*vec::at<bindings::Snapshot>(paths,i)).is_ok){
-            return .err(errors::make(15,at));
-        }
-        i+=1;
-    }
-    return .ok(count);
-}
-
 fn bool comparison(u8 op){return op==128 || op==129 || op==60 || op==62 || op==130 || op==131;}
 fn bool logical(u8 op){return op==132 || op==133;}
 fn Result<usize,errors::Error> check_binary_type(ref values::Program unit,usize type,u8 op,usize at){
@@ -395,9 +381,8 @@ fn Result<usize,errors::Error> check_dead_binary_suffix(ref mut LowerBudget comp
     let usize start=s.begin;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,start)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,start)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,start,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -435,10 +420,9 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut LowerBudget com
     discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -472,9 +456,8 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
     let usize at=s.begin;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -512,8 +495,7 @@ fn Result<usize,errors::Error> check_dead_scalar_suffix(ref mut LowerBudget comp
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -728,9 +710,8 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_bud
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -930,9 +911,8 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut LowerBudget compile
     let bool option=if(unknown){dead_switch_is_option(source,s,deadline,ref mut compile_budget.fuel)?}else{false};
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -969,9 +949,8 @@ fn Result<usize,errors::Error> check_dead_while_body(ref mut LowerBudget compile
     let usize deadline=compile_budget.deadline;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;
@@ -1560,9 +1539,8 @@ fn Result<usize,errors::Error> check_dead_text_argument(ref mut LowerBudget comp
     let usize at=s.begin;
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
-    var vec::Vec<bindings::Snapshot> fork_paths=vec::empty<bindings::Snapshot>();
     discard fork_dead_operand(ref mut code,ref mut loops,unit,flow,at)?;
-    discard fork_dead_paths(ref mut fork_paths,paths,at)?;
+    var vec::Vec<bindings::Snapshot> fork_paths=branches::fork_with_budget(paths,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let ref mut values::Program candidate=vec::at_mut<values::Program>(ref mut code,0);
     let ref mut looping::State candidate_flow=vec::at_mut<looping::State>(ref mut loops,0);
     var bindings::State candidate_state=*state;

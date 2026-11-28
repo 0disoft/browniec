@@ -44,6 +44,28 @@ pub fn Result<usize,errors::Error> select_with_budget(ref values::Program unit,r
     if(path>=vec::len<bindings::Snapshot>(paths)){return .err(errors::make(3,at));}
     return bindings::select_path_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,path),at,deadline,fuel);
 }
+// Dead-code diagnostics use the same snapshot indices as the live candidate.
+pub fn Result<vec::Vec<bindings::Snapshot>,errors::Error> fork_with_budget(
+    ref vec::Vec<bindings::Snapshot> paths,usize at,usize deadline,ref mut usize fuel){
+    var vec::Vec<bindings::Snapshot> forked=vec::empty<bindings::Snapshot>();
+    let usize count=mark(paths);
+    if(count>128){return .err(errors::make(4,at));}
+    if(count!=0){
+        discard budget::visit(fuel,deadline,at)?;
+        if(!vec::reserve<bindings::Snapshot>(ref mut forked,count).is_ok){return .err(errors::make(15,at));}
+    }
+    var usize i=0;
+    while(i<count){
+        discard budget::visit(fuel,deadline,at)?;
+        // Copy the snapshot out of the original pool, then into the fork.
+        discard budget::charge(fuel,2*81,at)?;
+        if(!vec::push<bindings::Snapshot>(ref mut forked,*vec::at<bindings::Snapshot>(paths,i)).is_ok){
+            return .err(errors::make(15,at));
+        }
+        i+=1;
+    }
+    return .ok(forked);
+}
 pub fn usize mark(ref vec::Vec<bindings::Snapshot> paths){return vec::len<bindings::Snapshot>(paths);}
 pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> paths,usize mark,usize at){
     if(mark>vec::len<bindings::Snapshot>(paths)){return .err(errors::make(3,at));}

@@ -1163,6 +1163,44 @@ fn void typed_path_save_budget(){
     }
 }
 
+fn void typed_path_fork_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var bindings::State state=bindings::empty();
+    state.names.pending_places=1;
+    assert(branches::save(ref mut paths,ref state,at).is_ok);
+    state.names.pending_places=2;
+    assert(branches::save(ref mut paths,ref state,at).is_ok);
+
+    let usize exact=1+2*163;
+    var usize fuel=exact-1;
+    assert(switch(branches::fork_with_budget(ref paths,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==161 && branches::mark(ref paths)==2);
+
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    let bool expired=switch(branches::fork_with_budget(ref paths,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==163 && branches::mark(ref paths)==2);
+
+    fuel=exact;
+    var vec::Vec<bindings::Snapshot> forked=switch(branches::fork_with_budget(ref paths,at,0,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(fuel==0 && branches::mark(ref forked)==2);
+    assert(vec::at<bindings::Snapshot>(ref forked,0).state.names.pending_places==1);
+    assert(vec::at<bindings::Snapshot>(ref forked,1).state.names.pending_places==2);
+    let ref mut bindings::Snapshot first=vec::at_mut<bindings::Snapshot>(ref mut forked,0);
+    first.state.names.pending_places=9;
+    assert(vec::at<bindings::Snapshot>(ref paths,0).state.names.pending_places==1);
+    assert(vec::at<bindings::Snapshot>(ref paths,1).state.names.pending_places==2);
+}
+
 fn void typed_path_selection_budget(){
     let usize at=19;
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
@@ -2760,6 +2798,7 @@ fn i32 main(){
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
     typed_path_save_budget();
+    typed_path_fork_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
     typed_branch_trim_budget(0);
