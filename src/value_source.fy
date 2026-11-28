@@ -576,20 +576,21 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
 }
 fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
+    let usize deadline=compile_budget.deadline;
     discard check_depth(compile_budget,depth,s.begin)?;let usize at=s.begin;
     if(word(source,s,b"ref")){
-        let usize prefix=lexer::next(source,s)?;if(word(source,s,b"mut")){return .err(wrong(at));}
+        let usize prefix=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;if(word(source,s,b"mut")){return .err(wrong(at));}
         let context::Value input=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,65,depth+1,staged)?;
         return context::expected(if(input.bottom){context::bottom()}else{input},exact,at);
     }
     if(word(source,s,b"if")){return if_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(word(source,s,b"switch")){return switch_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(s.kind==46){return constructor(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
-    if(s.kind==40){let usize open=lexer::next(source,s)?;
+    if(s.kind==40){let usize open=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
-        let usize close=lexer::punctuation(source,s,41)?;return .ok(value);
+        let usize close=lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;return .ok(value);
     }
-    if(s.kind==45 || s.kind==33 || s.kind==126){let u8 op=s.kind;let usize next=lexer::next(source,s)?;
+    if(s.kind==45 || s.kind==33 || s.kind==126){let u8 op=s.kind;let usize next=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         if(op==45 && s.kind==1){
             let u8 tag=if(exact<context::catalog_count(unit) && context::catalog_node(unit,exact).kind==1){context::catalog_node(unit,exact).first}else{1};
             if(!types::signed(tag)){return .err(wrong(at));}
@@ -597,7 +598,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget com
                 if(s.min_magnitude && tag!=9){return .err(wrong(at));}
                 let i64 number=if(s.min_magnitude){-9223372036854775808}else{-2147483648};
                 let usize reg=ir::integer(ref mut unit.body,number,tag,at)?;
-                let usize type=context::intern(unit,1,tag,0,at)?;let usize advanced=lexer::next(source,s)?;
+                let usize type=context::intern(unit,1,tag,0,at)?;let usize advanced=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
                 return .ok(context::scalar(type,reg));
             }
         }
@@ -614,12 +615,12 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget com
         let usize type=context::intern(unit,1,tag,0,at)?;
         if(!boolean && (s.min_magnitude || (!types::unsigned(tag) && s.value<0))){return .err(wrong(at));}
         let usize reg=if(boolean){ir::boolean(ref mut unit.body,word(source,s,b"true"),at)?}else{ir::integer(ref mut unit.body,s.value,tag,at)?};
-        let usize next=lexer::next(source,s)?;return .ok(context::scalar(type,reg));
+        let usize next=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;return .ok(context::scalar(type,reg));
     }
     if(s.kind!=2){return .err(errors::make(2,at));}
-    var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
+    var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next_with_budget(source,ref mut look,deadline,ref mut compile_budget.fuel)?;
     if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
-    let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
+    let usize begin=s.begin;let usize end=s.end;*s=look;
     if(s.kind==40){let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};
         return call(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,staged);
     }
@@ -1616,16 +1617,16 @@ fn Result<context::Value,errors::Error> text_predicate_raw(ref mut LowerBudget c
 fn Result<context::Value,errors::Error> evaluation_leaf(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref evaluation::State w,ref mut evaluation::Scratch scratch,ref vec::Vec<bindings::Snapshot> receiver_entry){
     if(w.request==5){
-        if(s.kind==2 && (word(source,s,b"bytes") || word(source,s,b"brownie"))){var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
+        if(s.kind==2 && (word(source,s,b"bytes") || word(source,s,b"brownie"))){var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next_with_budget(source,ref mut look,compile_budget.deadline,ref mut compile_budget.fuel)?;
             if(look.kind==58){let usize at=s.begin;return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),0,at);}}
         if(word(source,s,b"text")){
             var lexer::State look=lexer::snapshot(s);
-            discard lexer::next(source,ref mut look)?;
+            discard lexer::next_with_budget(source,ref mut look,compile_budget.deadline,ref mut compile_budget.fuel)?;
             if(look.kind==58){
                 return text_predicate(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true,scratch);
             }
         }
-        return primary_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
+        return primary_leaf_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,true);}
     if(w.request==14){return view_index(compile_budget,source,s,unit,state,table,plan,paths,flow,w.left,w.depth,true,receiver_entry);}
     if(w.request==21){
         if(buffers::has_arguments(w.operation)){
@@ -1670,15 +1671,10 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
 fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     discard check_depth(compile_budget,depth,s.begin)?;
-    if(s.kind==2 && !word(source,s,b"ref") && !word(source,s,b"if") && !word(source,s,b"switch") && !word(source,s,b"true") && !word(source,s,b"false")){
-        var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next(source,ref mut look)?;
-        if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
-        if(look.kind==58 && word(source,s,b"text")){
-            return text_predicate_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth);
-        }
-        if(look.kind==40){let usize begin=s.begin;let usize end=s.end;let usize next=lexer::next(source,s)?;
-            let usize target=if(staged){name_work::target(source,table,begin,end)?}else{signatures::find(source,table,begin,end)};
-            return call(compile_budget,source,s,unit,state,table,plan,paths,flow,target,begin,depth,staged);}
+    if(word(source,s,b"text")){
+        var lexer::State look=lexer::snapshot(s);
+        discard lexer::next_with_budget(source,ref mut look,compile_budget.deadline,ref mut compile_budget.fuel)?;
+        if(look.kind==58){return text_predicate_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth);}
     }
     return primary_leaf_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);
 }

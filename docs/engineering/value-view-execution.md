@@ -270,6 +270,9 @@ Text predicates meter their call tokens, and Buffer diagnostics meter
 argument prefixes, separators and terminal method closing parentheses.
 Binary suffix diagnostics meter the operator advance and its following
 trivia before checking the right operand.
+Primary operands meter literal, name and namespace token advances. Name
+lowering reuses its lexer snapshot to consume a successfully scanned token
+without rescanning the intervening trivia.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

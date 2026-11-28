@@ -420,7 +420,7 @@ fn void typed_nested_lowering_fuel(){
     assert(value_source::binary_after_control(tail,ref cursor,1,255,0,ref mut tail_fuel).is_ok);
     assert(context::postfix_receiver(tail,ref cursor,0,ref mut tail_fuel).is_ok);
     assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut tail_fuel).is_ok);
-    assert(lexer::next(tail,ref mut cursor).is_ok);
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     var usize offered=cost-(budget::limit()-tail_fuel)-1;
     while(offered>=budget::limit()){
@@ -513,9 +513,22 @@ fn void typed_terminal_binary_budget(){
     assert(value_source::binary_after_control(tail,ref cursor,10,255,0,ref mut fuel).is_ok);
     assert(context::postfix_receiver(tail,ref cursor,0,ref mut fuel).is_ok);
     assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut fuel).is_ok);
-    assert(lexer::next(tail,ref mut cursor).is_ok);
+    assert(lexer::next_metered(tail,ref mut cursor,0,ref mut fuel).is_ok);
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
     expect_typed_lexer_fuel_limit(guest,false,guest.len-tail.len,4096-fuel);
+}
+
+fn void typed_primary_budget(){
+    let ref u8[] literal=b"module main;fn i32 main(){return 42 /* trivia after operand */ ;}";
+    let ref u8[] name=b"module main;fn i32 main(){let n=42;return n /* trivia after operand */ ;}";
+    let ref u8[] tail=b" /* trivia after operand */ ;}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(tail,ref mut cursor).is_ok);
+    var usize fuel=budget::limit();
+    assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
+    let usize suffix=budget::limit()-fuel;
+    expect_typed_lexer_fuel_limit(literal,false,literal.len-tail.len-2,suffix);
+    expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix);
 }
 
 fn void typed_block_lookahead_budget(){
@@ -991,6 +1004,7 @@ fn i32 main(){
     typed_nested_lowering_fuel();
     typed_statement_fuel();
     typed_terminal_binary_budget();
+    typed_primary_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
