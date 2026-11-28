@@ -224,7 +224,8 @@ existing charges and debits each instruction visit in the typed ownership and
 byte-view proofs. The typed visits also check the compile deadline. Exhaustion
 during proof leaves the Program registry and retained memory untouched.
 Signature scanning, typed function-plan preparation and the top-level lowering
-walk share the compile deadline. At function entry, binding authentication,
+walk share the compile deadline. The initial binding proof and enabling
+`Result` tracking also use this budget. At function entry, binding authentication,
 the 16-slot view scan and the view-table reset also check and debit the same
 budget before switching the active function.
 Scalar formals charge their binding write. Borrowed formals use the same

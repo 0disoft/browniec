@@ -1296,7 +1296,7 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
         unit.body.return_types[f]=tag;f+=1;
     }
     var bindings::State state=bindings::empty();
-    let usize enforced=bindings::enable_results(unit,ref mut state,0)?;
+    discard bindings::enable_results_with_budget(unit,ref mut state,0,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();var looping::State flow=looping::empty();f=0;
     while(f<table.count){
         let usize begun=functions::begin(unit,ref mut state,source,ref table,ref plan,f)?;
@@ -1352,7 +1352,10 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
     while(!w.done){
         discard reset_lowering(compile_budget,ref mut meter,cursor.begin)?;
         let bool done=walk::advance_program(source,unit,ref table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
-        if(w.request==1){let usize enforced=bindings::enable_results(unit,ref mut state,0)?;let usize resumed=walk::resume_program(ref mut w,1,false)?;}
+        if(w.request==1){
+            discard bindings::enable_results_with_budget(unit,ref mut state,0,compile_budget.deadline,ref mut compile_budget.fuel)?;
+            discard walk::resume_program(ref mut w,1,false)?;
+        }
         else if(w.request==2){
             discard functions::begin_with_budget(unit,ref mut state,source,ref table,ref plan,w.row,
                 compile_budget.deadline,ref mut compile_budget.fuel)?;

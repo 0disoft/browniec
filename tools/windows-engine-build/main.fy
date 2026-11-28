@@ -771,6 +771,37 @@ fn void typed_function_finish_budget(){
     assert(fuel==0 && unit.body.ends[0]==2 && unit.body.register_ends[0]==1);
 }
 
+fn void typed_result_enforcement_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    var usize fuel=budget::limit();
+    assert(bindings::authenticate_with_budget(ref unit,ref state,at,0,ref mut fuel).is_ok);
+    let usize proof=budget::limit()-fuel;
+    let usize exact=proof+1;
+
+    fuel=proof;
+    assert(switch(bindings::enable_results_with_budget(ref unit,ref mut state,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && !state.enforce_results && state.pending==0);
+
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,exact);};
+    let bool expired=switch(bindings::enable_results_with_budget(ref unit,ref mut state,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==1 && !state.enforce_results && state.pending==0);
+
+    fuel=exact;
+    assert(bindings::enable_results_with_budget(ref unit,ref mut state,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.enforce_results && state.pending==0);
+}
+
 fn void typed_function_entry_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -3032,6 +3063,7 @@ fn i32 main(){
     typed_binding_name_budget();
     typed_parameter_name_budget();
     typed_function_entry_budget();
+    typed_result_enforcement_budget();
     typed_function_finish_budget();
     typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true,0);

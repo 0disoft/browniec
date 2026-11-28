@@ -100,8 +100,14 @@ fn Result<usize,errors::Error> slot(ref values::Program unit,ref State state,usi
 // Opt-in belongs to the private source compiler; explicit IR helpers keep their
 // original cleanup behavior. Enabling cannot retroactively exempt live values.
 pub fn Result<usize,errors::Error> enable_results(ref values::Program unit,ref mut State state,usize at){
-    let usize checked=header(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return enable_results_with_budget(unit,state,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> enable_results_with_budget(ref values::Program unit,ref mut State state,
+    usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(state.next!=0 || (state.live|state.maybe)!=0 || state.reads!=0 || state.writes!=0 || state.names.count!=0 || state.names.pending_places!=0){return .err(invalid(at));}
+    discard budget::visit(fuel,deadline,at)?;
     state.enforce_results=true;return .ok(0);
 }
 fn void result_pending(ref values::Program unit,ref mut State state,usize id){
