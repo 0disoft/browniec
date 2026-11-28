@@ -76,6 +76,9 @@ Fuel; argument authentication and owned preparation never publish those banks.
    the table headers. Reconstruction starts only after the snapshot is
    complete. Snapshot batches spend no guest Fuel and leave the original
    metadata intact.
+   Reconstruction reads and updates the authority stack in the private plan
+   instead of copying all 31 rows into and out of scratch on every stage.
+   The existing pool and owner kernels still use separate scratch tables.
 3. Build the copy recipe in fresh 4096-unit stages: initialize/inspect the
    catalog, traverse up to sixteen dependency edges, lay out one node (up to
    sixteen fields), plan up to eight arguments, and cache masks/bool positions.
