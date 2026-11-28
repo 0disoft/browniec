@@ -346,5 +346,18 @@ pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State ori
 // reserve a final publication stage before calling this infallible private API.
 pub fn void publish(ref State w,ref mut runtime::State live){
     if(w.mode!=1){live.runtime.owners=w.planned.owners;}
-    live.runtime.pool=w.planned.pool;live.runtime.authority=w.planned.authority;
+    live.runtime.pool=w.planned.pool;
+    // CALL appends one row. RET may pop caller-side lexical children too.
+    // A borrowed RET records the depth after all pops and before installing
+    // the returned child, so a replaced row is included even at equal depths.
+    let ref authority::State planned=ref w.planned.authority;
+    let usize original_depth=live.runtime.authority.depth;
+    let usize end=if(original_depth>planned.depth){original_depth}else{planned.depth};
+    var usize index=if(w.mode==1){w.call.depth}else if(w.mode==3){w.result_depth}else{planned.depth};
+    while(index<end){
+        authority::copy_entry(ref mut live.runtime.authority,planned,index);
+        index+=1;
+    }
+    live.runtime.authority.depth=planned.depth;
+    live.runtime.authority.frame=planned.frame;
 }
