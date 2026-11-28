@@ -49,7 +49,7 @@ fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let branches::Exit left=branches::capture(paths,state,false,skip,at)?;
 
-    let usize selected=branches::select(unit,state,paths,entry,at)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,entry,at,deadline,fuel)?;
     let usize alternative=unit.body.count;
     let usize patched=ops::patch_case(unit,success.instruction,alternative,at)?;
     let ops::Case failure=ops::case_value_with_budget(unit,state,outcome,0,at,deadline,fuel)?;
@@ -65,7 +65,7 @@ fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     let usize impossible=unit.body.count;
     let usize failure_patch=ops::patch_case(unit,failure.instruction,impossible,at)?;
     let usize trap=ir::raw(ref mut unit.body,25,0,0,0,at)?;
-    let bool joined=branches::join(unit,state,paths,ref left,ref right,at)?;
+    let bool joined=branches::join_with_budget(unit,state,paths,ref left,ref right,at,deadline,fuel)?;
     let usize freed=looping::release_with_budget(paths,flow,mark,at,deadline,fuel)?;
     if(temporary){let usize dropped=bindings::drop_with_budget(unit,state,source,at,deadline,fuel)?;}
     return .ok(context::owned(result,destination));
@@ -106,7 +106,7 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==17){let usize built=ops::tag_into_with_budget(unit,state,w.destination,w.copied,1,w.at,deadline,fuel)?;w.phase=18;w.request=0;return .ok(false);}
     if(phase==18){w.skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;w.phase=19;w.request=0;return .ok(false);}
     if(phase==19){w.left=branches::capture(paths,state,false,w.skip,w.at)?;w.phase=20;w.request=0;return .ok(false);}
-    if(phase==20){let usize selected=branches::select(unit,state,paths,w.entry,w.at)?;w.phase=21;w.request=0;return .ok(false);}
+    if(phase==20){let usize selected=branches::select_with_budget(unit,state,paths,w.entry,w.at,deadline,fuel)?;w.phase=21;w.request=0;return .ok(false);}
     if(phase==21){w.alternative=unit.body.count;w.phase=22;w.request=0;return .ok(false);}
     if(phase==22){let usize patched=ops::patch_case(unit,w.success.instruction,w.alternative,w.at)?;w.phase=23;w.request=0;return .ok(false);}
     if(phase==23){w.failure=ops::case_value_with_budget(unit,state,w.outcome,0,w.at,deadline,fuel)?;w.phase=24;w.request=0;return .ok(false);}
@@ -119,7 +119,7 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==30){w.impossible=unit.body.count;w.phase=31;w.request=0;return .ok(false);}
     if(phase==31){let usize patched=ops::patch_case(unit,w.failure.instruction,w.impossible,w.at)?;w.phase=32;w.request=0;return .ok(false);}
     if(phase==32){let usize trap=ir::raw(ref mut unit.body,25,0,0,0,w.at)?;w.phase=33;w.request=0;return .ok(false);}
-    if(phase==33){let bool joined=branches::join(unit,state,paths,ref w.left,ref w.right,w.at)?;w.phase=34;w.request=0;return .ok(false);}
+    if(phase==33){let bool joined=branches::join_with_budget(unit,state,paths,ref w.left,ref w.right,w.at,deadline,fuel)?;w.phase=34;w.request=0;return .ok(false);}
     if(phase==34){let usize freed=looping::release_with_budget(paths,flow,w.mark,w.at,deadline,fuel)?;w.phase=35;w.request=0;return .ok(false);}
     if(phase==35){if(w.temporary){let usize dropped=bindings::drop_with_budget(unit,state,w.source,w.at,deadline,fuel)?;}w.phase=36;w.request=0;return .ok(false);}
     if(phase==36){w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,w.at));

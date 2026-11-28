@@ -191,7 +191,7 @@ pub fn Result<bool,errors::Error> post_with_budget(ref mut values::Program unit,
     while(pc<target){if(loops.owners[pc]==loops.depth && !loops.leaves[pc]){
         let usize saved=loops.paths[pc];if(saved==0 || saved>branches::mark(paths)){return .err(invalid(at));}
         discard budget::prepay_until(fuel,deadline,at)?;
-        if(!any){let usize selected=branches::select(unit,state,paths,saved-1,at)?;any=true;}
+        if(!any){let usize selected=branches::select_with_budget(unit,state,paths,saved-1,at,deadline,fuel)?;any=true;}
         else{let usize merged=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,saved-1),at)?;}
         let usize patched=ir::patch(ref mut unit.body,pc,target,at)?;
         loops.owners[pc]=0;loops.paths[pc]=0;
@@ -520,8 +520,8 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
             path=loops.paths[pc]-1;jump=pc;pc+=1;
         }
         discard budget::prepay_until(fuel,deadline,at)?;
+        let usize selected=branches::select_with_budget(unit,state,paths,path,at,deadline,fuel)?;
         if(jump!=guard){loops.owners[jump]=0;loops.paths[jump]=0;}
-        let usize selected=branches::select(unit,state,paths,path,at)?;
         state.pending=state.generated|(pending^(pending&state.kills));
         let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,jump,target,at)?;
         discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,fuel)?;
@@ -539,8 +539,8 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
     }
     if(count==0){loops.depth-=1;return .ok(false);}
     discard budget::prepay_until(fuel,deadline,at)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,merged,at,deadline,fuel)?;
     let usize target=position(unit);var usize i=0;while(i<count){let usize patched=ir::patch(ref mut unit.body,jumps[i],target,at)?;i+=1;}
-    let usize selected=branches::select(unit,state,paths,merged,at)?;
     let usize kills=state.kills;let usize generated=state.generated|(frame.generated^(frame.generated&kills));
     let usize required=state.required;
     if(frame.outer_tracking){

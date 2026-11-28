@@ -101,7 +101,7 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     let usize continuing=branches::save(paths,state,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
-    let usize reset=branches::select(unit,state,paths,entry,at)?;
+    let usize reset=branches::select_with_budget(unit,state,paths,entry,at,deadline,fuel)?;
     let usize failure_start=position(unit);
     let usize patched=ops::patch_case(unit,success.instruction,failure_start,at)?;
     let ops::Case failure=ops::case_value_with_budget(unit,state,subject,0,at,deadline,fuel)?;
@@ -114,7 +114,7 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
 
     // Only CASE's separately reached successful edge can restore these names
     // and live bits. select keeps the global allocation high-water mark.
-    let usize selected=branches::select(unit,state,paths,continuing,at)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,continuing,at,deadline,fuel)?;
     let usize continuation=position(unit);
     let usize skipped=ir::patch(ref mut unit.body,jump,continuation,at)?;
     return .ok(Expanded{.payload=success.payload,.exact=exact});

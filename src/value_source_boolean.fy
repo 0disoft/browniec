@@ -27,11 +27,11 @@ pub fn Result<usize,errors::Error> finish(ref mut values::Program unit,ref mut b
     let usize stored=ir::raw(ref mut unit.body,18,pending.slot,right,0,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let branches::Exit evaluated=branches::capture(paths,state,false,jump,at)?;
-    let usize selected=branches::select(unit,state,paths,pending.entry,at)?;
+    let usize selected=branches::select_with_budget(unit,state,paths,pending.entry,at,deadline,fuel)?;
     let usize target=unit.body.count;let usize patched=ir::patch(ref mut unit.body,pending.guard,target,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let branches::Exit skipped=branches::capture(paths,state,false,skip,at)?;
-    let bool joined=branches::join(unit,state,paths,ref evaluated,ref skipped,at)?;
+    let bool joined=branches::join_with_budget(unit,state,paths,ref evaluated,ref skipped,at,deadline,fuel)?;
     let usize freed=looping::release_with_budget(paths,flow,pending.pool,at,deadline,fuel)?;
     return ir::emit(ref mut unit.body,17,pending.slot,0,at);
 }

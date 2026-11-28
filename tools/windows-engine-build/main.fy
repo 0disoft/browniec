@@ -449,7 +449,9 @@ fn void typed_nested_lowering_fuel(){
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     // The final i32 literal also visits its existing catalog row.
-    var usize offered=cost-(budget::limit()-tail_fuel)-2;
+    // Restore the if entry, then select its only continuing arm.
+    let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
+    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-2;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
@@ -1047,7 +1049,8 @@ fn void typed_loop_edge_budget(bool leave){
     assert(loops::transfer(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19).is_ok);
 
     let usize batch=budget::limit();
-    let usize exact=if(leave){5*batch}else{2*batch};
+    let usize selection=2*capture_auth_checkpoints(ref unit,ref state,19)+16+2*81;
+    let usize exact=if(leave){5*batch+2*selection}else{2*batch+selection};
     var usize fuel=2*batch-1;
     assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
@@ -1116,6 +1119,37 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
+fn void typed_path_selection_budget(){
+    let usize at=19;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    var bindings::State state=bindings::empty();
+    let bindings::Snapshot entry=bindings::snapshot(ref state);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize exact=2*auth+16+2*81;
+    var usize fuel=exact-1;
+    assert(switch(bindings::select_path_with_budget(ref unit,ref mut state,ref entry,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(state.live==1 && state.next==1 && unit.body.count==1);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,2*auth+16+2);};
+    let bool expired=switch(bindings::select_path_with_budget(ref unit,ref mut state,ref entry,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==81 && state.live==1 && state.next==1 && unit.body.count==1);
+
+    fuel=exact;
+    assert(bindings::select_path_with_budget(ref unit,ref mut state,ref entry,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.live==0 && state.next==1 && unit.body.count==1);
+}
+
 fn void typed_tag_commit_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -1167,8 +1201,10 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     let usize auth=capture_auth_checkpoints(ref unit,ref state,19);
     // Four type internings, three setup proofs, and four CASE/TAG proofs.
     // Only TAG of the copied Buffer scans the view pins before moving.
-    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16;
-    let usize child_reads=11*100+19+13*auth+9+4+1;
+    // Restore the entry (four allocated slots) and right exit (six slots).
+    let usize selections=4*auth+(16-4)+(16-6);
+    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81;
+    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4;
     // Snapshot release precedes the final DROP in both traversals.
     let usize source_drop=auth+1;
     let bool during_release=!staged || stop==37;
@@ -1225,7 +1261,8 @@ fn void typed_loop_compile_budget(){
 
     let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
-    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0));
+    let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
+    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0)+2*selection);
 
     let ref u8[] transfer_tail=b"; /* trivia after transfer */ }}";
     let ref u8[] leaving=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){break; /* trivia after transfer */ }}";
@@ -1237,8 +1274,8 @@ fn void typed_loop_compile_budget(){
     assert(lexer::punctuation_metered(transfer_tail,ref mut transfer_cursor,125,0,ref mut transfer_fuel).is_ok);
     let usize suffix=budget::limit()-transfer_fuel;
     let usize empty_cleanup=scope_cleanup_fuel(0,0);
-    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup);
-    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup);
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection);
+    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection);
 }
 
 fn void typed_annotation_fuel(){
@@ -2589,6 +2626,7 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
+    typed_path_selection_budget();
     typed_tag_commit_budget();
     typed_buffer_copy_snapshot_budget(false,0,0);
     typed_buffer_copy_snapshot_budget(false,2,3);

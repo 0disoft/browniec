@@ -776,21 +776,36 @@ pub fn Result<usize,errors::Error> begin_alternative(ref values::Program unit,re
 // verifier remains the executable authority. Keep code/type allocations intact.
 pub fn Result<usize,errors::Error> select_path(ref values::Program unit,ref mut State current,
     ref Snapshot entry,usize at){
-    let usize checked=header(unit,current,at)?;let ref State prior=ref entry.state;
+    var usize fuel=budget::unlimited();
+    return select_path_with_budget(unit,current,entry,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> select_path_with_budget(ref values::Program unit,ref mut State current,
+    ref Snapshot entry,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,current,at,deadline,fuel)?;
+    let ref State prior=ref entry.state;
     if(prior.next>current.next || prior.names.function!=current.names.function ||
         prior.enforce_results!=current.enforce_results || prior.tracking!=current.tracking){return .err(invalid(at));}
-    var usize i=prior.next;while(i<16){if(((prior.live|prior.maybe)&bit(i))!=0){return .err(invalid(at));}i+=1;}
+    var usize i=prior.next;while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if(((prior.live|prior.maybe)&bit(i))!=0){return .err(invalid(at));}i+=1;
+    }
+    // One fixed copy covers 64 lexical rows, 16 view rows and the state header.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     var State staged=State{.names=locals::snapshot(ref prior.names),.bindings=prior.bindings,.views=prior.views,
         .next=current.next,.live=prior.live,.maybe=prior.maybe,.loop_roots=prior.loop_roots,.reads=prior.reads,.writes=prior.writes,.enforce_results=prior.enforce_results,.pending=prior.pending,
         .tracking=prior.tracking,.kills=prior.kills,.generated=prior.generated,.required=prior.required};
     staged.views.reserved=current.views.reserved;
-    let usize valid=header(unit,ref staged,at)?;
+    discard authenticate_with_budget(unit,ref staged,at,deadline,fuel)?;
     var usize seen=0;i=0;while(i<staged.names.count){
+        discard budget::visit(fuel,deadline,at)?;
         if(staged.names.begins[i]>staged.names.ends[i]){return .err(invalid(at));}
         if(staged.bindings[i]!=0){let usize id=checked_binding(unit,ref staged,i,at)?;
             if(id>=prior.next || (seen&bit(id))!=0){return .err(invalid(at));}seen|=bit(id);}
         i+=1;
     }
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     current.names=staged.names;current.bindings=staged.bindings;current.views=staged.views;current.live=staged.live;current.maybe=staged.maybe;current.loop_roots=staged.loop_roots;current.reads=staged.reads;current.writes=staged.writes;
     current.enforce_results=staged.enforce_results;current.pending=staged.pending;
     current.kills=staged.kills;current.generated=staged.generated;current.required|=staged.required;

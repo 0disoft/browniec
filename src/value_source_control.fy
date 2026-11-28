@@ -3,6 +3,7 @@ import value_source_bindings as bindings;
 import value_ir as values;
 import ir as ir;
 import errors as errors;
+import metadata_budget as budget;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -24,8 +25,13 @@ pub fn Result<usize,errors::Error> save(ref mut vec::Vec<bindings::Snapshot> pat
 }
 pub fn Result<usize,errors::Error> select(ref values::Program unit,ref mut bindings::State state,
     ref vec::Vec<bindings::Snapshot> paths,usize path,usize at){
+    var usize fuel=budget::unlimited();
+    return select_with_budget(unit,state,paths,path,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> select_with_budget(ref values::Program unit,ref mut bindings::State state,
+    ref vec::Vec<bindings::Snapshot> paths,usize path,usize at,usize deadline,ref mut usize fuel){
     if(path>=vec::len<bindings::Snapshot>(paths)){return .err(errors::make(3,at));}
-    return bindings::select_path(unit,state,vec::at<bindings::Snapshot>(paths,path),at);
+    return bindings::select_path_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,path),at,deadline,fuel);
 }
 pub fn usize mark(ref vec::Vec<bindings::Snapshot> paths){return vec::len<bindings::Snapshot>(paths);}
 pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> paths,usize mark,usize at){
@@ -57,13 +63,18 @@ fn Result<usize,errors::Error> target(ref mut values::Program unit,usize jump,us
 // allowed. Different surviving lexical names still reject through binder::merge.
 pub fn Result<bool,errors::Error> join(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref Exit left,ref Exit right,usize at){
+    var usize fuel=budget::unlimited();
+    return join_with_budget(unit,state,paths,left,right,at,0,ref mut fuel);
+}
+pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref Exit left,ref Exit right,usize at,usize deadline,ref mut usize fuel){
     if(left.terminal && right.terminal){return .ok(true);}
     if(left.terminal){
-        let usize selected=select(unit,state,paths,right.path,at)?;
+        let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
         let usize patched=target(unit,right.jump,at)?;return .ok(false);
     }
     if(right.terminal){
-        let usize selected=select(unit,state,paths,left.path,at)?;
+        let usize selected=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
         let usize patched=target(unit,left.jump,at)?;return .ok(false);
     }
     if(left.path>=mark(paths) || right.path>=mark(paths)){return .err(errors::make(3,at));}
@@ -77,16 +88,16 @@ pub fn Result<bool,errors::Error> join(ref mut values::Program unit,ref mut bind
     }
     let usize common=(a_live&b_live)|roots;
     if(a_live==b_live && a_maybe==b_maybe){
-        let usize selected=select(unit,state,paths,right.path,at)?;
+        let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
         let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,left.path),at)?;
         let usize a=target(unit,left.jump,at)?;let usize b=target(unit,right.jump,at)?;
         return .ok(false);
     }
-    let usize selected_left=select(unit,state,paths,left.path,at)?;
+    let usize selected_left=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
     let usize a=target(unit,left.jump,at)?;let usize trimmed_left=trim(unit,state,common,at)?;
     let usize normalized=save(paths,state,at)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
-    let usize selected_right=select(unit,state,paths,right.path,at)?;
+    let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
     let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at)?;
     let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,normalized),at)?;
     let usize end=unit.body.count;let usize patched=ir::patch(ref mut unit.body,skip,end,at)?;
