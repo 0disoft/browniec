@@ -1150,6 +1150,45 @@ fn void typed_path_selection_budget(){
     assert(fuel==0 && state.live==0 && state.next==1 && unit.body.count==1);
 }
 
+fn void typed_path_merge_budget(){
+    let usize at=19;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    var bindings::State state=bindings::empty();
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    // Each predecessor has one anonymous Buffer and a view of that Buffer.
+    state.live=1;state.views.origins[0]=1;
+    let bindings::Snapshot left=bindings::snapshot(ref state);
+    state.live=2;state.views.origins[0]=2;state.views.retained=1;
+    let usize before=unit.body.count;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize inspections=14+32+200;
+    let usize exact=3*auth+inspections+4*81+16;
+    var usize fuel=exact-1;
+    assert(switch(bindings::merge_with_budget(ref unit,ref mut state,ref left,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(state.live==2 && state.maybe==0 && state.views.origins[0]==2 && unit.body.count==before);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,3*auth+inspections+5);};
+    let bool expired=switch(bindings::merge_with_budget(ref unit,ref mut state,ref left,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==81 && state.live==2 && state.maybe==0 && unit.body.count==before);
+    assert(view_bindings::local_roots(ref state.views,0)==2 && view_bindings::retained_roots(ref state.views,0)==2);
+
+    fuel=exact;
+    assert(bindings::merge_with_budget(ref unit,ref mut state,ref left,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.live==0 && state.maybe==3 && state.next==2 && unit.body.count==before);
+    assert(view_bindings::local_roots(ref state.views,0)==3 && view_bindings::retained_roots(ref state.views,0)==2);
+}
+
 fn void typed_tag_commit_budget(){
     let usize at=19;
     let usize deadline=100000000;
@@ -1203,8 +1242,10 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     // Only TAG of the copied Buffer scans the view pins before moving.
     // Restore the entry (four allocated slots) and right exit (six slots).
     let usize selections=4*auth+(16-4)+(16-6);
-    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81;
-    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4;
+    // Merge the left exit (five slots), including both view shape proofs.
+    let usize merging=3*auth+(16-5)+32+200;
+    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81+merging+4*81+16;
+    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4+merging+5;
     // Snapshot release precedes the final DROP in both traversals.
     let usize source_drop=auth+1;
     let bool during_release=!staged || stop==37;
@@ -1274,7 +1315,9 @@ fn void typed_loop_compile_budget(){
     assert(lexer::punctuation_metered(transfer_tail,ref mut transfer_cursor,125,0,ref mut transfer_fuel).is_ok);
     let usize suffix=budget::limit()-transfer_fuel;
     let usize empty_cleanup=scope_cleanup_fuel(0,0);
-    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection);
+    // The break edge joins the condition's false edge before the final restore.
+    let usize merge=3*(empty_cleanup-33)+16+32+200+4*81+16;
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection+merge);
     expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection);
 }
 
@@ -2627,6 +2670,7 @@ fn i32 main(){
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
     typed_path_selection_budget();
+    typed_path_merge_budget();
     typed_tag_commit_budget();
     typed_buffer_copy_snapshot_budget(false,0,0);
     typed_buffer_copy_snapshot_budget(false,2,3);

@@ -192,7 +192,7 @@ pub fn Result<bool,errors::Error> post_with_budget(ref mut values::Program unit,
         let usize saved=loops.paths[pc];if(saved==0 || saved>branches::mark(paths)){return .err(invalid(at));}
         discard budget::prepay_until(fuel,deadline,at)?;
         if(!any){let usize selected=branches::select_with_budget(unit,state,paths,saved-1,at,deadline,fuel)?;any=true;}
-        else{let usize merged=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,saved-1),at)?;}
+        else{let usize merged=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,saved-1),at,deadline,fuel)?;}
         let usize patched=ir::patch(ref mut unit.body,pc,target,at)?;
         loops.owners[pc]=0;loops.paths[pc]=0;
     }pc+=1;}return .ok(any);
@@ -528,7 +528,7 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
         discard trim(unit,state,common,at,deadline,fuel)?;
         discard budget::prepay_until(fuel,deadline,at)?;
         if(merged==128){merged=branches::save(paths,state,at)?;}
-        else{let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,merged),at)?;
+        else{let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,merged),at,deadline,fuel)?;
             // Keep the joined summary in its pool slot, outside recursive frames.
             let bindings::Snapshot snapshot=bindings::snapshot(state);
             let ref mut bindings::Snapshot stored=vec::at_mut<bindings::Snapshot>(paths,merged);stored.state=snapshot.state;

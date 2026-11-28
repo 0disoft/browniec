@@ -89,7 +89,7 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     let usize common=(a_live&b_live)|roots;
     if(a_live==b_live && a_maybe==b_maybe){
         let usize selected=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
-        let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,left.path),at)?;
+        let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,left.path),at,deadline,fuel)?;
         let usize a=target(unit,left.jump,at)?;let usize b=target(unit,right.jump,at)?;
         return .ok(false);
     }
@@ -99,7 +99,7 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
     let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at)?;
-    let usize matched=bindings::merge(unit,state,vec::at<bindings::Snapshot>(paths,normalized),at)?;
+    let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,normalized),at,deadline,fuel)?;
     let usize end=unit.body.count;let usize patched=ir::patch(ref mut unit.body,skip,end,at)?;
     return .ok(false);
 }

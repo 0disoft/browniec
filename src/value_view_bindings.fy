@@ -107,8 +107,20 @@ pub fn Result<usize,errors::Error> inferred(ref mut State state,ref usize[] poss
 // on one path loses no permission; an unretained occurrence on any path wins.
 // Names, reservations and the live pattern stay exact.
 pub fn Result<usize,errors::Error> merge(ref mut State state,ref State other,usize at){
-    let usize a=validate(state,at)?;let usize b=validate(other,at)?;
+    var usize fuel=budget::unlimited();
+    return merge_with_budget(state,other,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> merge_with_budget(ref mut State state,ref State other,
+    usize at,usize deadline,ref mut usize fuel){
+    let usize a=validate_with_budget(state,at,deadline,fuel)?;
+    discard validate_with_budget(other,at,deadline,fuel)?;
+    // Shape compares the header, 16 descriptors and 64 lexical entries.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     if(!same_shape(state,other)){return .err(invalid(at));}
+    // Admit all 16 bounded descriptor updates before writing any of them.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,15,at)?;
     var usize i=0;while(i<16){if(state.origins[i]!=0){
         let usize left=mask_of(state,i);let usize right=mask_of(other,i);
         let usize ra=retained_mask_of(state,i);let usize rb=retained_mask_of(other,i);

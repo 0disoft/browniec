@@ -816,37 +816,61 @@ pub fn Result<usize,errors::Error> select_path_with_budget(ref values::Program u
 // are normalized by the control layer. Retention governs lexical extension at
 // the frontend, not immediate full-expression view dependencies at this join.
 pub fn Result<usize,errors::Error> merge(ref values::Program unit,ref mut State state,ref Snapshot other,usize at){
-    let usize checked=header(unit,state,at)?;let ref State prior=ref other.state;
+    var usize fuel=budget::unlimited();
+    return merge_with_budget(unit,state,other,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> merge_with_budget(ref values::Program unit,ref mut State state,
+    ref Snapshot other,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    let ref State prior=ref other.state;
     if(prior.next>state.next || prior.names.count!=state.names.count || prior.names.function!=state.names.function ||
         prior.names.pending_places!=state.names.pending_places ||
         prior.reads!=state.reads || prior.writes!=state.writes || prior.loop_roots!=state.loop_roots ||
         prior.enforce_results!=state.enforce_results || prior.tracking!=state.tracking){return .err(invalid(at));}
+    // Snapshot copies cover the lexical rows, view descriptors and header.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     var State staged=State{.names=locals::snapshot(ref prior.names),.bindings=prior.bindings,.views=prior.views,
         .next=state.next,.live=prior.live,.maybe=prior.maybe,.loop_roots=prior.loop_roots,.reads=prior.reads,.writes=prior.writes,.enforce_results=prior.enforce_results,.pending=prior.pending,
         .tracking=prior.tracking,.kills=prior.kills,.generated=prior.generated,.required=prior.required};
-    let usize valid=header(unit,ref staged,at)?;
+    discard authenticate_with_budget(unit,ref staged,at,deadline,fuel)?;
     var usize slot_id=prior.next;while(slot_id<16){
+        discard budget::visit(fuel,deadline,at)?;
         if(((prior.live|prior.maybe)&bit(slot_id))!=0){return .err(invalid(at));}slot_id+=1;
     }
     var usize i=0;while(i<state.names.count){
+        discard budget::visit(fuel,deadline,at)?;
         if(prior.bindings[i]!=state.bindings[i] || prior.names.begins[i]!=state.names.begins[i] ||
             prior.names.ends[i]!=state.names.ends[i] || prior.names.registers[i]!=state.names.registers[i] ||
             prior.names.mutable[i]!=state.names.mutable[i]){return .err(invalid(at));}i+=1;
     }
-    // Merge descriptors into scratch so every late rejection is atomic.
-    var views::State joined=state.views;
-    let usize merged_views=views::merge(ref mut joined,ref prior.views,at)?;
-    var usize roots=0;i=0;while(i<16){roots|=views::local_roots(ref joined,i);i+=1;}
+    // Keep the descriptor merge private until the joined ledger authenticates.
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
+    staged.views=state.views;
+    discard views::merge_with_budget(ref mut staged.views,ref prior.views,at,deadline,fuel)?;
+    var usize roots=0;i=0;while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        roots|=views::local_roots(ref staged.views,i);i+=1;
+    }
     let usize changed=(state.live^prior.live)|(state.maybe^prior.maybe);
     if((changed&roots)!=changed){return .err(invalid(at));}
-    i=0;while(i<16){if((changed&bit(i))!=0 &&
-        (named_owner(state,i) || named_owner(ref staged,i) ||
-        unit.catalog.nodes[values::type_id(unit,i)].kind!=4)){return .err(invalid(at));}i+=1;}
+    i=0;while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if((changed&bit(i))!=0){
+            // The lexical tables are equal, so one scan excludes named roots.
+            discard budget::charge(fuel,state.names.count,at)?;
+            if(named_owner(state,i) || unit.catalog.nodes[values::type_id(unit,i)].kind!=4){return .err(invalid(at));}
+        }
+        i+=1;
+    }
     let usize definite=state.live&prior.live;
     staged.live=definite;staged.maybe=(state.live|state.maybe|prior.live|prior.maybe)^definite;
-    staged.views=joined;staged.pending|=state.pending;
+    staged.pending|=state.pending;
     staged.kills&=state.kills;staged.generated|=state.generated;staged.required|=state.required;
-    let usize authenticated=header(unit,ref staged,at)?;
+    discard authenticate_with_budget(unit,ref staged,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,80,at)?;
     state.views=staged.views;state.live=staged.live;state.maybe=staged.maybe;
     state.pending=staged.pending;state.kills=staged.kills;
     state.generated=staged.generated;state.required=staged.required;return .ok(state.live);
