@@ -125,8 +125,17 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==36){w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,w.at));
 }
 
-fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref mut Copy w,usize deadline,ref mut usize fuel){var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,w.at)?;let bool done=advance(unit,state,paths,flow,w,ref mut meter)?;if(w.request!=0){let bool serviced=service_with_budget(unit,state,paths,flow,w,deadline,fuel)?;}}return prepared(w);}
+fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref mut Copy w,usize deadline,ref mut usize fuel){
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        discard budget::prepay_until(fuel,deadline,w.at)?;
+        discard budget::reset(ref mut meter,w.at)?;
+        discard advance(unit,state,paths,flow,w,ref mut meter)?;
+        if(w.request!=0){discard service_with_budget(unit,state,paths,flow,w,deadline,fuel)?;}
+    }
+    return prepared(w);
+}
 pub fn Result<context::Value,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,borrows::Reference source,usize exact,usize at,usize deadline,ref mut usize fuel){
     var Copy w=copying(source.slot,false,source.temporary,exact,at,source,true);return drain(unit,state,paths,flow,ref mut w,deadline,fuel);}
 pub fn Result<context::Value,errors::Error> finish_view(ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize source,usize exact,usize at,usize deadline,ref mut usize fuel){

@@ -1069,7 +1069,7 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
-fn void typed_buffer_copy_snapshot_budget(bool staged,bool expires){
+fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
     unit.body.function_count=1;
@@ -1082,19 +1082,24 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,bool expires){
     };
     var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var loops::State flow=loops::empty();
-    let usize deadline=if(expires){100000000}else{0};
+    let usize deadline=if(stop!=0){100000000}else{0};
     let usize batch=budget::limit();
-    var usize fuel=2*batch;
-    if(expires){unsafe{bc_typed_test_expire_on_read(deadline,2);};}
+    // The staged copy admits all 37 services and the two snapshot cleanup batches.
+    let usize stages=if(staged){39}else{2};
+    var usize fuel=stages*batch;
+    let usize before_copy=unit.body.count;
+    let usize reads=state.reads;
+    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop);};}
     let Result<context::Value,errors::Error> result=if(staged){
         buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
     }else{
         buffer_copy::finish_raw(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
     };
-    if(expires){
+    if(stop!=0){
         unsafe{bc_typed_test_restore_clock();};
         assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-        assert(fuel==batch && vec::len<bindings::Snapshot>(ref paths)==3);
+        assert(fuel==(stages-stop+1)*batch && vec::len<bindings::Snapshot>(ref paths)==snapshots);
+        if(staged && stop==2){assert(unit.body.count==before_copy && state.reads==reads);}
     }else{
         assert(result.is_ok && fuel==0 && vec::len<bindings::Snapshot>(ref paths)==0);
     }
@@ -1537,10 +1542,12 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
-    typed_buffer_copy_snapshot_budget(false,false);
-    typed_buffer_copy_snapshot_budget(false,true);
-    typed_buffer_copy_snapshot_budget(true,false);
-    typed_buffer_copy_snapshot_budget(true,true);
+    typed_buffer_copy_snapshot_budget(false,0,0);
+    typed_buffer_copy_snapshot_budget(false,2,3);
+    typed_buffer_copy_snapshot_budget(true,0,0);
+    typed_buffer_copy_snapshot_budget(true,2,0);
+    typed_buffer_copy_snapshot_budget(true,37,3);
+    typed_buffer_copy_snapshot_budget(true,39,0);
     typed_loop_edge_budget(true);
     typed_loop_edge_budget(false);
     typed_loop_transfer_cleanup_budget(true,false);
