@@ -13,6 +13,10 @@ import std::process as process;
 import std::io as io;
 import value_source as value_source;
 import value_program as value_program;
+import value_invocation as invocation;
+import array_list_vm as list_vm;
+import place_dispatch as place_vm;
+import compiler as compiler;
 import value_frame_layout as frame_layout;
 import runtime_program_memory as memory;
 import runtime_clock as clock;
@@ -3271,6 +3275,59 @@ fn void typed_frame_layout_fuel(){
     assert(frame_layout::retain_metered(ref catalog,ref empty,ref empty,16,0,ref mut fuel).is_ok && fuel==0);
 }
 
+// Use ordinary lowering for the array syntax, then admit the result through
+// the typed Program verifier without adding any typed slot metadata.
+fn values::Program typed_scratch_candidate(){
+    let ref u8[] guest=b"module main;fn i32 main(){var i32[2] a=[20,21];a[1]+=1;return a[0]+a[1];}";
+    let ir::Program body=switch(compiler::compile(guest)){
+        case .ok(v):{v}case .err(_):{assert(false);ir::empty()}
+    };
+    return values::Program{.body=body,.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+}
+fn void typed_scratch_reuse(){
+    let values::Program unit=typed_scratch_candidate();
+    let value_program::Program retained=switch(value_program::retain(ref unit)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let ref value_program::Scratch scratch=value_program::scratch(ref retained);
+    let list_vm::Requirement list=switch(list_vm::requirement(ref unit.body)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let place_vm::Requirement place=switch(place_vm::requirement(ref unit.body)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(scratch.list.length==2 && scratch.list.bytes==8 && scratch.list.cost>0);
+    assert(scratch.list.length==list.length && scratch.list.bytes==list.bytes && scratch.list.cost==list.cost);
+    assert(scratch.place.width==1 && scratch.place.cost==place.cost && scratch.place.cost>0);
+    assert(scratch.place.aggregate==place.aggregate && scratch.place.slices==place.slices && scratch.place.records==place.records);
+    let usize fixed=switch(invocation::fixed_reservation(ref retained)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize program=checked_id(engine::retain_values(ref mut e,retained));
+    let usize first=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize second=checked_id(engine::create_instance(ref mut e,program,4000000));
+    let usize heap=1048576;
+    let engine::Event first_ready=checked_event(engine::prepare_value_instance(ref mut e,first,heap));
+    assert(first_ready.kind==4 && instance_bytes(ref e)==fixed+heap);
+    let engine::Event second_ready=checked_event(engine::prepare_value_instance(ref mut e,second,heap));
+    assert(second_ready.kind==4 && first_ready.remaining==second_ready.remaining);
+    assert(instance_bytes(ref e)==2*(fixed+heap));
+    var engine::Event left=first_ready;
+    var usize steps=0;
+    while(left.kind==4 && steps<64){
+        left=checked_event(engine::step_instance(ref mut e,first,1));
+        steps+=1;
+    }
+    assert(left.kind==1 && left.value==42 && instance_bytes(ref e)==fixed+heap);
+    let engine::Event right=checked_event(engine::step_instance(ref mut e,second,64));
+    assert(right.kind==1 && right.value==42 && right.remaining==left.remaining && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,first).is_ok && engine::destroy_instance(ref mut e,second).is_ok);
+    assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
+    assert(engine::destroy(ref mut e).is_ok);
+}
+
 fn void typed_retention_fuel(){
     var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3922,6 +3979,7 @@ fn i32 main(){
     typed_origin_deadline();
     typed_frame_layout_fuel();
     typed_retention_fuel();
+    typed_scratch_reuse();
     typed_proof_classification_fuel();
     typed_catalog_fuel();
     typed_structural_proof_fuel();
