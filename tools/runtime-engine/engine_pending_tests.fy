@@ -82,8 +82,19 @@ fn Result<machine::Machine,u8> prepared(ref programs::Program p,ref inputs::Snap
     let usize frame_bytes=if(has_calls){35072}else{2192};
     assert(machine::core_heap_bytes(ref m)==engine::pending_core_stride()+frame_bytes+machine::copy_plan_bytes(has_calls));
     rejected_seal(ref mut m);
-    var usize setup_calls=0;while(machine::observe(ref m).lifecycle.phase<5){assert(setup_calls<2048);
-        let machine::Meta step=tick(ref mut m,p,input,1)?;assert(step.phase==1);setup_calls+=1;}
+    var usize setup_calls=0;var usize core_calls=0;
+    var machine::Meta current=initial;
+    while(current.lifecycle.phase<5){
+        assert(setup_calls<2048);
+        let machine::Meta step=tick(ref mut m,p,input,1)?;assert(step.phase==1);
+        if(current.lifecycle.phase==3){
+            assert(current.lifecycle.index==core_calls && step.lifecycle.index==core_calls+1);
+            assert(step.remaining==current.remaining && step.cursor.metadata.last==4096);
+            core_calls+=1;assert(step.lifecycle.phase==if(core_calls==48){4}else{3});
+        }
+        current=step;setup_calls+=1;
+    }
+    assert(core_calls==48);
     return .ok(m);
 }
 // Exactly one native call returns to its caller; no hidden completion loop.

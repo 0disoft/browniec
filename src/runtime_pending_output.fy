@@ -171,7 +171,7 @@ fn u32 pending_setup_inner(ref output_programs::Program p,ref input_bytes::Snaps
 }
 fn u32 pending_core_setup_inner(ref mut machines::Meta m,ref mut machines::Core core,usize quantum){
     var pending_cursors::Cursor cursor=m.cursor;var pending_cursors::Stats statistics=m.stats;
-    if(m.phase!=1 || m.lifecycle.phase!=3 || m.lifecycle.index>=49){return 5;}
+    if(m.phase!=1 || m.lifecycle.phase!=3 || m.lifecycle.index>=machines::core_setup_steps()){return 5;}
     if(!pending_cursors::begin(ref mut statistics,quantum).is_ok){return 5;}reset_counters(ref mut cursor);
     if(!metadata_budget::reset(ref mut cursor.metadata,0).is_ok){return 5;}
     if(!metadata_budget::admit(ref mut cursor.metadata,4096,0).is_ok){return 5;}

@@ -35,18 +35,19 @@ pub struct Copies { Token[8] tokens; usize count; }
 pub struct CallArgument { Token source; u8 element; usize length; usize record; }
 pub enum Error { Token; Owners; State; Type; Length; Metadata; Overflow; Quota; Bounds; Alignment; Value; }
 
-pub fn Table empty(usize limit) {
-    return Table { .slots = [Owner { .generation = 1, .occupied = false, .live = false,
+fn Owner fresh(usize generation) {
+    return Owner { .generation = generation, .occupied = false, .live = false,
         .reading = false, .writing = false, .read_generation = 1,
-        .mark = 0, .base = 0, .end = 0, .element = 0, .length = 0, .record = 0, .alignment = 0 }; 16],
+        .mark = 0, .base = 0, .end = 0, .element = 0, .length = 0, .record = 0, .alignment = 0 };
+}
+pub fn Table empty(usize limit) {
+    return Table { .slots = [fresh(1); 16],
         .order = [0; 16], .depth = 0, .arena = storage::empty(limit) };
 }
 // Generation zero is already excluded by every owner admission path.
-pub fn Table empty_with_slots(usize capacity,usize slots){
-    var Table table=empty(capacity);
-    var usize i=slots;
-    while(i<16){table.slots[i].generation=0;i+=1;}
-    return table;
+pub fn void initialize_slot(ref mut Table table,usize index,usize slots,usize capacity){
+    table.slots[index]=fresh(if(index<slots){1}else{0});
+    if(index==0){table.arena=storage::empty(capacity);}
 }
 
 fn Error storage_error(storage::Error error) {

@@ -14,6 +14,9 @@ fn runtime::Held unused(){
         .exclusive=false,.close_parent=false,.drop=false,.depth=0,.frame=0,.active=false};
 }
 pub fn State empty(){return State{.held=[unused();47],.locations=[512;47],.parents=[512;47]};}
+pub fn void initialize_slot(ref mut State state,usize index){
+    state.held[index]=unused();state.locations[index]=512;state.parents[index]=512;
+}
 pub fn usize find(ref State state,usize location){
     var usize i=0;while(i<47){if(state.held[i].active && state.locations[i]==location){return i;}i+=1;}return 47;
 }

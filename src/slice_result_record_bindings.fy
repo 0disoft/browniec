@@ -8,6 +8,9 @@ import struct_vm as records;
 pub struct State { owners::Token[16] tokens; usize[16] locations; }
 fn owners::Token none(){return owners::Token{.slot=0,.generation=0};}
 pub fn State empty(){return State{.tokens=[none();16],.locations=[512;16]};}
+pub fn void initialize_slot(ref mut State state,usize index){
+    state.tokens[index]=none();state.locations[index]=512;
+}
 pub fn owners::Token get(ref State state,usize location){
     var usize i=0;while(i<16){if(state.tokens[i].generation!=0 && state.locations[i]==location){return state.tokens[i];}i+=1;}
     return none();

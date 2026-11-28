@@ -59,6 +59,10 @@ pub fn void initialize(ref mut Frames bindings,ref runtime::State state){
     bindings.records=records::empty();bindings.loans=loans::empty();bindings.frame=0;
 }
 // Already-zero native storage; split the nonzero sentinels into small stages.
+pub fn void initialize_binding_slot(ref mut Frames bindings,usize index){
+    if(index<16){records::initialize_slot(ref mut bindings.records,index);}
+    if(index<47){loans::initialize_slot(ref mut bindings.loans,index);}
+}
 pub fn void initialize_chunk(ref mut Frames bindings,usize chunk){
     assert(chunk<17);let slices::Ticket missing=none();
     if(chunk<8){var usize i=chunk*32;let usize end=i+32;
@@ -71,7 +75,6 @@ pub fn void initialize_chunk(ref mut Frames bindings,usize chunk){
     }
     var usize i=0;while(i<32){bindings.results[i]=missing;bindings.functions[i]=16;
         bindings.maps[i]=32;bindings.destinations[i]=128;bindings.identities[i]=128;i+=1;}
-    bindings.records=records::empty();bindings.loans=loans::empty();bindings.frame=0;
 }
 // The driver checks bounds before runtime::enter. Failure never publishes a
 // result; its invocation cleanup drains any entered native transaction.

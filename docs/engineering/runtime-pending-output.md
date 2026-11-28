@@ -49,6 +49,13 @@ bytes and never grows after construction. This also removes the unused seven
 slots of the SDK Vec minimum capacity. The native layout contract checks the
 actual Core and Machine definitions, bank element/counts and typed projections.
 
+Typed Core initialization takes 48 batches. The first 16 initialize at most
+one owner slot, one ticket slot and one record binding each, alongside their
+authority and loan receipt rows. Each sparse loan receipt is initialized in
+its own batch. The existing frame batches still install the register and
+frame sentinels before entry. No typed Core initialization batch spends guest
+Fuel or allocates storage.
+
 The pinned MIR builder needs a source call to retain the native initializer.
 A separate cold type witness is guarded by `sizeof(Core) == 0`, which cannot be
 true. The actual prepare/resume/drop paths never construct a by-value Core.

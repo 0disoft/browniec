@@ -225,13 +225,16 @@ fn Result<bytes::Buffer,errors::Error> reserve_bytes(usize count){
 // All Core bytes are zero before entering here. Inactive work banks deliberately
 // stay zero-cold: their begin APIs initialize every used field before reading it.
 // No empty() constructor materializes a second large metadata/catalog bank.
+pub fn usize core_setup_steps(){return 48;}
 pub fn bool initialize_staged(ref mut Core core,usize index,usize capacity,slice_result_cursor::Limits limits){
-    assert(index<49);
+    assert(index<core_setup_steps());
+    slice_result_frames::initialize_binding_slot(ref mut core.bindings,index);
+    if(index<16){
+        slices::initialize_slot(ref mut core.runtime.runtime.pool,index,limits.descriptors);
+        owners::initialize_slot(ref mut core.runtime.runtime.owners,index,limits.owners as usize,capacity);
+    }
     if(index<31){authority::reset_cleanup_entry(ref mut core.runtime.runtime.authority,index);return false;}
-    if(index==31){core.runtime.runtime.pool=slices::empty_with_slots(if(limits.descriptors>16){16}else{limits.descriptors});
-        core.runtime.runtime.owners=owners::empty_with_slots(capacity,limits.owners as usize);
-        return false;}
-    slice_result_frames::initialize_chunk(ref mut core.bindings,index-32);return index==48;
+    slice_result_frames::initialize_chunk(ref mut core.bindings,index-31);return index+1==core_setup_steps();
 }
 
 pub fn Core cold_core(){
