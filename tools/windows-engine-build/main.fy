@@ -273,25 +273,45 @@ fn void typed_legacy_cleanup(){
     var slice_sites::Bindings sites=slice_sites::empty();
     var slice_frames::Frames frames=slice_frames::empty();
     var slice_context::Cleanup work=slice_context::idle_cleanup();
-    // A stale later ticket must fail before the first valid lease is retired.
-    loan.pool.slots[1].lease.generation+=1;
-    assert(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
-        ref mut frames,ref mut loan,ref mut state,64).is_ok);
+    // Prove the two extents and all 16 membership rows before visiting tickets.
+    // A late duplicate writer must fail before ending any valid lease.
+    let array_slices::Slot vacant=loan.pool.slots[15];
+    let array_slices::Slot exclusive=loan.pool.slots[2];
+    loan.pool.slots[15]=exclusive;
+    var usize i=0;
+    while(i<34){
+        assert(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+            ref mut frames,ref mut loan,ref mut state,64).is_ok);i+=1;
+    }
+    assert(work.phase==3 && work.index==15 && work.final_tickets==5);
     assert(!slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
         ref mut frames,ref mut loan,ref mut state,64).is_ok);
-    assert(array_slices::live_count(ref loan.pool)==3 && work.index==1 && work.final_tickets==1);
+    assert(array_slices::live_count(ref loan.pool)==4 && state.owners.slots[root.slot].reading &&
+        state.owners.slots[writer.slot].writing);
+    loan.pool.slots[15]=vacant;
+    work=slice_context::idle_cleanup();
+
+    // A stale later ticket must also fail before ending the first session.
+    loan.pool.slots[1].lease.generation+=1;
+    i=0;
+    while(i<20){
+        assert(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+            ref mut frames,ref mut loan,ref mut state,64).is_ok);i+=1;
+    }
+    assert(!slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
+        ref mut frames,ref mut loan,ref mut state,64).is_ok);
+    assert(array_slices::live_count(ref loan.pool)==3 && work.phase==3 && work.index==1 && work.final_tickets==1);
     assert(state.owners.slots[root.slot].reading && state.owners.slots[writer.slot].writing);
     loan.pool.slots[1].lease.generation-=1;
-    var usize i=1;
-    while(i<64){
+    while(i<83){
         assert(switch(slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
             ref mut frames,ref mut loan,ref mut state,64)){
-            case .ok(done):{done==(i==63)}case .err(_):{false}
+            case .ok(done):{done==(i==82)}case .err(_):{false}
         });
-        if(i>=15){assert(work.final_tickets==5);}
-        assert(array_slices::live_count(ref loan.pool)==(if(i<29){3}else if(i==29){2}else if(i==30){1}else{0}));
-        assert(state.owners.slots[root.slot].reading==(i<31));
-        assert(state.owners.slots[writer.slot].writing==(i<29));
+        if(i>=34){assert(work.final_tickets==5);}
+        assert(array_slices::live_count(ref loan.pool)==(if(i<48){3}else if(i==48){2}else if(i==49){1}else{0}));
+        assert(state.owners.slots[root.slot].reading==(i<50));
+        assert(state.owners.slots[writer.slot].writing==(i<48));
         i+=1;
     }
     assert(slice_context::ready(ref authority,ref calls,ref sites,ref loan,ref frames).is_ok);
@@ -4106,8 +4126,9 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
-    // The input root reuses the proof from closing its final view.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,136);
+    // The input root reuses the proof from closing its final view. Legacy
+    // cleanup also checks its empty arena header and 16 owner rows.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,153);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);

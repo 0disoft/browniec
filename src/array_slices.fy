@@ -41,8 +41,8 @@ fn Result<usize, owners::Error> validate(ref Pool pool, ref owners::Table table,
     }
     return .ok(count);
 }
-// Private staged cleanup preflight. Each visit authenticates one descriptor.
-pub fn Result<usize, owners::Error> inspect_cleanup_slot(ref Pool pool,
+// Atomic callers reauthenticate the owner table for each live descriptor.
+fn Result<usize, owners::Error> inspect_cleanup_slot(ref Pool pool,
     ref owners::Table table, usize capacity, usize index) {
     if (index >= 16) { return .err(.State); }
     let Slot entry = pool.slots[index];
@@ -198,12 +198,6 @@ pub fn Result<usize, owners::Error> close(ref mut Pool pool, Ticket ticket,
     ref mut owners::Table table, usize capacity) {
     let usize index = resolve(pool, ticket, table, capacity)?;
     return close_prepared(pool, index, table, capacity);
-}
-// Reverse cleanup can record each root's final ticket during preflight.
-pub fn Result<usize, owners::Error> close_planned_cleanup_slot(ref mut Pool pool, Ticket ticket,
-    ref mut owners::Table table, usize capacity, bool last) {
-    let usize index = lookup(pool, ticket)?;
-    return close_validated_slot(pool, index, table, capacity, last);
 }
 // The caller authenticated this live slot and the entire pool. Retiring one
 // slot preserves every remaining descriptor: only the last reader ends its

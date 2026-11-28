@@ -28,46 +28,72 @@ pub fn Result<i64,errors::Error> finish(ref mut sites::Bindings child_sites,ref 
     return adapter::finish(child_sites,call_sites,receipts,frames,loan,arrays,buffer,outcome);
 }
 
-// The sole invocation owner has stopped dispatch. Validate the entire pool
-// before ending any session, then reuse that proof during retirement.
+// The sole invocation owner has stopped dispatch. Prove the owner table and
+// ticket pool before ending any session. During the root proof, the low bits
+// track allocation membership and the high bits track open sessions.
 pub struct Cleanup { usize index; u8 phase; usize seen_roots; usize final_tickets; }
 pub fn Cleanup idle_cleanup(){return Cleanup{.index=0,.phase=0,.seen_roots=0,.final_tickets=0};}
+fn Result<usize,errors::Error> cleanup_count(Result<usize,owners::Error> result){
+    return switch(result){case .ok(v):{.ok(v)}case .err(e):{.err(arrays::failure(e,0))}};
+}
+fn Result<bool,errors::Error> prove_cleanup(ref mut Cleanup work,ref owners::Table table,ref slices::Pool pool,usize capacity){
+    let usize one=1;
+    if(work.phase==0){
+        let usize depth=cleanup_count(owners::begin_root_cleanup(table,capacity))?;
+        work.phase=if(depth==0){2}else{1};return .ok(false);
+    }
+    if(work.phase==1){
+        let usize slot=cleanup_count(owners::inspect_cleanup_order(table,work.index))?;
+        let usize bit=one<<slot;
+        if((work.seen_roots&bit)!=0){return .err(errors::make(5,0));}
+        work.seen_roots|=bit;work.index+=1;
+        if(work.index==table.depth){work.phase=2;work.index=0;}
+        return .ok(false);
+    }
+    if(work.index>=16){return .err(errors::make(5,0));}
+    if(work.phase==2){
+        let usize bit=one<<work.index;
+        let usize leased=cleanup_count(owners::inspect_cleanup_member(table,work.index,(work.seen_roots&bit)!=0))?;
+        if(leased!=0){work.seen_roots|=bit<<16;}
+        work.index+=1;
+        if(work.index==16){work.phase=3;work.index=0;work.seen_roots>>=16;}
+        return .ok(false);
+    }
+    let slices::Slot ticket=pool.slots[work.index];
+    var usize missing=work.seen_roots;var usize final_tickets=work.final_tickets;
+    if(ticket.live){
+        if(ticket.generation==0){return .err(errors::make(5,0));}
+        let usize slot=cleanup_count(owners::inspect_proved_cleanup_lease(table,ticket.lease,ref ticket.view,ticket.exclusive))?;
+        let usize bit=one<<slot;
+        if((missing&bit)!=0){missing^=bit;final_tickets|=one<<work.index;}
+        else if(ticket.exclusive){return .err(errors::make(5,0));}
+    }else if(ticket.exclusive){return .err(errors::make(5,0));}
+    if(work.index==15 && missing!=0){return .err(errors::make(5,0));}
+    work.seen_roots=missing;work.final_tickets=final_tickets;work.index+=1;
+    if(work.index==16){
+        if(final_tickets!=0){work.phase=4;}else{work.phase=5;work.index=0;}
+    }
+    return .ok(false);
+}
 pub fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut sites::Bindings child_sites,
     ref mut calls::Bindings call_sites,ref mut authority::State receipts,ref mut shared::Frames frames,
     ref mut loans::State loan,ref mut arrays::State state,usize capacity){
-    if(work.phase==0){
-        let usize checked=switch(slices::inspect_cleanup_slot(ref loan.pool,ref state.owners,capacity,work.index)){
-            case .ok(v):{v}case .err(e):{return .err(arrays::failure(e,0));}
-        };
-        if(checked!=0){
-            // Inspection proved the live owner identity. The first ticket per
-            // root is the last one to retire in reverse order.
-            let usize one=1;
-            let usize root=one<<loan.pool.slots[work.index].view.root.slot;
-            if((work.seen_roots&root)==0){work.final_tickets|=one<<work.index;}
-            work.seen_roots|=root;
-        }
-        work.index+=1;
-        if(work.index==16){
-            if(work.final_tickets!=0){work.phase=1;}else{work.phase=2;work.index=0;}
-        }
-        return .ok(false);
-    }
-    if(work.phase==1){
+    if(work.phase<4){return prove_cleanup(work,ref state.owners,ref loan.pool,capacity);}
+    if(work.phase==4){
+        if(work.index==0 || work.index>16){return .err(errors::make(5,0));}
         let usize at=work.index-1;
         let slices::Slot slot=loan.pool.slots[at];
         if(slot.live){
             let usize one=1;
-            let bool last=(work.final_tickets&(one<<at))!=0;
-            switch(slices::close_planned_cleanup_slot(ref mut loan.pool,slices::Ticket{.slot=at,.generation=slot.generation},
-                ref mut state.owners,capacity,last)){
-                case .ok(_):{}case .err(e):{return .err(arrays::failure(e,0));}
-            };
+            if((work.final_tickets&(one<<at))!=0){
+                discard cleanup_count(owners::end_proved_cleanup_lease(ref mut state.owners,slot.lease,ref slot.view,slot.exclusive))?;
+            }
+            discard cleanup_count(slices::retire_cleanup_ticket(ref mut loan.pool,slices::Ticket{.slot=at,.generation=slot.generation}))?;
         }
-        work.index=at;if(at==0){work.phase=2;}
+        work.index=at;if(at==0){work.phase=5;}
         return .ok(false);
     }
-    if(work.phase!=2 || work.index>=32){return .err(errors::make(5,0));}
+    if(work.phase!=5 || work.index>=32){return .err(errors::make(5,0));}
     let usize frame=work.index;
     let slices::Ticket ticket=slices::Ticket{.slot=16,.generation=0};
     let owners::Token root=owners::Token{.slot=16,.generation=0};
