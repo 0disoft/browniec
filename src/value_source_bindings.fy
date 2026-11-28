@@ -450,6 +450,17 @@ fn Result<usize,errors::Error> drop_anonymous_until(ref mut values::Program unit
         let usize dropped=drop(unit,state,i,at)?;
     }}return .ok(roots);
 }
+// A temporary descriptor already belongs to the caller. A lexical view
+// needs a separate descriptor so later rebinding cannot change its lease.
+pub fn Result<usize,errors::Error> capture_view_with_budget(ref mut values::Program unit,ref mut State state,
+    usize id,usize binding,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(!views::live(ref state.views,id)){return .err(invalid(at));}
+    if(binding==64){return .ok(id);}
+    if(binding>=state.names.count || state.views.names[binding] as usize!=id+1){return .err(invalid(at));}
+    return views::alias_authenticated(unit,ref mut state.views,id,at,deadline,fuel);
+}
+
 // Close one descriptor and the anonymous owner only when its last lease ends.
 // Admit the entire CLOSE+optional DROP before touching either state plane.
 pub fn Result<usize,errors::Error> close_view(ref mut values::Program unit,ref mut State state,usize id,usize at){

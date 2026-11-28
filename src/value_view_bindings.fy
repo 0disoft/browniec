@@ -197,7 +197,16 @@ fn Result<usize,errors::Error> capacity(ref values::Program unit,usize needed,us
     return .ok(needed);
 }
 fn Result<usize,errors::Error> free(ref State state,usize at){
-    var usize i=0;while(i<16){if(state.origins[i]==0 && (state.reserved&bit(i))==0){return .ok(i);}i+=1;}
+    var usize fuel=budget::unlimited();
+    return free_with_budget(state,at,0,ref mut fuel);
+}
+fn Result<usize,errors::Error> free_with_budget(ref State state,usize at,usize deadline,ref mut usize fuel){
+    var usize i=0;
+    while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if(state.origins[i]==0 && (state.reserved&bit(i))==0){return .ok(i);}
+        i+=1;
+    }
     return .err(errors::make(4,at));
 }
 // Active value joins reserve a destination across compiler alternative selection.
@@ -243,9 +252,18 @@ pub fn Result<usize,errors::Error> range(ref mut values::Program unit,ref mut St
     represent_retention(state,dst,mask,retained);return .ok(dst);
 }
 pub fn Result<usize,errors::Error> alias(ref mut values::Program unit,ref mut State state,usize source,usize at){
-    let usize mask=roots(state,source,at)?;let usize f=authenticate(unit,state,at)?;
-    let usize retained=retained_mask_of(state,source);
-    let usize dst=free(state,at)?;let usize room=capacity(unit,1,at)?;
+    discard authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return alias_authenticated(unit,state,source,at,0,ref mut fuel);
+}
+// The caller authenticates the Program and view ledger before this operation.
+pub fn Result<usize,errors::Error> alias_authenticated(ref mut values::Program unit,ref mut State state,
+    usize source,usize at,usize deadline,ref mut usize fuel){
+    if(!live(state,source)){return .err(invalid(at));}
+    let usize mask=mask_of(state,source);let usize retained=retained_mask_of(state,source);
+    let usize dst=free_with_budget(state,at,deadline,fuel)?;
+    discard capacity(unit,1,at)?;
+    discard budget::visit(fuel,deadline,at)?;
     append(unit,107,dst,source,0,0,at);represent(state,dst,mask);
     represent_retention(state,dst,mask,retained);return .ok(dst);
 }

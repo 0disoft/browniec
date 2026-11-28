@@ -62,13 +62,13 @@ pub fn Result<context::Value,errors::Error> named(ref bindings::State state,usiz
 // the lexical reference without changing this receiver's bytes or root lease.
 pub fn Result<usize,errors::Error> capture(ref mut values::Program unit,ref mut bindings::State state,
     context::Value input,usize at){
-    let usize authenticated=bindings::authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return capture_with_budget(unit,state,input,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> capture_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    context::Value input,usize at,usize deadline,ref mut usize fuel){
     if(!reference(input)){return .err(wrong(at));}
-    let usize roots=views::roots(ref state.views,input.value,at)?;
-    if(input.binding==64){return .ok(input.value);}
-    let context::Value checked=named(state,input.binding,at)?;
-    if(checked.value!=input.value){return .err(wrong(at));}
-    return views::alias(unit,ref mut state.views,input.value,at);
+    return bindings::capture_view_with_budget(unit,state,input.value,input.binding,at,deadline,fuel);
 }
 pub fn Result<usize,errors::Error> lexical_origin(ref bindings::State state,usize id,usize at){
     let usize checked=lexical_roots(state,id,at)?;return views::origin(ref state.views,id,at);

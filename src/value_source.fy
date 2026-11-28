@@ -88,7 +88,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
     }
     if(op==105 && view_source::reference(receiver)){
         let usize close=lexer::punctuation(source,s,41)?;
-        let usize captured=view_source::capture(unit,state,receiver,at)?;
+        let usize captured=view_source::capture_with_budget(unit,state,receiver,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         return buffer_copy::finish_view_raw(unit,state,paths,flow,captured,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);
     }
     let buffers::Reference first=buffers::begin(unit,state,receiver,writing,at)?;
@@ -101,7 +101,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
             if(argument.bottom){discard lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
             if(view_source::reference(argument)){
                 discard lexer::punctuation(source,s,41)?;
-                let usize view=view_source::capture(unit,state,argument,at)?;
+                let usize view=view_source::capture_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 return buffers::finish_raw(unit,state,112,first,buffers::none(),0,view,exact,at);
             }
             second=buffers::begin(unit,state,argument,false,at)?;
@@ -199,7 +199,7 @@ fn Result<context::Value,errors::Error> constructor_raw(ref mut LowerBudget comp
 
 fn Result<usize,errors::Error> capture_call_argument(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     context::Value value,usize exact,usize at){
-    if(exact==65){return view_source::capture(unit,state,value,at);}
+    if(exact==65){return view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(unit.catalog.nodes[exact].kind==1){return context::as_scalar_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     return context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
@@ -484,7 +484,7 @@ fn Result<usize,errors::Error> check_dead_buffer_arguments(ref mut LowerBudget c
         let context::Value argument=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,64,1,depth,staged)?;
         if(!argument.bottom){
-            if(view_source::reference(argument)){discard view_source::capture(candidate,ref mut candidate_state,argument,at)?;}
+            if(view_source::reference(argument)){discard view_source::capture_with_budget(candidate,ref mut candidate_state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else{discard buffers::begin(candidate,ref mut candidate_state,argument,false,at)?;}
         }
         return .ok(0);
@@ -543,7 +543,7 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,
     context::Value input,usize depth,bool staged){
     let usize deadline=compile_budget.deadline;
-    let usize at=s.begin;let usize receiver=view_source::capture(unit,state,input,at)?;
+    let usize at=s.begin;let usize receiver=view_source::capture_with_budget(unit,state,input,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize open=lexer::punctuation_with_budget(source,s,91,deadline,ref mut compile_budget.fuel)?;
     let usize type=context::intern_with_budget(unit,1,12,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var usize lo=0;
@@ -662,7 +662,7 @@ fn Result<usize,errors::Error> declaration(ref mut LowerBudget compile_budget,re
     discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
     if(value.bottom){return .ok(64);}
     if(view_source::reference(value)){
-        let usize id=view_source::capture(unit,state,value,begin)?;
+        let usize id=view_source::capture_with_budget(unit,state,value,begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let usize roots=view_source::lexical_roots(state,id,begin)?;
         return bindings::declare_view_with_budget(unit,state,source,begin,end,id,mutable,deadline,ref mut compile_budget.fuel);
     }
@@ -691,7 +691,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
         let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,view_source::type_id(),1,0,staged)?;
         discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
         if(rhs.bottom){return .ok(256);}
-        let usize id=view_source::capture(unit,state,rhs,at)?;
+        let usize id=view_source::capture_with_budget(unit,state,rhs,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let usize roots=view_source::lexical_roots(state,id,at)?;
         return bindings::assign_view(unit,state,index,id,at);
     }
@@ -1057,7 +1057,7 @@ fn Result<usize,errors::Error> emit_return(ref mut LowerBudget compile_budget,
     let usize deadline=compile_budget.deadline;
     discard compile_checkpoint(deadline)?;
     if(result==66){
-        let usize captured=view_source::capture(unit,state,value,at)?;
+        let usize captured=view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
         discard propagation::finish_function_with_budget(unit,state,16,at,deadline,ref mut compile_budget.fuel)?;
         return ir::raw(ref mut unit.body,113,0,selected,0,at);
@@ -1603,7 +1603,7 @@ fn Result<context::Value,errors::Error> text_predicate(ref mut LowerBudget compi
         return .ok(context::bottom_with_type(type));
     }
     discard branches::release(ref mut entry,0,at)?;
-    let usize left=view_source::capture(unit,state,first,at)?;
+    let usize left=view_source::capture_with_budget(unit,state,first,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let context::Value right=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,65,1,depth+1,0,staged,scratch)?;
     discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     return view_source::equal(unit,state,left,right,exact,at,deadline,ref mut compile_budget.fuel);
@@ -1882,7 +1882,7 @@ fn Result<context::Value,errors::Error> view_index_staged(ref mut LowerBudget co
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     while(!w.done){let usize reset=reset_lowering(compile_budget,ref mut meter,s.begin)?;let bool done=view_work::advance_index(source,s,ref mut w,ref mut meter)?;let u8 request=w.request;
         if(request!=0){var context::Value child=w.child;var usize number=0;
-            if(request==1){number=view_source::capture(unit,state,input,w.at)?;}
+            if(request==1){number=view_source::capture_with_budget(unit,state,input,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==2){number=context::intern_with_budget(unit,1,12,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==3){number=if(view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){1}else{0};}
             else if(request==4){number=ir::integer(ref mut unit.body,0,12,w.at)?;}
@@ -1906,7 +1906,7 @@ fn Result<context::Value,errors::Error> buffer_service(ref mut LowerBudget compi
             else if(request==4){w.second=buffers::begin(unit,state,child,false,w.at)?;}
             else if(request==5){number=context::as_scalar_with_budget(unit,state,child,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==7){number=name_work::local_metered(source,ref state.names,s.begin,s.end,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else if(request==8){number=view_source::capture(unit,state,child,w.at)?;}
+            else if(request==8){number=view_source::capture_with_budget(unit,state,child,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==11){child=buffers::empty_with_budget(unit,state,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(w.op==105){child=buffer_copy::finish(unit,state,paths,flow,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}

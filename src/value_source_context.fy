@@ -246,7 +246,7 @@ pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut 
     if(!value.nothing && value.exact==65 && (output.exact==64 || output.exact==65)){
         if(!output.have){output.destination=views::reserve(unit,ref mut state.views,at)?;
             output.exact=65;output.have=true;}
-        let usize id=capture(unit,state,value,at)?;
+        let usize id=bindings::capture_view_with_budget(unit,state,value.value,value.binding,at,deadline,fuel)?;
         return views::move_to(unit,ref mut state.views,id,output.destination,at);
     }
     if(value.nothing || value.exact>=unit.catalog.count ||
