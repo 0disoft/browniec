@@ -315,6 +315,9 @@ The diagnostic also checks the deadline and charges 81 units before copying
 the current bindings or saving them before return or loop-transfer cleanup.
 Explicit release of temporary operand and propagation snapshots checks the
 deadline and prepays 81 units per removed row before changing the pool.
+Propagation checks the deadline and spends one unit each for its forward
+jump and successful CASE patch, two for the mismatch instruction and its CASE
+patch together, and one for patching the jump to the continuation.
 Propagation also releases its scratch rows when the candidate is rejected,
 preserving the error that stopped compilation.
 Synchronous operations inside each admitted batch still run to their next boundary.

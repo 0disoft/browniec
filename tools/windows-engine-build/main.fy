@@ -571,6 +571,54 @@ fn void typed_return_emission_budget(){
     assert(body.count==1 && body.code[0]==82 && fuel==0);
 }
 
+fn void typed_propagation_patch_budget(){
+    let usize at=50;
+    let usize deadline=100000000;
+    let usize allowance=1000000;
+    let usize release_cost=1+2*81;
+    var usize exact=0;
+    var usize reads=0;
+    var usize mode=0;
+    while(mode<4){
+        var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+            .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+        unit.body.function_count=1;
+        unit.catalog.count=2;
+        unit.catalog.nodes[0]=properties::Node{.kind=1,.first=1,.second=0,.extent=0};
+        unit.catalog.nodes[1]=properties::Node{.kind=5,.first=0,.second=0,.extent=0};
+        var bindings::State state=bindings::empty();
+        var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+        assert(bindings::allocate(ref mut unit,ref mut state,1,at).is_ok);
+        unit.results[0]=1;
+        let usize subject=switch(value_ops::tag(ref mut unit,ref mut state,1,16,0,at)){
+            case .ok(v):{v}case .err(_):{assert(false);return;}
+        };
+        let usize before=unit.body.count;
+
+        var usize fuel=if(mode==0){allowance}else if(mode==1){exact-release_cost-1}else{exact};
+        let usize limit=if(mode==0 || mode==2){deadline}else{0};
+        if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads-1});};}
+        let Result<propagation::Expanded,errors::Error> result=propagation::lower_with_budget(
+            ref mut unit,ref mut state,ref mut paths,subject,1,at,limit,ref mut fuel);
+        if(mode==0){reads=unsafe{bc_typed_test_clock_reads()};exact=allowance-fuel;}
+        if(limit!=0){unsafe{bc_typed_test_restore_clock();};}
+        assert(branches::mark(ref paths)==0);
+        var usize jump=before;
+        while(jump<unit.body.count && unit.body.code[jump*8]!=19){jump+=1;}
+        assert(jump<unit.body.count && unit.body.code[(unit.body.count-1)*8]==25);
+        if(mode==0 || mode==3){
+            assert(result.is_ok && unit.body.code[jump*8+2] as usize==unit.body.count);
+            if(mode==3){assert(fuel==0);}
+        }else{
+            assert(switch(result){case .ok(_):{false}case .err(e):{
+                if(mode==1){e.kind==4 && e.offset==at}else{e.kind==errors::deadline_kind()}
+            }});
+            assert(unit.body.code[jump*8+2]==0 && fuel==if(mode==1){0}else{release_cost+1});
+        }
+        mode+=1;
+    }
+}
+
 fn void typed_propagation_exit(){
     let ref u8[] guest=b"module main;fn Result<u8,u8> fail(){return .err(1);}fn Result<usize,u8> f(){var b=bytes::empty();_ = bytes::push(ref mut b,fail()?);return .ok(0);}fn i32 main(){switch(f()){case .ok(_):{return 0;}case .err(e):{if(e==1){return 42;}return 0;}}}";
     var engine::Engine e=owner_with_program_limit(8388608);
@@ -3283,6 +3331,7 @@ fn i32 main(){
     typed_scope_cleanup_budget();
     typed_function_exit_budget();
     typed_return_emission_budget();
+    typed_propagation_patch_budget();
     typed_propagation_exit();
     typed_terminal_binary_budget();
     typed_primary_budget();

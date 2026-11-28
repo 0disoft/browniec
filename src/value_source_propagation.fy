@@ -7,6 +7,7 @@ import ir as ir;
 import locals as locals;
 import errors as errors;
 import metadata_budget as budget;
+import runtime_clock as clock;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -106,16 +107,21 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     // Dead, so the same idempotent DROP handles both ownership classes.
     let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
     let usize continuing=branches::save_with_budget(paths,state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
     let usize reset=branches::select_with_budget(unit,state,paths,entry,at,deadline,fuel)?;
     let usize failure_start=position(unit);
+    discard budget::visit(fuel,deadline,at)?;
     let usize patched=ops::patch_case(unit,success.instruction,failure_start,at)?;
     let ops::Case failure=ops::case_value_with_budget(unit,state,subject,0,at,deadline,fuel)?;
     let usize released=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
     let usize returned=ops::tag_with_budget(unit,state,result_type,failure.payload,0,at,deadline,fuel)?;
     let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,fuel)?;
     let usize terminal=emit_return_with_budget(ref mut unit.body,94,returned,at,deadline,fuel)?;
+    // The mismatch instruction and its incoming CASE are published together.
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard budget::charge(fuel,2,at)?;
     let usize fail=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize canonical=ops::patch_case(unit,failure.instruction,fail,at)?;
 
@@ -123,6 +129,7 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     // and live bits. select keeps the global allocation high-water mark.
     let usize selected=branches::select_with_budget(unit,state,paths,continuing,at,deadline,fuel)?;
     let usize continuation=position(unit);
+    discard budget::visit(fuel,deadline,at)?;
     let usize skipped=ir::patch(ref mut unit.body,jump,continuation,at)?;
     return .ok(Expanded{.payload=success.payload,.exact=exact});
 }
