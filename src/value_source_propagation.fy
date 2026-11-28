@@ -88,6 +88,13 @@ pub fn Result<usize,errors::Error> finish_function_with_budget(ref mut values::P
     var usize batch=budget::prepay_until(fuel,deadline,at)?;
     return bindings::leave_scope_with_budget(unit,state,0,at,deadline,ref mut batch);
 }
+// Return cleanup may spend the last unit or cross the deadline. Admit
+// the instruction separately before publishing it to the compile candidate.
+pub fn Result<usize,errors::Error> emit_return_with_budget(ref mut ir::Program body,
+    u8 opcode,usize operand,usize at,usize deadline,ref mut usize fuel){
+    discard budget::visit(fuel,deadline,at)?;
+    return ir::raw(body,opcode,0,operand,0,at);
+}
 fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.body;return body.count;}
 
 fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bindings::State state,
@@ -108,7 +115,7 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     let usize released=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
     let usize returned=ops::tag_with_budget(unit,state,result_type,failure.payload,0,at,deadline,fuel)?;
     let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,fuel)?;
-    let usize terminal=ir::raw(ref mut unit.body,94,0,returned,0,at)?;
+    let usize terminal=emit_return_with_budget(ref mut unit.body,94,returned,at,deadline,fuel)?;
     let usize fail=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize canonical=ops::patch_case(unit,failure.instruction,fail,at)?;
 

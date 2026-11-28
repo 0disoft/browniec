@@ -233,7 +233,8 @@ budget for view authentication, free-slot selection and descriptor
 publication. Owning formals check the budget when marking the slot live.
 At function exit the view scan and the write of the instruction and register
 end indices also use that budget. A stop before the write leaves both indices
-untouched.
+untouched. Explicit, implicit void and propagated error returns each spend one
+unit and check the deadline after cleanup, before emitting the return instruction.
 The three top-level stages each prepay their existing 4,096-unit batch. Returned
 view origin inference checks the deadline between function walks and prepays
 one Fuel unit per byte of each visited body, including the closing brace.

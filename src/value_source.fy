@@ -1057,15 +1057,14 @@ fn Result<usize,errors::Error> emit_return(ref mut LowerBudget compile_budget,
         let usize captured=view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         let usize selected=view_bindings::take_return_with_budget(unit,ref mut state.views,captured,at,deadline,ref mut compile_budget.fuel)?;
         discard propagation::finish_function_with_budget(unit,state,16,at,deadline,ref mut compile_budget.fuel)?;
-        discard budget::visit(ref mut compile_budget.fuel,deadline,at)?;
-        return ir::raw(ref mut unit.body,113,0,selected,0,at);
+        return propagation::emit_return_with_budget(ref mut unit.body,113,selected,at,deadline,ref mut compile_budget.fuel);
     }
     discard bindings::close_views_with_budget(unit,state,at,deadline,ref mut compile_budget.fuel)?;
     let usize scalar=if(result!=0 && !value.typed){value.value}else{0};
     let usize keep=if(value.typed){context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel)?}else{16};
     discard propagation::finish_function_with_budget(unit,state,keep,at,deadline,ref mut compile_budget.fuel)?;
-    return ir::raw(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},0,
-        if(value.typed){keep}else{scalar},0,at);
+    return propagation::emit_return_with_budget(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},
+        if(value.typed){keep}else{scalar},at,deadline,ref mut compile_budget.fuel);
 }
 
 // This branch always fails compilation. Keep the lexical state from before
@@ -1308,7 +1307,7 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
         if(cursor.begin!=table.body_ends[f]){return .err(errors::make(2,cursor.begin));}
         if(!terminal){if(plan.results[f]!=0){return .err(errors::make(2,cursor.begin));}
             let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
-            let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;
+            discard propagation::emit_return_with_budget(ref mut unit.body,82,0,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
         }
         discard functions::finish_with_budget(unit,ref state,f,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
         f+=1;
@@ -1366,8 +1365,11 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
         }
         else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
-        else if(w.request==4){let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
-            let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,4,false)?;}
+        else if(w.request==4){
+            discard propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
+            discard propagation::emit_return_with_budget(ref mut unit.body,82,0,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
+            discard walk::resume_program(ref mut w,4,false)?;
+        }
         else if(w.request==5){
             discard functions::finish_with_budget(unit,ref state,w.row,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             discard walk::resume_program(ref mut w,5,false)?;
