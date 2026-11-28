@@ -6,6 +6,7 @@ import value_view_bindings as views;
 import value_ir as values;
 import functions as functions;
 import locals as locals;
+import argument_name_work as names;
 import lexer as lexer;
 import types as scalar;
 import errors as errors;
@@ -100,6 +101,11 @@ fn u8 byte(usize value){var u8 result=0;var usize i=0;while(i<value){result+=1;i
 // Parent installs ALL return_types before this call, including forward callees.
 pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut bindings::State state,
     ref u8[] source,ref functions::Table signatures,ref Plan plan,usize f){
+    var usize fuel=budget::unlimited();
+    return begin_with_budget(unit,state,source,signatures,plan,f,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref u8[] source,ref functions::Table signatures,ref Plan plan,usize f,usize deadline,ref mut usize fuel){
     if(signatures.count==0 || signatures.count>16 || f>=signatures.count ||
         signatures.entry>=signatures.count || unit.body.function_count!=signatures.count ||
         unit.body.entry!=signatures.entry){return .err(invalid(0));}
@@ -122,11 +128,8 @@ pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut bi
     while(i<arity){let usize p=f*8+i;let usize begin=signatures.param_begins[p];let usize end=signatures.param_ends[p];
         let usize encoded=parameter(ref unit.catalog,signatures,p)?;
         if(encoded!=plan.parameters[p]){return .err(invalid(begin));}
-        if(!lexer::simple(source,begin,end) || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
-        var usize j=0;while(j<i){let usize prior=f*8+j;
-            if(lexer::equal(source[begin..end],source[signatures.param_begins[prior]..signatures.param_ends[prior]])){
-                return .err(invalid(begin));}j+=1;
-        }
+        if(!lexer::simple_with_budget(source,begin,end,deadline,fuel)? || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
+        if(names::prior_parameter_metered(source,signatures,f*8,p,deadline,fuel)?){return .err(invalid(begin));}
         if(encoded!=66 && unit.catalog.nodes[encoded-1].kind!=1){needed+=1;}
         let usize r=unit.body.registers+i;
         if(unit.parameters[r]!=0 || unit.body.types[r]!=0 || unit.body.slots[r] ||
@@ -142,7 +145,7 @@ pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut bi
     while(i<arity){let usize p=f*8+i;let usize r=start+i;let usize id=plan.parameters[p]-1;
         if(id==65){
             let usize view=views::formal(unit,ref mut state.views,f,i,signatures.param_begins[p])?;
-            let usize index=bindings::declare_view(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],view,false)?;
+            let usize index=bindings::declare_view_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],view,false,deadline,fuel)?;
         }else if(unit.catalog.nodes[id].kind==1){
             let u8 parameter_tag=unit.catalog.nodes[id].first;
             unit.body.types[r]=parameter_tag;unit.body.slots[r]=false;
@@ -151,7 +154,7 @@ pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut bi
         }else{
             let usize slot=bindings::allocate(unit,state,id,signatures.param_begins[p])?;
             let usize live=bindings::initialize(unit,state,slot,signatures.param_begins[p])?;
-            let usize index=bindings::declare(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id)?;
+            let usize index=bindings::declare_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id,false,deadline,fuel)?;
             unit.body.types[r]=0;unit.body.slots[r]=false;unit.parameters[r]=byte(slot+1);
         }i+=1;
     }

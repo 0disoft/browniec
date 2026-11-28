@@ -25,6 +25,7 @@ import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
 import value_source_bindings as bindings;
+import value_source_functions as formals;
 import value_source_ops as value_ops;
 import ir as ir;
 import verifier as verifier;
@@ -607,6 +608,43 @@ fn void typed_binding_name_budget(){
     assert(fuel==0 && state.names.count==2 && state.names.mutable[1] && state.bindings[1]==1);
 }
 
+fn void typed_parameter_name_budget(){
+    let ref u8[] source=b"module main;fn i32 pair(i32 abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmn,i32 abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmz){return 42;}fn i32 main(){return 42;}";
+    var properties::Catalog catalog=properties::empty();
+    let signatures::Table table=switch(signatures::scan_values(source,ref mut catalog)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let formals::Plan plan=switch(formals::prepare(ref catalog,ref table)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=catalog,
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=table.count;unit.body.entry=table.entry;
+    unit.body.return_types[0]=1;unit.body.return_types[1]=1;
+    var bindings::State state=bindings::empty();
+
+    // Two spelling chunks per name, then one row, two comparison chunks
+    // and the final row check for the unequal pair.
+    var usize fuel=7;
+    let usize at=table.param_begins[1];
+    assert(switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && state.names.count==0 && unit.body.registers==0 && unit.body.arities[0]==0);
+
+    let usize deadline=100000000;fuel=8;
+    unsafe{bc_typed_test_expire_on_read(deadline,7);};
+    let bool expired=switch(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==2 && state.names.count==0 && unit.body.registers==0 && unit.body.arities[0]==0);
+
+    fuel=8;
+    assert(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,0,ref mut fuel).is_ok);
+    assert(fuel==0 && state.names.count==2 && unit.body.registers==2 && unit.body.arities[0]==2);
+}
+
 fn void typed_property_budget(){
     let ref u8[] length=b"module main;fn i32 main(){return 42;}fn void helper(ref u8[] data){_ = data.len /* trivia after property */ ;}";
     let ref u8[] predicate=b"module main;fn i32 main(){return 42;}fn void helper(){let Option<i32> n=.none;_ = n.is_none /* trivia after property */ ;}";
@@ -1096,6 +1134,7 @@ fn i32 main(){
     typed_primary_budget();
     typed_name_budget();
     typed_binding_name_budget();
+    typed_parameter_name_budget();
     typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);

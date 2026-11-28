@@ -1355,7 +1355,11 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
         discard reset_lowering(compile_budget,ref mut meter,cursor.begin)?;
         let bool done=walk::advance_program(source,unit,ref table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
         if(w.request==1){let usize enforced=bindings::enable_results(unit,ref mut state,0)?;let usize resumed=walk::resume_program(ref mut w,1,false)?;}
-        else if(w.request==2){let usize begun=functions::begin(unit,ref mut state,source,ref table,ref plan,w.row)?;let usize resumed=walk::resume_program(ref mut w,2,false)?;}
+        else if(w.request==2){
+            discard functions::begin_with_budget(unit,ref mut state,source,ref table,ref plan,w.row,
+                compile_budget.deadline,ref mut compile_budget.fuel)?;
+            discard walk::resume_program(ref mut w,2,false)?;
+        }
         else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
         else if(w.request==4){let usize dropped=propagation::finish_function(unit,ref mut state,16,cursor.begin)?;
