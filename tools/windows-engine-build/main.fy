@@ -264,6 +264,10 @@ fn void typed_legacy_cleanup(){
     var slice_vm::State loan=slice_vm::empty();
     assert(array_slices::open(ref mut loan.pool,ref mut state.owners,root,0,4,64).is_ok);
     assert(array_slices::open(ref mut loan.pool,ref mut state.owners,root,1,3,64).is_ok);
+    let array_owners::Token writer=switch(array_owners::create(ref layout,0,ref mut data,ref mut state.owners)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(array_slices::open_exclusive(ref mut loan.pool,ref mut state.owners,writer,0,4,64).is_ok);
     var slice_authority::State authority=slice_authority::empty();
     var slice_calls::Bindings calls=slice_calls::empty();
     var slice_sites::Bindings sites=slice_sites::empty();
@@ -275,7 +279,8 @@ fn void typed_legacy_cleanup(){
         ref mut frames,ref mut loan,ref mut state,64).is_ok);
     assert(!slice_context::advance_cleanup(ref mut work,ref mut sites,ref mut calls,ref mut authority,
         ref mut frames,ref mut loan,ref mut state,64).is_ok);
-    assert(array_slices::live_count(ref loan.pool)==2 && state.owners.slots[root.slot].reading && work.index==1);
+    assert(array_slices::live_count(ref loan.pool)==3 && work.index==1 && work.final_tickets==1);
+    assert(state.owners.slots[root.slot].reading && state.owners.slots[writer.slot].writing);
     loan.pool.slots[1].lease.generation-=1;
     var usize i=1;
     while(i<64){
@@ -283,8 +288,10 @@ fn void typed_legacy_cleanup(){
             ref mut frames,ref mut loan,ref mut state,64)){
             case .ok(done):{done==(i==63)}case .err(_):{false}
         });
-        assert(array_slices::live_count(ref loan.pool)==(if(i<30){2}else if(i==30){1}else{0}));
+        if(i>=15){assert(work.final_tickets==5);}
+        assert(array_slices::live_count(ref loan.pool)==(if(i<29){3}else if(i==29){2}else if(i==30){1}else{0}));
         assert(state.owners.slots[root.slot].reading==(i<31));
+        assert(state.owners.slots[writer.slot].writing==(i<29));
         i+=1;
     }
     assert(slice_context::ready(ref authority,ref calls,ref sites,ref loan,ref frames).is_ok);

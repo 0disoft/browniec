@@ -259,9 +259,10 @@ backings against the pinned layout, one per call. It verifies the exact
 ledger before retiring one frame per call in reverse order and releasing
 scratch last. Place cleanup then clears up
 to 256 words per call and preserves the format prefix. Legacy loan cleanup
-validates one slot per call before closing any ticket, retires validated
-tickets in reverse order, and clears one frame's binding and receipt maps per
-call. The final alias releases the owner session. These steps use no guest
+validates one slot per call before closing any ticket. It records the
+first ticket for each root during validation, then retires tickets in reverse
+order. The recorded final ticket releases the owner session without a peer
+scan. Cleanup clears one frame's binding and receipt maps per call. These steps use no guest
 Fuel. The Instance reservation is refunded on final publication. The Program
 stays pinned until Instance destruction.
 

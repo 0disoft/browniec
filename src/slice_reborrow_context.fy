@@ -30,8 +30,8 @@ pub fn Result<i64,errors::Error> finish(ref mut sites::Bindings child_sites,ref 
 
 // The sole invocation owner has stopped dispatch. Validate the entire pool
 // before ending any session, then reuse that proof during retirement.
-pub struct Cleanup { usize index; u8 phase; bool live; }
-pub fn Cleanup idle_cleanup(){return Cleanup{.index=0,.phase=0,.live=false};}
+pub struct Cleanup { usize index; u8 phase; usize seen_roots; usize final_tickets; }
+pub fn Cleanup idle_cleanup(){return Cleanup{.index=0,.phase=0,.seen_roots=0,.final_tickets=0};}
 pub fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut sites::Bindings child_sites,
     ref mut calls::Bindings call_sites,ref mut authority::State receipts,ref mut shared::Frames frames,
     ref mut loans::State loan,ref mut arrays::State state,usize capacity){
@@ -39,10 +39,17 @@ pub fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut s
         let usize checked=switch(slices::inspect_cleanup_slot(ref loan.pool,ref state.owners,capacity,work.index)){
             case .ok(v):{v}case .err(e):{return .err(arrays::failure(e,0));}
         };
-        work.live=work.live || checked!=0;
+        if(checked!=0){
+            // Inspection proved the live owner identity. The first ticket per
+            // root is the last one to retire in reverse order.
+            let usize one=1;
+            let usize root=one<<loan.pool.slots[work.index].view.root.slot;
+            if((work.seen_roots&root)==0){work.final_tickets|=one<<work.index;}
+            work.seen_roots|=root;
+        }
         work.index+=1;
         if(work.index==16){
-            if(work.live){work.phase=1;}else{work.phase=2;work.index=0;}
+            if(work.final_tickets!=0){work.phase=1;}else{work.phase=2;work.index=0;}
         }
         return .ok(false);
     }
@@ -50,8 +57,10 @@ pub fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut s
         let usize at=work.index-1;
         let slices::Slot slot=loan.pool.slots[at];
         if(slot.live){
-            switch(slices::close_cleanup_slot(ref mut loan.pool,slices::Ticket{.slot=at,.generation=slot.generation},
-                ref mut state.owners,capacity)){
+            let usize one=1;
+            let bool last=(work.final_tickets&(one<<at))!=0;
+            switch(slices::close_planned_cleanup_slot(ref mut loan.pool,slices::Ticket{.slot=at,.generation=slot.generation},
+                ref mut state.owners,capacity,last)){
                 case .ok(_):{}case .err(e):{return .err(arrays::failure(e,0));}
             };
         }

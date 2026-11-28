@@ -206,6 +206,12 @@ pub fn Result<usize, owners::Error> close_cleanup_slot(ref mut Pool pool, Ticket
     let usize index = lookup(pool, ticket)?;
     return close_prepared(pool, index, table, capacity);
 }
+// Reverse cleanup can record each root's final ticket during preflight.
+pub fn Result<usize, owners::Error> close_planned_cleanup_slot(ref mut Pool pool, Ticket ticket,
+    ref mut owners::Table table, usize capacity, bool last) {
+    let usize index = lookup(pool, ticket)?;
+    return close_validated_slot(pool, index, table, capacity, last);
+}
 // The caller authenticated this live slot and the entire pool. Retiring one
 // slot preserves every remaining descriptor: only the last reader ends its
 // root session, and a validated writer has no peers. Owner end APIs still
@@ -213,23 +219,28 @@ pub fn Result<usize, owners::Error> close_cleanup_slot(ref mut Pool pool, Ticket
 fn Result<usize, owners::Error> close_prepared(ref mut Pool pool, usize index,
     ref mut owners::Table table, usize capacity) {
     let Slot entry = pool.slots[index];
-    if (entry.exclusive) {
-        let owners::WriteLease lease = writer(ref entry);
-        let usize ended = owners::end_write(table, ref lease, capacity)?;
-        retire(pool, index);
-        return .ok(index);
-    }
+    if (entry.exclusive) { return close_validated_slot(pool, index, table, capacity, true); }
     var usize i = 0;
     while (i < 16) {
         let Slot other = pool.slots[i];
         if (i != index && other.live && same_root(other.view.root, entry.view.root)) {
-            retire(pool, index);
-            return .ok(index);
+            return close_validated_slot(pool, index, table, capacity, false);
         }
         i += 1;
     }
-    // Keep the ticket on failure; do not unlock until the final handle closes.
-    let usize ended = owners::end_read(table, entry.lease, capacity)?;
+    return close_validated_slot(pool, index, table, capacity, true);
+}
+fn Result<usize, owners::Error> close_validated_slot(ref mut Pool pool, usize index,
+    ref mut owners::Table table, usize capacity, bool last) {
+    let Slot entry = pool.slots[index];
+    if (entry.exclusive) {
+        if (!last) { return .err(.State); }
+        let owners::WriteLease lease = writer(ref entry);
+        discard owners::end_write(table, ref lease, capacity)?;
+    } else if (last) {
+        // A failed session check must leave the final ticket live.
+        discard owners::end_read(table, entry.lease, capacity)?;
+    }
     retire(pool, index);
     return .ok(index);
 }
