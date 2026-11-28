@@ -531,6 +531,19 @@ fn void typed_primary_budget(){
     expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix);
 }
 
+fn void typed_property_budget(){
+    let ref u8[] length=b"module main;fn i32 main(){return 42;}fn void helper(ref u8[] data){_ = data.len /* trivia after property */ ;}";
+    let ref u8[] predicate=b"module main;fn i32 main(){return 42;}fn void helper(){let Option<i32> n=.none;_ = n.is_none /* trivia after property */ ;}";
+    let ref u8[] tail=b" /* trivia after property */ ;}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(tail,ref mut cursor).is_ok);
+    var usize fuel=budget::limit();
+    assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
+    let usize suffix=budget::limit()-fuel;
+    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix);
+    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix);
+}
+
 fn void typed_block_lookahead_budget(){
     let ref u8[] source=b"flag /* counted trivia */ && if(true){42}else{0}";
     var lexer::State cursor=lexer::empty();
@@ -1005,6 +1018,7 @@ fn i32 main(){
     typed_statement_fuel();
     typed_terminal_binary_budget();
     typed_primary_budget();
+    typed_property_budget();
     typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);

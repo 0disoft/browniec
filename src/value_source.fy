@@ -1637,7 +1637,11 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref mut LowerBudget comp
         }
         return finish_buffer_method(unit,state,paths,flow,w.left,w.operation,w.at,true);
     }
-    if(view_source::reference(w.left)){return view_source::length(source,s,unit,state,w.left);}return context::predicate(source,s,unit,state,w.left);
+    let usize deadline=compile_budget.deadline;
+    if(view_source::reference(w.left)){
+        return view_source::length_with_budget(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
+    }
+    return context::predicate(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
 }
 fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref mut evaluation::State w){
@@ -1786,8 +1790,8 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut LowerBudget c
             value=context::bottom_with_type(exact);
             continue;
         }
-        if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value)?}
-            else{context::predicate(source,s,unit,state,value)?};}
+        if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?}
+            else{context::predicate(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?};}
         else{
             let usize at=s.begin;let usize question=lexer::next(source,s)?;
             if(value.nothing || !value.typed){return .err(wrong(at));}

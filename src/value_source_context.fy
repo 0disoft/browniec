@@ -172,15 +172,15 @@ pub fn Result<Value,errors::Error> buffer(ref u8[] source,ref mut lexer::State s
 }
 
 pub fn Result<Value,errors::Error> predicate(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
-    ref mut bindings::State state,Value value){
-    let usize at=s.begin;let usize dot=lexer::next(source,s)?;
+    ref mut bindings::State state,Value value,usize deadline,ref mut usize fuel){
+    let usize at=s.begin;let usize dot=lexer::next_with_budget(source,s,deadline,fuel)?;
     if(s.kind!=2){return .err(errors::make(2,s.begin));}
     if(!value.typed || value.nothing || value.exact>=unit.catalog.count){return .err(wrong(at));}
     let u8 kind=unit.catalog.nodes[value.exact].kind;
     let bool positive=word(source,s,if(kind==5){b"is_some"}else{b"is_ok"});
     let bool negative=word(source,s,if(kind==5){b"is_none"}else{b"is_err"});
     if((kind!=5 && kind!=6) || (!positive && !negative)){return .err(wrong(at));}
-    let usize name=lexer::next(source,s)?;
+    let usize name=lexer::next_with_budget(source,s,deadline,fuel)?;
     let usize result=ops::tag_test(unit,state,value.value,if(positive){1}else{0},at)?;
     if(value.binding==64){let usize dropped=bindings::drop(unit,state,value.value,at)?;}
     let usize boolean=intern(unit,1,2,0,at)?;return .ok(scalar(boolean,result));

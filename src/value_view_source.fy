@@ -10,6 +10,7 @@ import errors as errors;
 import ir as ir;
 import value_view_source_work as work;
 import metadata_budget as budget;
+import runtime_clock as clock;
 
 // The compiler-only reference domain is separate from the canonical owning DAG.
 // 64 remains the existing inferred context; 65 denotes readonly ref u8[].
@@ -88,11 +89,11 @@ pub fn Result<usize,errors::Error> lexical_roots_raw(ref bindings::State state,u
     return .ok(roots);
 }
 pub fn Result<context::Value,errors::Error> length_raw(ref u8[] source,ref mut lexer::State s,
-    ref mut values::Program unit,ref mut bindings::State state,context::Value input){
+    ref mut values::Program unit,ref mut bindings::State state,context::Value input,usize deadline,ref mut usize fuel){
     let usize at=s.begin;
     let usize authenticated=bindings::authenticate(unit,state,at)?;
-    let usize dot=lexer::next(source,s)?;
-    let usize name=lexer::word(source,s,b"len")?;
+    let usize dot=lexer::next_with_budget(source,s,deadline,fuel)?;
+    let usize name=lexer::word_with_budget(source,s,b"len",deadline,fuel)?;
     let usize roots=views::roots(ref state.views,input.value,at)?;
     let usize result=views::scalar(unit,ref state.views,110,input.value,0,at)?;
     if(input.binding==64){let usize closed=bindings::close_view(unit,state,input.value,at)?;}
@@ -133,12 +134,41 @@ pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program 
     let usize type=context::intern(unit,1,10,0,at)?;return .ok(context::scalar(type,result));
 }
 
-fn Result<context::Value,errors::Error> drain(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref mut work::Effect w){var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,w.at)?;let bool done=work::advance_effect(source,s,unit,state,w,ref mut meter)?;if(w.request!=0){let bool serviced=work::service_effect(source,s,unit,state,w)?;}}return work::effect_result(w);}
+fn Result<context::Value,errors::Error> drain_with_budget(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref mut work::Effect w,
+    usize deadline,ref mut usize fuel){
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        if(w.lexing){
+            discard budget::visit(fuel,deadline,s.begin)?;
+            discard budget::reset(ref mut meter,s.begin)?;
+        }else{
+            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+            discard budget::reset_metered(ref mut meter,fuel,w.at)?;
+        }
+        discard work::advance_effect(source,s,unit,state,w,ref mut meter)?;
+        if(w.request!=0){discard work::service_effect(source,s,unit,state,w)?;}
+    }
+    return work::effect_result(w);
+}
+fn Result<context::Value,errors::Error> drain(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref mut work::Effect w){
+    var usize fuel=budget::unlimited();
+    return drain_with_budget(source,s,unit,state,w,0,ref mut fuel);
+}
 pub fn Result<context::Value,errors::Error> begin(ref mut values::Program unit,ref mut bindings::State state,buffers::Reference loan,usize exact,usize at){
     var work::Effect w=work::effect(0,context::nothing(),loan,exact,0,0,false,at);var lexer::State s=lexer::empty();return drain(b"",ref mut s,unit,state,ref mut w);}
-pub fn Result<context::Value,errors::Error> length(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,context::Value input){
-    var work::Effect w=work::effect(1,input,buffers::none(),64,0,0,false,s.begin);return drain(source,s,unit,state,ref mut w);}
+pub fn Result<context::Value,errors::Error> length(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,context::Value input){
+    var usize fuel=budget::unlimited();
+    return length_with_budget(source,s,unit,state,input,0,ref mut fuel);
+}
+pub fn Result<context::Value,errors::Error> length_with_budget(ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,context::Value input,
+    usize deadline,ref mut usize fuel){
+    var work::Effect w=work::effect(1,input,buffers::none(),64,0,0,false,s.begin);
+    return drain_with_budget(source,s,unit,state,ref mut w,deadline,fuel);
+}
 pub fn Result<context::Value,errors::Error> indexed(ref mut values::Program unit,ref mut bindings::State state,usize receiver,usize lo,usize hi,bool range,usize at){
     var work::Effect w=work::effect(2,value(receiver,64),buffers::none(),64,lo,hi,range,at);var lexer::State s=lexer::empty();return drain(b"",ref mut s,unit,state,ref mut w);}
 pub struct Lexical { usize roots; usize locals; usize retained; usize owner; usize row; usize id; usize at; u8 phase; u8 request; bool allowed; bool done; }
