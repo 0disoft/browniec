@@ -647,6 +647,20 @@ fn void typed_branch_compile_budget(){
     typed_statement_terminator_fuel(selection,selection.len-tail.len);
 }
 
+fn void typed_standalone_block_budget(){
+    let ref u8[] terminal=b"module main;fn i32 main(){{return 42;} /* trivia after block */ }";
+    let ref u8[] closing=b"} /* trivia after block */ }";
+    expect_typed_lexer_fuel_limit(terminal,false,terminal.len-closing.len,0);
+
+    let ref u8[] empty=b"module main;fn i32 main(){return 42;}fn void helper(){{ /* trivia inside block */ }}";
+    let ref u8[] opening=b"{ /* trivia inside block */ }}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(opening,ref mut cursor).is_ok && lexer::next(opening,ref mut cursor).is_ok);
+    var usize fuel=budget::limit();
+    assert(lexer::punctuation_metered(opening,ref mut cursor,125,0,ref mut fuel).is_ok);
+    expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel);
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -982,6 +996,7 @@ fn i32 main(){
     typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
     typed_loop_compile_budget();
     typed_branch_compile_budget();
+    typed_standalone_block_budget();
     typed_block_lookahead_budget();
     typed_expression_lookaheads();
     typed_annotation_fuel();

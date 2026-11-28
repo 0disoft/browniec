@@ -1093,8 +1093,9 @@ fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budge
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,
     ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
+    let usize deadline=compile_budget.deadline;
     let usize at=s.begin;
-    discard lexer::punctuation(source,s,123)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     // Keep the snapshot off recursive parser frames and out of the loop's
     // pending-exit pool. A standalone block needs at most one entry.
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
@@ -1103,7 +1104,7 @@ fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budge
         discard branches::save(ref mut saved,state,at)?;
     }
     let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
-    discard lexer::punctuation(source,s,125)?;
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(diagnose_tail && terminal && has_statement_tail(s)){
         discard branches::select(unit,state,ref saved,0,at)?;
         discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
