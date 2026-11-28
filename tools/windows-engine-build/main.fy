@@ -31,6 +31,8 @@ import value_view_bindings as view_bindings;
 import value_source_functions as formals;
 import value_source_propagation as propagation;
 import value_source_ops as value_ops;
+import value_buffer_source as buffers;
+import value_buffer_copy_source as buffer_copy;
 import ir as ir;
 import verifier as verifier;
 import metadata_budget as budget;
@@ -186,7 +188,7 @@ fn void expect_compile_timeout(Result<usize,engine::Error> result){
 fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize milliseconds){
     let usize start=100000000;
     let usize deadline=start+milliseconds*10000;
-    let ref u8[] guest=value_guest();
+    let ref u8[] guest=b"module main;fn i32 main(){let b=bytes::empty();_ = b.copy();_ = bytes::copy(ref b.view()[0..]);return 42;}";
     let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_values(e,guest))>0);
@@ -1067,6 +1069,37 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
+fn void typed_buffer_copy_snapshot_budget(bool staged,bool expires){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let context::Value source=switch(buffers::empty(ref mut unit,ref mut state,64,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let buffers::Reference loan=switch(buffers::begin(ref unit,ref mut state,source,false,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var loops::State flow=loops::empty();
+    let usize deadline=if(expires){100000000}else{0};
+    let usize batch=budget::limit();
+    var usize fuel=2*batch;
+    if(expires){unsafe{bc_typed_test_expire_on_read(deadline,2);};}
+    let Result<context::Value,errors::Error> result=if(staged){
+        buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
+    }else{
+        buffer_copy::finish_raw(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
+    };
+    if(expires){
+        unsafe{bc_typed_test_restore_clock();};
+        assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+        assert(fuel==batch && vec::len<bindings::Snapshot>(ref paths)==3);
+    }else{
+        assert(result.is_ok && fuel==0 && vec::len<bindings::Snapshot>(ref paths)==0);
+    }
+}
+
 fn void typed_loop_compile_budget(){
     let ref u8[] source=b"i+=(1+2) /* counted trivia */ )";
     var lexer::State cursor=lexer::empty();
@@ -1412,6 +1445,10 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
+    typed_buffer_copy_snapshot_budget(false,false);
+    typed_buffer_copy_snapshot_budget(false,true);
+    typed_buffer_copy_snapshot_budget(true,false);
+    typed_buffer_copy_snapshot_budget(true,true);
     typed_loop_edge_budget(true);
     typed_loop_edge_budget(false);
     typed_loop_transfer_cleanup_budget(true,false);

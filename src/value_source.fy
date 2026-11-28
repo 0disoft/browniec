@@ -89,7 +89,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
     if(op==105 && view_source::reference(receiver)){
         let usize close=lexer::punctuation(source,s,41)?;
         let usize captured=view_source::capture(unit,state,receiver,at)?;
-        return buffer_copy::finish_view_raw(unit,state,paths,flow,captured,exact,at);
+        return buffer_copy::finish_view_raw(unit,state,paths,flow,captured,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);
     }
     let buffers::Reference first=buffers::begin(unit,state,receiver,writing,at)?;
     var buffers::Reference second=buffers::none();var usize index=0;var usize value=0;
@@ -127,7 +127,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
         value=context::as_scalar(unit,state,argument,at)?;
     }
     let usize close=lexer::punctuation(source,s,41)?;
-    if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,first,exact,at);}
+    if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(op==106){return view_source::begin_raw(unit,state,first,exact,at);}
     return buffers::finish_raw(unit,state,op,first,second,index,value,exact,at);
 }
@@ -1640,7 +1640,7 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref mut LowerBudget comp
             }
             return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,64,w.depth,scratch,w.left,w.operation,w.at);
         }
-        return finish_buffer_method(unit,state,paths,flow,w.left,w.operation,w.at,true);
+        return finish_buffer_method(compile_budget,unit,state,paths,flow,w.left,w.operation,w.at,true);
     }
     let usize deadline=compile_budget.deadline;
     if(view_source::reference(w.left)){
@@ -1731,15 +1731,15 @@ fn Result<context::Value,errors::Error> raw_cast_suffix(ref u8[] source,ref mut 
     }
     return .ok(value);
 }
-fn Result<context::Value,errors::Error> finish_buffer_method(ref mut values::Program unit,ref mut bindings::State state,
+fn Result<context::Value,errors::Error> finish_buffer_method(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value receiver,u8 op,usize at,bool staged){
     let buffers::Reference loan=buffers::begin(unit,state,receiver,false,at)?;
     if(staged){
-        if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at);}
+        if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
         if(op==106){return view_source::begin(unit,state,loan,64,at);}
         return buffers::finish(unit,state,op,loan,buffers::none(),0,0,64,at);
     }
-    if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at);}
+    if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(op==106){return view_source::begin_raw(unit,state,loan,64,at);}
     return buffers::finish_raw(unit,state,op,loan,buffers::none(),0,0,64,at);
 }
@@ -1784,7 +1784,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut LowerBudget c
                     terminal_buffer_method(compile_budget,source,s,unit,state,table,plan,paths,flow,receiver_entry,op,depth,false)?
                 }else{buffer_other_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,64,depth,false,op,at,value)?};
             }else if(value.bottom){value=context::bottom();}
-            else{value=finish_buffer_method(unit,state,paths,flow,value,op,at,false)?;}
+            else{value=finish_buffer_method(compile_budget,unit,state,paths,flow,value,op,at,false)?;}
             continue;
         }
         if(value.bottom){
@@ -1910,9 +1910,9 @@ fn Result<context::Value,errors::Error> buffer_service(ref mut LowerBudget compi
             else if(request==5){number=context::as_scalar(unit,state,child,w.at)?;}
             else if(request==7){number=name_work::local_metered(source,ref state.names,s.begin,s.end,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==8){number=view_source::capture(unit,state,child,w.at)?;}
-            else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at)?;}
+            else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==11){child=buffers::empty(unit,state,w.exact,w.at)?;}
-            else if(w.op==105){child=buffer_copy::finish(unit,state,paths,flow,w.first,w.exact,w.at)?;}
+            else if(w.op==105){child=buffer_copy::finish(unit,state,paths,flow,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(w.op==106){child=view_source::begin(unit,state,w.first,w.exact,w.at)?;}
             else{child=buffers::finish(unit,state,w.op,w.first,w.second,w.index,w.value,w.exact,w.at)?;}
     w.number=number;return .ok(child);
