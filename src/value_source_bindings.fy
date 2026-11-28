@@ -272,7 +272,19 @@ pub fn Result<usize,errors::Error> use_binding_with_budget(ref mut values::Progr
     discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     let usize source=checked_binding(unit,state,index,at)?;
     if(destination>=state.next || !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
-    return transfer(unit,state,destination,source,true,at,limited,deadline,fuel);
+    return transfer(unit,state,destination,source,true,false,at,limited,deadline,fuel);
+}
+// Capture a lexical owner into a fresh slot. The authenticated next slot
+// stays Dead and unallocated until both the catalog and transfer are admitted.
+pub fn Result<usize,errors::Error> capture_binding_with_budget(ref mut values::Program unit,ref mut State state,
+    usize index,usize exact,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
+    if(state.next==16){return .err(errors::make(4,at));}
+    let usize source=checked_binding(unit,state,index,at)?;
+    if(values::type_id(unit,source)!=exact){return .err(invalid(at));}
+    let usize destination=state.next;
+    return transfer(unit,state,destination,source,true,true,at,limited,deadline,fuel);
 }
 // An anonymous branch result always moves, including a whole-copyable value.
 pub fn Result<usize,errors::Error> move_value(ref mut values::Program unit,ref mut State state,
@@ -286,19 +298,24 @@ pub fn Result<usize,errors::Error> move_value_with_budget(ref mut values::Progra
     discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     if(source>=state.next || destination>=state.next || !values::slot(unit,source,state.names.function) ||
         !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
-    return transfer(unit,state,destination,source,false,at,limited,deadline,fuel);
+    return transfer(unit,state,destination,source,false,false,at,limited,deadline,fuel);
 }
 fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut State state,
-    usize destination,usize source,bool allow_copy,usize at,bool limited,usize deadline,ref mut usize fuel){
+    usize destination,usize source,bool allow_copy,bool fresh,usize at,bool limited,usize deadline,ref mut usize fuel){
     let usize operands=bit(source)|bit(destination);
     if((state.loop_roots&operands)!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
     if(((state.reads|state.writes)&operands)!=0 ||
         (state.live&bit(source))==0 || ((state.live|state.maybe)&bit(destination))!=0 ||
-        unit.types[source]!=unit.types[destination]){return .err(invalid(at));}
+        (!fresh && unit.types[source]!=unit.types[destination])){return .err(invalid(at));}
     let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
     let bool copied=allow_copy && plan.properties[values::type_id(unit,source)].copyable;
     if(unit.body.count>=256){return .err(errors::make(4,at));}
     if(limited){discard budget::visit(fuel,deadline,at)?;}
+    if(fresh){
+        let u8 exact=unit.types[source];let u8 function=unit.functions[source];
+        unit.types[destination]=exact;unit.functions[destination]=function;
+        state.next=destination+1;
+    }
     append(unit,if(copied){89}else{88},destination,source,at);
     if(!copied){state.live^=bit(source);}state.live|=bit(destination);
     result_handled(unit,state,source);result_pending(unit,state,destination);return .ok(destination);

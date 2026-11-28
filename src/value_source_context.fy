@@ -352,6 +352,14 @@ fn Result<usize,errors::Error> captured(ref mut values::Program unit,ref mut bin
 pub fn Result<usize,errors::Error> capture(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,0);}
 pub fn Result<usize,errors::Error> as_scalar(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,1);}
 pub fn Result<usize,errors::Error> as_value(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,2);}
+pub fn Result<usize,errors::Error> as_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    Value value,usize at,usize deadline,ref mut usize fuel){
+    if(value.typed && value.binding!=64 && (deadline!=0 || *fuel!=budget::unlimited())){
+        if(value.bottom || value.nothing || value.exact==65){return .err(wrong(at));}
+        return bindings::capture_binding_with_budget(unit,state,value.binding,value.exact,at,deadline,fuel);
+    }
+    return as_value(unit,state,value,at);
+}
 pub fn Result<usize,errors::Error> discard_value(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,3);}
 
 // Read projections without copying the complete Catalog onto recursive frames.

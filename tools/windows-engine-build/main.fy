@@ -192,11 +192,17 @@ fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize millisecond
     let ref u8[] guest=b"module main;fn i32 main(){var b=bytes::empty();b=bytes::empty();_ = bytes::push(ref mut b,42);_ = b.copy();_ = bytes::copy(ref b.view()[0..]);_ = b.len();return 42;}";
     let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
     let ref u8[] join_guest=b"module main;fn i32 main(){let b=if(false){bytes::empty()}else{let c=bytes::empty();c};_ = b;return 42;}";
+    let ref u8[] capture_guest=b"module main;fn i32 main(){let Option<Buffer> a=.none;let b=a;_ = b;return 42;}";
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_values(e,join_guest))>0);
     let usize join_reads=unsafe{bc_typed_test_clock_reads()};
     unsafe{bc_typed_test_advance_on_read(start,deadline,join_reads);};
     expect_compile_timeout(engine::check_values(e,join_guest));
+    unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
+    assert(engine::check_values(e,capture_guest).is_ok);
+    let usize capture_reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_advance_on_read(start,deadline,capture_reads);};
+    expect_compile_timeout(engine::check_values(e,capture_guest));
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_values(e,guest))>0);
     let usize check_reads=unsafe{bc_typed_test_clock_reads()};
@@ -1261,6 +1267,49 @@ fn void typed_catalog_intern_budget(){
     assert(fuel==0 && unit.catalog.count==1 && unit.catalog.nodes[0].kind==1);
 }
 
+fn void typed_named_capture_budget(bool copyable){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,if(copyable){1}else{4},if(copyable){1}else{0},0,at).is_ok);
+    assert(bindings::allocate(ref mut unit,ref mut state,0,at).is_ok);
+    assert(bindings::initialize(ref unit,ref mut state,0,at).is_ok);
+    assert(bindings::declare(ref unit,ref mut state,b"n",0,1,0,0).is_ok);
+    var context::Value input=context::owned(0,0);input.binding=0;
+    var bindings::Auth auth=bindings::auth(at);
+    var budget::State meter=budget::empty();
+    var usize checkpoints=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,at).is_ok);
+        assert(bindings::advance_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
+        checkpoints+=1;
+    }
+    let usize cost=checkpoints+34*1024+66*16+1;
+    var usize fuel=cost-1;
+    assert(switch(context::as_value_with_budget(ref mut unit,ref mut state,input,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==0 && unit.types[1]==0 && state.next==1 && state.live==1);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints+101);};
+    let Result<usize,errors::Error> expired=context::as_value_with_budget(
+        ref mut unit,ref mut state,input,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==0 && unit.types[1]==0 && state.next==1 && state.live==1);
+
+    fuel=cost;
+    assert(switch(context::as_value_with_budget(ref mut unit,ref mut state,input,at,0,ref mut fuel)){
+        case .ok(id):{id==1}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==1 && unit.body.code[0]==(if(copyable){89}else{88}));
+    assert(unit.types[1]==1 && state.next==2 && state.live==(if(copyable){3}else{2}));
+}
+
 fn void typed_join_transfer_budget(bool named){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1816,6 +1865,8 @@ fn i32 main(){
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     typed_catalog_intern_budget();
+    typed_named_capture_budget(true);
+    typed_named_capture_budget(false);
     typed_join_transfer_budget(false);
     typed_join_transfer_budget(true);
     typed_assignment_budget();
