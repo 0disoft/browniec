@@ -127,16 +127,21 @@ pub fn Result<bool,errors::Error> advance_finish(ref mut values::Program unit,re
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.request=1;return .ok(false);
 }
 pub fn Result<bool,errors::Error> service_finish(ref mut values::Program unit,ref mut bindings::State state,ref mut Finish w){
+    var usize fuel=budget::unlimited();
+    return service_finish_with_budget(unit,state,w,0,ref mut fuel);
+}
+fn Result<bool,errors::Error> service_finish_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut Finish w,usize deadline,ref mut usize fuel){
     if(w.done || w.request!=1){return .err(errors::make(5,w.at));}let u8 phase=w.phase;let usize at=w.at;
-    if(phase==0){if(w.op==95){w.type=context::intern(unit,4,0,0,at)?;w.phase=1;w.request=0;return .ok(false);}if(w.op==104){let usize ended=end(state,w.second,at)?;}w.phase=2;w.request=0;return .ok(false);}
+    if(phase==0){if(w.op==95){w.type=context::intern_with_budget(unit,4,0,0,at,deadline,fuel)?;w.phase=1;w.request=0;return .ok(false);}if(w.op==104){let usize ended=end(state,w.second,at)?;}w.phase=2;w.request=0;return .ok(false);}
     if(phase==1){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=10;w.request=0;return .ok(false);}
     if(phase==2){let usize ended=end(state,w.first,at)?;w.phase=3;w.request=0;return .ok(false);}
-    if(phase==3){if(w.op==99 || w.op==100){w.type=context::intern(unit,1,if(w.op==99){12}else{10},0,at)?;w.phase=4;}
+    if(phase==3){if(w.op==99 || w.op==100){w.type=context::intern_with_budget(unit,1,if(w.op==99){12}else{10},0,at,deadline,fuel)?;w.phase=4;}
         else if(w.op==101){let usize emitted=ops::write(unit,state,w.first.slot,w.index,w.value,at)?;w.phase=8;}
-        else{w.success=context::intern(unit,1,12,0,at)?;w.phase=5;}w.request=0;return .ok(false);}
+        else{w.success=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;w.phase=5;}w.request=0;return .ok(false);}
     if(phase==4){let usize reg=ops::scalar(unit,state,w.op,w.first.slot,w.index,at)?;w.result=context::scalar(w.type,reg);w.phase=8;w.request=0;return .ok(false);}
-    if(phase==5){w.failure=context::intern(unit,1,10,0,at)?;w.phase=6;w.request=0;return .ok(false);}
-    if(phase==6){w.type=context::intern(unit,6,context::byte(w.success),context::byte(w.failure),at)?;w.phase=7;w.request=0;return .ok(false);}
+    if(phase==5){w.failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=6;w.request=0;return .ok(false);}
+    if(phase==6){w.type=context::intern_with_budget(unit,6,context::byte(w.success),context::byte(w.failure),at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
     if(phase==7){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=11;w.request=0;return .ok(false);}
     if(phase==10){let usize id=construction::empty_buffer(unit,state,w.type,at)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}
     if(phase==11){let usize id=ops::grow(unit,state,w.op,w.type,w.first.slot,if(w.op==104){w.second.slot}else{w.value},at)?;w.result=context::owned(w.type,id);w.phase=8;w.request=0;return .ok(false);}
@@ -155,7 +160,7 @@ fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref m
         discard budget::prepay_until(fuel,deadline,w.at)?;
         discard budget::reset(ref mut meter,w.at)?;
         discard advance_finish(unit,state,w,ref mut meter)?;
-        if(w.request!=0){discard service_finish(unit,state,w)?;}
+        if(w.request!=0){discard service_finish_with_budget(unit,state,w,deadline,fuel)?;}
     }
     return finish_result(w);
 }

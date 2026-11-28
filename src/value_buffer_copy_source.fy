@@ -88,12 +88,12 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(w.done || w.request!=1){return .err(errors::make(5,w.at));}let u8 phase=w.phase;
     if(phase==0){if(w.needs_loan && w.loan.writing){return .err(errors::make(3,w.at));}w.phase=1;w.request=0;return .ok(false);}
     if(phase==1){if(w.needs_loan){let usize ended=borrows::end(state,w.loan,w.at)?;}w.phase=2;w.request=0;return .ok(false);}
-    if(phase==2){w.buffer=context::intern(unit,4,0,0,w.at)?;w.phase=3;w.request=0;return .ok(false);}
-    if(phase==3){w.error=context::intern(unit,1,10,0,w.at)?;w.phase=4;w.request=0;return .ok(false);}
-    if(phase==4){w.result=context::intern(unit,6,context::byte(w.buffer),context::byte(w.error),w.at)?;w.phase=5;w.request=0;return .ok(false);}
+    if(phase==2){w.buffer=context::intern_with_budget(unit,4,0,0,w.at,deadline,fuel)?;w.phase=3;w.request=0;return .ok(false);}
+    if(phase==3){w.error=context::intern_with_budget(unit,1,10,0,w.at,deadline,fuel)?;w.phase=4;w.request=0;return .ok(false);}
+    if(phase==4){w.result=context::intern_with_budget(unit,6,context::byte(w.buffer),context::byte(w.error),w.at,deadline,fuel)?;w.phase=5;w.request=0;return .ok(false);}
     if(phase==5){let context::Value expected=context::expected(context::owned(w.result,0),w.exact,w.at)?;w.phase=6;w.request=0;return .ok(false);}
-    if(phase==6){w.size=context::intern(unit,1,12,0,w.at)?;w.phase=7;w.request=0;return .ok(false);}
-    if(phase==7){w.growth=context::intern(unit,6,context::byte(w.size),context::byte(w.error),w.at)?;w.phase=8;w.request=0;return .ok(false);}
+    if(phase==6){w.size=context::intern_with_budget(unit,1,12,0,w.at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
+    if(phase==7){w.growth=context::intern_with_budget(unit,6,context::byte(w.size),context::byte(w.error),w.at,deadline,fuel)?;w.phase=8;w.request=0;return .ok(false);}
     if(phase==8){w.destination=bindings::allocate(unit,state,w.result,w.at)?;w.phase=9;w.request=0;return .ok(false);}
     if(phase==9){w.copied=ops::empty_buffer(unit,state,w.buffer,w.at)?;w.phase=10;w.request=0;return .ok(false);}
     if(phase==10){w.outcome=buffer_ops::grow(unit,state,if(w.view){112}else{104},w.growth,w.copied,w.source,w.at)?;w.phase=11;w.request=0;return .ok(false);}

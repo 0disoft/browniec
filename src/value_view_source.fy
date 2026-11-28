@@ -100,8 +100,8 @@ pub fn Result<context::Value,errors::Error> length_raw(ref u8[] source,ref mut l
     let usize type=context::intern(unit,1,12,0,at)?;return .ok(context::scalar(type,result));
 }
 pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Program unit,
-    ref mut bindings::State state,context::Value input,usize exact,usize at){
-    let usize type=context::intern(unit,1,2,0,at)?;
+    ref mut bindings::State state,context::Value input,usize exact,usize at,usize deadline,ref mut usize fuel){
+    let usize type=context::intern_with_budget(unit,1,2,0,at,deadline,fuel)?;
     if(input.bottom){return .ok(context::bottom_with_type(type));}
     if(!reference(input)){return .err(wrong(at));}
     discard context::expected(context::scalar(type,0),exact,at)?;
@@ -112,8 +112,8 @@ pub fn Result<context::Value,errors::Error> validate_utf8(ref mut values::Progra
 }
 // The left operand has already been captured before evaluating the right.
 pub fn Result<context::Value,errors::Error> equal(ref mut values::Program unit,
-    ref mut bindings::State state,usize left,context::Value right,usize exact,usize at){
-    let usize type=context::intern(unit,1,2,0,at)?;
+    ref mut bindings::State state,usize left,context::Value right,usize exact,usize at,usize deadline,ref mut usize fuel){
+    let usize type=context::intern_with_budget(unit,1,2,0,at,deadline,fuel)?;
     if(right.bottom){return .ok(context::bottom_with_type(type));}
     if(!reference(right)){return .err(wrong(at));}
     discard context::expected(context::scalar(type,0),exact,at)?;
@@ -147,7 +147,7 @@ fn Result<context::Value,errors::Error> drain_with_budget(ref u8[] source,ref mu
             discard budget::reset_metered(ref mut meter,fuel,w.at)?;
         }
         discard work::advance_effect(source,s,unit,state,w,ref mut meter)?;
-        if(w.request!=0){discard work::service_effect(source,s,unit,state,w)?;}
+        if(w.request!=0){discard work::service_effect(source,s,unit,state,w,deadline,fuel)?;}
     }
     return work::effect_result(w);
 }

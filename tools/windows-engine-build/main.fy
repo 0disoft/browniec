@@ -441,7 +441,8 @@ fn void typed_nested_lowering_fuel(){
     assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
-    var usize offered=cost-(budget::limit()-tail_fuel)-1;
+    // The final i32 literal also visits its existing catalog row.
+    var usize offered=cost-(budget::limit()-tail_fuel)-2;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
@@ -607,13 +608,13 @@ fn void expect_typed_lexer_fuel_limit(ref u8[] guest,bool input,usize at,usize s
     assert(false);
 }
 
-fn void typed_terminal_call_budget(ref u8[] guest,bool input){
+fn void typed_terminal_call_budget(ref u8[] guest,bool input,usize result_lookup){
     let ref u8[] tail=b") /* trivia after call */ ;}";
     var lexer::State cursor=lexer::empty();
     assert(lexer::next(tail,ref mut cursor).is_ok && lexer::next(tail,ref mut cursor).is_ok);
     var usize fuel=4096;
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
-    expect_typed_lexer_fuel_limit(guest,input,guest.len-tail.len,4096-fuel);
+    expect_typed_lexer_fuel_limit(guest,input,guest.len-tail.len,4096-fuel+result_lookup);
 }
 
 fn void typed_terminal_binary_budget(){
@@ -628,7 +629,7 @@ fn void typed_terminal_binary_budget(){
     assert(value_source::postfix_arguments_after_control(tail,ref cursor,0,ref mut fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut fuel).is_ok);
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
-    expect_typed_lexer_fuel_limit(guest,false,guest.len-tail.len,4096-fuel);
+    expect_typed_lexer_fuel_limit(guest,false,guest.len-tail.len,4096-fuel+1);
 }
 
 fn void typed_primary_budget(){
@@ -641,7 +642,7 @@ fn void typed_primary_budget(){
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
     let usize suffix=budget::limit()-fuel;
     expect_typed_lexer_fuel_limit(literal,false,literal.len-tail.len-2,suffix);
-    expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix+2);
+    expect_typed_lexer_fuel_limit(name,false,name.len-tail.len-1,suffix+3);
 }
 
 fn void typed_name_budget(){
@@ -782,9 +783,10 @@ fn void typed_property_budget(){
     var usize fuel=budget::limit();
     assert(lexer::punctuation_metered(tail,ref mut cursor,59,0,ref mut fuel).is_ok);
     let usize suffix=budget::limit()-fuel;
-    // The parameter is visible in the body but leaves at function exit.
-    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1);
-    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix+scope_cleanup_fuel(1,1));
+    // Length adds a type after i32. Predicate adds one after i32 and Option<i32>.
+    let usize proof=34*1024+66*16;
+    expect_typed_lexer_fuel_limit(length,false,length.len-tail.len-3,suffix+scope_cleanup_fuel(0,0)+1+proof+3);
+    expect_typed_lexer_fuel_limit(predicate,false,predicate.len-tail.len-7,suffix+scope_cleanup_fuel(1,1)+proof+4);
 }
 
 fn void typed_block_lookahead_budget(){
@@ -1114,10 +1116,13 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     let usize batch=budget::limit();
     // The staged copy admits all 37 services and the two snapshot cleanup batches.
     let usize stages=if(staged){39}else{2};
-    var usize fuel=stages*batch;
+    // Reuse Buffer, then prove four new catalog entries.
+    let usize catalog_cost=if(staged){4*(34*1024+66*16)+19}else{0};
+    let usize catalog_reads=if(staged && stop>=37){419}else{0};
+    var usize fuel=stages*batch+catalog_cost;
     let usize before_copy=unit.body.count;
     let usize reads=state.reads;
-    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop);};}
+    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop+catalog_reads);};}
     let Result<context::Value,errors::Error> result=if(staged){
         buffer_copy::finish(ref mut unit,ref mut state,ref mut paths,ref mut flow,loan,64,19,deadline,ref mut fuel)
     }else{
@@ -1126,7 +1131,8 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     if(stop!=0){
         unsafe{bc_typed_test_restore_clock();};
         assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-        assert(fuel==(stages-stop+1)*batch && vec::len<bindings::Snapshot>(ref paths)==snapshots);
+        assert(fuel==(stages-stop+1)*batch+(if(catalog_reads==0){catalog_cost}else{0}) &&
+            vec::len<bindings::Snapshot>(ref paths)==snapshots);
         if(staged && stop==2){assert(unit.body.count==before_copy && state.reads==reads);}
     }else{
         assert(result.is_ok && fuel==0 && vec::len<bindings::Snapshot>(ref paths)==0);
@@ -1210,6 +1216,49 @@ fn void typed_annotation_fuel(){
     exact=cost;
     assert(annotations::parse_metered(annotation,ref mut cursor,ref mut catalog,3,0,ref mut exact).is_ok);
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
+}
+
+fn void typed_catalog_intern_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    let usize at=19;
+    let usize deadline=100000000;
+    let usize allowance=100000;
+    var usize fuel=allowance;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let Result<usize,errors::Error> first=context::intern_with_budget(
+        ref mut unit,1,1,0,at,deadline,ref mut fuel);
+    let usize reads=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(first.is_ok && reads>3 && reads<100000 && unit.catalog.count==1);
+    let usize cost=allowance-fuel;
+
+    fuel=1;
+    assert(switch(context::intern_with_budget(ref mut unit,1,1,0,at,0,ref mut fuel)){
+        case .ok(id):{id==0}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.catalog.count==1);
+    let properties::Node sentinel=properties::Node{.kind=17,.first=8,.second=5,.extent=23};
+    unit.catalog.count=0;
+    unit.catalog.nodes[0]=sentinel;
+    fuel=cost-1;
+    let Result<usize,errors::Error> exhausted=context::intern_with_budget(
+        ref mut unit,1,1,0,at,0,ref mut fuel);
+    assert(switch(exhausted){case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}});
+    assert(fuel==0 && unit.catalog.count==0 && unit.catalog.nodes[0].extent==23);
+
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,reads);};
+    let Result<usize,errors::Error> expired=context::intern_with_budget(
+        ref mut unit,1,1,0,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.catalog.count==0 && unit.catalog.nodes[0].kind==17 &&
+        unit.catalog.nodes[0].first==8 && unit.catalog.nodes[0].second==5 && unit.catalog.nodes[0].extent==23);
+
+    fuel=cost;
+    assert(context::intern_with_budget(ref mut unit,1,1,0,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.catalog.count==1 && unit.catalog.nodes[0].kind==1);
 }
 
 fn void typed_join_transfer_budget(bool named){
@@ -1393,21 +1442,26 @@ fn void typed_buffer_finish_budget(){
     var bindings::State state=bindings::empty();
     let usize batch=budget::limit();
     let usize deadline=100000000;
-    var usize fuel=3*batch-1;
+    let usize proof=34*1024+66*16;
+    let usize empty_cost=3*batch+proof+2;
+    let usize len_cost=7*batch+proof+3;
+    var usize fuel=empty_cost-1;
     assert(switch(buffers::empty_with_budget(ref mut unit,ref mut state,64,19,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
     });
     assert(fuel==batch-1 && unit.body.count==0 && state.next==0);
 
-    fuel=3*batch;
-    unsafe{bc_typed_test_expire_on_read(deadline,3);};
+    unit.catalog=properties::empty();
+    fuel=empty_cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,105);};
     let Result<context::Value,errors::Error> expired=buffers::empty_with_budget(
         ref mut unit,ref mut state,64,19,deadline,ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
     assert(fuel==batch && unit.body.count==0 && state.next==0);
 
-    fuel=3*batch;
+    unit.catalog=properties::empty();
+    fuel=empty_cost;
     let context::Value source=switch(buffers::empty_with_budget(ref mut unit,ref mut state,64,19,0,ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
@@ -1416,14 +1470,14 @@ fn void typed_buffer_finish_budget(){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     let usize reads=state.reads;
-    fuel=7*batch;
+    fuel=len_cost;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
     let Result<context::Value,errors::Error> expired_len=buffers::finish_with_budget(
         ref mut unit,ref mut state,99,loan,buffers::none(),0,0,64,19,deadline,ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(expired_len){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-    assert(fuel==6*batch && unit.body.count==1 && state.reads==reads);
-    fuel=7*batch;
+    assert(fuel==len_cost-batch && unit.body.count==1 && state.reads==reads);
+    fuel=len_cost;
     assert(buffers::finish_with_budget(
         ref mut unit,ref mut state,99,loan,buffers::none(),0,0,64,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.reads==0 && state.live==0);
@@ -1461,7 +1515,7 @@ fn void typed_view_effect_budget(bool range){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     let usize count=unit.body.count;
-    let usize cost=(if(range){4}else{5})*batch;
+    let usize cost=if(range){4*batch}else{5*batch+34*1024+66*16+3};
     fuel=cost;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
     let Result<context::Value,errors::Error> expired_index=view_source::indexed_with_budget(
@@ -1738,9 +1792,9 @@ fn i32 main(){
     typed_binding_name_budget();
     typed_parameter_name_budget();
     typed_property_budget();
-    typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true);
-    typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true);
-    typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false);
+    typed_terminal_call_budget(b"module main;fn i32 first(i32 n,ref u8[] data){return n;}fn i32 main(ref u8[] data){return first(if(true){return 42;}else{return 0;},ref data) /* trivia after call */ ;}",true,0);
+    typed_terminal_call_budget(b"module main;fn i32 main(ref u8[] data){_ = text::equal(if(true){return 42;}else{return 0;},data) /* trivia after call */ ;}",true,2);
+    typed_terminal_call_budget(b"module main;fn i32 main(){let s=bytes::empty();_ = (if(true){return 42;}else{return 0;}).append(ref s.view()) /* trivia after call */ ;}",false,0);
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
@@ -1761,6 +1815,7 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_catalog_intern_budget();
     typed_join_transfer_budget(false);
     typed_join_transfer_budget(true);
     typed_assignment_budget();

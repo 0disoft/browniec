@@ -35,14 +35,40 @@ pub fn Result<usize,errors::Error> terminal_property(ref u8[] source,ref lexer::
 
 pub fn u8 byte(usize value){var u8 b=0;var usize i=0;while(i<value){b+=1;i+=1;}return b;}
 pub fn Result<usize,errors::Error> intern(ref mut values::Program unit,u8 kind,u8 first,u8 second,usize at){
-    var usize i=0;while(i<unit.catalog.count){let properties::Node n=unit.catalog.nodes[i];
-        if(n.kind==kind && n.first==first && n.second==second && n.extent==0){return .ok(i);}i+=1;
-    }
-    if(unit.catalog.count>=64){return .err(errors::make(4,at));}
-    let usize id=unit.catalog.count;unit.catalog.nodes[id]=properties::Node{.kind=kind,.first=first,.second=second,.extent=0};
-    unit.catalog.count+=1;
-    if(!source_properties::inspect(ref unit.catalog).is_ok){return .err(wrong(at));}return .ok(id);
+    var usize fuel=budget::unlimited();
+    return intern_with_budget(unit,kind,first,second,at,0,ref mut fuel);
 }
+pub fn Result<usize,errors::Error> intern_with_budget(ref mut values::Program unit,u8 kind,u8 first,u8 second,
+    usize at,usize deadline,ref mut usize fuel){
+    let usize count=unit.catalog.count;
+    if(count>64){return .err(wrong(at));}
+    var usize i=0;
+    while(i<count){
+        discard budget::visit(fuel,deadline,at)?;
+        let properties::Node node=unit.catalog.nodes[i];
+        if(node.kind==kind && node.first==first && node.second==second && node.extent==0){return .ok(i);}
+        i+=1;
+    }
+    if(count==64){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    let properties::Node previous=unit.catalog.nodes[count];
+    unit.catalog.nodes[count]=properties::Node{.kind=kind,.first=first,.second=second,.extent=0};
+    unit.catalog.count=count+1;
+    let Result<usize,errors::Error> checked=validate_intern(ref unit.catalog,at,deadline,fuel);
+    return switch(checked){
+        case .ok(_):{.ok(count)}
+        case .err(e):{unit.catalog.count=count;unit.catalog.nodes[count]=previous;.err(e)}
+    };
+}
+fn Result<usize,errors::Error> validate_intern(ref properties::Catalog catalog,usize at,usize deadline,ref mut usize fuel){
+    if(deadline==0 && *fuel==budget::unlimited()){
+        if(!source_properties::inspect(catalog).is_ok){return .err(wrong(at));}
+        return .ok(0);
+    }
+    discard source_properties::inspect_with_budget(catalog,at,deadline,fuel)?;
+    return budget::visit(fuel,deadline,at);
+}
+
 pub fn Result<Value,errors::Error> expected(Value value,usize exact,usize at){
     if(value.bottom){return .ok(value);}
     if((value.nothing && exact!=64) || (exact!=64 && value.exact!=exact)){return .err(wrong(at));}return .ok(value);
@@ -183,7 +209,7 @@ pub fn Result<Value,errors::Error> predicate(ref u8[] source,ref mut lexer::Stat
     let usize name=lexer::next_with_budget(source,s,deadline,fuel)?;
     let usize result=ops::tag_test(unit,state,value.value,if(positive){1}else{0},at)?;
     if(value.binding==64){let usize dropped=bindings::drop(unit,state,value.value,at)?;}
-    let usize boolean=intern(unit,1,2,0,at)?;return .ok(scalar(boolean,result));
+    let usize boolean=intern_with_budget(unit,1,2,0,at,deadline,fuel)?;return .ok(scalar(boolean,result));
 }
 
 pub fn Result<bool,errors::Error> assignment_ahead_raw(ref u8[] source,ref lexer::State s){

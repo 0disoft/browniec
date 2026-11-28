@@ -52,7 +52,7 @@ pub fn Result<bool,errors::Error> advance_effect(ref u8[] source,ref mut lexer::
     if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.request=1;return .ok(false);
 }
-pub fn Result<bool,errors::Error> service_effect(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref mut Effect w){
+pub fn Result<bool,errors::Error> service_effect(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref mut Effect w,usize deadline,ref mut usize fuel){
     if(w.done || w.request!=1){return .err(errors::make(5,w.at));}let u8 phase=w.phase;let usize at=w.at;
     if(phase==0){let usize checked=bindings::authenticate(unit,state,at)?;w.phase=1;w.request=0;return .ok(false);}
     if(w.mode==0){
@@ -69,14 +69,14 @@ pub fn Result<bool,errors::Error> service_effect(ref u8[] source,ref mut lexer::
         else if(phase==3){let usize roots=views::roots(ref state.views,w.input.value,at)?;w.phase=4;}
         else if(phase==4){w.reg=views::scalar(unit,ref state.views,110,w.input.value,0,at)?;w.phase=5;}
         else if(phase==5){if(w.input.binding==64){let usize closed=bindings::close_view(unit,state,w.input.value,at)?;}w.phase=6;}
-        else if(phase==6){w.type=context::intern(unit,1,12,0,at)?;w.phase=7;}
+        else if(phase==6){w.type=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;w.phase=7;}
         else if(phase==7){w.result=context::scalar(w.type,w.reg);w.done=true;}else{return .err(errors::make(5,at));}w.request=0;return .ok(w.done);
     }
     if(w.mode==2){
         if(phase==1){if(w.range){w.id=views::range(unit,ref mut state.views,w.input.value,w.lo,w.hi,at)?;}
             else{w.reg=views::scalar(unit,ref state.views,111,w.input.value,w.lo,at)?;}w.phase=2;}
         else if(phase==2){let usize closed=bindings::close_view(unit,state,w.input.value,at)?;w.phase=if(w.range){7}else{6};}
-        else if(phase==6){w.type=context::intern(unit,1,10,0,at)?;w.phase=7;}
+        else if(phase==6){w.type=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=7;}
         else if(phase==7){w.result=if(w.range){view(w.id)}else{context::scalar(w.type,w.reg)};w.done=true;}else{return .err(errors::make(5,at));}w.request=0;return .ok(w.done);
     }return .err(errors::make(5,at));
 }
