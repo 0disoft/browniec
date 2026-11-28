@@ -1737,7 +1737,7 @@ fn Result<context::Value,errors::Error> finish_buffer_method(ref mut LowerBudget
     if(staged){
         if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
         if(op==106){return view_source::begin_with_budget(unit,state,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-        return buffers::finish(unit,state,op,loan,buffers::none(),0,0,64,at);
+        return buffers::finish_with_budget(unit,state,op,loan,buffers::none(),0,0,64,at,compile_budget.deadline,ref mut compile_budget.fuel);
     }
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(op==106){return view_source::begin_raw(unit,state,loan,64,at);}
@@ -1911,10 +1911,10 @@ fn Result<context::Value,errors::Error> buffer_service(ref mut LowerBudget compi
             else if(request==7){number=name_work::local_metered(source,ref state.names,s.begin,s.end,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(request==8){number=view_source::capture(unit,state,child,w.at)?;}
             else if(request==9){child=buffer_copy::finish_view(unit,state,paths,flow,w.number,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else if(request==11){child=buffers::empty(unit,state,w.exact,w.at)?;}
+            else if(request==11){child=buffers::empty_with_budget(unit,state,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(w.op==105){child=buffer_copy::finish(unit,state,paths,flow,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             else if(w.op==106){child=view_source::begin_with_budget(unit,state,w.first,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
-            else{child=buffers::finish(unit,state,w.op,w.first,w.second,w.index,w.value,w.exact,w.at)?;}
+            else{child=buffers::finish_with_budget(unit,state,w.op,w.first,w.second,w.index,w.value,w.exact,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     w.number=number;return .ok(child);
 }
 fn Result<context::Value,errors::Error> buffer_scalar_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,

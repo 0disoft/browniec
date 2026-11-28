@@ -148,7 +148,28 @@ pub fn Result<bool,errors::Error> service_finish(ref mut values::Program unit,re
     if(phase==9){if(w.first.temporary){let usize dropped=bindings::drop(unit,state,w.first.slot,at)?;}w.phase=12;w.request=0;return .ok(false);}
     if(phase==12){if(w.op!=99 && w.op!=100){w.result=context::expected(w.result,w.exact,at)?;}w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,at));
 }
-fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref mut bindings::State state,ref mut Finish w){var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,w.at)?;let bool done=advance_finish(unit,state,w,ref mut meter)?;if(w.request!=0){let bool serviced=service_finish(unit,state,w)?;}}return finish_result(w);}
-pub fn Result<context::Value,errors::Error> empty(ref mut values::Program unit,ref mut bindings::State state,usize exact,usize at){var Finish w=finishing(95,none(),none(),0,0,exact,at);return drain(unit,state,ref mut w);}
-pub fn Result<context::Value,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,u8 op,Reference first,Reference second,usize index,usize value,usize exact,usize at){var Finish w=finishing(op,first,second,index,value,exact,at);return drain(unit,state,ref mut w);}
+fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut Finish w,usize deadline,ref mut usize fuel){
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        discard budget::prepay_until(fuel,deadline,w.at)?;
+        discard budget::reset(ref mut meter,w.at)?;
+        discard advance_finish(unit,state,w,ref mut meter)?;
+        if(w.request!=0){discard service_finish(unit,state,w)?;}
+    }
+    return finish_result(w);
+}
+pub fn Result<context::Value,errors::Error> empty(ref mut values::Program unit,ref mut bindings::State state,
+    usize exact,usize at){
+    var usize fuel=budget::unlimited();
+    return empty_with_budget(unit,state,exact,at,0,ref mut fuel);
+}
+pub fn Result<context::Value,errors::Error> empty_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    usize exact,usize at,usize deadline,ref mut usize fuel){
+    return finish_with_budget(unit,state,95,none(),none(),0,0,exact,at,deadline,fuel);
+}
+pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    u8 op,Reference first,Reference second,usize index,usize value,usize exact,usize at,usize deadline,ref mut usize fuel){
+    var Finish w=finishing(op,first,second,index,value,exact,at);
+    return drain(unit,state,ref mut w,deadline,fuel);
+}
