@@ -165,11 +165,11 @@ fn void typed_compile_deadline(){
     unsafe{bc_typed_test_restore_clock();};
     assert(total>2 && total<100000);
     assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
-    // Expire after signature scanning, in the final frame row (before the
-    // three seal checks), and at the last checkpoint before publication.
+    // Expire during signatures, the final type class, the final frame row,
+    // and publication. One function has 16 slot rows and one alignment row.
     var usize i=0;
-    while(i<3){
-        let usize stop=if(i==0){2}else if(i==1){total-4}else{total};
+    while(i<4){
+        let usize stop=if(i==0){2}else if(i==1){total-21}else if(i==2){total-4}else{total};
         unsafe{bc_typed_test_expire_on_read(deadline,stop);};
         let Result<usize,engine::Error> result=engine::compile_values_until(ref mut e,guest,false,deadline);
         let usize seen=unsafe{bc_typed_test_clock_reads()};
@@ -182,17 +182,22 @@ fn void typed_compile_deadline(){
     }
     let usize input=checked_id(engine::compile_values_until(ref mut e,
         b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}",true,clock::now()+100000000));
-    assert(engine::release_program(ref mut e,input).is_ok && engine::destroy(ref mut e).is_ok);
+    assert(input==program+1 && engine::release_program(ref mut e,input).is_ok && engine::destroy(ref mut e).is_ok);
 }
 
 fn void typed_frame_layout_deadline(){
-    let properties::Catalog catalog=properties::empty();
+    var properties::Catalog catalog=properties::empty();
+    catalog.count=2;
+    let properties::Node scalar=properties::Node{.kind=1,.first=10,.second=0,.extent=0};
+    catalog.nodes[0]=scalar;
+    catalog.nodes[1]=scalar;
     let u8[16] empty=[0;16];
     let usize deadline=clock::now()+100000000;
-    // Check both the slot loop and the final per-function alignment row.
-    let usize[2] stops=[8,18];
+    // 100 catalog advances, two class rows, 16 slots and two alignment rows.
+    // Stop during record inspection, properties, classification and both frame phases.
+    let usize[5] stops=[12,52,102,110,120];
     var usize i=0;
-    while(i<2){
+    while(i<stops.len){
         let usize stop=stops[i];
         unsafe{bc_typed_test_expire_on_read(deadline,stop);};
         let bool expired=switch(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline)){
@@ -202,9 +207,9 @@ fn void typed_frame_layout_deadline(){
         assert(expired && unsafe{bc_typed_test_clock_reads()}==stop);
         i+=1;
     }
-    unsafe{bc_typed_test_expire_on_read(deadline,19);};
+    unsafe{bc_typed_test_expire_on_read(deadline,121);};
     assert(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline).is_ok);
-    assert(unsafe{bc_typed_test_clock_reads()}==18);
+    assert(unsafe{bc_typed_test_clock_reads()}==120);
     unsafe{bc_typed_test_restore_clock();};
 }
 

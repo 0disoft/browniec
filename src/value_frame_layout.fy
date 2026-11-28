@@ -2,6 +2,7 @@ module value_frame_layout;
 import value_codec as codec;
 import value_properties as value_properties;
 import runtime_clock as clock;
+import errors as errors;
 
 pub enum Error { Metadata; Type; Layout; Deadline; }
 struct Slots {
@@ -18,8 +19,9 @@ pub fn Result<Plan,Error> retain(ref value_properties::Catalog catalog,
 pub fn Result<Plan,Error> retain_until(ref value_properties::Catalog catalog,
     ref u8[] types,ref u8[] functions,usize function_count,usize deadline){
     if(types.len!=16 || functions.len!=16 || function_count==0 || function_count>16){return .err(.Metadata);}
-    let codec::Layout layout=switch(codec::retain(catalog)){
-        case .ok(v):{v}case .err(_):{return .err(.Layout);}
+    let codec::Layout layout=switch(codec::retain_until(catalog,deadline)){
+        case .ok(v):{v}
+        case .err(e):{return .err(if(e.kind==errors::deadline_kind()){.Deadline}else{.Layout});}
     };
     let Slots slots=derive(ref layout,types,functions,function_count,deadline)?;
     return .ok(Plan{.layout=layout,.slots=slots});

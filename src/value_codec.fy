@@ -3,6 +3,10 @@ import value_properties as properties;
 import struct_layout as records;
 import scalar_codec as scalar;
 import cells as cells;
+import value_properties_work as work;
+import metadata_budget as budget;
+import runtime_clock as clock;
+import errors as errors;
 
 // Private immutable native layout. Copyable analysis data never substitutes for
 // this retained catalog at byte boundaries. This grants no execution authority.
@@ -27,15 +31,52 @@ fn bool equivalent(properties::Node a,properties::Node b,ref usize[] classes){
     return a.first==b.first && a.second==b.second;
 }
 pub fn Result<Layout,Error> retain(ref properties::Catalog catalog){
-    let properties::Inspected checked=switch(properties::inspect_described(catalog)){
-        case .ok(v):{v}case .err(_):{return .err(.Layout);}
-    };
+    return switch(retain_until(catalog,0)){case .ok(v):{.ok(v)}case .err(_):{.err(.Layout)}};
+}
+
+pub fn Result<Layout,errors::Error> retain_until(ref properties::Catalog catalog,usize deadline){
+    let properties::Inspected checked=inspect_catalog(catalog,deadline)?;
     let ref properties::Plan shapes=ref checked.shapes;
-    var Classes classes=Classes{.ids=[0;64]};var usize i=0;while(i<shapes.count){var usize identity=i;var usize j=0;
+    let Classes classes=classify(catalog,shapes.count,deadline)?;
+    return .ok(Layout{.catalog=*catalog,.shapes=*shapes,.records=checked.records,.classes=classes});
+}
+
+fn Result<properties::Inspected,errors::Error> inspect_catalog(ref properties::Catalog catalog,usize deadline){
+    if(deadline!=0){return inspect_catalog_until(catalog,deadline);}
+    return switch(properties::inspect_described(catalog)){
+        case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,0))}
+    };
+}
+
+// The compile policy already prepays this layout work. Check its clock at
+// each bounded record or property stage before retaining either checked plan.
+fn Result<properties::Inspected,errors::Error> inspect_catalog_until(ref properties::Catalog catalog,usize deadline){
+    var work::State layout=work::empty();
+    discard finish_catalog(catalog,ref mut layout,deadline)?;
+    let ref records::Plan record_plan=ref layout.records.plan;
+    return .ok(properties::Inspected{.shapes=layout.result,.records=*record_plan});
+}
+
+fn Result<usize,errors::Error> finish_catalog(ref properties::Catalog catalog,ref mut work::State layout,usize deadline){
+    var budget::State meter=budget::empty();
+    while(!layout.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset(ref mut meter,0)?;
+        switch(work::advance(catalog,layout,ref mut meter)){
+            case .ok(_):{}case .err(_):{return .err(errors::make(5,0));}
+        };
+    }
+    return .ok(layout.result.count);
+}
+
+fn Result<Classes,errors::Error> classify(ref properties::Catalog catalog,usize count,usize deadline){
+    var Classes classes=Classes{.ids=[0;64]};var usize i=0;while(i<count){
+        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        var usize identity=i;var usize j=0;
         while(j<i){if(equivalent(catalog.nodes[i],catalog.nodes[j],ref classes.ids)){identity=classes.ids[j];break;}j+=1;}
         classes.ids[i]=identity;i+=1;
     }
-    return .ok(Layout{.catalog=*catalog,.shapes=*shapes,.records=checked.records,.classes=classes});
+    return .ok(classes);
 }
 pub fn usize count(ref Layout layout){return layout.shapes.count;}
 pub fn Result<properties::Property,Error> shape(ref Layout layout,usize id){
