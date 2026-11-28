@@ -26,6 +26,8 @@ import value_source_context as context;
 import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
+import value_flow as value_flow;
+import value_view_flow as view_flow;
 import value_source_bindings as bindings;
 import value_source_control as branches;
 import value_source_boolean as boolean;
@@ -3207,6 +3209,47 @@ fn void typed_proof_preparation_deadline(){
     unsafe{bc_typed_test_restore_clock();};
 }
 
+fn Result<usize,errors::Error> inspect_typed_flow(ref values::Program unit,ref values::Prepared proof,
+    bool views,usize deadline,ref mut usize fuel){
+    if(views){return view_flow::inspect_metered(unit,proof,deadline,fuel);}
+    return value_flow::inspect_metered(unit,proof,deadline,fuel);
+}
+
+fn void typed_flow_coverage_budget(bool views){
+    let values::Program unit=switch(value_source::compile(value_guest())){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let values::Prepared proof=switch(values::prepare(ref unit)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let ref ir::Program body=ref unit.body;
+    assert(body.function_count==1 && body.call_count==0 && body.count>0);
+    let usize deadline=clock::now()+100000000;
+    let usize available=100000;
+    var usize fuel=available;
+    unsafe{bc_typed_test_expire_on_read(deadline,available);};
+    assert(inspect_typed_flow(ref unit,ref proof,views,deadline,ref mut fuel).is_ok);
+    let usize cost=available-fuel;
+    assert(cost>body.count && cost<available && unsafe{bc_typed_test_clock_reads()}==cost);
+
+    // The last charged row must be the final instruction's coverage check.
+    fuel=cost-1;
+    assert(switch(inspect_typed_flow(ref unit,ref proof,views,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==body.count-1}
+    });
+    assert(fuel==0);
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,cost);};
+    assert(switch(inspect_typed_flow(ref unit,ref proof,views,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    });
+    assert(fuel==1 && unsafe{bc_typed_test_clock_reads()}==cost);
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,cost+1);};
+    assert(inspect_typed_flow(ref unit,ref proof,views,deadline,ref mut fuel).is_ok && fuel==0);
+    unsafe{bc_typed_test_restore_clock();};
+}
+
 fn void typed_origin_fuel(){
     let ref u8[] guest=returned_view_guest();
     var properties::Catalog catalog=properties::empty();
@@ -3425,6 +3468,8 @@ fn i32 main(){
     typed_origin_deadline();
     typed_retention_fuel();
     typed_proof_preparation_deadline();
+    typed_flow_coverage_budget(false);
+    typed_flow_coverage_budget(true);
     typed_nested_lowering_fuel();
     typed_statement_fuel();
     typed_scope_cleanup_budget();

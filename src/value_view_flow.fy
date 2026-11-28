@@ -119,7 +119,11 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         let usize checked=merge(ref mut states,ref mut seen,ref mut pending,pc+1,ref origins,start,end,pc,false)?;pc+=1;
     }
     // Canonical code cannot hide unreachable instructions behind a valid path.
-    pc=start;while(pc<end){if(!seen[pc]){return .err(invalid(pc));}pc+=1;}
+    pc=start;while(pc<end){
+        discard budget::visit(fuel,deadline,pc)?;
+        if(!seen[pc]){return .err(invalid(pc));}
+        pc+=1;
+    }
     return .ok(end-start);
 }
 pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::Prepared proof){

@@ -119,7 +119,11 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
         }
         let usize checked=merge(ref mut definite,ref mut possible,ref mut seen,ref mut pending,pc+1,bits,buffers,start,end,pc,false)?;pc+=1;
     }}
-    pc=start;while(pc<end){if(!seen[pc]){return .err(invalid(pc));}pc+=1;}
+    pc=start;while(pc<end){
+        discard budget::visit(fuel,deadline,pc)?;
+        if(!seen[pc]){return .err(invalid(pc));}
+        pc+=1;
+    }
     return .ok(end-start);
 }
 pub fn Result<usize,errors::Error> inspect(ref values::Program unit,ref values::Prepared proof){
@@ -147,6 +151,10 @@ pub fn Result<usize,errors::Error> inspect_metered(ref values::Program unit,ref 
         }pc+=1;}f+=1;}
     f=0;
     while(f<unit.body.function_count){let usize checked=function(unit,proof,f,deadline,fuel)?;f+=1;}
-    var usize i=0;while(i<unit.body.call_count){if(!used[i]){return .err(invalid(0));}i+=1;}
+    var usize i=0;while(i<unit.body.call_count){
+        discard budget::visit(fuel,deadline,0)?;
+        if(!used[i]){return .err(invalid(0));}
+        i+=1;
+    }
     return .ok(unit.body.count);
 }
