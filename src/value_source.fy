@@ -1017,7 +1017,8 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
             discard check_dead_while_body(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,staged,at)?;
-            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
+            let usize working=branches::working_after_snapshots(ref entry,compile_budget.working);
+            discard looping::infer_with_budget(unit,paths,flow,128,256,at,deadline,working,ref mut compile_budget.fuel)?;
             let bool continues=looping::finish_with_budget(unit,state,paths,flow,128,256,at,deadline,ref mut compile_budget.fuel)?;
             discard looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
             if(!continues && diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1047,7 +1048,8 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
             let usize repeated=looping::repeat_with_budget(unit,state,paths,flow,at,deadline,ref mut compile_budget.fuel)?;
         }
     }
-    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,compile_budget.working,ref mut compile_budget.fuel)?;
+    let usize working=branches::working_after_snapshots(ref entry,compile_budget.working);
+    let usize inferred=looping::infer_with_budget(unit,paths,flow,condition,guard,at,deadline,working,ref mut compile_budget.fuel)?;
     discard looping::finish_with_budget(unit,state,paths,flow,condition,guard,at,deadline,ref mut compile_budget.fuel)?;
     let usize released=looping::release_with_budget(paths,flow,pool,at,deadline,ref mut compile_budget.fuel)?;
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}

@@ -1342,15 +1342,18 @@ fn void typed_loop_origin_budget(){
     assert(loops::begin(ref unit,ref mut state,ref mut paths,ref mut flow,head,false,17).is_ok);
     assert(ir::raw(ref mut unit.body,22,0,head,0,19).is_ok);
 
+    // Eight reserved snapshots and eight origin rows, with one live entry in each.
+    assert(vec::len<bindings::Snapshot>(ref paths)==1 && vec::capacity<bindings::Snapshot>(ref paths)==8);
+    let usize working=8*(2336+272);
     // One scratch row, two convergence visits, and four post-convergence visits.
     let usize exact=budget::limit()+7;
     var usize fuel=exact;
-    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2175,ref mut fuel)){
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,working-1,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::memory_limit_kind()}
     });
     assert(fuel==7 && unit.body.count==head+1 && unit.body.code[head*8]==22);
     fuel=exact-1;
-    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2176,ref mut fuel)){
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,working,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
     });
     assert(fuel==0 && unit.body.count==head+1 && unit.body.code[head*8]==22);
@@ -1358,14 +1361,14 @@ fn void typed_loop_origin_budget(){
     let usize deadline=100000000;
     fuel=exact;
     unsafe{bc_typed_test_expire_on_read(deadline,3);};
-    let bool expired=switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,deadline,2176,ref mut fuel)){
+    let bool expired=switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,deadline,working,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     };
     unsafe{bc_typed_test_restore_clock();};
     assert(expired && fuel==6 && unit.body.count==head+1 && unit.body.code[head*8]==22);
 
     fuel=exact;
-    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,2176,ref mut fuel)){
+    assert(switch(loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,17,0,working,ref mut fuel)){
         case .ok(steps):{steps==1}case .err(_):{false}
     });
     assert(fuel==0);

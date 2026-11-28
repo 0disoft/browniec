@@ -425,7 +425,9 @@ pub fn Result<usize,errors::Error> infer_with_budget(ref mut values::Program uni
     // Origins has 34 usize words (272 bytes, naturally aligned on x64).
     var usize capacity=8;
     while(capacity<end-head){capacity*=2;}
-    if(capacity*272>working){return .err(errors::absent(errors::memory_limit_kind(),0));}
+    if(capacity*272>branches::working_after_snapshots(paths,working)){
+        return .err(errors::absent(errors::memory_limit_kind(),0));
+    }
     var vec::Vec<Origins> states=vec::empty<Origins>();
     if(!vec::reserve<Origins>(ref mut states,capacity).is_ok){return .err(errors::make(15,at));}
     var usize pc=head;while(pc<end){

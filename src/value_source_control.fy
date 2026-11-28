@@ -67,6 +67,12 @@ pub fn Result<vec::Vec<bindings::Snapshot>,errors::Error> fork_with_budget(
     }
     return .ok(forked);
 }
+pub fn usize working_after_snapshots(ref vec::Vec<bindings::Snapshot> paths,usize working){
+    // The x64 Snapshot contains one 2,336-byte binding State.
+    // Popped snapshots still occupy the vector's reserved backing.
+    let usize bytes=vec::capacity<bindings::Snapshot>(paths)*2336;
+    return if(bytes>working){0}else{working-bytes};
+}
 pub fn usize mark(ref vec::Vec<bindings::Snapshot> paths){return vec::len<bindings::Snapshot>(paths);}
 pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> paths,usize mark,usize at){
     if(mark>vec::len<bindings::Snapshot>(paths)){return .err(errors::make(3,at));}

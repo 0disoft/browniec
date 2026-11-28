@@ -53,7 +53,8 @@ def verify():
     write('depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 3, 'fuel': 20000000}})
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('register-policy.json', {**policy, 'compile': {**policy['compile'], 'registers_per_function': 1}})
-    for name, working in [('loop-working-exact.json', 2176), ('loop-working-short.json', 2175)]:
+    loop_working = 8 * (2336 + 272)
+    for name, working in [('loop-working-exact.json', loop_working), ('loop-working-short.json', loop_working - 1)]:
         write(name, {**policy, 'compile': {**policy['compile'], 'source_bytes': 256, 'working_bytes': working}})
     write('run.json', {
         'schema': 'brownie.run/0.3', 'entry': entry, 'requires': capabilities,
