@@ -128,7 +128,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
     }
     let usize close=lexer::punctuation(source,s,41)?;
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-    if(op==106){return view_source::begin_raw(unit,state,first,exact,at);}
+    if(op==106){return view_source::begin_with_budget(unit,state,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     return buffers::finish_raw(unit,state,op,first,second,index,value,exact,at);
 }
 
@@ -1733,13 +1733,12 @@ fn Result<context::Value,errors::Error> raw_cast_suffix(ref mut LowerBudget comp
 fn Result<context::Value,errors::Error> finish_buffer_method(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value receiver,u8 op,usize at,bool staged){
     let buffers::Reference loan=buffers::begin(unit,state,receiver,false,at)?;
+    if(op==106){return view_source::begin_with_budget(unit,state,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(staged){
         if(op==105){return buffer_copy::finish(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-        if(op==106){return view_source::begin_with_budget(unit,state,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
         return buffers::finish_with_budget(unit,state,op,loan,buffers::none(),0,0,64,at,compile_budget.deadline,ref mut compile_budget.fuel);
     }
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-    if(op==106){return view_source::begin_raw(unit,state,loan,64,at);}
     return buffers::finish_raw(unit,state,op,loan,buffers::none(),0,0,64,at);
 }
 fn Result<u8,errors::Error> parse_buffer_method_raw(ref u8[] source,ref mut lexer::State s,bool bottom){

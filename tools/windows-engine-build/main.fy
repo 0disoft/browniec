@@ -2031,22 +2031,34 @@ fn void typed_view_effect_budget(bool range){
     let usize deadline=100000000;
     let usize batch=budget::limit();
     let usize authentication=capture_auth_checkpoints(ref unit,ref state,19);
-    let usize begin_cost=7*batch+authentication;
-    var usize fuel=begin_cost;
+    let usize begin_cost=authentication+34*1024+66*16+1+5;
+    var usize fuel=begin_cost-1;
     let usize before=unit.body.count;
     let usize reads=state.reads;
-    unsafe{bc_typed_test_expire_on_read(deadline,2);};
+    let usize registers=unit.body.registers;
+    let usize constants=unit.body.constant_count;
+    assert(switch(view_source::begin_with_budget(ref mut unit,ref mut state,loan,64,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==3 && unit.body.count==before && state.reads==reads && state.views.origins[0]==0);
+    assert(unit.body.registers==registers && unit.body.constant_count==constants && unit.body.code[before*8]==0);
+    fuel=begin_cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,authentication+34+66+2);};
     let Result<context::Value,errors::Error> expired_begin=view_source::begin_with_budget(
         ref mut unit,ref mut state,loan,64,19,deadline,ref mut fuel);
     unsafe{bc_typed_test_restore_clock();};
     assert(switch(expired_begin){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
-    assert(fuel==begin_cost-batch && unit.body.count==before && state.reads==reads);
+    assert(fuel==5 && unit.body.count==before && state.reads==reads && state.views.origins[0]==0);
+    assert(unit.body.registers==registers && unit.body.constant_count==constants && unit.body.code[before*8]==0);
     fuel=begin_cost;
     let context::Value receiver=switch(view_source::begin_with_budget(
         ref mut unit,ref mut state,loan,64,19,0,ref mut fuel)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
-    assert(fuel==0);
+    assert(fuel==0 && state.reads==0 && unit.body.count==before+3);
+    assert(unit.body.registers==registers+2 && unit.body.constant_count==constants+1);
+    assert(unit.body.code[before*8]==1 && unit.body.code[(before+1)*8]==99 &&
+        unit.body.code[(before+2)*8]==105 && view_bindings::local_roots(ref state.views,receiver.value)==1);
     let usize zero=switch(ir::integer(ref mut unit.body,0,12,19)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };

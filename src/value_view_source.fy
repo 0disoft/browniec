@@ -7,7 +7,6 @@ import value_buffer_source as buffers;
 import value_buffer_source_ops as buffer_ops;
 import lexer as lexer;
 import errors as errors;
-import ir as ir;
 import value_view_source_work as work;
 import metadata_budget as budget;
 import runtime_clock as clock;
@@ -38,16 +37,6 @@ pub fn Result<bool,errors::Error> range_ahead(ref u8[] source,ref lexer::State s
     var lexer::State look=lexer::snapshot(s);
     discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
     return .ok(look.kind==46);
-}
-pub fn Result<context::Value,errors::Error> begin_raw(ref mut values::Program unit,ref mut bindings::State state,
-    buffers::Reference loan,usize exact,usize at){
-    let usize authenticated=bindings::authenticate(unit,state,at)?;
-    if(loan.writing || (exact!=64 && exact!=65)){return .err(wrong(at));}
-    let usize ended=buffers::end(state,loan,at)?;
-    let usize lo=ir::integer(ref mut unit.body,0,12,at)?;
-    let usize hi=buffer_ops::scalar(unit,state,99,loan.slot,0,at)?;
-    let usize id=views::begin(unit,ref mut state.views,loan.slot,lo,hi,at)?;
-    return .ok(value(id,64));
 }
 pub fn Result<context::Value,errors::Error> named(ref bindings::State state,usize index,usize at){
     if(index>=state.names.count || state.views.names[index]==0){return .err(wrong(at));}
@@ -158,9 +147,14 @@ pub fn Result<context::Value,errors::Error> begin(ref mut values::Program unit,r
 }
 pub fn Result<context::Value,errors::Error> begin_with_budget(ref mut values::Program unit,ref mut bindings::State state,
     buffers::Reference loan,usize exact,usize at,usize deadline,ref mut usize fuel){
-    var work::Effect w=work::effect(0,context::nothing(),loan,exact,0,0,false,at);
-    var lexer::State s=lexer::empty();
-    return drain_with_budget(b"",ref mut s,unit,state,ref mut w,deadline,fuel);
+    if(loan.writing || (exact!=64 && exact!=65)){return .err(wrong(at));}
+    let usize dst=buffer_ops::whole_view_destination(unit,state,loan.slot,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
+    // End the loan, emit three instructions and write the descriptor together.
+    discard budget::charge(fuel,4,at)?;
+    discard buffers::end(state,loan,at)?;
+    discard buffer_ops::emit_whole_view(unit,state,dst,loan.slot,at)?;
+    return .ok(value(dst,64));
 }
 pub fn Result<context::Value,errors::Error> length(ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,context::Value input){
@@ -170,7 +164,7 @@ pub fn Result<context::Value,errors::Error> length(ref u8[] source,ref mut lexer
 pub fn Result<context::Value,errors::Error> length_with_budget(ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,context::Value input,
     usize deadline,ref mut usize fuel){
-    var work::Effect w=work::effect(1,input,buffers::none(),64,0,0,false,s.begin);
+    var work::Effect w=work::effect(1,input,0,0,false,s.begin);
     return drain_with_budget(source,s,unit,state,ref mut w,deadline,fuel);
 }
 pub fn Result<context::Value,errors::Error> indexed(ref mut values::Program unit,ref mut bindings::State state,
@@ -180,7 +174,7 @@ pub fn Result<context::Value,errors::Error> indexed(ref mut values::Program unit
 }
 pub fn Result<context::Value,errors::Error> indexed_with_budget(ref mut values::Program unit,ref mut bindings::State state,
     usize receiver,usize lo,usize hi,bool range,usize at,usize deadline,ref mut usize fuel){
-    var work::Effect w=work::effect(2,value(receiver,64),buffers::none(),64,lo,hi,range,at);
+    var work::Effect w=work::effect(2,value(receiver,64),lo,hi,range,at);
     var lexer::State s=lexer::empty();
     return drain_with_budget(b"",ref mut s,unit,state,ref mut w,deadline,fuel);
 }

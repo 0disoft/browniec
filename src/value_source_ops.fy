@@ -18,7 +18,7 @@ pub fn Result<properties::Plan,errors::Error> preflight(ref values::Program unit
     var usize fuel=budget::unlimited();
     return preflight_with_budget(unit,state,at,0,ref mut fuel);
 }
-fn Result<properties::Plan,errors::Error> preflight_with_budget(ref values::Program unit,ref bindings::State state,
+pub fn Result<properties::Plan,errors::Error> preflight_with_budget(ref values::Program unit,ref bindings::State state,
     usize at,usize deadline,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;

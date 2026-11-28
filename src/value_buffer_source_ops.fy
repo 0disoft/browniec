@@ -6,6 +6,7 @@ import value_properties as properties;
 import value_view_bindings as views;
 import errors as errors;
 import ir as ir;
+import metadata_budget as budget;
 
 // Private lowering only. The parser closes argument loans and checks receiver
 // references/lifetimes before calling; these helpers never manufacture loans.
@@ -52,11 +53,38 @@ pub fn Result<usize,errors::Error> scalar(ref mut values::Program unit,ref bindi
     else{let usize checked=scalar_register(unit,state,index,12,at)?;}
     if(unit.body.registers==128){return .err(errors::make(4,at));}
     let usize dst=unit.body.registers;
-    if(unit.body.types[dst]!=0 || unit.body.slots[dst] || unit.parameters[dst]!=0 ||
-        unit.body.array_parameters[dst]!=0 || unit.body.record_parameters[dst]!=0 ||
-        unit.body.slice_parameters[dst]!=0){return .err(invalid(at));}
+    if(!empty_register(unit,dst)){return .err(invalid(at));}
+    emit_scalar(unit,op,dst,buffer,index,at);
+    return .ok(dst);
+}
+fn bool empty_register(ref values::Program unit,usize dst){
+    return unit.body.types[dst]==0 && !unit.body.slots[dst] && unit.parameters[dst]==0 &&
+        unit.body.array_parameters[dst]==0 && unit.body.record_parameters[dst]==0 &&
+        unit.body.slice_parameters[dst]==0;
+}
+fn void emit_scalar(ref mut values::Program unit,u8 op,usize dst,usize buffer,usize index,usize at){
     append(unit,op,dst,buffer,index,at);
     unit.body.types[dst]=if(op==99){12}else{10};unit.body.registers=dst+1;
+}
+// Prove all destinations before the source layer ends its temporary loan.
+pub fn Result<usize,errors::Error> whole_view_destination(ref values::Program unit,ref bindings::State state,
+    usize owner,usize at,usize deadline,ref mut usize fuel){
+    discard ops::preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard live_buffer(unit,state,owner,at)?;
+    if((state.writes&bit(owner))!=0){return .err(invalid(at));}
+    let usize lo=unit.body.registers;
+    if(unit.body.count>253 || lo>126 || unit.body.constant_count>=128){return .err(errors::make(4,at));}
+    if(!empty_register(unit,lo) || !empty_register(unit,lo+1)){return .err(invalid(at));}
+    return views::free_with_budget(ref state.views,at,deadline,fuel);
+}
+// The three writes fit the preflight above. Zero fits usize and every
+// instruction operand fits in u8.
+pub fn Result<usize,errors::Error> emit_whole_view(ref mut values::Program unit,ref mut bindings::State state,
+    usize dst,usize owner,usize at){
+    let usize lo=ir::integer(ref mut unit.body,0,12,at)?;
+    let usize hi=lo+1;
+    emit_scalar(unit,99,hi,owner,0,at);
+    views::emit_begin(unit,ref mut state.views,dst,owner,lo,hi,at);
     return .ok(dst);
 }
 // No value destination: return the emitted instruction index.

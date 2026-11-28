@@ -200,7 +200,8 @@ fn Result<usize,errors::Error> free(ref State state,usize at){
     var usize fuel=budget::unlimited();
     return free_with_budget(state,at,0,ref mut fuel);
 }
-fn Result<usize,errors::Error> free_with_budget(ref State state,usize at,usize deadline,ref mut usize fuel){
+// The caller authenticates the view ledger before probing for a free slot.
+pub fn Result<usize,errors::Error> free_with_budget(ref State state,usize at,usize deadline,ref mut usize fuel){
     var usize i=0;
     while(i<16){
         discard budget::visit(fuel,deadline,at)?;
@@ -253,7 +254,14 @@ pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut St
     let usize f=preflight(unit,state,owner,at)?;
     let usize low=scalar_register(unit,f,lo,at)?;let usize high=scalar_register(unit,f,hi,at)?;
     let usize dst=free(state,at)?;let usize room=capacity(unit,1,at)?;
-    append(unit,105,dst,owner,lo,hi,at);represent(state,dst,bit(owner));return .ok(dst);
+    emit_begin(unit,state,dst,owner,lo,hi,at);
+    return .ok(dst);
+}
+// The caller has admitted the destination, owner, operands and IR capacity.
+pub fn void emit_begin(ref mut values::Program unit,ref mut State state,
+    usize dst,usize owner,usize lo,usize hi,usize at){
+    append(unit,105,dst,owner,lo,hi,at);
+    represent(state,dst,bit(owner));
 }
 pub fn Result<usize,errors::Error> range(ref mut values::Program unit,ref mut State state,
     usize parent,usize lo,usize hi,usize at){
