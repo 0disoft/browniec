@@ -17,11 +17,13 @@ Caller must serialize access and keep supplied pointers/handles valid for the
 call. No ambient stdin or default path is selected.
 
 Both APIs check limit <= 1MiB and an initially NULL output slot before OS work.
-Disk remaining size is checked against the limit before allocation. Pipe length
-is unknown until EOF: after validating the limit, staging allocates exactly one
-bounded payload capacity plus native metadata, never an untrusted stream length.
-Checked allocation sums and ReadFile request sizes bound every write. A one-byte
-probe distinguishes exact/zero-cap EOF from over-cap input. Short reads continue
+Disk remaining size is checked against the limit and becomes the initial payload
+capacity. Reading a fixed-size file requests just that remaining size, plus native
+metadata. A one-byte probe at capacity detects EOF or growth. If the file grows,
+the staging buffer grows geometrically up to the limit and retains the bytes
+already read. A byte beyond the limit rejects the snapshot. Pipe length is
+unknown until EOF, so pipe staging reserves the requested limit once. Checked
+allocation sums and ReadFile request sizes bound every write. Short reads continue
 from their actual byte count; broken byte-pipe EOF is accepted. Successful zero
 bytes on disk is EOF. Successful zero bytes on a pipe is explicitly rejected as
 `BC_RIR_OS` / `ERROR_NO_DATA`, with no publication or retry. A pipe writer can

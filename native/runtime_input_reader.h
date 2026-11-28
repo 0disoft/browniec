@@ -39,6 +39,7 @@ void bc_rir_close(bc_rir_snapshot *snapshot);
 void bc_rir_test_fail_after(long count);
 long bc_rir_test_live(void);
 long bc_rir_test_attempts(void);
+size_t bc_rir_test_last_capacity(void);
 long bc_rir_test_partial_reads(void);
 #endif
 #endif

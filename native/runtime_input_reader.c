@@ -11,22 +11,27 @@ NTSYSAPI NTSTATUS NTAPI NtQueryInformationFile(HANDLE,PIO_STATUS_BLOCK,PVOID,ULO
 struct bc_rir_snapshot { size_t length; uint8_t bytes[]; };
 #ifdef BC_RIR_TEST
 static long live,attempts,partials,fail_after=-1;
+static size_t last_capacity;
 void bc_rir_test_fail_after(long n){fail_after=n;}
 long bc_rir_test_live(void){return live;}
 long bc_rir_test_attempts(void){return attempts;}
+size_t bc_rir_test_last_capacity(void){return last_capacity;}
 long bc_rir_test_partial_reads(void){return partials;}
 #endif
 static bc_rir_status fail(DWORD *error,bc_rir_status status,DWORD code){
     if(error){*error=code;}return status;
 }
-static bc_rir_snapshot *allocate(size_t capacity){
+static bc_rir_snapshot *reserve(bc_rir_snapshot *stage,size_t capacity){
+    const int initial=stage==NULL;
     bc_rir_snapshot *p;
     if(capacity>BC_RIR_LIMIT||capacity>SIZE_MAX-sizeof(*p)){return NULL;}
 #ifdef BC_RIR_TEST
+    last_capacity=capacity;
     ++attempts;if(fail_after==0){return NULL;}if(fail_after>0){--fail_after;}
 #endif
-    p=HeapAlloc(GetProcessHeap(),0,sizeof(*p)+capacity);
-    if(p){p->length=0;
+    p=initial ? HeapAlloc(GetProcessHeap(),0,sizeof(*p)+capacity)
+              : HeapReAlloc(GetProcessHeap(),0,stage,sizeof(*p)+capacity);
+    if(p&&initial){p->length=0;
 #ifdef BC_RIR_TEST
         ++live;
 #endif
@@ -48,6 +53,7 @@ static bc_rir_status read_owned(HANDLE h,size_t limit,bc_rir_snapshot **out,DWOR
     struct { ULONG Mode; } mode;
     IO_STATUS_BLOCK io;NTSTATUS nt;DWORD type,flags,state,got,request,code;
     LARGE_INTEGER size,position,zero;bc_rir_snapshot *stage=NULL;
+    size_t capacity=limit;
     bc_rir_status status=BC_RIR_OK;uint8_t probe;uint8_t *destination;
     type=GetFileType(h);
     if(type!=FILE_TYPE_DISK&&type!=FILE_TYPE_PIPE){status=fail(error,BC_RIR_KIND,ERROR_INVALID_HANDLE);goto done;}
@@ -61,9 +67,9 @@ static bc_rir_status read_owned(HANDLE h,size_t limit,bc_rir_snapshot **out,DWOR
             status=fail(error,BC_RIR_OS,GetLastError());goto done;
         }
         if(size.QuadPart<0||position.QuadPart<0){status=fail(error,BC_RIR_OS,ERROR_INVALID_DATA);goto done;}
-        if(size.QuadPart>position.QuadPart&&(uint64_t)(size.QuadPart-position.QuadPart)>limit){
-            status=fail(error,BC_RIR_LIMIT_ERROR,ERROR_FILE_TOO_LARGE);goto done;
-        }
+        uint64_t remaining=size.QuadPart>position.QuadPart?(uint64_t)(size.QuadPart-position.QuadPart):0;
+        if(remaining>limit){status=fail(error,BC_RIR_LIMIT_ERROR,ERROR_FILE_TOO_LARGE);goto done;}
+        capacity=(size_t)remaining;
     }else{
         if(!GetNamedPipeInfo(h,&flags,NULL,NULL,NULL)||!GetNamedPipeHandleStateW(h,&state,NULL,NULL,NULL,NULL,0)){
             status=fail(error,BC_RIR_OS,GetLastError());goto done;
@@ -72,13 +78,13 @@ static bc_rir_status read_owned(HANDLE h,size_t limit,bc_rir_snapshot **out,DWOR
             status=fail(error,BC_RIR_KIND,ERROR_NOT_SUPPORTED);goto done;
         }
     }
-    stage=allocate(limit);
+    stage=reserve(NULL,capacity);
     if(!stage){status=fail(error,BC_RIR_ALLOCATION,ERROR_NOT_ENOUGH_MEMORY);goto done;}
     for(;;){
         if(stop&&InterlockedCompareExchange(stop,0,0)){
             status=fail(error,BC_RIR_CANCELLED,ERROR_OPERATION_ABORTED);goto done;
         }
-        request=(DWORD)(limit-stage->length);if(request>8192){request=8192;}
+        request=(DWORD)(capacity-stage->length);if(request>8192){request=8192;}
         destination=request?stage->bytes+stage->length:&probe;
         if(!request){request=1;}
         got=0;
@@ -97,7 +103,17 @@ static bc_rir_status read_owned(HANDLE h,size_t limit,bc_rir_snapshot **out,DWOR
 #ifdef BC_RIR_TEST
         if(got<request){++partials;}
 #endif
-        if(got>limit-stage->length){status=fail(error,BC_RIR_LIMIT_ERROR,ERROR_FILE_TOO_LARGE);goto done;}
+        if(destination==&probe){
+            /* Probe before growing so a fixed-size disk file needs only one allocation. */
+            if(capacity==limit){status=fail(error,BC_RIR_LIMIT_ERROR,ERROR_FILE_TOO_LARGE);goto done;}
+            size_t next=capacity<8192 ? 8192 : capacity*2;
+            if(next>limit){next=limit;}
+            bc_rir_snapshot *grown=reserve(stage,next);
+            if(!grown){status=fail(error,BC_RIR_ALLOCATION,ERROR_NOT_ENOUGH_MEMORY);goto done;}
+            stage=grown;
+            capacity=next;
+            stage->bytes[stage->length]=probe;
+        }
         stage->length+=got;
     }
 done:

@@ -44,8 +44,16 @@ static unsigned zero_byte_pipes(void){
 /* Explicit syscall-return injection only. This translation unit uses real
    ReadFile; /FI redirects only the reader object, never this host. */
 static long zero_after=-1,read_calls;
+static HANDLE growth_writer;
+static const uint8_t growth_suffix[]={2,3,4};
 BOOL bc_rir_zero_read(HANDLE h,LPVOID out,DWORD n,LPDWORD got,LPOVERLAPPED overlapped){
     ++read_calls;
+    if(growth_writer&&read_calls==2){
+        DWORD appended;
+        assert(WriteFile(growth_writer,growth_suffix,sizeof(growth_suffix),&appended,NULL));
+        assert(appended==sizeof(growth_suffix));
+        assert(CloseHandle(growth_writer));growth_writer=NULL;
+    }
     if(zero_after==0){zero_after=-1;*got=0;return TRUE;}
     if(zero_after>0){--zero_after;}
     return ReadFile(h,out,n,got,overlapped);
@@ -82,9 +90,11 @@ static void exact(const bc_rir_snapshot *s,const uint8_t *data,size_t n){
     assert(s&&bc_rir_length(s)==n);assert(n==0||memcmp(bc_rir_bytes(s),data,n)==0);
 }
 static void files(void){
-    size_t sizes[]={0,1,257,BC_RIR_LIMIT};size_t i;DWORD e=0;bc_rir_snapshot *s=NULL;
+    size_t sizes[]={0,2,257,BC_RIR_LIMIT};size_t i;DWORD e=0;bc_rir_snapshot *s=NULL;
     for(i=0;i<sizeof(sizes)/sizeof(sizes[0]);++i){
-        written(fixture,sizes[i]);assert(bc_rir_path(fixture,wcslen(fixture),sizes[i],&s,&e)==BC_RIR_OK);
+        long attempts=bc_rir_test_attempts();
+        written(fixture,sizes[i]);assert(bc_rir_path(fixture,wcslen(fixture),BC_RIR_LIMIT,&s,&e)==BC_RIR_OK);
+        assert(bc_rir_test_attempts()==attempts+1&&bc_rir_test_last_capacity()==sizes[i]);
         exact(s,payload,sizes[i]);assert(DeleteFileW(fixture));exact(s,payload,sizes[i]);bc_rir_close(s);s=NULL;clean();
     }
     written(fixture,BC_RIR_LIMIT+1u);i=(size_t)bc_rir_test_attempts();
@@ -93,10 +103,31 @@ static void files(void){
     written(fixture,1);assert(bc_rir_path(fixture,wcslen(fixture),0,&s,&e)==BC_RIR_LIMIT_ERROR&&s==NULL);clean();
     written(fixture,0);assert(bc_rir_path(fixture,wcslen(fixture),0,&s,&e)==BC_RIR_OK);exact(s,payload,0);bc_rir_close(s);clean();
 }
+#ifdef BC_RIR_ZERO_READ_SEAM
+static void growing_file(size_t cap,bc_rir_status expected){
+    DWORD error=0;bc_rir_snapshot *s=NULL;
+    const DWORD share=FILE_SHARE_READ|FILE_SHARE_WRITE;
+    written(fixture,2);
+    HANDLE reader=CreateFileW(fixture,GENERIC_READ,share,NULL,OPEN_EXISTING,0,NULL);
+    assert(reader!=INVALID_HANDLE_VALUE);
+    growth_writer=CreateFileW(fixture,FILE_APPEND_DATA,share,NULL,OPEN_EXISTING,0,NULL);
+    assert(growth_writer!=INVALID_HANDLE_VALUE);
+    read_calls=0;
+    const long before=bc_rir_test_attempts();
+    bc_rir_test_fail_after(expected==BC_RIR_ALLOCATION?1:-1);
+    assert(bc_rir_handle(reader,cap,&s,&error)==expected&&growth_writer==NULL);
+    assert(bc_rir_test_attempts()==before+2&&bc_rir_test_last_capacity()==cap);
+    bc_rir_test_fail_after(-1);
+    if(expected==BC_RIR_OK){exact(s,payload,5);bc_rir_close(s);}
+    else {assert(s==NULL);}
+    assert(CloseHandle(reader));clean();
+}
+#endif
 static void position_and_errors(void){
     HANDLE h,event;LARGE_INTEGER p,now,z;DWORD e=0;bc_rir_snapshot *s=NULL,*old;long attempts;
     written(fixture,257);h=disk(GENERIC_READ,0);p.QuadPart=13;z.QuadPart=0;
-    assert(SetFilePointerEx(h,p,NULL,FILE_BEGIN));assert(bc_rir_handle(h,244,&s,&e)==BC_RIR_OK);exact(s,payload+13,244);
+    assert(SetFilePointerEx(h,p,NULL,FILE_BEGIN));assert(bc_rir_handle(h,BC_RIR_LIMIT,&s,&e)==BC_RIR_OK);
+    assert(bc_rir_test_last_capacity()==244);exact(s,payload+13,244);
     assert(SetFilePointerEx(h,z,&now,FILE_CURRENT)&&now.QuadPart==257);assert(CloseHandle(h));
     old=s;assert(bc_rir_handle(INVALID_HANDLE_VALUE,1,&s,&e)==BC_RIR_ARGUMENT&&s==old);exact(s,payload+13,244);bc_rir_close(s);s=NULL;clean();
     h=disk(GENERIC_READ,FILE_FLAG_OVERLAPPED);attempts=bc_rir_test_attempts();
@@ -187,6 +218,8 @@ int wmain(int argc,wchar_t **argv){
     group="zero-byte-pipes";zero_observed=zero_byte_pipes();clean();group="oom";oom();group="repeated";repeated_failures();
 #ifdef BC_RIR_ZERO_READ_SEAM
     group="injected-zero-reads";injected_zeros();clean();
+    group="disk-growth";growing_file(5,BC_RIR_OK);growing_file(4,BC_RIR_LIMIT_ERROR);
+    growing_file(5,BC_RIR_ALLOCATION);
 #endif
     assert(DeleteFileW(fixture));bc_rir_close(NULL);assert(bc_rir_length(NULL)==0&&bc_rir_bytes(NULL)==NULL);clean();
     assert(HeapFree(GetProcessHeap(),0,payload));
