@@ -57,14 +57,10 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
     usize publication_work,ref mut usize fuel){
     let reborrows::Sites loans=inspect(unit,input,deadline,fuel)?;
     discard check_deadline(deadline)?;
-    // Frame derivation inspects at most 16 slots and aligns at most 16 functions.
-    switch(budget::charge(fuel,32+publication_work,0)){
-        case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
-    };
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count,deadline,fuel)){
-        case .ok(layout):{seal(unit,layout,loans,deadline)}
+        case .ok(layout):{seal(unit,layout,loans,deadline,publication_work,fuel)}
         case .err(e):{.err(frame_error(e))}
     };
 }
@@ -77,8 +73,12 @@ fn Error frame_error(frames::Error e){
         case .Layout:{Error{.layout=true,.code=errors::make(5,0)}}
     };
 }
-fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,usize deadline){
+fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,
+    usize deadline,usize publication_work,ref mut usize fuel){
     discard check_deadline(deadline)?;
+    switch(budget::charge(fuel,publication_work,0)){
+        case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
+    };
     var vec::Vec<Snapshot> snapshots=vec::empty<Snapshot>();
     if(!vec::reserve<Snapshot>(ref mut snapshots,1).is_ok){
         return .err(Error{.layout=false,.code=errors::make(15,0)});

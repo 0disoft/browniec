@@ -3247,6 +3247,21 @@ fn void typed_view_annotation_fuel(){
 // rows at 17 each, a 16-unit dependency batch and 65 type/finish rows.
 fn usize typed_empty_catalog_fuel(){return 1+641+32*17+16+65;}
 
+fn void typed_frame_layout_fuel(){
+    let properties::Catalog catalog=properties::empty();
+    let u8[16] empty=[0;16];
+    var usize fuel=typed_empty_catalog_fuel()+16+1;
+    assert(frame_layout::retain_metered(ref catalog,ref empty,ref empty,1,0,ref mut fuel).is_ok && fuel==0);
+    fuel=typed_empty_catalog_fuel()+16+15;
+    assert(switch(frame_layout::retain_metered(ref catalog,ref empty,ref empty,16,0,ref mut fuel)){
+        case .ok(_):{false}
+        case .err(e):{switch(e){case .Fuel:{true}case .Deadline:{false}case .Metadata:{false}case .Type:{false}case .Layout:{false}}}
+    });
+    assert(fuel==0);
+    fuel=typed_empty_catalog_fuel()+16+16;
+    assert(frame_layout::retain_metered(ref catalog,ref empty,ref empty,16,0,ref mut fuel).is_ok && fuel==0);
+}
+
 fn void typed_retention_fuel(){
     var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3266,17 +3281,20 @@ fn void typed_retention_fuel(){
     var usize remaining=allowance;
     assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut remaining).is_ok);
     let usize proof=allowance-remaining;
-    var usize short=proof+32+publication-1;
-    assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
-        case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
-    });
-    assert(short==32+publication-1);
-    short=proof+32+publication+typed_empty_catalog_fuel()+5;
+    // Retention visits three catalog type rows and three comparisons, then
+    // derives sixteen slots and aligns the single function before publication.
+    let usize layout=typed_empty_catalog_fuel()+6+17;
+    var usize short=proof+layout-1;
     assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
     assert(short==0);
-    var usize exact=proof+32+publication+typed_empty_catalog_fuel()+6;
+    short=proof+layout+publication-1;
+    assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
+        case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
+    });
+    assert(short==publication-1);
+    var usize exact=proof+layout+publication;
     let value_program::Program retained=switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exact)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
@@ -3878,6 +3896,7 @@ fn i32 main(){
     typed_builtin_operand_working();
     typed_origin_fuel();
     typed_origin_deadline();
+    typed_frame_layout_fuel();
     typed_retention_fuel();
     typed_proof_classification_fuel();
     typed_catalog_fuel();

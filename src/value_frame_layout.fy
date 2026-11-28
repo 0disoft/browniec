@@ -31,17 +31,23 @@ pub fn Result<Plan,Error> retain_metered(ref value_properties::Catalog catalog,
             return .err(if(e.kind==errors::deadline_kind()){.Deadline}else if(e.kind==4){.Fuel}else{.Layout});
         }
     };
-    let Slots slots=derive(ref layout,types,functions,function_count,deadline)?;
+    let Slots slots=derive(ref layout,types,functions,function_count,deadline,fuel)?;
     return .ok(Plan{.layout=layout,.slots=slots});
+}
+fn Result<usize,Error> visit(usize deadline,ref mut usize fuel){
+    if(deadline!=0 && clock::expired(deadline)){return .err(.Deadline);}
+    if(!budget::charge(fuel,1,0).is_ok){return .err(.Fuel);}
+    return .ok(1);
 }
 // Keep fallible slot derivation outside the owning Layout scope. The native
 // development backend otherwise repeats large cleanup temporaries at each exit.
-fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] functions,usize function_count,usize deadline){
+fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] functions,
+    usize function_count,usize deadline,ref mut usize fuel){
     var Slots slots=Slots{.types=[0;16],.functions=[0;16],.offsets=[0;16],
         .widths=[0;16],.count=function_count,.largest=0};
     var usize[16] alignments=[1;16];var usize i=0;
     while(i<16){
-        if(deadline!=0 && clock::expired(deadline)){return .err(.Deadline);}
+        discard visit(deadline,fuel)?;
         let usize function=functions[i] as usize;let u8 encoded=types[i];
         if(encoded==0){if(function!=0){return .err(.Metadata);}}
         else{
@@ -62,7 +68,7 @@ fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] f
         }i+=1;
     }
     i=0;var usize total=0;while(i<function_count){
-        if(deadline!=0 && clock::expired(deadline)){return .err(.Deadline);}
+        discard visit(deadline,fuel)?;
         let usize used=slots.widths[i];let usize alignment=alignments[i];
         let usize padding=(alignment-used%alignment)%alignment;
         if(padding>1048576-used){return .err(.Layout);}

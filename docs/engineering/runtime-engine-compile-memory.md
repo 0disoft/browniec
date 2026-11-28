@@ -106,8 +106,10 @@ and finish cost one each. An empty catalog costs 1,267 units, and adding one
 single-field record adds 33 units. Verification charges structural work as it
 advances: one unit per header, slot, function, parameter, entry and final check,
 and nine per CALL row (arity and eight arguments). A complete structural pass
-costs 451 units. Retention reserves 32 for frame slots and final function
-alignment, plus the existing publication cost.
+costs 451 units. Retention charges one unit before each of the 16 frame slot
+visits, then one before aligning each function. This uses 17 units for one
+function and 32 at the maximum of 16. The publication charge is admitted only
+after those visits finish, before allocating the snapshot.
 
 Canonical type equivalence separately charges one compile
 Fuel unit for each type row and one for each comparison, before accessing
