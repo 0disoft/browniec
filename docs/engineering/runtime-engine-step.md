@@ -218,17 +218,19 @@ reuses the validated allocation chain and invalidates one slot per step.
 An already-dead extent keeps its advanced generation. A live slot at the
 maximum generation retires to zero, so no stale token can become valid again.
 
-The arena prefix is retained until the final slot clears. A failed proof
-discards the private plan before any session or root retires. The final Engine publication
-applies the complete plan, preserving the first terminal cause and the Fuel
-balance. A full owner table now takes 33 proof calls: one for the header,
+The arena prefix is retained until the last private slot clears. A failed proof
+leaves the original metadata untouched. A full owner table takes 33 proof calls: one for the header,
 16 for allocation extents and 16 for slot membership.
 
 The header step stages only the arena and depth. Allocation order is read
 from the pinned original. The membership and ticket steps stage one owner
 or ticket row per call after validation. This removes the initial 32-row
-snapshot and its dedicated step. Full-table cleanup takes 113 work calls
-before publication.
+snapshot and its dedicated step. After the private plan succeeds, each of the
+31 authority cleanup calls clears one authority row in place and, for the
+first 16 calls, commits one owner and one ticket row. The arena header is
+cleared on the last call. Full-table cleanup still takes 113 work calls.
+Throughout that commit the Instance stays Stopping with the original cause
+and Fuel balance. Final event publication copies no ownership table.
 
 Seven focused groups and the owning Engine passed in Windows development and
 /O2. The groups compare against raw abort, check one-slot progress and cover

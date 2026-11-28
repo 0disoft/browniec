@@ -194,7 +194,6 @@ fn Result<usize,errors::Error> finish_stage_impl(ref mut machines::Meta m,ref mu
         var usize i=0;while(i<count){words[flow.place+i]=0;i+=1;}flow.place+=count;
         if(flow.place==words.len){flow.phase=10;}
     }else if(flow.phase==10){assert(metadata_budget::admit(ref mut cursor.metadata,4096,0)?);
-        cleanup_work::publish(ref flow.cleaning,ref bank.planned,state);
         let pending_output::Observation discarded=if(flow.terminal==4){pending_output::cancel(staged)}else{pending_output::fail(staged)};
         m.phase=flow.terminal;m.value=0;cursor.active=false;flow.phase=11;
     }else{return .err(errors::make(5,0));}

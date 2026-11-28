@@ -54,18 +54,32 @@ fn Result<slices::Ticket,errors::Error> open(ref mut runtime::State state,owners
 }
 
 fn void same(ref runtime::State a,ref runtime::State b){same_pool(ref a.runtime.pool,ref b.runtime.pool);same_owners(ref a.runtime.owners,ref b.runtime.owners);same_authority(ref a.runtime.authority,ref b.runtime.authority);}
+fn void expect_commit(ref mut runtime::State expected,ref runtime::Runtime planned,usize index){
+    if(index<16){
+        expected.runtime.pool.slots[index]=planned.pool.slots[index];
+        expected.runtime.owners.slots[index]=planned.owners.slots[index];
+        expected.runtime.owners.order[index]=0;
+    }
+    authority::reset_cleanup_entry(ref mut expected.runtime.authority,index);
+    if(index==30){
+        expected.runtime.owners.arena.used=0;expected.runtime.owners.depth=0;
+        expected.runtime.authority.depth=0;expected.runtime.authority.frame=0;
+    }
+}
 fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::State before){
     var runtime::State scratch=runtime::empty(0);var work::State w=work::empty();var budget::State allowance=budget::empty();
+    var runtime::State expected=*before;
     let usize started=work::begin(ref mut w,64)?;var usize n=0;
     while(n<128){let usize reset=budget::reset(ref mut allowance,0)?;let usize total=allowance.total;
         let bool used=budget::admit(ref mut allowance,1,0)?;assert(used);let usize index=w.index;let u8 phase=w.phase;
         let bool partial=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance)?;
-        assert(!partial && index==w.index && phase==w.phase && allowance.last==1 && allowance.total==total+1);same(live,before);
+        assert(!partial && index==w.index && phase==w.phase && allowance.last==1 && allowance.total==total+1);same(live,ref expected);
         let usize fresh=budget::reset(ref mut allowance,0)?;
         var owners::Table expected_owners=scratch.runtime.owners;
         var slices::Pool expected_pool=scratch.runtime.pool;
         let Result<bool,errors::Error> advanced=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance);
-        same(live,before);
+        if(phase==7){assert(advanced.is_ok);expect_commit(ref mut expected,ref scratch.runtime,index);}
+        same(live,ref expected);
         if(phase>=1 && phase<=4){
             if(advanced.is_ok){
                 if(phase==1){
@@ -103,16 +117,17 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
         if(phase==2 || phase==3 || phase==4){
             assert(w.index==index+1 || (w.phase==phase+1 && w.index==0));
         }
-        if(phase==7){
+        if(phase==6){
             let ref owners::Table table=ref scratch.runtime.owners;
-            assert(w.index==index+1 && !table.slots[index].occupied && !table.slots[index].live);
-            if(!done){
+            assert(!table.slots[index].occupied && !table.slots[index].live);
+            if(index<15){
+                assert(w.index==index+1);
                 assert(table.arena.used==before.runtime.owners.arena.used);
                 assert(table.slots[w.index].live==before.runtime.owners.slots[w.index].live);
-            }
+            }else{assert(w.phase==7 && w.index==0 && table.arena.used==0);}
         }
-        assert(allowance.last==4096);n+=1;if(done){let usize again=budget::reset(ref mut allowance,0)?;
-            assert(budget::admit(ref mut allowance,4096,0).is_ok);work::publish(ref w,ref scratch.runtime,live);return .ok(n);}
+        if(phase==7){assert(w.index==index+1 && done==(index==30));}
+        assert(allowance.last==4096);n+=1;if(done){return .ok(n);}
     }assert(false);return .err(errors::make(5,0));
 }
 fn Result<usize,errors::Error> parity(bool mixed,bool corrupt){
@@ -122,7 +137,10 @@ fn Result<usize,errors::Error> parity(bool mixed,bool corrupt){
             if(i==0){let slices::Ticket extra=open(ref mut state,root,false)?;}}
         i+=1;
     }
-    if(corrupt){state.runtime.authority.depth=99;state.runtime.authority.kinds[30]=9;}
+    if(corrupt){
+        state.runtime.authority.depth=99;state.runtime.authority.frame=98;
+        i=0;while(i<31){state.runtime.authority.kinds[i]=9;state.runtime.authority.frames[i]=7;i+=1;}
+    }
     let runtime::State before=state;var runtime::State raw=state;
     let usize aborted=runtime::abort(ref mut raw,64,0)?;assert(aborted==0);
     let usize stages=drive(ref mut state,ref before)?;assert(stages==113);same(ref state,ref raw);return .ok(0);

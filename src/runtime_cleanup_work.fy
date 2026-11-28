@@ -8,7 +8,8 @@ import metadata_budget as budget;
 import errors as errors;
 
 // Small cursor; the owning Core lends its existing unpublished Runtime bank.
-// No payload access, allocation, Fuel debit, callback or live mutation occurs.
+// No payload access, allocation, Fuel debit or callback occurs. The terminal
+// commit changes live metadata only after every fallible plan step succeeds.
 // The low bits first track allocation-order membership, then sessions still
 // missing a ticket. The high bits first collect leased roots, then record
 // the final tickets in reverse order.
@@ -88,37 +89,41 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
         w.index=at;return .ok(0);
     }
     if(w.phase==6){
-        // Raw finish also ignores corrupted authority receipts during cleanup.
-        authority::reset_cleanup_entry(ref mut planned.authority,w.index);w.index+=1;
-        if(w.index==31){
-            planned.authority.depth=0;planned.authority.frame=0;w.phase=7;w.index=0;
-        }
-        return .ok(0);
-    }
-    if(w.phase==7){
         let usize cleared=count(owners::clear_cleanup_root(ref mut planned.owners,w.index))?;
         w.index+=1;
         if(w.index==16){
             let usize released=owners::finish_root_cleanup(ref mut planned.owners);
-            w.active=false;w.done=true;w.phase=8;
+            w.phase=7;w.index=0;
         }
         return .ok(0);
     }return .err(errors::make(5,0));
 }
+// The owning continuation is stopping. It will never resume guest execution
+// or expose the partially committed Runtime to another operation.
+fn void commit_row(ref mut State w,ref runtime::Runtime planned,ref mut runtime::Runtime live){
+    let usize index=w.index;
+    if(index<16){
+        live.pool.slots[index]=planned.pool.slots[index];
+        live.owners.slots[index]=planned.owners.slots[index];
+        live.owners.order[index]=0;
+    }
+    // Like raw abort, discard authority receipts without trusting them.
+    authority::reset_cleanup_entry(ref mut live.authority,index);
+    w.index+=1;
+    if(w.index==31){
+        live.authority.depth=0;live.authority.frame=0;
+        discard owners::finish_root_cleanup(ref mut live.owners);
+        w.active=false;w.done=true;w.phase=8;
+    }
+}
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref mut runtime::Runtime planned,
-    ref runtime::State live,ref mut budget::State allowance){
+    ref mut runtime::State live,ref mut budget::State allowance){
     if(!w.active || w.done || w.phase==0 || w.phase>7 ||
-        ((w.phase==2 || w.phase==3 || w.phase==4 || w.phase==7) && w.index>=16) ||
-        (w.phase==5 && w.index>16) || (w.phase==6 && w.index>=31)){return .err(errors::make(5,0));}
+        ((w.phase==2 || w.phase==3 || w.phase==4 || w.phase==6) && w.index>=16) ||
+        (w.phase==5 && w.index>16) || (w.phase==7 && w.index>=31)){return .err(errors::make(5,0));}
     if(allowance.last!=0){return .ok(false);}
     if(!budget::admit(allowance,4096,0)?){return .ok(false);}
-    switch(stage(w,planned,live)){case .ok(_):{}case .err(e):{w.active=false;return .err(e);}};
+    if(w.phase==7){commit_row(w,planned,ref mut live.runtime);}
+    else{switch(stage(w,planned,live)){case .ok(_):{}case .err(e):{w.active=false;return .err(e);}};}
     return .ok(w.done);
-}
-// The parent admits a separate fresh publication stage before this infallible
-// private operation. The original Runtime must remain pinned and unchanged.
-pub fn void publish(ref State w,ref runtime::Runtime planned,ref mut runtime::State live){
-    assert(w.done && !w.active);
-    let ref authority::State a=ref planned.authority;let ref slices::Pool p=ref planned.pool;let ref owners::Table o=ref planned.owners;
-    live.runtime.authority=*a;live.runtime.pool=*p;live.runtime.owners=*o;
 }
