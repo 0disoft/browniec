@@ -207,17 +207,19 @@ Runtime remains private and unchanged until the plan is published.
 
 ## Zero-Fuel root cleanup
 
-After retiring the slice tickets, the pending output machine checks the
-unpublished owner table's allocation chain once. Each following step checks
-for an orphaned session and invalidates at most one of the 16 owner slots.
+After retiring the slice tickets, the pending output machine checks the arena
+header, then validates one allocation-order row per step. A reused bit mask
+rejects duplicate slots and records membership in the allocation chain.
+A second pass checks one slot per step for membership and orphaned sessions.
+Only after all checks pass does retirement invalidate one slot per step.
 An already-dead extent keeps its advanced generation. A live slot at the
 maximum generation retires to zero, so no stale token can become valid again.
 
-The arena prefix is retained until the final slot clears. If a later slot
-fails its session check, the partially cleared table is discarded. The
-final Engine publication applies the complete plan, preserving the first
-terminal cause and the Fuel balance. The fixed owner-table proof still
-visits at most 32 entries in one step.
+The arena prefix is retained until the final slot clears. A failed proof
+discards the private plan before any root retires. The final Engine publication
+applies the complete plan, preserving the first terminal cause and the Fuel
+balance. A full owner table now takes 33 proof calls: one for the header,
+16 for allocation extents and 16 for slot membership.
 
 Seven focused groups and the owning Engine passed in Windows development and
 /O2. The groups compare against raw abort, check one-slot progress and cover

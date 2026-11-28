@@ -10,7 +10,8 @@ import errors as errors;
 // Small cursor; the owning Core lends its existing unpublished Runtime bank.
 // No payload access, allocation, Fuel debit, callback or live mutation occurs.
 // The low 16 bits record seen owner slots. The high 16 bits record
-// the final tickets in reverse order, using the remaining State padding.
+// the final tickets in reverse order. Root proof reuses the low bits for
+// the allocation-order membership mask after the tickets are retired.
 pub struct State { usize capacity; usize index; u8 phase; bool active; bool done; u32 tickets; }
 pub fn State empty(){return State{.capacity=0,.index=0,.phase=0,.active=false,.done=false,.tickets=0};}
 pub fn Result<usize,errors::Error> begin(ref mut State w,usize capacity){
@@ -63,23 +64,41 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
         return .ok(0);
     }
     if(w.phase==4){
-        let usize checked=count(owners::inspect_root_cleanup(ref planned.owners,w.capacity))?;
-        w.phase=5;return .ok(0);
+        let usize depth=count(owners::begin_root_cleanup(ref planned.owners,w.capacity))?;
+        w.tickets=0;
+        w.phase=if(depth==0){6}else{5};
+        return .ok(0);
     }
     if(w.phase==5){
+        let usize slot=count(owners::inspect_cleanup_order(ref planned.owners,w.index))?;
+        let u32 bit=slot_bit(slot);
+        if((w.tickets&bit)!=0){return .err(errors::make(5,0));}
+        w.tickets|=bit;
+        w.index+=1;
+        if(w.index==planned.owners.depth){w.phase=6;w.index=0;}
+        return .ok(0);
+    }
+    if(w.phase==6){
+        let bool retained=(w.tickets&slot_bit(w.index))!=0;
+        discard count(owners::inspect_cleanup_member(ref planned.owners,w.index,retained))?;
+        w.index+=1;
+        if(w.index==16){w.phase=7;w.index=0;}
+        return .ok(0);
+    }
+    if(w.phase==7){
         let usize cleared=count(owners::clear_cleanup_root(ref mut planned.owners,w.index))?;
         w.index+=1;
         if(w.index==16){
             let usize released=owners::finish_root_cleanup(ref mut planned.owners);
-            w.active=false;w.done=true;w.phase=6;
+            w.active=false;w.done=true;w.phase=8;
         }
         return .ok(0);
     }return .err(errors::make(5,0));
 }
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref mut runtime::Runtime planned,
     ref runtime::State live,ref mut budget::State allowance){
-    if(!w.active || w.done || w.phase>5 ||
-        ((w.phase==1 || w.phase==5) && w.index>=16) || (w.phase==2 && w.index>16) ||
+    if(!w.active || w.done || w.phase>7 ||
+        ((w.phase==1 || w.phase>=5) && w.index>=16) || (w.phase==2 && w.index>16) ||
         (w.phase==3 && w.index>=31)){return .err(errors::make(5,0));}
     if(allowance.last!=0){return .ok(false);}
     if(!budget::admit(allowance,4096,0)?){return .ok(false);}

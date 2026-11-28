@@ -74,10 +74,31 @@ fn Result<layouts::Array, Error> allocation_layout(ref Owner owner) {
     };
 }
 
+fn bool valid_header(ref Table table, usize capacity) {
+    return table.depth <= 16 && table.arena.used <= table.arena.limit && table.arena.limit <= capacity;
+}
+
+fn bool valid_extent(ref Table table, ref Owner owner, usize cursor) {
+    if (!owner.occupied || owner.mark != cursor || (owner.live && owner.generation == 0)) { return false; }
+    if ((owner.reading || owner.writing) && (!owner.live || owner.element == 0 || owner.read_generation == 0)) { return false; }
+    if (owner.reading && owner.writing) { return false; }
+    let layouts::Array layout = switch (allocation_layout(owner)) {
+        case .ok(value): { value } case .err(_): { return false; }
+    };
+    let layouts::Reservation plan = switch (layouts::reserve(ref layout, cursor, table.arena.limit)) {
+        case .ok(value): { value } case .err(_): { return false; }
+    };
+    return owner.base == plan.offset && owner.end == plan.end;
+}
+
+fn bool valid_membership(ref Owner owner, bool retained) {
+    return owner.occupied == retained && (retained || !(owner.live || owner.reading || owner.writing));
+}
+
 // Validate only metadata, never payload. The allocation-order chain proves that
 // retained extents cover exactly the published prefix without gaps or overlap.
 fn bool valid(ref Table table, usize capacity) {
-    if (table.depth > 16 || table.arena.used > table.arena.limit || table.arena.limit > capacity) { return false; }
+    if (!valid_header(table, capacity)) { return false; }
     // Sixteen owner identities fit one scalar mask; no nested scratch bank.
     var usize seen = 0;let usize one=1;
     var usize cursor = 0;
@@ -88,16 +109,7 @@ fn bool valid(ref Table table, usize capacity) {
         let usize bit=one<<slot;if ((seen&bit)!=0) { return false; }
         seen|=bit;
         let Owner owner = table.slots[slot];
-        if (!owner.occupied || owner.mark != cursor || (owner.live && owner.generation == 0)) { return false; }
-        if ((owner.reading || owner.writing) && (!owner.live || owner.element == 0 || owner.read_generation == 0)) { return false; }
-        if (owner.reading && owner.writing) { return false; }
-        let layouts::Array layout = switch (allocation_layout(ref owner)) {
-            case .ok(value): { value } case .err(_): { return false; }
-        };
-        let layouts::Reservation plan = switch (layouts::reserve(ref layout, cursor, table.arena.limit)) {
-            case .ok(value): { value } case .err(_): { return false; }
-        };
-        if (owner.base != plan.offset || owner.end != plan.end) { return false; }
+        if (!valid_extent(table, ref owner, cursor)) { return false; }
         cursor = owner.end;
         i += 1;
     }
@@ -105,8 +117,7 @@ fn bool valid(ref Table table, usize capacity) {
     i = 0;
     while (i < 16) {
         let Owner owner=table.slots[i];let bool retained=(seen&(one<<i))!=0;
-        if (owner.occupied != retained || (owner.live && !retained)) { return false; }
-        if ((owner.reading || owner.writing) && !retained) { return false; }
+        if (!valid_membership(ref owner, retained)) { return false; }
         i += 1;
     }
     return true;
@@ -786,11 +797,32 @@ fn void forget_root(ref mut Table table, usize slot) {
     table.order[slot] = 0;
 }
 
-// Staged abort authenticates the unpublished table once. The root cursor
-// then visits each slot exactly once and publishes only after the last visit.
-pub fn Result<usize, Error> inspect_root_cleanup(ref Table table, usize capacity) {
-    if (!valid(table, capacity)) { return .err(.State); }
-    return .ok(table.arena.used);
+// The staged caller keeps this table unchanged throughout the proof, visits
+// order rows in sequence, and tracks duplicate slots and membership.
+pub fn Result<usize, Error> begin_root_cleanup(ref Table table, usize capacity) {
+    if (!valid_header(table, capacity) || (table.depth == 0 && table.arena.used != 0)) { return .err(.State); }
+    return .ok(table.depth);
+}
+pub fn Result<usize, Error> inspect_cleanup_order(ref Table table, usize row) {
+    if (row >= table.depth || row >= 16) { return .err(.State); }
+    let usize slot = table.order[row];
+    if (slot >= 16) { return .err(.State); }
+    var usize cursor = 0;
+    if (row != 0) {
+        let usize previous = table.order[row - 1];
+        if (previous >= 16) { return .err(.State); }
+        cursor = table.slots[previous].end;
+    }
+    let ref Owner owner = ref table.slots[slot];
+    if (!valid_extent(table, owner, cursor) ||
+        (row + 1 == table.depth && owner.end != table.arena.used)) { return .err(.State); }
+    return .ok(slot);
+}
+pub fn Result<usize, Error> inspect_cleanup_member(ref Table table, usize slot, bool retained) {
+    if (slot >= 16) { return .err(.State); }
+    let ref Owner owner = ref table.slots[slot];
+    if (!valid_membership(owner, retained) || owner.reading || owner.writing) { return .err(.State); }
+    return .ok(slot);
 }
 
 pub fn Result<usize, Error> clear_cleanup_root(ref mut Table table, usize slot) {
