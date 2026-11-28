@@ -373,12 +373,17 @@ pub fn Result<usize,errors::Error> as_value_with_budget(ref mut values::Program 
 }
 pub fn Result<usize,errors::Error> discard_value(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,3);}
 
-// Discard owned values under the same deadline as their lowering. Views keep
-// their descriptor-specific cleanup path.
+// A named view stays live when discarded. A temporary view owns its cleanup.
 pub fn Result<usize,errors::Error> discard_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
     Value value,usize at,usize deadline,ref mut usize fuel){
-    if((deadline==0 && *fuel==budget::unlimited()) || value.exact==65){return discard_value(unit,state,value,at);}
+    if(deadline==0 && *fuel==budget::unlimited()){return discard_value(unit,state,value,at);}
     if(value.bottom || value.nothing){return .err(wrong(at));}
+    if(value.exact==65){
+        if(value.binding==64){return bindings::close_view_with_budget(unit,state,value.value,at,deadline,fuel);}
+        discard bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
+        if(!views::live(ref state.views,value.value)){return .err(wrong(at));}
+        return .ok(0);
+    }
     if(!value.typed){return .ok(0);}
     if(value.binding==64){return bindings::discard_with_budget(unit,state,value.value,at,deadline,fuel);}
     return bindings::discard_binding_with_budget(unit,state,value.binding,value.exact,at,deadline,fuel);

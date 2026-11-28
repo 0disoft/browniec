@@ -453,13 +453,37 @@ fn Result<usize,errors::Error> drop_anonymous_until(ref mut values::Program unit
 // Close one descriptor and the anonymous owner only when its last lease ends.
 // Admit the entire CLOSE+optional DROP before touching either state plane.
 pub fn Result<usize,errors::Error> close_view(ref mut values::Program unit,ref mut State state,usize id,usize at){
-    let usize checked=header(unit,state,at)?;let usize valid=views::roots(ref state.views,id,at)?;
+    var usize fuel=budget::unlimited();
+    return close_view_with_budget(unit,state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> close_view_with_budget(ref mut values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(!views::live(ref state.views,id)){return .err(invalid(at));}
     let usize owners=views::local_roots(ref state.views,id);
-    let usize kept=other_roots(state,id);let usize departing=owners^(owners&kept);
-    let usize drops=anonymous_drops(state,departing,at)?;
+    var usize kept=0;var usize i=0;
+    while(i<16){
+        discard budget::visit(fuel,deadline,at)?;
+        if(i!=id){kept|=views::local_roots(ref state.views,i);}
+        i+=1;
+    }
+    let usize departing=owners^(owners&kept);
+    var usize dropping=0;var usize drops=0;i=0;
+    while(i<16){
+        if((departing&bit(i))!=0){
+            discard budget::visit(fuel,deadline,at)?;
+            discard budget::charge(fuel,state.names.count,at)?;
+            if(anonymous_drop(state,i,at)?!=0){dropping|=bit(i);drops+=1;}
+        }
+        i+=1;
+    }
     if(unit.body.count>256 || 1+drops>256-unit.body.count){return .err(errors::make(4,at));}
-    let usize closed=views::close(unit,ref mut state.views,id,at)?;
-    let usize dropped=drop_anonymous(unit,state,departing,at)?;return .ok(closed);
+    discard budget::visit(fuel,deadline,at)?;
+    // CLOSE scans all 64 view-name entries. Reserve it and every DROP together.
+    discard budget::charge(fuel,65+drops,at)?;
+    views::emit_close(unit,ref mut state.views,id,at);
+    i=16;while(i>0){i-=1;if((dropping&bit(i))!=0){emit_drop(unit,state,i,false,at);}}
+    return .ok(id);
 }
 // All descriptors close before any owner drops. Named owners stay for ordinary
 // lexical cleanup; an immediate view over an anonymous Buffer owns its cleanup.

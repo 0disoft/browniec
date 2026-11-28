@@ -296,7 +296,15 @@ pub fn Result<usize,errors::Error> take_return(ref values::Program unit,ref mut 
 }
 pub fn Result<usize,errors::Error> close(ref mut values::Program unit,ref mut State state,usize id,usize at){
     let usize mask=roots(state,id,at)?;let usize f=authenticate(unit,state,at)?;
-    let usize room=capacity(unit,1,at)?;append(unit,109,id,0,0,0,at);forget(state,id);return .ok(id);
+    discard capacity(unit,1,at)?;
+    emit_close(unit,state,id,at);
+    return .ok(id);
+}
+// The owning compiler path authenticates the descriptor and reserves IR capacity
+// for CLOSE and all dependent drops before entering this bounded write.
+pub fn void emit_close(ref mut values::Program unit,ref mut State state,usize id,usize at){
+    append(unit,109,id,0,0,0,at);
+    forget(state,id);
 }
 pub fn Result<usize,errors::Error> scalar(ref mut values::Program unit,ref State state,
     u8 op,usize source,usize index,usize at){
