@@ -199,6 +199,12 @@ groups compare staged cleanup with raw abort and cover full pools, stale lease
 generations and malformed descriptors. Local Engine receipt:
 `build/runtime-engine/20261120T180111816482Z/receipt.json`.
 
+The ordinary output continuation records each root's final ticket during the
+16-row preflight. Reverse retirement updates one slot in the private plan
+and ends its owner session only at the recorded ticket. This removes the
+per-retirement peer scan and copies of the pool and owner table. The live
+Runtime remains private and unchanged until the plan is published.
+
 ## Zero-Fuel root cleanup
 
 After retiring the slice tickets, the pending output machine checks the

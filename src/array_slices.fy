@@ -199,13 +199,6 @@ pub fn Result<usize, owners::Error> close(ref mut Pool pool, Ticket ticket,
     let usize index = resolve(pool, ticket, table, capacity)?;
     return close_prepared(pool, index, table, capacity);
 }
-// Staged cleanup may reuse its complete proof on the same unpublished pool
-// and owner table. Only authenticated retirements may occur after preflight.
-pub fn Result<usize, owners::Error> close_cleanup_slot(ref mut Pool pool, Ticket ticket,
-    ref mut owners::Table table, usize capacity) {
-    let usize index = lookup(pool, ticket)?;
-    return close_prepared(pool, index, table, capacity);
-}
 // Reverse cleanup can record each root's final ticket during preflight.
 pub fn Result<usize, owners::Error> close_planned_cleanup_slot(ref mut Pool pool, Ticket ticket,
     ref mut owners::Table table, usize capacity, bool last) {
@@ -233,14 +226,26 @@ fn Result<usize, owners::Error> close_prepared(ref mut Pool pool, usize index,
 fn Result<usize, owners::Error> close_validated_slot(ref mut Pool pool, usize index,
     ref mut owners::Table table, usize capacity, bool last) {
     let Slot entry = pool.slots[index];
+    discard end_cleanup_session(ref entry, table, capacity, last)?;
+    retire(pool, index);
+    return .ok(index);
+}
+
+// An unpublished plan owns both the slot and the session. Separate operations
+// let the caller borrow its fields in sequence and preserve the live ticket
+// if the owner rejects the end operation.
+pub fn Result<usize, owners::Error> end_cleanup_session(ref Slot entry,
+    ref mut owners::Table table, usize capacity, bool last) {
     if (entry.exclusive) {
         if (!last) { return .err(.State); }
-        let owners::WriteLease lease = writer(ref entry);
-        discard owners::end_write(table, ref lease, capacity)?;
-    } else if (last) {
-        // A failed session check must leave the final ticket live.
-        discard owners::end_read(table, entry.lease, capacity)?;
+        let owners::WriteLease lease = writer(entry);
+        return owners::end_write(table, ref lease, capacity);
     }
+    if (last) { return owners::end_read(table, entry.lease, capacity); }
+    return .ok(0);
+}
+pub fn Result<usize, owners::Error> retire_cleanup_ticket(ref mut Pool pool, Ticket ticket) {
+    let usize index = lookup(pool, ticket)?;
     retire(pool, index);
     return .ok(index);
 }

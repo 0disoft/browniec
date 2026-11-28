@@ -9,14 +9,20 @@ import errors as errors;
 
 // Small cursor; the owning Core lends its existing unpublished Runtime bank.
 // No payload access, allocation, Fuel debit, callback or live mutation occurs.
-pub struct State { usize capacity; usize index; u8 phase; bool active; bool done; }
-pub fn State empty(){return State{.capacity=0,.index=0,.phase=0,.active=false,.done=false};}
+// The low 16 bits record seen owner slots. The high 16 bits record
+// the final tickets in reverse order, using the remaining State padding.
+pub struct State { usize capacity; usize index; u8 phase; bool active; bool done; u32 tickets; }
+pub fn State empty(){return State{.capacity=0,.index=0,.phase=0,.active=false,.done=false,.tickets=0};}
 pub fn Result<usize,errors::Error> begin(ref mut State w,usize capacity){
     if(w.active){return .err(errors::make(5,0));}
-    w.capacity=capacity;w.index=0;w.phase=0;w.active=true;w.done=false;return .ok(0);
+    w.capacity=capacity;w.index=0;w.phase=0;w.active=true;w.done=false;w.tickets=0;return .ok(0);
 }
 fn Result<usize,errors::Error> count(Result<usize,owners::Error> r){
     return switch(r){case .ok(v):{.ok(v)}case .err(e):{.err(arrays::failure(e,0))}};
+}
+fn u32 slot_bit(usize index){
+    let u32[16] masks=[1,2,4,8,16,32,64,128,256,512,1024,2048,4096,8192,16384,32768];
+    return masks[index];
 }
 fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime planned,ref runtime::State live){
     if(w.phase==0){
@@ -26,6 +32,11 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
     }
     if(w.phase==1){
         let usize checked=count(slices::inspect_cleanup_slot(ref planned.pool,ref planned.owners,w.capacity,w.index))?;
+        if(checked!=0){
+            let u32 root=slot_bit(planned.pool.slots[w.index].view.root.slot);
+            if((w.tickets&root)==0){w.tickets|=slot_bit(w.index)<<16;}
+            w.tickets|=root;
+        }
         w.index+=1;
         if(w.index==16){w.phase=2;}
         return .ok(0);
@@ -33,13 +44,14 @@ fn Result<usize,errors::Error> stage(ref mut State w,ref mut runtime::Runtime pl
     if(w.phase==2){
         if(w.index==0){w.index=0;w.phase=3;return .ok(0);}
         let usize at=w.index-1;
-        let ref slices::Pool original_pool=ref planned.pool;let slices::Slot selected=original_pool.slots[at];
+        let slices::Slot selected=planned.pool.slots[at];
         if(selected.live){
-            var slices::Pool pool=*original_pool;let ref owners::Table original_table=ref planned.owners;
-            var owners::Table table=*original_table;
-            let usize closed=count(slices::close_cleanup_slot(ref mut pool,slices::Ticket{.slot=at,.generation=selected.generation},ref mut table,w.capacity))?;
-            planned.pool=pool;planned.owners=table;
-        }w.index=at;return .ok(0);
+            let bool last=((w.tickets>>16)&slot_bit(at))!=0;
+            discard count(slices::end_cleanup_session(ref selected,ref mut planned.owners,w.capacity,last))?;
+            discard count(slices::retire_cleanup_ticket(ref mut planned.pool,
+                slices::Ticket{.slot=at,.generation=selected.generation}))?;
+        }
+        w.index=at;return .ok(0);
     }
     if(w.phase==3){
         // Cleanup intentionally ignores corrupted authority receipts, just like

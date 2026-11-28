@@ -63,6 +63,25 @@ fn Result<usize,errors::Error> drive(ref mut runtime::State live,ref runtime::St
         assert(!partial && index==w.index && phase==w.phase && allowance.last==1 && allowance.total==total+1);same(live,before);
         let usize fresh=budget::reset(ref mut allowance,0)?;
         let bool done=work::advance(ref mut w,ref mut scratch.runtime,live,ref mut allowance)?;same(live,before);
+        if(phase==2 && index!=0){
+            let usize slot=index-1;
+            let slices::Slot old=before.runtime.pool.slots[slot];
+            if(old.live){
+                let ref runtime::Runtime planned=ref scratch.runtime;
+                assert(!planned.pool.slots[slot].live);
+                // Reverse retirement leaves the session locked exactly while
+                // a lower-numbered live ticket for this root still exists.
+                var bool another=false;
+                var usize at=0;
+                while(at<slot){
+                    let slices::Slot other=before.runtime.pool.slots[at];
+                    if(other.live && other.view.root.slot==old.view.root.slot){another=true;}
+                    at+=1;
+                }
+                let owners::Owner owner=planned.owners.slots[old.view.root.slot];
+                assert(owner.reading==(!old.exclusive && another) && !owner.writing);
+            }
+        }
         if(phase==5){
             let ref owners::Table table=ref scratch.runtime.owners;
             assert(w.index==index+1 && !table.slots[index].occupied && !table.slots[index].live);
