@@ -61,10 +61,14 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
         case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
     };
     let ref ir::Program body=ref unit.body;
-    return switch(frames::retain(ref unit.catalog,ref unit.types,
-        ref unit.functions,body.function_count)){
+    return switch(frames::retain_until(ref unit.catalog,ref unit.types,
+        ref unit.functions,body.function_count,deadline)){
         case .ok(layout):{seal(unit,layout,loans,deadline)}
-        case .err(_):{.err(Error{.layout=true,.code=errors::make(5,0)})}
+        case .err(e):{
+            let bool timeout=switch(e){case .Deadline:{true}case .Metadata:{false}case .Type:{false}case .Layout:{false}};
+            .err(if(timeout){Error{.layout=false,.code=errors::absent(errors::deadline_kind(),0)}}
+                else{Error{.layout=true,.code=errors::make(5,0)}})
+        }
     };
 }
 fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,usize deadline){

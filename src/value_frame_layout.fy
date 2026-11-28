@@ -1,8 +1,9 @@
 module value_frame_layout;
 import value_codec as codec;
 import value_properties as value_properties;
+import runtime_clock as clock;
 
-pub enum Error { Metadata; Type; Layout; }
+pub enum Error { Metadata; Type; Layout; Deadline; }
 struct Slots {
     u8[16] types; u8[16] functions; usize[16] offsets;
     usize[16] widths; usize count; usize largest;
@@ -12,20 +13,25 @@ pub resource Plan { codec::Layout layout; Slots slots; cleanup { } }
 
 pub fn Result<Plan,Error> retain(ref value_properties::Catalog catalog,
     ref u8[] types,ref u8[] functions,usize function_count){
+    return retain_until(catalog,types,functions,function_count,0);
+}
+pub fn Result<Plan,Error> retain_until(ref value_properties::Catalog catalog,
+    ref u8[] types,ref u8[] functions,usize function_count,usize deadline){
     if(types.len!=16 || functions.len!=16 || function_count==0 || function_count>16){return .err(.Metadata);}
     let codec::Layout layout=switch(codec::retain(catalog)){
         case .ok(v):{v}case .err(_):{return .err(.Layout);}
     };
-    let Slots slots=derive(ref layout,types,functions,function_count)?;
+    let Slots slots=derive(ref layout,types,functions,function_count,deadline)?;
     return .ok(Plan{.layout=layout,.slots=slots});
 }
 // Keep fallible slot derivation outside the owning Layout scope. The native
 // development backend otherwise repeats large cleanup temporaries at each exit.
-fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] functions,usize function_count){
+fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] functions,usize function_count,usize deadline){
     var Slots slots=Slots{.types=[0;16],.functions=[0;16],.offsets=[0;16],
         .widths=[0;16],.count=function_count,.largest=0};
     var usize[16] alignments=[1;16];var usize i=0;
     while(i<16){
+        if(deadline!=0 && clock::expired(deadline)){return .err(.Deadline);}
         let usize function=functions[i] as usize;let u8 encoded=types[i];
         if(encoded==0){if(function!=0){return .err(.Metadata);}}
         else{
@@ -46,6 +52,7 @@ fn Result<Slots,Error> derive(ref codec::Layout layout,ref u8[] types,ref u8[] f
         }i+=1;
     }
     i=0;var usize total=0;while(i<function_count){
+        if(deadline!=0 && clock::expired(deadline)){return .err(.Deadline);}
         let usize used=slots.widths[i];let usize alignment=alignments[i];
         let usize padding=(alignment-used%alignment)%alignment;
         if(padding>1048576-used){return .err(.Layout);}

@@ -11,6 +11,7 @@ import std::vec as vec;
 import std::process as process;
 import value_source as value_source;
 import value_program as value_program;
+import value_frame_layout as frame_layout;
 import runtime_program_memory as memory;
 import runtime_clock as clock;
 import errors as errors;
@@ -164,10 +165,11 @@ fn void typed_compile_deadline(){
     unsafe{bc_typed_test_restore_clock();};
     assert(total>2 && total<100000);
     assert(engine::release_program(ref mut e,program).is_ok && retained_bytes(ref e)==0);
-    // Expire after signature scanning and at the last checkpoint before publication.
+    // Expire after signature scanning, in the final frame row (before the
+    // three seal checks), and at the last checkpoint before publication.
     var usize i=0;
-    while(i<2){
-        let usize stop=if(i==0){2}else{total};
+    while(i<3){
+        let usize stop=if(i==0){2}else if(i==1){total-4}else{total};
         unsafe{bc_typed_test_expire_on_read(deadline,stop);};
         let Result<usize,engine::Error> result=engine::compile_values_until(ref mut e,guest,false,deadline);
         let usize seen=unsafe{bc_typed_test_clock_reads()};
@@ -181,6 +183,29 @@ fn void typed_compile_deadline(){
     let usize input=checked_id(engine::compile_values_until(ref mut e,
         b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}",true,clock::now()+100000000));
     assert(engine::release_program(ref mut e,input).is_ok && engine::destroy(ref mut e).is_ok);
+}
+
+fn void typed_frame_layout_deadline(){
+    let properties::Catalog catalog=properties::empty();
+    let u8[16] empty=[0;16];
+    let usize deadline=clock::now()+100000000;
+    // Check both the slot loop and the final per-function alignment row.
+    let usize[2] stops=[8,18];
+    var usize i=0;
+    while(i<2){
+        let usize stop=stops[i];
+        unsafe{bc_typed_test_expire_on_read(deadline,stop);};
+        let bool expired=switch(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline)){
+            case .ok(_):{false}
+            case .err(e):{switch(e){case .Deadline:{true}case .Metadata:{false}case .Type:{false}case .Layout:{false}}}
+        };
+        assert(expired && unsafe{bc_typed_test_clock_reads()}==stop);
+        i+=1;
+    }
+    unsafe{bc_typed_test_expire_on_read(deadline,19);};
+    assert(frame_layout::retain_until(ref catalog,ref empty,ref empty,2,deadline).is_ok);
+    assert(unsafe{bc_typed_test_clock_reads()}==18);
+    unsafe{bc_typed_test_restore_clock();};
 }
 
 fn void expect_compile_timeout(Result<usize,engine::Error> result){
@@ -3458,6 +3483,7 @@ fn i32 main(){
     typed_view_lexical_budget();
     retained_value_ownership();
     typed_compile_deadline();
+    typed_frame_layout_deadline();
     typed_deadline();
     typed_deadline_inside_batch();
     typed_input_check();
