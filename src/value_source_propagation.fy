@@ -6,6 +6,7 @@ import value_source_ops as ops;
 import ir as ir;
 import locals as locals;
 import errors as errors;
+import metadata_budget as budget;
 import std::vec as vec;
 import value_view_bindings as views;
 
@@ -55,27 +56,43 @@ fn Result<usize,errors::Error> preflight_finish(ref values::Program unit,
 }
 pub fn Result<usize,errors::Error> finish_function(ref mut values::Program unit,
     ref mut bindings::State state,usize keep,usize at){
+    var usize fuel=budget::unlimited();
+    return finish_function_with_budget(unit,state,keep,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> finish_function_with_budget(ref mut values::Program unit,
+    ref mut bindings::State state,usize keep,usize at,usize deadline,ref mut usize fuel){
+    discard budget::prepay_until(fuel,deadline,at)?;
     if(state.next>16){return .err(errors::make(3,at));}
     let usize admitted=preflight_finish(unit,state,keep,at)?;
     // This reached function exit cannot repeat. Only terminal cleanup releases
     // all loop protection; ordinary DROP rejects a still-protected seed.
     state.loop_roots=0;
     state.reads=0;state.writes=0;
-    let usize closed=bindings::close_views(unit,state,at)?;
+    let usize closed=bindings::close_views_with_budget(unit,state,at,deadline,fuel)?;
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize checked=bindings::check_exit(unit,state,keep,at)?;
     let usize f=function(state);
     var usize id=state.next;while(id!=0){id-=1;
         if(id!=keep && unit.functions[id] as usize==f){
+            discard budget::prepay_until(fuel,deadline,at)?;
             let usize dropped=bindings::drop(unit,state,id,at)?;
         }
     }
-    if(keep!=16){let usize consumed=bindings::consume(unit,state,keep,at)?;}
-    return bindings::leave_scope(unit,state,0,at);
+    if(keep!=16){
+        discard budget::prepay_until(fuel,deadline,at)?;
+        discard bindings::consume(unit,state,keep,at)?;
+    }
+    if(deadline==0 && *fuel==budget::unlimited()){return bindings::leave_scope(unit,state,0,at);}
+    // At this point all views are closed and all slots are Dead. The final
+    // lexical pass fits one batch and retains its internal deadline checks.
+    var usize batch=budget::prepay_until(fuel,deadline,at)?;
+    return bindings::leave_scope_with_budget(unit,state,0,at,deadline,ref mut batch);
 }
 fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.body;return body.count;}
 
 fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at){
+    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at,
+    usize deadline,ref mut usize fuel){
     let usize entry=branches::save(paths,state,at)?;
     let ops::Case success=ops::case_value(unit,state,subject,1,at)?;
     // A whole-copyable anonymous subject survives CASE. A moved one is already
@@ -90,7 +107,7 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
     let ops::Case failure=ops::case_value(unit,state,subject,0,at)?;
     let usize released=bindings::drop(unit,state,subject,at)?;
     let usize returned=ops::tag(unit,state,result_type,failure.payload,0,at)?;
-    let usize cleaned=finish_function(unit,state,returned,at)?;
+    let usize cleaned=finish_function_with_budget(unit,state,returned,at,deadline,fuel)?;
     let usize terminal=ir::raw(ref mut unit.body,94,0,returned,0,at)?;
     let usize fail=ir::raw(ref mut unit.body,25,0,0,0,at)?;
     let usize canonical=ops::patch_case(unit,failure.instruction,fail,at)?;
@@ -109,6 +126,11 @@ fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bi
 // This emits existing instructions only; publication is not multi-op atomic.
 pub fn Result<Expanded,errors::Error> lower(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at){
+    var usize fuel=budget::unlimited();
+    return lower_with_budget(unit,state,paths,subject,result_type,at,0,ref mut fuel);
+}
+pub fn Result<Expanded,errors::Error> lower_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize at,usize deadline,ref mut usize fuel){
     let usize f=function(state);
     if(f>=16 || f>=unit.body.function_count || unit.body.function_count>16 ||
         state.next>16 || subject>=state.next || !values::slot(unit,subject,f) ||
@@ -125,7 +147,7 @@ pub fn Result<Expanded,errors::Error> lower(ref mut values::Program unit,ref mut
     let usize mark=branches::mark(paths);
     // Scoped snapshots are released on either outcome; callers still discard
     // the whole Program/State candidate if any instruction emission failed.
-    return switch(expand(unit,state,paths,subject,result_type,exact,at)){
+    return switch(expand(unit,state,paths,subject,result_type,exact,at,deadline,fuel)){
         case .ok(value):{let usize freed=branches::release(paths,mark,at)?;.ok(value)}
         case .err(error):{let usize freed=branches::release(paths,mark,at)?;.err(error)}
     };

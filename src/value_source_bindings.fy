@@ -370,7 +370,13 @@ fn Result<usize,errors::Error> anonymous_drops(ref State state,usize roots,usize
     }return .ok(drops);
 }
 fn Result<usize,errors::Error> drop_anonymous(ref mut values::Program unit,ref mut State state,usize roots,usize at){
+    var usize fuel=budget::unlimited();
+    return drop_anonymous_until(unit,state,roots,at,0,ref mut fuel);
+}
+fn Result<usize,errors::Error> drop_anonymous_until(ref mut values::Program unit,ref mut State state,
+    usize roots,usize at,usize deadline,ref mut usize fuel){
     var usize i=16;while(i>0){i-=1;if((roots&bit(i))!=0 && (state.loop_roots&bit(i))==0 && !named_owner(state,i)){
+        discard budget::prepay_until(fuel,deadline,at)?;
         let usize dropped=drop(unit,state,i,at)?;
     }}return .ok(roots);
 }
@@ -388,13 +394,19 @@ pub fn Result<usize,errors::Error> close_view(ref mut values::Program unit,ref m
 // All descriptors close before any owner drops. Named owners stay for ordinary
 // lexical cleanup; an immediate view over an anonymous Buffer owns its cleanup.
 pub fn Result<usize,errors::Error> close_views(ref mut values::Program unit,ref mut State state,usize at){
+    var usize fuel=budget::unlimited();
+    return close_views_with_budget(unit,state,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> close_views_with_budget(ref mut values::Program unit,ref mut State state,
+    usize at,usize deadline,ref mut usize fuel){
+    discard budget::prepay_until(fuel,deadline,at)?;
     let usize checked=header(unit,state,at)?;var usize owners=0;var usize i=0;
     while(i<16){owners|=views::local_roots(ref state.views,i);i+=1;}
     let usize drops=anonymous_drops(state,owners,at)?;
     let usize closes=views::count(ref state.views);
     if(unit.body.count>256 || closes+drops>256-unit.body.count){return .err(errors::make(4,at));}
     let usize closed=views::close_all(unit,ref mut state.views,at)?;
-    let usize dropped=drop_anonymous(unit,state,owners,at)?;
+    let usize dropped=drop_anonymous_until(unit,state,owners,at,deadline,fuel)?;
     return .ok(closed);
 }
 // Preserve baseline descriptors and close only newer anonymous temporaries.

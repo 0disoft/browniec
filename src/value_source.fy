@@ -1053,18 +1053,20 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     if(classic){let usize dropped=bindings::leave_scope_with_budget(unit,state,outer,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(false);
 }
-fn Result<usize,errors::Error> emit_return(ref mut values::Program unit,ref mut bindings::State state,
-    usize result,context::Value value,usize at){
+fn Result<usize,errors::Error> emit_return(ref mut LowerBudget compile_budget,
+    ref mut values::Program unit,ref mut bindings::State state,usize result,context::Value value,usize at){
+    let usize deadline=compile_budget.deadline;
+    discard compile_checkpoint(deadline)?;
     if(result==66){
         let usize captured=view_source::capture(unit,state,value,at)?;
         let usize selected=view_bindings::take_return(unit,ref mut state.views,captured,at)?;
-        discard propagation::finish_function(unit,state,16,at)?;
+        discard propagation::finish_function_with_budget(unit,state,16,at,deadline,ref mut compile_budget.fuel)?;
         return ir::raw(ref mut unit.body,113,0,selected,0,at);
     }
-    discard bindings::close_views(unit,state,at)?;
+    discard bindings::close_views_with_budget(unit,state,at,deadline,ref mut compile_budget.fuel)?;
     let usize scalar=if(result!=0 && !value.typed){value.value}else{0};
     let usize keep=if(value.typed){context::as_value(unit,state,value,at)?}else{16};
-    discard propagation::finish_function(unit,state,keep,at)?;
+    discard propagation::finish_function_with_budget(unit,state,keep,at,deadline,ref mut compile_budget.fuel)?;
     return ir::raw(ref mut unit.body,if(value.typed){94}else if(value.nothing){82}else{8},0,
         if(value.typed){keep}else{scalar},0,at);
 }
@@ -1076,7 +1078,7 @@ fn Result<usize,errors::Error> diagnose_after_return(ref mut LowerBudget compile
     ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,
     usize result,context::Value value,usize at){
     let bindings::Snapshot before=bindings::snapshot(state);
-    discard emit_return(unit,state,result,value,at)?;
+    discard emit_return(compile_budget,unit,state,result,value,at)?;
     discard bindings::select_path(unit,state,ref before,at)?;
     return diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged);
 }
@@ -1152,7 +1154,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
             if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_return(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
             }
-            discard emit_return(unit,state,result,value,at)?;
+            discard emit_return(compile_budget,unit,state,result,value,at)?;
             return .ok(walk::outcome(true,false));
         }
         terminal=true;
@@ -1307,7 +1309,7 @@ fn Result<usize,errors::Error> lower_raw(ref mut LowerBudget compile_budget,ref 
         let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,f,0,staged)?;
         if(cursor.begin!=table.body_ends[f]){return .err(errors::make(2,cursor.begin));}
         if(!terminal){if(plan.results[f]!=0){return .err(errors::make(2,cursor.begin));}
-            let usize dropped=propagation::finish_function(unit,ref mut state,16,cursor.begin)?;
+            let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;
         }
         let usize ended=functions::finish(unit,ref state,f,cursor.begin)?;f+=1;
@@ -1362,7 +1364,7 @@ fn Result<usize,errors::Error> lower(ref mut LowerBudget compile_budget,ref u8[]
         }
         else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
-        else if(w.request==4){let usize dropped=propagation::finish_function(unit,ref mut state,16,cursor.begin)?;
+        else if(w.request==4){let usize dropped=propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize returned=ir::raw(ref mut unit.body,82,0,0,0,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,4,false)?;}
         else if(w.request==5){let usize ended=functions::finish(unit,ref state,w.row,cursor.begin)?;let usize resumed=walk::resume_program(ref mut w,5,false)?;}
     }
@@ -1667,7 +1669,7 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
                 else if(request==13){if(view_source::range_ahead(source,s,deadline,ref mut compile_budget.fuel)?){1}else{0}}
                 else if(request==16 || request==20){let usize f=function_id(state);let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
                     if(request==20){propagation::terminal(unit,w.left.exact,result,w.at)?}
-                    else{w.expanded=propagation::lower(unit,state,paths,w.a,result,w.at)?;0}}
+                    else{w.expanded=propagation::lower_with_budget(unit,state,paths,w.a,result,w.at,deadline,ref mut compile_budget.fuel)?;0}}
                 else if(request==17){context::as_value(unit,state,w.left,w.at)?}
                 else if(request==18){ops::scalar_read(unit,state,w.expanded.payload,w.at)?}
                 else{bindings::drop(unit,state,w.expanded.payload,w.at)?};
@@ -1801,7 +1803,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut LowerBudget c
             let usize f=function_id(state);
             let usize result=if(plan.results[f]==0){64}else{plan.results[f]-1};
             let usize subject=context::as_value(unit,state,value,at)?;
-            let propagation::Expanded expanded=propagation::lower(unit,state,paths,subject,result,at)?;
+            let propagation::Expanded expanded=propagation::lower_with_budget(unit,state,paths,subject,result,at,deadline,ref mut compile_budget.fuel)?;
             if(unit.catalog.nodes[expanded.exact].kind==1){
                 let usize read=ops::scalar_read(unit,state,expanded.payload,at)?;
                 let usize dropped=bindings::drop(unit,state,expanded.payload,at)?;

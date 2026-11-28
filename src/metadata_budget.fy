@@ -23,6 +23,10 @@ pub fn Result<usize,errors::Error> visit(ref mut usize fuel,usize deadline,usize
 pub fn Result<usize,errors::Error> prepay(ref mut usize fuel,usize offset){
     return charge(fuel,limit(),offset);
 }
+pub fn Result<usize,errors::Error> prepay_until(ref mut usize fuel,usize deadline,usize offset){
+    if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return prepay(fuel,offset);
+}
 pub fn Result<usize,errors::Error> reset_metered(ref mut State state,ref mut usize fuel,usize offset){
     discard reset(state,offset)?;
     return prepay(fuel,offset);

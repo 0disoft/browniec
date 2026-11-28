@@ -27,6 +27,7 @@ import value_ir as values;
 import value_source_bindings as bindings;
 import value_view_bindings as view_bindings;
 import value_source_functions as formals;
+import value_source_propagation as propagation;
 import value_source_ops as value_ops;
 import ir as ir;
 import verifier as verifier;
@@ -491,6 +492,49 @@ fn void typed_scope_cleanup_budget(){
     assert(bindings::leave_scope_with_budget(ref mut unit,ref mut state,0,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==before+2 && state.names.count==0 && state.live==0 && state.views.origins[0]==0);
     assert(unit.body.code[before*8]==109 && unit.body.code[(before+1)*8]==90);
+}
+
+fn void typed_function_exit_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    unit.catalog.count=1;
+    unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+    var bindings::State state=bindings::empty();
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,0).is_ok);
+    assert(bindings::declare(ref unit,ref mut state,b"owner",0,5,0,0).is_ok);
+
+    let usize exact=5*budget::limit();
+    var usize fuel=budget::limit()-1;
+    assert(switch(propagation::finish_function_with_budget(ref mut unit,ref mut state,16,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(unit.body.count==1 && state.live==1 && state.names.count==1);
+
+    let usize deadline=100000000;
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,4);};
+    let bool expired=switch(propagation::finish_function_with_budget(ref mut unit,ref mut state,16,19,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==2*budget::limit() && unit.body.count==1 && state.live==1 && state.names.count==1);
+
+    fuel=exact;
+    assert(propagation::finish_function_with_budget(ref mut unit,ref mut state,16,19,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==2 && unit.body.code[8]==90 && state.live==0 && state.names.count==0);
+}
+
+fn void typed_propagation_exit(){
+    let ref u8[] guest=b"module main;fn Result<u8,u8> fail(){return .err(1);}fn Result<usize,u8> f(){var b=bytes::empty();_ = bytes::push(ref mut b,fail()?);return .ok(0);}fn i32 main(){switch(f()){case .ok(_):{return 0;}case .err(e):{if(e==1){return 42;}return 0;}}}";
+    var engine::Engine e=owner_with_program_limit(8388608);
+    let usize id=checked_id(engine::compile_values(ref mut e,guest));
+    let usize instance=checked_id(engine::create_instance(ref mut e,id,4000000));
+    assert(checked_event(engine::prepare_value_instance(ref mut e,instance,1048576)).kind==4);
+    let engine::Event result=checked_event(engine::step_instance(ref mut e,instance,128));
+    assert(result.kind==1 && result.value==42 && instance_bytes(ref e)==0);
+    assert(engine::destroy_instance(ref mut e,instance).is_ok && engine::release_program(ref mut e,id).is_ok);
+    assert(retained_bytes(ref e)==0 && engine::destroy(ref mut e).is_ok);
 }
 
 fn void typed_statement_terminator_fuel(ref u8[] guest,usize terminator,usize exit_cost){
@@ -1185,6 +1229,8 @@ fn i32 main(){
     typed_nested_lowering_fuel();
     typed_statement_fuel();
     typed_scope_cleanup_budget();
+    typed_function_exit_budget();
+    typed_propagation_exit();
     typed_terminal_binary_budget();
     typed_primary_budget();
     typed_name_budget();
