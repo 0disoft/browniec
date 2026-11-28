@@ -73,6 +73,13 @@ fn Result<usize,layouts::Error> node(ref mut State w,ref layouts::Catalog c){
     w.plan.bytes[r]=padded;w.plan.alignments[r]=alignment;w.plan.depths[r]=depth;
     w.visiting[r]=false;w.depth-=1;w.phase=2;return .ok(0);
 }
+// Fuel bounds for initialization, one catalog row, a dependency batch, and
+// one record layout. Each row/layout includes at most sixteen field visits.
+pub fn usize description_fuel_bound(ref State w){
+    if(w.phase==0){return 641;}
+    if(w.phase==2){return 16;}
+    return 17;
+}
 pub fn Result<bool,layouts::Error> advance(ref mut State w,ref layouts::Catalog c,ref mut budget::State allowance){
     if(!w.active || w.done || w.phase>3){return .err(.Metadata);}
     if(allowance.last!=0){return .ok(false);}

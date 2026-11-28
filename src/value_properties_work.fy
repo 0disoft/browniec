@@ -13,18 +13,20 @@ fn raw::Property plain(usize size,usize alignment){return raw::Property{.bytes=s
 pub fn State empty(){return State{.result=raw::Plan{.count=0,.properties=[blank();64]},.records=records::empty(),.row=0,.visits=0,.phase=0,.done=false};}
 pub fn Result<raw::Plan,raw::Error> prepared(ref State w){if(!w.done){return .err(.Metadata);}return .ok(w.result);}
 
-// Synchronous check and retention already prepay the catalog pass. The staged
-// kernel still consults the same absolute deadline before every advance.
-pub fn Result<raw::Inspected,errors::Error> describe_until(ref raw::Catalog catalog,usize deadline){
+// Use the staged layout for both bounded callers and timed callers.
+pub fn Result<raw::Inspected,errors::Error> describe_metered(ref raw::Catalog catalog,usize deadline,ref mut usize fuel){
     var State layout=empty();
-    discard finish_until(catalog,ref mut layout,deadline)?;
+    discard finish_metered(catalog,ref mut layout,deadline,fuel)?;
     return .ok(raw::Inspected{.shapes=layout.result,.records=layout.records.plan});
 }
 
-fn Result<usize,errors::Error> finish_until(ref raw::Catalog catalog,ref mut State layout,usize deadline){
+fn Result<usize,errors::Error> finish_metered(ref raw::Catalog catalog,
+    ref mut State layout,usize deadline,ref mut usize fuel){
     var budget::State meter=budget::empty();
     while(!layout.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        let usize cost=if(layout.phase==1){records::description_fuel_bound(ref layout.records)}else{1};
+        discard budget::charge(fuel,cost,0)?;
         discard budget::reset(ref mut meter,0)?;
         switch(advance(catalog,layout,ref mut meter)){
             case .ok(_):{}case .err(_):{return .err(errors::make(5,0));}

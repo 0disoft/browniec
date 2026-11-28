@@ -519,7 +519,9 @@ pub fn Result<ValueProof,errors::Error> inspect_value_entry_until(ref value_ir::
 pub fn Result<ValueProof,errors::Error> inspect_value_entry_metered(ref value_ir::Program unit,bool input,
     usize deadline,ref mut usize fuel){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard budget::prepay(fuel,0)?;
+    // Bound the remaining fixed structural scan: 16 slots, 16 functions,
+    // 128 parameter rows, 32 CALL rows with 8 arguments each, and headers.
+    discard budget::charge(fuel,512,0)?;
     let value_ir::Prepared values=value_ir::prepare_entry_metered(unit,input,deadline,fuel)?;
     let usize flow=value_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     let statics::Sites statics=statics::empty();

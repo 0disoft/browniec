@@ -85,9 +85,10 @@ pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
 pub fn Result<Prepared,errors::Error> prepare_entry(ref Program unit,bool input){
     return prepare_entry_until(unit,input,0);
 }
-fn Result<properties::Plan,errors::Error> prepare_properties(ref properties::Catalog catalog,usize deadline){
-    if(deadline!=0){
-        let properties::Inspected layout=work::describe_until(catalog,deadline)?;
+fn Result<properties::Plan,errors::Error> prepare_properties(ref properties::Catalog catalog,
+    usize deadline,ref mut usize fuel){
+    if(deadline!=0 || *fuel!=budget::unlimited()){
+        let properties::Inspected layout=work::describe_metered(catalog,deadline,fuel)?;
         return .ok(layout.shapes);
     }
     return switch(properties::inspect(catalog)){case .ok(v):{.ok(v)}case .err(_):{.err(invalid(0))}};
@@ -105,7 +106,7 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     let ref ir::Program p=ref unit.body;
     if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
-    let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline)?;
+    let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline,fuel)?;
     var Prepared proof=Prepared{.properties=shapes,.classes=[0;64],.sites=empty()};
     proof.sites.enabled=true;proof.sites.parameters=unit.parameters;proof.sites.results=unit.results;
     discard work::classify(ref unit.catalog,shapes.count,ref mut proof.classes,deadline,fuel)?;

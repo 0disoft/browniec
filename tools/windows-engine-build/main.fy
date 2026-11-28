@@ -3242,6 +3242,10 @@ fn void typed_view_annotation_fuel(){
     assert(exact==0 && cursor.begin==annotation.len-4);
 }
 
+// A bare catalog needs one startup, 641 initialization units, 32 record
+// rows at 17 each, a 16-unit dependency batch and 65 type/finish rows.
+fn usize typed_empty_catalog_fuel(){return 1+641+32*17+16+65;}
+
 fn void typed_retention_fuel(){
     var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
         case .ok(v):{v}case .err(_):{assert(false);return;}
@@ -3261,17 +3265,17 @@ fn void typed_retention_fuel(){
     var usize remaining=allowance;
     assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut remaining).is_ok);
     let usize proof=allowance-remaining;
-    var usize short=proof+budget::limit()+publication-1;
+    var usize short=proof+32+publication-1;
     assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
-    assert(short==budget::limit()+publication-1);
-    short=proof+budget::limit()+publication+5;
+    assert(short==32+publication-1);
+    short=proof+32+publication+typed_empty_catalog_fuel()+5;
     assert(switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut short)){
         case .ok(_):{false}case .err(e):{!e.layout && e.code.kind==4}
     });
     assert(short==0);
-    var usize exact=proof+budget::limit()+publication+6;
+    var usize exact=proof+32+publication+typed_empty_catalog_fuel()+6;
     let value_program::Program retained=switch(value_program::retain_entry_metered(ref unit,false,0,publication,ref mut exact)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
@@ -3294,15 +3298,37 @@ fn void typed_proof_classification_fuel(){
         unit.catalog.nodes[i]=properties::Node{.kind=2,.first=10,.second=0,.extent=i+1};
         i+=1;
     }
-    fuel=5;
+    fuel=typed_empty_catalog_fuel()+5;
     assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4}
     });
     assert(fuel==0);
-    fuel=6;
+    fuel=typed_empty_catalog_fuel()+6;
     assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
     fuel=baseline+6;
     assert(verifier::inspect_value_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+}
+
+fn void typed_catalog_fuel(){
+    var values::Program unit=switch(value_source::compile(b"module main;fn i32 main(){return 42;}")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    unit.catalog=properties::empty();
+    var usize fuel=typed_empty_catalog_fuel();
+    assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
+
+    unit.catalog.records.count=1;
+    unit.catalog.records.fields[0]=1;
+    unit.catalog.records.types[0]=10;
+    // One nonempty record requires a layout and an extra dependency batch.
+    let usize exact=typed_empty_catalog_fuel()+17+16;
+    fuel=exact-1;
+    assert(switch(values::prepare_entry_metered(ref unit,false,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(fuel==0);
+    fuel=exact;
+    assert(values::prepare_entry_metered(ref unit,false,0,ref mut fuel).is_ok && fuel==0);
 }
 
 fn void typed_proof_preparation_deadline(){
@@ -3341,7 +3367,8 @@ fn void typed_proof_preparation_deadline(){
 
     // One verifier entry read precedes the catalog walk.
     unsafe{bc_typed_test_expire_on_read(deadline,12);};
-    var usize fuel=budget::limit();
+    let usize admitted=512+1+641+8*17;
+    var usize fuel=admitted;
     assert(switch(verifier::inspect_value_entry_metered(ref unit,false,deadline,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
     });
@@ -3830,6 +3857,7 @@ fn i32 main(){
     typed_origin_deadline();
     typed_retention_fuel();
     typed_proof_classification_fuel();
+    typed_catalog_fuel();
     typed_proof_preparation_deadline();
     typed_canonical_metadata_deadline(true);
     typed_canonical_metadata_deadline(false);

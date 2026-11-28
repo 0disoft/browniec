@@ -33,15 +33,16 @@ pub fn Result<Layout,errors::Error> retain_until(ref properties::Catalog catalog
 }
 
 pub fn Result<Layout,errors::Error> retain_metered(ref properties::Catalog catalog,usize deadline,ref mut usize fuel){
-    let properties::Inspected checked=inspect_catalog(catalog,deadline)?;
+    let properties::Inspected checked=inspect_catalog(catalog,deadline,fuel)?;
     let ref properties::Plan shapes=ref checked.shapes;
     var Classes classes=Classes{.ids=[0;64]};
     discard work::classify(catalog,shapes.count,ref mut classes.ids,deadline,fuel)?;
     return .ok(Layout{.catalog=*catalog,.shapes=*shapes,.records=checked.records,.classes=classes});
 }
 
-fn Result<properties::Inspected,errors::Error> inspect_catalog(ref properties::Catalog catalog,usize deadline){
-    if(deadline!=0){return work::describe_until(catalog,deadline);}
+fn Result<properties::Inspected,errors::Error> inspect_catalog(ref properties::Catalog catalog,
+    usize deadline,ref mut usize fuel){
+    if(deadline!=0 || *fuel!=budget::unlimited()){return work::describe_metered(catalog,deadline,fuel);}
     return switch(properties::inspect_described(catalog)){
         case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,0))}
     };

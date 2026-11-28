@@ -57,7 +57,8 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
     usize publication_work,ref mut usize fuel){
     let reborrows::Sites loans=inspect(unit,input,deadline,fuel)?;
     discard check_deadline(deadline)?;
-    switch(budget::charge(fuel,budget::limit()+publication_work,0)){
+    // Frame derivation inspects at most 16 slots and aligns at most 16 functions.
+    switch(budget::charge(fuel,32+publication_work,0)){
         case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
     };
     let ref ir::Program body=ref unit.body;
