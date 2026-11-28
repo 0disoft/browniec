@@ -556,13 +556,32 @@ pub fn Result<usize,Error> drop(ref mut State s,ref mut vec::Vec<bytes::Buffer> 
 // Setup paid this bounded work; an exhausted guest Fuel cannot prevent cleanup.
 // Native vector resource cleanup also frees roots if the coordinator exits early.
 pub fn Result<usize,Error> drain(ref mut State s,ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> scratch){
+    if(s.external==0 && s.closed){return .ok(0);}
+    var Drain work=begin_drain(s,roots,scratch)?;
+    while(!advance_drain(ref mut work,s,roots,scratch)?){}
+    return .ok(s.ledger.used);
+}
+
+// Held by the sole coordinator with its exact native root store.
+pub struct Drain { usize remaining; }
+pub fn Result<Drain,Error> begin_drain(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
     if(s.external!=0){return .err(.State);}
-    if(s.closed){return .ok(0);}let usize count=ready(s,roots,scratch)?;var usize remaining=count;
-    while(remaining>0){remaining-=1;let usize used=destroy(s,roots,scratch,remaining)?;}
+    let usize count=if(s.closed){0}else{ready(s,roots,scratch)?};
+    return .ok(Drain{.remaining=count});
+}
+pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
+    ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> scratch){
+    if(work.remaining!=vec::len<bytes::Buffer>(roots) || work.remaining>16 ||
+        s.external!=0 || vec::len<bytes::Buffer>(scratch)!=0){return .err(.State);}
+    if(s.closed){if(work.remaining==0){return .ok(true);}return .err(.State);}
+    if(work.remaining!=0){
+        discard destroy(s,roots,scratch,work.remaining-1)?;
+        work.remaining-=1;return .ok(false);
+    }
     let usize released=switch(growth::release_metadata(metadata_charge(),ref mut s.ledger)){
         case .ok(v):{v}case .err(_):{return .err(.State);}
     };
-    s.closed=true;return .ok(released);
+    s.closed=true;return .ok(true);
 }
 
 // Native coordinator only: rename a shared-read Buffer binding without touching

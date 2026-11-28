@@ -85,27 +85,32 @@ fn engine::InstanceStatus checked_status(ref engine::Engine e,usize instance){
     };
 }
 fn engine::Event settle_typed(ref mut engine::Engine e,usize instance,engine::Event first){
+    return settle_typed_count(e,instance,first,0);
+}
+fn engine::Event settle_typed_count(ref mut engine::Engine e,usize instance,engine::Event first,usize exact){
     let engine::InstanceStatus before=checked_status(e,instance);
-    if(!is_stopping(before.state)){return first;}
+    if(!is_stopping(before.state)){assert(exact==0);return first;}
     let usize charged=instance_bytes(e);
     assert(first.kind==4 && first.value==0 && charged>0);
     var usize i=0;
-    while(i<32){
-        let engine::Event pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
+    var engine::Event pending=first;
+    while(i<85 && pending.kind==4){
+        pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
             else{checked_event(engine::step_instance(e,instance,4096))};
+        i+=1;
+        if(pending.kind!=4){break;}
         let engine::InstanceStatus current=checked_status(e,instance);
         assert(pending.kind==4 && pending.value==0 && pending.remaining==first.remaining);
         assert(is_stopping(current.state) && current.event.kind==before.event.kind && current.event.value==0 &&
             current.event.diagnostic.code.kind==before.event.diagnostic.code.kind && current.event.remaining==first.remaining);
         assert(checked_event(engine::observe(e,instance)).kind==4 && instance_bytes(e)==charged);
-        i+=1;
     }
-    let engine::Event finished=checked_event(engine::step_instance(e,instance,1));
-    assert(finished.kind!=4 && finished.remaining==first.remaining && instance_bytes(e)<charged);
+    assert(exact==0 || i==exact);
+    assert(pending.kind!=4 && pending.remaining==first.remaining && instance_bytes(e)<charged);
     assert(switch(checked_status(e,instance).state){
         case .Terminal:{true}case .Ready:{false}case .Running:{false}case .WaitingHost:{false}case .Stopping:{false}
     });
-    return finished;
+    return pending;
 }
 fn bool is_stopping(engine::InstanceState state){
     return switch(state){
@@ -3865,7 +3870,9 @@ fn void typed_input_execution(){
     let usize cancelled=checked_id(engine::create_instance(ref mut e,program,4000000));
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
-    let engine::Event stopped=finish_typed_cancel(ref mut e,cancelled);
+    let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
+    // 33 view, 3 root, 2 frame and 1 final context advance.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,39);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);

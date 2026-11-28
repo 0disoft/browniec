@@ -241,17 +241,20 @@ allocations at Engine exit. Local Engine receipt:
 
 ## Typed view cleanup
 
-An owning typed invocation with a view pool preflights the pool when it
-enters Stopping. Each subsequent step or cancellation retires at most one
-of the 32 descriptor slots without consuming guest Fuel. A final call
-releases the pool metadata, runs the frame and root teardown, and refunds
-the Instance reservation. The Program stays pinned until Instance destruction.
+An owning typed invocation enters Stopping before releasing its native
+state. With a view pool, the Engine preflights the pool and retires at most
+one of its 32 descriptor slots per call. After releasing the pool metadata,
+it preflights the root store and retires one owning Buffer per call in
+reverse order. Frame teardown then retires one live frame per call in
+reverse order before releasing frame scratch. These steps use no guest Fuel.
+The Instance reservation is refunded on final publication. The Program stays
+pinned until Instance destruction.
 
 While stopping, step, cancel and observe report Pending. The owner-thread
 status query exposes the latched cancellation or error and remaining Fuel.
 Successful returns stay private until cleanup and the final deadline check
 pass. Later cancellation and expiry preserve an already latched failure.
-Frame and root teardown still run together in the final call.
+The final call still handles place and legacy loan context cleanup together.
 
 ## Containment after a cleanup invariant failure
 

@@ -527,6 +527,25 @@ pub fn Result<usize,Error> leave(ref layouts::Plan plan,ref mut State state,
 }
 // Failure cleanup trusts only native ledgers/owners, never guest value bytes,
 // tags, initialized masks or source-program cleanup instructions.
+pub fn Result<bool,Error> advance_abort(ref mut State state,ref mut vec::Vec<bytes::Buffer> frames,
+    ref mut vec::Vec<bytes::Buffer> scratch){
+    if(state.closed){return .ok(true);}
+    if(state.depth>32 || state.depth!=vec::len<bytes::Buffer>(frames) ||
+        vec::len<bytes::Buffer>(scratch)!=1){return .err(.State);}
+    if(state.depth!=0){
+        let usize frame=state.depth-1;
+        let usize reserved=state.frames[frame].charge;
+        if(reserved>state.used){return .err(.State);}
+        discard vec::pop<bytes::Buffer>(frames);
+        state.frames[frame]=blank();state.depth=frame;state.used-=reserved;
+        var usize i=0;while(i<16){state.order[frame*16+i]=0;i+=1;}
+        return .ok(false);
+    }
+    discard vec::pop<bytes::Buffer>(scratch);
+    state.used=0;state.closed=true;
+    return .ok(true);
+}
+
 pub fn Result<usize,Error> abort(ref mut State state,ref mut vec::Vec<bytes::Buffer> frames,
     ref mut vec::Vec<bytes::Buffer> scratch,ref mut owners::State root_state,
     ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch){
