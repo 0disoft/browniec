@@ -732,6 +732,8 @@ fn Result<usize,Error> admit_value_source(ref Engine e,ref u8[] source){
     if(access!=0){return .err(error(access));}
     if(e.meta.closed){return .err(error(2));}
     if(e.meta.poisoned){return .err(error(14));}
+    // A resumable compile keeps the sole compile slot until its source is released.
+    if(e.meta.programs.compile_source!=0){return .err(error(3));}
     if(source.len>sources::source_limit()){return .err(error(8));}
     if(e.meta.configured){
         let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0));

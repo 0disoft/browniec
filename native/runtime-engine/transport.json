@@ -2,7 +2,7 @@
   "schema": "browniec.private-runtime-engine-transport/v1",
   "compilerRevision": "801c5d8caa64d19aab8925763d6bf07f65f26418",
   "compilerSha256": "13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab",
-  "transportSha256": "69253d5b070af4ed207c5dc71ce08d94ef9e9b8a2319fbe123e0c190b89ba148",
+  "transportSha256": "1b834a3ee149054072b105ced3185b9b0c264eed87548f3af35ff91b34d89c4b",
   "engineType": "fy_resource_49",
   "incomingType": "fy_resource_46",
   "bindings": {
@@ -854,7 +854,7 @@
     },
     {
       "path": "src/runtime_engine.fy",
-      "sha256": "07b6dfb94900a52de0de6a87495ee6e7c7d5a1de3d8b6f2519a9e57aad1cb109"
+      "sha256": "8d98fff8aa6c485eac63c3f3c6b8732bfa83a392248098353ac5d25dfb8d7539"
     },
     {
       "path": "src/runtime_execution_memory.fy",

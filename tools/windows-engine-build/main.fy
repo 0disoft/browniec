@@ -3486,6 +3486,53 @@ fn void typed_policy_instances(ref mut engine::Engine e,ref runs::RunConfig run,
     assert(engine::destroy_instance(e,expired).is_ok && engine::release_program(e,plain).is_ok);
 }
 
+fn void expect_compile_busy(Result<usize,engine::Error> result){
+    assert(switch(result){case .ok(_):{false}case .err(e):{e.status==3}});
+}
+
+@effects(filesystem)
+fn void typed_compilation_slot(ref mut engine::Engine e,ref manifests::Project project,
+    ref u8[] path,ref runs::RunConfig run){
+    var u8[2048] raw=[0;2048];
+    var anchors::Root anchor=switch(anchors::open_project(path,ref mut raw)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize start=clock::now();
+    let usize job=checked_id(engine::begin_compile_anchored_project_output(e,project,ref mut anchor,run,65536));
+    let memory::Observation before=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(before.compile_source_bytes>0 && before.program_bytes==0);
+    let ref u8[] guest=b"module main;fn i32 main(){return 42;}";
+    let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return 42;}";
+
+    unsafe{bc_typed_test_advance_on_read(start,start,1);};
+    expect_compile_busy(engine::check_values(e,guest));
+    expect_compile_busy(engine::check_value_input(e,input_guest));
+    expect_compile_busy(engine::compile_values(e,guest));
+    expect_compile_busy(engine::compile_value_input(e,input_guest));
+    expect_compile_busy(engine::compile_values_until(e,input_guest,true,start-1));
+    assert(unsafe{bc_typed_test_clock_reads()}==0);
+    let memory::Observation after=switch(engine::program_memory(e)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(after.compile_source_bytes==before.compile_source_bytes &&
+        after.tracked_bytes==before.tracked_bytes && after.tracked_peak==before.tracked_peak &&
+        after.program_bytes==0 && after.program_peak==before.program_peak);
+    assert(switch(engine::observe_compile(e,job)){
+        case .ok(v):{v.batches==0 && v.program==0}case .err(_):{false}
+    });
+
+    assert(engine::cancel_compile(e,job).is_ok);
+    assert(switch(engine::program_memory(e)){case .ok(v):{v.compile_source_bytes==0}case .err(_):{false}});
+    assert(checked_id(engine::check_values(e,guest))>0);
+    assert(checked_id(engine::check_value_input(e,input_guest))>0);
+    let usize program=checked_id(engine::compile_value_input(e,input_guest));
+    assert(engine::release_program(e,program).is_ok && retained_bytes(e)==0);
+    assert(engine::detach_compile(e,job).is_ok);
+    unsafe{bc_typed_test_restore_clock();};
+}
+
 @effects(filesystem)
 fn i32 main(){
     typed_policy_token_limit();
@@ -3623,6 +3670,7 @@ fn i32 main(){
     let manifests::Project project=switch(manifests::parse(ref raw[..anchors::manifest_bytes(ref anchor)])){
         case .ok(v):{v}case .err(_):{return 6;}
     };
+    typed_compilation_slot(ref mut e,ref project,ref path[..length],ref run);
     let usize program=switch(engine::compile_anchored_project_output(ref mut e,ref project,ref mut anchor,ref run,65536)){
         case .ok(v):{v}case .err(_):{return 7;}
     };
