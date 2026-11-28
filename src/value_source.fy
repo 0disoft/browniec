@@ -572,7 +572,7 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut LowerBudget compi
         }
     }
     let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
-    return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at);
+    return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at,deadline,ref mut compile_budget.fuel);
 }
 fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){

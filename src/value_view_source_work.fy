@@ -73,7 +73,7 @@ pub fn Result<bool,errors::Error> service_effect(ref u8[] source,ref mut lexer::
         else if(phase==7){w.result=context::scalar(w.type,w.reg);w.done=true;}else{return .err(errors::make(5,at));}w.request=0;return .ok(w.done);
     }
     if(w.mode==2){
-        if(phase==1){if(w.range){w.id=views::range(unit,ref mut state.views,w.input.value,w.lo,w.hi,at)?;}
+        if(phase==1){if(w.range){w.id=views::range_with_budget(unit,ref mut state.views,w.input.value,w.lo,w.hi,at,deadline,fuel)?;}
             else{w.reg=views::scalar(unit,ref state.views,111,w.input.value,w.lo,at)?;}w.phase=2;}
         else if(phase==2){let usize closed=bindings::close_view(unit,state,w.input.value,at)?;w.phase=if(w.range){7}else{6};}
         else if(phase==6){w.type=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=7;}

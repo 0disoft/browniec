@@ -244,10 +244,18 @@ pub fn Result<usize,errors::Error> begin(ref mut values::Program unit,ref mut St
 }
 pub fn Result<usize,errors::Error> range(ref mut values::Program unit,ref mut State state,
     usize parent,usize lo,usize hi,usize at){
-    let usize mask=roots(state,parent,at)?;let usize f=authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return range_with_budget(unit,state,parent,lo,hi,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> range_with_budget(ref mut values::Program unit,ref mut State state,
+    usize parent,usize lo,usize hi,usize at,usize deadline,ref mut usize fuel){
+    let usize mask=roots(state,parent,at)?;
+    let usize f=authenticate_with_budget(unit,state,at,deadline,fuel)?;
     let usize retained=retained_mask_of(state,parent);
     let usize low=scalar_register(unit,f,lo,at)?;let usize high=scalar_register(unit,f,hi,at)?;
-    let usize dst=free(state,at)?;let usize room=capacity(unit,1,at)?;
+    let usize dst=free_with_budget(state,at,deadline,fuel)?;
+    discard capacity(unit,1,at)?;
+    discard budget::visit(fuel,deadline,at)?;
     append(unit,106,dst,parent,lo,hi,at);represent(state,dst,mask);
     represent_retention(state,dst,mask,retained);return .ok(dst);
 }

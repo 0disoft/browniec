@@ -1826,7 +1826,8 @@ fn void typed_view_effect_budget(bool range){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     let usize count=unit.body.count;
-    let usize cost=if(range){4*batch}else{5*batch+34*1024+66*16+3};
+    // Range proof walks 143 entries, probes slots 0 and 1 and admits one append.
+    let usize cost=if(range){4*batch+146}else{5*batch+34*1024+66*16+3};
     fuel=cost;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
     let Result<context::Value,errors::Error> expired_index=view_source::indexed_with_budget(
@@ -1841,6 +1842,45 @@ fn void typed_view_effect_budget(bool range){
         case .ok(v):{view_source::reference(v)==range}case .err(_):{false}
     });
     assert(fuel==0 && !view_bindings::roots(ref state.views,receiver.value,19).is_ok);
+}
+
+fn void typed_view_range_publication_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(view_bindings::begin(ref mut unit,ref mut state.views,0,0,0,at).is_ok);
+    assert(view_bindings::reserve(ref unit,ref mut state.views,at).is_ok);
+    let usize before=unit.body.count;
+    let usize cost=143+3+1;
+
+    var usize fuel=cost-1;
+    assert(switch(view_bindings::range_with_budget(ref mut unit,ref mut state.views,0,0,0,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.body.count==before && unit.body.code[before*8]==0);
+    assert(state.views.reserved==2 && state.views.origins[2]==0);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,cost);};
+    let Result<usize,errors::Error> expired=view_bindings::range_with_budget(
+        ref mut unit,ref mut state.views,0,0,0,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==before && unit.body.code[before*8]==0);
+    assert(state.views.reserved==2 && state.views.origins[2]==0);
+
+    fuel=cost;
+    assert(switch(view_bindings::range_with_budget(ref mut unit,ref mut state.views,0,0,0,at,0,ref mut fuel)){
+        case .ok(id):{id==2}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.body.count==before+1 && unit.body.code[before*8]==106);
+    assert(state.views.reserved==2 && view_bindings::local_roots(ref state.views,2)==1);
 }
 
 fn void typed_view_annotation_fuel(){
@@ -2149,6 +2189,7 @@ fn i32 main(){
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);
+    typed_view_range_publication_budget();
     retained_value_ownership();
     typed_compile_deadline();
     typed_deadline();

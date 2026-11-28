@@ -124,14 +124,14 @@ pub fn Result<context::Value,errors::Error> equal(ref mut values::Program unit,
     return .ok(context::scalar(type,result));
 }
 pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program unit,ref mut bindings::State state,
-    usize receiver,usize lo,usize hi,bool range,usize at){
-    let usize authenticated=bindings::authenticate(unit,state,at)?;
-    if(range){let usize id=views::range(unit,ref mut state.views,receiver,lo,hi,at)?;
+    usize receiver,usize lo,usize hi,bool range,usize at,usize deadline,ref mut usize fuel){
+    let usize authenticated=bindings::authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(range){let usize id=views::range_with_budget(unit,ref mut state.views,receiver,lo,hi,at,deadline,fuel)?;
         let usize closed=bindings::close_view(unit,state,receiver,at)?;return .ok(value(id,64));
     }
     let usize result=views::scalar(unit,ref state.views,111,receiver,lo,at)?;
     let usize closed=bindings::close_view(unit,state,receiver,at)?;
-    let usize type=context::intern(unit,1,10,0,at)?;return .ok(context::scalar(type,result));
+    let usize type=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;return .ok(context::scalar(type,result));
 }
 
 fn Result<context::Value,errors::Error> drain_with_budget(ref u8[] source,ref mut lexer::State s,
