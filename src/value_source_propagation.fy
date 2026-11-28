@@ -93,12 +93,12 @@ fn usize position(ref values::Program unit){let ref ir::Program body=ref unit.bo
 fn Result<Expanded,errors::Error> expand(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,usize subject,usize result_type,usize exact,usize at,
     usize deadline,ref mut usize fuel){
-    let usize entry=branches::save(paths,state,at)?;
+    let usize entry=branches::save_with_budget(paths,state,at,deadline,fuel)?;
     let ops::Case success=ops::case_value_with_budget(unit,state,subject,1,at,deadline,fuel)?;
     // A whole-copyable anonymous subject survives CASE. A moved one is already
     // Dead, so the same idempotent DROP handles both ownership classes.
     let usize dropped=bindings::drop_with_budget(unit,state,subject,at,deadline,fuel)?;
-    let usize continuing=branches::save(paths,state,at)?;
+    let usize continuing=branches::save_with_budget(paths,state,at,deadline,fuel)?;
     let usize jump=ir::raw(ref mut unit.body,19,0,0,0,at)?;
 
     let usize reset=branches::select_with_budget(unit,state,paths,entry,at,deadline,fuel)?;

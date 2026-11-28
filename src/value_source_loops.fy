@@ -90,6 +90,11 @@ fn Result<usize,errors::Error> release_unbounded(ref mut vec::Vec<bindings::Snap
 }
 pub fn Result<usize,errors::Error> begin(ref values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize head,bool classic,usize at){
+    var usize fuel=budget::unlimited();
+    return begin_with_budget(unit,state,paths,loops,head,classic,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> begin_with_budget(ref values::Program unit,ref mut bindings::State state,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut State loops,usize head,bool classic,usize at,usize deadline,ref mut usize fuel){
     let usize authenticated=bindings::authenticate(unit,state,at)?;
     if(loops.depth>=32){return .err(errors::make(4,at));}
     let usize level=loops.depth;
@@ -99,7 +104,7 @@ pub fn Result<usize,errors::Error> begin(ref values::Program unit,ref mut bindin
     let usize outer_roots=state.loop_roots;
     if(views::count(ref state.views)!=0){let usize protected=bindings::protect_loop_roots(unit,state,at)?;}
     state.tracking=true;state.kills=0;state.generated=0;state.required=0;
-    let usize entry=branches::save(paths,state,at)?;
+    let usize entry=branches::save_with_budget(paths,state,at,deadline,fuel)?;
     loops.frames[level]=Frame{.entry=entry,.names=names,.head=head,.classic=classic,
         .outer_tracking=tracking,.outer_kills=kills,.outer_generated=generated,.outer_required=required,.generated=0,.outer_roots=outer_roots};
     loops.depth+=1;return .ok(level);
@@ -176,7 +181,7 @@ pub fn Result<usize,errors::Error> transfer_with_budget(ref mut values::Program 
     discard clean(unit,state,paths,ref frame,at,deadline,fuel)?;
     discard budget::prepay_until(fuel,deadline,at)?;
     if(!leave && (!same_loop(state,vec::at<bindings::Snapshot>(paths,frame.entry)))){return .err(invalid(at));}
-    let usize saved=branches::save(paths,state,at)?;
+    let usize saved=branches::save_with_budget(paths,state,at,deadline,fuel)?;
     let usize pc=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     loops.owners[pc]=level+1;loops.paths[pc]=saved+1;loops.leaves[pc]=leave;return .ok(pc);
 }
@@ -527,7 +532,7 @@ pub fn Result<bool,errors::Error> finish_with_budget(ref mut values::Program uni
         discard bindings::release_loop_roots_with_budget(unit,state,frame.outer_roots,at,deadline,fuel)?;
         discard trim(unit,state,common,at,deadline,fuel)?;
         discard budget::prepay_until(fuel,deadline,at)?;
-        if(merged==128){merged=branches::save(paths,state,at)?;}
+        if(merged==128){merged=branches::save_with_budget(paths,state,at,deadline,fuel)?;}
         else{let usize matched=bindings::merge_with_budget(unit,state,vec::at<bindings::Snapshot>(paths,merged),at,deadline,fuel)?;
             // Keep the joined summary in its pool slot, outside recursive frames.
             let bindings::Snapshot snapshot=bindings::snapshot(state);

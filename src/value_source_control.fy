@@ -13,9 +13,20 @@ import value_view_bindings as views;
 // compiler-only entries in one invocation-local owning vector, never VM handles.
 pub struct Exit { usize path; bool terminal; usize jump; }
 pub fn Result<usize,errors::Error> save(ref mut vec::Vec<bindings::Snapshot> paths,ref bindings::State state,usize at){
+    var usize fuel=budget::unlimited();
+    return save_with_budget(paths,state,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> save_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
+    ref bindings::State state,usize at,usize deadline,ref mut usize fuel){
     let usize n=vec::len<bindings::Snapshot>(paths);
     if(n>=128){return .err(errors::make(4,at));}
-    if(n==vec::capacity<bindings::Snapshot>(paths)){
+    let bool grow=n==vec::capacity<bindings::Snapshot>(paths);
+    // Building the snapshot and moving it into the vector each touch 64
+    // lexical rows, 16 view rows and one header. Reserve copies the live prefix.
+    let usize growth=if(grow){1+81*n}else{0};
+    discard budget::visit(fuel,deadline,at)?;
+    discard budget::charge(fuel,2*81+growth,at)?;
+    if(grow){
         let usize capacity=if(n==0){4}else{n*2};
         if(!vec::reserve<bindings::Snapshot>(paths,capacity).is_ok){return .err(errors::make(15,at));}
     }
@@ -42,7 +53,12 @@ pub fn Result<usize,errors::Error> release(ref mut vec::Vec<bindings::Snapshot> 
 }
 pub fn Result<Exit,errors::Error> capture(ref mut vec::Vec<bindings::Snapshot> paths,ref bindings::State state,
     bool terminal,usize jump,usize at){
-    let usize path=if(terminal){128}else{save(paths,state,at)?};
+    var usize fuel=budget::unlimited();
+    return capture_with_budget(paths,state,terminal,jump,at,0,ref mut fuel);
+}
+pub fn Result<Exit,errors::Error> capture_with_budget(ref mut vec::Vec<bindings::Snapshot> paths,
+    ref bindings::State state,bool terminal,usize jump,usize at,usize deadline,ref mut usize fuel){
+    let usize path=if(terminal){128}else{save_with_budget(paths,state,at,deadline,fuel)?};
     return .ok(Exit{.path=path,.terminal=terminal,.jump=jump});
 }
 fn Result<usize,errors::Error> trim(ref mut values::Program unit,ref mut bindings::State state,
@@ -106,7 +122,7 @@ pub fn Result<bool,errors::Error> join_with_budget(ref mut values::Program unit,
     let usize common=(a_live&b_live)|roots;
     let usize selected_left=select_with_budget(unit,state,paths,left.path,at,deadline,fuel)?;
     let usize a=target(unit,left.jump,at)?;let usize trimmed_left=trim(unit,state,common,at,deadline,fuel)?;
-    let usize normalized=save(paths,state,at)?;
+    let usize normalized=save_with_budget(paths,state,at,deadline,fuel)?;
     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
     let usize selected_right=select_with_budget(unit,state,paths,right.path,at,deadline,fuel)?;
     let usize b=target(unit,right.jump,at)?;let usize trimmed_right=trim(unit,state,common,at,deadline,fuel)?;

@@ -452,7 +452,7 @@ fn void typed_nested_lowering_fuel(){
     // The final i32 literal also visits its existing catalog row.
     // Restore the if entry, then select its only continuing arm.
     let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
-    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-2;
+    var usize offered=cost-(budget::limit()-tail_fuel)-2*selection-163-2;
     while(offered>=budget::limit()){
         var usize inside=offered;
         let errors::Error stopped=switch(value_source::compile_entry_metered(guest,false,0,ref mut inside)){
@@ -949,7 +949,7 @@ fn void typed_standalone_block_budget(){
     assert(lexer::next(opening,ref mut cursor).is_ok && lexer::next(opening,ref mut cursor).is_ok);
     var usize fuel=budget::limit();
     assert(lexer::punctuation_metered(opening,ref mut cursor,125,0,ref mut fuel).is_ok);
-    expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel+2*scope_cleanup_fuel(0,0));
+    expect_typed_lexer_fuel_limit(empty,false,empty.len-opening.len,budget::limit()-fuel+164+2*scope_cleanup_fuel(0,0));
 }
 
 fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
@@ -983,10 +983,10 @@ fn void typed_loop_transfer_cleanup_budget(bool leave,bool classic){
     assert(expired && fuel==2*batch && unit.body.count==1 && state.live==1 && state.names.count==1);
     assert(flow.owners[2]==0 && vec::len<bindings::Snapshot>(ref paths)==1);
 
-    fuel=4*batch;
+    let bool forward=leave || classic;
+    fuel=4*batch+if(forward){163}else{0};
     assert(loops::transfer_with_budget(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.live==0 && state.names.count==0);
-    let bool forward=leave || classic;
     assert(unit.body.code[8]==90 && unit.body.code[16]==if(forward){19}else{22});
     assert(flow.owners[2]==if(forward){1}else{0});
 }
@@ -1051,7 +1051,7 @@ fn void typed_loop_edge_budget(bool leave){
 
     let usize batch=budget::limit();
     let usize selection=2*capture_auth_checkpoints(ref unit,ref state,19)+16+2*81;
-    let usize exact=if(leave){5*batch+2*selection}else{2*batch+selection};
+    let usize exact=if(leave){5*batch+2*selection+163}else{2*batch+selection};
     var usize fuel=2*batch-1;
     assert(switch(settle_loop_edge(ref mut unit,ref mut state,ref mut paths,ref mut flow,leave,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
@@ -1120,6 +1120,49 @@ fn void typed_loop_snapshot_budget(){
     assert(vec::at<bindings::Snapshot>(ref paths,2).state.names.pending_places==3);
 }
 
+fn void typed_path_save_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+    var bindings::State state=bindings::empty();
+    var usize fuel=164;
+    assert(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel).is_ok && fuel==0);
+    let usize capacity=vec::capacity<bindings::Snapshot>(ref paths);
+    var usize row=1;
+    while(row<capacity){
+        state.names.pending_places=row;
+        fuel=163;
+        assert(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel).is_ok && fuel==0);
+        row+=1;
+    }
+    state.names.pending_places=capacity;
+    let usize exact=164+81*capacity;
+    fuel=exact-1;
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(vec::len<bindings::Snapshot>(ref paths)==capacity && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
+
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,1);};
+    let bool expired=switch(branches::save_with_budget(ref mut paths,ref state,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==exact);
+    assert(vec::len<bindings::Snapshot>(ref paths)==capacity && vec::capacity<bindings::Snapshot>(ref paths)==capacity);
+
+    assert(switch(branches::save_with_budget(ref mut paths,ref state,at,0,ref mut fuel)){
+        case .ok(index):{index==capacity}case .err(_):{false}
+    });
+    assert(fuel==0 && vec::len<bindings::Snapshot>(ref paths)==capacity+1);
+    row=0;
+    while(row<=capacity){
+        assert(vec::at<bindings::Snapshot>(ref paths,row).state.names.pending_places==row);
+        row+=1;
+    }
+}
+
 fn void typed_path_selection_budget(){
     let usize at=19;
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
@@ -1175,7 +1218,7 @@ fn void typed_branch_trim_budget(u8 scenario){
     let usize selection=2*auth+15+2*81;
     let usize first_drop=32+selection+1+auth+1;
     let usize merge=3*auth+15+32+200+4*81+16;
-    let usize exact=first_drop+selection+1+merge;
+    let usize exact=first_drop+163+selection+1+merge;
     var usize fuel=if(scenario==0){exact}else if(scenario==1){first_drop-1}else{first_drop};
     if(scenario==2){unsafe{bc_typed_test_expire_on_read(deadline,3*auth+35);};}
     let Result<bool,errors::Error> joined=branches::join_with_budget(ref mut unit,ref mut state,ref mut paths,
@@ -1290,8 +1333,9 @@ fn void typed_buffer_copy_snapshot_budget(bool staged,usize stop,usize snapshots
     let usize selections=4*auth+(16-4)+(16-6);
     // Merge the left exit (five slots), including both view shape proofs.
     let usize merging=3*auth+(16-5)+32+200;
-    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81+merging+4*81+16;
-    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4+merging+5;
+    // Three saves, with reserve only for the first.
+    let usize child_cost=11*(34*1024+66*16)+19+13*auth+28+4+16+selections+4*81+merging+4*81+16+3*163+1;
+    let usize child_reads=11*100+19+13*auth+9+4+1+selections+4+merging+5+3;
     // Snapshot release precedes the final DROP in both traversals.
     let usize source_drop=auth+1;
     let bool during_release=!staged || stop==37;
@@ -1349,7 +1393,7 @@ fn void typed_loop_compile_budget(){
     let ref u8[] loop=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){} /* counted trivia */ }";
     let ref u8[] tail=b"} /* counted trivia */ }";
     let usize selection=2*(scope_cleanup_fuel(0,0)-33)+16+2*81;
-    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0)+2*selection);
+    typed_statement_terminator_fuel(loop,loop.len-tail.len,scope_cleanup_fuel(0,0)+2*selection+163);
 
     let ref u8[] transfer_tail=b"; /* trivia after transfer */ }}";
     let ref u8[] leaving=b"module main;fn i32 main(){return 42;}fn void helper(){while(false){break; /* trivia after transfer */ }}";
@@ -1363,8 +1407,8 @@ fn void typed_loop_compile_budget(){
     let usize empty_cleanup=scope_cleanup_fuel(0,0);
     // The break edge joins the condition's false edge before the final restore.
     let usize merge=3*(empty_cleanup-33)+16+32+200+4*81+16;
-    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection+merge);
-    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection);
+    expect_typed_lexer_fuel_limit(leaving,false,leaving.len-transfer_tail.len,suffix+empty_cleanup+3*selection+merge+2*163);
+    expect_typed_lexer_fuel_limit(repeating,false,repeating.len-transfer_tail.len,suffix+2*empty_cleanup+3*selection+2*163);
 }
 
 fn void typed_annotation_fuel(){
@@ -2715,6 +2759,7 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_origin_budget();
     typed_loop_snapshot_budget();
+    typed_path_save_budget();
     typed_path_selection_budget();
     typed_path_merge_budget();
     typed_branch_trim_budget(0);

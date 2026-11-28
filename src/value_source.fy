@@ -146,7 +146,7 @@ fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compi
         }
         let usize a=context::as_scalar_with_budget(unit,state,left,at,compile_budget.deadline,ref mut compile_budget.fuel)?;let usize next=lexer::next(source,s)?;
         if(operation==132 || operation==133){
-            let boolean::Pending pending=boolean::begin(unit,state,paths,operation,a,at)?;
+            let boolean::Pending pending=boolean::begin_with_budget(unit,state,paths,operation,a,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let context::Value right=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,priority+1,depth+1,staged)?;
             left=raw_boolean_finish(compile_budget,unit,state,paths,flow,left,right,pending,at)?;continue;
         }
@@ -275,7 +275,7 @@ pub fn Result<bool,errors::Error> postfix_arguments_after_control(ref u8[] sourc
 fn Result<bool,errors::Error> save_postfix_receiver(ref mut LowerBudget compile_budget,ref u8[] source,ref lexer::State s,ref bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> saved){
     let bool needed=postfix_arguments_after_control(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?;
-    if(needed){discard branches::save(saved,state,s.begin)?;}
+    if(needed){discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     return .ok(needed);
 }
 // A terminal operand contains a control block. Save its entry only when
@@ -308,7 +308,7 @@ fn Result<usize,errors::Error> save_before_operand(ref mut LowerBudget compile_b
     ref mut vec::Vec<bindings::Snapshot> saved,bool comma_suffix){
     // The real lowerer reports lexical errors in normal evaluation order.
     let bool needs_entry=operand_after_control(source,s,comma_suffix,compile_budget.deadline,ref mut compile_budget.fuel)?;
-    if(needs_entry){discard branches::save(saved,state,s.begin)?;}
+    if(needs_entry){discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     return .ok(0);
 }
 // A right operand consumes operators above its own precedence. Save the
@@ -344,7 +344,7 @@ pub fn Result<bool,errors::Error> binary_after_control(ref u8[] source,ref lexer
 fn Result<usize,errors::Error> save_binary_entry(ref mut LowerBudget compile_budget,ref u8[] source,ref lexer::State s,ref bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> saved,u8 minimum,u8 maximum){
     let bool needed=binary_after_control(source,s,minimum,maximum,compile_budget.deadline,ref mut compile_budget.fuel)?;
-    if(needed){discard branches::save(saved,state,s.begin)?;}
+    if(needed){discard branches::save_with_budget(saved,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     return .ok(0);
 }
 
@@ -713,9 +713,9 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
     return ir::raw(ref mut unit.body,18,dst,value,0,at);
 }
 fn Result<branches::Exit,errors::Error> exit_arm(ref mut values::Program unit,ref bindings::State state,
-    ref mut vec::Vec<bindings::Snapshot> paths,bool terminal,usize at){
+    ref mut vec::Vec<bindings::Snapshot> paths,bool terminal,usize at,usize deadline,ref mut usize fuel){
     let usize jump=if(terminal){0}else{ir::raw(ref mut unit.body,19,0,0,0,at)?};
-    return branches::capture(paths,state,terminal,jump,at);
+    return branches::capture_with_budget(paths,state,terminal,jump,at,deadline,fuel);
 }
 // One destination belongs to every yielding edge. Terminal edges never initialize
 // or read it. Exact type and allocation are established by the first yielded value.
@@ -753,7 +753,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
         discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
         let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
+        if(needs_entry){discard branches::save_with_budget(ref mut saved,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
@@ -766,11 +766,11 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
     }
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
-    let usize mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
+    let usize mark=branches::mark(paths);let usize entry=branches::save_with_budget(paths,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
     let bool ended=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
-    let branches::Exit left=exit_arm(unit,state,paths,ended,at)?;
+    let branches::Exit left=exit_arm(unit,state,paths,ended,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard branches::select_with_budget(unit,state,paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize alternative=position(unit);
     discard ir::patch(ref mut unit.body,guard,alternative,at)?;
@@ -785,7 +785,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
             discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
         }
     }
-    let branches::Exit right=exit_arm(unit,state,paths,terminal,at)?;
+    let branches::Exit right=exit_arm(unit,state,paths,terminal,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let bool result=branches::join_with_budget(unit,state,paths,ref left,ref right,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(result && diagnose_tail && has_statement_tail(s)){
         discard branches::select_with_budget(unit,state,paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -860,7 +860,7 @@ fn Result<Arm,errors::Error> selected_arm(ref mut LowerBudget compile_budget,ref
     let bool terminal=scope(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,output,yields,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     if(!terminal){let usize released=bindings::leave_scope_with_budget(unit,state,mark,at,deadline,ref mut compile_budget.fuel)?;}
-    let branches::Exit exit=exit_arm(unit,state,paths,terminal,at)?;
+    let branches::Exit exit=exit_arm(unit,state,paths,terminal,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     return .ok(Arm{.exit=exit,.instruction=branch.instruction,.variant=variant});
 }
 fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -871,7 +871,7 @@ fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget
     discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-    if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
+    if(needs_entry){discard branches::save_with_budget(ref mut saved,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
@@ -892,7 +892,7 @@ fn Result<bool,errors::Error> selection_arms(ref mut LowerBudget compile_budget,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,usize subject,
     ref mut context::Join output,bool yields,bool staged,bool diagnose_tail,bool discard_payload,usize at){
     let usize deadline=compile_budget.deadline;
-    let usize pool_mark=branches::mark(paths);let usize entry=branches::save(paths,state,at)?;
+    let usize pool_mark=branches::mark(paths);let usize entry=branches::save_with_budget(paths,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let Arm first=selected_arm(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,subject,output,yields,staged,discard_payload)?;
     let usize reset=branches::select_with_budget(unit,state,paths,entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize next=position(unit);let usize patched=ops::patch_case(unit,first.instruction,next,at)?;
@@ -1006,9 +1006,9 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     if(!classic && diagnose_tail){
         let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save(ref mut entry,state,s.begin)?;}
+        if(needs_entry){discard branches::save_with_budget(ref mut entry,state,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     }
-    let usize head=position(unit);let usize level=looping::begin(unit,state,paths,flow,head,classic,at)?;
+    let usize head=position(unit);let usize level=looping::begin_with_budget(unit,state,paths,flow,head,classic,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     if(classic){discard headers::pure_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;}
     var usize test=0;
     if(classic && s.kind==59){test=ir::boolean(ref mut unit.body,true,at)?;}
@@ -1028,7 +1028,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     if(register_type(unit,test)!=2){return .err(wrong(at));}
     discard lexer::punctuation_with_budget(source,s,if(classic){59}else{41},deadline,ref mut compile_budget.fuel)?;
     let usize guard=ir::raw(ref mut unit.body,20,0,test,0,at)?;
-    let usize condition=branches::save(paths,state,at)?;
+    let usize condition=branches::save_with_budget(paths,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let bool has_post=classic && s.kind!=41;let lexer::State post=lexer::snapshot(s);
     if(classic){
         if(has_post){let usize checked=checked_post(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?;}
@@ -1102,8 +1102,7 @@ fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budge
     // pending-exit pool. A standalone block needs at most one entry.
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
     if(diagnose_tail){
-        if(!vec::reserve<bindings::Snapshot>(ref mut saved,1).is_ok){return .err(errors::make(15,at));}
-        discard branches::save(ref mut saved,state,at)?;
+        discard branches::save_with_budget(ref mut saved,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     }
     let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
@@ -1134,7 +1133,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         // Only a block can contain the transfer that makes an operand terminal.
         // Let actual lowering report malformed tokens in their normal order.
         let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save(ref mut entry,state,at)?;}
+        if(needs_entry){discard branches::save_with_budget(ref mut entry,state,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     }
     if(word(source,s,b"let") || word(source,s,b"var")){
         terminal=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?==64;
@@ -1655,14 +1654,14 @@ fn Result<usize,errors::Error> evaluation_ownership(ref mut LowerBudget compile_
             let usize result=if(request==6){if(cast_follows(compile_budget,source,s)?){1}else{0}}
                 else if(request==8){context::as_scalar_with_budget(unit,state,if(w.phase==7 || w.phase==71){w.child}else{w.left},w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
                 else if(request==9){context::intern_with_budget(unit,1,w.tag,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?}
-                else if(request==10){w.pending=boolean::begin(unit,state,paths,w.operation,w.a,w.at)?;0}
+                else if(request==10){w.pending=boolean::begin_with_budget(unit,state,paths,w.operation,w.a,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;0}
                 else if(request==11){boolean::finish(unit,state,paths,flow,w.pending,w.number,w.at,deadline,ref mut compile_budget.fuel)?}
                 else if(request==12){
-                    let branches::Exit evaluated=branches::capture(paths,state,true,0,w.at)?;
+                    let branches::Exit evaluated=branches::capture_with_budget(paths,state,true,0,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                     let usize selected=branches::select_with_budget(unit,state,paths,w.pending.entry,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                     let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,w.pending.guard,target,w.at)?;
                     let usize skip=ir::raw(ref mut unit.body,19,0,0,0,w.at)?;
-                    let branches::Exit skipped=branches::capture(paths,state,false,skip,w.at)?;
+                    let branches::Exit skipped=branches::capture_with_budget(paths,state,false,skip,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                     let bool joined=branches::join_with_budget(unit,state,paths,ref evaluated,ref skipped,w.at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                     let usize freed=looping::release_with_budget(paths,flow,w.pending.pool,w.at,deadline,ref mut compile_budget.fuel)?;
                     ir::emit(ref mut unit.body,17,w.pending.slot,0,w.at)?}
@@ -1690,11 +1689,11 @@ fn Result<context::Value,errors::Error> primary_raw(ref mut LowerBudget compile_
 fn Result<context::Value,errors::Error> raw_boolean_finish(ref mut LowerBudget compile_budget,ref mut values::Program unit,ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,context::Value left,context::Value right,boolean::Pending pending,usize at){
             let usize deadline=compile_budget.deadline;
             if(right.bottom){
-                let branches::Exit evaluated=branches::capture(paths,state,true,0,at)?;
+                let branches::Exit evaluated=branches::capture_with_budget(paths,state,true,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 let usize selected=branches::select_with_budget(unit,state,paths,pending.entry,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 let usize target=position(unit);let usize patched=ir::patch(ref mut unit.body,pending.guard,target,at)?;
                 let usize skip=ir::raw(ref mut unit.body,19,0,0,0,at)?;
-                let branches::Exit skipped=branches::capture(paths,state,false,skip,at)?;
+                let branches::Exit skipped=branches::capture_with_budget(paths,state,false,skip,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 let bool joined=branches::join_with_budget(unit,state,paths,ref evaluated,ref skipped,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
                 let usize freed=looping::release_with_budget(paths,flow,pending.pool,at,deadline,ref mut compile_budget.fuel)?;
                 let usize result=ir::emit(ref mut unit.body,17,pending.slot,0,at)?;
