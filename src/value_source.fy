@@ -1154,8 +1154,11 @@ fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budge
     // Keep the snapshot off recursive parser frames and out of the loop's
     // pending-exit pool. A standalone block needs at most one entry.
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
+    let usize parent_working=compile_budget.working;
     if(diagnose_tail){
-        discard branches::save_with_budget(ref mut saved,state,at,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;
+        let usize available=branches::working_after_snapshots(paths,parent_working);
+        discard branches::save_with_budget(ref mut saved,state,at,deadline,available,ref mut compile_budget.fuel)?;
+        compile_budget.working=branches::working_after_snapshots(ref saved,parent_working);
     }
     let bool terminal=block(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth+1,staged)?;
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
@@ -1163,6 +1166,7 @@ fn Result<bool,errors::Error> standalone_block(ref mut LowerBudget compile_budge
         discard branches::select_with_budget(unit,state,ref saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
     }
+    compile_budget.working=parent_working;
     return .ok(terminal);
 }
 // The caller has restored compiler bindings for diagnostics on a rejected unit.

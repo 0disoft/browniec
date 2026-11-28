@@ -3690,6 +3690,12 @@ fn i32 main(){
     typed_policy_working(14,false,branch);
     typed_policy_working(15,true,diagnostic);
     typed_policy_working(16,false,diagnostic);
+    let ref u8[] block_first=b"module main;fn i32 main(ref u8[] data){{if(data.len==0){return 42;}}{if(data.len==1){return 43;}}return 77;}";
+    let ref u8[] branch_first=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 42;}{var i32 x=43;}return 77;}";
+    typed_policy_working(17,true,block_first);
+    typed_policy_working(18,false,block_first);
+    typed_policy_working(17,true,branch_first);
+    typed_policy_working(18,false,branch_first);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();
