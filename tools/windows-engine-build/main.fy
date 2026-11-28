@@ -31,6 +31,7 @@ import value_view_bindings as view_bindings;
 import value_source_functions as formals;
 import value_source_propagation as propagation;
 import value_source_ops as value_ops;
+import value_source_calls as calls;
 import value_buffer_source as buffers;
 import value_buffer_copy_source as buffer_copy;
 import ir as ir;
@@ -1184,6 +1185,40 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_call_finish_budget(usize stop){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    let usize exact=switch(context::intern(ref mut unit,1,1,0,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize argument=switch(ir::integer(ref mut unit.body,42,1,at)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let signatures::Table table=signatures::empty();
+    var formals::Plan plan=formals::Plan{.results=[0;16],.parameters=[0;128]};
+    plan.results[0]=exact+1;
+    let usize[1] arguments=[argument];
+    let usize[1] captures=[16];
+    let usize batch=budget::limit();
+    var usize fuel=8*batch;
+    let usize deadline=if(stop==0){0}else{100000000};
+    if(stop!=0){unsafe{bc_typed_test_expire_on_read(deadline,stop);};}
+    let Result<context::Value,errors::Error> result=calls::finish_with_budget(
+        ref mut unit,ref mut state,ref table,ref plan,0,ref arguments,ref captures,1,false,at,deadline,ref mut fuel);
+    if(stop!=0){
+        unsafe{bc_typed_test_restore_clock();};
+        assert(switch(result){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+        assert(fuel==(9-stop)*batch && unit.body.count==1);
+        assert(unit.body.call_count==(if(stop==1){0}else{1}));
+    }else{
+        assert(switch(result){case .ok(v):{v.exact==exact && v.value==1 && !v.typed}case .err(_):{false}});
+        assert(fuel==0 && unit.body.count==2 && unit.body.call_count==1 && unit.body.code[8]==9);
+    }
+}
+
 fn void typed_buffer_finish_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1559,6 +1594,9 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_call_finish_budget(0);
+    typed_call_finish_budget(1);
+    typed_call_finish_budget(5);
     typed_buffer_finish_budget();
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);

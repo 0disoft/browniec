@@ -98,10 +98,14 @@ pub fn Result<bool,errors::Error> advance_finish(ref mut values::Program unit,re
     if(w.phase==7){w.row+=1;w.phase=4;return .ok(false);}
     if(w.phase==8){w.done=true;return .ok(true);}return .err(errors::make(5,at));
 }
-pub fn Result<context::Value,errors::Error> finish(ref mut values::Program unit,ref mut bindings::State state,
-    ref signatures::Table table,ref functions::Plan plan,usize target,ref usize[] arguments,ref usize[] captures,usize count,bool has_values,usize at){
+pub fn Result<context::Value,errors::Error> finish_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    ref signatures::Table table,ref functions::Plan plan,usize target,ref usize[] arguments,
+    ref usize[] captures,usize count,bool has_values,usize at,usize deadline,ref mut usize fuel){
     var Finish w=finishing(target,count,has_values,at);var properties::Plan proof=properties::Plan{.count=0,.properties=[properties::Property{.bytes=0,.alignment=0,.payload_offset=0,.wrapper_depth=0,.copyable=false,.contains_buffer=false};64]};
-    var budget::State meter=budget::empty();while(!w.done){let usize reset=budget::reset(ref mut meter,at)?;
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        discard budget::prepay_until(fuel,deadline,at)?;
+        discard budget::reset(ref mut meter,at)?;
         let bool done=advance_finish(unit,plan,ref proof,arguments,captures,ref mut w,ref mut meter)?;let u8 request=w.request;
         if(request!=0){if(request==1){let Reserved prepared=reserve_result(unit,state,table,plan,target,arguments,captures,count,has_values,at)?;w.returned=prepared.returned;w.extended=prepared.extended;}
             else if(request==2){proof=switch(source_properties::inspect(ref unit.catalog)){case .ok(p):{p}case .err(_):{return .err(wrong(at));}};}

@@ -231,7 +231,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut LowerBudget compile_bud
         i+=1;
     }
     let usize close=lexer::punctuation(source,s,41)?;
-    if(staged){return source_calls::finish(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at);}return source_calls::finish_raw(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at);
+    if(staged){return source_calls::finish_with_budget(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at,compile_budget.deadline,ref mut compile_budget.fuel);}return source_calls::finish_raw(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at);
 }
 
 // Look only across the current primary/unary operand. A postfix receiver cannot
@@ -1531,7 +1531,7 @@ fn Result<context::Value,errors::Error> call_staged(ref mut LowerBudget compile_
                 discard branches::release(ref mut entry,0,at)?;
             }else if(request==4){
                 discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,w.row+1,at,depth+1,true)?;
-            }else{value=source_calls::finish(unit,state,table,plan,target,ref w.arguments,ref w.captures,w.row,w.extended,at)?;}
+            }else{value=source_calls::finish_with_budget(unit,state,table,plan,target,ref w.arguments,ref w.captures,w.row,w.extended,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             let usize resumed=call_work::resume_argument(ref mut w,request,value,number)?;}
     }return call_work::arguments_result(ref w);
 }
