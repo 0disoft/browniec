@@ -304,18 +304,24 @@ pub fn Result<usize,errors::Error> move_value(ref mut values::Program unit,ref m
 // Admit every binding, the catalog and the ENTIRE DROP+MOVE before any write.
 pub fn Result<usize,errors::Error> assign(ref mut values::Program unit,ref mut State state,
     usize index,usize source,usize at){
-    let usize destination=binding(unit,state,index,at)?;
-    let usize checked=slot(unit,state,source,at)?;
+    var usize fuel=budget::unlimited();
+    return assign_with_budget(unit,state,index,source,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> assign_with_budget(ref mut values::Program unit,ref mut State state,
+    usize index,usize source,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
+    let usize destination=checked_binding(unit,state,index,at)?;
+    if(source>=state.next || !values::slot(unit,source,state.names.function)){return .err(invalid(at));}
     if(((state.loop_roots)&(bit(source)|bit(destination)))!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
     if(((state.reads|state.writes)&(bit(source)|bit(destination)))!=0 ||
         !state.names.mutable[index] || (state.live&bit(source))==0 || (state.maybe&bit(destination))!=0 ||
         unit.types[source]!=unit.types[destination]){return .err(invalid(at));}
-    let properties::Plan plan=switch(source_properties::inspect(ref unit.catalog)){
-        case .ok(v):{v}case .err(_):{return .err(invalid(at));}
-    };
+    discard source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
     var usize seen=0;var usize i=0;while(i<state.names.count){
+        if(limited){discard budget::visit(fuel,deadline,at)?;}
         if(state.names.begins[i]>state.names.ends[i]){return .err(invalid(at));}
-        if(state.bindings[i]!=0){let usize id=binding(unit,state,i,at)?;
+        if(state.bindings[i]!=0){let usize id=checked_binding(unit,state,i,at)?;
             if((seen&bit(id))!=0){return .err(invalid(at));}seen|=bit(id);}
         i+=1;
     }
@@ -323,6 +329,7 @@ pub fn Result<usize,errors::Error> assign(ref mut values::Program unit,ref mut S
     if(source!=destination && (state.pending&bit(destination))!=0){return .err(errors::make(18,at));}
     if(source!=destination){needed=1;if((state.live&bit(destination))!=0){needed+=1;}}
     if(unit.body.count>256 || needed>256-unit.body.count){return .err(errors::make(4,at));}
+    if(limited){discard budget::visit(fuel,deadline,at)?;}
     if(source==destination){return .ok(destination);}
     if((state.live&bit(destination))!=0){
         result_required(unit,state,destination);result_handled(unit,state,destination);

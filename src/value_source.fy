@@ -707,7 +707,7 @@ fn Result<usize,errors::Error> assignment(ref mut LowerBudget compile_budget,ref
     let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?;
     discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
     if(rhs.bottom){return .ok(256);}
-    if(typed){let usize value=context::as_value(unit,state,rhs,at)?;return bindings::assign(unit,state,index,value,at);}
+    if(typed){let usize value=context::as_value(unit,state,rhs,at)?;return bindings::assign_with_budget(unit,state,index,value,at,deadline,ref mut compile_budget.fuel);}
     let usize right=context::as_scalar(unit,state,rhs,at)?;
     let usize value=if(token==61){right}else{ir::emit(ref mut unit.body,context::compound(token),left,right,at)?};
     return ir::raw(ref mut unit.body,18,dst,value,0,at);

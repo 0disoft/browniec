@@ -189,7 +189,7 @@ fn void expect_compile_timeout(Result<usize,engine::Error> result){
 fn void typed_policy_compile_deadline(ref mut engine::Engine e,usize milliseconds){
     let usize start=100000000;
     let usize deadline=start+milliseconds*10000;
-    let ref u8[] guest=b"module main;fn i32 main(){var b=bytes::empty();_ = bytes::push(ref mut b,42);_ = b.copy();_ = bytes::copy(ref b.view()[0..]);_ = b.len();return 42;}";
+    let ref u8[] guest=b"module main;fn i32 main(){var b=bytes::empty();b=bytes::empty();_ = bytes::push(ref mut b,42);_ = b.copy();_ = bytes::copy(ref b.view()[0..]);_ = b.len();return 42;}";
     let ref u8[] input_guest=b"module main;fn i32 main(ref u8[] data){return data[0] as i32;}";
     unsafe{bc_typed_test_advance_on_read(start,deadline-1,2);};
     assert(checked_id(engine::check_values(e,guest))>0);
@@ -1206,6 +1206,53 @@ fn void typed_annotation_fuel(){
     assert(exact==0 && catalog.count==3 && cursor.begin==26);
 }
 
+fn void typed_assignment_budget(){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let context::Value destination=switch(buffers::empty(ref mut unit,ref mut state,64,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let context::Value source=switch(buffers::empty(ref mut unit,ref mut state,64,19)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(bindings::declare_mut(ref unit,ref mut state,b"b",0,1,destination.value,destination.exact).is_ok);
+
+    var bindings::Auth auth=bindings::auth(19);
+    var budget::State meter=budget::empty();
+    var usize checkpoints=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,19).is_ok);
+        assert(bindings::advance_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
+        checkpoints+=1;
+    }
+    // Catalog verification completes in 100 advances. Then one name and the
+    // final publication checkpoint, before either DROP or MOVE can commit.
+    let usize cost=checkpoints+34*1024+66*16+2;
+    let usize before=unit.body.count;
+    let usize alive=state.live;
+    var usize fuel=cost-1;
+    assert(switch(bindings::assign_with_budget(ref mut unit,ref mut state,0,source.value,19,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
+    });
+    assert(fuel==0 && unit.body.count==before && state.live==alive && state.bindings[0]==1);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints+102);};
+    let Result<usize,errors::Error> expired=bindings::assign_with_budget(
+        ref mut unit,ref mut state,0,source.value,19,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==1 && unit.body.count==before && state.live==alive && state.bindings[0]==1);
+
+    fuel=cost;
+    assert(bindings::assign_with_budget(ref mut unit,ref mut state,0,source.value,19,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==before+2 && state.live==1 && state.bindings[0]==1);
+    assert(unit.body.code[before*8]==90 && unit.body.code[(before+1)*8]==88);
+}
+
 fn void typed_owner_slot_budget(){
     var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
@@ -1657,6 +1704,7 @@ fn i32 main(){
     typed_expression_lookaheads();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
+    typed_assignment_budget();
     typed_owner_slot_budget();
     typed_call_finish_budget(0);
     typed_call_finish_budget(1);
