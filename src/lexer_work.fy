@@ -148,17 +148,29 @@ pub fn Result<usize,errors::Error> next_until(ref u8[] source,ref mut raw::State
     return next_metered(source,target,deadline,ref mut fuel);
 }
 pub fn Result<usize,errors::Error> next_metered(ref u8[] source,ref mut raw::State target,usize deadline,ref mut usize fuel){
+    discard scan_metered(source,target,deadline,fuel,false)?;
+    return .ok(0);
+}
+pub fn Result<bool,errors::Error> next_advisory_metered(ref u8[] source,ref mut raw::State target,
+    usize deadline,ref mut usize fuel){
+    return scan_metered(source,target,deadline,fuel,true);
+}
+fn Result<bool,errors::Error> scan_metered(ref u8[] source,ref mut raw::State target,
+    usize deadline,ref mut usize fuel,bool advisory){
     var State w=begin(*target);var budget::State meter=budget::empty();
     while(!w.done){
         discard budget::visit(fuel,deadline,target.begin)?;
         let usize allowance=budget::reset(ref mut meter,0)?;
         switch(advance(source,ref mut w,ref mut meter)){
             case .ok(_):{}
-            case .err(e):{*target=observed(ref w);return .err(e);}
+            case .err(e):{
+                if(advisory){return .ok(false);}
+                else{*target=observed(ref w);return .err(e);}
+            }
         };
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     let raw::State complete=prepared(ref w)?;
     *target=complete;
-    return .ok(0);
+    return .ok(true);
 }

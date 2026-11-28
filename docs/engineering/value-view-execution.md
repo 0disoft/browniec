@@ -246,6 +246,9 @@ post-expression. While and for lowering use the same balance for header and
 body delimiters, including validation of a body reached only for diagnostics.
 If and switch lowering also meter the tokens they consume for branch delimiters,
 case patterns and payload bindings, including arms checked for diagnostics.
+The lookahead that detects blocks in conditions or statement operands charges
+the same lexer visits. It leaves lexical errors to actual lowering and stops
+immediately on Fuel exhaustion or deadline expiry.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

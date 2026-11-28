@@ -18,6 +18,7 @@ import value_properties as properties;
 import value_type_source as annotations;
 import value_view_source as view_source;
 import value_source_headers as headers;
+import value_source_context as context;
 import lexer as lexer;
 import slice_result_source_origins as origins;
 import value_ir as values;
@@ -404,14 +405,15 @@ fn void typed_nested_lowering_fuel(){
     let usize cost=allowance-remaining;
     var usize exact=cost;
     assert(value_source::compile_entry_metered(guest,false,0,ref mut exact).is_ok && exact==0);
-    // Subtract the lexer visits on the inner semicolon, the branch close
-    // and the outer return to end one unit short of a nested batch.
+    // Subtract the lexer visits after the nested expression, including the
+    // outer return's advisory scan, to end one unit short of a nested batch.
     let ref u8[] tail=b";}return 0;}";
     var lexer::State cursor=lexer::empty();
     assert(lexer::next(tail,ref mut cursor).is_ok);
     var usize tail_fuel=budget::limit();
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
+    assert(context::condition_has_block(tail,ref cursor,0,ref mut tail_fuel).is_ok);
     var lexer::State look=cursor;
     assert(lexer::next_metered(tail,ref mut look,0,ref mut tail_fuel).is_ok);
     assert(lexer::next_metered(tail,ref mut cursor,0,ref mut tail_fuel).is_ok);
@@ -465,6 +467,48 @@ fn void typed_statement_fuel(){
     let ref u8[] discarded=b"module main;fn i32 main(){return 42;}fn void helper(){_ = 42; /* counted trivia */ }";
     typed_statement_terminator_fuel(returned,returned.len-tail.len);
     typed_statement_terminator_fuel(discarded,discarded.len-tail.len);
+}
+
+fn void typed_block_lookahead_budget(){
+    let ref u8[] source=b"flag /* counted trivia */ && if(true){42}else{0}";
+    var lexer::State cursor=lexer::empty();
+    assert(lexer::next(source,ref mut cursor).is_ok);
+    let usize start=cursor.cursor;
+    let usize allowance=4096;var usize remaining=allowance;
+    let usize deadline=100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let Result<bool,errors::Error> result=context::condition_has_block(source,ref cursor,deadline,ref mut remaining);
+    let usize checkpoints=unsafe{bc_typed_test_clock_reads()};
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(result){case .ok(found):{found}case .err(_):{false}});
+    let usize cost=allowance-remaining;
+    assert(cost>0 && checkpoints>0 && cursor.begin==0 && cursor.cursor==start);
+
+    var usize short=cost-1;
+    assert(switch(context::condition_has_block(source,ref cursor,0,ref mut short)){
+        case .ok(_):{false}case .err(e):{e.kind==4}
+    });
+    assert(short==0 && cursor.begin==0 && cursor.cursor==start);
+
+    var usize exact=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,checkpoints);};
+    let Result<bool,errors::Error> expired=context::condition_has_block(source,ref cursor,deadline,ref mut exact);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(exact==0 && cursor.begin==0 && cursor.cursor==start);
+    exact=cost;
+    assert(switch(context::condition_has_block(source,ref cursor,0,ref mut exact)){
+        case .ok(found):{found}case .err(_):{false}
+    });
+    assert(exact==0 && cursor.cursor==start);
+
+    // A lexical error still belongs to actual lowering.
+    let ref u8[] malformed=b"flag @";
+    remaining=allowance;
+    assert(switch(context::condition_has_block(malformed,ref cursor,0,ref mut remaining)){
+        case .ok(found):{!found}case .err(_):{false}
+    });
+    assert(remaining<allowance && cursor.cursor==start);
 }
 
 fn void typed_branch_compile_budget(){
@@ -794,6 +838,7 @@ fn i32 main(){
     typed_statement_fuel();
     typed_loop_compile_budget();
     typed_branch_compile_budget();
+    typed_block_lookahead_budget();
     typed_annotation_fuel();
     typed_view_annotation_fuel();
     retained_value_ownership();

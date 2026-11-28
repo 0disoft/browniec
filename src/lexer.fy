@@ -236,6 +236,13 @@ pub fn Result<usize,errors::Error> next_with_budget(ref u8[] source,ref mut Stat
     if(deadline==0 && *fuel==budget::unlimited()){return next(source,s);}
     return next_metered(source,s,deadline,fuel);
 }
+// Lookahead may defer lexical diagnostics to the real parser. Budget failures
+// still escape the scan because they originate outside token advancement.
+pub fn Result<bool,errors::Error> next_advisory(ref u8[] source,ref mut State s,
+    usize deadline,ref mut usize fuel){
+    if(deadline==0 && *fuel==budget::unlimited()){return .ok(next(source,s).is_ok);}
+    return staged::next_advisory_metered(source,s,deadline,fuel);
+}
 pub fn Result<usize,errors::Error> punctuation_with_budget(ref u8[] source,ref mut State s,
     u8 expected,usize deadline,ref mut usize fuel){
     if(s.kind!=expected){return .err(errors::make(2,s.begin));}

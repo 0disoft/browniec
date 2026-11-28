@@ -198,6 +198,20 @@ pub fn Result<bool,errors::Error> assignment_ahead_with_budget(ref u8[] source,r
     return .ok(look.kind==61 || (look.kind>=136 && look.kind<=145));
 }
 
+pub fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer::State start,
+    usize deadline,ref mut usize fuel){
+    var lexer::State look=lexer::snapshot(start);
+    var usize parens=0;
+    while(look.kind!=0 && look.kind!=59){
+        if(look.kind==123){return .ok(true);}
+        if(look.kind==125){return .ok(false);}
+        if(look.kind==40){parens+=1;}
+        if(look.kind==41){if(parens==0){return .ok(false);}parens-=1;}
+        if(!lexer::next_advisory(source,ref mut look,deadline,fuel)?){return .ok(false);}
+    }
+    return .ok(false);
+}
+
 pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false};}
 
 pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut bindings::State state,

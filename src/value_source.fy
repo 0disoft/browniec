@@ -711,19 +711,6 @@ fn Result<branches::Exit,errors::Error> exit_arm(ref mut values::Program unit,re
 
 
 
-fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer::State start){
-    var lexer::State look=lexer::snapshot(start);
-    var usize parens=0;
-    while(look.kind!=0 && look.kind!=59){
-        if(look.kind==123){return .ok(true);}
-        if(look.kind==125){return .ok(false);}
-        if(look.kind==40){parens+=1;}
-        if(look.kind==41){if(parens==0){return .ok(false);}parens-=1;}
-        discard lexer::next(source,ref mut look)?;
-    }
-    return .ok(false);
-}
-
 fn Result<bool,errors::Error> check_dead_if_arms(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
     ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
@@ -753,7 +740,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut LowerBudget compile_budg
         discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
         var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
-        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
         if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
@@ -872,7 +859,7 @@ fn Result<bool,errors::Error> selection_paths(ref mut LowerBudget compile_budget
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,40,deadline,ref mut compile_budget.fuel)?;
     var vec::Vec<bindings::Snapshot> saved=vec::empty<bindings::Snapshot>();
-    let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+    let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
     if(needs_entry){discard branches::save(ref mut saved,state,s.begin)?;}
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
@@ -1007,7 +994,7 @@ fn Result<bool,errors::Error> control_loop(ref mut LowerBudget compile_budget,re
     }
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     if(!classic && diagnose_tail){
-        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
         if(needs_entry){discard branches::save(ref mut entry,state,s.begin)?;}
     }
     let usize head=position(unit);let usize level=looping::begin(unit,state,paths,flow,head,classic,at)?;
@@ -1131,7 +1118,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
     if(diagnose_tail){
         // Only a block can contain the transfer that makes an operand terminal.
         // Let actual lowering report malformed tokens in their normal order.
-        let bool needs_entry=switch(condition_has_block(source,s)){case .ok(v):{v}case .err(_):{false}};
+        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
         if(needs_entry){discard branches::save(ref mut entry,state,at)?;}
     }
     if(word(source,s,b"let") || word(source,s,b"var")){
