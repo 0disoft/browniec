@@ -141,8 +141,11 @@ pub fn Result<usize,Error> record_transfer(ref mut Budget b,ref plans::Plan plan
     let usize planned=b.retained+plan.bytes;if(planned>b.peak){b.peak=planned;}
     let usize tracked=b.control+planned+b.external+(b.compile_source-transfer);if(tracked>b.tracked_peak){b.tracked_peak=tracked;}return .ok(plan.bytes);
 }
+pub fn bool can_publish(ref Budget b,usize bytes){
+    return !b.closed && bytes<=available(b);
+}
 pub fn Result<usize,Error> publish(ref mut Budget b,usize bytes){
-    if(b.closed || bytes>available(b)){return .err(.State);}
+    if(!can_publish(b,bytes)){return .err(.State);}
     b.retained+=bytes;if(b.retained>b.peak){b.peak=b.retained;}
     let usize tracked=b.control+b.retained+b.external+b.compile_source;if(tracked>b.tracked_peak){b.tracked_peak=tracked;}return .ok(b.retained);
 }

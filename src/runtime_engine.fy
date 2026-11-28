@@ -838,17 +838,23 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
-    let usize publication_work=value_publication_work()?;
+    let usize publication_work=preflight_value_publication(e,deadline)?;
     let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,publication_work,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
     return publish_values(e,retained,deadline);
 }
 
-fn Result<usize,Error> value_publication_work(){
+fn Result<usize,Error> preflight_value_publication(ref Engine e,usize deadline){
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    if(e.meta.next==0 || vec::len<Program>(ref e.programs)>=e.meta.limits.programs){return .err(error(8));}
+    if(vec::len<Program>(ref e.programs)>=vec::capacity<Program>(ref e.programs)){return .err(error(7));}
     let value_programs::Program empty=value_programs::absent();
     let usize width=unsafe{compile_fact_raw(ref empty as ptr void,2,0)};
-    if(width==0){return .err(error(7));}
+    let usize capacity=control_layout::capacity(1);
+    if(width==0 || width>18446744073709551615/capacity){return .err(error(7));}
+    // Snapshot reserve(1) allocates the initial SDK vector block.
+    if(!memory::can_publish(ref e.meta.programs,width*capacity)){return .err(error(8));}
     // One vector allocation, one copy rounded to 64-byte blocks, one registry row.
     return .ok(3+(width-1)/64);
 }

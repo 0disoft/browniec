@@ -120,8 +120,20 @@ fn void retained_value_ownership(){
     var engine::Engine exact=owner_with_program_limit(charged);
     let usize exact_id=checked_id(engine::retain_values(ref mut exact,verified_value_program()));
     assert(retained_bytes(ref exact)==charged);
-    assert(engine::release_program(ref mut exact,exact_id).is_ok && engine::destroy(ref mut exact).is_ok);
+    assert(engine::release_program(ref mut exact,exact_id).is_ok);
+    let usize compiled=checked_id(engine::compile_values(ref mut exact,value_guest()));
+    assert(compiled==exact_id+1 && retained_bytes(ref exact)==charged);
+    assert(switch(engine::compile_values(ref mut exact,value_guest())){
+        case .ok(_):{false}case .err(e):{e.status==8}
+    });
+    assert(retained_bytes(ref exact)==charged);
+    assert(engine::release_program(ref mut exact,compiled).is_ok && engine::destroy(ref mut exact).is_ok);
     var engine::Engine short=owner_with_program_limit(charged-1);
+    assert(engine::check_values(ref short,value_guest()).is_ok);
+    typed_retention_quota_before_proof(ref mut short);
+    assert(switch(engine::program_memory(ref short)){
+        case .ok(v):{v.program_bytes==0 && v.program_peak==0}case .err(_):{false}
+    });
     assert(switch(engine::retain_values(ref mut short,verified_value_program())){
         case .ok(_):{false}case .err(e):{e.status==8}
     });
@@ -157,6 +169,29 @@ unsafe extern C fn void bc_typed_test_expire_on_read(usize deadline,usize reads)
 unsafe extern C fn void bc_typed_test_advance_on_read(usize before,usize after,usize reads);
 unsafe extern C fn void bc_typed_test_restore_clock();
 unsafe extern C fn usize bc_typed_test_clock_reads();
+
+fn usize measure_value_lowering(ref u8[] source,usize deadline){
+    assert(value_source::compile_entry_until(source,false,deadline).is_ok);
+    return unsafe{bc_typed_test_clock_reads()};
+}
+
+fn void typed_retention_quota_before_proof(ref mut engine::Engine e){
+    let ref u8[] guest=value_guest();
+    let usize deadline=clock::now()+100000000;
+    unsafe{bc_typed_test_expire_on_read(deadline,100000);};
+    let usize lowered=measure_value_lowering(guest,deadline);
+    assert(lowered>0 && lowered<99998);
+    // Expiry at preflight takes precedence, while expiry on the first proof
+    // read is never observed because the retained snapshot does not fit.
+    unsafe{bc_typed_test_expire_on_read(deadline,lowered+1);};
+    expect_compile_timeout(engine::compile_values_until(e,guest,false,deadline));
+    unsafe{bc_typed_test_expire_on_read(deadline,lowered+2);};
+    assert(switch(engine::compile_values_until(e,guest,false,deadline)){
+        case .ok(_):{false}case .err(e):{e.status==8}
+    });
+    assert(unsafe{bc_typed_test_clock_reads()}==lowered+1);
+    unsafe{bc_typed_test_restore_clock();};
+}
 
 fn void typed_compile_deadline(){
     var engine::Engine e=owner_with_program_limit(8388608);
