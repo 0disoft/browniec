@@ -31,9 +31,12 @@ pub fn Result<usize,errors::Error> annotation(ref u8[] source,ref mut lexer::Sta
     *cursor=candidate;
     return .ok(type_id());
 }
-pub fn Result<bool,errors::Error> range_ahead_raw(ref u8[] source,ref lexer::State s){
-    if(s.kind!=46){return .ok(false);}var lexer::State look=lexer::snapshot(s);
-    let usize next=lexer::next(source,ref mut look)?;return .ok(look.kind==46);
+pub fn Result<bool,errors::Error> range_ahead(ref u8[] source,ref lexer::State s,
+    usize deadline,ref mut usize fuel){
+    if(s.kind!=46){return .ok(false);}
+    var lexer::State look=lexer::snapshot(s);
+    discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    return .ok(look.kind==46);
 }
 pub fn Result<context::Value,errors::Error> begin_raw(ref mut values::Program unit,ref mut bindings::State state,
     buffers::Reference loan,usize exact,usize at){
@@ -130,8 +133,6 @@ pub fn Result<context::Value,errors::Error> indexed_raw(ref mut values::Program 
     let usize type=context::intern(unit,1,10,0,at)?;return .ok(context::scalar(type,result));
 }
 
-pub fn Result<bool,errors::Error> range_ahead(ref u8[] source,ref lexer::State s){var work::Range w=work::range(*s);var budget::State meter=budget::empty();
-    while(!w.done){let usize reset=budget::reset(ref mut meter,s.begin)?;let bool done=work::advance_range(source,ref mut w,ref mut meter)?;}return .ok(w.result);}
 fn Result<context::Value,errors::Error> drain(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref mut work::Effect w){var budget::State meter=budget::empty();
     while(!w.done){let usize reset=budget::reset(ref mut meter,w.at)?;let bool done=work::advance_effect(source,s,unit,state,w,ref mut meter)?;if(w.request!=0){let bool serviced=work::service_effect(source,s,unit,state,w)?;}}return work::effect_result(w);}
 pub fn Result<context::Value,errors::Error> begin(ref mut values::Program unit,ref mut bindings::State state,buffers::Reference loan,usize exact,usize at){

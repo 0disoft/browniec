@@ -522,7 +522,8 @@ fn Result<bool,errors::Error> typed_lookahead(ref u8[] source,ref lexer::State s
     if(mode==3){return value_source::postfix_arguments_after_control(source,start,deadline,fuel);}
     if(mode==4){return value_source::operand_after_control(source,start,false,deadline,fuel);}
     if(mode==5){return value_source::operand_after_control(source,start,true,deadline,fuel);}
-    return value_source::binary_after_control(source,start,1,255,deadline,fuel);
+    if(mode==6){return value_source::binary_after_control(source,start,1,255,deadline,fuel);}
+    return view_source::range_ahead(source,start,deadline,fuel);
 }
 
 fn void typed_expression_lookahead_budget(ref u8[] source,u8 mode){
@@ -568,6 +569,7 @@ fn void typed_expression_lookaheads(){
     typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) .. /* trivia */ i]",4);
     typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ , i)",5);
     typed_expression_lookahead_budget(b"(if(true){return 42;}else{return 0;}) /* trivia */ + i",6);
+    typed_expression_lookahead_budget(b". /* trivia between range dots ......................................... */ .",7);
 
     // Defer a lexical error to the parser but continue to debit lookahead.
     let ref u8[] malformed=b"x . /* trivia */ @";
@@ -801,7 +803,7 @@ fn void typed_input_check(){
 
 fn void typed_input_execution(){
     var engine::Engine e=owner_with_program_limit(8388608);
-    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 0;}if(!text::valid_utf8(data)){return 255;}return data[0] as i32;}";
+    let ref u8[] guest=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 0;}if(!text::valid_utf8(data)){return 255;}return data[..][0..1][0] as i32;}";
     let usize program=checked_id(engine::compile_value_input(ref mut e,guest));
     let usize first=checked_id(engine::create_instance(ref mut e,program,4000000));
     let usize second=checked_id(engine::create_instance(ref mut e,program,4000000));

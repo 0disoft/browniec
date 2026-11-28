@@ -256,6 +256,10 @@ Advisory scans that decide whether to save entry bindings for a subscript,
 method, later argument, slice endpoint or binary operand share the same
 budget. They defer lexical errors to the real parser and propagate a stop
 before saving the candidate bindings.
+Byte-view indexing and slicing share one metered range probe, including
+trivia between the two dots. Raw lowering and terminal-operand diagnostics
+also debit their consumed delimiters. The staged index driver charges its
+existing lexer batches.
 Diagnostic forks share the live balance with their parent, including when
 they discard the temporary IR and bindings. Synchronous operations inside
 each admitted batch still run to their next boundary.

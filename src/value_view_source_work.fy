@@ -10,13 +10,6 @@ import lexer_work as tokens;
 import ir as ir;
 import errors as errors;
 import metadata_budget as budget;
-pub struct Range { tokens::State token; u8 phase; bool dot; bool result; bool done; }
-pub fn Range range(lexer::State s){return Range{.token=tokens::begin(s),.phase=0,.dot=s.kind==46,.result=false,.done=false};}
-pub fn Result<bool,errors::Error> advance_range(ref u8[] source,ref mut Range w,ref mut budget::State meter){
-    if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
-    if(w.phase==1){let bool done=tokens::advance(source,ref mut w.token,meter)?;if(done){let lexer::State s=tokens::prepared(ref w.token)?;w.result=s.kind==46;w.done=true;}return .ok(w.done);}
-    if(!budget::admit(meter,4096,0)?){return .ok(false);}if(!w.dot){w.done=true;return .ok(true);}w.phase=1;return .ok(false);
-}
 pub struct Index { tokens::State token; context::Value child; usize at; usize depth; usize receiver; usize type; usize lo; usize hi; usize number; u8 phase; u8 request; bool range; bool lexing; bool done; }
 pub fn Index index(context::Value input,usize depth,usize at){return Index{.token=tokens::begin(lexer::empty()),.child=input,.at=at,.depth=depth,.receiver=16,.type=64,.lo=0,.hi=0,.number=0,.phase=0,.request=0,.range=false,.lexing=false,.done=false};}
 fn Result<bool,errors::Error> ask(ref mut Index w,u8 request,u8 phase){w.request=request;w.phase=phase;return .ok(false);}
