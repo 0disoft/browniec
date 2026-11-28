@@ -373,6 +373,17 @@ pub fn Result<usize,errors::Error> as_value_with_budget(ref mut values::Program 
 }
 pub fn Result<usize,errors::Error> discard_value(ref mut values::Program unit,ref mut bindings::State state,Value value,usize at){return captured(unit,state,value,at,3);}
 
+// Discard owned values under the same deadline as their lowering. Views keep
+// their descriptor-specific cleanup path.
+pub fn Result<usize,errors::Error> discard_value_with_budget(ref mut values::Program unit,ref mut bindings::State state,
+    Value value,usize at,usize deadline,ref mut usize fuel){
+    if((deadline==0 && *fuel==budget::unlimited()) || value.exact==65){return discard_value(unit,state,value,at);}
+    if(value.bottom || value.nothing){return .err(wrong(at));}
+    if(!value.typed){return .ok(0);}
+    if(value.binding==64){return bindings::discard_with_budget(unit,state,value.value,at,deadline,fuel);}
+    return bindings::discard_binding_with_budget(unit,state,value.binding,value.exact,at,deadline,fuel);
+}
+
 // Read projections without copying the complete Catalog onto recursive frames.
 pub fn usize catalog_count(ref values::Program unit){let ref properties::Catalog catalog=ref unit.catalog;return catalog.count;}
 pub fn properties::Node catalog_node(ref values::Program unit,usize id){let ref properties::Catalog catalog=ref unit.catalog;

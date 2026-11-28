@@ -1163,7 +1163,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
         discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
         terminal=value.bottom;
-        if(!terminal){discard context::discard_value(unit,state,value,at)?;}
+        if(!terminal){discard context::discard_value_with_budget(unit,state,value,at,deadline,ref mut compile_budget.fuel)?;}
     }else{
         let usize exact=if(yields && context::tail_expression(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?){output.exact}else{64};
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;

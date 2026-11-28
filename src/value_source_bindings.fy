@@ -263,6 +263,7 @@ fn Result<usize,errors::Error> checked_binding(ref values::Program unit,ref Stat
         state.names.registers[index]!=208+id){return .err(invalid(at));}
     return .ok(id);
 }
+enum TransferMode { Binding; Move; Capture; Discard; }
 // Emits COPY89 for whole-copyable types, otherwise MOVE88, into an exact-type
 // supplied Dead destination. Every rejection leaves code/count/offsets/state intact.
 pub fn Result<usize,errors::Error> use_binding(ref mut values::Program unit,ref mut State state,
@@ -276,19 +277,27 @@ pub fn Result<usize,errors::Error> use_binding_with_budget(ref mut values::Progr
     discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     let usize source=checked_binding(unit,state,index,at)?;
     if(destination>=state.next || !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
-    return transfer(unit,state,destination,source,true,false,at,limited,deadline,fuel);
+    return transfer(unit,state,destination,source,.Binding,at,limited,deadline,fuel);
 }
 // Capture a lexical owner into a fresh slot. The authenticated next slot
 // stays Dead and unallocated until both the catalog and transfer are admitted.
 pub fn Result<usize,errors::Error> capture_binding_with_budget(ref mut values::Program unit,ref mut State state,
     usize index,usize exact,usize at,usize deadline,ref mut usize fuel){
+    return capture_binding(unit,state,index,exact,.Capture,at,deadline,fuel);
+}
+pub fn Result<usize,errors::Error> discard_binding_with_budget(ref mut values::Program unit,ref mut State state,
+    usize index,usize exact,usize at,usize deadline,ref mut usize fuel){
+    return capture_binding(unit,state,index,exact,.Discard,at,deadline,fuel);
+}
+fn Result<usize,errors::Error> capture_binding(ref mut values::Program unit,ref mut State state,
+    usize index,usize exact,TransferMode mode,usize at,usize deadline,ref mut usize fuel){
     let bool limited=deadline!=0 || *fuel!=budget::unlimited();
     discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     if(state.next==16){return .err(errors::make(4,at));}
     let usize source=checked_binding(unit,state,index,at)?;
     if(values::type_id(unit,source)!=exact){return .err(invalid(at));}
     let usize destination=state.next;
-    return transfer(unit,state,destination,source,true,true,at,limited,deadline,fuel);
+    return transfer(unit,state,destination,source,mode,at,limited,deadline,fuel);
 }
 // An anonymous branch result always moves, including a whole-copyable value.
 pub fn Result<usize,errors::Error> move_value(ref mut values::Program unit,ref mut State state,
@@ -302,19 +311,24 @@ pub fn Result<usize,errors::Error> move_value_with_budget(ref mut values::Progra
     discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
     if(source>=state.next || destination>=state.next || !values::slot(unit,source,state.names.function) ||
         !values::slot(unit,destination,state.names.function)){return .err(invalid(at));}
-    return transfer(unit,state,destination,source,false,false,at,limited,deadline,fuel);
+    return transfer(unit,state,destination,source,.Move,at,limited,deadline,fuel);
 }
 fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut State state,
-    usize destination,usize source,bool allow_copy,bool fresh,usize at,bool limited,usize deadline,ref mut usize fuel){
+    usize destination,usize source,TransferMode mode,usize at,bool limited,usize deadline,ref mut usize fuel){
+    let bool discard_value=switch(mode){case .Discard:{true}case .Binding:{false}case .Move:{false}case .Capture:{false}};
+    let bool fresh=switch(mode){case .Capture:{true}case .Discard:{true}case .Binding:{false}case .Move:{false}};
     let usize operands=bit(source)|bit(destination);
     if((state.loop_roots&operands)!=0 || views::pinned(ref state.views,source) || views::pinned(ref state.views,destination)){return .err(invalid(at));}
     if(((state.reads|state.writes)&operands)!=0 ||
         (state.live&bit(source))==0 || ((state.live|state.maybe)&bit(destination))!=0 ||
         (!fresh && unit.types[source]!=unit.types[destination])){return .err(invalid(at));}
     let properties::Plan plan=source_properties::inspect_with_budget(ref unit.catalog,at,deadline,fuel)?;
-    let bool copied=allow_copy && plan.properties[values::type_id(unit,source)].copyable;
-    if(unit.body.count>=256){return .err(errors::make(4,at));}
+    let bool moves=switch(mode){case .Move:{true}case .Binding:{false}case .Capture:{false}case .Discard:{false}};
+    let bool copied=!moves && plan.properties[values::type_id(unit,source)].copyable;
+    let usize needed=if(discard_value){2}else{1};
+    if(unit.body.count>256 || needed>256-unit.body.count){return .err(errors::make(4,at));}
     if(limited){discard budget::visit(fuel,deadline,at)?;}
+    if(discard_value){discard budget::charge(fuel,1,at)?;}
     if(fresh){
         let u8 exact=unit.types[source];let u8 function=unit.functions[source];
         unit.types[destination]=exact;unit.functions[destination]=function;
@@ -322,7 +336,9 @@ fn Result<usize,errors::Error> transfer(ref mut values::Program unit,ref mut Sta
     }
     append(unit,if(copied){89}else{88},destination,source,at);
     if(!copied){state.live^=bit(source);}state.live|=bit(destination);
-    result_handled(unit,state,source);result_pending(unit,state,destination);return .ok(destination);
+    result_handled(unit,state,source);result_pending(unit,state,destination);
+    if(discard_value){emit_drop(unit,state,destination,true,at);}
+    return .ok(destination);
 }
 // Replace the fixed lexical slot, or reinitialize it after a move. The RHS is
 // an already captured value: MOVE consumes it even when its type is copyable.
@@ -376,16 +392,34 @@ pub fn Result<usize,errors::Error> consume(ref values::Program unit,ref mut Stat
 // Idempotent cleanup. Possible-only anonymous Buffers use DROP_IF_LIVE115;
 // definite values retain DROP90. Neither path changes operation prices.
 pub fn Result<usize,errors::Error> drop(ref mut values::Program unit,ref mut State state,usize id,usize at){
-    let usize checked=slot(unit,state,id,at)?;
+    var usize fuel=budget::unlimited();
+    return drop_value(unit,state,id,false,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> discard_with_budget(ref mut values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    return drop_value(unit,state,id,true,at,deadline,fuel);
+}
+fn Result<usize,errors::Error> drop_value(ref mut values::Program unit,ref mut State state,
+    usize id,bool explicit,usize at,usize deadline,ref mut usize fuel){
+    discard authenticate_with_budget(unit,state,at,deadline,fuel)?;
+    if(id>=state.next || !values::slot(unit,id,state.names.function)){return .err(invalid(at));}
+    if(explicit && (state.live&bit(id))==0){return .err(invalid(at));}
     if((state.loop_roots&bit(id))!=0){return .err(invalid(at));}
     if(views::pinned(ref state.views,id)){return .err(invalid(at));}
     if(((state.reads|state.writes)&bit(id))!=0){return .err(invalid(at));}
     if(((state.live|state.maybe)&bit(id))==0){return .ok(id);}
-    if((state.pending&bit(id))!=0){return .err(errors::make(18,at));}
+    if(!explicit && (state.pending&bit(id))!=0){return .err(errors::make(18,at));}
     if(unit.body.count>=256){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    emit_drop(unit,state,id,explicit,at);
+    return .ok(id);
+}
+fn void emit_drop(ref mut values::Program unit,ref mut State state,usize id,bool explicit,usize at){
+    // Explicit discard settles the Result before implicit-drop tracking runs.
+    if(explicit){result_handled(unit,state,id);}
     result_required(unit,state,id);result_handled(unit,state,id);
     append(unit,if((state.maybe&bit(id))!=0){115}else{90},id,0,at);
-    state.live^=state.live&bit(id);state.maybe^=state.maybe&bit(id);return .ok(id);
+    state.live^=state.live&bit(id);state.maybe^=state.maybe&bit(id);
 }
 fn bool named_owner(ref State state,usize owner){var usize i=0;
     while(i<state.names.count){if(state.bindings[i] as usize==owner+1){return true;}i+=1;}return false;}
