@@ -105,27 +105,29 @@ fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,sl
     return .ok(restored);
 }
 fn Result<usize,errors::Error> start_writers(ref mut State w,bool entering){
-    var writers::State next=writers::empty();let usize count=w.count;
-    let slices::Ticket[8] inputs=w.inputs;let usize frame=w.call.frame;let usize depth=w.call.depth;
-    if(entering){let usize begun=size(writers::start_enter(ref mut next,ref w.planned.pool,ref inputs[..count],depth))?;}
-    else{let handoff::Batch batch=switch(authority::prepare_leave_call(ref w.planned.authority,frame+1)){
-        case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
-    };let usize begun=size(writers::start_restore(ref mut next,ref w.planned.pool,ref batch,ref inputs[..count]))?;}
-    w.writer=next;return .ok(0);
-}
-fn Result<bool,errors::Error> step_writers(ref mut State w){
-    var writers::State next=w.writer;
-    let bool done=switch(writers::advance(ref mut next,ref w.planned.pool,ref w.planned.owners,w.capacity,1)){
+    let usize count=w.count;let slices::Ticket[8] inputs=w.inputs;
+    if(entering){
+        let usize depth=w.call.depth;
+        return size(writers::start_enter(ref mut w.writer,ref inputs[..count],depth));
+    }
+    let handoff::Batch batch=switch(authority::prepare_leave_call(ref w.planned.authority,w.call.frame+1)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
-    w.writer=next;
+    return size(writers::start_restore(ref mut w.writer,ref batch,ref inputs[..count]));
+}
+fn Result<bool,errors::Error> step_writers(ref mut State w){
+    let writers::Action action=switch(writers::prepare(ref w.writer,ref w.planned.pool,ref w.planned.owners,w.capacity)){
+        case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
+    };
+    let bool done=writers::accept(ref mut w.writer,action);
+    writers::publish(ref mut w.planned.pool,action);
     if(done){
-        w.planned.pool.slots=next.planned.slots;
-        if(w.mode==1){let authority::Entry entry=authority::Entry{.call=next.batch,.child=reborrow::empty(),.kind=1,.frame=w.call.frame};
+        if(w.mode==1){let authority::Entry entry=authority::Entry{.call=w.writer.batch,.child=reborrow::empty(),.kind=1,.frame=w.call.frame};
             w.moved=authority::publish_call(ref mut w.planned.authority,entry);
-        }else{w.moved=next.returned;authority::publish_leave_call(ref mut w.planned.authority);}
+        }else{w.moved=w.writer.returned;authority::publish_leave_call(ref mut w.planned.authority);}
     }return .ok(done);
 }
+
 fn Result<usize,errors::Error> enter_stage(ref mut State w){
     let usize arity=w.call.contract.arity;
     if(w.phase==0){
@@ -326,8 +328,7 @@ fn Result<usize,errors::Error> return_stage(ref mut State w){
         w.done=true;w.active=false;return .ok(0);
     }return .err(invalid());
 }
-// Authority, owner and individual ticket mutations stay inside the private
-// plan. The multi-writer handoff has its own unpublished pool.
+// Authority, owner and ticket mutations stay inside the same private plan.
 pub fn usize next_bound(ref State w){return 4096;}
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State original,ref mut budget::State allowance){
     if(!w.active || w.done || w.mode<1 || w.mode>3){return .err(invalid());}

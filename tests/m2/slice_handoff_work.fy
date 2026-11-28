@@ -37,16 +37,25 @@ fn void same_batch(ref handoff::Batch a,ref handoff::Batch b) {
 fn void same_arguments(ref slices::Arguments a,ref slices::Arguments b) {
     assert(a.count==b.count);var usize i=0;while(i<8){assert(a.tickets[i].slot==b.tickets[i].slot && a.tickets[i].generation==b.tickets[i].generation);i+=1;}
 }
-// Return the oracle-compatible error code, or zero on completion.
-fn u8 finish(ref mut work::State w,ref slices::Pool original,ref owners::Table table,usize quantum) {
-    var usize previous=0;var usize attempts=0;while(attempts<32){
-        attempts+=1;
-        let Result<bool,owners::Error> result=work::advance(w,original,table,16,quantum);
-        assert(w.last>0 && w.last<=quantum && w.total==previous+w.last);previous=w.total;
-        if(w.phase==1){same_pool(ref w.planned,original);}
-        let bool done=switch(result){case .ok(v):{v}case .err(e):{return code(e);}};
-        if(done){assert(w.done && !w.active);return 0;}
-    }assert(false);return 11;
+// The test owns the unpublished pool just as the CALL/RET coordinator does.
+fn u8 finish(ref mut work::State w,ref mut slices::Pool pool,ref owners::Table table,usize quantum,usize expected_actions) {
+    let slices::Pool original=*pool;
+    var usize actions=0;
+    while(actions<32){
+        var usize remaining=quantum;
+        while(remaining>0){
+            let bool checking=w.phase==1;
+            let work::Action action=switch(work::prepare(w,pool,table,16)){
+                case .ok(v):{v}case .err(e):{same_pool(pool,ref original);assert(actions+1==expected_actions);return code(e);}
+            };
+            let bool done=work::accept(w,action);
+            work::publish(pool,action);
+            actions+=1;remaining-=1;
+            if(checking){same_pool(pool,ref original);}
+            if(done){assert(w.done && !w.active && actions==expected_actions);return 0;}
+        }
+    }
+    assert(false);return 11;
 }
 fn u8 begin_error(Result<handoff::Batch,owners::Error> r) {return switch(r){case .ok(_):{0}case .err(e):{code(e)}};}
 fn u8 restore_error(Result<slices::Arguments,owners::Error> r) {return switch(r){case .ok(_):{0}case .err(e):{code(e)}};}
@@ -57,14 +66,15 @@ fn void eight_writers_match_independent_enter_and_restore_at_each_quantum() {
     var usize quantum=1;while(quantum<=2){
         let Fixture f=fixture();var slices::Pool expected_pool=f.pool;
         var handoff::Batch expected=switch(handoff::begin(ref mut expected_pool,ref f.inputs,ref f.table,16,7)){case .ok(v):{v}case .err(_):{assert(false);handoff::empty()}};
-        var work::State w=work::empty();assert(work::start_enter(ref mut w,ref f.pool,ref f.inputs,7).is_ok);
-        assert(finish(ref mut w,ref f.pool,ref f.table,quantum)==0 && w.total==16);
-        same_pool(ref w.planned,ref expected_pool);same_batch(ref w.batch,ref expected);
-        let slices::Pool entered=w.planned;let handoff::Batch receipt=w.batch;
+        var slices::Pool planned=f.pool;
+        var work::State w=work::empty();assert(work::start_enter(ref mut w,ref f.inputs,7).is_ok);
+        assert(finish(ref mut w,ref mut planned,ref f.table,quantum,16)==0);
+        same_pool(ref planned,ref expected_pool);same_batch(ref w.batch,ref expected);
+        let handoff::Batch receipt=w.batch;
         let slices::Arguments oracle=switch(handoff::restore(ref mut expected_pool,ref mut expected,ref receipt.tickets,ref f.table,16)){case .ok(v):{v}case .err(_):{assert(false);slices::empty_arguments()}};
-        w=work::empty();assert(work::start_restore(ref mut w,ref entered,ref receipt,ref receipt.tickets).is_ok);
-        assert(finish(ref mut w,ref entered,ref f.table,quantum)==0 && w.total==16);
-        same_pool(ref w.planned,ref expected_pool);same_batch(ref w.batch,ref expected);same_arguments(ref w.returned,ref oracle);
+        assert(work::start_restore(ref mut w,ref receipt,ref receipt.tickets).is_ok);
+        assert(finish(ref mut w,ref mut planned,ref f.table,quantum,16)==0);
+        same_pool(ref planned,ref expected_pool);same_batch(ref w.batch,ref expected);same_arguments(ref w.returned,ref oracle);
         quantum+=1;
     }
 }
@@ -76,8 +86,9 @@ fn void late_bad_sources_and_receipts_match_oracle_without_live_mutation() {
         bad=f.inputs;
         if(scenario==0){bad[7].generation+=1;}else if(scenario==1){bad[7]=bad[0];bad[7].generation+=1;}else{bad[7]=bad[0];}
         var slices::Pool oracle_pool=f.pool;let u8 expected=begin_error(handoff::begin(ref mut oracle_pool,ref bad,ref f.table,16,0));
-        var work::State w=work::empty();assert(work::start_enter(ref mut w,ref f.pool,ref bad,0).is_ok);
-        assert(expected!=0 && finish(ref mut w,ref f.pool,ref f.table,2)==expected);same_pool(ref w.planned,ref f.pool);same_pool(ref oracle_pool,ref saved);scenario+=1;
+        var slices::Pool planned=f.pool;
+        var work::State w=work::empty();assert(work::start_enter(ref mut w,ref bad,0).is_ok);
+        assert(expected!=0 && finish(ref mut w,ref mut planned,ref f.table,2,8)==expected);same_pool(ref planned,ref f.pool);same_pool(ref oracle_pool,ref saved);scenario+=1;
     }
     var slices::Pool entered=f.pool;let handoff::Batch receipt=switch(handoff::begin(ref mut entered,ref f.inputs,ref f.table,16,0)){case .ok(v):{v}case .err(_):{assert(false);handoff::empty()}};
     scenario=0;while(scenario<3){
@@ -85,33 +96,35 @@ fn void late_bad_sources_and_receipts_match_oracle_without_live_mutation() {
         if(scenario==0){current[7].generation+=1;}else if(scenario==1){broken.leases[7].generation+=1;}else{broken.leases[7].view.start=1;}
         var slices::Pool oracle_pool=entered;var handoff::Batch oracle_batch=broken;
         let u8 expected=restore_error(handoff::restore(ref mut oracle_pool,ref mut oracle_batch,ref current,ref f.table,16));
-        var work::State w=work::empty();assert(work::start_restore(ref mut w,ref entered,ref broken,ref current).is_ok);
-        assert(expected!=0 && finish(ref mut w,ref entered,ref f.table,2)==expected);same_pool(ref w.planned,ref entered);same_pool(ref oracle_pool,ref entered);same_batch(ref oracle_batch,ref broken);scenario+=1;
+        var slices::Pool planned=entered;
+        var work::State w=work::empty();assert(work::start_restore(ref mut w,ref broken,ref current).is_ok);
+        assert(expected!=0 && finish(ref mut w,ref mut planned,ref f.table,2,8)==expected);same_pool(ref planned,ref entered);same_pool(ref oracle_pool,ref entered);same_batch(ref oracle_batch,ref broken);scenario+=1;
     }
     same_pool(ref f.pool,ref saved);
 }
 
 @test
-fn void unused_tail_zero_count_headers_reserve_and_action_limits() {
+fn void unused_tail_zero_count_headers_and_generation_reserve() {
     let Fixture f=fixture();var slices::Pool original=f.pool;var owners::Table invalid=f.table;
     // Empty operations deliberately do not authenticate either metadata object.
     original.slots[0].exclusive=true;original.slots[0].live=false;invalid.depth=17;
     let slices::Ticket[1] none=[slices::Ticket{.slot=16,.generation=0}];var work::State w=work::empty();
-    assert(work::start_enter(ref mut w,ref original,ref none[..0],0).is_ok);
-    assert(finish(ref mut w,ref original,ref invalid,1)==0 && w.total==1);
-    var handoff::Batch empty=handoff::empty();w=work::empty();assert(work::start_restore(ref mut w,ref original,ref empty,ref none[..0]).is_ok);
-    assert(finish(ref mut w,ref original,ref invalid,2)==0 && w.total==8);
+    assert(work::start_enter(ref mut w,ref none[..0],0).is_ok);
+    assert(finish(ref mut w,ref mut original,ref invalid,1,1)==0);
+    var handoff::Batch empty=handoff::empty();w=work::empty();assert(work::start_restore(ref mut w,ref empty,ref none[..0]).is_ok);
+    assert(finish(ref mut w,ref mut original,ref invalid,2,8)==0);
     empty.leases[7].view.root.slot=0;var slices::Pool oracle_pool=original;var handoff::Batch oracle_batch=empty;
     let u8 expected=restore_error(handoff::restore(ref mut oracle_pool,ref mut oracle_batch,ref none[..0],ref invalid,16));
-    w=work::empty();assert(work::start_restore(ref mut w,ref original,ref empty,ref none[..0]).is_ok);
-    assert(expected!=0 && finish(ref mut w,ref original,ref invalid,2)==expected && w.total==8);
-    let slices::Ticket[9] excess=[none[0];9];w=work::empty();assert(start_error(work::start_enter(ref mut w,ref f.pool,ref excess,31))==5);
-    empty.count=9;empty.frame=31;assert(start_error(work::start_restore(ref mut w,ref f.pool,ref empty,ref none[..0]))==5);
-    w=work::empty();assert(work::start_enter(ref mut w,ref f.pool,ref f.inputs,0).is_ok);
-    assert(!work::advance(ref mut w,ref f.pool,ref f.table,16,0).is_ok && !work::advance(ref mut w,ref f.pool,ref f.table,16,3).is_ok && !work::advance(ref mut w,ref f.pool,ref f.table,16,4).is_ok && w.total==0);
+    w=work::empty();assert(work::start_restore(ref mut w,ref empty,ref none[..0]).is_ok);
+    assert(expected!=0 && finish(ref mut w,ref mut original,ref invalid,2,8)==expected);
+    let slices::Ticket[9] excess=[none[0];9];w=work::empty();assert(start_error(work::start_enter(ref mut w,ref excess,31))==5);
+    empty.count=9;empty.frame=31;assert(start_error(work::start_restore(ref mut w,ref empty,ref none[..0]))==5);
+    assert(!work::prepare(ref w,ref f.pool,ref f.table,16).is_ok);
     var slices::Pool near=f.pool;var slices::Ticket[8] sources=f.inputs;
     near.slots[sources[7].slot].generation=18446744073709551614;sources[7].generation=18446744073709551614;
     var slices::Pool near_oracle=near;let u8 reserve=begin_error(handoff::begin(ref mut near_oracle,ref sources,ref f.table,16,0));
-    w=work::empty();assert(work::start_enter(ref mut w,ref near,ref sources,0).is_ok);
-    assert(reserve!=0 && finish(ref mut w,ref near,ref f.table,2)==reserve);same_pool(ref w.planned,ref near);
+    var slices::Pool planned=near;
+    w=work::empty();assert(work::start_enter(ref mut w,ref sources,0).is_ok);
+    assert(!work::start_enter(ref mut w,ref sources,0).is_ok);
+    assert(reserve!=0 && finish(ref mut w,ref mut planned,ref f.table,2,8)==reserve);same_pool(ref planned,ref near);
 }
