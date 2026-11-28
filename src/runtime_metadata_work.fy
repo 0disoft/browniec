@@ -20,7 +20,7 @@ pub struct State {
     bool[8] restored; owners::Token[16] roots; usize roots_count; bool roots_invalid;
     owners::View selected_view; slices::Ticket selected; slices::Ticket issued;
     usize capacity; usize fuel; usize result_depth; usize index; usize count;
-    usize ended; usize closed; usize dropped; usize root_index; usize slot;
+    usize ended; usize closed; usize dropped; usize root_index; usize slot; usize pool_changes;
     bool root_checked; bool drop; bool exclusive; bool active; bool done;
     u8 mode; u8 phase; runtime::Returned returned;
 }
@@ -32,7 +32,7 @@ pub fn State empty(){return State{.planned=runtime::Runtime{.authority=authority
     .call=empty_call(),.writer=writers::empty(),.moved=slices::empty_arguments(),.resumed=[none();8],.inputs=[none();8],
     .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.roots_count=0,.roots_invalid=false,
     .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,
-    .ended=0,.closed=0,.dropped=0,.root_index=0,.slot=0,.root_checked=false,.drop=false,.exclusive=false,.active=false,.done=false,
+    .ended=0,.closed=0,.dropped=0,.root_index=0,.slot=0,.pool_changes=0,.root_checked=false,.drop=false,.exclusive=false,.active=false,.done=false,
     .mode=0,.phase=0,.returned=runtime::Returned{.held=runtime::Held{.issued=none(),.view=blank(),.exclusive=false,
         .close_parent=false,.drop=false,.depth=0,.frame=0,.active=false},.resumed=[none();8],.remaining=0}};}
 fn errors::Error invalid(){return errors::make(5,0);}
@@ -70,7 +70,7 @@ pub fn Result<usize,errors::Error> start_enter(ref mut State w,runtime::Contract
         (binding.selected!=0 && binding.tags[binding.selected-1]==0)){return .err(invalid());}
     if(w.active){return .err(invalid());}
     w.active=true;w.done=false;w.mode=1;w.phase=snapshot_phase;w.index=0;w.count=0;w.capacity=capacity;w.fuel=fuel;
-    w.call=empty_call();w.call.contract=binding;
+    w.pool_changes=0;w.call=empty_call();w.call.contract=binding;
     var usize i=0;while(i<captures.len){w.call.captures[i]=captures[i];i+=1;}
     return .ok(0);
 }
@@ -80,11 +80,16 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     if(w.active){return .err(invalid());}
     w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
     w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
-    w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;
+    w.pool_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;
     w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
     return .ok(0);
+}
+// Only staged ticket mutations set bits. The pinned original is untouched.
+fn void mark_pool_slot(ref mut State w,usize slot){
+    let usize one=1;
+    w.pool_changes|=one<<slot;
 }
 fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket current){
     let usize capacity=w.capacity;
@@ -93,6 +98,7 @@ fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket curr
     };
     discard size(slices::end_prepared_close(ref plan,ref mut w.planned.owners,capacity))?;
     slices::publish_close(ref mut w.planned.pool,ref plan);
+    mark_pool_slot(w,plan.index);
     return .ok(plan.index);
 }
 fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,slices::Ticket current,usize frame){
@@ -101,6 +107,7 @@ fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,sl
     };
     let slices::Ticket restored=ticket(reborrow::prepare_restore(ref w.planned.pool,ref receipt,current,ref w.planned.owners,w.capacity))?;
     reborrow::publish_rotation(ref mut w.planned.pool,restored,receipt.parent.view);
+    mark_pool_slot(w,restored.slot);
     authority::publish_leave_child(ref mut w.planned.authority);
     return .ok(restored);
 }
@@ -121,6 +128,7 @@ fn Result<bool,errors::Error> step_writers(ref mut State w){
     };
     let bool done=writers::accept(ref mut w.writer,action);
     writers::publish(ref mut w.planned.pool,action);
+    if(action.rotated.generation!=0){mark_pool_slot(w,action.rotated.slot);}
     if(done){
         if(w.mode==1){let authority::Entry entry=authority::Entry{.call=w.writer.batch,.child=reborrow::empty(),.kind=1,.frame=w.call.frame};
             w.moved=authority::publish_call(ref mut w.planned.authority,entry);
@@ -163,7 +171,7 @@ fn Result<usize,errors::Error> enter_stage(ref mut State w){
                         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
                     };
                     let slices::Ticket issued=slices::publish_subslice(ref mut w.planned.pool,plan);
-                    w.call.issued[i]=issued;}
+                    mark_pool_slot(w,issued.slot);w.call.issued[i]=issued;}
             }w.index+=1;return .ok(0);
         }
         w.call.remaining=w.fuel-runtime::cost();w.call.active=true;w.done=true;w.active=false;return .ok(0);
@@ -268,6 +276,7 @@ fn Result<usize,errors::Error> install(ref mut State w){
         let slices::Ticket issued=w.issued;
         w.planned.pool.slots[issued.slot].generation=issued.generation;
     }
+    let usize slot=w.issued.slot;mark_pool_slot(w,slot);
     w.phase=8;w.index=16;return .ok(0);
 }
 fn Result<usize,errors::Error> drop_capture(ref mut State w){
@@ -346,7 +355,12 @@ pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State ori
 // reserve a final publication stage before calling this infallible private API.
 pub fn void publish(ref State w,ref mut runtime::State live){
     if(w.mode!=1){live.runtime.owners=w.planned.owners;}
-    live.runtime.pool=w.planned.pool;
+    var usize changed=w.pool_changes;
+    var usize slot=0;
+    while(changed!=0){
+        if((changed&1)!=0){live.runtime.pool.slots[slot]=w.planned.pool.slots[slot];}
+        changed>>=1;slot+=1;
+    }
     // CALL appends one row. RET may pop caller-side lexical children too.
     // A borrowed RET records the depth after all pops and before installing
     // the returned child, so a replaced row is included even at equal depths.
