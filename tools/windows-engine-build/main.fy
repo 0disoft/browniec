@@ -153,8 +153,10 @@ fn void typed_root_cleanup(){
     let usize full=roots::metadata_charge()+16*128;
     let usize peak=store.ledger.peak;
     assert(store.ledger.used==full && peak==full+64);
-    let usize generation=store.rows[15].generation;
-    store.rows[15].generation=generation+1;
+    let usize slot=store.rows[15].slot;
+    let usize exhausted=18446744073709551615;
+    store.next=0;
+    store.table.slots[slot].generation=exhausted;
     var roots::Drain work=switch(roots::begin_drain(ref store,ref data,ref scratch)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
@@ -168,17 +170,23 @@ fn void typed_root_cleanup(){
     }
     assert(!roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch).is_ok);
     assert(work.checked==15 && roots::snapshot(ref store,ref data).count==16 && store.ledger.used==full);
-    store.rows[15].generation=generation;
+    store.rows[15].generation=exhausted;
     assert(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch).is_ok);
     assert(work.checked==16 && roots::snapshot(ref store,ref data).count==16);
+    store.rows[15].generation=exhausted-1;
+    assert(!roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch).is_ok);
+    assert(work.remaining==16 && roots::snapshot(ref store,ref data).count==16 && store.ledger.used==full);
+    store.rows[15].generation=exhausted;
     i=16;
     while(i>0){
         let usize slot=store.rows[i-1].slot;
+        let usize generation=store.rows[i-1].generation;
         assert(switch(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch)){
             case .ok(done):{!done}case .err(_):{false}
         });
         i-=1;
         assert(!store.table.slots[slot].live && roots::snapshot(ref store,ref data).count==i);
+        assert(store.table.slots[slot].generation==if(generation==exhausted){0}else{generation+1});
         assert(store.ledger.used==roots::metadata_charge()+i*128 && store.ledger.peak==peak);
     }
     assert(switch(roots::advance_drain(ref mut work,ref mut store,ref mut data,ref mut scratch)){

@@ -603,6 +603,33 @@ fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::
     work.accounted=accounted;work.occupied=occupied;work.live=live;work.checked=i+1;
     return .ok(work.checked);
 }
+// The completed proof stays valid while this cursor exclusively owns the drain.
+// Recheck the retiring slot and charge, then drop exactly the last native root.
+fn Result<usize,Error> retire_drain_root(ref mut Drain work,ref mut State s,ref mut vec::Vec<bytes::Buffer> roots){
+    let usize i=work.remaining-1;
+    let Row row=s.rows[i];
+    let usize one=1;
+    if(row.slot>=16 || (work.occupied&(one<<row.slot))==0 || s.closing.active ||
+        !growth::settled(ref s.ledger)){return .err(.State);}
+    let owners::Owner owner=s.table.slots[row.slot];
+    if(!owner.live || owner.reading || owner.generation!=row.generation){return .err(.State);}
+    let usize charge=switch(owners::account_slot(owner,0)){
+        case .ok(v):{v}case .err(_):{return .err(.State);}
+    };
+    discard check_usage(s,work.accounted)?;
+    if(charge>work.accounted){return .err(.State);}
+    {
+        let ref bytes::Buffer buffer=vec::at<bytes::Buffer>(roots,i);
+        if(owner.length!=bytes::len(buffer) || owner.capacity!=bytes::capacity(buffer)){return .err(.State);}
+    }
+    s.table.slots[row.slot]=owners::retired(owner);
+    {let bytes::Buffer disposed=pop(roots);}
+    // Refund after destruction. The ledger check proved both subtractions.
+    s.ledger.used-=charge;s.ledger.engine_used-=charge;
+    s.rows[i]=blank();
+    work.accounted-=charge;work.occupied^=one<<row.slot;work.remaining=i;
+    return .ok(i);
+}
 pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
     ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> scratch){
     if(work.remaining!=vec::len<bytes::Buffer>(roots) || work.remaining>16 ||
@@ -613,9 +640,11 @@ pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
         return .ok(false);
     }
     if(work.remaining!=0){
-        discard destroy(s,roots,scratch,work.remaining-1)?;
-        work.remaining-=1;return .ok(false);
+        discard retire_drain_root(work,s,roots)?;
+        return .ok(false);
     }
+    if(work.accounted!=0 || work.occupied!=0){return .err(.State);}
+    discard check_usage(s,0)?;
     let usize released=switch(growth::release_metadata(metadata_charge(),ref mut s.ledger)){
         case .ok(v):{v}case .err(_):{return .err(.State);}
     };

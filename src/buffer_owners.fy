@@ -94,12 +94,14 @@ pub fn Result<Token,Error> create(ref mut Table table,ref bytes::Buffer buffer) 
     }
     return .err(.Owners);
 }
+// Exhausted generations retire a slot permanently rather than wrapping.
+pub fn Owner retired(Owner owner){
+    let usize generation=if(owner.generation==18446744073709551615){0}else{owner.generation+1};
+    return Owner{.generation=generation,.live=false,.length=0,.capacity=0,.reading=false};
+}
 pub fn Result<usize,Error> release(ref mut Table table,Token token) {
     let Owner owner=writable(table,token)?;
-    table.slots[token.slot].live=false;
-    table.slots[token.slot].length=0;table.slots[token.slot].capacity=0;
-    // Exhausted generations retire a slot permanently rather than wrapping.
-    table.slots[token.slot].generation=if(owner.generation==18446744073709551615){0}else{owner.generation+1};
+    table.slots[token.slot]=retired(owner);
     return .ok(token.slot);
 }
 fn Result<usize,Error> address(ref Table table,Token token,usize index,ref bytes::Buffer buffer) {
