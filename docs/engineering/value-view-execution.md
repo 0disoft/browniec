@@ -227,6 +227,9 @@ Signature scanning, typed function-plan preparation and the top-level lowering
 walk share the compile deadline. At function entry, binding authentication,
 the 16-slot view scan and the view-table reset also check and debit the same
 budget before switching the active function.
+Scalar formals charge their binding write. Borrowed formals use the same
+budget for view authentication, free-slot selection and descriptor
+publication. Owning formals check the budget when marking the slot live.
 At function exit the view scan and the write of the instruction and register
 end indices also use that budget. A stop before the write leaves both indices
 untouched.

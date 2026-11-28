@@ -149,16 +149,17 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
     unit.body.registers=start+arity;i=0;
     while(i<arity){let usize p=f*8+i;let usize r=start+i;let usize id=plan.parameters[p]-1;
         if(id==65){
-            let usize view=views::formal(unit,ref mut state.views,f,i,signatures.param_begins[p])?;
+            let usize view=views::formal_with_budget(unit,ref mut state.views,f,i,signatures.param_begins[p],deadline,fuel)?;
             let usize index=bindings::declare_view_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],view,false,deadline,fuel)?;
         }else if(unit.catalog.nodes[id].kind==1){
+            discard budget::visit(fuel,deadline,signatures.param_begins[p])?;
             let u8 parameter_tag=unit.catalog.nodes[id].first;
             unit.body.types[r]=parameter_tag;unit.body.slots[r]=false;
             let usize index=locals::declare(ref mut state.names,signatures.param_begins[p],signatures.param_ends[p],r,false)?;
             state.bindings[index]=0;
         }else{
             let usize slot=bindings::allocate_with_budget(unit,state,id,signatures.param_begins[p],deadline,fuel)?;
-            let usize live=bindings::initialize(unit,state,slot,signatures.param_begins[p])?;
+            discard bindings::initialize_with_budget(unit,state,slot,signatures.param_begins[p],deadline,fuel)?;
             let usize index=bindings::declare_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id,false,deadline,fuel)?;
             unit.body.types[r]=0;unit.body.slots[r]=false;unit.parameters[r]=byte(slot+1);
         }i+=1;

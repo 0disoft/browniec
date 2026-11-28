@@ -857,7 +857,7 @@ fn void typed_parameter_name_budget(){
 
     var usize entry_fuel=budget::limit();
     assert(bindings::enter_function_with_budget(ref unit,ref mut state,0,at,0,ref mut entry_fuel).is_ok);
-    fuel=proof+lookup+8+budget::limit()-entry_fuel;
+    fuel=proof+lookup+8+budget::limit()-entry_fuel+2;
     assert(formals::begin_with_budget(ref mut unit,ref mut state,source,ref table,ref plan,0,0,ref mut fuel).is_ok);
     assert(fuel==0 && state.names.count==2 && unit.body.registers==2 && unit.body.arities[0]==2);
 }
@@ -1852,6 +1852,44 @@ fn void typed_view_capture_budget(){
     assert(fuel==0 && unit.body.count==before+1 && unit.body.code[before*8]==107);
     assert(state.live==1 && state.views.names[0]==1 && state.views.reserved==2 &&
         view_bindings::local_roots(ref state.views,2)==1);
+}
+
+fn void typed_view_formal_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;unit.body.arities[0]=1;unit.body.registers=1;
+    var view_bindings::State state=view_bindings::empty();
+    state.reserved=1;
+    let view_bindings::State before=state;
+    var view_bindings::Auth auth=view_bindings::auth(at,true);
+    var budget::State meter=budget::empty();var usize proof=0;
+    while(!auth.done){
+        assert(budget::reset(ref mut meter,at).is_ok);
+        assert(view_bindings::advance_program_auth(ref unit,ref state,ref mut auth,ref mut meter).is_ok);
+        proof+=1;
+    }
+    let usize exact=proof+3;
+    var usize fuel=exact-1;
+    assert(switch(view_bindings::formal_with_budget(ref mut unit,ref mut state,0,0,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==0 && unit.parameters[0]==0 && view_bindings::same(ref state,ref before));
+
+    fuel=exact;
+    unsafe{bc_typed_test_expire_on_read(deadline,proof+3);};
+    let bool expired=switch(view_bindings::formal_with_budget(ref mut unit,ref mut state,0,0,at,deadline,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}
+    };
+    unsafe{bc_typed_test_restore_clock();};
+    assert(expired && fuel==1 && unit.parameters[0]==0 && view_bindings::same(ref state,ref before));
+
+    fuel=exact;
+    assert(switch(view_bindings::formal_with_budget(ref mut unit,ref mut state,0,0,at,0,ref mut fuel)){
+        case .ok(id):{id==1}case .err(_):{false}
+    });
+    assert(fuel==0 && unit.parameters[0]==18 && state.origins[1]==17 && state.reserved==1 && unit.body.count==0);
 }
 
 fn void typed_view_return_budget(){
@@ -3035,6 +3073,7 @@ fn i32 main(){
     typed_scalar_materialization_budget();
     typed_scalar_read_budget();
     typed_view_capture_budget();
+    typed_view_formal_budget();
     typed_view_return_budget();
     typed_view_discard_budget(false);
     typed_view_discard_budget(true);

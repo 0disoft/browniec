@@ -342,11 +342,17 @@ fn void forget(ref mut State state,usize id){state.origins[id]=0;state.sets[id]=
 // Parent installs register starts/arities first; this emits no executable IR.
 pub fn Result<usize,errors::Error> formal(ref mut values::Program unit,ref mut State state,
     usize f,usize ordinal,usize at){
-    let usize checked=authenticate(unit,state,at)?;
+    var usize fuel=budget::unlimited();
+    return formal_with_budget(unit,state,f,ordinal,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> formal_with_budget(ref mut values::Program unit,ref mut State state,
+    usize f,usize ordinal,usize at,usize deadline,ref mut usize fuel){
+    let usize checked=authenticate_with_budget(unit,state,at,deadline,fuel)?;
     if(f!=checked){return .err(invalid(at));}
     let usize r=formal_register(unit,f,ordinal,at)?;
     if(unit.parameters[r]!=0){return .err(invalid(at));}
-    let usize dst=free(state,at)?;
+    let usize dst=free_with_budget(state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
     represent(state,dst,bit(16+ordinal));unit.parameters[r]=byte(17+dst);return .ok(dst);
 }
 // Parent emits CALL114 before closing actual captures. Retaining this extra
