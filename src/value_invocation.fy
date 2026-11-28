@@ -412,7 +412,10 @@ fn Result<bool,errors::Error> advance_cleanup(ref mut Cleanup work,ref mut vec::
     }
     let ref mut roots::State store=vec::at_mut<roots::State>(stores,0);
     if(work.phase==1){
-        work.roots=switch(roots::begin_drain(store,data,scratch)){
+        let Result<roots::Drain,roots::Error> drain=if(work.views.roots.checked==16){
+            roots::resume_drain(ref work.views.roots,store,data,scratch)
+        }else{roots::begin_drain(store,data,scratch)};
+        work.roots=switch(drain){
             case .ok(v):{v}case .err(_):{return .err(errors::make(5,0));}
         };
         work.phase=2;return .ok(false);

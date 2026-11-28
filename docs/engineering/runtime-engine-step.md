@@ -248,10 +248,11 @@ records the last descriptor for each root serial. Before retirement, another
 16 calls authenticate the root table and build an owner-slot index. Each
 retirement rechecks the indexed root's identity, lease and native extent.
 It releases the shared read lease on the last alias and advances at most
-one descriptor per call. After releasing the pool metadata,
-it authenticates one owner slot and one root row per call. No Buffer is
-retired until all 16 slots, native extents and the root ledger agree. Each
-following call rechecks only the retiring owner slot, native extent and
+one descriptor per call. After releasing the pool metadata, root cleanup
+reuses that proof. It checks one remaining extent and lease per call for roots
+whose final view was absent. Without a view pool, it authenticates one owner
+slot and one root row per call. No Buffer is retired until all root extents
+and the ledger agree. Each following call rechecks the retiring slot, extent and
 ledger. It invalidates that generation, drops the last Buffer, and then
 refunds its charge. Frame teardown then retires one live frame per call in
 reverse order before releasing frame scratch. Place cleanup then clears up

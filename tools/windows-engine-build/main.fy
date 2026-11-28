@@ -4008,8 +4008,8 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,empty,1048576,0,b"")).kind==4);
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
-    // View cleanup authenticates 32 header and 16 root slots before retirement.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,150);
+    // The input root reuses the proof from closing its final view.
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,134);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);

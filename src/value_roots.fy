@@ -576,8 +576,13 @@ pub fn Result<usize,Error> drain(ref mut State s,ref mut vec::Vec<bytes::Buffer>
 }
 
 // Held by the sole coordinator with its exact native root store.
-pub struct Drain { usize remaining; usize checked; usize occupied; usize live; usize accounted; usize row_indices; }
-pub fn Drain idle_drain(){return Drain{.remaining=0,.checked=0,.occupied=0,.live=0,.accounted=0,.row_indices=0};}
+pub struct Drain {
+    usize remaining; usize checked; usize occupied; usize live; usize accounted;
+    usize row_indices; usize pending_extents;
+}
+pub fn Drain idle_drain(){
+    return Drain{.remaining=0,.checked=0,.occupied=0,.live=0,.accounted=0,.row_indices=0,.pending_extents=0};
+}
 pub fn Result<Drain,Error> begin_drain(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
     if(s.external!=0){return .err(.State);}
     var Drain work=idle_drain();
@@ -605,7 +610,10 @@ fn Result<usize,Error> check_drain_slot(ref mut Drain work,ref State s,ref vec::
     }
     // Every authenticated owner slot occurs at most once. Four bits store
     // its dense root index, with the occupied mask distinguishing vacancies.
-    if(!retiring && i<work.remaining){work.row_indices|=i<<(4*s.rows[i].slot);}
+    if(!retiring && i<work.remaining){
+        work.row_indices|=i<<(4*s.rows[i].slot);
+        work.pending_extents|=one<<i;
+    }
     work.accounted=accounted;work.occupied=occupied;work.live=live;work.checked=i+1;
     return .ok(work.checked);
 }
@@ -626,7 +634,7 @@ fn Result<usize,Error> check_read_cleanup(ref Drain work,ref State s,
     if(work.checked!=16 || work.remaining!=ready_count(s,roots,scratch)?){return .err(.State);}
     return check_usage(s,work.accounted);
 }
-pub fn Result<usize,Error> retire_read_view(ref Drain work,ref mut State s,
+pub fn Result<usize,Error> retire_read_view(ref mut Drain work,ref mut State s,
     ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,
     owners::Token token,usize start,usize length,bool last){
     discard check_read_cleanup(work,s,roots,scratch)?;
@@ -641,7 +649,10 @@ pub fn Result<usize,Error> retire_read_view(ref Drain work,ref mut State s,
             if(!owner.live || !owner.reading || owner.generation!=token.generation ||
                 owner.length!=bytes::len(root) || owner.capacity!=bytes::capacity(root) ||
                 start>owner.length || length>owner.length-start){return .err(.State);}
-            if(last){s.table.slots[token.slot].reading=false;}
+            if(last){
+                s.table.slots[token.slot].reading=false;
+                work.pending_extents&=~(one<<i);
+            }
             return .ok(i);
         }
     }
@@ -654,6 +665,31 @@ pub fn Result<usize,Error> release_read_cleanup(ref Drain work,ref mut State s,
     ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize charge){
     discard check_read_cleanup(work,s,roots,scratch)?;
     return release_external(s,charge);
+}
+
+// Shutdown only clears leases and refunds the pool charge. Neither operation
+// changes root identities, extents or the accounted owner charges.
+pub fn Result<Drain,Error> resume_drain(ref Drain proof,ref State s,
+    ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch){
+    if(s.external!=0){return .err(.State);}
+    discard check_read_cleanup(proof,s,roots,scratch)?;
+    return .ok(*proof);
+}
+// Roots without a retired final alias still need an extent and lease check
+// before any Buffer is dropped. Visit only one such root per call.
+fn Result<usize,Error> check_pending_extent(ref mut Drain work,ref State s,ref vec::Vec<bytes::Buffer> roots){
+    let usize one=1;
+    var usize i=0;
+    while(i<work.remaining && (work.pending_extents&(one<<i))==0){i+=1;}
+    if(i==work.remaining){return .err(.State);}
+    let Row row=s.rows[i];
+    if(row.slot>=16 || (work.occupied&(one<<row.slot))==0){return .err(.State);}
+    let owners::Owner owner=s.table.slots[row.slot];
+    let ref bytes::Buffer buffer=vec::at<bytes::Buffer>(roots,i);
+    if(!owner.live || owner.reading || owner.generation!=row.generation ||
+        owner.length!=bytes::len(buffer) || owner.capacity!=bytes::capacity(buffer)){return .err(.State);}
+    work.pending_extents&=~(one<<i);
+    return .ok(i);
 }
 
 // The completed proof stays valid while this cursor exclusively owns the drain.
@@ -690,6 +726,10 @@ pub fn Result<bool,Error> advance_drain(ref mut Drain work,ref mut State s,
     if(s.closed){if(work.remaining==0){return .ok(true);}return .err(.State);}
     if(work.checked<16){
         discard check_drain_slot(work,s,roots,true)?;
+        return .ok(false);
+    }
+    if(work.pending_extents!=0){
+        discard check_pending_extent(work,s,roots)?;
         return .ok(false);
     }
     if(work.remaining!=0){

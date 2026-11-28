@@ -430,7 +430,7 @@ pub fn Result<bool,Error> advance_shutdown(ref mut Shutdown work,ref mut Pool po
         if(row.live){
             let usize one=1;
             let bool last=(work.last_aliases&(one<<index))!=0;
-            switch(roots::retire_read_view(ref work.roots,store,data,scratch,row.serial,row.owner_binding,
+            switch(roots::retire_read_view(ref mut work.roots,store,data,scratch,row.serial,row.owner_binding,
                 token(row),row.start,row.length,last)){
                 case .ok(_):{}case .err(e):{return .err(root_error(e));}
             };

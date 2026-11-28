@@ -410,9 +410,35 @@ fn void shutdown_same(ref views::Pool p,ref roots::State s,ref vec::Vec<bytes::B
     assert(switch(views::advance_shutdown(ref mut closing,ref mut bad,ref mut partial,ref data,ref scratch)){
         case .ok(done):{done}case .err(_):{false}
     });
-    assert(bad.closed && partial.external==0);
-    fuel=0;assert(ok(views::shutdown(ref mut p,ref mut s,ref data,ref scratch))==0 && fuel==0);
-    assert(root_ok(roots::drain(ref mut s,ref mut data,ref mut scratch))==0 && s.ledger.used==0 && fuel==0);
+    assert(bad.closed && partial.external==0 && closing.roots.pending_extents==0);
+
+    // Leave the last root without a view so its backing still needs a check.
+    let views::Ticket early=views::Ticket{.slot=15,.generation=p.rows[15].generation};
+    let views::Ticket late=views::Ticket{.slot=31,.generation=p.rows[31].generation};
+    assert(ok(views::close(ref mut p,ref mut s,ref data,ref scratch,early,47))==1);
+    assert(ok(views::close(ref mut p,ref mut s,ref data,ref scratch,late,63))==0);
+    closing=views::begin_shutdown(ref p);
+    while(!switch(views::advance_shutdown(ref mut closing,ref mut p,ref mut s,ref data,ref scratch)){
+        case .ok(done):{done}case .err(_):{assert(false);true}
+    }){}
+    assert(closing.roots.pending_extents==32768 && s.external==0);
+    let usize charged=s.ledger.used;
+    let usize length=s.table.slots[15].length;
+    s.table.slots[15].length=0;
+    var roots::Drain drain=switch(roots::resume_drain(ref closing.roots,ref s,ref data,ref scratch)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(!roots::advance_drain(ref mut drain,ref mut s,ref mut data,ref mut scratch).is_ok);
+    assert(drain.pending_extents==32768 && vec::len<bytes::Buffer>(ref data)==16 && s.ledger.used==charged);
+    s.table.slots[15].length=length;
+    assert(switch(roots::advance_drain(ref mut drain,ref mut s,ref mut data,ref mut scratch)){
+        case .ok(done):{!done}case .err(_):{false}
+    });
+    assert(drain.pending_extents==0 && vec::len<bytes::Buffer>(ref data)==16 && s.ledger.used==charged);
+    while(!switch(roots::advance_drain(ref mut drain,ref mut s,ref mut data,ref mut scratch)){
+        case .ok(done):{done}case .err(_):{assert(false);true}
+    }){}
+    assert(s.closed && s.ledger.used==0 && vec::len<bytes::Buffer>(ref data)==0);
 }
 @test fn void full_pool_lookup_then_read_keeps_exact_fuel_and_last_alias_cleanup(){
     var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
