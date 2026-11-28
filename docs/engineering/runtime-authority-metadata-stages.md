@@ -78,7 +78,11 @@ Fuel; argument authentication and owned preparation never publish those banks.
    metadata intact.
    Reconstruction reads and updates the authority stack in the private plan
    instead of copying all 31 rows into and out of scratch on every stage.
-   The existing pool and owner kernels still use separate scratch tables.
+   Owner checks and mutations also use the private plan directly. Read-only
+   pool operations use that same plan. Individual ticket mutations that
+   require a separate loan of the owner table still use a scratch pool.
+   Child rotations validate the authority entry before editing tickets and
+   update that entry only after a successful rotation.
 3. Build the copy recipe in fresh 4096-unit stages: initialize/inspect the
    catalog, traverse up to sixteen dependency edges, lay out one node (up to
    sixteen fields), plan up to eight arguments, and cache masks/bool positions.

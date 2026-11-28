@@ -118,22 +118,38 @@ pub fn Result<slices::Arguments,owners::Error> leave_call(ref mut State state,
 pub fn Result<slices::Ticket,owners::Error> enter_child(ref mut State state,
     ref mut slices::Pool pool,slices::Ticket parent,ref owners::Table table,
     usize start,usize end,usize capacity,usize frame) {
+    let usize depth=prepare_enter_child(state,frame)?;
+    let reborrow::Loan receipt=reborrow::begin(pool,parent,table,start,end,capacity,depth)?;
+    publish_enter_child(state,receipt,frame);
+    return .ok(receipt.issued);
+}
+pub fn Result<usize,owners::Error> prepare_enter_child(ref State state,usize frame){
     let usize depth=valid(state)?;
     if(frame!=state.frame || depth>=31) { return .err(.State); }
-    let reborrow::Loan receipt=reborrow::begin(pool,parent,table,start,end,capacity,depth)?;
+    return .ok(depth);
+}
+// The caller pins the stack from preparation through the successful rotation.
+pub fn void publish_enter_child(ref mut State state,reborrow::Loan receipt,usize frame){
+    let usize depth=state.depth;
     put(state,depth,Entry { .call=handoff::empty(),.child=receipt,.kind=2,.frame=frame });state.depth=depth+1;
-    return .ok(receipt.issued);
 }
 pub fn Result<slices::Ticket,owners::Error> leave_child(ref mut State state,
     ref mut slices::Pool pool,slices::Ticket current,ref owners::Table table,usize capacity,usize frame) {
+    var reborrow::Loan receipt=prepare_leave_child(state,frame)?;
+    let slices::Ticket result=reborrow::restore(pool,ref mut receipt,current,table,capacity)?;
+    publish_leave_child(state);
+    return .ok(result);
+}
+pub fn Result<reborrow::Loan,owners::Error> prepare_leave_child(ref State state,usize frame){
     let usize depth=valid(state)?;
     if(depth==0 || frame!=state.frame) { return .err(.State); }
     let Entry entry=get(state,depth-1);
     if(entry.kind!=2) { return .err(.State); }
-    var reborrow::Loan receipt=entry.child;
-    let slices::Ticket result=reborrow::restore(pool,ref mut receipt,current,table,capacity)?;
+    return .ok(entry.child);
+}
+pub fn void publish_leave_child(ref mut State state){
+    let usize depth=state.depth;
     put(state,depth-1,unused());state.depth=depth-1;
-    return .ok(result);
 }
 
 // Invocation abort drains the authenticated pool first. Receipt corruption must

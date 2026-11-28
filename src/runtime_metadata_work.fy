@@ -86,63 +86,84 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
     return .ok(0);
 }
-fn Result<usize,errors::Error> start_writers(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table,bool entering){
+fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket current){
+    var slices::Pool pool=w.planned.pool;
+    let usize capacity=w.capacity;
+    let usize closed=size(slices::close(ref mut pool,current,ref mut w.planned.owners,capacity))?;
+    w.planned.pool=pool;return .ok(closed);
+}
+fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,slices::Ticket current,usize frame){
+    var reborrow::Loan receipt=switch(authority::prepare_leave_child(ref w.planned.authority,frame)){
+        case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
+    };
+    var slices::Pool pool=w.planned.pool;
+    let slices::Ticket restored=ticket(reborrow::restore(ref mut pool,ref mut receipt,current,ref w.planned.owners,w.capacity))?;
+    authority::publish_leave_child(ref mut w.planned.authority);
+    w.planned.pool=pool;return .ok(restored);
+}
+fn Result<usize,errors::Error> start_writers(ref mut State w,bool entering){
     var writers::State next=writers::empty();let usize count=w.count;
     let slices::Ticket[8] inputs=w.inputs;let usize frame=w.call.frame;let usize depth=w.call.depth;
-    if(entering){let usize begun=size(writers::start_enter(ref mut next,pool,ref inputs[..count],depth))?;}
+    if(entering){let usize begun=size(writers::start_enter(ref mut next,ref w.planned.pool,ref inputs[..count],depth))?;}
     else{let handoff::Batch batch=switch(authority::prepare_leave_call(ref w.planned.authority,frame+1)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
-    };let usize begun=size(writers::start_restore(ref mut next,pool,ref batch,ref inputs[..count]))?;}
+    };let usize begun=size(writers::start_restore(ref mut next,ref w.planned.pool,ref batch,ref inputs[..count]))?;}
     w.writer=next;return .ok(0);
 }
-fn Result<bool,errors::Error> step_writers(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<bool,errors::Error> step_writers(ref mut State w){
     var writers::State next=w.writer;
-    let bool done=switch(writers::advance(ref mut next,pool,table,w.capacity,1)){
+    let bool done=switch(writers::advance(ref mut next,ref w.planned.pool,ref w.planned.owners,w.capacity,1)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
     w.writer=next;
     if(done){
-        pool.slots=next.planned.slots;
+        w.planned.pool.slots=next.planned.slots;
         if(w.mode==1){let authority::Entry entry=authority::Entry{.call=next.batch,.child=reborrow::empty(),.kind=1,.frame=w.call.frame};
             w.moved=authority::publish_call(ref mut w.planned.authority,entry);
         }else{w.moved=next.returned;authority::publish_leave_call(ref mut w.planned.authority);}
     }return .ok(done);
 }
-fn Result<usize,errors::Error> enter_stage(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> enter_stage(ref mut State w){
     let usize arity=w.call.contract.arity;
     if(w.phase==0){
         let usize depth=size(authority::inspect(ref w.planned.authority))?;w.call.depth=depth;w.call.frame=w.planned.authority.frame;
-        let owners::View empty=pool.slots[0].view;
+        let owners::View empty=w.planned.pool.slots[0].view;
         var usize i=0;while(i<8){w.call.views[i]=empty;w.call.issued[i]=none();i+=1;}
-        i=0;while(i<16){w.call.before[i]=if(pool.slots[i].live){slices::Ticket{.slot=i,.generation=pool.slots[i].generation}}else{none()};i+=1;}
+        i=0;while(i<16){
+            let slices::Slot entry=w.planned.pool.slots[i];
+            w.call.before[i]=if(entry.live){slices::Ticket{.slot=i,.generation=entry.generation}}else{none()};
+            i+=1;
+        }
         w.phase=1;w.index=0;return .ok(0);
     }
     if(w.phase==1){
         if(w.index<arity){let usize i=w.index;let runtime::Capture c=w.call.captures[i];let u8 tag=w.call.contract.tags[i];
             if(c.ends>16 || c.close!=(c.ends!=0) || (c.ends>1 && (c.drop || w.call.contract.selected==0))){return .err(invalid());}
             if(tag==0){if(!same(c.ticket,none()) || c.close || c.drop){return .err(invalid());}}
-            else{let usize n=size(slices::length(pool,c.ticket,table,w.capacity))?;
-                let slices::Slot entry=pool.slots[c.ticket.slot];let u8 actual=entry.view.element | if(entry.exclusive){128}else{0};
+            else{let usize n=size(slices::length(ref w.planned.pool,c.ticket,ref w.planned.owners,w.capacity))?;
+                let slices::Slot entry=w.planned.pool.slots[c.ticket.slot];let u8 actual=entry.view.element | if(entry.exclusive){128}else{0};
                 if(actual!=tag || (c.drop && !c.close) || (c.ends>1 && !entry.exclusive)){return .err(invalid());}
                 var usize prior=0;while(prior<i){if(same(c.ticket,w.call.captures[prior].ticket) && c.close!=w.call.captures[prior].close){return .err(invalid());}prior+=1;}
                 w.call.views[i]=entry.view;if(entry.exclusive){let usize count=w.count;w.inputs[count]=c.ticket;w.count+=1;}
             }w.index+=1;return .ok(0);
         }
-        let usize begun=start_writers(w,pool,table,true)?;w.phase=2;return .ok(0);
+        let usize begun=start_writers(w,true)?;w.phase=2;return .ok(0);
     }
-    if(w.phase==2){if(step_writers(w,pool,table)?){w.phase=3;w.index=0;w.count=0;}return .ok(0);}
+    if(w.phase==2){if(step_writers(w)?){w.phase=3;w.index=0;w.count=0;}return .ok(0);}
     if(w.phase==3){
         if(w.index<arity){let usize i=w.index;let u8 tag=w.call.contract.tags[i];
             if(tag!=0){if((tag&128)!=0){let slices::Ticket moved=w.moved.tickets[w.count];w.call.issued[i]=moved;w.count+=1;}
                 else{let slices::Ticket parent=w.call.captures[i].ticket;let usize length=w.call.views[i].end-w.call.views[i].start;
-                    let slices::Ticket issued=ticket(slices::subslice(pool,parent,table,0,length,w.capacity))?;w.call.issued[i]=issued;}
+                    var slices::Pool pool=w.planned.pool;
+                    let slices::Ticket issued=ticket(slices::subslice(ref mut pool,parent,ref w.planned.owners,0,length,w.capacity))?;
+                    w.planned.pool=pool;w.call.issued[i]=issued;}
             }w.index+=1;return .ok(0);
         }
         w.call.remaining=w.fuel-runtime::cost();w.call.active=true;w.done=true;w.active=false;return .ok(0);
     }
     return .err(invalid());
 }
-fn Result<usize,errors::Error> return_header(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> return_header(ref mut State w){
     let usize depth=size(authority::inspect(ref w.planned.authority))?;
     let runtime::Call call=w.call;let usize arity=call.contract.arity;
     if(!call.active || arity>8 || call.depth>=31 || call.frame>=31 || depth<=call.depth ||
@@ -151,8 +172,8 @@ fn Result<usize,errors::Error> return_header(ref mut State w,ref mut slices::Poo
     if(w.mode==2){if(call.contract.selected!=0){return .err(invalid());}}
     else{
         if(call.contract.selected==0 || call.contract.selected>arity){return .err(invalid());}
-        let usize n=size(slices::length(pool,w.selected,table,w.capacity))?;
-        let slices::Slot entry=pool.slots[w.selected.slot];let owners::View expected=call.views[call.contract.selected-1];
+        let usize n=size(slices::length(ref w.planned.pool,w.selected,ref w.planned.owners,w.capacity))?;
+        let slices::Slot entry=w.planned.pool.slots[w.selected.slot];let owners::View expected=call.views[call.contract.selected-1];
         if(!root(entry.view.root,expected.root) || entry.view.element!=expected.element || entry.view.length!=expected.length ||
             entry.view.start<expected.start || entry.view.end>expected.end || entry.exclusive!=((call.contract.tags[call.contract.selected-1]&128)!=0) ||
             (!entry.exclusive && same(call.before[w.selected.slot],w.selected))){return .err(invalid());}
@@ -161,40 +182,39 @@ fn Result<usize,errors::Error> return_header(ref mut State w,ref mut slices::Poo
     }
     w.phase=1;return .ok(0);
 }
-fn Result<usize,errors::Error> restore_child(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> restore_child(ref mut State w){
     let usize depth=w.planned.authority.depth;
     if(depth<=w.call.depth+1){w.phase=2;w.index=0;w.count=0;return .ok(0);}
     let usize top=depth-1;
     if(w.planned.authority.kinds[top]!=2 || w.planned.authority.frames[top]!=w.call.frame+1){return .err(invalid());}
     let usize slot=w.planned.authority.children[top].issued.slot;if(slot>=16){return .err(invalid());}
-    let slices::Ticket current=slices::Ticket{.slot=slot,.generation=pool.slots[slot].generation};let usize frame=w.call.frame+1;
-    let usize capacity=w.capacity;
-    let slices::Ticket restored=ticket(authority::leave_child(ref mut w.planned.authority,pool,current,table,capacity,frame))?;
+    let slices::Ticket current=slices::Ticket{.slot=slot,.generation=w.planned.pool.slots[slot].generation};let usize frame=w.call.frame+1;
+    let slices::Ticket restored=restore_planned_child(w,current,frame)?;
     return .ok(0);
 }
-fn Result<usize,errors::Error> restore_argument(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
-    if(w.index==w.call.contract.arity){let usize begun=start_writers(w,pool,table,false)?;w.phase=3;return .ok(0);}
+fn Result<usize,errors::Error> restore_argument(ref mut State w){
+    if(w.index==w.call.contract.arity){let usize begun=start_writers(w,false)?;w.phase=3;return .ok(0);}
     let usize i=w.index;let u8 tag=w.call.contract.tags[i];
     if(tag!=0){let slices::Ticket issued=w.call.issued[i];if(issued.slot>=16){return .err(invalid());}
         if((tag&128)!=0){
             if(!same(w.planned.authority.tickets[w.call.depth*8+w.count],issued)){return .err(invalid());}
-            let slices::Ticket current=slices::Ticket{.slot=issued.slot,.generation=pool.slots[issued.slot].generation};
-            let usize n=size(slices::length(pool,current,table,w.capacity))?;
-            if(!view(pool.slots[issued.slot].view,w.call.views[i])){return .err(invalid());}
+            let slices::Ticket current=slices::Ticket{.slot=issued.slot,.generation=w.planned.pool.slots[issued.slot].generation};
+            let usize n=size(slices::length(ref w.planned.pool,current,ref w.planned.owners,w.capacity))?;
+            if(!view(w.planned.pool.slots[issued.slot].view,w.call.views[i])){return .err(invalid());}
             let usize count=w.count;w.inputs[count]=current;w.count+=1;
-        }else{let usize n=size(slices::length(pool,issued,table,w.capacity))?;}
+        }else{let usize n=size(slices::length(ref w.planned.pool,issued,ref w.planned.owners,w.capacity))?;}
     }w.index+=1;return .ok(0);
 }
-fn Result<usize,errors::Error> readers(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table,bool borrowed){
+fn Result<usize,errors::Error> readers(ref mut State w,bool borrowed){
     if(w.index==0){w.phase=if(borrowed){9}else{6};w.index=w.call.contract.arity;return .ok(0);}
-    w.index-=1;let usize i=w.index;let slices::Slot entry=pool.slots[i];
+    w.index-=1;let usize i=w.index;let slices::Slot entry=w.planned.pool.slots[i];
     if(entry.live && !entry.exclusive && (!borrowed || i!=w.issued.slot) &&
         !same(w.call.before[i],slices::Ticket{.slot=i,.generation=entry.generation})){
         let slices::Ticket current=slices::Ticket{.slot=i,.generation=entry.generation};
-        let usize closed=size(slices::close(pool,current,table,w.capacity))?;
+        let usize closed=close_planned(w,current)?;
     }return .ok(0);
 }
-fn Result<usize,errors::Error> captures(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> captures(ref mut State w){
     if(w.index==0){w.phase=if(w.mode==3){7}else{9};w.index=w.call.contract.arity;return .ok(0);}
     let usize i=w.index-1;let runtime::Capture c=w.call.captures[i];let u8 tag=w.call.contract.tags[i];
     if(w.mode==2 && ((c.drop && !c.close) || (tag==0 && (c.close || c.drop || !same(c.ticket,none()))))){return .err(invalid());}
@@ -208,47 +228,51 @@ fn Result<usize,errors::Error> captures(ref mut State w,ref mut slices::Pool poo
         if(pending){let usize depth=w.planned.authority.depth;
             if(c.drop || depth==0 || w.planned.authority.kinds[depth-1]!=2 || w.planned.authority.frames[depth-1]!=w.call.frame ||
                 w.planned.authority.children[depth-1].issued.slot!=current.slot){return .err(invalid());}
-            let usize frame=w.call.frame;let usize capacity=w.capacity;
-            let slices::Ticket resumed=ticket(authority::leave_child(ref mut w.planned.authority,pool,current,
-                table,capacity,frame))?;w.resumed[i]=resumed;
+            let usize frame=w.call.frame;
+            let slices::Ticket resumed=restore_planned_child(w,current,frame)?;w.resumed[i]=resumed;
             if(w.mode==3){w.ended+=1;if(w.ended<c.ends){return .ok(0);}w.restored[i]=true;}
         }else{
             if(w.mode==3 && (tag&128)!=0 && c.ends>1){return .err(invalid());}
             if(!(w.mode==3 && (tag&128)!=0 && w.exclusive && i==w.call.contract.selected-1)){
                 let usize one=1;
-                if((w.closed&(one<<current.slot))==0){let usize closed=size(slices::close(pool,current,table,w.capacity))?;w.closed|=one<<current.slot;}
+                if((w.closed&(one<<current.slot))==0){let usize closed=close_planned(w,current)?;w.closed|=one<<current.slot;}
                 w.resumed[i]=none();
             }
         }
     }
     w.ended=0;w.index-=1;return .ok(0);
 }
-fn Result<usize,errors::Error> install(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> install(ref mut State w){
     let usize chosen=w.call.contract.selected-1;w.result_depth=w.planned.authority.depth;
     if(w.exclusive){let slices::Ticket current=w.resumed[chosen];if(current.slot>=16){return .err(invalid());}
-        let owners::View parent=pool.slots[current.slot].view;
+        let owners::View parent=w.planned.pool.slots[current.slot].view;
         if(!root(parent.root,w.selected_view.root) || w.selected_view.start<parent.start || w.selected_view.end>parent.end){return .err(invalid());}
         let usize start=w.selected_view.start-parent.start;let usize end=w.selected_view.end-parent.start;let usize frame=w.call.frame;
-        let usize capacity=w.capacity;
-        let slices::Ticket issued=ticket(authority::enter_child(ref mut w.planned.authority,pool,current,table,start,end,capacity,frame))?;
-        w.issued=issued;w.resumed[chosen]=none();
+        let usize depth=size(authority::prepare_enter_child(ref w.planned.authority,frame))?;
+        var slices::Pool pool=w.planned.pool;
+        let reborrow::Loan receipt=switch(reborrow::begin(ref mut pool,current,ref w.planned.owners,start,end,w.capacity,depth)){
+            case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
+        };
+        authority::publish_enter_child(ref mut w.planned.authority,receipt,frame);
+        w.planned.pool=pool;w.issued=receipt.issued;w.resumed[chosen]=none();
     }else{
         if(w.selected.generation==18446744073709551615){return .err(invalid());}
         w.issued=slices::Ticket{.slot=w.selected.slot,.generation=w.selected.generation+1};
-        pool.slots[w.selected.slot].generation=w.issued.generation;
+        let slices::Ticket issued=w.issued;
+        w.planned.pool.slots[issued.slot].generation=issued.generation;
     }
     w.phase=8;w.index=16;return .ok(0);
 }
-fn Result<usize,errors::Error> drop_capture(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> drop_capture(ref mut State w){
     if(w.index==0){w.phase=if(w.mode==3){10}else{11};return .ok(0);}
     w.index-=1;let usize i=w.index;
     if(w.call.captures[i].drop && w.call.contract.tags[i]!=0 && (w.mode==2 || !root(w.call.views[i].root,w.selected_view.root))){
         let owners::Token token=w.call.views[i].root;let usize one=1;
         if(token.slot>=16){return .err(invalid());}
-        if((w.dropped&(one<<token.slot))==0){let usize released=size(owners::release(table,token,w.capacity))?;w.dropped|=one<<token.slot;}
+        if((w.dropped&(one<<token.slot))==0){let usize capacity=w.capacity;let usize released=size(owners::release(ref mut w.planned.owners,token,capacity))?;w.dropped|=one<<token.slot;}
     }return .ok(0);
 }
-fn Result<usize,errors::Error> drop_root(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
+fn Result<usize,errors::Error> drop_root(ref mut State w){
     if(w.roots_invalid){return .err(invalid());}
     if(w.root_index==w.roots_count){w.phase=11;return .ok(0);}
     let owners::Token token=w.roots[w.root_index];
@@ -259,20 +283,20 @@ fn Result<usize,errors::Error> drop_root(ref mut State w,ref mut slices::Pool po
         w.root_checked=true;w.slot=16;return .ok(0);
     }
     if(w.slot!=0){w.slot-=1;let usize slot=w.slot;
-        if(pool.slots[slot].live && root(pool.slots[slot].view.root,token)){
-            let slices::Ticket current=slices::Ticket{.slot=slot,.generation=pool.slots[slot].generation};
-            let usize closed=size(slices::close(pool,current,table,w.capacity))?;
+        if(w.planned.pool.slots[slot].live && root(w.planned.pool.slots[slot].view.root,token)){
+            let slices::Ticket current=slices::Ticket{.slot=slot,.generation=w.planned.pool.slots[slot].generation};
+            let usize closed=close_planned(w,current)?;
         }return .ok(0);
     }
-    let usize released=size(owners::release(table,token,w.capacity))?;
+    let usize capacity=w.capacity;let usize released=size(owners::release(ref mut w.planned.owners,token,capacity))?;
     w.root_index+=1;w.root_checked=false;return .ok(0);
 }
-fn Result<usize,errors::Error> return_stage(ref mut State w,ref mut slices::Pool pool,ref mut owners::Table table){
-    if(w.phase==0){return return_header(w,pool,table);}
-    if(w.phase==1){return restore_child(w,pool,table);}
-    if(w.phase==2){return restore_argument(w,pool,table);}
+fn Result<usize,errors::Error> return_stage(ref mut State w){
+    if(w.phase==0){return return_header(w);}
+    if(w.phase==1){return restore_child(w);}
+    if(w.phase==2){return restore_argument(w);}
     if(w.phase==3){
-        if(step_writers(w,pool,table)?){var usize i=0;var usize writer=0;
+        if(step_writers(w)?){var usize i=0;var usize writer=0;
             while(i<w.call.contract.arity){if(w.call.contract.tags[i]!=0){
                 if((w.call.contract.tags[i]&128)!=0){let slices::Ticket moved=w.moved.tickets[writer];w.resumed[i]=moved;writer+=1;}
                 else{let slices::Ticket saved=w.call.captures[i].ticket;w.resumed[i]=saved;}
@@ -280,12 +304,12 @@ fn Result<usize,errors::Error> return_stage(ref mut State w,ref mut slices::Pool
             w.phase=if(w.mode==3){6}else{5};w.index=if(w.mode==3){w.call.contract.arity}else{16};
         }return .ok(0);
     }
-    if(w.phase==5){return readers(w,pool,table,false);}
-    if(w.phase==6){return captures(w,pool,table);}
-    if(w.phase==7){return install(w,pool,table);}
-    if(w.phase==8){return readers(w,pool,table,true);}
-    if(w.phase==9){return drop_capture(w,pool,table);}
-    if(w.phase==10){return drop_root(w,pool,table);}
+    if(w.phase==5){return readers(w,false);}
+    if(w.phase==6){return captures(w);}
+    if(w.phase==7){return install(w);}
+    if(w.phase==8){return readers(w,true);}
+    if(w.phase==9){return drop_capture(w);}
+    if(w.phase==10){return drop_root(w);}
     if(w.phase==11){
         let usize price=if(w.mode==3){runtime::handoff_cost()}else{runtime::leave_cost()};
         let slices::Ticket[8] resumed=w.resumed;let usize remaining=w.fuel-price;w.returned.resumed=resumed;w.returned.remaining=remaining;
@@ -297,9 +321,8 @@ fn Result<usize,errors::Error> return_stage(ref mut State w,ref mut slices::Pool
         w.done=true;w.active=false;return .ok(0);
     }return .err(invalid());
 }
-// The authority stack is updated only in the private plan. Stage-local pool
-// and owner copies provide disjoint loans to the existing kernels. No credits
-// are carried to the next dispatch.
+// Authority and owner mutations stay inside the private plan. Only ticket
+// mutations with a sibling table loan require a stage-local pool copy.
 pub fn usize next_bound(ref State w){return 4096;}
 pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State original,ref mut budget::State allowance){
     if(!w.active || w.done || w.mode<1 || w.mode>3){return .err(invalid());}
@@ -309,13 +332,8 @@ pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State ori
             if(w.index>=31 || w.index%8!=0){w.active=false;return .err(invalid());}
             snapshot_chunk(w,ref original.runtime);return .ok(false);
         }
-        let ref slices::Pool original_pool=ref w.planned.pool;
-        let ref owners::Table original_table=ref w.planned.owners;
-        var slices::Pool pool=*original_pool;var owners::Table table=*original_table;
-        let Result<usize,errors::Error> progressed=if(w.mode==1){enter_stage(w,ref mut pool,ref mut table)}
-            else{return_stage(w,ref mut pool,ref mut table)};
+        let Result<usize,errors::Error> progressed=if(w.mode==1){enter_stage(w)}else{return_stage(w)};
         switch(progressed){case .ok(_):{}case .err(e):{w.active=false;return .err(e);}};
-        w.planned.pool=pool;w.planned.owners=table;
     }return .ok(true);
 }
 // All failure/cancellation paths discard the unpublished Work. The parent must
