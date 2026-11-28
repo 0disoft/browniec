@@ -368,19 +368,25 @@ fn Result<usize,errors::Error> terminal_carriers(ref mut values::Program unit,
             carriers|=bit(unit.body.code[offset+1] as usize);
         }pc+=1;
     }
-    var usize needed=0;pc=head;
+    var usize needed=0;var usize redirects=0;pc=head;
     while(pc<end){
         discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
         let u8 op=unit.body.code[pc*8];
         if(seen[pc] && (op==8 || op==39 || op==50 || op==82 || op==94 || op==113)){
             let ref Origins row=vec::at<Origins>(states,pc-head);let usize keep=if(op==94){bit(unit.body.code[pc*8+2] as usize)}else{0};
             let usize departing=(row.possible&carriers)^(row.possible&carriers&keep);
-            if(departing!=0){needed+=1;var usize id=0;while(id<16){if((departing&bit(id))!=0){needed+=1;}id+=1;}}
+            if(departing!=0){
+                redirects+=1;needed+=1;
+                var usize id=0;while(id<16){if((departing&bit(id))!=0){needed+=1;}id+=1;}
+            }
         }pc+=1;
     }
     if(unit.body.count>256 || needed>256-unit.body.count){return .err(errors::make(4,at));}
+    // Reserve the final scan, appended instructions and return redirects as
+    // one bounded write. No budget failure may leave a partial rewrite.
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard budget::charge(fuel,end-head+needed+redirects,unit.body.offsets[head])?;
     pc=head;while(pc<end){
-        discard budget::visit(fuel,deadline,unit.body.offsets[pc])?;
         let usize offset=pc*8;let u8 op=unit.body.code[offset];
         if(seen[pc] && (op==8 || op==39 || op==50 || op==82 || op==94 || op==113)){
             let ref Origins row=vec::at<Origins>(states,pc-head);let usize keep=if(op==94){bit(unit.body.code[offset+2] as usize)}else{0};

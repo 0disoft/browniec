@@ -45,8 +45,9 @@ be reached after its owner crossed a backedge. Once the IR converges, the compil
 completes those returns with explicit forward cleanup islands. Only recognized
 compiler carrier slots still possibly live at that terminal are added; the
 original return encoding and source offset move intact after reverse-slot
-DROP_IF_LIVE instructions. The full extra instruction capacity is checked before
-any return is redirected. Existing CLOSE/DROP instructions are preserved.
+DROP_IF_LIVE instructions. Before redirecting any return, the compiler checks
+capacity and the deadline and reserves Fuel for the final scan, each appended
+instruction and each return redirect. Existing CLOSE/DROP instructions are preserved.
 
 The compiler table remains heap-backed: at most 256 rows of 34 usize words
 (69632 payload bytes on 64-bit hosts). Its work cap is

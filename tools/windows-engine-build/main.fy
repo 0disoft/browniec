@@ -1214,6 +1214,69 @@ fn void typed_loop_origin_budget(){
     assert(fuel==0);
 }
 
+fn void typed_loop_carrier_patch_budget(){
+    let usize at=19;
+    let usize deadline=100000000;
+    let usize allowance=100000;
+    var usize exact=0;
+    var usize reads=0;
+    var usize mode=0;
+    while(mode<4){
+        var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+            .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+        unit.body.function_count=1;
+        unit.catalog.count=1;
+        unit.catalog.nodes[0]=properties::Node{.kind=4,.first=0,.second=0,.extent=0};
+        var bindings::State state=bindings::empty();
+        var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
+        var loops::State flow=loops::empty();
+        let usize reg=switch(ir::integer(ref mut unit.body,0,12,0)){
+            case .ok(v):{v}case .err(_):{assert(false);return;}
+        };
+        assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,0).is_ok);
+        assert(view_bindings::begin(ref mut unit,ref mut state.views,0,reg,reg,0).is_ok);
+        let usize head=unit.body.count;
+        assert(loops::begin(ref unit,ref mut state,ref mut paths,ref mut flow,head,false,17).is_ok);
+
+        // Both reached returns own the same compiler carrier. The input view
+        // closes before the split, so neither return pins that carrier.
+        assert(ir::raw(ref mut unit.body,109,0,0,0,at).is_ok);
+        assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+        assert(bindings::allocate(ref mut unit,ref mut state,0,at).is_ok);
+        assert(ir::raw(ref mut unit.body,115,2,0,0,at).is_ok);
+        assert(ir::raw(ref mut unit.body,88,2,1,0,at).is_ok);
+        assert(ir::raw(ref mut unit.body,20,0,0,head+6,at).is_ok);
+        let usize first=unit.body.count;
+        assert(ir::raw(ref mut unit.body,82,0,0,0,at+1).is_ok);
+        assert(ir::raw(ref mut unit.body,82,0,0,0,at+2).is_ok);
+        let usize end=unit.body.count;
+
+        var usize fuel=if(mode==0){allowance}else if(mode==1){exact-1}else{exact};
+        let usize limit=if(mode==0 || mode==2){deadline}else{0};
+        if(limit!=0){unsafe{bc_typed_test_expire_on_read(deadline,if(mode==0){allowance}else{reads});};}
+        let Result<usize,errors::Error> result=loops::infer_with_budget(ref mut unit,ref mut paths,ref flow,128,256,at,limit,ref mut fuel);
+        if(mode==0){reads=unsafe{bc_typed_test_clock_reads()};exact=allowance-fuel;}
+        if(limit!=0){unsafe{bc_typed_test_restore_clock();};}
+        if(mode==0 || mode==3){
+            assert(result.is_ok && unit.body.count==end+4);
+            assert(unit.body.code[first*8]==19 && unit.body.code[(first+1)*8]==19);
+            assert(unit.body.code[first*8+2] as usize==end && unit.body.code[(first+1)*8+2] as usize==end+2);
+            assert(unit.body.code[end*8]==115 && unit.body.code[(end+2)*8]==115);
+            assert(unit.body.code[(end+1)*8]==82 && unit.body.code[(end+3)*8]==82);
+            assert(unit.body.offsets[end+1]==at+1 && unit.body.offsets[end+3]==at+2);
+            if(mode==3){assert(fuel==0);}
+        }else{
+            assert(switch(result){case .ok(_):{false}case .err(e):{
+                if(mode==1){e.kind==4 && e.offset==at}else{e.kind==errors::deadline_kind()}
+            }});
+            assert(unit.body.count==end && unit.body.code[first*8]==82 && unit.body.code[(first+1)*8]==82);
+            // Seven visited instructions, four append writes and two redirects.
+            assert(fuel==if(mode==1){12}else{13});
+        }
+        mode+=1;
+    }
+}
+
 fn Result<bool,errors::Error> settle_loop_edge(ref mut values::Program unit,ref mut bindings::State state,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut loops::State flow,bool leave,usize deadline,ref mut usize fuel){
     if(leave){return loops::finish_with_budget(unit,state,paths,flow,128,256,19,deadline,fuel);}
@@ -3236,6 +3299,7 @@ fn i32 main(){
     typed_loop_compile_budget();
     typed_loop_post_rewind_budget();
     typed_loop_origin_budget();
+    typed_loop_carrier_patch_budget();
     typed_loop_snapshot_budget();
     typed_path_save_budget();
     typed_path_release_budget();
