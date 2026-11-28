@@ -31,6 +31,7 @@ import slice_vm as slice_vm;
 import place_dispatch as place_vm;
 import compiler as compiler;
 import value_frame_layout as frame_layout;
+import value_frames as value_frames;
 import runtime_program_memory as memory;
 import runtime_clock as clock;
 import errors as errors;
@@ -106,7 +107,7 @@ fn engine::Event settle_typed_count(ref mut engine::Engine e,usize instance,engi
     assert(first.kind==4 && first.value==0 && charged>0);
     var usize i=0;
     var engine::Event pending=first;
-    while(i<233 && pending.kind==4){
+    while(i<266 && pending.kind==4){
         pending=if(i%2==0){checked_event(engine::cancel_ready(e,instance))}
             else{checked_event(engine::step_instance(e,instance,4096))};
         i+=1;
@@ -193,6 +194,62 @@ fn void typed_root_cleanup(){
         case .ok(done):{done}case .err(_):{false}
     });
     assert(store.closed && store.ledger.used==0 && store.ledger.peak==peak);
+}
+
+fn void typed_frame_cleanup(){
+    let value_program::Program program=verified_value_program();
+    let ref frame_layout::Plan layout=value_program::layout(ref program);
+    var vec::Vec<bytes::Buffer> root_data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> data=vec::empty<bytes::Buffer>();
+    var vec::Vec<bytes::Buffer> scratch=vec::empty<bytes::Buffer>();
+    let root_growth::Limits limits=root_growth::Limits{.object=4096,.instance=1048576,.engine=1048576};
+    var usize fuel=4000000;
+    var roots::State store=switch(roots::open(ref mut root_data,ref mut root_scratch,limits,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var value_frames::State frames=switch(value_frames::open(layout,ref mut data,ref mut scratch,ref store,limits,ref mut fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let usize baseline=frames.used;
+    var usize i=0;
+    while(i<32){
+        assert(value_frames::enter(layout,ref mut frames,ref mut data,0,ref store,limits,ref mut fuel).is_ok);
+        i+=1;
+    }
+    assert(roots::drain(ref mut store,ref mut root_data,ref mut root_scratch).is_ok);
+    let usize reserved=frames.frames[31].charge;
+    let usize full=frames.used;
+    assert(full==baseline+32*reserved && frames.peak==full);
+    frames.frames[31].charge=reserved-1;
+    var value_frames::Abort work=value_frames::idle_abort();
+    assert(value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch).is_ok);
+    i=0;
+    while(i<31){
+        assert(switch(value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        assert(work.checked==i+1 && frames.depth==32 && frames.used==full);
+        i+=1;
+    }
+    assert(!value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch).is_ok);
+    assert(work.checked==31 && vec::len<bytes::Buffer>(ref data)==32 && frames.used==full);
+    frames.frames[31].charge=reserved;
+    assert(value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch).is_ok);
+    assert(work.checked==32 && frames.depth==32);
+    i=32;
+    while(i>0){
+        assert(switch(value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch)){
+            case .ok(done):{!done}case .err(_):{false}
+        });
+        i-=1;
+        assert(frames.frames[i].generation==0 && frames.depth==i && vec::len<bytes::Buffer>(ref data)==i);
+        assert(frames.used==baseline+i*reserved && frames.peak==full);
+    }
+    assert(switch(value_frames::advance_abort(ref mut work,layout,ref mut frames,ref mut data,ref mut scratch)){
+        case .ok(done):{done}case .err(_):{false}
+    });
+    assert(frames.closed && frames.used==0 && frames.peak==full && vec::len<bytes::Buffer>(ref scratch)==0);
 }
 
 fn void typed_legacy_cleanup(){
@@ -4009,7 +4066,7 @@ fn void typed_input_execution(){
     assert(checked_event(engine::prepare_value_input(ref mut e,cancelled,1048576,0,b"not returned")).kind==4);
     let engine::Event first_stop=checked_event(engine::cancel_ready(ref mut e,cancelled));
     // The input root reuses the proof from closing its final view.
-    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,134);
+    let engine::Event stopped=settle_typed_count(ref mut e,cancelled,first_stop,136);
     assert(stopped.kind==3 && stopped.value==0);
     let engine::Event empty_result=finish_typed_step(ref mut e,empty,64);
     assert(empty_result.kind==1 && empty_result.value==0 && instance_bytes(ref e)==0);
@@ -4256,6 +4313,7 @@ fn i32 main(){
     typed_retention_fuel();
     typed_scratch_reuse();
     typed_root_cleanup();
+    typed_frame_cleanup();
     typed_legacy_cleanup();
     typed_proof_classification_fuel();
     typed_catalog_fuel();

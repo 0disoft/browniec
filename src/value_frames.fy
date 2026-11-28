@@ -525,22 +525,59 @@ pub fn Result<usize,Error> leave(ref layouts::Plan plan,ref mut State state,
     {let bytes::Buffer disposed=switch(vec::pop<bytes::Buffer>(frames)){case .some(v):{v}case .none:{assert(false);bytes::empty()}};}
     state.used-=charge(width);state.frames[token.frame]=blank();state.depth-=1;return .ok(state.used);
 }
-// Failure cleanup trusts only native ledgers/owners, never guest value bytes,
-// tags, initialized masks or source-program cleanup instructions.
-pub fn Result<bool,Error> advance_abort(ref mut State state,ref mut vec::Vec<bytes::Buffer> frames,
-    ref mut vec::Vec<bytes::Buffer> scratch){
+// Failure cleanup trusts native allocation metadata and the pinned layout.
+pub struct Abort { bool started; usize checked; usize expected; usize generation; }
+pub fn Abort idle_abort(){return Abort{.started=false,.checked=0,.expected=0,.generation=0};}
+fn bool backing_matches(ref bytes::Buffer buffer,usize width){
+    return bytes::len(buffer)==width && bytes::capacity(buffer)==capacity(width);
+}
+fn Result<usize,Error> abort_frame_charge(ref layouts::Plan plan,ref State state,
+    ref vec::Vec<bytes::Buffer> frames,usize index){
+    let Frame frame=state.frames[index];
+    if(frame.generation==0 || (state.next!=0 && frame.generation>=state.next)){return .err(.State);}
+    let usize width=switch(layouts::width(plan,frame.function)){
+        case .ok(v):{v}case .err(_):{return .err(.State);}
+    };
+    if(frame.charge!=charge(width) || !backing_matches(vec::at<bytes::Buffer>(frames,index),width)){
+        return .err(.State);
+    }
+    return .ok(frame.charge);
+}
+pub fn Result<bool,Error> advance_abort(ref mut Abort work,ref layouts::Plan plan,ref mut State state,
+    ref mut vec::Vec<bytes::Buffer> frames,ref mut vec::Vec<bytes::Buffer> scratch){
     if(state.closed){return .ok(true);}
     if(state.depth>32 || state.depth!=vec::len<bytes::Buffer>(frames) ||
-        vec::len<bytes::Buffer>(scratch)!=1){return .err(.State);}
+        vec::len<bytes::Buffer>(scratch)!=1 || state.used>state.peak){return .err(.State);}
+    let usize largest=layouts::largest(plan);
+    let usize baseline=meter::metadata_charge()+charge(largest);
+    if(!work.started){
+        if(!backing_matches(vec::at<bytes::Buffer>(scratch,0),largest) ||
+            baseline>state.used || (state.depth==0 && baseline!=state.used)){return .err(.State);}
+        work.expected=baseline;work.started=true;
+        return .ok(false);
+    }
+    if(work.checked<state.depth){
+        let usize index=work.checked;
+        let usize reserved=abort_frame_charge(plan,state,frames,index)?;
+        let usize generation=state.frames[index].generation;
+        if(generation<=work.generation || work.expected>state.used ||
+            reserved>state.used-work.expected){return .err(.State);}
+        let usize total=work.expected+reserved;
+        if(index+1==state.depth && total!=state.used){return .err(.State);}
+        work.expected=total;work.generation=generation;work.checked=index+1;
+        return .ok(false);
+    }
+    if(work.expected!=state.used){return .err(.State);}
     if(state.depth!=0){
         let usize frame=state.depth-1;
-        let usize reserved=state.frames[frame].charge;
-        if(reserved>state.used){return .err(.State);}
+        let usize reserved=abort_frame_charge(plan,state,frames,frame)?;
+        if(state.used<baseline || reserved>state.used-baseline){return .err(.State);}
         discard vec::pop<bytes::Buffer>(frames);
-        state.frames[frame]=blank();state.depth=frame;state.used-=reserved;
+        state.frames[frame]=blank();state.depth=frame;state.used-=reserved;work.expected-=reserved;
         var usize i=0;while(i<16){state.order[frame*16+i]=0;i+=1;}
         return .ok(false);
     }
+    if(state.used!=baseline || !backing_matches(vec::at<bytes::Buffer>(scratch,0),largest)){return .err(.State);}
     discard vec::pop<bytes::Buffer>(scratch);
     state.used=0;state.closed=true;
     return .ok(true);

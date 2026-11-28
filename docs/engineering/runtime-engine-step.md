@@ -254,8 +254,10 @@ whose final view was absent. Without a view pool, it authenticates one owner
 slot and one root row per call. No Buffer is retired until all root extents
 and the ledger agree. Each following call rechecks the retiring slot, extent and
 ledger. It invalidates that generation, drops the last Buffer, and then
-refunds its charge. Frame teardown then retires one live frame per call in
-reverse order before releasing frame scratch. Place cleanup then clears up
+refunds its charge. Frame teardown checks scratch and the live frame
+backings against the pinned layout, one per call. It verifies the exact
+ledger before retiring one frame per call in reverse order and releasing
+scratch last. Place cleanup then clears up
 to 256 words per call and preserves the format prefix. Legacy loan cleanup
 validates one slot per call before closing any ticket, retires validated
 tickets in reverse order, and clears one frame's binding and receipt maps per
