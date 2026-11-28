@@ -3720,6 +3720,12 @@ fn i32 main(){
     typed_policy_working(18,false,selection);
     typed_policy_working(19,true,terminal_loop);
     typed_policy_working(20,false,terminal_loop);
+    let ref u8[] operand_first=b"module main;fn i32 main(ref u8[] data){var i32 n=if(data.len==0){42}else{77};n=if(data.len==1){43}else{n};return n;}";
+    let ref u8[] paths_first=b"module main;fn i32 main(ref u8[] data){if(data.len==0){return 42;}return if(data.len==1){43}else{77};}";
+    typed_policy_working(17,true,operand_first);
+    typed_policy_working(18,false,operand_first);
+    typed_policy_working(17,true,paths_first);
+    typed_policy_working(18,false,paths_first);
     typed_origin_fuel();
     typed_origin_deadline();
     typed_retention_fuel();

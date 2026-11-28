@@ -54,11 +54,11 @@ def verify():
     write('leaf-depth-policy.json', {**policy, 'compile': {**policy['compile'], 'depth': 1}})
     write('register-policy.json', {**policy, 'compile': {**policy['compile'], 'registers_per_function': 1}})
     branch_working = 8 * 2336
-    diagnostic_working = 8 * (15008 + 7432) + 2 * branch_working
+    diagnostic_working = 8 * (15008 + 7432) + 3 * branch_working
     for profile, working in [
         ('loop', branch_working + 8 * 272), ('branch', branch_working),
         ('diagnostic', diagnostic_working), ('block', 2 * branch_working),
-        ('terminal-loop', diagnostic_working + branch_working),
+        ('terminal-loop', diagnostic_working),
     ]:
         for case, limit in [('exact', working), ('short', working - 1)]:
             write(f'{profile}-working-{case}.json', {

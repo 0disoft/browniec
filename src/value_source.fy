@@ -1199,12 +1199,10 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
     let usize at=s.begin;var bool terminal=false;
     let usize deadline=compile_budget.deadline;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
-    if(diagnose_tail){
-        // Only a block can contain the transfer that makes an operand terminal.
-        // Let actual lowering report malformed tokens in their normal order.
-        let bool needs_entry=context::condition_has_block(source,s,deadline,ref mut compile_budget.fuel)?;
-        if(needs_entry){discard branches::save_with_budget(ref mut entry,state,at,compile_budget.deadline,compile_budget.working,ref mut compile_budget.fuel)?;}
-    }
+    // Only a block can contain the transfer that makes an operand terminal.
+    let usize parent=if(diagnose_tail){
+        save_control_entry(compile_budget,source,s,state,paths,ref mut entry)?
+    }else{compile_budget.working};
     if(word(source,s,b"let") || word(source,s,b"var")){
         terminal=declaration(compile_budget,source,s,unit,state,table,plan,paths,flow,staged)?==64;
     }else if(context::assignment_ahead_with_budget(source,s,deadline,ref mut compile_budget.fuel)?){
@@ -1224,6 +1222,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
                 discard diagnose_after_return(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,result,value,at)?;
             }
             discard emit_return(compile_budget,unit,state,result,value,at)?;
+            compile_budget.working=parent;
             return .ok(walk::outcome(true,false));
         }
         terminal=true;
@@ -1243,6 +1242,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         }else{
             if(yields && s.kind==125 && !value.nothing){
                 discard context::publish(unit,state,output,value,at,deadline,ref mut compile_budget.fuel)?;
+                compile_budget.working=parent;
                 return .ok(walk::outcome(false,true));
             }
             if(!value.nothing){
@@ -1256,6 +1256,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut LowerBudget com
         discard branches::select_with_budget(unit,state,ref entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
         discard diagnose_unreachable_tail(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged)?;
     }
+    compile_budget.working=parent;
     return .ok(walk::outcome(terminal,false));
 }
 fn Result<bool,errors::Error> scope_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
