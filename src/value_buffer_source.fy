@@ -96,25 +96,25 @@ pub fn Result<context::Value,errors::Error> empty_raw(ref mut values::Program un
     let usize id=construction::empty_buffer(unit,state,type,at)?;return .ok(context::owned(type,id));
 }
 pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program unit,ref mut bindings::State state,
-    u8 op,Reference first,Reference second,usize index,usize value,usize exact,usize at){
+    u8 op,Reference first,Reference second,usize index,usize value,usize exact,usize at,usize deadline,ref mut usize fuel){
     if(op==104){let usize ended=end(state,second,at)?;}
     let usize ended=end(state,first,at)?;var context::Value result=context::nothing();
     if(op==99 || op==100){
-        let usize type=context::intern(unit,1,if(op==99){12}else{10},0,at)?;
-        let usize register=ops::scalar(unit,state,op,first.slot,index,at)?;
+        let usize type=context::intern_with_budget(unit,1,if(op==99){12}else{10},0,at,deadline,fuel)?;
+        let usize register=ops::scalar_with_budget(unit,state,op,first.slot,index,at,deadline,fuel)?;
         result=context::scalar(type,register);
-    }else if(op==101){let usize emitted=ops::write(unit,state,first.slot,index,value,at)?;}
+    }else if(op==101){let usize emitted=ops::write_with_budget(unit,state,first.slot,index,value,at,deadline,fuel)?;}
     else{
-        let usize success=context::intern(unit,1,12,0,at)?;
-        let usize failure=context::intern(unit,1,10,0,at)?;
-        let usize type=context::intern(unit,6,context::byte(success),context::byte(failure),at)?;
+        let usize success=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;
+        let usize failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;
+        let usize type=context::intern_with_budget(unit,6,context::byte(success),context::byte(failure),at,deadline,fuel)?;
         let context::Value expected=context::expected(context::owned(type,0),exact,at)?;
-        let usize id=ops::grow(unit,state,op,type,first.slot,if(op==104){second.slot}else{value},at)?;
+        let usize id=ops::grow_with_budget(unit,state,op,type,first.slot,if(op==104){second.slot}else{value},at,deadline,fuel)?;
         result=context::owned(type,id);
     }
-    if(op==112){discard bindings::close_view(unit,state,value,at)?;}
-    if(op==104 && second.temporary){let usize dropped=bindings::drop(unit,state,second.slot,at)?;}
-    if(first.temporary){let usize dropped=bindings::drop(unit,state,first.slot,at)?;}
+    if(op==112){discard bindings::close_view_with_budget(unit,state,value,at,deadline,fuel)?;}
+    if(op==104 && second.temporary){let usize dropped=bindings::drop_with_budget(unit,state,second.slot,at,deadline,fuel)?;}
+    if(first.temporary){let usize dropped=bindings::drop_with_budget(unit,state,first.slot,at,deadline,fuel)?;}
     return if(op==99 || op==100){.ok(result)}else{context::expected(result,exact,at)};
 }
 
@@ -137,20 +137,20 @@ fn Result<bool,errors::Error> service_finish_with_budget(ref mut values::Program
     if(phase==1){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=10;w.request=0;return .ok(false);}
     if(phase==2){let usize ended=end(state,w.first,at)?;w.phase=3;w.request=0;return .ok(false);}
     if(phase==3){if(w.op==99 || w.op==100){w.type=context::intern_with_budget(unit,1,if(w.op==99){12}else{10},0,at,deadline,fuel)?;w.phase=4;}
-        else if(w.op==101){let usize emitted=ops::write(unit,state,w.first.slot,w.index,w.value,at)?;w.phase=8;}
+        else if(w.op==101){let usize emitted=ops::write_with_budget(unit,state,w.first.slot,w.index,w.value,at,deadline,fuel)?;w.phase=8;}
         else{w.success=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;w.phase=5;}w.request=0;return .ok(false);}
-    if(phase==4){let usize reg=ops::scalar(unit,state,w.op,w.first.slot,w.index,at)?;w.result=context::scalar(w.type,reg);w.phase=8;w.request=0;return .ok(false);}
+    if(phase==4){let usize reg=ops::scalar_with_budget(unit,state,w.op,w.first.slot,w.index,at,deadline,fuel)?;w.result=context::scalar(w.type,reg);w.phase=8;w.request=0;return .ok(false);}
     if(phase==5){w.failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=6;w.request=0;return .ok(false);}
     if(phase==6){w.type=context::intern_with_budget(unit,6,context::byte(w.success),context::byte(w.failure),at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
     if(phase==7){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=11;w.request=0;return .ok(false);}
     if(phase==10){let usize id=construction::empty_buffer(unit,state,w.type,at)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}
-    if(phase==11){let usize id=ops::grow(unit,state,w.op,w.type,w.first.slot,if(w.op==104){w.second.slot}else{w.value},at)?;w.result=context::owned(w.type,id);w.phase=8;w.request=0;return .ok(false);}
+    if(phase==11){let usize id=ops::grow_with_budget(unit,state,w.op,w.type,w.first.slot,if(w.op==104){w.second.slot}else{w.value},at,deadline,fuel)?;w.result=context::owned(w.type,id);w.phase=8;w.request=0;return .ok(false);}
     if(phase==8){
-        if(w.op==112){discard bindings::close_view(unit,state,w.value,at)?;}
-        if(w.op==104 && w.second.temporary){discard bindings::drop(unit,state,w.second.slot,at)?;}
+        if(w.op==112){discard bindings::close_view_with_budget(unit,state,w.value,at,deadline,fuel)?;}
+        if(w.op==104 && w.second.temporary){discard bindings::drop_with_budget(unit,state,w.second.slot,at,deadline,fuel)?;}
         w.phase=9;w.request=0;return .ok(false);
     }
-    if(phase==9){if(w.first.temporary){let usize dropped=bindings::drop(unit,state,w.first.slot,at)?;}w.phase=12;w.request=0;return .ok(false);}
+    if(phase==9){if(w.first.temporary){let usize dropped=bindings::drop_with_budget(unit,state,w.first.slot,at,deadline,fuel)?;}w.phase=12;w.request=0;return .ok(false);}
     if(phase==12){if(w.op!=99 && w.op!=100){w.result=context::expected(w.result,w.exact,at)?;}w.done=true;w.request=0;return .ok(true);}return .err(errors::make(5,at));
 }
 fn Result<context::Value,errors::Error> drain(ref mut values::Program unit,ref mut bindings::State state,

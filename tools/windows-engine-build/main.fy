@@ -33,6 +33,7 @@ import value_source_propagation as propagation;
 import value_source_ops as value_ops;
 import value_source_calls as calls;
 import value_buffer_source as buffers;
+import value_buffer_source_ops as buffer_ops;
 import value_buffer_copy_source as buffer_copy;
 import ir as ir;
 import verifier as verifier;
@@ -1978,7 +1979,6 @@ fn void typed_buffer_finish_budget(){
     let usize deadline=100000000;
     let usize proof=34*1024+66*16;
     let usize empty_cost=3*batch+proof+2;
-    let usize len_cost=7*batch+proof+3;
     var usize fuel=empty_cost-1;
     assert(switch(buffers::empty_with_budget(ref mut unit,ref mut state,64,19,0,ref mut fuel)){
         case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==19}
@@ -2004,6 +2004,8 @@ fn void typed_buffer_finish_budget(){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     let usize reads=state.reads;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,19);
+    let usize len_cost=7*batch+2*proof+3+2*auth+2;
     fuel=len_cost;
     unsafe{bc_typed_test_expire_on_read(deadline,2);};
     let Result<context::Value,errors::Error> expired_len=buffers::finish_with_budget(
@@ -2015,6 +2017,54 @@ fn void typed_buffer_finish_budget(){
     assert(buffers::finish_with_budget(
         ref mut unit,ref mut state,99,loan,buffers::none(),0,0,64,19,0,ref mut fuel).is_ok);
     assert(fuel==0 && unit.body.count==3 && state.reads==0 && state.live==0);
+}
+
+fn Result<usize,errors::Error> buffer_operation(ref mut values::Program unit,ref mut bindings::State state,
+    u8 op,usize at,usize deadline,ref mut usize fuel){
+    if(op==100){return buffer_ops::scalar_with_budget(unit,state,op,0,0,at,deadline,fuel);}
+    if(op==101){return buffer_ops::write_with_budget(unit,state,0,0,1,at,deadline,fuel);}
+    return buffer_ops::grow_with_budget(unit,state,op,3,0,1,at,deadline,fuel);
+}
+
+fn void typed_buffer_publication_budget(u8 op){
+    var values::Program unit=values::Program{.body=ir::empty(),.catalog=properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    unit.body.function_count=1;
+    var bindings::State state=bindings::empty();
+    let usize at=19;
+    assert(context::intern(ref mut unit,4,0,0,at).is_ok);
+    assert(context::intern(ref mut unit,1,12,0,at).is_ok);
+    assert(context::intern(ref mut unit,1,10,0,at).is_ok);
+    assert(context::intern(ref mut unit,6,1,2,at).is_ok);
+    assert(bindings::enable_results(ref unit,ref mut state,at).is_ok);
+    assert(value_ops::empty_buffer(ref mut unit,ref mut state,0,at).is_ok);
+    assert(ir::integer(ref mut unit.body,0,12,at).is_ok);
+    assert(ir::integer(ref mut unit.body,42,10,at).is_ok);
+    let usize before=unit.body.count;
+    let usize auth=capture_auth_checkpoints(ref unit,ref state,at);
+    let usize commit=if(op==102){3}else{1};
+    let usize cost=auth+34*1024+66*16+(if(op==102){16}else{0})+commit;
+    var usize fuel=cost-1;
+    assert(switch(buffer_operation(ref mut unit,ref mut state,op,at,0,ref mut fuel)){
+        case .ok(_):{false}case .err(e):{e.kind==4 && e.offset==at}
+    });
+    assert(fuel==(if(op==102){1}else{0}) && unit.body.count==before && unit.body.code[before*8]==0);
+    assert(unit.body.registers==2 && unit.types[1]==0 && state.next==1 && state.live==1 && state.pending==0);
+
+    let usize deadline=100000000;
+    fuel=cost;
+    unsafe{bc_typed_test_expire_on_read(deadline,auth+34+66+(if(op==102){2}else{1}));};
+    let Result<usize,errors::Error> expired=buffer_operation(ref mut unit,ref mut state,op,at,deadline,ref mut fuel);
+    unsafe{bc_typed_test_restore_clock();};
+    assert(switch(expired){case .ok(_):{false}case .err(e):{e.kind==errors::deadline_kind()}});
+    assert(fuel==commit && unit.body.count==before && unit.body.code[before*8]==0);
+    assert(unit.body.registers==2 && unit.types[1]==0 && state.next==1 && state.live==1 && state.pending==0);
+
+    fuel=cost;
+    assert(buffer_operation(ref mut unit,ref mut state,op,at,0,ref mut fuel).is_ok);
+    assert(fuel==0 && unit.body.count==before+1 && unit.body.code[before*8]==op);
+    if(op==100){assert(unit.body.registers==3 && unit.body.types[2]==10);}
+    if(op==102){assert(unit.types[1]==4 && state.next==2 && state.live==3 && state.pending==2);}
 }
 
 fn void typed_view_effect_budget(bool range){
@@ -2508,6 +2558,9 @@ fn i32 main(){
     typed_call_owned_handoff_budget(false);
     typed_call_owned_handoff_budget(true);
     typed_buffer_finish_budget();
+    typed_buffer_publication_budget(100);
+    typed_buffer_publication_budget(101);
+    typed_buffer_publication_budget(102);
     typed_view_effect_budget(true);
     typed_view_effect_budget(false);
     typed_view_scalar_publication_budget();

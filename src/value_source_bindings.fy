@@ -184,7 +184,17 @@ pub fn Result<usize,errors::Error> initialize_with_budget(ref values::Program un
     if(id>=state.next || !values::slot(unit,id,state.names.function) ||
         ((state.live|state.maybe)&bit(id))!=0){return .err(invalid(at));}
     discard budget::visit(fuel,deadline,at)?;
-    state.live|=bit(id);result_pending(unit,state,id);return .ok(id);
+    initialize_admitted(unit,state,id);
+    return .ok(id);
+}
+fn void initialize_admitted(ref values::Program unit,ref mut State state,usize id){
+    state.live|=bit(id);result_pending(unit,state,id);
+}
+// The caller proves the type, open owner slot, and its defining instruction.
+pub fn usize define_admitted(ref mut values::Program unit,ref mut State state,usize exact_type){
+    let usize id=allocate_admitted(unit,state,exact_type);
+    initialize_admitted(unit,state,id);
+    return id;
 }
 pub fn Result<usize,errors::Error> enter_function(ref values::Program unit,ref mut State state,usize function,usize at){
     let usize checked=header(unit,state,at)?;
@@ -424,7 +434,11 @@ pub fn Result<usize,errors::Error> settle_call_capture(ref mut values::Program u
 // definite values retain DROP90. Neither path changes operation prices.
 pub fn Result<usize,errors::Error> drop(ref mut values::Program unit,ref mut State state,usize id,usize at){
     var usize fuel=budget::unlimited();
-    return drop_value(unit,state,id,false,at,0,ref mut fuel);
+    return drop_with_budget(unit,state,id,at,0,ref mut fuel);
+}
+pub fn Result<usize,errors::Error> drop_with_budget(ref mut values::Program unit,ref mut State state,
+    usize id,usize at,usize deadline,ref mut usize fuel){
+    return drop_value(unit,state,id,false,at,deadline,fuel);
 }
 pub fn Result<usize,errors::Error> discard_with_budget(ref mut values::Program unit,ref mut State state,
     usize id,usize at,usize deadline,ref mut usize fuel){

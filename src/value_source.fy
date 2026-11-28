@@ -102,7 +102,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
             if(view_source::reference(argument)){
                 discard lexer::punctuation(source,s,41)?;
                 let usize view=view_source::capture_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-                return buffers::finish_raw(unit,state,112,first,buffers::none(),0,view,exact,at);
+                return buffers::finish_raw(unit,state,112,first,buffers::none(),0,view,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);
             }
             second=buffers::begin(unit,state,argument,false,at)?;
         }else{
@@ -129,7 +129,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut LowerBudget com
     let usize close=lexer::punctuation(source,s,41)?;
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
     if(op==106){return view_source::begin_with_budget(unit,state,first,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-    return buffers::finish_raw(unit,state,op,first,second,index,value,exact,at);
+    return buffers::finish_raw(unit,state,op,first,second,index,value,exact,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 
 fn Result<context::Value,errors::Error> expression_raw(ref mut LowerBudget compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -1739,7 +1739,7 @@ fn Result<context::Value,errors::Error> finish_buffer_method(ref mut LowerBudget
         return buffers::finish_with_budget(unit,state,op,loan,buffers::none(),0,0,64,at,compile_budget.deadline,ref mut compile_budget.fuel);
     }
     if(op==105){return buffer_copy::finish_raw(unit,state,paths,flow,loan,64,at,compile_budget.deadline,ref mut compile_budget.fuel);}
-    return buffers::finish_raw(unit,state,op,loan,buffers::none(),0,0,64,at);
+    return buffers::finish_raw(unit,state,op,loan,buffers::none(),0,0,64,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 fn Result<u8,errors::Error> parse_buffer_method_raw(ref u8[] source,ref mut lexer::State s,bool bottom){
     let usize at=s.begin;
@@ -1936,5 +1936,5 @@ fn Result<context::Value,errors::Error> buffer_scalar_raw(ref mut LowerBudget co
     if(argument.bottom){let usize close=lexer::punctuation(source,s,41)?;return .ok(context::bottom());}
     let usize register=context::as_scalar_with_budget(unit,state,argument,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     let usize close=lexer::punctuation(source,s,41)?;
-    return buffers::finish_raw(unit,state,op,first,buffers::none(),if(op==100){register}else{0},if(op==100){0}else{register},exact,at);
+    return buffers::finish_raw(unit,state,op,first,buffers::none(),if(op==100){register}else{0},if(op==100){0}else{register},exact,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
