@@ -18,6 +18,9 @@ import argument_source_work as endpoints;
 import slice_capture_source_work as slices;
 import array_source as array_owners;
 import array_result_source as array_results;
+import reference_call_source as reference_calls;
+import slice_result_call_source as result_calls;
+import slice_result_dependency_work as dependencies;
 import lexer_work as tokens;
 import ir as ir;
 import types as types;
@@ -307,12 +310,47 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
     }
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
+    if(phase==85){
+        let calls::Frame call=bank.calls[caller];
+        let usize first=caller*8;
+        if(!result_calls::finish_step(p,ref active,signatures,ref w.arguments[first..first+call.arity],
+            ref mut bank.slice.dependency,meter)?){return .ok(false);}
+        w.value=dependencies::prepared(ref bank.slice.dependency)?;
+        w.used-=1;
+        return .ok(false);
+    }
+    if(phase==86){
+        if(!dependencies::publish_advance(p,ref mut active,ref mut bank.slice.dependency,meter)?){
+            save_environment(bank,caller,ref active);
+            return .ok(false);
+        }
+        let usize at=w.frames[caller].left;
+        let bool exclusive=(w.frames[caller].operation&128)!=0;
+        let usize value=w.frames[caller].at;
+        discard locals::declare(ref mut active,at,at,value,exclusive)?;
+        if(s.kind==91){
+            save_environment(bank,caller,ref active);
+            slice_args::begin_range(ref mut bank.slice,*s,16,value-160,exclusive,at);
+            w.frames[caller].phase=80;
+        }else{
+            w.waiting=true;w.request=3;
+            discard captured_argument(w,bank,ref active,value,false)?;
+            w.frames[caller].phase=30;
+        }
+        return .ok(false);
+    }
     if(phase==84){
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
         if(s.kind!=91 && s.kind!=44 && s.kind!=41){return .err(errors::make(3,s.begin));}
         let usize at=w.frames[caller].left;
         let bool exclusive=(w.frames[caller].operation&128)!=0;
         let usize value=w.value;
+        if(value>=160){
+            bank.slice.dependency=dependencies::publish_begin(value,at);
+            w.frames[caller].at=value;
+            w.frames[caller].phase=86;
+            return .ok(false);
+        }
         discard locals::declare(ref mut active,at,at,value,exclusive)?;
         save_environment(bank,caller,ref active);
         slice_args::begin_range(ref mut bank.slice,*s,value-128,16,exclusive,at);
@@ -323,8 +361,8 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         if(!routes::advance(source,ref active,signatures,ref mut bank.route,meter)?){return .ok(false);}
         let usize target=bank.route.target;
         if(bank.route.local!=64 || target>=signatures.count){return .err(errors::make(3,bank.route.start.begin));}
-        // Borrow-returning calls retain their established result dependency path.
-        if(signatures.return_slice_elements[target]!=0){
+        // Generic shared-byte results also allow Static and other backing kinds.
+        if(reference_calls::result(signatures,target)){
             w.frames[caller].phase=30;w.waiting=true;w.request=3;
             return .ok(false);
         }
@@ -332,14 +370,17 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         let usize depth=w.frames[caller].depth+1;
         if(w.used>=34 || depth>signatures.semantic_depth){return .err(errors::make(4,at));}
         let u8 encoded=bank.slice.encoded;
-        let usize owner=array_results::destination(signatures,target,encoded&127,
-            signatures.return_lengths[target],(encoded&128)!=0,p,active.function,at)?;
+        let u8 returned=signatures.return_slice_elements[target];
+        if(returned!=0 && returned!=encoded){return .err(errors::make(3,bank.route.start.begin));}
+        let usize destination=if(returned!=0){176}else{array_results::destination(signatures,target,encoded&127,
+            signatures.return_lengths[target],(encoded&128)!=0,p,active.function,at)?};
+        let usize zero=if(returned!=0){ir::integer(p,0,12,at)?}else{0};
         let lexer::State open=bank.slice.look;
         var calls::State child=calls::begin(ref active,open,target,at,depth);
         let usize next=w.used;
         save_call(w,bank,next,ref child);
         w.frames[next]=frame(depth,1,0);
-        w.frames[next].slot=owner+1;w.frames[next].kind=46;w.frames[next].phase=30;
+        w.frames[next].slot=destination+1;w.frames[next].kind=46;w.frames[next].phase=30;w.frames[next].jump=zero;
         w.frames[caller].left=at;w.frames[caller].operation=encoded;w.frames[caller].phase=84;
         *s=open;w.used+=1;
         return .ok(false);
@@ -430,7 +471,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     let usize caller=w.used-1;
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
-    if(phase>=79 && phase<=84){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
+    if(phase>=79 && phase<=86){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
@@ -502,6 +543,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         else if(active.request==1){if(w.used>=34){return .err(errors::make(4,s.begin));}
             let usize depth=w.frames[caller].depth+1;let u8 tag=active.tag;let usize next=w.used;
             w.frames[caller].phase=31;w.frames[next]=frame(depth,1,tag);w.frames[next].environment=caller;w.used+=1;
+        }else if(active.request==3 && slot==177){
+            bank.slice.dependency=dependencies::finish_begin(active.outer,active.names.count,
+                active.target,w.frames[caller].jump,active.at);
+            w.frames[caller].phase=85;
         }else if(active.request==2){
             w.waiting=true;w.request=3;
             if(active.sliced && active.parameter<128){

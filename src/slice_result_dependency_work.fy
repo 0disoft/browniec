@@ -41,7 +41,7 @@ fn Result<bool,errors::Error> scan(ref ir::Program p,ref locals::Table names,ref
         else{w.search+=1;}return .ok(false);}
     return .err(errors::make(5,w.at));
 }
-pub fn Result<bool,errors::Error> finish_advance(ref mut ir::Program p,ref locals::Table names,
+pub fn Result<bool,errors::Error> finish_advance(ref mut ir::Program p,
     ref locals::Table captures,ref functions::Table signatures,ref usize[] args,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(w.request!=0 || meter.last!=0){return .ok(false);}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.visits+=1;

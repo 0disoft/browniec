@@ -142,18 +142,18 @@ fn locals::Table ref_captures(){var locals::Table names=locals::empty();names.co
 }
 
 @test fn void slice_dependency_work_defers_pending_rows_and_finishes_once(){
-    var ir::Program p=slice_fixture();let locals::Table captures=slice_captures();let locals::Table names=locals::empty();
+    var ir::Program p=slice_fixture();let locals::Table captures=slice_captures();
     let functions::Table t=slice_signature();let usize[1] args=[161];
     var slice_work::State w=slice_work::finish_begin(0,captures.count,0,0,7);var budget::State meter=budget::empty();
     assert(!slice_work::prepared(ref w).is_ok && !slice_work::resume(ref mut w,0).is_ok);var usize turns=0;
     while(!w.done){assert(turns<10000);let usize visits=w.visits;let usize search=w.search;let usize index=w.index;let usize count=p.count;let u8 phase=w.phase;
         assert(budget::reset(ref mut meter,0).is_ok && budget::admit(ref mut meter,1,0).is_ok);
-        assert(slice_work::finish_advance(ref mut p,ref names,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok);
+        assert(slice_work::finish_advance(ref mut p,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok);
         assert(w.visits==visits && w.search==search && w.index==index && w.phase==phase && p.count==count);
-        assert(budget::reset(ref mut meter,0).is_ok && slice_work::finish_advance(ref mut p,ref names,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok);
+        assert(budget::reset(ref mut meter,0).is_ok && slice_work::finish_advance(ref mut p,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok);
         assert(w.visits==visits+1 && p.count-count<=1);
         if(w.request!=0){let usize total=meter.total;assert(budget::reset(ref mut meter,0).is_ok);
-            assert(slice_work::finish_advance(ref mut p,ref names,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok && meter.total==total && !slice_work::prepared(ref w).is_ok);
+            assert(slice_work::finish_advance(ref mut p,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok && meter.total==total && !slice_work::prepared(ref w).is_ok);
             var usize result=0;let usize parent=w.parent;let usize row=w.index;
             if(w.request==1){result=switch(reborrow::derived(ref mut p,parent,7)){case .ok(v):{v}case .err(_):{assert(false);0}};}
             else if(w.request==2){result=p.count;assert(ir::call(ref mut p,0,ref args,7).is_ok);}
@@ -161,7 +161,7 @@ fn locals::Table ref_captures(){var locals::Table names=locals::empty();names.co
             assert(slice_work::resume(ref mut w,result).is_ok && !slice_work::resume(ref mut w,result).is_ok);}
         turns+=1;}
     assert(slice_work::prepared(ref w).is_ok && p.count==4);let usize total=meter.total;let usize value=w.value;
-    assert(slice_work::finish_advance(ref mut p,ref names,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok && meter.total==total);
+    assert(slice_work::finish_advance(ref mut p,ref captures,ref t,ref args,ref mut w,ref mut meter).is_ok && meter.total==total);
     var locals::Table published=locals::empty();w=slice_work::publish_begin(value,7);turns=0;
     while(!w.done){assert(turns<10000);let usize size=published.count;let usize visits=w.visits;
         assert(budget::reset(ref mut meter,0).is_ok && budget::admit(ref mut meter,1,0).is_ok);

@@ -1053,12 +1053,14 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
-        let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+        let bool output=stage==45 || stage==46;
+        let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
+            else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
-        // Nested constructors resolve each nominal and field in separate batches.
-        let usize search_bound=if(stage==40 || stage==41){4096}else{1024};
+        // Nominal constructors and borrowed-return origin analysis advance before the pause point.
+        let usize search_bound=if(stage==40 || stage==41 || stage==45 || stage==46){4096}else{1024};
         var usize steps=0;
         while(statement_visits(ref e,request,stage)==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
@@ -1088,7 +1090,8 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
             let engine::CompileStatus lowered=lower_compile(ref mut e,job,progress)?;
             let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
             let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
-            let usize instance=id(engine::create_instance(ref mut e,done.program,16000000));
+            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,0,true))}
+                else{id(engine::create_instance(ref mut e,done.program,16000000))};
             let engine::Event result=event(engine::execute_once(ref mut e,instance));
             assert(result.kind==1 && result.value==77);
             destroy(ref mut e,instance);release(ref mut e,done.program);
@@ -3166,6 +3169,13 @@ fn void returned_array_slice_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] make(i32 n){return [n,0];}fn i32[2] use(ref mut i32[] a){a[0]+=1;return [a[0],39];}pub fn i32 chosen(){let result=use(ref mut make(37));return result[0]+result[1];}",44).is_ok);same_heap(before);
 }
 
+fn void returned_view_slice_argument_steps(ref Heap before){
+    let ref u8[] shared=b"module app;fn ref i32[] same(ref i32[] a){return ref a;}fn i32[2] use(ref i32[] a){return [a[0],39];}pub fn i32 chosen(){let result=use(ref same(ref same(ref [0,38,0]))[1..2]);return result[0]+result[1];}";
+    assert(pending_body_statement(1,shared,45).is_ok);same_heap(before);
+    assert(pending_body_statement(1,shared,46).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn ref mut i32[] same(ref mut i32[] a){return ref mut a;}fn i32[2] use(ref mut i32[] a){a[0]+=1;return [a[0],39];}pub fn i32 chosen(){var values=[37,0];let result=use(ref mut same(ref mut values));if(values[0]!=38){return 0;}return result[0]+result[1];}",46).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3220,6 +3230,7 @@ pub fn void run(){
     named_slice_argument_steps(ref before);
     temporary_slice_argument_steps(ref before);
     returned_array_slice_argument_steps(ref before);
+    returned_view_slice_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

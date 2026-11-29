@@ -7,6 +7,7 @@ import slice_capture_source_work as capture;
 import argument_source_work as endpoints;
 import errors as errors;
 import metadata_budget as budget;
+import slice_result_dependency_work as dependencies;
 
 // Named operands and temporary array owners share endpoint and capture work.
 // Only endpoint expressions can suspend this cursor under another CALL.
@@ -16,13 +17,13 @@ pub fn Parked empty_parked(){return Parked{.at=0,.root=16,.parent=16,.lo=0,.phas
 pub struct State {
     lexer::State original; lexer::State look; lexer::State name; tokens::State scan;
     capture::State capture; endpoints::State endpoints;
-    u8 encoded; u8 phase; bool scanning;
+    u8 encoded; u8 phase; bool scanning; dependencies::State dependency;
 }
 pub fn State begin(lexer::State s,u8 encoded){
     return State{.original=s,.look=s,.name=s,.scan=tokens::begin(s),
         .capture=capture::begin(s,1,encoded,s.begin),
         .endpoints=endpoints::begin(s,3,12,0,0,s.begin),
-        .encoded=encoded,.phase=0,.scanning=false};
+        .encoded=encoded,.phase=0,.scanning=false,.dependency=dependencies::publish_begin(0,0)};
 }
 fn void next(ref mut State w,lexer::State s,u8 phase){
     w.scan=tokens::begin(s);w.scanning=true;w.phase=phase;

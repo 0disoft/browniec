@@ -102,16 +102,29 @@ pub fn Result<usize,errors::Error> finish(ref mut ir::Program p,ref locals::Tabl
     var work::State w=work::finish_begin(names.count,captures.count,target,zero,at);
     var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,at)?;
-        let bool done=work::finish_advance(p,names,captures,signatures,args,ref mut w,ref mut meter)?;
-        if(w.request==1){let usize root=p.slice_roots[w.parent] as usize;
-            let usize site=if(ir::exclusive(p,w.parent)){reborrow::derived(p,w.parent,at)?}
-                else if(p.slice_origins[w.parent]!=0){builders::derived(p,w.parent,names.function,at)?}
-                else{ir::slice(p,root-1,at)?};let usize resumed=work::resume(ref mut w,site)?;}
-        else if(w.request==2){let usize pc=p.count;let usize value=ir::call(p,target,args,at)?;
-            let usize resumed=work::resume(ref mut w,pc)?;}
-        else if(w.request==3){let usize released=arrays::release_at(captures,p,w.index,at)?;
-            let usize resumed=work::resume(ref mut w,released)?;}
+        discard finish_step(p,captures,signatures,args,ref mut w,ref mut meter)?;
     }return work::prepared(ref w);
+}
+pub fn Result<bool,errors::Error> finish_step(ref mut ir::Program p,ref locals::Table captures,
+    ref functions::Table signatures,ref usize[] args,ref mut work::State w,ref mut budget::State meter){
+    let bool done=work::finish_advance(p,captures,signatures,args,w,meter)?;
+    let usize at=w.at;
+    if(w.request==1){
+        let usize parent=w.parent;
+        let usize root=p.slice_roots[parent] as usize;
+        let usize site=if(ir::exclusive(p,parent)){reborrow::derived(p,parent,at)?}
+            else if(p.slice_origins[parent]!=0){builders::derived(p,parent,captures.function,at)?}
+            else{ir::slice(p,root-1,at)?};
+        discard work::resume(w,site)?;
+    }else if(w.request==2){
+        let usize pc=p.count;let usize target=w.target;
+        discard ir::call(p,target,args,at)?;
+        discard work::resume(w,pc)?;
+    }else if(w.request==3){
+        let usize released=arrays::release_at(captures,p,w.index,at)?;
+        discard work::resume(w,released)?;
+    }
+    return .ok(done);
 }
 pub fn Result<usize,errors::Error> publish(ref ir::Program p,ref mut locals::Table names,usize value,usize at){
     var work::State w=work::publish_begin(value,at);var budget::State meter=budget::empty();
