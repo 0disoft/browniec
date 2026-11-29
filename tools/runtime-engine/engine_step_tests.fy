@@ -681,7 +681,7 @@ fn Result<usize,u8> pending_input_compile_lifecycle(){
 fn Result<usize,u8> pending_output_compile_lifecycle(){
     var engine::Engine e=created()?;
     let Heap idle=heap();
-    let ref u8[] source=b"module app;pub fn i32 chosen(){output::emit(ref b\"ok\");var i32 n=75;while(n<77){n+=1;}return n;}";
+    let ref u8[] source=b"module app;pub fn i32 chosen(){output::emit(ref b\"ok\");let a=[35,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,42];return a[0]+a[17];}";
     let usize cancelled=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
     let engine::CompileStatus prepared=prepare_compile(ref mut e,cancelled)?;
     let engine::CompileStatus lowering=begin_lowering(ref mut e,cancelled,prepared)?;
@@ -707,8 +707,11 @@ fn Result<usize,u8> pending_output_compile_lifecycle(){
     assert(engine::detach_compile(ref mut e,interrupted).is_ok && retained(ref e).compile_source_bytes==0);
     same_heap(ref idle);
 
+    discard cancel_output_list_plan(ref mut e,source)?;
+    same_heap(ref idle);
+
     let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
-    assert(job==interrupted+1 && !engine::step_compile(ref mut e,interrupted).is_ok);
+    assert(job==interrupted+2 && !engine::step_compile(ref mut e,interrupted).is_ok);
     let engine::CompileStatus prepared_again=prepare_compile(ref mut e,job)?;
     let engine::CompileStatus candidate=lower_compile(ref mut e,job,prepared_again)?;
     let engine::CompileStatus started=start_proof(ref mut e,job,candidate)?;
@@ -724,6 +727,28 @@ fn Result<usize,u8> pending_output_compile_lifecycle(){
     }
     destroy(ref mut e,instance);release(ref mut e,admitted.program);
     same_heap(ref idle);close(ref mut e);return .ok(0);
+}
+fn Result<usize,u8> cancel_output_list_plan(ref mut engine::Engine e,ref u8[] source){
+    let usize job=id(engine::begin_compile_output(e,selected(source)?,65536));
+    let engine::CompileStatus ready=prepare_compile(e,job)?;
+    let engine::CompileStatus lowered=lower_compile(e,job,ready)?;
+    var engine::CompileStatus progress=start_proof(e,job,lowered)?;
+    while(unsafe{bc_runtime_engine_test_compile_phase(e as ptr void)}==7){
+        progress=compile_status(engine::step_compile(e,job))?;
+        assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches<8192);
+    }
+    assert(unsafe{bc_runtime_engine_test_compile_phase(e as ptr void)}==8);
+    let usize batches=progress.batches;
+    let usize bytes=retained(e).compile_source_bytes;
+    let usize attempts=unsafe{probe_attempts()};
+    progress=compile_status(engine::step_compile(e,job))?;
+    assert(compile_state(progress.state)==7 && progress.batches==batches+1 && progress.program==0);
+    assert(unsafe{bc_runtime_engine_test_compile_phase(e as ptr void)}==8);
+    assert(bytes>0 && retained(e).compile_source_bytes==bytes && unsafe{probe_attempts()}==attempts);
+    let engine::CompileStatus stopped=compile_status(engine::cancel_compile(e,job))?;
+    assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+    assert(engine::detach_compile(e,job).is_ok && retained(e).compile_source_bytes==0 && retained(e).program_bytes==0);
+    return .ok(0);
 }
 fn Result<usize,u8> pending_input_output_compile_lifecycle(){
     var engine::Engine e=created()?;

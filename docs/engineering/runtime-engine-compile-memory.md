@@ -692,6 +692,22 @@ execution returns 77 and emits the supplied byte. Both native processes exited
 with zero live SDK allocations. The locked /O2 CLI quick start returned 77.
 Local receipt: `build/runtime-engine/20261121T081316707472Z/receipt.json`.
 
+### Resumable array-list scratch planning
+
+Output and input-output jobs now calculate the array-list scratch requirement
+after proof and configured image admission. Each advance visits at most 16
+instruction headers and the original scan Fuel is charged once. The cursor
+adds 40 bytes per compile slot. Final retention consumes the completed
+requirement without scanning the image again. Other execution planning and
+retention still run synchronously.
+
+Windows development and /O2 verified a yield after the first scan batch with
+no SDK allocation attempts and Program ID 0. Cancellation restored the idle
+heap and a fresh compile returned 77 and emitted `ok`. The shared scanner
+also passed the existing deadline checks. Both processes exited with zero
+live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T014230483498Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

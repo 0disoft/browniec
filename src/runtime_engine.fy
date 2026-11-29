@@ -36,6 +36,7 @@ import runtime_output as pending_output;
 import runtime_pending_memory as pending_heap;
 import output_copy_cursor as output_copy;
 import array_fill_cursor as array_fill;
+import array_list_vm as lists;
 import runtime_policy as policy;
 import runtime_policy_limits as policy_limits;
 import runtime_run_config as run_config;
@@ -75,6 +76,7 @@ struct CompileWork {
     usize next; usize deadline; usize image_limit;
     usize source_bytes; source_work::State source; literal_work::State literals; bool input; u32 output_mode; usize fuel;
     compile_types::ImageWork image;
+    lists::RequirementWork list;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -278,7 +280,7 @@ pub fn Result<usize,Error> compile(ref mut Engine e,entries::Entry selected,usiz
 fn CompileWork empty_compile(usize next){
     return CompileWork{.id=0,.state=0,.program=0,.failure=error(0),.batches=0,
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
-        .image=compile_types::image_work()};
+        .image=compile_types::image_work(),.list=lists::requirement_work()};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2075,14 +2077,17 @@ fn u32 finish_pending_output_compile(ref mut Meta m,ref mut vec::Vec<Program> pr
     if(vec::len<Program>(programs)>=m.limits.programs || m.next==0){return stop_compile(m,job,selected,candidate,error(8));}
     let ref sources::Snapshot snapshot=modules::snapshot(entries::index(vec::at<entries::Entry>(selected,0)));
     var vec::Vec<output_programs::Program> code=vec::empty<output_programs::Program>();
-    let usize bytes=switch(retain_pending_output(m,snapshot,candidate,job.deadline,ref mut job.fuel,ref mut code)){
-        case .ok(v):{v}case .err(cause):{return stop_compile(m,job,selected,candidate,cause);}
+    let Option<usize> retained=switch(retain_pending_output(m,snapshot,candidate,job,ref mut code)){
+        case .ok(result):{result}
+        case .err(cause):{return stop_compile(m,job,selected,candidate,cause);}
     };
+    var usize bytes=0;
+    switch(retained){case .some(v):{bytes=v;}case .none:{return 0;}};
     finish_compile_source(m,job,selected,candidate);
     return publish_pending_output(m,programs,job,code,bytes,empty_entry());
 }
-fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapshot snapshot,
-    ref mut vec::Vec<programs::Lowered> candidate,usize deadline,ref mut usize fuel,ref mut vec::Vec<output_programs::Program> code){
+fn Result<Option<usize>,Error> retain_pending_output(ref mut Meta m,ref sources::Snapshot snapshot,
+    ref mut vec::Vec<programs::Lowered> candidate,ref mut CompileWork job,ref mut vec::Vec<output_programs::Program> code){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     let usize payload=switch(programs::proof_payload(lowered)){
         case .ok(v):{v}case .err(e):{discard compile_error(m,e);return .err(m.error);}
@@ -2091,10 +2096,25 @@ fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapsho
         case .ok(v):{v}case .err(_):{return .err(error(8));}
     };
     if(!retention::admit(ref mut plan,payload).is_ok){return .err(error(8));}
-    let Result<usize,diagnostics::Error> built=output_programs::finish_proof(snapshot,lowered,deadline,fuel,code);
+    if(job.state!=11){
+        let ref compile_ir::Program image=programs::lowered_code(lowered);
+        var lists::RequirementWork list=job.list;
+        let bool ready=switch(lists::advance_requirement(ref mut list,ref image.body,job.deadline,ref mut job.fuel)){
+            case .ok(v):{v}
+            case .err(e):{discard compile_error(m,diagnostics::absent(e));return .err(m.error);}
+        };
+        job.list=list;
+        if(list.started){
+            job.batches+=1;
+            if(ready){job.state=11;}
+            return .ok(.none);
+        }
+    }
+    let lists::Requirement list=job.list.result;
+    let Result<usize,diagnostics::Error> built=output_programs::finish_proof(snapshot,lowered,job.deadline,ref mut job.fuel,code,ref list);
     assert(memory::record_transfer(ref mut m.programs,ref plan,payload).is_ok);
     return switch(built){
-        case .ok(_):{.ok(plan.bytes)}case .err(e):{discard compile_error(m,e);.err(m.error)}
+        case .ok(_):{.ok(.some(plan.bytes))}case .err(e):{discard compile_error(m,e);.err(m.error)}
     };
 }
 fn u32 publish_pending_output(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut CompileWork job,
@@ -2116,7 +2136,7 @@ fn u32 step_compile_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref 
     if(clock::expired(job.deadline)){return stop_compile(m,job,selected,candidate,compile_timeout());}
     if(job.state==2){return begin_pending_proof(m,job,selected,candidate);}
     if(job.state==7){return step_pending_proof(m,job,selected,candidate);}
-    if(job.state==8){
+    if(job.state==8 || job.state==11){
         if(job.output_mode!=0){return finish_pending_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_compile(m,programs,job,selected,candidate);
     }
@@ -2215,7 +2235,7 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
         if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,cause);}
         return 0;
     }
-    if(job.state==8 || job.state==10){
+    if(job.state==8 || job.state==10 || job.state==11){
         if(job.output_mode!=0){return finish_pending_input_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_input_compile(m,programs,job,selected,candidate);
     }
@@ -2261,9 +2281,12 @@ fn u32 finish_pending_input_output_compile(ref mut Meta m,ref mut vec::Vec<Progr
     };
     let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(source));
     var vec::Vec<output_programs::Program> code=vec::empty<output_programs::Program>();
-    let usize bytes=switch(retain_pending_output(m,snapshot,candidate,job.deadline,ref mut job.fuel,ref mut code)){
-        case .ok(v):{v}case .err(cause):{return stop_compile_input(m,job,selected,candidate,cause);}
+    let Option<usize> retained=switch(retain_pending_output(m,snapshot,candidate,job,ref mut code)){
+        case .ok(result):{result}
+        case .err(cause):{return stop_compile_input(m,job,selected,candidate,cause);}
     };
+    var usize bytes=0;
+    switch(retained){case .some(v):{bytes=v;}case .none:{return 0;}};
     finish_compile_input_source(m,job,selected,candidate);
     return publish_pending_output(m,programs,job,code,bytes,entry);
 }

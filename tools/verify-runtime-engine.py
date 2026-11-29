@@ -168,6 +168,8 @@ def source_copy(path):
         text = path.read_text(encoding='utf-8')
         signature = 'pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel('
         anchor = '        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}'
+        if plan_kind:
+            anchor = '    while(pc<end){\n' + anchor
         need(text.count(signature) == text.count(anchor) == 1, 'Execution planning deadline probe anchors changed')
         declaration = 'unsafe extern C fn void bc_runtime_engine_test_plan_visit(usize pc,u8 kind);\n'
         text = text.replace(signature, declaration + signature, 1)

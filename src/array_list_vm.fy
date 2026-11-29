@@ -14,6 +14,10 @@ import std::bytes as bytes;
 // Invocation-local scratch stays in two separate owning locals, outside the
 // copyable owner/token plans. Loop/CALL executions reuse initialized storage.
 pub struct Requirement { usize length; usize bytes; usize cost; }
+pub struct RequirementWork { Requirement result; usize next; bool started; }
+pub fn RequirementWork requirement_work(){
+    return RequirementWork{.result=Requirement{.length=0,.bytes=0,.cost=0},.next=0,.started=false};
+}
 pub fn Result<Requirement,errors::Error> requirement(ref ir::Program p){
     return requirement_until(p,0);
 }
@@ -22,12 +26,24 @@ pub fn Result<Requirement,errors::Error> requirement_until(ref ir::Program p,usi
     return requirement_with_compile_fuel(p,deadline,ref mut fuel);
 }
 pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::Program p,usize deadline,ref mut usize fuel){
-    if(p.count>256 || p.list_used>4096){return .err(errors::make(5,0));}
-    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    if(p.list_used==0){return .ok(Requirement{.length=0,.bytes=0,.cost=0});}
-    var usize length=0;var usize size=0;var usize pc=0;
-    discard budget::charge(fuel,p.count,0)?;
-    while(pc<p.count){
+    var RequirementWork work=requirement_work();
+    while(!advance_requirement(ref mut work,p,deadline,fuel)?){}
+    return .ok(work.result);
+}
+// The caller pins the verified Program. Charge the original whole-scan
+// compile price once, then visit at most 16 instruction headers per advance.
+pub fn Result<bool,errors::Error> advance_requirement(ref mut RequirementWork work,
+    ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(!work.started){
+        if(p.count>256 || p.list_used>4096){return .err(errors::make(5,0));}
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        if(p.list_used==0){return .ok(true);}
+        discard budget::charge(fuel,p.count,0)?;
+        work.started=true;
+    }
+    var usize pc=work.next;
+    let usize end=if(p.count-pc>16){pc+16}else{p.count};
+    while(pc<end){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if(lists::operation(p,pc)){
             let usize id=lists::destination(p,pc);
@@ -35,16 +51,19 @@ pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::P
             let layouts::Array layout=switch(layouts::scalar(p.arrays.elements[id],p.arrays.lengths[id])){
                 case .ok(v):{v}case .err(_):{return .err(errors::make(5,pc));}
             };
-            if(layout.length>length){length=layout.length;}
-            if(layout.bytes>size){size=layout.bytes;}
+            if(layout.length>work.result.length){work.result.length=layout.length;}
+            if(layout.bytes>work.result.bytes){work.result.bytes=layout.bytes;}
         }
         pc+=1;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    if(length==0){return .err(errors::make(5,0));}
+    work.next=end;
+    if(end<p.count){return .ok(false);}
+    if(work.result.length==0){return .err(errors::make(5,0));}
     // At most 256 instruction visits, cell initialization and prepaid vector
     // destruction, plus byte zeroing. No setup charge for existing programs.
-    return .ok(Requirement{.length=length,.bytes=size,.cost=meter::list_prepare(length,size)});
+    work.result.cost=meter::list_prepare(work.result.length,work.result.bytes);
+    return .ok(true);
 }
 pub fn Result<vec::Vec<i64>,errors::Error> prepare_values(ref Requirement plan){
     if(plan.length>4096 || plan.bytes>32768 || (plan.length==0)!=(plan.bytes==0)){
