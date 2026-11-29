@@ -14,7 +14,7 @@ import array_source as arrays;
 import metadata_budget as budget;
 // Actual conditional control/arm execution. Explicit children: 1 head scalar,
 // 2 ordinary statement/control, 3 specialized aggregate tail, 4 scalar tail or
-// constructor payload, 5 switch pattern. No whole-body scan is a charged step.
+// constructor payload. Switch patterns use the shared token cursor.
 pub struct Frame { usize depth; usize structure; usize at; usize inner; usize outer; usize pending;
     usize a; usize b; usize c; usize d; usize groups; usize left; usize arm;
     u8 phase; u8 variant; bool terminal; bool regular; bool option; bool positive; }
@@ -31,6 +31,12 @@ pub fn State begin(ref locals::Table names,usize depth,usize structure,u8 result
     .used=1,.value=0,.visits=0,.child_depth=0,.child_structure=0,.row=0,.compared=0,.expected=0,.result_type=result_type,
     .request=0,.probe=0,.tag=0,.lexing=false,.stopped=false,.done=false};w.frames[0]=frame(depth,structure,0,names.count,names.pending_places);return w;}
 pub fn Frame current(ref State w){let ref Frame[] frames=ref w.frames;return frames[w.used-1];}
+// Pattern grammar checks previously ran inside the switch's first pattern
+// step. Only their token advances consume additional compile Fuel.
+pub fn bool prepaid_pattern_check(ref State w){
+    let u8 phase=current(w).phase;
+    return !w.lexing && phase>=34 && phase<=39;
+}
 pub fn Result<bool,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,0));}return .ok(w.stopped);}
 pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value,bool stopped){
     if(w.done || request==0 || request!=w.request){return .err(errors::make(5,0));}w.request=0;w.value=value;w.stopped=stopped;return .ok(value);}
@@ -69,7 +75,22 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(f.phase==20){return take(w,s,40,21);}if(f.phase==21){return ask(w,1,22,f.depth+1,f.structure+1,0);}
     if(f.phase==22){if(!types::tagged(p.types[value])){return .err(errors::make(3,f.at));}w.tag=p.types[value];w.frames[i].d=value;return take(w,s,41,23);}
     if(f.phase==23){return take(w,s,123,24);}
-    if(f.phase==24){if(f.arm==2){return take(w,s,125,30);}if(s.kind==125){return .err(errors::make(3,f.at));}return ask(w,5,25,f.depth,f.structure,p.types[f.d]);}
+    if(f.phase==24){
+        if(f.arm==2){return take(w,s,125,30);}
+        if(s.kind==125){return .err(errors::make(3,f.at));}
+        if(!word(source,s,b"case")){return .err(errors::make(2,s.begin));}
+        return take(w,s,2,34);
+    }
+    if(f.phase==34){return take(w,s,46,35);}
+    if(f.phase==35){
+        let bool option=p.types[f.d]<=4;let u8 choice=patterns::variant(source,s,option)?;
+        w.pattern=patterns::Pattern{.variant=choice,.begin=0,.end=0,.binding=false};
+        return take(w,s,2,if(!option || choice==1){36}else{39});
+    }
+    if(f.phase==36){return take(w,s,40,37);}
+    if(f.phase==37){let u8 choice=w.pattern.variant;w.pattern=patterns::binder(source,s,choice)?;return take(w,s,2,38);}
+    if(f.phase==38){return take(w,s,41,39);}
+    if(f.phase==39){return take(w,s,58,25);}
     if(f.phase==25){let patterns::Pattern pattern=w.pattern;if(f.arm==1 && pattern.variant==f.variant){return .err(errors::make(3,f.at));}
         if(f.arm==0){w.frames[i].variant=pattern.variant;}else{let usize target=p.count;let usize patched=ir::patch(p,f.a,target,f.at)?;}
         let ir::Case branch=ir::branch_case(p,f.d,pattern.variant,f.at)?;w.frames[i].a=branch.instruction;w.frames[i].inner=branch.payload;

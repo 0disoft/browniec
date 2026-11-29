@@ -22,6 +22,7 @@ import engine_execution_memory as engine_execution_tests;
 import dispatch_cursor_contracts as cursor_tests;
 import dispatch_quantum_contracts as quantum_tests;
 import canonical_proof_contracts as proof_tests;
+import conditional_evaluation_contracts as conditional_tests;
 import engine_pending_tests as pending_tests;
 import engine_prepared_tests as prepared_tests;
 import engine_preparation_cache_tests as cache_tests;
@@ -340,6 +341,7 @@ fn i32 main(){
     proof_tests::canonical_scalar_calls_lists_records_and_places_match();
     proof_tests::canonical_static_returns_and_output_match();
     proof_tests::canonical_diagnostic_precedence_matches();
+    conditional_tests::switch_pattern_resumes_long_comments_before_emitting_case();
     proof_tests::separate_input_abi_matches_and_keeps_output_closed();
     proof_tests::ordinary_abi_matches_and_keeps_output_closed();
     unsafe{bc_runtime_engine_test_closed_allocations()};

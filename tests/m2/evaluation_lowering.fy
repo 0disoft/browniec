@@ -29,6 +29,45 @@ import metadata_budget as budget;
     assert(operands==5 && names.count==0 && w.names.count==0 && !w.stopped && work::prepared(ref w).is_ok);
     let usize total=meter.total;let usize count=p.count;assert(work::advance(source,ref mut s,ref mut p,ref signatures,ref mut join,ref mut w,ref mut meter).is_ok && meter.total==total && p.count==count);
 }
+@test fn void switch_pattern_resumes_long_comments_before_emitting_case(){
+    let ref u8[] source=b"switch(o){case /* a comment long enough to cross several token batches following the case keyword */ .some(n):{n}case .none:{0}};";
+    var lexer::State s=lexer::empty();assert(lexer::next(source,ref mut s).is_ok);
+    let locals::Table names=locals::empty();let functions::Table signatures=functions::empty();
+    var ir::Program p=ir::empty();var loops::State flow=loops::empty();
+    var joins::Join join=joins::empty(1,false);
+    var work::State w=work::begin(ref names,0,0,1);var budget::State meter=budget::empty();
+    var usize comment_steps=0;var usize turns=0;var usize operands=0;
+    while(!w.done){
+        assert(turns<1000);turns+=1;
+        let work::Frame f=work::current(ref w);
+        if(f.arm==0 && f.phase==34 && w.lexing && s.kind==2){
+            comment_steps+=1;
+            assert(w.request==0 && p.count==2 && p.registers==2);
+            let usize cursor=s.cursor;let usize visits=w.visits;
+            assert(budget::reset(ref mut meter,0).is_ok && budget::admit(ref mut meter,1,0).is_ok);
+            let usize total=meter.total;
+            assert(work::advance(source,ref mut s,ref mut p,ref signatures,ref mut join,ref mut w,ref mut meter).is_ok);
+            assert(w.lexing && s.cursor==cursor && w.visits==visits && p.count==2 && meter.total==total);
+        }
+        assert(budget::reset(ref mut meter,0).is_ok);
+        assert(work::advance(source,ref mut s,ref mut p,ref signatures,ref mut join,ref mut w,ref mut meter).is_ok);
+        let u8 request=w.request;
+        if(request==1){
+            let usize n=switch(ir::literal(ref mut p,42,0)){case .ok(v):{v}case .err(_):{assert(false);0}};
+            let usize o=switch(ir::construct(ref mut p,3,1,n,0)){case .ok(v):{v}case .err(_):{assert(false);0}};
+            assert(lexer::next(source,ref mut s).is_ok && s.kind==41);
+            assert(work::resume(ref mut w,request,o,false).is_ok);
+            operands+=1;
+        }else if(request==4){
+            let usize value=switch(compiler::expression_staged(source,ref mut s,ref mut p,ref w.names,ref signatures,
+                1,w.child_depth,w.expected,1,w.child_structure,ref mut flow)){
+                case .ok(v):{v}case .err(_):{assert(false);0}};
+            assert(work::resume(ref mut w,request,value,false).is_ok);
+            operands+=1;
+        }else{assert(request==0);}
+    }
+    assert(comment_steps>=4 && operands==3 && w.names.count==0 && !w.stopped && s.kind==59);
+}
 @test fn void record_and_static_evaluation_guards_keep_candidates_private(){
     var ir::Program p=ir::empty();var records::State r=records::begin(0,0,0);var budget::State meter=budget::empty();
     assert(!records::prepared(ref r).is_ok && budget::admit(ref mut meter,1,0).is_ok);

@@ -2597,7 +2597,9 @@ fn Result<Yield,errors::Error> if_value_staged(ref u8[] source,ref mut lexer::St
     let usize at=s.begin;var joins::Join join=joins::empty(expected,false);
     var scratch_vec::Vec<value_work::State> scratch=conditional_scratch(names,depth,structure,result_type,s.begin)?;let ref mut value_work::State w=scratch_vec::at_mut<value_work::State>(ref mut scratch,0);var metadata_budget::State meter=metadata_budget::empty();
     while(!w.done){
-        discard metadata_budget::visit(fuel,deadline,s.begin)?;
+        if(value_work::prepaid_pattern_check(w)){
+            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        }else{discard metadata_budget::visit(fuel,deadline,s.begin)?;}
         let usize allowance=metadata_budget::reset(ref mut meter,s.begin)?;
         let bool done=value_work::advance(source,s,p,signatures,ref mut join,w,ref mut meter)?;
         let u8 request=w.request;let usize child_structure=w.child_structure;let usize child_depth=w.child_depth;var usize value=0;var bool stopped=false;
@@ -2606,7 +2608,6 @@ fn Result<Yield,errors::Error> if_value_staged(ref u8[] source,ref mut lexer::St
         }else{expression_metered(source,s,p,ref w.names,signatures,1,w.child_depth,w.expected,result_type,w.child_structure,flow,deadline,fuel)?};}
         else if(request==2){stopped=value_control_staged(source,s,p,ref mut w.names,signatures,result_type,child_structure,child_depth,flow,deadline,fuel)?;}
         else if(request==3){stopped=conditional_tail(source,s,p,ref w.names,signatures,ref mut join,w.child_depth,result_type,w.child_structure,flow,deadline,fuel)?;}
-        else if(request==5){w.pattern=patterns::parse_metered(source,s,w.expected,deadline,fuel)?;}
         if(request!=0){let usize resumed=value_work::resume(w,request,value,stopped)?;}
     }
     if(value_work::prepared(w)?){return .ok(Yield{.value=0,.terminal=true});}
