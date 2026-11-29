@@ -275,7 +275,7 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
 }
 
 fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     let usize caller=w.used-1;
     let u8 phase=w.frames[caller].phase;
     if(phase==81){
@@ -310,6 +310,16 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         if(!slice_args::advance_source(source,s,p,ref mut active,ref mut bank.slice,meter)?){return .ok(false);}
         if(bank.slice.phase==5){
             w.frames[caller].phase=80;
+            return .ok(false);
+        }
+        if(bank.slice.phase==6){
+            let usize depth=w.frames[caller].depth;
+            let usize at=bank.slice.original.begin;
+            if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+            let u8 encoded=bank.slice.encoded;
+            let usize start=w.cell_used;
+            bank.arrays[caller]=array_values::temporary(at,depth,encoded,start);
+            w.frames[caller].phase=70;
             return .ok(false);
         }
     }else if(!slices::advance(source,s,p,ref mut active,ref mut bank.slice.capture,meter)?){return .ok(false);}
@@ -376,7 +386,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     let usize caller=w.used-1;
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
-    if(phase>=79 && phase<=82){return advance_slice_argument(source,s,p,bank,w,meter);}
+    if(phase>=79 && phase<=82){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
@@ -405,13 +415,18 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(done){let bool repeated=bank.aggregate.result.kind!=0;bank.arrays[caller].repeated=repeated;w.frames[caller].phase=70;}return .ok(false);}
     if(w.frames[caller].phase==72){let usize value=w.value;bank.arrays[caller].value=value;bank.arrays[caller].request=0;w.frames[caller].phase=70;return .ok(false);}
     if(w.frames[caller].phase==70){var array_values::Frame a=bank.arrays[caller];
-        let usize environment=if(a.argument_length!=0){caller}else{w.frames[caller].environment};
+        let usize environment=if(a.argument_length!=0 || a.borrowed){caller}else{w.frames[caller].environment};
         var locals::Table active=locals::empty();
         if(environment==34){active=locals::snapshot(names);}else{let usize copied=names_into(bank,environment,ref mut active)?;}
         let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
         if(done){
             if(a.declaration){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
-            if(a.argument_length!=0){
+            if(a.borrowed){
+                discard locals::declare(ref mut active,a.at,a.at,a.value,a.mutable)?;
+                save_environment(bank,caller,ref active);
+                slice_args::begin_range(ref mut bank.slice,*s,a.id,16,a.mutable,a.at);
+                w.frames[caller].phase=80;
+            }else if(a.argument_length!=0){
                 discard locals::declare(ref mut active,a.at,a.at,a.value,false)?;
                 w.waiting=true;w.request=3;
                 discard captured_argument(w,bank,ref active,a.value,false)?;

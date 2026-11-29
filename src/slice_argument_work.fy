@@ -8,7 +8,7 @@ import argument_source_work as endpoints;
 import errors as errors;
 import metadata_budget as budget;
 
-// Named array and slice operands share the existing endpoint and capture work.
+// Named operands and temporary array owners share endpoint and capture work.
 // Only endpoint expressions can suspend this cursor under another CALL.
 pub struct Parked { usize at; usize root; usize parent; usize lo; u8 phase; bool exclusive; }
 pub fn Parked empty_parked(){return Parked{.at=0,.root=16,.parent=16,.lo=0,.phase=0,.exclusive=false};}
@@ -45,12 +45,11 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         w.look=look;
         if(!done){return .ok(false);}
         if(w.capture.root!=16 || w.capture.parent!=16){
+            let usize root=w.capture.root;
+            let usize parent=w.capture.parent;
+            let bool exclusive=w.capture.exclusive;
             let usize at=w.capture.at;
-            w.endpoints=endpoints::begin(w.look,3,12,0,names.function,at);
-            w.endpoints.root=w.capture.root;
-            w.endpoints.parent=w.capture.parent;
-            w.endpoints.exclusive=w.capture.exclusive;
-            w.phase=5;
+            begin_range(w,look,root,parent,exclusive,at);
         }
         if(w.phase==5 || w.capture.value!=0){*s=w.look;}
         return .ok(true);
@@ -66,6 +65,7 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         next(w,look,2);return .ok(false);
     }
     if(w.phase==1 || w.phase==2){
+        if(look.kind==91){w.phase=6;*s=look;return .ok(true);}
         if(look.kind!=2){return .ok(true);}
         let u8 encoded=w.encoded;
         let usize at=w.original.begin;
@@ -79,6 +79,13 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         w.phase=4;return .ok(false);
     }
     return .err(errors::make(5,w.original.begin));
+}
+pub fn void begin_range(ref mut State w,lexer::State token,usize root,usize parent,bool exclusive,usize at){
+    w.endpoints=endpoints::begin(token,3,12,0,0,at);
+    w.endpoints.root=root;
+    w.endpoints.parent=parent;
+    w.endpoints.exclusive=exclusive;
+    w.phase=5;
 }
 pub fn Parked park(ref State w){
     return Parked{.at=w.endpoints.at,.root=w.endpoints.root,.parent=w.endpoints.parent,

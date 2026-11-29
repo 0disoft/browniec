@@ -3154,6 +3154,13 @@ fn void named_slice_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] use(ref mut i32[] a){a[0]+=1;return [a[0],39];}pub fn i32 chosen(){var values=[0,37,0];let ref mut i32[] parent=ref mut values;let result=use(ref mut parent[(0+1)..2]);if(parent[1]!=38){return 0;}return result[0]+result[1];}",42).is_ok);same_heap(before);
 }
 
+fn void temporary_slice_argument_steps(ref Heap before){
+    let ref u8[] list=b"module app;fn usize bound(ref i32[] a){return a.len-2;}fn i32[2] use(ref i32[] a){return [a[0],39];}pub fn i32 chosen(){let result=use(ref [0,38,0][bound(ref [0;3])..]);return result[0]+result[1];}";
+    assert(pending_body_statement(1,list,38).is_ok);same_heap(before);
+    assert(pending_body_statement(1,list,43).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32 bump(ref mut i32[] count){count[0]+=1;return 37;}fn i32[2] use(ref mut i32[] a,i32 n){a[0]+=n;return [a[0],39];}pub fn i32 chosen(){var count=[0;1];let result=use(ref mut [bump(ref mut count);2],count[0]);return result[0]+result[1];}",39).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3206,6 +3213,7 @@ pub fn void run(){
     array_literal_argument_steps(ref before);
     record_constructor_argument_steps(ref before);
     named_slice_argument_steps(ref before);
+    temporary_slice_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

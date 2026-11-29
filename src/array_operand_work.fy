@@ -14,11 +14,11 @@ import metadata_budget as budget;
 pub struct Frame { usize at; usize depth; usize groups; usize left; usize binding; usize id;
     usize start; usize count; usize length; usize row; usize list_start; usize inner;
     usize value; usize child_depth; u8 expected; u8 element; u8 phase; u8 request;
-    bool literal; bool repeated; bool owned; bool done; bool declaration; bool mutable; usize argument_length; }
+    bool literal; bool repeated; bool owned; bool done; bool declaration; bool mutable; usize argument_length; bool borrowed; }
 pub fn Frame begin(usize at,usize depth,usize groups,u8 expected,bool literal,usize binding,usize start){
     return Frame{.at=at,.depth=depth,.groups=groups,.left=0,.binding=binding,.id=16,.start=start,.count=0,.length=0,.row=0,
         .list_start=0,.inner=at,.value=0,.child_depth=depth+groups+1,.expected=expected,.element=expected,.phase=0,.request=0,
-        .literal=literal,.repeated=false,.owned=literal,.done=false,.declaration=false,.mutable=false,.argument_length=0};}
+        .literal=literal,.repeated=false,.owned=literal,.done=false,.declaration=false,.mutable=false,.argument_length=0,.borrowed=false};}
 pub fn Frame declaration(usize at,usize depth,usize groups,bool repeated,bool mutable){
     var Frame f=begin(at,depth,groups,0,true,64,0);
     f.declaration=true;f.mutable=mutable;f.child_depth=depth+groups;
@@ -32,6 +32,12 @@ pub fn Frame argument(usize at,usize depth,usize groups,u8 element,usize length,
     f.child_depth=depth+if(groups==0){1}else{groups};
     f.left=groups;
     f.phase=1;
+    return f;
+}
+pub fn Frame temporary(usize at,usize depth,u8 encoded,usize start){
+    var Frame f=argument(at,depth,0,encoded&127,0,start);
+    f.borrowed=true;
+    f.mutable=(encoded&128)!=0;
     return f;
 }
 fn Result<bool,errors::Error> take(ref lexer::State s,ref mut Frame f,u8 kind,u8 next){
@@ -57,7 +63,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
     if(f.phase==4){if(!f.repeated && (f.count>=4096 || p.list_used>4096 || f.count>=4096-p.list_used)){return .err(errors::make(4,s.begin));}
         f.inner=s.begin;f.request=2;f.phase=5;return .ok(false);}
     if(f.phase==5){let usize value=f.value;
-        if(f.repeated){if((f.declaration || f.argument_length!=0) && (value>=128 || value>=p.registers)){return .err(errors::make(3,f.at));}
+        if(f.repeated){if((f.declaration || f.argument_length!=0 || f.borrowed) && (value>=128 || value>=p.registers)){return .err(errors::make(3,f.at));}
             if(!types::scalar(p.types[value]) || f.expected!=0 && p.types[value]!=f.expected){return .err(errors::make(3,f.at));}
             f.element=p.types[value];return take(s,f,59,6);}
         if(value>=128 || value>=p.registers || !types::scalar(p.types[value])){return .err(errors::make(3,f.inner));}
@@ -97,8 +103,8 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
             if(f.repeated && f.groups==0){f.phase=33;return .ok(false);}
             return take(s,f,59,33);
         }
-        if(f.argument_length!=0){
-            if(s.kind!=44 && s.kind!=41){return .err(errors::make(3,s.begin));}
+        if(f.argument_length!=0 || f.borrowed){
+            if(s.kind!=44 && s.kind!=41 && !(f.borrowed && s.kind==91)){return .err(errors::make(3,s.begin));}
             f.phase=33;return .ok(false);
         }
         f.phase=if(f.owned){23}else{24};return .ok(false);

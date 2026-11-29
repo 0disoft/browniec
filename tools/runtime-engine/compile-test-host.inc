@@ -168,7 +168,7 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     if(phase==38 || phase==39) {
         /* Observe materialization of an array literal inside a captured CALL. */
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
-           candidate->f_14.f_10.data[0].f_24==0) return 0;
+           (candidate->f_14.f_10.data[0].f_24==0 && !candidate->f_14.f_10.data[0].f_25)) return 0;
         const uint8_t array_phase=candidate->f_14.f_10.data[0].f_16;
         if(phase==38) return array_phase==14 ? 1+candidate->f_14.f_10.data[0].f_9 : 0;
         if(!candidate->f_14.f_10.data[0].f_19) return 0;

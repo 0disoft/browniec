@@ -1038,6 +1038,23 @@ compile Fuel and made zero SDK allocation attempts. Both test processes
 exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T172823642198Z/receipt.json`.
 
+### Resumable array literal slice arguments
+
+List and repeated array literals use the existing array cursor to build a
+temporary owner for a shared or exclusive slice argument. The owner enters
+the CALL's cleanup scope before endpoint evaluation. The slice enters that
+scope after acquisition, so reverse cleanup releases the slice before its
+backing array. The expression bank grows by 272 bytes to 33,648 bytes.
+Function-returned arrays and views still use the existing operand paths.
+
+Windows development and /O2 verified a list with a nested temporary slice
+in its lower endpoint and an exclusive repeated literal whose filler ran
+once. Both Programs returned 77. Stopping during list materialization,
+repeat initialization or endpoint evaluation left no registered Program
+and restored the idle heap. Both test processes exited 0 with zero live
+SDK allocations.
+Local receipt: `build/runtime-engine/20261129T173819733692Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
