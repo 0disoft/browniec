@@ -19,6 +19,7 @@ import locals as locals;
 import loops as loops;
 import body_source_work as body_work;
 import expression_source_work as expression_work;
+import semantic_source_work as semantic_work;
 import record_evaluation_work as record_work;
 import metadata_budget as budget;
 import output_canonical_proof_work as proof_work;
@@ -39,7 +40,7 @@ pub resource Lowered {
     vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input;
     vec::Vec<Program> retained_ordinary; expression_work::Bank bank;
     record_work::Declaration record; compiler::ConditionalArgument conditional;
-    expression_work::State conditional_scalar; expression_work::Bank conditional_bank; cleanup { }
+    semantic_work::State conditional_child; expression_work::Bank conditional_bank; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
