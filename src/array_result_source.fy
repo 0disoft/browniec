@@ -14,25 +14,30 @@ import std::num as num;
 // exact-shape parameter catalog where possible; otherwise reserve one dead site.
 pub fn Result<usize,errors::Error> prepare(ref functions::Table signatures,ref mut ir::Program p) {
     var usize f=0;var usize count=0;
-    while(f<signatures.count) {
-        let usize length=signatures.return_lengths[f];
-        if(length!=0) {
-            var u8 encoded=0;var usize i=0;
-            while(i<signatures.arities[f]) {
-                let usize at=f*8+i;
-                if(signatures.param_lengths[at]==length && signatures.param_types[at]==signatures.return_types[f]) {
-                    encoded=signatures.param_arrays[at];break;
-                }
-                i+=1;
-            }
-            if(encoded==0) {
-                let usize id=ir::array_in(p,f,signatures.return_types[f],length,false,signatures.begins[f])?;
-                let i64 value=cells::pack(id+1,signatures.begins[f])?;
-                encoded=switch(num::u8_from_i64(value)) {case .ok(n):{n} case .err(_):{return .err(errors::make(4,signatures.begins[f]));}};
-            }
-            p.array_results[f]=encoded;count+=1;
-        }
+    while(f<signatures.count){
+        count+=prepare_function(signatures,p,f)?;
         f+=1;
+    }
+    return .ok(count);
+}
+pub fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
+    var usize count=0;
+    let usize length=signatures.return_lengths[f];
+    if(length!=0) {
+        var u8 encoded=0;var usize i=0;
+        while(i<signatures.arities[f]) {
+            let usize at=f*8+i;
+            if(signatures.param_lengths[at]==length && signatures.param_types[at]==signatures.return_types[f]) {
+                encoded=signatures.param_arrays[at];break;
+            }
+            i+=1;
+        }
+        if(encoded==0) {
+            let usize id=ir::array_in(p,f,signatures.return_types[f],length,false,signatures.begins[f])?;
+            let i64 value=cells::pack(id+1,signatures.begins[f])?;
+            encoded=switch(num::u8_from_i64(value)) {case .ok(n):{n} case .err(_):{return .err(errors::make(4,signatures.begins[f]));}};
+        }
+        p.array_results[f]=encoded;count+=1;
     }
     return .ok(count);
 }

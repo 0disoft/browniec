@@ -579,9 +579,9 @@ Both processes exited 0 with zero live SDK allocations. Local receipt:
 ### Resumable record declaration and layout preparation
 
 The Engine now retains the scoped record scanner across Lowering steps. Array
-signature setup still precedes the scan. Function-name conflict checks and
-record signature setup run once after the scanner finishes validating the
-layouts. The scanner admits at most one batch per step, including at most
+signature setup precedes the scan. Function-name conflict checks and record
+signature setup follow layout validation. The scanner admits at most one
+batch per step, including at most
 64 bytes for a name scan or 16 catalog slots for a layout inspection. It
 uses the preparation Fuel charge already paid when entering Lowering.
 
@@ -596,6 +596,23 @@ unchanged next Program ID on cancellation, and the return of compile and
 Program charges to baseline. Both processes exited 0 with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T061745153910Z/receipt.json`.
+
+### Resumable aggregate signature setup
+
+Each Engine advance processes at most one function in the array-parameter,
+array-result, record-name conflict, and record-result passes. The record
+parameter pass processes at most one formal. The synchronous compiler shares
+the same handlers and pass order, preserving site numbering and error
+precedence. The existing preparation Fuel charge covers all passes. Individual
+record-name lookups and bounded record leaf walks still run synchronously.
+
+Windows development and /O2 verified expiry after the first array-parameter
+row and cancellation after the first record field declaration and first record
+formal. Each stop registered no Program, preserved the next Program ID, and
+restored the compile ledger and SDK heap. No extra SDK allocation occurred
+between Lowering entry and those checkpoints. Both profiles exited 0 with zero
+live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T062833511864Z/receipt.json`.
 
 ## Resumable ordinary canonical proof
 

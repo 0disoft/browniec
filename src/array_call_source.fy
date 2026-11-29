@@ -15,21 +15,26 @@ import std::num as num;
 // targets. Register positions are assigned later in each function body.
 pub fn Result<usize,errors::Error> prepare(ref mut functions::Table signatures,ref mut ir::Program p) {
     var usize f=0;var usize count=0;
-    while(f<signatures.count) {
-        var usize i=0;
-        while(i<signatures.arities[f]) {
-            let usize at=f*8+i;
-            if(signatures.param_lengths[at]!=0) {
-                let usize id=ir::array_in(p,f,signatures.param_types[at],signatures.param_lengths[at],false,signatures.param_begins[at])?;
-                let i64 encoded=cells::pack(id+1,signatures.param_begins[at])?;
-                let u8 value=switch(num::u8_from_i64(encoded)) {
-                    case .ok(n):{n} case .err(_):{return .err(errors::make(4,signatures.param_begins[at]));}
-                };
-                signatures.param_arrays[at]=value;count+=1;
-            }
-            i+=1;
-        }
+    while(f<signatures.count){
+        count+=prepare_function(signatures,p,f)?;
         f+=1;
+    }
+    return .ok(count);
+}
+pub fn Result<usize,errors::Error> prepare_function(ref mut functions::Table signatures,ref mut ir::Program p,usize f){
+    var usize count=0;
+    var usize i=0;
+    while(i<signatures.arities[f]) {
+        let usize at=f*8+i;
+        if(signatures.param_lengths[at]!=0) {
+            let usize id=ir::array_in(p,f,signatures.param_types[at],signatures.param_lengths[at],false,signatures.param_begins[at])?;
+            let i64 encoded=cells::pack(id+1,signatures.param_begins[at])?;
+            let u8 value=switch(num::u8_from_i64(encoded)) {
+                case .ok(n):{n} case .err(_):{return .err(errors::make(4,signatures.param_begins[at]));}
+            };
+            signatures.param_arrays[at]=value;count+=1;
+        }
+        i+=1;
     }
     return .ok(count);
 }

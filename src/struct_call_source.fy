@@ -15,20 +15,26 @@ import metadata_budget as budget;
 // finds that ordinal in the sixteen-site catalog; no extra parameter map needed.
 pub fn Result<usize,errors::Error> prepare(ref functions::Table signatures,ref mut ir::Program p) {
     var usize f=0;var usize count=0;
-    while(f<signatures.count) {
-        var usize i=0;
-        while(i<signatures.arities[f]) {
-            let usize at=f*8+i;let usize encoded=signatures.param_records[at] as usize;
-            if(encoded!=0) {
-                let usize leaves=values::leaf_count(p,encoded-1,signatures.param_begins[at])?;
-                let usize site=ir::record_in(p,f,encoded-1,false,signatures.param_begins[at])?;
-                count+=1;
-            }
-            i+=1;
-        }
+    while(f<signatures.count){
+        count+=prepare_function(signatures,p,f)?;
         f+=1;
     }
     return .ok(count);
+}
+pub fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
+    var usize i=0;var usize count=0;
+    while(i<signatures.arities[f]){
+        count+=prepare_parameter(signatures,p,f,i)?;
+        i+=1;
+    }
+    return .ok(count);
+}
+pub fn Result<usize,errors::Error> prepare_parameter(ref functions::Table signatures,ref mut ir::Program p,usize f,usize i){
+    let usize at=f*8+i;let usize encoded=signatures.param_records[at] as usize;
+    if(encoded==0){return .ok(0);}
+    discard values::leaf_count(p,encoded-1,signatures.param_begins[at])?;
+    discard ir::record_in(p,f,encoded-1,false,signatures.param_begins[at])?;
+    return .ok(1);
 }
 pub fn Result<usize,errors::Error> bind(ref functions::Table signatures,usize at,
     ref mut ir::Program p,ref mut locals::Table names) {

@@ -43,7 +43,7 @@ unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void 
 unsafe extern C fn usize bc_runtime_engine_test_compile_fuel(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
-unsafe extern C fn usize bc_runtime_engine_test_record_cursor(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
@@ -1976,8 +1976,8 @@ fn Result<usize,u8> record_scan_publication_deadline(){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> cancel_during_record_scan(ref mut engine::Engine e){
-    let ref u8[] source=b"module app;struct First{i32 a;}struct Second{First next;}pub fn i32 chosen(){return 77;}";
+fn Result<usize,u8> stop_during_aggregate_preparation(ref mut engine::Engine e,u8 phase){
+    let ref u8[] source=b"module app;struct First{i32 a;}struct Second{First next;}fn i32 probe(i32[2] values,First one,Second two){return values[0]+one.a;}pub fn i32 chosen(){return 77;}";
     let Heap idle=heap();
     let usize next=unsafe{bc_runtime_engine_test_compile_next(e as ptr void)};
     unsafe{bc_runtime_engine_test_set_clock(100)};
@@ -1987,17 +1987,24 @@ fn Result<usize,u8> cancel_during_record_scan(ref mut engine::Engine e){
     let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(e as ptr void)};
     let usize attempts=unsafe{probe_attempts()};
     let usize start=progress.batches;
-    while(unsafe{bc_runtime_engine_test_record_cursor(e as ptr void)}==0){
+    while(unsafe{bc_runtime_engine_test_aggregate_cursor(e as ptr void,phase)}==0){
         let usize prior=progress.batches;
         progress=compile_status(engine::step_compile(e,job))?;
         assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<=prior+1 && progress.batches<start+512);
     }
-    assert(unsafe{bc_runtime_engine_test_record_cursor(e as ptr void)}==1 && progress.batches>start+1);
+    assert(unsafe{bc_runtime_engine_test_aggregate_cursor(e as ptr void,phase)}==1 && progress.batches>start);
     assert(fuel==budget::unlimited() && unsafe{bc_runtime_engine_test_compile_fuel(e as ptr void)}==fuel);
     assert(unsafe{probe_attempts()}==attempts);
     assert(retained(e).program_bytes==0);
-    let engine::CompileStatus stopped=compile_status(engine::cancel_compile(e,job))?;
-    assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+    let engine::CompileStatus stopped=if(phase==1){
+        unsafe{bc_runtime_engine_test_set_clock(20000100)};
+        compile_status(engine::step_compile(e,job))?
+    }else{compile_status(engine::cancel_compile(e,job))?};
+    assert(stopped.program==0 && stopped.batches==progress.batches);
+    if(phase==1){
+        assert(compile_state(stopped.state)==3 && stopped.failure.status==4);
+        assert(stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+    }else{assert(compile_state(stopped.state)==4);}
     assert(engine::detach_compile(e,job).is_ok && retained(e).compile_source_bytes==0 && retained(e).program_bytes==0);
     assert(unsafe{bc_runtime_engine_test_compile_next(e as ptr void)}==next);
     counts(e,0,0,0);same_heap(ref idle);
@@ -2276,7 +2283,9 @@ fn Result<usize,u8> configured_compile_deadline(){
     let usize signature_checked=compile_signature_deadline(ref mut e,ref granted)?;
     let usize origin_checked=compile_origin_deadline(ref mut e,ref granted)?;
     let usize record_publication=record_scan_publication_deadline()?;
-    discard cancel_during_record_scan(ref mut e)?;
+    discard stop_during_aggregate_preparation(ref mut e,1)?;
+    discard stop_during_aggregate_preparation(ref mut e,3)?;
+    discard stop_during_aggregate_preparation(ref mut e,5)?;
     let usize record_checked=compile_record_scan_deadline(ref mut e,ref granted)?;
     let usize body_checked=compile_body_deadline(ref mut e,ref granted)?;
     let usize proof_checked=ordinary_proof_deadline(ref mut e)?;

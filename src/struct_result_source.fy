@@ -15,24 +15,29 @@ import source_context as source_context;
 // as the shape anchor, or reserve a dead site before lowering any function body.
 pub fn Result<usize,errors::Error> prepare(ref functions::Table signatures,ref mut ir::Program p) {
     var usize f=0;var usize count=0;
-    while(f<signatures.count) {
-        let usize encoded=signatures.return_records[f] as usize;
-        if(encoded!=0) {
-            let usize nominal=encoded-1;
-            let usize leaves=values::leaf_count(p,nominal,signatures.begins[f])?;
-            var usize site=0;
-            while(site<p.records.count) {
-                if(p.record_functions[site] as usize==f && p.records.records[site] as usize==nominal) {break;}
-                site+=1;
-            }
-            if(site==p.records.count) {site=ir::record_in(p,f,nominal,false,signatures.begins[f])?;}
-            let i64 value=cells::pack(site+1,signatures.begins[f])?;
-            p.record_results[f]=switch(num::u8_from_i64(value)) {
-                case .ok(n):{n}case .err(_):{return .err(errors::make(4,signatures.begins[f]));}
-            };
-            count+=1;
-        }
+    while(f<signatures.count){
+        count+=prepare_function(signatures,p,f)?;
         f+=1;
+    }
+    return .ok(count);
+}
+pub fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
+    var usize count=0;
+    let usize encoded=signatures.return_records[f] as usize;
+    if(encoded!=0) {
+        let usize nominal=encoded-1;
+        let usize leaves=values::leaf_count(p,nominal,signatures.begins[f])?;
+        var usize site=0;
+        while(site<p.records.count) {
+            if(p.record_functions[site] as usize==f && p.records.records[site] as usize==nominal) {break;}
+            site+=1;
+        }
+        if(site==p.records.count) {site=ir::record_in(p,f,nominal,false,signatures.begins[f])?;}
+        let i64 value=cells::pack(site+1,signatures.begins[f])?;
+        p.record_results[f]=switch(num::u8_from_i64(value)) {
+            case .ok(n):{n}case .err(_):{return .err(errors::make(4,signatures.begins[f]));}
+        };
+        count+=1;
     }
     return .ok(count);
 }
