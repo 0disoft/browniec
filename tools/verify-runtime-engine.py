@@ -308,13 +308,6 @@ def source_copy(path):
         text = text.replace(child, '            unsafe{bc_runtime_engine_test_body_child()};\n' + child, 1)
         text = text.replace(staged_advance, staged_advance + '\n    unsafe{bc_runtime_engine_test_body_request(cursor.request)};', 1)
         text = text.replace(staged_child, '        unsafe{bc_runtime_engine_test_body_child()};\n' + staged_child, 1)
-        join = 'fn Result<bool,errors::Error> if_join('
-        word = '    let usize keyword=lexer::word_with_budget(source,s,b"if",deadline,fuel)?;let usize open=lexer::punctuation_with_budget(source,s,40,deadline,fuel)?;'
-        need(text.count(join) == text.count(word) == 1, 'Conditional deadline probe anchors changed')
-        text = text.replace(join, 'unsafe extern C fn void bc_runtime_engine_test_conditional_start();\n'
-                            'unsafe extern C fn void bc_runtime_engine_test_conditional_head();\n' + join, 1)
-        text = text.replace(word, '    unsafe{bc_runtime_engine_test_conditional_start()};\n' + word +
-                            '\n    unsafe{bc_runtime_engine_test_conditional_head()};', 1)
         return path.name,text.encode('utf-8')
     if path == ROOT / 'src/runtime_cleanup_work.fy':
         source = path.read_text(encoding='utf-8')

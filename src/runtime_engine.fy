@@ -1990,9 +1990,9 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
     bool references,bool output,ref literal_work::State literals,ref mut signature_scan::State signatures,ref mut compile_ir::Program code,
     ref mut compiler::BodyProgress progress,ref mut lexer::State token,ref mut locals::Table names,
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
-    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    ref mut compiler::ConditionalArgument conditional,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let Result<bool,diagnostics::Error> step=compiler::advance_module_bodies(index,source,references,output,literals,
-        signatures,code,progress,token,names,flow,cursor,bank,record,meter,deadline,fuel);
+        signatures,code,progress,token,names,flow,cursor,bank,record,conditional,meter,deadline,fuel);
     return switch(step){case .ok(complete):{if(complete){1}else{0}}case .err(e):{compile_error(m,e)}};
 }
 fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
@@ -3815,8 +3815,9 @@ fn void retain_compile_body_binding(ref mut Meta m,ref entries::Entry entry,ref 
     var metadata_budget::State meter=metadata_budget::empty();
     let ref modules::Index index=entries::index(entry);
     var usize fuel=metadata_budget::unlimited();
+    var compiler::ConditionalArgument conditional=compiler::empty_conditional_argument(ref names);
     unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,ref mut signatures,ref mut code,
-        ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut bank,ref mut record,ref mut meter,0,ref mut fuel);
+        ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut bank,ref mut record,ref mut conditional,ref mut meter,0,ref mut fuel);
 }
 fn void retain_compile_input_bindings(ref mut Meta m){
     var vec::Vec<CompileWork> jobs=vec::empty<CompileWork>();
