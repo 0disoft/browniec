@@ -260,14 +260,20 @@ fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     n.count=count;return .ok(tail);
 }
 
+pub struct LexicalFrame { usize count; Value tail; bool active; bool returning; usize return_at; }
+fn LexicalFrame empty_frame(){
+    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.returning=false,.return_at=0};
+}
 pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
     bool returning; usize return_at; ExpressionWork return_value;
+    bool expression_pending; usize depth; LexicalFrame[32] blocks;
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
-        .tail=unknown(),.done=false,.statements=0,.returning=false,.return_at=0,.return_value=expression_work()};
+        .tail=unknown(),.done=false,.statements=0,.returning=false,.return_at=0,.return_value=expression_work(),
+        .expression_pending=false,.depth=0,.blocks=[empty_frame();32]};
 }
 pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline){
     var BodyWork work=empty();
@@ -287,40 +293,84 @@ pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table
     work.token=token;
     return .ok(work);
 }
-pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t,ref u8[] summaries,
-    usize f,ref mut BodyWork work){
-    if(work.done){return .ok(true);}
-    var lexer::State token=work.token;
-    if(work.returning){
-        // Copy the small expression cursor so the lexer and bindings can be
-        // mutated without borrowing two fields of BodyWork at once.
+fn Result<usize,errors::Error> enter_lexical(ref u8[] source,ref mut lexer::State token,
+    ref mut BodyWork work,bool active){
+    let usize slot=work.depth;
+    discard check_depth(slot+1,token.begin)?;
+    discard punctuation(source,token,123,work.names.deadline)?;
+    let LexicalFrame frame=LexicalFrame{.count=work.names.count,.tail=work.tail,.active=active,
+        .returning=work.returning,.return_at=work.return_at};
+    work.blocks[slot]=frame;
+    work.depth=slot+1;work.tail=unknown();
+    work.expression_pending=false;work.returning=false;
+    return .ok(work.depth);
+}
+fn Result<usize,errors::Error> leave_lexical(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work){
+    discard punctuation(source,token,125,work.names.deadline)?;
+    let usize slot=work.depth-1;
+    let LexicalFrame parent=work.blocks[slot];
+    work.names.count=parent.count;
+    work.return_value=ExpressionWork{.value=work.tail,.phase=1,.range=false};
+    work.depth=slot;work.tail=parent.tail;work.returning=parent.returning;work.return_at=parent.return_at;
+    work.expression_pending=true;
+    return .ok(slot);
+}
+fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State token,
+    ref functions::Table t,ref u8[] summaries,usize f,ref mut BodyWork work){
+    let usize depth=work.depth;
+    let bool active=if(depth==0){true}else{work.blocks[depth-1].active};
+    let bool enabled=active && work.tail.live;
+    if(work.expression_pending){
+        // A leading lexical block supplies the first operand when it closes.
         var ExpressionWork value=work.return_value;
-        let bool active=work.tail.live;
-        if(advance_expression(source,ref mut token,t,summaries,ref mut work.names,0,active,ref mut value)?){
-            let usize at=work.return_at;
-            discard record(ref mut work.names,value.value,at,active)?;
-            if(token.kind==59){discard next(source,ref mut token,work.names.deadline)?;}
-            work.tail=Value{.tag=255,.input=255,.live=false};
-            work.returning=false;work.statements+=1;
+        if(value.phase==0 && token.kind==123){
+            discard enter_lexical(source,token,work,enabled)?;
+            return .ok(false);
         }
-        work.return_value=value;work.token=token;
+        if(advance_expression(source,token,t,summaries,ref mut work.names,depth,enabled,ref mut value)?){
+            if(work.returning){
+                let usize at=work.return_at;
+                discard record(ref mut work.names,value.value,at,enabled)?;
+                work.tail=Value{.tag=255,.input=255,.live=false};
+            }else{
+                var Value tail=if(token.kind==59){unknown()}else{value.value};
+                tail.live=work.tail.live && value.value.live;
+                work.tail=tail;
+            }
+            if(token.kind==59){discard next(source,token,work.names.deadline)?;}
+            work.expression_pending=false;work.returning=false;work.statements+=1;
+        }
+        work.return_value=value;
         return .ok(false);
     }
-    if(word(source,ref token,b"return")){
+    if(word(source,token,b"return")){
         work.return_at=token.begin;
-        discard next(source,ref mut token,work.names.deadline)?;
-        work.token=token;work.return_value=expression_work();work.returning=true;
+        discard next(source,token,work.names.deadline)?;
+        work.return_value=expression_work();work.returning=true;work.expression_pending=true;
+        return .ok(false);
+    }
+    if(token.kind==123){
+        discard enter_lexical(source,token,work,enabled)?;
         return .ok(false);
     }
     if(token.kind==125 || token.kind==0){
-        discard punctuation(source,ref mut token,125,work.names.deadline)?;
+        if(depth>0){discard leave_lexical(source,token,work)?;return .ok(false);}
+        discard punctuation(source,token,125,work.names.deadline)?;
         if(work.names.returns==0){return .err(errors::make(3,t.begins[f]));}
         work.done=true;
         return .ok(true);
     }
     let Value prior=work.tail;
-    let Value tail=advance_statement(source,ref mut token,t,summaries,ref mut work.names,0,true,prior)?;
-    work.token=token;work.tail=tail;work.statements+=1;
+    let Value tail=advance_statement(source,token,t,summaries,ref mut work.names,depth,active,prior)?;
+    work.tail=tail;work.statements+=1;
     return .ok(false);
+}
+pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t,ref u8[] summaries,
+    usize f,ref mut BodyWork work){
+    if(work.done){return .ok(true);}
+    var lexer::State token=work.token;
+    let bool done=advance_body(source,ref mut token,t,summaries,f,work)?;
+    work.token=token;
+    return .ok(done);
 }
 pub fn u8 selected(ref BodyWork work){return work.names.selected;}

@@ -576,6 +576,23 @@ ran the scalar entry, returning 77. Both profiles exited with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T070820390825Z/receipt.json`.
 
+### Resumable borrowed-return lexical blocks
+
+The origin pass can enter and leave a leading lexical block in a statement or
+return expression across Engine steps. Its 32-frame cursor preserves the
+enclosing statement and restores the visible binding count when a block
+closes. The original depth limit and body-span Fuel charge apply. Conditional
+and switch arms, and blocks inside other nested operands, still use the
+synchronous walker.
+
+Windows development and /O2 cancelled and expired compilation after one
+statement in the inner of two nested blocks. Each stop left the next Program
+ID available and returned the compile ledger and SDK heap to their idle
+values. No extra SDK allocation or Fuel charge occurred in that step. Normal
+completion ran the scalar entry and returned 77. Both processes exited 0
+with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T073041999713Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its

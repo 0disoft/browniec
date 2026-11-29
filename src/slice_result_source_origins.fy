@@ -34,7 +34,7 @@ pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Tabl
     return .ok(t.count);
 }
 
-// Advance one top-level statement, body boundary or fixed-point round.
+// Advance a statement or expression cursor, block boundary or fixed-point round.
 // Keep declaration order and publish a summary only after its body closes.
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Table t,ref mut Work work,
     usize deadline,ref mut usize fuel){

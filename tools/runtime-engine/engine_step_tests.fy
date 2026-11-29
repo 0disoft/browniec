@@ -45,6 +45,7 @@ unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
+unsafe extern C fn u32 bc_runtime_engine_test_origin_inside_nested_scope(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_origin_statements(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_in_range(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
@@ -1122,6 +1123,64 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
         assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
         counts(ref mut e,0,0,0);same_heap(ref idle);
         if(mode!=4 && mode!=9){assert(unsafe{bc_runtime_engine_test_compile_next(ref e as ptr void)}==1);}
+        close(ref mut e);mode+=1;
+    }
+    unsafe{bc_runtime_engine_test_use_os_clock()};
+    return .ok(0);
+}
+fn Result<usize,u8> pending_origin_lexical_blocks(){
+    let ref u8[] source=b"module app;fn ref u8[] tail(ref u8[] data){{let i32 first=0;{let i32 second=1;}}return data[1..];}pub fn i32 chosen(){return 77;}";
+    var usize mode=0;
+    while(mode<3){
+        var engine::Engine e=if(mode<2){configured_engine(output_policy(true)?)?}else{created()?};
+        let Heap idle=heap();
+        let usize now=100+mode*20000000;
+        unsafe{bc_runtime_engine_test_set_clock(now)};
+        let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
+        let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
+        var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+        let usize start=progress.batches;
+        while(unsafe{bc_runtime_engine_test_origin_inside_nested_scope(ref e as ptr void)}==0){
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<32);
+        }
+        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
+        let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+        let usize attempts=unsafe{probe_attempts()};
+        let usize prior=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
+        assert(unsafe{bc_runtime_engine_test_origin_inside_nested_scope(ref e as ptr void)}==1);
+        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==2);
+        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
+        assert(unsafe{probe_attempts()}==attempts);
+        assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel);
+        assert(retained(ref e).program_bytes==0);
+        if(mode==0){
+            let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
+            assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+        }else if(mode==1){
+            unsafe{bc_runtime_engine_test_set_clock(now+20000000)};
+            let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches);
+            assert(stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+        }else{
+            while(compile_state(progress.state)==6){
+                progress=compile_status(engine::step_compile(ref mut e,job))?;
+                assert(progress.program==0 && progress.batches<8192);
+            }
+            let engine::CompileStatus proving=start_proof(ref mut e,job,progress)?;
+            let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
+            assert(done.program==1);
+            let usize instance=id(engine::create_output_instance(ref mut e,done.program,16000000,0,true));
+            let engine::Event outcome=event(engine::execute_once(ref mut e,instance));
+            assert(outcome.kind==1 && outcome.value==77);
+            destroy(ref mut e,instance);release(ref mut e,done.program);
+        }
+        assert(engine::detach_compile(ref mut e,job).is_ok);
+        assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
+        counts(ref mut e,0,0,0);same_heap(ref idle);
+        if(mode<2){assert(unsafe{bc_runtime_engine_test_compile_next(ref e as ptr void)}==1);}
         close(ref mut e);mode+=1;
     }
     unsafe{bc_runtime_engine_test_use_os_clock()};
@@ -2571,6 +2630,7 @@ pub fn void run(){
     assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);
     assert(borrowed_return_search_batches().is_ok);same_heap(ref before);
     assert(pending_borrowed_return_lowering().is_ok);same_heap(ref before);
+    assert(pending_origin_lexical_blocks().is_ok);same_heap(ref before);
     assert(pending_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(configured_deadline().is_ok);same_heap(ref before);
