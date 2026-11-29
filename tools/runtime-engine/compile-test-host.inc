@@ -29,12 +29,19 @@ uintptr_t bc_runtime_engine_test_compile_copied(const void *raw){
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
     const bc_compile_work *job=e->f_9.f_0;
     assert(job->f_1>=16 && job->f_1<=18);
-    if(job->f_11 && job->f_12==0){
+    if(job->f_12==0){
         assert(e->f_11.f_3==1);
         const bc_compile_candidate *candidate=e->f_11.f_0;
-        assert(candidate->f_12.f_3==1 && candidate->f_10.f_3==(job->f_1!=18));
-        const bc_input_program *owner=candidate->f_12.f_0;
-        assert(owner->f_0.f_3==(job->f_1==18));
+        assert(candidate->f_10.f_3==(job->f_1!=18));
+        if(job->f_11){
+            assert(candidate->f_12.f_3==1 && candidate->f_13.f_3==0);
+            const bc_input_program *owner=candidate->f_12.f_0;
+            assert(owner->f_0.f_3==(job->f_1==18));
+        }else{
+            assert(candidate->f_13.f_3==1 && candidate->f_12.f_3==0);
+            const bc_ordinary_program *owner=candidate->f_13.f_0;
+            assert(owner->f_0.f_3==(job->f_1==18));
+        }
     }else{
         assert(e->f_13.f_3==1);
         const bc_output_program *owner=e->f_13.f_0;
@@ -45,8 +52,8 @@ uintptr_t bc_runtime_engine_test_compile_copied(const void *raw){
 uintptr_t bc_runtime_engine_test_compile_copy_bytes(void){
     return BC_OUTPUT_RETENTION_BYTES;
 }
-uintptr_t bc_runtime_engine_test_input_compile_copy_bytes(void){
-    return BC_INPUT_RETENTION_BYTES;
+uintptr_t bc_runtime_engine_test_plain_compile_copy_bytes(uint32_t input){
+    return input ? BC_INPUT_RETENTION_BYTES : BC_ORDINARY_RETENTION_BYTES;
 }
 
 static uintptr_t direct_retention_deadline, direct_retention_cursor;

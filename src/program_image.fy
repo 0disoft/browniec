@@ -140,14 +140,6 @@ pub fn Result<bool,Error> advance_pending(ref calls::Program code,ref vec::Vec<i
         case .ok(done):{.ok(done)}case .err(e):{.err(code_error(e))}
     };
 }
-pub fn Result<PublicProgram,Error> seal_pending(ref calls::Program code,ref mut vec::Vec<images::Image> storage,
-    ref proof_work::State proof,bool reference){
-    if(!proof.done){return .err(code_error(errors::absent(5,0)));}
-    return switch(vec::pop<images::Image>(storage)){
-        case .some(image):{.ok(PublicProgram{.program=ReferenceReturnProgram{.code=*code,.image=image},.reference=reference})}
-        case .none:{.err(code_error(errors::absent(5,0)))}
-    };
-}
 pub fn Result<PublicProgram,Error> retain_public_legacy(ref ordinary::Program code){
     return retain_public_legacy_until(code,0);
 }

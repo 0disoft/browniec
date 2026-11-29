@@ -34,7 +34,8 @@ pub resource Lowered {
     candidate::Program code; images::Builder literals; bool references; signature_scan::State signatures;
     compiler::BodyProgress progress; lexer::State token; locals::Table names; loops::State flow; body_work::State cursor;
     vec::Vec<proof_work::State> proof; vec::Vec<images::Image> image;
-    vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input; cleanup { }
+    vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input;
+    vec::Vec<Program> retained_ordinary; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
@@ -80,7 +81,7 @@ pub fn Result<usize,diagnostics::Error> start_lowered(ref mut vec::Vec<Lowered> 
         .progress=compiler::begin_module_bodies(),.token=lexer::empty(),.names=locals::empty(),
         .flow=loops::empty(),.cursor=body_work::begin(0,false),.proof=vec::empty<proof_work::State>(),
         .image=vec::empty<images::Image>(),.output_proof=vec::empty<output_work::Pending>(),
-        .retained_input=vec::empty<input_programs::Program>()};
+        .retained_input=vec::empty<input_programs::Program>(),.retained_ordinary=vec::empty<Program>()};
     return switch(vec::push<Lowered>(storage,empty)){
         case .ok(v):{.ok(v)}case .err(_):{.err(diagnostics::absent(errors::make(15,0)))}
     };
@@ -179,26 +180,34 @@ pub fn Result<bool,diagnostics::Error> advance_proof(ref modules::Index index,re
         meter as ptr mut void,ref mut failure as ptr mut void)};
     return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
-@link_name("bc_runtime_engine_reserve_proved_program")
-unsafe extern C fn u32 reserve_proved_raw(ptr mut void candidate,ptr void selected,ptr mut void outgoing,ptr mut void failure);
-fn u32 finish_proof_inner(ref candidate::Program code,ref mut vec::Vec<images::Image> storage,
-    ref proof_work::State proof,bool references,ref entries::Entry selected,ref mut vec::Vec<Program> outgoing,
-    ref mut diagnostics::Error failure){
-    let programs::PublicProgram sealed=switch(programs::seal_pending(code,storage,proof,references)){
-        case .ok(v):{v}case .err(e):{*failure=admission_error(selected,e,ref code.body);return 1;}
-    };
-    let Program retained=switch(retain(selected,sealed)){
-        case .ok(v):{v}case .err(e):{*failure=e;return 1;}
-    };
-    if(!vec::push<Program>(outgoing,retained).is_ok){*failure=diagnostics::absent(errors::make(15,0));return 1;}
-    return 0;
+@link_name("bc_runtime_engine_begin_ordinary_retention")
+unsafe extern C fn u32 begin_ordinary_retention_raw(ptr mut void candidate);
+@link_name("bc_runtime_engine_copy_ordinary_retention")
+unsafe extern C fn u32 copy_ordinary_retention_raw(ptr mut void candidate,ptr void snapshot,ptr mut usize copied);
+@link_name("bc_runtime_engine_seal_ordinary_retention")
+unsafe extern C fn u32 seal_ordinary_retention_raw(ptr mut void candidate,usize copied);
+@link_name("bc_runtime_engine_take_ordinary_retention")
+unsafe extern C fn void take_ordinary_retention_raw(ptr mut void candidate,ptr mut void outgoing);
+fn u32 begin_retention_inner(ref proof_work::State proof,ref mut vec::Vec<Program> outgoing){
+    if(!proof.done || proof.input || proof.output ||
+        vec::len<Program>(outgoing)!=0 || vec::capacity<Program>(outgoing)!=0){return 7;}
+    var vec::Vec<Stored> retained=vec::empty<Stored>();
+    if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return 6;}
+    return if(vec::push<Program>(outgoing,Program{.stored=retained}).is_ok){0}else{6};
 }
-pub fn Result<usize,diagnostics::Error> finish_proof(ref entries::Entry selected,ref mut Lowered lowered,
-    ref mut vec::Vec<Program> outgoing){
-    var diagnostics::Error failure=diagnostics::absent(errors::absent(5,0));
-    let u32 status=unsafe{reserve_proved_raw(lowered as ptr mut void,selected as ptr void,
-        outgoing as ptr mut void,ref mut failure as ptr mut void)};
-    return if(status==0){.ok(0)}else{.err(failure)};
+pub fn u32 begin_ordinary_retention(ref mut Lowered lowered){
+    return unsafe{begin_ordinary_retention_raw(lowered as ptr mut void)};
+}
+pub fn u32 copy_ordinary_retention(ref mut Lowered lowered,ref sources::Snapshot snapshot,ref mut usize copied){
+    return unsafe{copy_ordinary_retention_raw(lowered as ptr mut void,snapshot as ptr void,copied as ptr mut usize)};
+}
+pub fn u32 seal_ordinary_retention(ref mut Lowered lowered,usize copied){
+    return unsafe{seal_ordinary_retention_raw(lowered as ptr mut void,copied)};
+}
+pub fn vec::Vec<Program> take_ordinary_retention(ref mut Lowered lowered){
+    var vec::Vec<Program> outgoing=vec::empty<Program>();
+    unsafe{take_ordinary_retention_raw(lowered as ptr mut void,ref mut outgoing as ptr mut void)};
+    return outgoing;
 }
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
 pub fn void retain_proof_binding(ref entries::Entry selected){
@@ -212,7 +221,7 @@ pub fn void retain_proof_binding(ref entries::Entry selected){
     unsafe{binding_raw(50)};discard advance_proof_inner(ref code,ref storage,ref mut proof,index,ref mut meter,ref mut diagnostic);
     unsafe{binding_raw(51)};discard open_proof_inner(ref code,false,index,0,ref mut diagnostic);
     retain_seed_binding();
-    unsafe{binding_raw(52)};discard finish_proof_inner(ref code,ref mut storage,ref proof,true,selected,ref mut outgoing,ref mut diagnostic);
+    unsafe{binding_raw(52)};discard begin_retention_inner(ref proof,ref mut outgoing);
     var images::FreezeWork freeze=images::freeze_work();var usize fuel=budget::unlimited();
     unsafe{binding_raw(59)};discard advance_freeze_inner(ref builder,ref mut storage,ref mut freeze,0,0,ref mut fuel,ref mut diagnostic);
 }

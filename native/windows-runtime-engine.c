@@ -79,7 +79,7 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B49 fy_private_fn_72756e74696d655f656e67696e653a3a616476616e63655f636f6d70696c655f626f64795f696e6e6572 /* runtime_engine::advance_compile_body_inner */
 #define B50 fy_private_fn_6d6f64756c655f70726f6772616d3a3a616476616e63655f70726f6f665f696e6e6572 /* module_program::advance_proof_inner */
 #define B51 fy_private_fn_6d6f64756c655f70726f6772616d3a3a6f70656e5f70726f6f665f696e6e6572 /* module_program::open_proof_inner */
-#define B52 fy_private_fn_6d6f64756c655f70726f6772616d3a3a66696e6973685f70726f6f665f696e6e6572 /* module_program::finish_proof_inner */
+#define B52 fy_private_fn_6d6f64756c655f70726f6772616d3a3a626567696e5f726574656e74696f6e5f696e6e6572 /* module_program::begin_retention_inner */
 
 #define B53 fy_private_fn_6d6f64756c655f70726f6772616d3a3a736565645f70726f6f66 /* module_program::seed_proof */
 

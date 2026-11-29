@@ -717,7 +717,8 @@ independent proof. Proof setup reserves only the proof state. The allocation
 phase admits and charges the exact image vector backing and payload capacity
 together. The existing image-size gate still rejects an undersized budget at
 proof setup, and the legacy profile still uses the empty image metadata limit.
-The legacy verifier and final Program retention remain synchronous.
+The legacy verifier remains synchronous. The ordinary Program retention
+section below describes the later change to final retention.
 
 Windows development and /O2 verified both additional routes at the 258-byte
 UTF-8 window and 256-byte payload boundary. Cancellation after the window
@@ -871,6 +872,23 @@ planning published no Program and restored the idle heap. Both routes matched
 the synchronous scratch byte count and returned 77. Planning made no SDK
 allocation attempts, and both processes exited with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T040244248653Z/receipt.json`.
+
+### Resumable ordinary Program retention
+
+Ordinary jobs share the input-only retention sequence after scratch planning.
+The compile candidate owns both retained vector backings until publication.
+Each copy step writes at most 1,024 bytes of either the inline source snapshot
+or verified IR. Sealing moves the already-charged literal image and records the
+execution profile. A separate step registers the Program and transfers its
+charge out of compile storage.
+
+Windows development and /O2 passed both reservation failures, cancellation
+after the first copy and deadline expiry after sealing. The stopped jobs
+registered no Program and restored the idle heap. Both profiles verified the
+full copy width and zero SDK allocation attempts between reservation and
+registration. The retained-reference and legacy cases both returned 77.
+Both processes exited with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T041259297097Z/receipt.json`.
 
 ## Engine-owned project compile
 
