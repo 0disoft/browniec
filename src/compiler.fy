@@ -4399,11 +4399,12 @@ fn Result<bool,errors::Error> advance_module_finalization(ref functions::Table s
 // A single aggregate conditional owns this slot while its CALL frame waits.
 pub struct ConditionalArgument {
     value_work::State cursor; joins::Join join; bool active; bool scalar_active;
-    bool semantic_active;
+    bool semantic_active; ScalarStore store;
 }
 
 pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
-    return ConditionalArgument{.cursor=value_work::begin(names,0,0,0),.join=joins::empty(0,false),.active=false,.scalar_active=false,.semantic_active=false};
+    return ConditionalArgument{.cursor=value_work::begin(names,0,0,0),.join=joins::empty(0,false),.active=false,.scalar_active=false,.semantic_active=false,
+        .store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0}};
 }
 
 fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref mut lexer::State s,
@@ -4439,7 +4440,8 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
     if(pending.cursor.request==2){
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
-            else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}else{0};
+            else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
+            else if(scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}else{0};
         if(kind!=0){
             return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,ref mut fuel);
         }
@@ -4489,7 +4491,7 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
     if(!pending.semantic_active){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         if(structure>signatures.semantic_depth){return .err(errors::make(4,s.begin));}
-        let semantic_work::State started=semantic_work::begin(*s,kind,if(kind==4){0}else{result},59,depth);
+        let semantic_work::State started=semantic_work::begin(*s,kind,if(kind>=4){0}else{result},59,depth);
         *child=started;
         pending.semantic_active=true;
         return .ok(false);
@@ -4497,12 +4499,70 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
     let bool done=if(kind==4){
         advance_module_statement_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,
             child,record,record_widths,meter,deadline,fuel)?
+    }else if(kind==5){
+        advance_conditional_assignment(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel)?
     }else{
         advance_return_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
     };
     if(done){
         discard value_work::resume(ref mut pending.cursor,2,0,child.stopped)?;
         pending.semantic_active=false;
+    }
+    return .ok(false);
+}
+
+// The lexer and RHS survive each dispatch. The saved LOAD precedes RHS
+// lowering, and the statement commits only after the terminator is consumed.
+fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    usize deadline,ref mut usize fuel){
+    if(child.phase==2){
+        if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,ref mut child.expression,bank,
+            meter,pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
+        let usize value=expression_work::prepared(ref child.expression)?;
+        if(p.types[value]!=pending.store.tag){return .err(errors::make(3,pending.store.at));}
+        if(s.kind!=59){return .err(errors::make(2,s.begin));}
+        child.token=lexer_work::begin(*s);
+        child.phase=3;
+        return .ok(false);
+    }
+    discard metadata_budget::visit(fuel,deadline,s.begin)?;
+    if(child.phase==5){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let u8 result=pending.cursor.result_type;
+        let usize structure=pending.cursor.child_structure;
+        let usize depth=pending.cursor.child_depth;
+        discard statement(source,s,p,ref mut pending.cursor.names,signatures,59,result,depth,structure,flow,deadline,fuel)?;
+        return .ok(true);
+    }
+    if(child.phase==4){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let usize value=expression_work::prepared(ref child.expression)?;
+        discard emit_scalar_store(p,ref pending.store,child.value,value)?;
+        return .ok(true);
+    }
+    if(!lexer_work::advance(source,ref mut child.token,meter)?){return .ok(false);}
+    let lexer::State next=lexer_work::prepared(ref child.token)?;
+    if(child.phase==0){
+        if(!lexer::assignment(next.kind)){
+            // Leave the original token intact for non-assignment diagnostics.
+            child.phase=5;
+            return .ok(false);
+        }
+        let usize binding=scalar_assignment_binding(source,s,ref pending.cursor.names);
+        let usize slot=pending.cursor.names.registers[binding];
+        pending.store=scalar_store(next,p,slot,s.begin)?;
+        child.token=lexer_work::begin(next);
+        child.phase=1;
+    }else{
+        *s=next;
+        if(child.phase==1){
+            let ScalarStore store=pending.store;
+            child.value=load_scalar_store(p,store)?;
+            child.expression=expression_work::begin(child.depth,1,store.tag);
+            child.phase=2;
+        }else{child.phase=4;}
     }
     return .ok(false);
 }
@@ -4801,7 +4861,7 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
     return .ok(false);
 }
 
-fn usize post_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
+fn usize scalar_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
     if(token.kind!=2 || locals::reserved(source[token.begin..token.end])){return 64;}
     let usize binding=locals::find(source,names,token.begin,token.end);
     return if(binding<64 && names.mutable[binding] && names.registers[binding]<128){binding}else{64};
@@ -4811,7 +4871,7 @@ fn bool begin_post_assignment(ref u8[] source,ref mut BodyProgress work,ref mut 
     lexer::State token,ref locals::Table names,usize deadline,usize fuel){
     if(deadline==0 && fuel==metadata_budget::unlimited()){return false;}
     let bool grouped=token.kind==40 && source.len<=4096;
-    let usize binding=if(grouped){64}else{post_assignment_binding(source,ref token,names)};
+    let usize binding=if(grouped){64}else{scalar_assignment_binding(source,ref token,names)};
     if(!grouped && binding==64){return false;}
     work.replay.binding=binding;
     work.replay.token=token;
@@ -4832,7 +4892,7 @@ fn Result<bool,errors::Error> advance_grouped_post(ref u8[] source,ref ir::Progr
             if(work.replay.groups==32){return .err(errors::make(4,token.begin));}
             work.replay.groups+=1;
         }else{
-            let usize binding=post_assignment_binding(source,ref token,names);
+            let usize binding=scalar_assignment_binding(source,ref token,names);
             if(binding==64){return .ok(false);}
             work.replay.binding=binding;
             work.replay.root_at=token.begin;

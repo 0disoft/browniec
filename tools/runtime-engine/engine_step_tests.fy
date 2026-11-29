@@ -2695,6 +2695,7 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] returned=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){return same(20+18)+39;}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] local=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){let i32 x=same(20+18);let y=same(x+1);[x,y]}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] local_record=b"module app;struct Price{i32 amount;}fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){let p=Price{.amount=same(20+18)};[p.amount,39]}else{[0,0]});return result[0]+result[1];}";
+    let ref u8[] assignment=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var i32 x=0;let result=use(if(true){x=38;x+=same(x+1);[x,0]}else{[0,0]});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2704,6 +2705,7 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(returned,mode,2).is_ok);same_heap(before);
         assert(conditional_argument_steps(local,mode,3).is_ok);same_heap(before);
         assert(conditional_argument_steps(local_record,mode,4).is_ok);same_heap(before);
+        assert(conditional_argument_steps(assignment,mode,5).is_ok);same_heap(before);
         mode+=1;
     }
 }
