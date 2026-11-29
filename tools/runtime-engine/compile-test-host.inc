@@ -138,6 +138,17 @@ uintptr_t bc_runtime_engine_test_declaration_header_visits(const void *raw,uint8
         ? candidate->f_4.f_15.f_23.f_0.f_0.f_6 : 0;
 }
 
+uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_t phase){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==6);
+    if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
+    if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
+    return candidate->f_14.f_9.f_6.f_0.f_6;
+}
+
 uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);

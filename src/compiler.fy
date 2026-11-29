@@ -90,6 +90,7 @@ import argument_name_work as argument_names;
 import semantic_source_work as semantic_work;
 import metadata_budget as metadata_budget;
 import aggregate_probe_work as aggregate_work;
+import value_syntax_work as syntax_work;
 import operand_route_work as route_work;
 
 import std::vec as scratch_vec;
@@ -1905,10 +1906,24 @@ fn Result<usize,errors::Error> inferred_special(ref u8[] source,ref mut lexer::S
     }
     let record_expressions::Plan record_plan=record_expressions::inspect(source,s,p,table,signatures)?;
     if(record_plan.kind!=0 && record_plan.tag==0 && record_plan.suffix==terminator){
-        let usize checked=record_values::declaration_limit(p,table,record_plan.record,terminator,result_type,name.begin)?;
-        let record_values::Header header=record_values::Header{.record=record_plan.record,.begin=name.begin,.end=name.end,.mutable=mutable};
-        return record_initializer(source,s,p,table,signatures,header,terminator,result_type,expr_depth,structure,loop_state);
+        return inferred_record(source,s,p,table,signatures,name,record_plan.record,mutable,terminator,result_type,expr_depth,structure,loop_state);
     }
+    return inferred_nonrecord(source,s,p,table,signatures,name,mutable,terminator,result_type,expr_depth,structure,loop_state);
+}
+
+fn Result<usize,errors::Error> inferred_record(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,usize record,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
+    discard record_values::declaration_limit(p,table,record,terminator,result_type,name.begin)?;
+    let record_values::Header header=record_values::Header{.record=record,.begin=name.begin,.end=name.end,.mutable=mutable};
+    return record_initializer(source,s,p,table,signatures,header,terminator,result_type,expr_depth,structure,loop_state);
+}
+
+fn Result<usize,errors::Error> inferred_nonrecord(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
     let reference_inference::Shape view=reference_inference::inspect(source,s,p,table,signatures)?;
     if(view.kind!=0){
         return inferred_reference(source,s,p,table,signatures,name,view,mutable,terminator,result_type,expr_depth,structure,loop_state);
@@ -3179,7 +3194,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        discard prepare_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w)?;
+        discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter)?;
     }else if(w.request==5){
         let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
         let usize value=bind_inferred(p,names,signatures,name,w.value,w.target,w.mutable,w.terminator,result_type)?;
@@ -3188,13 +3203,41 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
     return .ok(w.done);
 }
 
-fn Result<usize,errors::Error> prepare_inferred_work(ref u8[] source,ref mut lexer::State s,
+// Both classifiers only read the source and IR. The original initializer
+// token stays pinned until the selected lowering path takes over.
+fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
-    u8 result_type,usize depth,ref mut loops::State flow,ref mut semantic_work::State w){
+    u8 result_type,usize depth,ref mut loops::State flow,ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    if(w.phase==20){
+        bank.syntax=syntax_work::begin(*s,1);
+        w.phase=21;
+        return .ok(0);
+    }
     let u8 terminator=w.terminator;
     let usize expr_depth=w.depth;
     let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
-    let usize special=inferred_special(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+    if(w.phase==21){
+        if(!syntax_work::advance(source,ref mut bank.syntax,meter)?){return .ok(0);}
+        if(syntax_work::prepared(ref bank.syntax)? && bank.syntax.suffix==terminator){
+            let usize value=conditional_initializer(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+            return semantic_work::resume(w,4,value,false);
+        }
+        bank.aggregate=aggregate_work::begin(*s,1);
+        w.phase=22;
+        return .ok(0);
+    }
+    if(w.phase==22){
+        if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(0);}
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        if(plan.kind!=0 && plan.tag==0 && plan.suffix==terminator){
+            let usize value=inferred_record(source,s,p,names,signatures,name,plan.record,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+            return semantic_work::resume(w,4,value,false);
+        }
+        w.phase=23;
+        return .ok(0);
+    }
+    let usize special=inferred_nonrecord(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
 }

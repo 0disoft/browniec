@@ -757,6 +757,22 @@ registered no Program and restored the idle heap. Both completed Programs
 returned 77, and both native processes exited 0 with zero live SDK
 allocations. Local receipt: `build/runtime-engine/20261129T125612231420Z/receipt.json`.
 
+### Resumable conditional and record initializer classification
+
+Inferred declarations use the existing conditional and record probes
+across Engine steps. Both probes keep the original initializer token and
+inspect source and IR before any initializer code is emitted. They reuse
+the expression bank and keep the compile candidate at 100,312 bytes.
+Reference and array classification and specialized initializer lowering
+still run synchronously.
+
+Windows development and /O2 verified cancellation and expiry during both
+probes. One dispatch advanced 16 token scan transitions for one unit of
+finite Fuel without an SDK allocation attempt. Stopped compiles registered
+no Program and restored the idle heap. Both completed Programs returned
+77, and both processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T131325022649Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
