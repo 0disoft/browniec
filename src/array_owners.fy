@@ -838,8 +838,8 @@ pub fn Result<usize, Error> inspect_cleanup_member(ref Table table, usize slot, 
     return .ok(if (owner.reading || owner.writing) { 1 } else { 0 });
 }
 
-// Only staged cleanup uses the proved table. It may close sessions after
-// proof, but cannot change the allocation chain until all tickets retire.
+// The enclosing pool scan or staged cleanup owns a proof of this exact
+// table. Cleanup may end sessions while preserving the allocation chain.
 pub fn Result<usize, Error> inspect_proved_cleanup_lease(ref Table table,
     ReadLease lease, ref View view, bool exclusive) {
     if (view.root.slot != lease.root.slot || view.root.generation != lease.root.generation) { return .err(.Token); }

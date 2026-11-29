@@ -11,6 +11,16 @@ fn owners::Token token(Result<owners::Token, owners::Error> r) {
     return switch (r) { case .ok(v): { v } case .err(_): { assert(false); owners::Token { .slot = 16, .generation = 0 } } };
 }
 fn usize size(Result<usize, owners::Error> r) { return switch(r) { case .ok(v): { v } case .err(_): { assert(false); 0 } }; }
+fn bool token_error(Result<usize, owners::Error> result) {
+    return switch (result) {
+        case .ok(_): { false } case .err(e): { switch (e) {
+            case .Token: { true } case .Owners: { false } case .State: { false }
+            case .Type: { false } case .Length: { false } case .Metadata: { false }
+            case .Overflow: { false } case .Quota: { false } case .Bounds: { false }
+            case .Alignment: { false } case .Value: { false }
+        } }
+    };
+}
 fn i64 value(Result<i64, owners::Error> r) { return switch(r) { case .ok(v): { v } case .err(_): { assert(false); 0 } }; }
 fn bool utf8(Result<bool, owners::Error> r) { return switch(r) { case .ok(v): { v } case .err(_): { assert(false); false } }; }
 fn owners::Token create(ref mut owners::Table table, u8 tag, usize n, i64 fill, ref mut u8[] data) {
@@ -168,6 +178,18 @@ fn void bad_metadata_and_short_backing_fail_without_partial_cleanup() {
         assert(!slices::clear(ref mut pool,ref mut table,8).is_ok && !slices::close(ref mut pool,first,ref mut table,8).is_ok);
         same_pool(ref pool,ref corrupt); same_owners(ref table,ref locked,ref data,ref saved); pool.slots=before.slots; i+=1;
     }
+    // Reusing the owner proof still rejects a stale root in a later row as Token.
+    pool.slots[second.slot].view.root.generation+=1;
+    pool.slots[second.slot].lease.root.generation+=1;
+    assert(token_error(slices::inspect_cleanup(ref pool,ref table,8)));
+    pool.slots=before.slots;
+
+    // A stale first root wins over a bad table, as it did in singleton lookup.
+    pool.slots[first.slot].view.root.generation+=1;
+    pool.slots[first.slot].lease.root.generation+=1;
+    table.depth=17;
+    assert(token_error(slices::inspect_cleanup(ref pool,ref table,8)));
+    pool.slots=before.slots;table.depth=locked.depth;
     let owners::ReadLease old=pool.slots[first.slot].lease; assert(owners::end_read(ref mut table,old,8).is_ok);
     let owners::ReadLease fresh=switch(owners::begin_read(ref mut table,a,8)) { case .ok(v): { v } case .err(_): { assert(false); old } };
     assert(!slices::clear(ref mut pool,ref mut table,8).is_ok && table.slots[a.slot].reading && table.slots[b.slot].reading);

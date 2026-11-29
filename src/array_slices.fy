@@ -35,14 +35,15 @@ fn Result<usize, owners::Error> validate(ref Pool pool, ref owners::Table table,
     var usize count = 0;
     var usize i = 0;
     while (i < 16) {
-        count += inspect_cleanup_slot(pool, table, capacity, i)?;
+        count += inspect_cleanup_slot(pool, table, capacity, i, count != 0)?;
         i += 1;
     }
     return .ok(count);
 }
-// Atomic callers reauthenticate the owner table for each live descriptor.
+// The first live descriptor proves the table after checking root identity.
+// Later descriptors reuse that proof while the table and capacity are pinned.
 fn Result<usize, owners::Error> inspect_cleanup_slot(ref Pool pool,
-    ref owners::Table table, usize capacity, usize index) {
+    ref owners::Table table, usize capacity, usize index, bool owner_table_proved) {
     if (index >= 16) { return .err(.State); }
     let Slot entry = pool.slots[index];
     if (!entry.live) {
@@ -51,16 +52,22 @@ fn Result<usize, owners::Error> inspect_cleanup_slot(ref Pool pool,
     }
     if (entry.generation == 0) { return .err(.State); }
     if (!same_root(entry.view.root, entry.lease.root)) { return .err(.Token); }
-    if (entry.exclusive) {
+    if (owner_table_proved) {
+        discard owners::inspect_proved_cleanup_lease(table, entry.lease, ref entry.view, entry.exclusive)?;
+    } else if (entry.exclusive) {
         let owners::WriteLease lease = writer(ref entry);
-        let usize length = owners::exclusive_length(table, ref lease, capacity)?;
+        discard owners::exclusive_length(table, ref lease, capacity)?;
+    } else {
+        discard owners::leased_length(table, entry.lease, ref entry.view, capacity)?;
+    }
+    if (entry.exclusive) {
         var usize other = 0;
         while (other < 16) {
             if (other != index && pool.slots[other].live &&
                 same_root(pool.slots[other].view.root, entry.view.root)) { return .err(.State); }
             other += 1;
         }
-    } else { let usize length = owners::leased_length(table, entry.lease, ref entry.view, capacity)?; }
+    }
     return .ok(1);
 }
 pub fn Result<usize,owners::Error> inspect_cleanup(ref Pool pool,ref owners::Table table,usize capacity){return validate(pool,table,capacity);}
