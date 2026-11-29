@@ -840,6 +840,23 @@ the next Program ID, and restored the idle heap. A successful run returned 77
 and emitted both bytes of `ok`. Both processes exited with zero live SDK
 allocations. Local receipt: `build/runtime-engine/20261129T032112660858Z/receipt.json`.
 
+### Resumable input-only Program retention
+
+After independent proof, the candidate reserves the two retained vector
+backings against the compile ledger. The same 1,024-byte copy kernel advances
+over the source snapshot and verified IR. The Stored element remains private
+until both fields are complete and a separate step moves the literal image.
+The following step transfers the retained owner to the Program table.
+Execution scratch planning still runs synchronously at registration.
+
+Windows development and /O2 passed both reserve failures, cancellation after
+the first 1,024 bytes and expiry after sealing. Each stopped case left Program
+ID and registered bytes at zero and restored the idle heap. Both profiles
+verified the full copy width, zero allocation attempts after reservation
+through registration, and execution result 77. Both processes exited with
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T034522845893Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

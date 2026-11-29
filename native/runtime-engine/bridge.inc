@@ -97,9 +97,10 @@ uint32_t bc_runtime_engine_reserve_proved_program(void *raw,const void *selected
  bc_compile_candidate *work=raw;
  return B52(&work->f_0,&work->f_10,work->f_9.f_0,work->f_2,selected,outgoing,failure);
 }
-uint32_t bc_runtime_engine_retain_proved_input(void *raw,const void *selected,void *outgoing,void *failure){
+uint32_t bc_runtime_engine_begin_input_retention(void *raw){
  bc_compile_candidate *work=raw;
- return B58(&work->f_0,&work->f_10,work->f_9.f_0,selected,outgoing,failure);
+ if(work->f_9.f_3!=1 || !work->f_9.f_0)return 7;
+ return B58(work->f_9.f_0,&work->f_12);
 }
 uintptr_t bc_runtime_engine_output_proof_storage(const void *raw){
  return raw?sizeof(bc_compile_output_proof):0;
@@ -152,27 +153,70 @@ static bc_output_program *output_retention_owner(bc_output_program_vector *progr
     programs->f_1<sizeof(bc_output_program) || !programs->f_0)return NULL;
  return programs->f_0;
 }
-uint32_t bc_runtime_engine_copy_direct_output_retention(const void *code,const void *snapshot,void *retained,uintptr_t *copied){
- bc_output_stored *stored=output_retention_slot(retained);
- if(!stored || *copied>=BC_OUTPUT_RETENTION_BYTES)return 2;
- const size_t source_size=sizeof(stored->f_0);
+static uint32_t copy_retention_fields(void *saved_snapshot,size_t source_size,void *saved_code,size_t code_size,
+ const void *snapshot,const void *code,uintptr_t *copied){
+ const size_t total=source_size+code_size;
+ if(*copied>=total)return 2;
  size_t offset=*copied,remaining;
  unsigned char *target;
  const unsigned char *source;
  if(offset<source_size){
-  target=(unsigned char *)&stored->f_0;
+  target=saved_snapshot;
   source=snapshot;
   remaining=source_size-offset;
  }else{
   offset-=source_size;
-  target=(unsigned char *)&stored->f_1;
+  target=saved_code;
   source=code;
-  remaining=sizeof(stored->f_1)-offset;
+  remaining=code_size-offset;
  }
  const size_t amount=remaining<1024?remaining:1024;
  memcpy(target+offset,source+offset,amount);
  *copied+=amount;
- return *copied==BC_OUTPUT_RETENTION_BYTES;
+ return *copied==total;
+}
+typedef __typeof__(((bc_compile_candidate *)0)->f_12) bc_input_program_vector;
+#define BC_INPUT_RETENTION_BYTES (sizeof(((bc_input_stored *)0)->f_0)+sizeof(((bc_input_stored *)0)->f_1))
+static bc_input_program *input_retention_owner(bc_input_program_vector *programs){
+ if(programs->f_3!=1 || programs->f_4!=sizeof(bc_input_program) ||
+    programs->f_1<sizeof(bc_input_program) || !programs->f_0)return NULL;
+ bc_input_program *owner=programs->f_0;
+ if(owner->f_0.f_3!=0 || owner->f_0.f_4!=sizeof(bc_input_stored) ||
+    owner->f_0.f_1<sizeof(bc_input_stored) || !owner->f_0.f_0)return NULL;
+ return owner;
+}
+uint32_t bc_runtime_engine_copy_input_retention(void *raw,const void *snapshot,uintptr_t *copied){
+ bc_compile_candidate *work=raw;
+ bc_input_program *owner=input_retention_owner(&work->f_12);
+ if(!owner)return 2;
+ bc_input_stored *stored=owner->f_0.f_0;
+ return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1,sizeof(stored->f_1),
+    snapshot,&work->f_0,copied);
+}
+uint32_t bc_runtime_engine_seal_input_retention(void *raw,uintptr_t copied){
+ bc_compile_candidate *work=raw;
+ bc_input_program *owner=input_retention_owner(&work->f_12);
+ bc_output_image_vector *image=&work->f_10;
+ if(!owner || copied!=BC_INPUT_RETENTION_BYTES || image->f_3!=1 || !image->f_0 ||
+    image->f_4!=sizeof(bc_output_image) || image->f_1<sizeof(bc_output_image))return 7;
+ bc_input_stored *stored=owner->f_0.f_0;
+ stored->f_2=*(const bc_output_image *)image->f_0;
+ image->f_3=0;
+ owner->f_0.f_3=1;
+ return 0;
+}
+void bc_runtime_engine_take_input_retention(void *raw,void *outgoing){
+ bc_compile_candidate *work=raw;
+ bc_input_program_vector *target=outgoing;
+ const bc_input_program_vector previous=work->f_12;
+ work->f_12=*target;
+ *target=previous;
+}
+uint32_t bc_runtime_engine_copy_direct_output_retention(const void *code,const void *snapshot,void *retained,uintptr_t *copied){
+ bc_output_stored *stored=output_retention_slot(retained);
+ if(!stored)return 2;
+ return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1,sizeof(stored->f_1),
+    snapshot,code,copied);
 }
 uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *snapshot,void *outgoing,uintptr_t *copied){
  const bc_compile_candidate *work=raw;

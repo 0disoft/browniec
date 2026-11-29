@@ -5,7 +5,6 @@ import source_snapshot as sources;
 import compiler as compiler;
 import source_error as diagnostics;
 import errors as errors;
-import module_program as ordinary;
 import runtime_clock as clock;
 import ir as ir;
 import static_call_ir as candidates;
@@ -44,44 +43,18 @@ pub fn Result<Program,diagnostics::Error> compile_with_retention_until(entries::
         else{compiler::lower_input_modules_until(ref selected,ref mut builder,ref mut code,false,deadline)?};
     return finish(ref selected,ref builder,ref code,image_limit,plan,deadline);
 }
-@link_name("bc_runtime_engine_retain_proved_input")
-unsafe extern C fn u32 retain_proof_raw(ptr mut void candidate,ptr void entry,ptr mut void outgoing,ptr mut void failure);
-pub fn Result<usize,diagnostics::Error> finish_proof(ref entries::InputEntry selected,ref mut ordinary::Lowered lowered,
-    ref mut vec::Vec<Program> outgoing){
-    var diagnostics::Error failure=diagnostics::absent(errors::absent(5,0));
-    let u32 status=unsafe{retain_proof_raw(lowered as ptr mut void,selected as ptr void,
-        outgoing as ptr mut void,ref mut failure as ptr mut void)};
-    return if(status==0){.ok(0)}else{.err(failure)};
-}
-fn u32 finish_proof_inner(ref candidates::Program code,ref mut vec::Vec<images::Image> storage,
-    ref proof_work::State proof,ref entries::InputEntry selected,ref mut vec::Vec<Program> outgoing,
-    ref mut diagnostics::Error failure){
-    if(!proof.done || !proof.input || proof.output){
-        *failure=diagnostics::absent(errors::absent(5,0));return 1;
-    }
-    return switch(vec::pop<images::Image>(storage)){
-        case .some(image):{store_proved_input(selected,code,image,outgoing,failure)}
-        case .none:{*failure=diagnostics::absent(errors::absent(5,0));1}
-    };
-}
-fn u32 store_proved_input(ref entries::InputEntry selected,ref candidates::Program code,images::Image image,
-    ref mut vec::Vec<Program> outgoing,ref mut diagnostics::Error failure){
-    return switch(retain(selected,code,image)){
-        case .ok(p):{
-            if(vec::push<Program>(outgoing,p).is_ok){0}
-            else{*failure=diagnostics::absent(errors::make(15,0));1}
-        }
-        case .err(e):{*failure=e;1}
-    };
+fn u32 begin_retention_inner(ref proof_work::State proof,ref mut vec::Vec<Program> outgoing){
+    if(!proof.done || !proof.input || proof.output ||
+        vec::len<Program>(outgoing)!=0 || vec::capacity<Program>(outgoing)!=0){return 7;}
+    var vec::Vec<Stored> retained=vec::empty<Stored>();
+    if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return 6;}
+    return if(vec::push<Program>(outgoing,Program{.stored=retained}).is_ok){0}else{6};
 }
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
-pub fn void retain_proof_binding(ref entries::InputEntry selected){
-    let candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
-    var vec::Vec<images::Image> storage=vec::empty<images::Image>();
+pub fn void retain_proof_binding(){
     let proof_work::State proof=proof_work::empty_input();
     var vec::Vec<Program> outgoing=vec::empty<Program>();
-    var diagnostics::Error failure=diagnostics::absent(errors::absent(5,0));
-    unsafe{binding_raw(58)};discard finish_proof_inner(ref code,ref mut storage,ref proof,selected,ref mut outgoing,ref mut failure);
+    unsafe{binding_raw(58)};discard begin_retention_inner(ref proof,ref mut outgoing);
 }
 fn diagnostics::Error literal(images::Error e){
     return diagnostics::absent(compiler::public_error(program_images::Error{.kind=.Literal,.code=errors::make(0,0),.literal=e}));

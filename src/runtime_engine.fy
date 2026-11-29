@@ -2413,26 +2413,52 @@ fn u32 finish_pending_input_compile(ref mut Meta m,ref mut vec::Vec<Program> pro
         return stop_compile_input(m,job,selected,candidate,staging,error(8));
     }
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
-    let usize payload=switch(programs::proof_payload(lowered)){
-        case .ok(v):{v}
-        case .err(e):{discard compile_error(m,e);let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,staging,cause);}
-    };
-    var retention::Plan plan=switch(memory::prepare_transfer(ref m.programs,1,payload)){
-        case .ok(p):{p}case .err(_):{return stop_compile_input(m,job,selected,candidate,staging,error(8));}
-    };
-    if(!retention::admit(ref mut plan,payload).is_ok){return stop_compile_input(m,job,selected,candidate,staging,error(8));}
-    var vec::Vec<input_programs::Program> code=vec::empty<input_programs::Program>();
-    let Result<usize,diagnostics::Error> built=input_programs::finish_proof(
-        vec::at<input_entries::InputEntry>(selected,0),lowered,ref mut code);
-    assert(memory::record_transfer(ref mut m.programs,ref plan,payload).is_ok);
+    if(job.state!=18){
+        let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(vec::at<input_entries::InputEntry>(selected,0)));
+        let u32 status=retain_pending_input(m,job,lowered,snapshot);
+        if(status!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,staging,cause);}
+        return 0;
+    }
+    let usize bytes=job.retained_bytes;
+    let vec::Vec<input_programs::Program> code=programs::take_input_retention(lowered);
     finish_compile_input_source(m,job,selected,candidate,staging);
-    switch(built){
-        case .ok(_):{}
-        case .err(e):{discard compile_error(m,e);job.state=4;job.failure=m.error;return 0;}
-    };
-    let u32 status=publish_input_program_storage(m,programs,code,plan.bytes,job.deadline);
+    if(!memory::can_publish(ref m.programs,bytes)){job.state=4;job.failure=error(8);return 0;}
+    let u32 status=publish_input_program_storage(m,programs,code,bytes,job.deadline);
     if(status==0){job.state=3;job.program=m.result;}
     else{job.state=4;job.failure=m.error;}
+    return 0;
+}
+fn u32 retain_pending_input(ref mut Meta m,ref mut CompileWork job,ref mut programs::Lowered lowered,ref sources::Snapshot snapshot){
+    if(job.state==16){
+        var usize copied=job.retained_copy;
+        let u32 status=programs::copy_input_retention(lowered,snapshot,ref mut copied);
+        if(status>1){return failed(m,7);}
+        job.retained_copy=copied;
+        if(status==1){job.state=17;}
+        job.batches+=1;
+        return 0;
+    }
+    if(job.state==17){
+        let u32 status=programs::seal_input_retention(lowered,job.retained_copy);
+        if(status!=0){return failed(m,status);}
+        job.state=18;job.batches+=1;
+        return 0;
+    }
+    let usize payload=switch(programs::proof_payload(lowered)){
+        case .ok(v):{v}
+        case .err(e):{return compile_error(m,e);}
+    };
+    var retention::Plan plan=switch(memory::prepare_transfer(ref m.programs,1,payload)){
+        case .ok(p):{p}case .err(_):{return failed(m,8);}
+    };
+    if(!retention::admit(ref mut plan,payload).is_ok ||
+        !memory::hold_compile_candidate(ref mut m.programs,plan.fixed).is_ok){return failed(m,8);}
+    job.source_bytes+=plan.fixed;
+    assert(memory::record_transfer(ref mut m.programs,ref plan,plan.bytes).is_ok);
+    let u32 status=programs::begin_input_retention(lowered);
+    if(status!=0){return failed(m,status);}
+    job.retained_bytes=plan.bytes;
+    job.state=16;job.batches+=1;
     return 0;
 }
 fn u32 end_compile_input_inner(ref mut Meta m,ref mut vec::Vec<CompileWork> jobs,
@@ -3726,7 +3752,7 @@ fn void retain_input_binding(){
     let modules::Index index=switch(layout_index(b"module layout;pub fn i32 main(ref u8[] data){return 0;}")){case .ok(v):{v}case .err(_):{assert(false);return;}};
     let input_entries::InputEntry entry=switch(input_entries::select_i32_input(index,b"layout",b"main")){case .ok(v):{v}case .err(_):{assert(false);return;}};
     unsafe{binding_raw(20)};discard input_entry_heap(ref entry);
-    input_programs::retain_proof_binding(ref entry);
+    input_programs::retain_proof_binding();
 }
 fn void retain_compile_literal_binding(ref mut Meta m,ref entries::Entry entry){
     let source_work::State source=source_work::begin(true);

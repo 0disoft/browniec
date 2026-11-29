@@ -120,12 +120,13 @@ def project_layouts(t, c, *, host_compile=True):
     assert vector_element(c['compileProofImageType'])==field_type(stored,2)
     assert_inline_types(t, [field_type(stored,0),field_type(stored,1)])
     assert arg(61,5)==arg(50,4)
-    assert arg(50,2)==arg(52,2)==arg(58,2)==c['compileProofType']
-    assert arg(50,1)==arg(52,1)==arg(58,1)==c['compileProofImageType']
+    assert arg(50,2)==arg(52,2)==arg(58,0)==c['compileProofType']
+    assert arg(50,1)==arg(52,1)==c['compileProofImageType']
     assert arg(42,4)==arg(45,3)==arg(47,0)==arg(55,4)==arg(56,3)==c['compileCandidateVectorType']
     assert arg(48,1)==arg(49,1)==arg(50,3)==arg(51,2)==c['sourceIndexType']
-    assert arg(58,3)==c['entryTypes']['input']
-    assert arg(58,4)==field_type(c['programType'],4)
+    assert arg(58,1)==field_type(c['programType'],4)==field_type(c['compileCandidateType'],12)
+    input_stored=c['programVariants']['input']['stored']
+    assert all(field_type(input_stored,i)==field_type(stored,i) for i in range(3))
     assert arg(42,3)==arg(43,0)==arg(44,2)==arg(44,3)==arg(45,2)==field_type(c['engineType'],10)==c['incomingType']
     assert arg(54,2)==arg(54,3)==arg(55,3)==arg(56,2)==arg(57,0)==field_type(c['engineType'],12)==c['inputEntryType']
     assert arg(54,1)==arg(55,2)==arg(56,1)==c['compileWorkVectorType']

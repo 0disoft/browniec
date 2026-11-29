@@ -21,6 +21,7 @@ import body_source_work as body_work;
 import metadata_budget as budget;
 import output_canonical_proof_work as proof_work;
 import output_proof_work as output_work;
+import module_input_program as input_programs;
 
 // Only internally rebuilt source/context plus complete canonical admission can
 // create this resource. Compiler name tables are not retained at runtime.
@@ -33,7 +34,7 @@ pub resource Lowered {
     candidate::Program code; images::Builder literals; bool references; signature_scan::State signatures;
     compiler::BodyProgress progress; lexer::State token; locals::Table names; loops::State flow; body_work::State cursor;
     vec::Vec<proof_work::State> proof; vec::Vec<images::Image> image;
-    vec::Vec<output_work::Pending> output_proof; cleanup { }
+    vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
@@ -78,13 +79,36 @@ pub fn Result<usize,diagnostics::Error> start_lowered(ref mut vec::Vec<Lowered> 
         .literals=images::full_builder(),.references=references,.signatures=signature_scan::indexed(entry,references),
         .progress=compiler::begin_module_bodies(),.token=lexer::empty(),.names=locals::empty(),
         .flow=loops::empty(),.cursor=body_work::begin(0,false),.proof=vec::empty<proof_work::State>(),
-        .image=vec::empty<images::Image>(),.output_proof=vec::empty<output_work::Pending>()};
+        .image=vec::empty<images::Image>(),.output_proof=vec::empty<output_work::Pending>(),
+        .retained_input=vec::empty<input_programs::Program>()};
     return switch(vec::push<Lowered>(storage,empty)){
         case .ok(v):{.ok(v)}case .err(_):{.err(diagnostics::absent(errors::make(15,0)))}
     };
 }
 pub fn bool signatures_done(ref Lowered lowered){return lowered.signatures.done;}
 pub fn ref candidate::Program lowered_code(ref Lowered lowered){return ref lowered.code;}
+@link_name("bc_runtime_engine_begin_input_retention")
+unsafe extern C fn u32 begin_input_retention_raw(ptr mut void candidate);
+@link_name("bc_runtime_engine_copy_input_retention")
+unsafe extern C fn u32 copy_input_retention_raw(ptr mut void candidate,ptr void snapshot,ptr mut usize copied);
+@link_name("bc_runtime_engine_seal_input_retention")
+unsafe extern C fn u32 seal_input_retention_raw(ptr mut void candidate,usize copied);
+@link_name("bc_runtime_engine_take_input_retention")
+unsafe extern C fn void take_input_retention_raw(ptr mut void candidate,ptr mut void outgoing);
+pub fn u32 begin_input_retention(ref mut Lowered lowered){
+    return unsafe{begin_input_retention_raw(lowered as ptr mut void)};
+}
+pub fn u32 copy_input_retention(ref mut Lowered lowered,ref sources::Snapshot snapshot,ref mut usize copied){
+    return unsafe{copy_input_retention_raw(lowered as ptr mut void,snapshot as ptr void,copied as ptr mut usize)};
+}
+pub fn u32 seal_input_retention(ref mut Lowered lowered,usize copied){
+    return unsafe{seal_input_retention_raw(lowered as ptr mut void,copied)};
+}
+pub fn vec::Vec<input_programs::Program> take_input_retention(ref mut Lowered lowered){
+    var vec::Vec<input_programs::Program> outgoing=vec::empty<input_programs::Program>();
+    unsafe{take_input_retention_raw(lowered as ptr mut void,ref mut outgoing as ptr mut void)};
+    return outgoing;
+}
 pub fn u8[16] output_static_kinds(ref Lowered lowered){
     let ref output_work::Pending proof=vec::at<output_work::Pending>(ref lowered.output_proof,0);
     let ref proof_work::State canonical=ref proof.state.canonical;

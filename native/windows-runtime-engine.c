@@ -88,7 +88,7 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B56 fy_private_fn_72756e74696d655f656e67696e653a3a656e645f636f6d70696c655f696e7075745f696e6e6572 /* runtime_engine::end_compile_input_inner */
 #define B57 fy_private_fn_72756e74696d655f656e67696e653a3a72657365745f636f6d70696c655f696e7075745f73746f72616765 /* runtime_engine::reset_compile_input_storage */
 
-#define B58 fy_private_fn_6d6f64756c655f696e7075745f70726f6772616d3a3a66696e6973685f70726f6f665f696e6e6572 /* module_input_program::finish_proof_inner */
+#define B58 fy_private_fn_6d6f64756c655f696e7075745f70726f6772616d3a3a626567696e5f726574656e74696f6e5f696e6e6572 /* module_input_program::begin_retention_inner */
 
 #define B59 fy_private_fn_6d6f64756c655f70726f6772616d3a3a616476616e63655f667265657a655f696e6e6572 /* module_program::advance_freeze_inner */
 #define B60 fy_private_fn_6f75747075745f70726f6f665f776f726b3a3a736565645f70656e64696e67 /* output_proof_work::seed_pending */

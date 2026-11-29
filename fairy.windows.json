@@ -72,7 +72,7 @@
     "runtime_engine::step_compile_input_inner",
     "runtime_engine::end_compile_input_inner",
     "runtime_engine::reset_compile_input_storage",
-    "module_input_program::finish_proof_inner",
+    "module_input_program::begin_retention_inner",
     "module_program::advance_freeze_inner",
     "output_proof_work::seed_pending",
     "module_output_program::advance_proof_inner",
