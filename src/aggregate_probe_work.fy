@@ -12,7 +12,7 @@ import metadata_budget as budget;
 // Advisory plans only: 1 record atom, 2 array atom, 3 literal projection,
 // 4 grouped static projection, 5 repeated/list separator, 6 named initializer.
 // Named initializer plans use kinds 4/5 for an array local/return respectively.
-// Mode 7 recognizes bare or grouped CALL owners and array literal openings.
+// Modes 7/8 recognize bare or grouped CALL owners and whole array/record literals.
 // No guest evaluation.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
@@ -70,6 +70,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(w.lookup==1 && signatures.context.modules!=0 && signatures.count<=16){w.name=names::begin(w.query.begin,w.query.end,false);w.phase=5;return .ok(false);}
         if(w.row==count || w.lookup==1 && signatures.count>16){
             if(w.mode==7){return finish(w,false);}
+            if(w.mode==8){next(w,6,false);return .ok(false);}
             if(w.mode==6){if(w.lookup==0 && s.kind==40){lookup(w,1);}else{w.phase=6;}}
             else if(w.lookup==0){lookup(w,1);}else{next(w,6,false);}
             return .ok(false);}
@@ -78,10 +79,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     if(w.phase==4){var usize stop=w.compared+64;if(stop>w.width){stop=w.width;}
         while(w.compared<stop){if(source[w.query.begin+w.compared]!=source[w.spelling+w.compared]){w.row+=1;w.phase=3;return .ok(false);}w.compared+=1;}
         if(w.compared==w.width){
-            if(w.lookup==0){w.local=w.row;if(w.mode==7){next(w,6,false);}else if(w.mode==6){w.phase=6;}else{lookup(w,1);}}
+            if(w.lookup==0){w.local=w.row;if(w.mode==7 || w.mode==8){next(w,6,false);}else if(w.mode==6){w.phase=6;}else{lookup(w,1);}}
             else{w.target=w.row;if(w.mode==6){w.phase=6;}else{next(w,6,false);}}}
         return .ok(false);}
-    if(w.phase==6 && w.mode==7){
+    if(w.phase==6 && (w.mode==7 || w.mode==8)){
+        if(w.mode==8 && s.kind==123){
+            w.kind=7;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);
+        }
         w.kind=if(array_binding(table,w.local)){4}else if(record_binding(table,w.local)){2}else{0};
         if(w.kind==0){return finish(w,false);}
         w.phase=22;return .ok(false);
@@ -122,7 +126,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         w.phase=if(w.depth==0){15}else{11};return .ok(false);
     }
     if(w.phase==15){if((w.mode==1 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
-    if(w.phase==22 && w.mode==7 && w.left==0){return finish(w,s.kind==44 || s.kind==41);}
+    if(w.phase==22 && (w.mode==7 || w.mode==8) && w.left==0){return finish(w,s.kind==44 || s.kind==41);}
     if(w.phase==22 && w.mode==6){let bool valid=s.kind==59 && w.tag==0;return finish(w,valid);}
     if(w.phase==22){if(w.left==0){return finish(w,true);}if(s.kind!=41){return finish(w,false);}w.left-=1;next(w,15,false);return .ok(false);}
     if(w.phase==16){if(w.path_depth>=16){return .err(errors::make(4,s.begin));}w.path_depth+=1;next(w,17,false);return .ok(false);}

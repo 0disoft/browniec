@@ -1057,17 +1057,19 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+        // Nested constructors resolve each nominal and field in separate batches.
+        let usize search_bound=if(stage==40 || stage==41){4096}else{1024};
         var usize steps=0;
         while(statement_visits(ref e,request,stage)==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
-            steps+=1;assert(steps<1024 && compile_state(progress.state)==6 && progress.program==0);
+            steps+=1;assert(steps<search_bound && compile_state(progress.state)==6 && progress.program==0);
         }
         let usize visits=statement_visits(ref e,request,stage);
         let usize attempts=unsafe{probe_attempts()};
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33 || stage==34 || stage==35 || stage==37 || stage==38 || stage==39){1}else{16});
+        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33 || stage==34 || stage==35 || stage==37 || stage>=38){1}else{16});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3142,6 +3144,11 @@ fn void array_literal_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[1],fee];}pub fn i32 chosen(){let result=use((([17+21;2])),39);return result[0]+result[1];}",39).is_ok);same_heap(before);
 }
 
+fn void record_constructor_argument_steps(ref Heap before){
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;i32 fee;}fn i32 first(Price p){return p.amount;}fn i32[2] use(Price p){return [p.amount,p.fee];}pub fn i32 chosen(){let fee=39;let result=use(((Price{.amount=first(Price{.amount=38,.fee=0}),.fee})));return result[0]+result[1];}",40).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 amount;Fee fee;}fn i32[2] use(Price p){return [p.amount,p.fee.value];}pub fn i32 chosen(){let result=use(Price{.amount=38,.fee=Fee{.value=39}});return result[0]+result[1];}",41).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3192,6 +3199,7 @@ pub fn void run(){
     record_call_projection_steps(ref before);
     named_argument_steps(ref before);
     array_literal_argument_steps(ref before);
+    record_constructor_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

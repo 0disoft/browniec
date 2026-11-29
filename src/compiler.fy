@@ -31,7 +31,6 @@ import value_arm_syntax as arm_syntax;
 import value_join_source as joins;
 import conditional_evaluation_work as value_work;
 import record_evaluation_work as record_work;
-import record_initializer_source_work as record_members;
 import static_evaluation_work as static_work;
 import propagation as propagation;
 import casts as casts;
@@ -1560,8 +1559,17 @@ fn Result<usize,errors::Error> complete_expression_operand(ref u8[] source,ref m
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result_type,
     usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut expression_work::State w,usize deadline,ref mut usize fuel){
     let expression_work::Frame f=expression_work::current(w);
-    if(w.request!=3 && f.environment==34){return complete_operand_in_environment(source,s,p,names,signatures,result_type,structure,flow,bank,w,deadline,fuel);}
-    return complete_captured_operand(source,s,p,names,signatures,result_type,structure,flow,bank,w,deadline,fuel);
+    let usize nested_structure=structure+w.record_nesting;
+    if(w.request==4){
+        let usize i=w.used-1;
+        var locals::Table active=locals::empty();
+        discard expression_work::names_into(bank,i,ref mut active)?;
+        let usize value=stage_record_declaration_child(source,s,p,ref active,signatures,result_type,nested_structure,flow,ref mut bank.record.fields,deadline,fuel)?;
+        w.waiting=false;w.request=0;
+        return .ok(value);
+    }
+    if(w.request!=3 && f.environment==34){return complete_operand_in_environment(source,s,p,names,signatures,result_type,nested_structure,flow,bank,w,deadline,fuel);}
+    return complete_captured_operand(source,s,p,names,signatures,result_type,nested_structure,flow,bank,w,deadline,fuel);
 }
 
 pub fn Result<usize,errors::Error> expression_staged(ref u8[] source,ref mut lexer::State s,
@@ -3427,41 +3435,14 @@ fn Result<usize,errors::Error> advance_record_declaration(ref u8[] source,ref mu
         if(request==3){
             return stage_record_declaration_child(source,s,p,names,signatures,result_type,structure,flow,ref mut record.fields,deadline,fuel);
         }
-        if(request!=0){return advance_record_metadata(source,s,p,signatures,record,meter);}
-        discard record_work::advance(p,ref mut record.fields,meter)?;
-        let u8 next=record.fields.request;
-        if(next==1){let usize at=w.begin;record.member=record_members::begin_next(at);}
-        if(next==5){record.member=record_members::begin_advance();}
-        if(next==2){
+        discard record_work::advance_fields(source,s,p,signatures,record,meter)?;
+        if(record.fields.request==2){
             let usize depth=record.fields.depth+2;let u8 tag=record.fields.tag;
             w.expression=expression_work::begin(depth,1,tag);
         }
         return .ok(0);
     }
     return finish_record_declaration(s,p,names,bank,w,ref record.fields,meter);
-}
-
-fn Result<usize,errors::Error> advance_record_metadata(ref u8[] source,ref mut lexer::State s,
-    ref ir::Program p,ref functions::Table signatures,ref mut record_work::Declaration record,ref mut metadata_budget::State meter){
-    let u8 request=record.fields.request;
-    if(request==4){
-        if(!aggregate_leaves::advance(p,ref mut record.layout,meter)?){return .ok(0);}
-        let usize count=aggregate_leaves::prepared(ref record.layout)?;
-        return record_work::resume(ref mut record.fields,request,count);
-    }
-    var record_values::Initializer init=record.fields.initializer;
-    let bool done=record_members::advance(source,s,p,ref mut init,ref signatures.context,ref mut record.member,meter)?;
-    record.fields.initializer=init;
-    if(!done){return .ok(0);}
-    let u8 tag=record_members::prepared(ref record.member)?;
-    if(request==1){
-        record.fields.tag=tag;
-        if(record.fields.phase==3 && record_values::shorthand(ref record.fields.initializer)){
-            record_values::rewind_shorthand(s,ref record.fields.initializer);
-            record_values::consumed_shorthand(ref mut record.fields.initializer);
-        }
-    }
-    return record_work::resume(ref mut record.fields,request,0);
 }
 
 fn Result<usize,errors::Error> advance_record_field_expression(ref u8[] source,ref mut lexer::State s,

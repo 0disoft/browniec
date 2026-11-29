@@ -996,6 +996,30 @@ compile Fuel and made zero SDK allocation attempts. Both native processes
 exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T164017479313Z/receipt.json`.
 
+### Resumable record constructor arguments
+
+The captured CALL driver advances bare and grouped whole-record constructors
+through the same field cursor as inferred declarations. A scalar field can
+start another CALL with its own constructor. The parent keeps its field
+positions and staging slots in the pinned compile scratch until the child
+returns. Completed slots produce one register load per advance. The
+temporary owner enters the CALL's cleanup scope only after initialization.
+Owner-valued field operands that need a separate acquisition still use the
+existing synchronous path.
+
+CALL frames share the expression token cursor because a CALL finishes its
+scan before requesting a child. This resolves a development stack overflow
+seen when the new constructor state was added to the existing scratch. The
+final expression bank is 30,888 bytes, down 1,520 bytes.
+
+Windows development and /O2 passed the grouped nested CALL and inline nested
+record fixtures on the default stack. Both completed Programs returned 77.
+Cancellation and deadline expiry during field staging or materialization
+registered no Program and restored the idle heap. The observed advances used
+one unit of finite compile Fuel and attempted no SDK allocation. Both test
+processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T171622843834Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

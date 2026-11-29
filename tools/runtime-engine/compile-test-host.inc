@@ -144,6 +144,15 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==40 || phase==41) {
+        /* Observe outer constructor staging independently of nested CALLs. */
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
+           candidate->f_4.f_15.f_3.f_12!=0) return 0;
+        if(phase==40) return candidate->f_14.f_14.f_16==2 && candidate->f_14.f_14.f_17==2
+            ? 1+candidate->f_14.f_14.f_8 : 0;
+        const uint8_t field_phase=candidate->f_14.f_15.f_0.f_10;
+        return field_phase==5 || field_phase==6 ? candidate->f_14.f_15.f_0.f_8 : 0;
+    }
     if(phase==38 || phase==39) {
         /* Observe materialization of an array literal inside a captured CALL. */
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
@@ -178,8 +187,8 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     }
     if(phase==32 || phase==36) {
         /* Count token scans inside the captured CALL, after classification. */
-        return candidate->f_14.f_0.data[0].f_21 && candidate->f_14.f_0.data[0].f_16==1
-            ? candidate->f_14.f_0.data[0].f_0.f_0.f_6 : 0;
+        return candidate->f_14.f_0.data[0].f_20 && candidate->f_14.f_0.data[0].f_15==1
+            ? candidate->f_4.f_15.f_3.f_3.f_0.f_6 : 0;
     }
     if(phase==30) {
         /* Count the private list operand copies before the lexical owner exists. */

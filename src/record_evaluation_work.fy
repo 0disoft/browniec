@@ -3,6 +3,9 @@ import record_initializer_source_work as members;
 import record_leaf_source_work as leaves;
 import struct_value_source as records;
 import ir as ir;
+import lexer as lexer;
+import functions as functions;
+import std::num as num;
 import errors as errors;
 import metadata_budget as budget;
 // Actual constructor field values. Metadata/aggregate children stay explicit:
@@ -15,6 +18,52 @@ pub fn State begin(usize root,usize at,usize depth){return State{.initializer=re
 pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),.projection_tags=[0;16]};
+}
+// Park only between a scalar field request and its completed value. The
+// member scanner and layout DFS have no pending work at that boundary.
+pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; }
+// Each nested constructor's scalar child adds at least two semantic depths.
+// Seventeen rows include the child request at the depth-32 boundary.
+pub struct Parked { ParkedFrame[17] frames; u8[272] records; u8[272] fields; u8[272] slots; }
+pub fn Parked empty_parked(){
+    return Parked{.frames=[ParkedFrame{.at=0,.depth=0,.visits=0,.levels=0,.leaves=0,.row=0,.tag=0};17],
+        .records=[0;272],.fields=[0;272],.slots=[0;272]};
+}
+fn Result<u8,errors::Error> narrow(usize value,usize at){
+    let i64 wide=switch(num::i64_from_usize(value)){case .ok(v):{v}case .err(_):{return .err(errors::make(5,at));}};
+    return switch(num::u8_from_i64(wide)){case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,at))}};
+}
+pub fn Result<usize,errors::Error> park(ref State w,ref mut Parked saved,usize index){
+    if(index>=17 || w.phase!=4 || w.request!=2 || w.initializer.is_shorthand){return .err(errors::make(5,w.at));}
+    let u8 levels=narrow(w.initializer.depth,w.at)?;
+    let u8 leaves=narrow(w.leaves,w.at)?;
+    let u8 row=narrow(w.row,w.at)?;
+    saved.frames[index]=ParkedFrame{.at=w.at,.depth=w.depth,.visits=w.visits,.levels=levels,.leaves=leaves,.row=row,.tag=w.tag};
+    let usize start=index*16;
+    var usize i=0;
+    while(i<16){
+        saved.records[start+i]=narrow(w.initializer.records[i],w.at)?;
+        saved.fields[start+i]=narrow(w.initializer.fields[i],w.at)?;
+        saved.slots[start+i]=narrow(w.slots[i],w.at)?;
+        i+=1;
+    }
+    return .ok(index);
+}
+pub fn State unpark(ref Parked saved,usize index,usize value){
+    let ParkedFrame header=saved.frames[index];
+    let usize start=index*16;
+    var State w=begin(saved.records[start] as usize,header.at,header.depth);
+    w.initializer.depth=header.levels as usize;
+    w.leaves=header.leaves as usize;w.row=header.row as usize;w.tag=header.tag;
+    w.visits=header.visits;w.phase=4;w.value=value;
+    var usize i=0;
+    while(i<16){
+        w.initializer.records[i]=saved.records[start+i] as usize;
+        w.initializer.fields[i]=saved.fields[start+i] as usize;
+        w.slots[i]=saved.slots[start+i] as usize;
+        i+=1;
+    }
+    return w;
 }
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.leaves);}
 pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value){if(w.done || request==0 || request!=w.request){return .err(errors::make(5,w.at));}
@@ -33,4 +82,38 @@ pub fn Result<bool,errors::Error> advance(ref mut ir::Program p,ref mut State w,
     if(w.phase==7){w.row+=w.value;w.phase=2;return .ok(false);}
     if(w.phase==9){if(w.tag!=0){return .err(errors::make(3,w.at));}w.done=true;return .ok(true);}
     return .err(errors::make(5,w.at));
+}
+
+pub fn Result<bool,errors::Error> advance_fields(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Declaration record,ref mut budget::State meter){
+    let u8 request=record.fields.request;
+    if(request==0){
+        let bool done=advance(p,ref mut record.fields,meter)?;
+        let u8 next=record.fields.request;
+        if(next==1){let usize at=record.fields.at;record.member=members::begin_next(at);}
+        if(next==5){record.member=members::begin_advance();}
+        return .ok(done);
+    }
+    if(request==4){
+        if(leaves::advance(p,ref mut record.layout,meter)?){
+            let usize count=leaves::prepared(ref record.layout)?;
+            discard resume(ref mut record.fields,request,count)?;
+        }
+        return .ok(false);
+    }
+    if(request!=1 && request!=5){return .err(errors::make(5,s.begin));}
+    var records::Initializer init=record.fields.initializer;
+    let bool done=members::advance(source,s,p,ref mut init,ref signatures.context,ref mut record.member,meter)?;
+    record.fields.initializer=init;
+    if(done){
+        if(request==1){
+            record.fields.tag=members::prepared(ref record.member)?;
+            if(record.fields.phase==3 && records::shorthand(ref record.fields.initializer)){
+                records::rewind_shorthand(s,ref record.fields.initializer);
+                records::consumed_shorthand(ref mut record.fields.initializer);
+            }
+        }
+        discard resume(ref mut record.fields,request,0)?;
+    }
+    return .ok(false);
 }
