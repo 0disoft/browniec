@@ -98,6 +98,16 @@ uintptr_t bc_runtime_engine_test_origin_statements(const void *raw){
     return candidate->f_4.f_6.f_5 ? candidate->f_4.f_6.f_6.f_4 : 0;
 }
 
+uint32_t bc_runtime_engine_test_origin_in_range(const void *raw){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==6 && candidate->f_4.f_2==0);
+    return candidate->f_4.f_6.f_5 && candidate->f_4.f_6.f_6.f_5 &&
+        candidate->f_4.f_6.f_6.f_7.f_1==2 && candidate->f_4.f_6.f_6.f_7.f_2;
+}
+
 uintptr_t bc_runtime_engine_test_borrowed_return_count(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);

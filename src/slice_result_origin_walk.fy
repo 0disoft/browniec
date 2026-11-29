@@ -51,29 +51,55 @@ fn Result<usize,errors::Error> record(ref mut Names n,Value v,usize at,bool acti
 fn Result<usize,errors::Error> check_depth(usize depth,usize at){
     if(depth>32){return .err(errors::make(4,at));}return .ok(depth);
 }
+pub struct ExpressionWork { Value value; u8 phase; bool range; }
+fn ExpressionWork expression_work(){return ExpressionWork{.value=unknown(),.phase=0,.range=false};}
+
+fn Result<bool,errors::Error> advance_expression(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,ref mut ExpressionWork work){
+    if(work.phase==0){
+        discard check_depth(depth,s.begin)?;
+        work.value=atom(source,s,t,summaries,n,depth,active)?;
+        work.phase=1;
+        return .ok(false);
+    }
+    var Value value=work.value;
+    if(work.phase==2){
+        if(s.kind==93 || s.kind==0){
+            discard punctuation(source,s,93,n.deadline)?;
+            if(!work.range){value.tag=255;value.input=255;}
+            work.phase=1;
+        }else if(s.kind==46){
+            work.range=true;discard next(source,s,n.deadline)?;
+        }else{
+            let Value index=atom(source,s,t,summaries,n,depth+1,active && value.live)?;
+            value.live=value.live && index.live;
+        }
+    }else if(s.kind==91){
+        discard next(source,s,n.deadline)?;
+        work.range=false;work.phase=2;
+    }else if(s.kind==46){
+        discard next(source,s,n.deadline)?;
+        if(s.kind==2){discard next(source,s,n.deadline)?;}
+        value.tag=255;value.input=255;
+    }else if((s.kind>=128 && s.kind<=145) || s.kind==43 || s.kind==45 || s.kind==42 || s.kind==47 || s.kind==37 || s.kind==60 || s.kind==62 || s.kind==38 || s.kind==124 || s.kind==94 || word(source,s,b"as")){
+        // Walk scalar operands for any returns in their value blocks.
+        discard next(source,s,n.deadline)?;
+        if(s.kind==59 || s.kind==44 || s.kind==41 || s.kind==93 || s.kind==125){return .ok(true);}
+        let Value rhs=atom(source,s,t,summaries,n,depth,active && value.live)?;
+        value.live=value.live && rhs.live;value.tag=255;value.input=255;
+    }else{
+        return .ok(true);
+    }
+    work.value=value;
+    return .ok(false);
+}
 fn Result<Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize checked=check_depth(depth,s.begin)?;
-    var Value value=atom(source,s,t,summaries,n,depth,active)?;
-    while(s.kind!=0 && s.kind!=59 && s.kind!=44 && s.kind!=41 && s.kind!=93 && s.kind!=125 && s.kind!=58){
-        if(s.kind==91){
-            let usize open=next(source,s,n.deadline)?;var bool range=false;
-            while(s.kind!=93 && s.kind!=0){
-                if(s.kind==46){range=true;let usize dot=next(source,s,n.deadline)?;}
-                else{let Value index=atom(source,s,t,summaries,n,depth+1,active && value.live)?;value.live=value.live && index.live;}
-            }let usize close=punctuation(source,s,93,n.deadline)?;if(!range){value.tag=255;value.input=255;}
-        }else if(s.kind==46){
-            let usize dot=next(source,s,n.deadline)?;if(s.kind==2){let usize member=next(source,s,n.deadline)?;}
-            value.tag=255;value.input=255;
-        }else if((s.kind>=128 && s.kind<=145) || s.kind==43 || s.kind==45 || s.kind==42 || s.kind==47 || s.kind==37 || s.kind==60 || s.kind==62 || s.kind==38 || s.kind==124 || s.kind==94 || word(source,s,b"as")){
-            // Scalar operators/casts never carry a reference origin. Still walk
-            // operands so nested returns in CALL actuals/value blocks are seen.
-            let usize op=next(source,s,n.deadline)?;
-            if(s.kind==59 || s.kind==44 || s.kind==41 || s.kind==93 || s.kind==125){break;}
-            let Value rhs=atom(source,s,t,summaries,n,depth,active && value.live)?;
-            value.live=value.live && rhs.live;value.tag=255;value.input=255;
-        }else{break;}
-    }return .ok(value);
+    var ExpressionWork work=expression_work();
+    while(true){
+        if(advance_expression(source,s,t,summaries,n,depth,active,ref mut work)?){return .ok(work.value);}
+    }
+    return .err(errors::make(5,s.begin));
 }
 fn Result<Value,errors::Error> call(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize target,bool text,usize depth,bool active){
@@ -234,11 +260,14 @@ fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     n.count=count;return .ok(tail);
 }
 
-pub struct BodyWork { lexer::State token; Names names; Value tail; bool done; usize statements; }
+pub struct BodyWork {
+    lexer::State token; Names names; Value tail; bool done; usize statements;
+    bool returning; usize return_at; ExpressionWork return_value;
+}
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
-        .tail=unknown(),.done=false,.statements=0};
+        .tail=unknown(),.done=false,.statements=0,.returning=false,.return_at=0,.return_value=expression_work()};
 }
 pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline){
     var BodyWork work=empty();
@@ -262,6 +291,27 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t
     usize f,ref mut BodyWork work){
     if(work.done){return .ok(true);}
     var lexer::State token=work.token;
+    if(work.returning){
+        // Copy the small expression cursor so the lexer and bindings can be
+        // mutated without borrowing two fields of BodyWork at once.
+        var ExpressionWork value=work.return_value;
+        let bool active=work.tail.live;
+        if(advance_expression(source,ref mut token,t,summaries,ref mut work.names,0,active,ref mut value)?){
+            let usize at=work.return_at;
+            discard record(ref mut work.names,value.value,at,active)?;
+            if(token.kind==59){discard next(source,ref mut token,work.names.deadline)?;}
+            work.tail=Value{.tag=255,.input=255,.live=false};
+            work.returning=false;work.statements+=1;
+        }
+        work.return_value=value;work.token=token;
+        return .ok(false);
+    }
+    if(word(source,ref token,b"return")){
+        work.return_at=token.begin;
+        discard next(source,ref mut token,work.names.deadline)?;
+        work.token=token;work.return_value=expression_work();work.returning=true;
+        return .ok(false);
+    }
     if(token.kind==125 || token.kind==0){
         discard punctuation(source,ref mut token,125,work.names.deadline)?;
         if(work.names.returns==0){return .err(errors::make(3,t.begins[f]));}

@@ -551,7 +551,7 @@ The origin pass now retains the lexer, lexical bindings and reachability
 between top-level statements. It advances at most one statement or body
 boundary per Engine step. The original body-span Fuel charge is paid once
 per fixed-point visit, and the summary is installed only after the closing
-brace. Nested expressions and lexical blocks still run synchronously.
+brace.
 
 Windows development and /O2 verified cancellation and expiry after the
 first statement of a two-statement body, before advancing the function
@@ -559,6 +559,22 @@ cursor. Both stops preserved the next Program ID and restored the compile
 ledger and SDK heap. Normal execution returned 77, and both processes
 exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T065301392812Z/receipt.json`.
+
+### Resumable top-level return expressions
+
+The origin pass retains the current value and range state while advancing
+a top-level return expression. Each continuation handles one initial
+operand, operator, or range component. The synchronous expression parser
+uses the same transitions. Nested operands and lexical blocks still run
+synchronously. The existing body-span Fuel charge covers the continuations.
+
+Windows development and /O2 verified cancellation and expiry inside a
+borrowed byte range before the return statement completed. The stopped jobs
+used no additional SDK allocations in the range, retained the next Program ID
+and refunded the candidate. Continuing the same source completed proof and
+ran the scalar entry, returning 77. Both profiles exited with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T070820390825Z/receipt.json`.
 
 ### Bounded final checks and reference metadata
 
