@@ -40,7 +40,8 @@ pub resource Lowered {
     vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input;
     vec::Vec<Program> retained_ordinary; expression_work::Bank bank;
     record_work::Declaration record; compiler::ConditionalArgument conditional;
-    semantic_work::State conditional_child; expression_work::Bank conditional_bank; cleanup { }
+    semantic_work::State conditional_child; expression_work::Bank conditional_bank;
+    record_work::Declaration conditional_record; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);

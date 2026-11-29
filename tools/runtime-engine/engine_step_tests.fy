@@ -93,7 +93,7 @@ unsafe extern C fn void bc_runtime_engine_test_expire_in_record_scan(usize deadl
 unsafe extern C fn void bc_runtime_engine_test_record_scan_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_body(usize deadline);
 unsafe extern C fn u32 bc_runtime_engine_test_conditional_between_arms(ptr void engine);
-unsafe extern C fn u32 bc_runtime_engine_test_conditional_in_expression(ptr void engine,u32 in_return);
+unsafe extern C fn u32 bc_runtime_engine_test_conditional_in_expression(ptr void engine,u32 expression_kind);
 unsafe extern C fn void bc_runtime_engine_test_body_stopped();
 unsafe extern C fn usize bc_runtime_engine_test_proof_count();
 unsafe extern C fn void bc_runtime_engine_test_fail(i64 count);
@@ -2693,6 +2693,8 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] array=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use((if(same(20+18)==38){[38,39]}else{[0,0]}));return result[0]+result[1];}";
     let ref u8[] record=b"module app;struct Price{i32 amount;}fn i32[2] use(Price p){return [p.amount,39];}fn Option<i32> pick(i32 n){return .some(n);}pub fn i32 chosen(){let result=use(switch(pick(19+19)){case .some(v):{Price{.amount=v}}case .none:{Price{.amount=0}}});return result[0]+result[1];}";
     let ref u8[] returned=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){return same(20+18)+39;}else{[0,0]});return result[0]+result[1];}";
+    let ref u8[] local=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){let i32 x=same(20+18);let y=same(x+1);[x,y]}else{[0,0]});return result[0]+result[1];}";
+    let ref u8[] local_record=b"module app;struct Price{i32 amount;}fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){let result=use(if(true){let p=Price{.amount=same(20+18)};[p.amount,39]}else{[0,0]});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2700,6 +2702,8 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(array,mode,1).is_ok);same_heap(before);
         assert(conditional_argument_steps(record,mode,1).is_ok);same_heap(before);
         assert(conditional_argument_steps(returned,mode,2).is_ok);same_heap(before);
+        assert(conditional_argument_steps(local,mode,3).is_ok);same_heap(before);
+        assert(conditional_argument_steps(local_record,mode,4).is_ok);same_heap(before);
         mode+=1;
     }
 }

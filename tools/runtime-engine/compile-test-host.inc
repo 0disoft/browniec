@@ -5,15 +5,21 @@
 #include <assert.h>
 #include <stdint.h>
 
-uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint32_t in_return){
+uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint32_t expression_kind){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     if(!candidate->f_16.f_2)return 0;
-    const uint32_t active=in_return ? candidate->f_16.f_4 : candidate->f_16.f_3;
-    return active && candidate->f_17.f_3.f_7>=2;
+    if(candidate->f_17.f_3.f_7<2)return 0;
+    if(expression_kind==0)return candidate->f_16.f_3;
+    if(!candidate->f_16.f_4)return 0;
+    const uint8_t kind=candidate->f_17.f_12;
+    const uint8_t phase=candidate->f_17.f_13;
+    if(expression_kind==1)return kind==2;
+    if(expression_kind==2)return kind==4 && phase!=34;
+    return kind==4 && phase==34;
 }
 
 uint32_t bc_runtime_engine_test_conditional_between_arms(const void *raw){
