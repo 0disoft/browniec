@@ -16,6 +16,10 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;
     }
+    if(expression_kind==10){
+        return candidate->f_16.f_4 && candidate->f_17.f_12==8 &&
+            candidate->f_17.f_13==13 && candidate->f_16.f_6.f_14==2;
+    }
     if(candidate->f_17.f_3.f_7<2)return 0;
     if(expression_kind==0)return candidate->f_16.f_3;
     if(!candidate->f_16.f_4)return 0;
@@ -28,6 +32,7 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
     if(expression_kind==7)return kind==6 && phase==2 && candidate->f_16.f_5.f_3!=0;
     if(expression_kind==8)return kind==7 && phase==9;
     if(expression_kind==9)return kind==7 && phase==2 && candidate->f_16.f_5.f_3!=0;
+    if(expression_kind==11)return kind==8 && phase==2 && candidate->f_16.f_5.f_3!=0;
     return kind==5 && phase==2 && candidate->f_16.f_5.f_3!=0;
 }
 

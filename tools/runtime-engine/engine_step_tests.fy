@@ -2699,6 +2699,7 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] grouped=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var i32 x=0;let result=use(if(true){(((x)))=38;(((x)))+=same(x+1);[x,0]}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] elements=b"module app;fn i32[2] use(i32[2] a){return a;}fn usize offset(usize n){return n;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var a=[0,0];let result=use(if(true){a[offset(0+1)]=38;a[offset(0+1)]+=same(19+20);[a[1],a[0]]}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] grouped_elements=b"module app;fn i32[2] use(i32[2] a){return a;}fn usize offset(usize n){return n;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var a=[0,0];let result=use(if(true){(a)[offset(0+1)]=38;((a[offset(0+1)]))+=same(19+20);[a[1],a[0]]}else{[0,0]});return result[0]+result[1];}";
+    let ref u8[] fields=b"module app;struct Price{i32 base;i32 amount;}struct Cart{i32 count;Price item;}fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var Cart cart=Cart{.count=0,.item=Price{.base=39,.amount=0}};let result=use(if(true){cart.item.amount=19;cart.item.amount+=same(18+1);[cart.item.amount,cart.item.base]}else{[0,0]});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2715,6 +2716,8 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(elements,mode,8).is_ok);same_heap(before);
         assert(conditional_argument_steps(grouped_elements,mode,9).is_ok);same_heap(before);
         assert(conditional_argument_steps(grouped_elements,mode,10).is_ok);same_heap(before);
+        assert(conditional_argument_steps(fields,mode,11).is_ok);same_heap(before);
+        assert(conditional_argument_steps(fields,mode,12).is_ok);same_heap(before);
         mode+=1;
     }
 }
