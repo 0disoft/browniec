@@ -12,7 +12,7 @@ import metadata_budget as budget;
 // Advisory plans only: 1 record atom, 2 array atom, 3 literal projection,
 // 4 grouped static projection, 5 repeated/list separator, 6 named initializer.
 // Named initializer plans use kinds 4/5 for an array local/return respectively.
-// Modes 7/8 recognize bare or grouped CALL owners and whole array/record literals.
+// Modes 7/8 recognize whole array/record CALL arguments, locals, and literals.
 // No guest evaluation.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
@@ -47,7 +47,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
             if(w.field_scan){w.field=s;}else{w.look=s;}w.waiting=false;w.phase=w.resume;}return .ok(false);}
     if(w.phase==5){let bool done=names::advance(source,ref signatures.context,ref mut w.name,meter)?;
         if(done){w.target=if(w.name.result<signatures.count){w.name.result}else{16};
-            if(w.mode==6){w.phase=6;}else{next(w,6,false);}}return .ok(false);}
+            if(w.mode==6 || w.mode==7 || w.mode==8){w.phase=6;}else{next(w,6,false);}}return .ok(false);}
     if(w.phase==7 || w.phase==18){let bool done=locations::advance(source,ref signatures.context,ref mut w.location,meter)?;
         if(done){if(w.phase==7){w.record=w.location.record;if(w.mode==6){return finish(w,true);}w.phase=10;}
             else{w.phase=23;}}return .ok(false);}
@@ -65,12 +65,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     if(w.phase==0){if(s.kind==40){if(w.groups>=32){return .err(errors::make(4,s.begin));}w.groups+=1;next(w,0,false);return .ok(false);}
         w.left=w.groups;if(w.mode==2 && s.kind==91){w.kind=1;w.open=91;w.close=93;w.phase=10;return .ok(false);}
         if(w.mode==7 && s.kind==91){w.kind=6;return finish(w,true);}
-        if(s.kind!=2 && (w.mode==7 || s.kind!=5)){return finish(w,false);}w.query=s;lookup(w,0);return .ok(false);}
+        if(s.kind!=2 && s.kind!=5){return finish(w,false);}w.query=s;lookup(w,0);return .ok(false);}
     if(w.phase==3){let usize count=if(w.lookup==0){table.count}else{signatures.count};
         if(w.lookup==1 && signatures.context.modules!=0 && signatures.count<=16){w.name=names::begin(w.query.begin,w.query.end,false);w.phase=5;return .ok(false);}
         if(w.row==count || w.lookup==1 && signatures.count>16){
-            if(w.mode==7){return finish(w,false);}
-            if(w.mode==8){next(w,6,false);return .ok(false);}
+            if(w.mode==7 || w.mode==8){
+                if(w.lookup==1){return finish(w,false);}
+                next(w,6,false);return .ok(false);
+            }
             if(w.mode==6){if(w.lookup==0 && s.kind==40){lookup(w,1);}else{w.phase=6;}}
             else if(w.lookup==0){lookup(w,1);}else{next(w,6,false);}
             return .ok(false);}
@@ -80,9 +82,16 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         while(w.compared<stop){if(source[w.query.begin+w.compared]!=source[w.spelling+w.compared]){w.row+=1;w.phase=3;return .ok(false);}w.compared+=1;}
         if(w.compared==w.width){
             if(w.lookup==0){w.local=w.row;if(w.mode==7 || w.mode==8){next(w,6,false);}else if(w.mode==6){w.phase=6;}else{lookup(w,1);}}
-            else{w.target=w.row;if(w.mode==6){w.phase=6;}else{next(w,6,false);}}}
+            else{w.target=w.row;if(w.mode==6 || w.mode==7 || w.mode==8){w.phase=6;}else{next(w,6,false);}}}
         return .ok(false);}
     if(w.phase==6 && (w.mode==7 || w.mode==8)){
+        if(w.local==64 && s.kind==40){
+            if(w.lookup==0){lookup(w,1);return .ok(false);}
+            if(w.target>=signatures.count){return finish(w,false);}
+            if(w.mode==7 && signatures.return_lengths[w.target]==0 ||
+                w.mode==8 && signatures.return_records[w.target]==0){return finish(w,false);}
+            w.kind=8;w.saved=s;return finish(w,true);
+        }
         if(w.mode==8 && s.kind==123){
             w.kind=7;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);
         }
