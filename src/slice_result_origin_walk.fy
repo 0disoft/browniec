@@ -11,7 +11,7 @@ import source_context as context;
 // 0 pending recursive summary, 1..8 formal, 9 Static, 255 unknown/local/conflict.
 pub struct Value { u8 tag; u8 input; bool live; }
 pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; usize deadline; }
-// Recursive joins copy only 64 origin bytes, never the large name/span table.
+// Joins save only the 64 origin bytes.
 struct Origins { u8[64] inputs; }
 fn Value unknown(){return Value{.tag=255,.input=255,.live=true};}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] text){return s.kind==2 && lexer::equal(source[s.begin..s.end],text);}
@@ -89,18 +89,6 @@ fn Result<bool,errors::Error> advance_expression_syntax(ref u8[] source,ref mut 
     }else{return .ok(true);}
     return .ok(false);
 }
-fn Result<Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    var ExpressionWork work=expression_work();
-    while(true){
-        if(needs_atom(ref work)){
-            let usize operand_depth=if(work.phase==4){depth+1}else{depth};
-            let Value value=atom(source,s,t,summaries,n,operand_depth,atom_active(ref work,active))?;
-            accept_atom(ref mut work,value);
-        }else if(advance_expression_syntax(source,s,n.deadline,ref mut work)?){return .ok(work.value);}
-    }
-    return .err(errors::make(5,s.begin));
-}
 pub struct CallWork { usize target; usize ordinal; Value result; bool live; bool text; bool explicit_ref; }
 fn CallWork call_work(usize target,bool text){
     return CallWork{.target=target,.ordinal=0,.result=unknown(),.live=true,.text=text,.explicit_ref=false};
@@ -128,20 +116,6 @@ fn Value call_result(ref functions::Table t,ref u8[] summaries,CallWork work){
     result.live=work.live;
     return result;
 }
-fn Result<Value,errors::Error> call(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize target,bool text,usize depth,bool active){
-    discard punctuation(source,s,40,n.deadline)?;
-    var CallWork work=call_work(target,text);
-    while(s.kind!=41 && s.kind!=0){
-        work.explicit_ref=word(source,s,b"ref");
-        let Value actual=expression(source,s,t,summaries,n,depth+1,active && work.live)?;
-        accept_argument(t,summaries,ref mut work,actual);
-        if(s.kind==41){break;}
-        discard punctuation(source,s,44,n.deadline)?;
-    }
-    discard punctuation(source,s,41,n.deadline)?;
-    return .ok(call_result(t,summaries,work));
-}
 struct NameAtom { Value value; usize target; bool call; bool text; }
 fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref Names n){
@@ -159,58 +133,6 @@ fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State
     let Value value=if(local<64){Value{.tag=n.tags[local],.input=n.inputs[local],.live=true}}else{unknown()};
     return .ok(NameAtom{.value=value,.target=if(local==64){target}else{16},.call=s.kind==40,.text=false});
 }
-fn Result<Value,errors::Error> atom(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize checked=check_depth(depth,s.begin)?;
-    if(word(source,s,b"if")){return conditional(source,s,t,summaries,n,depth,active);}
-    if(word(source,s,b"switch")){return selection(source,s,t,summaries,n,depth,active);}
-    if(s.kind==123){return block(source,s,t,summaries,n,depth+1,active);}
-    if(s.kind==40){let usize open=next(source,s,n.deadline)?;
-        let Value v=expression(source,s,t,summaries,n,depth+1,active)?;let usize close=punctuation(source,s,41,n.deadline)?;return .ok(v);}
-    if(word(source,s,b"ref")){
-        let usize prefix=next(source,s,n.deadline)?;let bool writer=word(source,s,b"mut");if(writer){let usize access=next(source,s,n.deadline)?;}
-        var Value v=atom(source,s,t,summaries,n,depth+1,active)?;
-        if(writer && v.tag!=255){v.tag|=128;}return .ok(v);
-    }
-    if(t.reference_returns && (s.kind==3 || s.kind==4)){
-        let u8 tag=if(s.kind==3){10}else{0};let usize literal=next(source,s,n.deadline)?;return .ok(Value{.tag=tag,.input=9,.live=true});
-    }
-    if(s.kind==2 || s.kind==5){
-        let NameAtom name=name_atom(source,s,t,n)?;
-        if(name.call){return call(source,s,t,summaries,n,name.target,name.text,depth,active);}
-        return .ok(name.value);
-    }
-    if(s.kind==91){
-        let usize open=next(source,s,n.deadline)?;
-        while(s.kind!=93 && s.kind!=0){if(s.kind==59 || s.kind==44){let usize separator=next(source,s,n.deadline)?;}
-            else{let Value ignored=expression(source,s,t,summaries,n,depth+1,active)?;}}
-        let usize close=punctuation(source,s,93,n.deadline)?;return .ok(unknown());
-    }
-    if(s.kind==33 || s.kind==45 || s.kind==126){let usize unary=next(source,s,n.deadline)?;
-        let Value rhs=atom(source,s,t,summaries,n,depth+1,active)?;var Value v=unknown();v.live=rhs.live;return .ok(v);}
-    if(s.kind==46){let usize dot=next(source,s,n.deadline)?;return atom(source,s,t,summaries,n,depth+1,active);}
-    // Scalar or constructor punctuation. Always advance.
-    let usize scalar=next(source,s,n.deadline)?;return .ok(unknown());
-}
-fn Result<Value,errors::Error> condition(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize open=punctuation(source,s,40,n.deadline)?;
-    let Value test=expression(source,s,t,summaries,n,depth+1,active)?;
-    let usize close=punctuation(source,s,41,n.deadline)?;return .ok(test);
-}
-fn Result<Value,errors::Error> conditional(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize keyword=next(source,s,n.deadline)?;let Value test=condition(source,s,t,summaries,n,depth,active)?;
-    let usize count=n.count;let Origins before=snapshot(n);
-    let Value left=block(source,s,t,summaries,n,depth+1,active && test.live)?;
-    var Origins output=snapshot(n);restore(n,ref before,count);var Value right=unknown();
-    if(word(source,s,b"else")){let usize alternative=next(source,s,n.deadline)?;
-        right=if(word(source,s,b"if")){conditional(source,s,t,summaries,n,depth+1,active && test.live)?}
-            else{block(source,s,t,summaries,n,depth+1,active && test.live)?};
-    }
-    if(right.live){collect(n,ref mut output,count,!left.live);}
-    restore(n,ref output,count);var Value result=joined(left,right);result.live=result.live && test.live;return .ok(result);
-}
 // Pattern payload names shadow earlier bindings only within their arm.
 fn Result<usize,errors::Error> pattern_token(ref u8[] source,ref mut lexer::State s,ref mut Names n,usize parens){
     var usize depth=parens;
@@ -222,24 +144,8 @@ fn Result<usize,errors::Error> pattern_token(ref u8[] source,ref mut lexer::Stat
     discard next(source,s,n.deadline)?;
     return .ok(depth);
 }
-fn Result<Value,errors::Error> selection(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize keyword=next(source,s,n.deadline)?;let Value test=condition(source,s,t,summaries,n,depth,active)?;
-    let usize open=punctuation(source,s,123,n.deadline)?;let usize count=n.count;
-    let Origins before=snapshot(n);var Origins output=snapshot(n);var Value result=unknown();result.live=false;var usize arms=0;
-    while(s.kind!=125 && s.kind!=0){
-        restore(n,ref before,count);if(!word(source,s,b"case")){return .err(errors::make(2,s.begin));}
-        let usize case_word=next(source,s,n.deadline)?;
-        var usize parens=0;
-        while(s.kind!=58 && s.kind!=0){parens=pattern_token(source,s,n,parens)?;}
-        let usize colon=punctuation(source,s,58,n.deadline)?;
-        let Value arm=block(source,s,t,summaries,n,depth+1,active && test.live)?;
-        if(arm.live){collect(n,ref mut output,count,!result.live);}result=joined(result,arm);arms+=1;
-    }let usize close=punctuation(source,s,125,n.deadline)?;
-    if(arms==0){return .err(errors::make(2,s.begin));}restore(n,ref output,count);result.live=result.live && test.live;return .ok(result);
-}
 // 0 idle, 1 expression, 2 return, 3 declaration header, 4 initializer,
-// 5 assignment, 6 nested expression, 7 nested atom.
+// 5 assignment, 6 nested expression, 7 nested atom, 8 array boundary.
 pub struct StatementTarget { usize begin; usize end; u8 tag; u8 kind; }
 fn StatementTarget empty_target(){return StatementTarget{.begin=0,.end=0,.tag=255,.kind=0};}
 
@@ -321,26 +227,6 @@ fn Result<Value,errors::Error> finish_statement(ref u8[] source,ref mut lexer::S
     if(s.kind==59){discard next(source,s,n.deadline)?;}
     return .ok(tail);
 }
-fn Result<Value,errors::Error> advance_statement(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,Value prior){
-    if(s.kind==59){discard next(source,s,n.deadline)?;return .ok(prior);}
-    var StatementTarget target=begin_statement(source,s,t,n)?;
-    while(target.kind==3){discard advance_declaration(source,s,n.deadline,ref mut target)?;}
-    let Value value=expression(source,s,t,summaries,n,depth,active && prior.live)?;
-    return finish_statement(source,s,n,target,value,prior,active);
-}
-fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    discard check_depth(depth,s.begin)?;
-    discard punctuation(source,s,123,n.deadline)?;
-    let usize count=n.count;var Value tail=unknown();
-    while(s.kind!=125 && s.kind!=0){
-        tail=advance_statement(source,s,t,summaries,n,depth,active,tail)?;
-    }
-    discard punctuation(source,s,125,n.deadline)?;
-    n.count=count;return .ok(tail);
-}
-
 pub struct LexicalFrame { usize count; Value tail; bool active; StatementTarget target; bool else_if; ExpressionWork expression; }
 fn LexicalFrame empty_frame(){
     return LexicalFrame{.count=0,.tail=unknown(),.active=false,.target=empty_target(),.else_if=false,.expression=expression_work()};
@@ -353,7 +239,8 @@ fn BranchWork empty_branch(){
     return BranchWork{.test=unknown(),.joined=unknown(),
         .count=0,.parens=0,.selection=false,.seen_arm=false,.phase=0,.child=unknown()};
 }
-// A parent at this depth is waiting for a group, actual argument or borrow atom.
+// A parent at this depth is waiting for a child operand.
+// Kinds 1..8: group, call, borrow, test, index, array, unary, constructor dot.
 pub struct OperandWork { CallWork call; u8 kind; bool writer; }
 fn OperandWork empty_operand(){
     return OperandWork{.call=call_work(16,false),.kind=0,.writer=false};
@@ -546,22 +433,33 @@ fn void push_operand(ref mut BodyWork work,OperandWork operand,bool active,u8 ta
     push_frame(work,active,false);
     begin_operand_value(work,target);
 }
-fn Result<bool,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State token,
+fn Result<usize,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State token,
     ref functions::Table t,ref u8[] summaries,ref mut BodyWork work,bool active){
     if(token.kind==123){
         discard enter_scope(source,token,work,active,false)?;
-        return .ok(true);
+        return .ok(0);
     }
     if(word(source,token,b"if") || word(source,token,b"switch")){
         let bool selection=word(source,token,b"switch");
         discard begin_branch(source,token,work,selection,active)?;
-        return .ok(true);
+        return .ok(0);
     }
     var OperandWork operand=empty_operand();
     let usize deadline=work.names.deadline;
     if(token.kind==40){
         discard next(source,token,deadline)?;
         operand.kind=1;
+    }else if(token.kind==91){
+        discard next(source,token,deadline)?;
+        if(token.kind==93 || token.kind==0){
+            discard punctuation(source,token,93,deadline)?;
+            operand_ready(work,unknown());
+            return .ok(0);
+        }
+        operand.kind=6;
+    }else if(token.kind==33 || token.kind==45 || token.kind==126 || token.kind==46){
+        operand.kind=if(token.kind==46){8}else{7};
+        discard next(source,token,deadline)?;
     }else if(word(source,token,b"ref")){
         discard next(source,token,deadline)?;
         operand.writer=word(source,token,b"mut");
@@ -569,20 +467,28 @@ fn Result<bool,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State
         operand.kind=3;
     }else if(token.kind==2 || token.kind==5){
         let NameAtom name=name_atom(source,token,t,ref work.names)?;
-        if(!name.call){operand_ready(work,name.value);return .ok(true);}
+        if(!name.call){operand_ready(work,name.value);return .ok(0);}
         discard next(source,token,deadline)?;
         operand.call=call_work(name.target,name.text);
         if(token.kind==41 || token.kind==0){
             discard punctuation(source,token,41,deadline)?;
             operand_ready(work,call_result(t,summaries,operand.call));
-            return .ok(true);
+            return .ok(0);
         }
         operand.call.explicit_ref=word(source,token,b"ref");
         operand.kind=2;
-    }else{return .ok(false);}
+    }else{
+        let Value value=if(t.reference_returns && (token.kind==3 || token.kind==4)){
+            Value{.tag=if(token.kind==3){10}else{0},.input=9,.live=true}
+        }else{unknown()};
+        discard next(source,token,deadline)?;
+        operand_ready(work,value);
+        return .ok(0);
+    }
     discard check_depth(work.depth+1,token.begin)?;
-    push_operand(work,operand,active,if(operand.kind==3){7}else{6});
-    return .ok(true);
+    let u8 target=if(operand.kind==6){8}else if(operand.kind==3 || operand.kind>=7){7}else{6};
+    push_operand(work,operand,active,target);
+    return .ok(0);
 }
 fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::State token,
     ref functions::Table t,ref u8[] summaries,ref mut BodyWork work,Value value,bool active){
@@ -590,7 +496,15 @@ fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::Sta
     let usize deadline=work.names.deadline;
     var OperandWork operand=work.operands[parent];
     var Value result=value;
-    if(operand.kind==3){
+    if(operand.kind==6){
+        // The literal has no borrowed origin. Check each element using the
+        // surrounding reachability, including the expression after a semicolon.
+        begin_operand_value(work,8);
+        return .ok(0);
+    }
+    if(operand.kind==7){
+        result=unknown();result.live=value.live;
+    }else if(operand.kind==3){
         if(operand.writer && result.tag!=255){result.tag|=128;}
     }else if(operand.kind==1){
         discard punctuation(source,token,41,deadline)?;
@@ -613,6 +527,16 @@ fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::Sta
     leave_scope(work,result);
     return .ok(0);
 }
+fn Result<usize,errors::Error> advance_array(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work){
+    let usize deadline=work.names.deadline;
+    if(token.kind==93 || token.kind==0){
+        discard punctuation(source,token,93,deadline)?;
+        leave_scope(work,unknown());
+    }else if(token.kind==59 || token.kind==44){
+        discard next(source,token,deadline)?;
+    }else{begin_operand_value(work,6);}
+    return .ok(0);
+}
 fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State token,
     ref functions::Table t,ref u8[] summaries,usize f,ref mut BodyWork work){
     let usize depth=work.depth;
@@ -627,6 +551,10 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         discard advance_declaration(source,token,deadline,ref mut work.target)?;
         return .ok(false);
     }
+    if(work.target.kind==8){
+        discard advance_array(source,token,work)?;
+        return .ok(false);
+    }
     if(work.target.kind!=0){
         var ExpressionWork value=work.value;
         if(needs_atom(ref value)){
@@ -636,10 +564,7 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
                 var OperandWork operand=empty_operand();
                 operand.kind=5;
                 push_operand(work,operand,reachable,7);
-            }else if(!begin_operand(source,token,t,summaries,work,reachable)?){
-                let Value atom=atom(source,token,t,summaries,ref mut work.names,depth,reachable)?;
-                operand_ready(work,atom);
-            }
+            }else{discard begin_operand(source,token,t,summaries,work,reachable)?;}
             return .ok(false);
         }
         let u8 kind=work.target.kind;

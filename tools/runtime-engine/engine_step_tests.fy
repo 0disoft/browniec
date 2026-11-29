@@ -48,6 +48,7 @@ unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_between_cases(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_inside_nested_scope(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_origin_statements(ptr void owner);
+unsafe extern C fn u32 bc_runtime_engine_test_origin_array_operand(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_nested_operator(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_argument(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_binding_range(ptr void owner);
@@ -1142,7 +1143,8 @@ fn bool origin_pause_point(ref engine::Engine e,u8 fixture,usize mode){
         else if(fixture==1){bc_runtime_engine_test_origin_between_cases(e as ptr void)!=0}
         else if(fixture==2){bc_runtime_engine_test_origin_binding_range(e as ptr void)==if(mode==0){1}else{2}}
         else if(fixture==3){bc_runtime_engine_test_origin_argument(e as ptr void)==if(mode==0){1}else{2}}
-        else{bc_runtime_engine_test_origin_nested_operator(e as ptr void)==if(mode==0){1}else{2}}
+        else if(fixture==4){bc_runtime_engine_test_origin_nested_operator(e as ptr void)==if(mode==0){1}else{2}}
+        else{bc_runtime_engine_test_origin_array_operand(e as ptr void)==if(mode==0){1}else{2}}
     };
 }
 fn Result<usize,u8> pending_origin_work(u8 fixture){
@@ -1154,6 +1156,8 @@ fn Result<usize,u8> pending_origin_work(u8 fixture){
         b"module app;fn ref u8[] tail(ref u8[] data){let usize limit=select((data[1..].len),0);return data[limit..];}fn usize select(usize width,usize unused){return width;}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\");return result[0] as i32;}"
     }else if(fixture==4){
         b"module app;fn ref u8[] tail(ref u8[] data){if(data.len==(1+(data[1..].len))){return data[(bound(1,0))..];}return data[..];}fn usize bound(usize first,usize second){return first+second;}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\");return result[0] as i32;}"
+    }else if(fixture==5){
+        b"module app;fn ref u8[] tail(ref u8[] data){let i32[2] items=[-(pick(1,0));2];let i32[2] offsets=[0,0];if(offsets[0]-items[1]==1){return data[1..];}return data[..];}fn i32 pick(i32 first,i32 second){return first+second;}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\");return result[0] as i32;}"
     }else{b"module app;fn ref u8[] tail(ref u8[] data){{let i32 first=0;{let i32 second=1;}}return data[1..];}pub fn i32 chosen(){return 77;}"};
     var usize mode=0;
     while(mode<3){
@@ -2671,6 +2675,7 @@ pub fn void run(){
     assert(pending_origin_work(2).is_ok);same_heap(ref before);
     assert(pending_origin_work(3).is_ok);same_heap(ref before);
     assert(pending_origin_work(4).is_ok);same_heap(ref before);
+    assert(pending_origin_work(5).is_ok);same_heap(ref before);
     assert(pending_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(configured_deadline().is_ok);same_heap(ref before);

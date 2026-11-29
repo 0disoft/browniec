@@ -665,6 +665,24 @@ and restored the idle heap and compile ledger. Normal execution returned
 77, and both profiles exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T083504385756Z/receipt.json`.
 
+### Resumable borrowed-return array and unary operands
+
+Array literals now advance one element expression or delimiter at a time.
+The same cursor handles list elements and the repeat count after a semicolon.
+Scalar prefixes retain their child until it finishes, carry forward its
+reachability, and produce a scalar origin. A constructor dot passes through
+the child's origin. These paths complete the migration from recursive atom
+walking to the existing bounded operand frames. The fixed-point Fuel charge
+and the independent verifier still apply.
+
+Windows development and /O2 verified cancellation between arguments of a
+call inside a unary array element, and deadline expiry after the array
+separator, before evaluating the repeat count. Both stops preserved the
+next Program ID and restored the compile ledger and SDK heap to idle.
+Normal execution used both a repeated array and an element list and returned
+77. Both native runs exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T085048018679Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its

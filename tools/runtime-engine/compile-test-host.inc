@@ -177,6 +177,22 @@ uint32_t bc_runtime_engine_test_origin_nested_operator(const void *raw){
     return 0;
 }
 
+uint32_t bc_runtime_engine_test_origin_array_operand(const void *raw){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==6 && candidate->f_4.f_2==0);
+    if(!candidate->f_4.f_6.f_5 || candidate->f_4.f_6.f_6.f_12.data[0].f_1!=6)return 0;
+    const uintptr_t depth=candidate->f_4.f_6.f_6.f_7;
+    if(depth==4 && candidate->f_4.f_6.f_6.f_12.data[1].f_1==7 &&
+        candidate->f_4.f_6.f_6.f_12.data[2].f_1==1 && candidate->f_4.f_6.f_6.f_12.data[3].f_1==2 &&
+        candidate->f_4.f_6.f_6.f_12.data[3].f_0.f_1==1 && candidate->f_4.f_6.f_6.f_6.f_1==0)return 1;
+    if(depth==1 && candidate->f_4.f_6.f_6.f_5.f_3==8 &&
+        candidate->f_4.f_6.f_6.f_0.f_4==1)return 2;
+    return 0;
+}
+
 uintptr_t bc_runtime_engine_test_borrowed_return_count(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
