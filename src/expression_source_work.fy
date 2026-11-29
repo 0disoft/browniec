@@ -99,7 +99,7 @@ pub fn Result<usize,errors::Error> captured(ref mut State w,ref mut Bank bank,re
     let usize i=w.used-1;var calls::State active=calls::begin(names,token,target,at,depth);save_call(w,bank,i,ref active);
     w.frames[i].phase=32;w.waiting=false;w.request=0;return .ok(0);
 }
-pub fn void array_call_declaration(ref mut State w,ref mut Bank bank,ref locals::Table names,
+pub fn void captured_declaration(ref mut State w,ref mut Bank bank,ref locals::Table names,
     lexer::State open,usize target,usize destination,usize at,usize groups){
     let usize depth=w.frames[0].depth;
     var calls::State active=calls::begin(names,open,target,at,depth);

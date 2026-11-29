@@ -908,6 +908,25 @@ Programs returned 77, and both test processes exited 0 with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T153237796800Z/receipt.json`.
 
+### Resumable inferred record-returning calls
+
+Bare and grouped record-returning calls use the existing captured CALL
+cursor with a nominal record destination. The declaration uses the layout
+already validated during body preparation to enforce the 128-byte limit.
+The result stays private through argument evaluation, emission, cleanup,
+and closing punctuation. The compile candidate stays at 107,208 bytes.
+Projected results and specialized aggregate argument parsers retain their
+existing child paths.
+
+Windows development and /O2 verified cancellation and deadline expiry
+during the first argument token scan for a bare scalar-argument call and
+a grouped record-argument call. One step advanced 16 scan transitions
+for one unit of finite compile Fuel, with no SDK allocation attempt.
+Both stops registered no Program and restored the idle heap. Both completed
+Programs returned 77. Both test processes exited 0 with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T154352023045Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

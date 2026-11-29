@@ -3222,7 +3222,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         if(w.phase==31 || w.phase==33){
             discard advance_clone_declaration(source,s,p,names,w,bank,meter)?;
         }else if(w.phase==30 || w.phase==32){
-            discard advance_array_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
+            discard advance_aggregate_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
         }else{discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter,record_widths)?;}
     }else if(w.request==5){
         let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
@@ -3263,6 +3263,7 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
             expr_depth<=signatures.semantic_depth && plan.groups<=signatures.semantic_depth-expr_depth){
             if(plan.kind==1){return start_record_declaration(p,names,w,bank,plan,result_type,record_widths);}
             if(plan.kind==2){return start_record_copy(p,names,w,bank,plan.record,result_type,record_widths);}
+            if(plan.kind==3){return start_record_call(s,p,names,signatures,w,bank,plan,result_type,record_widths);}
         }
         if(plan.kind!=0 && plan.tag==0 && plan.suffix==terminator){
             let usize value=inferred_record(source,s,p,names,signatures,name,plan.record,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
@@ -3334,7 +3335,7 @@ fn Result<usize,errors::Error> start_array_declaration(ref mut semantic_work::St
     w.phase=30;
     return .ok(0);
 }
-fn Result<usize,errors::Error> advance_array_declaration(ref u8[] source,ref mut lexer::State s,
+fn Result<usize,errors::Error> advance_aggregate_declaration(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
     u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
     ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
@@ -3553,10 +3554,28 @@ fn Result<usize,errors::Error> start_array_call(ref mut lexer::State s,ref mut i
     let usize id=array_results::destination(signatures,target,tag,signatures.return_lengths[target],
         w.mutable,p,names.function,name_at)?;
     if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    return start_captured_declaration(s,names,w,bank,id,at,groups);
+}
+
+fn Result<usize,errors::Error> start_record_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,aggregate_work::Plan plan,u8 result_type,ref usize[] record_widths){
+    let usize at=w.begin;
+    discard check_record_declaration(p,names,plan.record,w.terminator,result_type,at,record_widths)?;
+    let usize target=bank.aggregate.target;
+    let usize id=record_results::destination(signatures,target,plan.record,w.mutable,p,names.function,bank.aggregate.query.begin)?;
+    return start_captured_declaration(s,names,w,bank,144+id,at,plan.groups);
+}
+
+// The return slot stays private through argument evaluation and capture cleanup.
+fn Result<usize,errors::Error> start_captured_declaration(ref mut lexer::State s,ref locals::Table names,
+    ref mut semantic_work::State w,ref mut expression_work::Bank bank,usize destination,usize at,usize groups){
     let lexer::State open=bank.aggregate.saved;
+    let usize target=bank.aggregate.target;
+    let usize depth=w.depth+groups;
     *s=open;
     w.expression=expression_work::begin(depth,1,0);
-    expression_work::array_call_declaration(ref mut w.expression,bank,names,open,target,id,at,groups);
+    expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,destination,at,groups);
     w.phase=32;
     return .ok(0);
 }

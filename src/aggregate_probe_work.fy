@@ -98,7 +98,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     }
     if(w.phase==6){if(w.mode==1){
             if(s.kind==123){w.kind=1;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);}
-            if(s.kind==40 && w.local==64 && w.target<signatures.count && signatures.return_records[w.target]!=0){w.kind=3;w.record=signatures.return_records[w.target] as usize-1;w.open=40;w.close=41;w.phase=10;return .ok(false);}
+            if(s.kind==40 && w.local==64 && w.target<signatures.count && signatures.return_records[w.target]!=0){w.kind=3;w.record=signatures.return_records[w.target] as usize-1;w.saved=s;w.open=40;w.close=41;w.phase=10;return .ok(false);}
             if(!record_binding(table,w.local)){return finish(w,false);}let usize id=table.registers[w.local]-144;
             if(id>=16 || id>=p.records.count || p.record_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
             w.record=p.records.records[id] as usize;w.kind=2;w.phase=15;return .ok(false);}
