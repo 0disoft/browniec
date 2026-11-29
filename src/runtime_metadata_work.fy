@@ -19,7 +19,7 @@ pub struct State {
     slices::Arguments moved; slices::Ticket[8] resumed; slices::Ticket[8] inputs;
     bool[8] restored; owners::Token[16] roots; usize[16] root_slots; usize roots_count; bool roots_invalid;
     owners::View selected_view; slices::Ticket selected; slices::Ticket issued;
-    usize capacity; usize fuel; usize result_depth; usize index; usize count;
+    usize capacity; usize fuel; usize result_depth; usize index; usize count; usize authority_frames;
     usize ended; usize closed; usize dropped; usize root_index; usize root_pending; usize pool_changes; usize owner_changes;
     bool root_checked; bool reclaiming; bool drop; bool exclusive; bool active; bool done;
     u8 mode; u8 phase; runtime::Returned returned;
@@ -31,7 +31,7 @@ fn runtime::Call empty_call(){return runtime::Call{.captures=[runtime::capture(n
 pub fn State empty(){return State{.planned=runtime::Runtime{.authority=authority::empty(),.pool=slices::empty(),.owners=owners::empty(0)},
     .call=empty_call(),.writer=writers::empty(),.moved=slices::empty_arguments(),.resumed=[none();8],.inputs=[none();8],
     .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.root_slots=[0;16],.roots_count=0,.roots_invalid=false,
-    .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,
+    .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,.authority_frames=0,
     .ended=0,.closed=0,.dropped=0,.root_index=0,.root_pending=0,.pool_changes=0,.owner_changes=0,.root_checked=false,.reclaiming=false,.drop=false,.exclusive=false,.active=false,.done=false,
     .mode=0,.phase=0,.returned=runtime::Returned{.held=runtime::Held{.issued=none(),.view=blank(),.exclusive=false,
         .close_parent=false,.drop=false,.depth=0,.frame=0,.active=false},.resumed=[none();8],.remaining=0}};}
@@ -42,9 +42,11 @@ fn Result<slices::Ticket,errors::Error> ticket(Result<slices::Ticket,owners::Err
 fn bool same(slices::Ticket a,slices::Ticket b){return a.slot==b.slot && a.generation==b.generation;}
 fn bool root(owners::Token a,owners::Token b){return a.slot==b.slot && a.generation==b.generation;}
 fn bool view(owners::View a,owners::View b){return root(a.root,b.root) && a.element==b.element && a.length==b.length && a.start==b.start && a.end==b.end;}
-fn void snapshot_chunk(ref mut State w,ref runtime::Runtime original){
+fn Result<usize,errors::Error> snapshot_chunk(ref mut State w,ref runtime::Runtime original){
     var usize index=w.index;
     let usize end=if(index+8<31){index+8}else{31};
+    let usize frames=size(authority::inspect_rows(ref original.authority,index,end,w.authority_frames))?;
+    w.authority_frames=frames;
     while(index<end){
         authority::copy_entry(ref mut w.planned.authority,ref original.authority,index);
         if(index<16){
@@ -61,6 +63,7 @@ fn void snapshot_chunk(ref mut State w,ref runtime::Runtime original){
         w.planned.owners.arena=original.owners.arena;
         w.phase=0;w.index=0;
     }else{w.index=end;}
+    return .ok(end);
 }
 // Stage the receipt before copying the pinned runtime on later advances.
 pub fn Result<usize,errors::Error> start_enter(ref mut State w,runtime::Contract binding,
@@ -69,7 +72,7 @@ pub fn Result<usize,errors::Error> start_enter(ref mut State w,runtime::Contract
     if(binding.arity>8 || captures.len!=binding.arity || binding.selected>binding.arity ||
         (binding.selected!=0 && binding.tags[binding.selected-1]==0)){return .err(invalid());}
     if(w.active){return .err(invalid());}
-    w.active=true;w.done=false;w.mode=1;w.phase=snapshot_phase;w.index=0;w.count=0;w.capacity=capacity;w.fuel=fuel;
+    w.active=true;w.done=false;w.mode=1;w.phase=snapshot_phase;w.index=0;w.count=0;w.authority_frames=0;w.capacity=capacity;w.fuel=fuel;
     w.pool_changes=0;w.call=empty_call();w.call.contract=binding;
     var usize i=0;while(i<captures.len){w.call.captures[i]=captures[i];i+=1;}
     return .ok(0);
@@ -79,7 +82,7 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     if(fuel<if(borrowed){runtime::handoff_cost()}else{runtime::leave_cost()}){return .err(errors::make(8,0));}
     if(w.active){return .err(invalid());}
     w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
-    w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
+    w.authority_frames=0;w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
     w.pool_changes=0;w.owner_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;w.reclaiming=false;
     w.root_slots=[0;16];w.root_pending=0;w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
@@ -106,7 +109,7 @@ fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket curr
     return .ok(plan.index);
 }
 fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,slices::Ticket current,usize frame){
-    let reborrow::Loan receipt=switch(authority::prepare_leave_child(ref w.planned.authority,frame)){
+    let reborrow::Loan receipt=switch(authority::prepare_proved_leave_child(ref w.planned.authority,frame)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
     let slices::Ticket restored=ticket(reborrow::prepare_restore(ref w.planned.pool,ref receipt,current,ref w.planned.owners,w.capacity))?;
@@ -119,9 +122,10 @@ fn Result<usize,errors::Error> start_writers(ref mut State w,bool entering){
     let usize count=w.count;let slices::Ticket[8] inputs=w.inputs;
     if(entering){
         let usize depth=w.call.depth;
+        if(depth>=31 || w.call.frame>=31){return .err(runtime_error(.State));}
         return size(writers::start_enter(ref mut w.writer,ref inputs[..count],depth));
     }
-    let handoff::Batch batch=switch(authority::prepare_leave_call(ref w.planned.authority,w.call.frame+1)){
+    let handoff::Batch batch=switch(authority::prepare_proved_leave_call(ref w.planned.authority,w.call.frame+1)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
     return size(writers::start_restore(ref mut w.writer,ref batch,ref inputs[..count]));
@@ -143,7 +147,7 @@ fn Result<bool,errors::Error> step_writers(ref mut State w){
 fn Result<usize,errors::Error> enter_stage(ref mut State w){
     let usize arity=w.call.contract.arity;
     if(w.phase==0){
-        let usize depth=size(authority::inspect(ref w.planned.authority))?;w.call.depth=depth;w.call.frame=w.planned.authority.frame;
+        w.call.depth=w.planned.authority.depth;w.call.frame=w.planned.authority.frame;
         let owners::View empty=w.planned.pool.slots[0].view;
         var usize i=0;while(i<8){w.call.views[i]=empty;w.call.issued[i]=none();i+=1;}
         i=0;while(i<16){
@@ -183,7 +187,7 @@ fn Result<usize,errors::Error> enter_stage(ref mut State w){
     return .err(invalid());
 }
 fn Result<usize,errors::Error> return_header(ref mut State w){
-    let usize depth=size(authority::inspect(ref w.planned.authority))?;
+    let usize depth=w.planned.authority.depth;
     let runtime::Call call=w.call;let usize arity=call.contract.arity;
     if(!call.active || arity>8 || call.depth>=31 || call.frame>=31 || depth<=call.depth ||
         w.planned.authority.frame!=call.frame+1 || w.planned.authority.kinds[call.depth]!=1 ||
@@ -274,7 +278,7 @@ fn Result<usize,errors::Error> install(ref mut State w){
         let owners::View parent=w.planned.pool.slots[current.slot].view;
         if(!root(parent.root,w.selected_view.root) || w.selected_view.start<parent.start || w.selected_view.end>parent.end){return .err(invalid());}
         let usize start=w.selected_view.start-parent.start;let usize end=w.selected_view.end-parent.start;let usize frame=w.call.frame;
-        let usize depth=size(authority::prepare_enter_child(ref w.planned.authority,frame))?;
+        let usize depth=size(authority::prepare_proved_enter_child(ref w.planned.authority,frame))?;
         let reborrow::Loan receipt=switch(reborrow::prepare_begin(ref w.planned.pool,current,ref w.planned.owners,start,end,w.capacity,depth)){
             case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
         };
@@ -388,7 +392,10 @@ pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State ori
         let usize bound=next_bound(w);if(!budget::admit(allowance,bound,0)?){return .ok(false);}
         if(w.phase==snapshot_phase){
             if(w.index>=31 || w.index%8!=0){w.active=false;return .err(invalid());}
-            snapshot_chunk(w,ref original.runtime);return .ok(false);
+            switch(snapshot_chunk(w,ref original.runtime)){
+                case .ok(_):{return .ok(false);}
+                case .err(e):{w.active=false;return .err(e);}
+            };
         }
         let Result<usize,errors::Error> progressed=if(w.mode==1){enter_stage(w)}else{return_stage(w)};
         switch(progressed){case .ok(_):{}case .err(e):{w.active=false;return .err(e);}};

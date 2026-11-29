@@ -45,10 +45,14 @@ pub fn void reset_cleanup_entry(ref mut State state,usize index){assert(index<31
 
 // Validate bounded ownership and canonical tails before touching pool metadata.
 // CALLs with no writers still consume a frame and a combined-depth entry.
-fn Result<usize,owners::Error> valid(ref State state) {
-    if(state.depth>31 || state.frame>31) { return .err(.State); }
-    var usize frames=0;var usize i=0;
-    while(i<31) {
+// Chunks must cover the same pinned stack in order. Pass the previous
+// chunk's frame count into the next, starting with zero.
+pub fn Result<usize,owners::Error> inspect_rows(ref State state,usize start,usize end,usize prior_frames) {
+    if(state.depth>31 || state.frame>31 || start>end || end>31 || prior_frames>state.frame) {
+        return .err(.State);
+    }
+    var usize frames=prior_frames;var usize i=start;
+    while(i<end) {
         let usize kind=state.kinds[i];let usize owner=state.frames[i];let reborrow::Loan child=state.children[i];
         let usize count=state.counts[i];let usize reserve=state.reserves[i];
         if(i>=state.depth) {
@@ -62,7 +66,11 @@ fn Result<usize,owners::Error> valid(ref State state) {
         } else { return .err(.State); }
         i+=1;
     }
-    if(frames!=state.frame) { return .err(.State); }
+    if(end==31 && frames!=state.frame) { return .err(.State); }
+    return .ok(frames);
+}
+fn Result<usize,owners::Error> valid(ref State state) {
+    discard inspect_rows(state,0,31,0)?;
     return .ok(state.depth);
 }
 
@@ -92,27 +100,24 @@ pub fn Result<slices::Arguments,owners::Error> enter_call(ref mut State state,
     let slices::Arguments result=publish_call(state,plan);
     return .ok(result);
 }
-// Private resumable counterpart: validate/copy the return receipt before any
-// staged writer rotation. The owning transaction pins this exact stack.
-pub fn Result<handoff::Batch,owners::Error> prepare_leave_call(ref State state,usize frame){
-    let usize depth=valid(state)?;
+// These entry points require a complete stack proof followed only by
+// canonical pushes/pops. Check the requested frame and top row at each use.
+pub fn Result<handoff::Batch,owners::Error> prepare_proved_leave_call(ref State state,usize frame){
+    let usize depth=state.depth;
     if(depth==0 || frame==0 || frame!=state.frame){return .err(.State);}
     let Entry entry=get(state,depth-1);if(entry.kind!=1){return .err(.State);}
     return .ok(entry.call);
 }
-// Infallible only after prepare_leave_call and complete staged handoff success.
+// Infallible only after prepare_proved_leave_call and complete staged handoff success.
 pub fn void publish_leave_call(ref mut State state){
     let usize depth=state.depth;put(state,depth-1,unused());state.depth=depth-1;state.frame-=1;
 }
 pub fn Result<slices::Arguments,owners::Error> leave_call(ref mut State state,
     ref mut slices::Pool pool,ref slices::Ticket[] current,ref owners::Table table,usize capacity,usize frame) {
-    let usize depth=valid(state)?;
-    if(depth==0 || frame==0 || frame!=state.frame) { return .err(.State); }
-    let Entry entry=get(state,depth-1);
-    if(entry.kind!=1) { return .err(.State); }
-    var handoff::Batch receipt=entry.call;
+    discard valid(state)?;
+    var handoff::Batch receipt=prepare_proved_leave_call(state,frame)?;
     let slices::Arguments result=handoff::restore(pool,ref mut receipt,current,table,capacity)?;
-    put(state,depth-1,unused());state.depth=depth-1;state.frame=frame-1;
+    publish_leave_call(state);
     return .ok(result);
 }
 pub fn Result<slices::Ticket,owners::Error> enter_child(ref mut State state,
@@ -123,8 +128,12 @@ pub fn Result<slices::Ticket,owners::Error> enter_child(ref mut State state,
     publish_enter_child(state,receipt,frame);
     return .ok(receipt.issued);
 }
-pub fn Result<usize,owners::Error> prepare_enter_child(ref State state,usize frame){
-    let usize depth=valid(state)?;
+fn Result<usize,owners::Error> prepare_enter_child(ref State state,usize frame){
+    discard valid(state)?;
+    return prepare_proved_enter_child(state,frame);
+}
+pub fn Result<usize,owners::Error> prepare_proved_enter_child(ref State state,usize frame){
+    let usize depth=state.depth;
     if(frame!=state.frame || depth>=31) { return .err(.State); }
     return .ok(depth);
 }
@@ -140,8 +149,12 @@ pub fn Result<slices::Ticket,owners::Error> leave_child(ref mut State state,
     publish_leave_child(state);
     return .ok(result);
 }
-pub fn Result<reborrow::Loan,owners::Error> prepare_leave_child(ref State state,usize frame){
-    let usize depth=valid(state)?;
+fn Result<reborrow::Loan,owners::Error> prepare_leave_child(ref State state,usize frame){
+    discard valid(state)?;
+    return prepare_proved_leave_child(state,frame);
+}
+pub fn Result<reborrow::Loan,owners::Error> prepare_proved_leave_child(ref State state,usize frame){
+    let usize depth=state.depth;
     if(depth==0 || frame!=state.frame) { return .err(.State); }
     let Entry entry=get(state,depth-1);
     if(entry.kind!=2) { return .err(.State); }

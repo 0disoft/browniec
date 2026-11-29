@@ -229,6 +229,7 @@ fn Result<usize,errors::Error> enter_failure(usize mode){
     let usize setup=writers(ref mut live,ref mut data,ref mut args)?;
     if(mode==0){args[7].ticket.generation+=1;}
     if(mode==1){let usize slot=args[7].ticket.slot;live.runtime.pool.slots[slot].generation=18446744073709551614;args[7].ticket.generation=18446744073709551614;}
+    if(mode==3){live.runtime.authority.kinds[30]=1;}
     let usize fuel=if(mode==2){runtime::cost()-1}else{runtime::cost()+17};let errors::Error expected=entry_failure_oracle(ref live,ref args,fuel);
     var work::State w=work::empty();let Result<usize,errors::Error> started=work::start_enter(ref mut w,eight(),ref args,64,fuel);
     if(mode==2){switch(started){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==8 && e.kind==expected.kind && e.offset==expected.offset);}};assert(!w.active && !w.done);}
@@ -276,6 +277,6 @@ fn Result<usize,errors::Error> late_failure(){
 
 @test
 fn void stale_generation_low_fuel_late_failure_and_cancel_preserve_original_authority(){
-    assert(enter_failure(0).is_ok);assert(enter_failure(1).is_ok);assert(enter_failure(2).is_ok);
+    assert(enter_failure(0).is_ok);assert(enter_failure(1).is_ok);assert(enter_failure(2).is_ok);assert(enter_failure(3).is_ok);
     assert(cancellation().is_ok);assert(late_failure().is_ok);
 }
