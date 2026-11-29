@@ -49,7 +49,7 @@ unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void own
 unsafe extern C fn usize bc_runtime_engine_test_loop_patch_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_body_bindings(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_post_rewind(ptr void owner);
-unsafe extern C fn usize bc_runtime_engine_test_body_token_visits(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_body_token_visits(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_body_finish_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
@@ -953,8 +953,13 @@ fn Result<usize,u8> pending_post_rewind(){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> pending_first_body_token(){
-    let ref u8[] source=b"module app;pub fn i32 chosen(){return /* The scoped lexer must look past this comment before deciding whether the first identifier is qualified. */ 77;}";
+fn Result<usize,u8> pending_body_token_scan(bool replay){
+    let ref u8[] source=if(replay){
+        b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;i /* The scoped lexer must look past this comment before deciding whether the first identifier is qualified. */ =i+1){n=n+1;}return n;}"
+    }else{
+        b"module app;pub fn i32 chosen(){return /* The scoped lexer must look past this comment before deciding whether the first identifier is qualified. */ 77;}"
+    };
+    let u8 phase=if(replay){11}else{8};
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
@@ -962,10 +967,10 @@ fn Result<usize,u8> pending_first_body_token(){
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
         let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
-        let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
+        let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,if(replay){1024}else{256})?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         var usize steps=0;
-        while(unsafe{bc_runtime_engine_test_body_token_visits(ref e as ptr void)}==0){
+        while(unsafe{bc_runtime_engine_test_body_token_visits(ref e as ptr void,phase)}==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             steps+=1;assert(steps<1024 && compile_state(progress.state)==6 && progress.program==0);
         }
@@ -976,7 +981,7 @@ fn Result<usize,u8> pending_first_body_token(){
         while(visits<=if(mode==0){16}else{32}){
             let usize batches=progress.batches;
             progress=compile_status(engine::step_compile(ref mut e,job))?;
-            let usize next=unsafe{bc_runtime_engine_test_body_token_visits(ref e as ptr void)};
+            let usize next=unsafe{bc_runtime_engine_test_body_token_visits(ref e as ptr void,phase)};
             assert(next>=visits && next-visits<=16);
             assert(progress.batches==batches+1 && progress.program==0);
             assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel);
@@ -2996,7 +3001,8 @@ pub fn void run(){
     assert(pending_loop_patches().is_ok);same_heap(ref before);
     assert(pending_body_bindings().is_ok);same_heap(ref before);
     assert(pending_post_rewind().is_ok);same_heap(ref before);
-    assert(pending_first_body_token().is_ok);same_heap(ref before);
+    assert(pending_body_token_scan(false).is_ok);same_heap(ref before);
+    assert(pending_body_token_scan(true).is_ok);same_heap(ref before);
     assert(pending_void_body_finish().is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);

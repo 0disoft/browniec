@@ -9,6 +9,7 @@ import host_program as host_program;
 import errors as errors;
 import runtime_clock as clock;
 import lexer as lexer;
+import lexer_work as lexer_work;
 import ir as ir;
 import locals as locals;
 import local_inference as inference;
@@ -4063,6 +4064,9 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(cursor.request==8){
         return advance_module_post(source,signatures,ref mut code.body,progress,token,names,flow,cursor,meter,deadline,fuel);
     }
+    if(cursor.request==9){
+        return advance_module_post_replay(source,signatures,ref mut code.body,progress,names,flow,cursor,meter,deadline,fuel);
+    }
     if(cursor.request!=0){
         let u8 result=if(reference_calls::result(signatures,f)){12}else{record_results::context(ref code.body,f)};
         let usize completed=complete_body_child_metered(source,token,ref mut code.body,names,signatures,result,0,flow,cursor,deadline,fuel)?;
@@ -4088,6 +4092,31 @@ fn Result<bool,errors::Error> advance_module_post(ref u8[] source,ref functions:
         discard body_work::resume(cursor,8,binding,false)?;
         work.phase=2;
     }
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(work.phase==11){
+        var lexer::State post=lexer::empty();
+        if(body_work::advance_token(source,ref mut post,cursor,meter)?){work.phase=12;}
+        return .ok(false);
+    }
+    let body_work::Frame frame=body_work::current(cursor);
+    if(work.phase!=12){
+        discard metadata_budget::visit(fuel,deadline,frame.c)?;
+        let lexer::State first=source_context::state(source,ref signatures.context,frame.c)?;
+        body_work::start_token(cursor,ref first);
+        work.phase=11;
+        return .ok(false);
+    }
+    // Use a separate lexer so the surrounding body retains its position.
+    var lexer::State post=lexer_work::prepared(ref cursor.token)?;
+    let usize value=statement(source,ref mut post,code,names,signatures,41,0,0,frame.depth,flow,deadline,fuel)?;
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    discard body_work::resume(cursor,9,value,false)?;
+    work.phase=2;
     return .ok(false);
 }
 

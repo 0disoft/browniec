@@ -593,6 +593,22 @@ at zero and restored the idle SDK heap. The completed loop returned 77.
 Both native processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T095121931170Z/receipt.json`.
 
+### Resumable for-loop post-clause replay token
+
+After resolving continues, the compiler uses the existing body lexer cursor
+to scan the first token of the for-loop's post clause. Each ordinary scan
+batch advances at most 16 transitions, including qualified-name lookahead.
+The original replay setup pays the compile Fuel charge once. Once the token
+is ready, statement lowering uses a separate lexer state and preserves the
+surrounding body's position. Statement lowering still runs synchronously.
+
+Windows development and /O2 verified a comment spanning multiple lookahead
+batches, with no additional compile Fuel or SDK allocations during the scan.
+Cancellation and deadline expiry registered no Program and restored the idle
+SDK heap. The completed loop returned 77 and both native processes exited 0
+with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T102157627302Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

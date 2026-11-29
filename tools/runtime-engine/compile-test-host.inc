@@ -99,13 +99,13 @@ uintptr_t bc_runtime_engine_test_post_rewind(const void *raw){
     return candidate->f_4.f_2==9 ? 1+candidate->f_0.f_0.f_3-candidate->f_4.f_13.f_0 : 0;
 }
 
-uintptr_t bc_runtime_engine_test_body_token_visits(const void *raw){
+uintptr_t bc_runtime_engine_test_body_token_visits(const void *raw,uint8_t phase){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
-    return candidate->f_4.f_2==8 ? 1+candidate->f_8.f_1.f_0.f_6 : 0;
+    return candidate->f_4.f_2==phase ? 1+candidate->f_8.f_1.f_0.f_6 : 0;
 }
 
 uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
