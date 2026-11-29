@@ -3340,6 +3340,11 @@ fn Result<usize,errors::Error> lower_prepared_until(ref u8[] source,bool referen
 fn Result<usize,errors::Error> prepare_lowering(ref u8[] source,bool origin_analysis,bool references,bool returns,
     ref literal_collection::Index literals,ref mut functions::Table signatures,ref mut ir::Program p,usize start,usize deadline){
     signatures.literals=*literals;signatures.reference_calls=references;
+    discard validate_return_declarations(signatures,origin_analysis,returns)?;
+    if(origin_analysis || returns){let usize inferred=source_origins::infer_until(source,signatures,deadline)?;}
+    return prepare_lowering_tables(source,origin_analysis,returns,signatures,p,start,deadline);
+}
+fn Result<usize,errors::Error> validate_return_declarations(ref functions::Table signatures,bool origin_analysis,bool returns){
     // Signature candidates do not prove a returned borrow's origin or lifetime.
     // Ordinary/public lowering rejects these declarations, even unreachable
     // ones. Private output carries explicit recipes into a separate complete
@@ -3351,7 +3356,11 @@ fn Result<usize,errors::Error> prepare_lowering(ref u8[] source,bool origin_anal
         }
         declaration += 1;
     }
-    if(origin_analysis || returns){let usize inferred=source_origins::infer_until(source,signatures,deadline)?;}
+    return .ok(declaration);
+}
+fn Result<usize,errors::Error> prepare_lowering_tables(ref u8[] source,bool origin_analysis,bool returns,
+    ref mut functions::Table signatures,ref mut ir::Program p,usize start,usize deadline){
+    var usize declaration=0;
     p.function_count = signatures.count;
     p.entry = signatures.entry;
     p.return_types = signatures.return_types;
@@ -3778,11 +3787,15 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
 }
 pub struct BodyProgress {
     usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
+    bool preparing; source_origins::Work origins;
 }
 pub fn BodyProgress begin_module_bodies(){
-    return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0};
+    return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
+        .preparing=false,.origins=source_origins::empty()};
 }
-pub fn bool body_finalization_prepaid(ref BodyProgress progress){return progress.phase>=4;}
+pub fn bool body_step_prepaid(ref BodyProgress progress){
+    return progress.phase>=4 || (progress.phase==0 && progress.preparing);
+}
 fn Result<bool,errors::Error> advance_module_finalization(ref functions::Table signatures,
     ref mut reference_ir::Program code,bool references,ref mut BodyProgress work,ref mut metadata_budget::State meter){
     if(meter.last!=0){return .ok(false);}
@@ -3833,8 +3846,33 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     };
 }
 
-// Semantic child calls return before another control advance. Preparation and
-// child internals retain their existing synchronous boundaries.
+fn Result<bool,errors::Error> advance_module_preparation(ref u8[] source,bool references,ref literal_collection::Index literals,
+    ref mut functions::Table signatures,ref mut ir::Program code,ref mut BodyProgress progress,
+    ref mut metadata_budget::State meter,usize deadline){
+    if(!references){
+        discard prepare_lowering(source,false,false,false,literals,signatures,code,0,deadline)?;
+    }else if(!progress.preparing){
+        signatures.literals=*literals;signatures.reference_calls=true;
+        discard validate_return_declarations(signatures,false,true)?;
+        discard source_origins::begin(source,signatures,deadline)?;
+        progress.preparing=true;
+        return .ok(false);
+    }else if(!progress.origins.done){
+        if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
+        // The existing preparation Fuel charge covers the origin walk. Only
+        // the dispatch allowance is renewed on a continuation.
+        var usize fuel=metadata_budget::unlimited();
+        discard source_origins::advance(source,signatures,ref mut progress.origins,deadline,ref mut fuel)?;
+        return .ok(false);
+    }else{
+        discard prepare_lowering_tables(source,false,true,signatures,code,0,deadline)?;
+    }
+    progress.phase=1;
+    return .ok(false);
+}
+
+// Semantic child calls return before another control advance. Individual
+// origin bodies, aggregate tables and other child internals are synchronous.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
@@ -3842,9 +3880,7 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(progress.phase==3){return .ok(true);}
     let usize f=progress.function;
     if(progress.phase==0){
-        let usize ready=prepare_lowering(source,false,references,references,literals,signatures,ref mut code.body,0,deadline)?;
-        progress.phase=1;
-        return .ok(false);
+        return advance_module_preparation(source,references,literals,signatures,ref mut code.body,progress,meter,deadline);
     }
     if(f==signatures.count){return advance_module_finalization(signatures,code,references,progress,meter);}
     if(progress.phase==1){
@@ -4012,7 +4048,7 @@ fn Result<usize,source_errors::Error> lower_reference_bodies_until(ref module_in
     var loops::State flow=loops::empty();var body_work::State cursor=body_work::begin(0,false);
     while(true){
         if(clock::expired(deadline)){return .err(source_errors::absent(errors::absent(errors::deadline_kind(),0)));}
-        if(!body_finalization_prepaid(ref progress)){
+        if(!body_step_prepaid(ref progress)){
             switch(metadata_budget::prepay(fuel,token.begin)){
                 case .ok(_):{}case .err(e):{return .err(input_module_error(index,e,progress.active));}
             };

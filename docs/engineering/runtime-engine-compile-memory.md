@@ -561,6 +561,21 @@ borrowed-return fixture returned 77, and both processes exited 0 with zero
 live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T053041192778Z/receipt.json`.
 
+### Resumable borrowed-return origin inference
+
+The staged compiler advances the source origin fixed point by at most one
+borrowed-return function body or one round transition per step. It preserves
+declaration order, the 17-round bound, and independent IR verification before
+registration. Reference preparation still charges 4,096 compile Fuel once.
+Continuations renew only their work allowance. Each individual body walk and
+aggregate preparation still run synchronously.
+
+Windows development and /O2 checked the Fuel balance, cancellation and expiry
+after the first body walk, and successful execution returning 77. Stopped jobs
+published no Program, preserved Program ID 1, and refunded the compile backing.
+Both processes exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T055209711001Z/receipt.json`.
+
 ## Resumable ordinary canonical proof
 
 The staged canonical verifier now accepts the ordinary zero-argument entry

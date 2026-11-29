@@ -1995,7 +1995,7 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
 fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     ref mut vec::Vec<programs::Lowered> candidate){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
-    if(!programs::body_finalization_prepaid(lowered) && !metadata_budget::prepay(ref mut job.fuel,0).is_ok){
+    if(!programs::body_step_prepaid(lowered) && !metadata_budget::prepay(ref mut job.fuel,0).is_ok){
         return compile_fuel_exhausted(m);
     }
     var metadata_budget::State meter=metadata_budget::empty();

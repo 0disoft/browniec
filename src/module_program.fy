@@ -87,7 +87,7 @@ pub fn Result<usize,diagnostics::Error> start_lowered(ref mut vec::Vec<Lowered> 
     };
 }
 pub fn bool signatures_done(ref Lowered lowered){return lowered.signatures.done;}
-pub fn bool body_finalization_prepaid(ref Lowered lowered){return compiler::body_finalization_prepaid(ref lowered.progress);}
+pub fn bool body_step_prepaid(ref Lowered lowered){return compiler::body_step_prepaid(ref lowered.progress);}
 pub fn ref candidate::Program lowered_code(ref Lowered lowered){return ref lowered.code;}
 @link_name("bc_runtime_engine_begin_input_retention")
 unsafe extern C fn u32 begin_input_retention_raw(ptr mut void candidate);

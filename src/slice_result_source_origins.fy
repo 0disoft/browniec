@@ -15,27 +15,53 @@ pub fn Result<usize,errors::Error> infer_until(ref u8[] source,ref mut functions
     return infer_metered(source,t,deadline,ref mut fuel);
 }
 
-pub fn Result<usize,errors::Error> infer_metered(ref u8[] source,ref mut functions::Table t,
-    usize deadline,ref mut usize fuel){
+pub struct Work { usize round; usize function; usize unresolved; bool changed; bool done; }
+pub fn Work empty(){return Work{.round=1,.function=0,.unresolved=16,.changed=false,.done=false};}
+
+pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Table t,usize deadline){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     if(t.count==0 || t.count>16){return .err(errors::make(3,0));}
     t.return_slice_inputs=[0;16];
-    var usize checked=0;while(checked<t.count){
-        if(t.arities[checked]>8 || t.bodies[checked]>t.body_ends[checked] || t.body_ends[checked]>source.len){return .err(errors::make(3,0));}checked+=1;
+    var usize f=0;
+    while(f<t.count){
+        if(t.arities[f]>8 || t.bodies[f]>t.body_ends[f] || t.body_ends[f]>source.len){return .err(errors::make(3,0));}
+        f+=1;
     }
-    var usize rounds=0;
-    while(rounds<17){rounds+=1;var bool changed=false;var usize unresolved=16;var usize f=0;
-        while(f<t.count){if(t.return_slice_elements[f]!=0){
-            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-            // Revisited bodies spend Fuel again. The span ends at the closing
-            // brace, so include that token in the reservation.
-            discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
-            let u8 found=walk::body(source,t,ref t.return_slice_inputs,f,deadline)?;
-            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-            if(found==0){if(unresolved==16){unresolved=f;}}
-            else if(t.return_slice_inputs[f]!=0 && t.return_slice_inputs[f]!=found){return .err(errors::make(3,t.begins[f]));}
-            else if(t.return_slice_inputs[f]==0){t.return_slice_inputs[f]=found;changed=true;}
-        }f+=1;}
-        if(!changed){if(unresolved<16){return .err(errors::make(3,t.begins[unresolved]));}return .ok(rounds);}
-    }return .err(errors::make(3,0));
+    return .ok(t.count);
+}
+
+// Read at most one return-bearing body. Keep declaration order within each
+// round so callers see the same summaries and errors as the original drain.
+pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Table t,ref mut Work work,
+    usize deadline,ref mut usize fuel){
+    if(work.done){return .ok(true);}
+    var usize f=work.function;
+    while(f<t.count && t.return_slice_elements[f]==0){f+=1;}
+    if(f==t.count){
+        if(!work.changed){
+            if(work.unresolved<16){return .err(errors::make(3,t.begins[work.unresolved]));}
+            work.done=true;return .ok(true);
+        }
+        if(work.round==17){return .err(errors::make(3,0));}
+        work.round+=1;work.function=0;work.unresolved=16;work.changed=false;
+        return .ok(false);
+    }
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    // Revisited bodies spend Fuel again. Include the closing brace.
+    discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
+    let u8 found=walk::body(source,t,ref t.return_slice_inputs,f,deadline)?;
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    if(found==0){if(work.unresolved==16){work.unresolved=f;}}
+    else if(t.return_slice_inputs[f]!=0 && t.return_slice_inputs[f]!=found){return .err(errors::make(3,t.begins[f]));}
+    else if(t.return_slice_inputs[f]==0){t.return_slice_inputs[f]=found;work.changed=true;}
+    work.function=f+1;
+    return .ok(false);
+}
+
+pub fn Result<usize,errors::Error> infer_metered(ref u8[] source,ref mut functions::Table t,
+    usize deadline,ref mut usize fuel){
+    discard begin(source,t,deadline)?;
+    var Work work=empty();
+    while(!work.done){discard advance(source,t,ref mut work,deadline,fuel)?;}
+    return .ok(work.round);
 }

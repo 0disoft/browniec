@@ -43,6 +43,7 @@ unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void 
 unsafe extern C fn usize bc_runtime_engine_test_compile_fuel(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
+unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
@@ -1037,7 +1038,7 @@ fn Result<usize,errors::Error> borrowed_return_search_batches(){
 fn Result<usize,u8> pending_borrowed_return_lowering(){
     let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){return ref p;}pub fn i32 chosen(){let i32[16] a=[77,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];let ref i32[] b=tail(ref a);return b[0];}";
     var usize mode=0;
-    while(mode<5){
+    while(mode<7){
         var engine::Engine e=if(mode!=4){configured_engine(output_policy(true)?)?}else{created()?};
         let Heap idle=heap();
         let usize start=100+mode*20000000;
@@ -1045,25 +1046,38 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
         let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
         let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
-        while(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==0){
-            progress=compile_status(engine::step_compile(ref mut e,job))?;
-            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<8192);
-        }
-        assert(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==1);
-        if(mode>=2){
-            let u32 stop_phase=if(mode==2){5}else{6};
-            while(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==0){
-                let usize prior=progress.batches;
+        let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+        let usize prepaid=if(fuel==budget::unlimited()){fuel}else{fuel-4096};
+        let usize batches=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==batches);
+        assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==prepaid);
+        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==batches+1);
+        assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==prepaid);
+        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==1);
+        if(mode<5){
+            while(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==0){
                 progress=compile_status(engine::step_compile(ref mut e,job))?;
-                assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<=prior+1 && progress.batches<8192);
+                assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<8192);
             }
-            assert(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==if(stop_phase==5){16}else{1});
+            assert(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==1);
+            if(mode>=2){
+                let u32 stop_phase=if(mode==2){5}else{6};
+                while(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==0){
+                    let usize prior=progress.batches;
+                    progress=compile_status(engine::step_compile(ref mut e,job))?;
+                    assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<=prior+1 && progress.batches<8192);
+                }
+                assert(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==if(stop_phase==5){16}else{1});
+            }
         }
         assert(retained(ref e).program_bytes==0);
-        if(mode==0 || mode==2){
+        if(mode==0 || mode==2 || mode==5){
             let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
             assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
-        }else if(mode==1 || mode==3){
+        }else if(mode==1 || mode==3 || mode==6){
             unsafe{bc_runtime_engine_test_set_clock(start+20000000)};
             let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut e,job))?;
             assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches);
@@ -1075,6 +1089,7 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
             }
             let engine::CompileStatus proving=start_proof(ref mut e,job,progress)?;
             let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
+            assert(done.program==1);
             let usize i=id(engine::create_output_instance(ref mut e,done.program,16000000,0,true));
             let engine::Event outcome=event(engine::execute_once(ref mut e,i));
             assert(outcome.kind==1 && outcome.value==77);
@@ -1083,6 +1098,7 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
         assert(engine::detach_compile(ref mut e,job).is_ok);
         assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
         counts(ref mut e,0,0,0);same_heap(ref idle);
+        if(mode!=4){assert(unsafe{bc_runtime_engine_test_compile_next(ref e as ptr void)}==1);}
         close(ref mut e);mode+=1;
     }
     unsafe{bc_runtime_engine_test_use_os_clock()};
