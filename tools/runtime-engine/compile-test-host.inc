@@ -147,6 +147,11 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
     if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
     if(phase==31) return candidate->f_14.f_13.f_14;
+    if(phase==32) {
+        /* Count token scans inside the captured CALL, after classification. */
+        return candidate->f_14.f_0.data[0].f_21 && candidate->f_14.f_0.data[0].f_16==1
+            ? candidate->f_14.f_0.data[0].f_0.f_0.f_6 : 0;
+    }
     if(phase==30) {
         /* Count the private list operand copies before the lexical owner exists. */
         return candidate->f_14.f_10.data[0].f_16==14

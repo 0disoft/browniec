@@ -83,7 +83,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
             if(w.target>=signatures.count){return finish(w,false);}
             let usize record=signatures.return_records[w.target] as usize;
             if(record==0 && signatures.return_lengths[w.target]==0){return finish(w,false);}
-            w.kind=if(record!=0){3}else{5};w.record=if(record!=0){record-1}else{0};
+            w.kind=if(record!=0){3}else{5};w.record=if(record!=0){record-1}else{0};w.saved=s;
             w.open=40;w.close=41;w.phase=10;return .ok(false);
         }
         if(array_binding(table,w.local)){
@@ -103,7 +103,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
             if(id>=16 || id>=p.records.count || p.record_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
             w.record=p.records.records[id] as usize;w.kind=2;w.phase=15;return .ok(false);}
         if(s.kind==40){if(w.local!=64 || w.target>=signatures.count || signatures.return_lengths[w.target]==0){return finish(w,false);}
-            w.kind=3;w.open=40;w.close=41;w.phase=10;return .ok(false);}
+            w.kind=3;w.open=40;w.close=41;w.saved=s;w.phase=10;return .ok(false);}
         if(!array_binding(table,w.local)){return finish(w,false);}let usize id=table.registers[w.local]-128;
         if(id>=16 || id>=p.arrays.count || p.array_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}w.kind=2;w.phase=15;return .ok(false);}
     if(w.phase==10){w.depth=1;next(w,11,false);return .ok(false);}

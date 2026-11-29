@@ -3111,6 +3111,8 @@ fn void initializer_probes(ref Heap before){
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=(([19,20,38]));return a[0]+a[1]+a[2];}",30).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){var a=[39,37];var copy=a;copy[0]+=1;a[1]=0;return copy[0]+copy[1];}",31).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){var a=[38,39];let copy=((a));a[0]=0;return copy[0]+copy[1];}",31).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32[2] make(i32 a,i32 b){return [a,b];}pub fn i32 chosen(){var a=make( /* stay inside the lowering token scan for several Engine steps while fetching the first argument */ (17+20),39);a[0]+=1;return a[0]+a[1];}",32).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32[2] make(i32[2] a,i32 b){return [a[0],b];}pub fn i32 chosen(){var a=[38,0];let result=((make( /* stay inside the lowering token scan for several Engine steps while fetching the array argument */ a,39)));a[0]=0;return result[0]+result[1];}",32).is_ok);same_heap(before);
 }
 
 pub fn void run(){

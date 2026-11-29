@@ -855,6 +855,24 @@ SDK allocation attempt. Both completed Programs returned 77 after changes
 to the source array. Both processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T143953521245Z/receipt.json`.
 
+### Resumable inferred array-returning calls
+
+For bare and grouped array-returning calls in inferred declarations, the
+Engine reuses the opening-parenthesis token captured during classification.
+The existing CALL bank holds the destination, argument progress and captures
+until emission and cleanup finish. The declaration consumes all group
+closers and its terminator before adding the local binding. Specialized
+aggregate argument parsers still run as explicit synchronous children.
+The compile candidate stays at 101,672 accounted bytes.
+
+Windows development and /O2 stopped inside the argument token scan for
+both a bare scalar-argument call and a grouped array-argument call.
+One step advanced 16 scan transitions for one unit of finite compile Fuel
+without an SDK allocation attempt. Cancellation and expiry registered no
+Program and restored the idle heap. Both completed Programs returned 77,
+and both test processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T145234593349Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

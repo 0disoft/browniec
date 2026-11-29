@@ -3,6 +3,7 @@ import lexer as lexer;
 import functions as functions;
 import locals as locals;
 import call_operand_work as calls;
+import aggregate_call_source_work as aggregate_calls;
 import operand_tail_work as tails;
 import operand_preflight_work as probes;
 import operand_route_work as routes;
@@ -97,6 +98,13 @@ pub fn Result<usize,errors::Error> captured(ref mut State w,ref mut Bank bank,re
     if(w.done || !w.waiting || w.request!=1){return .err(errors::make(5,at));}
     let usize i=w.used-1;var calls::State active=calls::begin(names,token,target,at,depth);save_call(w,bank,i,ref active);
     w.frames[i].phase=32;w.waiting=false;w.request=0;return .ok(0);
+}
+pub fn void array_call_declaration(ref mut State w,ref mut Bank bank,ref locals::Table names,
+    lexer::State open,usize target,usize destination,usize at,usize groups){
+    let usize depth=w.frames[0].depth;
+    var calls::State active=calls::begin(names,open,target,at,depth);
+    save_call(w,bank,0,ref active);
+    w.frames[0].phase=30;w.frames[0].slot=destination+1;w.frames[0].count=groups;
 }
 pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,ref mut locals::Table names){
     let Frame f=current(w);return names_into(bank,f.environment,names);
@@ -209,8 +217,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
             done=tails::advance(source,s,p,ref active,ref mut bank.tail,meter)?;}
         if(done){w.value=tails::prepared(ref bank.tail)?;w.frames[caller].phase=1;}return .ok(false);}
     if(w.frames[caller].phase==30){var calls::State active=calls::empty();let usize loaded=load_call(w,bank,caller,ref mut active)?;
-        let bool done=calls::advance(source,s,p,signatures,ref mut active,meter)?;save_call(w,bank,caller,ref active);
-        if(done){w.frames[caller].left=calls::prepared(ref active)?;w.frames[caller].phase=13;}
+        let usize slot=w.frames[caller].slot;
+        let bool done=if(slot==0){calls::advance(source,s,p,signatures,ref mut active,meter)?}
+            else{aggregate_calls::advance(source,s,p,signatures,slot-1,ref mut active,meter)?};
+        save_call(w,bank,caller,ref active);
+        if(done){
+            w.frames[caller].left=calls::prepared(ref active)?;
+            w.frames[caller].phase=if(slot==0){13}else{33};
+        }
         else if(active.request==1){if(w.used>=34){return .err(errors::make(4,s.begin));}
             let usize depth=w.frames[caller].depth+1;let u8 tag=active.tag;let usize next=w.used;
             w.frames[caller].phase=31;w.frames[next]=frame(depth,1,tag);w.frames[next].environment=caller;w.used+=1;
@@ -273,6 +287,11 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(f.phase==29){w.value=f.left;w.frames[i].phase=1;w.waiting=true;w.request=2;return .ok(false);}
     if(f.phase==31){var calls::State active=calls::empty();let usize loaded=load_call(w,bank,i,ref mut active)?;let usize accepted=calls::resume(ref mut active,1,value)?;save_call(w,bank,i,ref active);w.frames[i].phase=30;return .ok(false);}
     if(f.phase==32){return take(w,s,s.kind,30);}
+    if(f.phase==33){
+        if(f.count==0){return take(w,s,59,34);}
+        w.frames[i].count=f.count-1;return take(w,s,41,33);
+    }
+    if(f.phase==34){w.value=f.left;w.used=0;w.done=true;return .ok(true);}
     if(f.phase==40){if(f.kind==45 && types::unsigned(f.context)){return .err(errors::make(3,f.operand_at));}
         return take(w,s,f.kind,41);}
     if(f.phase==41){if(f.kind==45 && s.kind==1){

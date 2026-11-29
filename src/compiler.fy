@@ -3219,7 +3219,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
     }else if(w.request==4){
         if(w.phase==31){
             discard advance_array_copy(source,s,p,names,w,bank,meter)?;
-        }else if(w.phase==30){
+        }else if(w.phase==30 || w.phase==32){
             discard advance_array_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
         }else{discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter)?;}
     }else if(w.request==5){
@@ -3287,6 +3287,10 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
             plan.groups<=signatures.semantic_depth-expr_depth){
             return start_array_copy(p,names,w,bank,result_type);
         }
+        if(plan.kind==3 && plan.suffix==terminator && expr_depth<=signatures.semantic_depth &&
+            plan.groups<=signatures.semantic_depth-expr_depth){
+            return start_array_call(s,p,names,signatures,w,bank,plan.groups,result_type);
+        }
         if(plan.kind!=0 && plan.suffix==terminator){
             let usize value=array_grouped_initializer(source,s,p,names,signatures,name,0,0,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
             return semantic_work::resume(w,4,value,false);
@@ -3307,7 +3311,8 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
     let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
     if(plan.kind==0){return semantic_work::start_inferred(w,p.count);}
     if(plan.kind==4){return start_array_copy(p,names,w,bank,result_type);}
-    let aggregate_inference::Shape shape=named_initializer_shape(signatures,ref bank.aggregate,plan);
+    if(plan.kind==5){return start_array_call(s,p,names,signatures,w,bank,0,result_type);}
+    let aggregate_inference::Shape shape=aggregate_inference::Shape{.element=0,.length=0,.record=plan.record+1};
     let usize special=lower_named_aggregate(source,s,p,names,signatures,name,shape,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
@@ -3370,13 +3375,24 @@ fn Result<usize,errors::Error> advance_array_copy(ref u8[] source,ref mut lexer:
     return semantic_work::resume(w,4,value,false);
 }
 
-fn aggregate_inference::Shape named_initializer_shape(ref functions::Table signatures,
-    ref aggregate_work::State probe,aggregate_work::Plan plan){
-    if(plan.kind==5){
-        let usize target=probe.target;
-        return aggregate_inference::Shape{.element=signatures.return_types[target],.length=signatures.return_lengths[target],.record=0};
-    }
-    return aggregate_inference::Shape{.element=0,.length=0,.record=plan.record+1};
+fn Result<usize,errors::Error> start_array_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,usize groups,u8 result_type){
+    let usize target=bank.aggregate.target;
+    let u8 tag=signatures.return_types[target];
+    if(result_type==0 || w.terminator!=59 || !types::scalar(tag)){return .err(errors::make(3,w.begin));}
+    let usize name_at=bank.aggregate.query.begin;
+    let usize at=if(groups==0){name_at}else{w.begin};
+    let usize depth=w.depth+groups;
+    let usize id=array_results::destination(signatures,target,tag,signatures.return_lengths[target],
+        w.mutable,p,names.function,name_at)?;
+    if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    w.expression=expression_work::begin(depth,1,0);
+    expression_work::array_call_declaration(ref mut w.expression,bank,names,open,target,id,at,groups);
+    w.phase=32;
+    return .ok(0);
 }
 
 // Scalar/void returns resume expression, terminator, reverse cleanup and RETURN
