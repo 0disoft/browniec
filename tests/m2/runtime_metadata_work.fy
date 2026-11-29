@@ -99,7 +99,12 @@ fn Result<usize,errors::Error> drive(ref mut work::State w,ref runtime::State li
     while(dispatches<1024){
         let usize reset=budget::reset(ref mut allowance,0)?;
         assert(reset==4096 && allowance.last==0);
+        let bool reclaiming=w.reclaiming;
+        let usize depth=w.planned.owners.depth;
+        let usize fuel=w.fuel;
         let Result<bool,errors::Error> progressed=work::advance(w,live,ref mut allowance);
+        if(reclaiming){assert(w.planned.owners.depth+1==depth && w.fuel==fuel);}
+        else if(w.reclaiming){assert(w.planned.owners.depth==depth && w.fuel==fuel);}
         assert(allowance.last<=4096);same_metadata(ref live.runtime,ref before.runtime);dispatches+=1;
         let bool done=switch(progressed){case .ok(v):{v}case .err(e):{assert(!w.active && !w.done);return .err(e);}};
         assert(allowance.stages==dispatches && allowance.last==4096);

@@ -760,21 +760,33 @@ fn void forget(ref mut Table table, usize slot) {
     table.slots[slot].element = 0; table.slots[slot].length = 0;
     table.slots[slot].record = 0; table.slots[slot].alignment = 0;
 }
-pub fn Result<usize, Error> release(ref mut Table table, Token token, usize capacity) {
+// Use the split release only in a private transaction. Finish the released
+// tail before any other operation consumes the table or its arena extent.
+pub fn Result<bool, Error> begin_release(ref mut Table table, Token token, usize capacity) {
     let Owner owner = resolve_any(table, token, capacity)?;
     if (owner.reading || owner.writing) { return .err(.State); }
-    let usize before = table.arena.used;
     table.slots[token.slot].live = false;
     table.slots[token.slot].generation = next_generation(owner.generation);
-    while (table.depth > 0) {
-        let usize top = table.order[table.depth - 1];
-        if (table.slots[top].live) { break; }
-        table.arena.used = table.slots[top].mark;
-        forget(table, top);
-        let usize last = table.depth - 1;
-        table.order[last] = 0;
-        table.depth -= 1;
-    }
+    return .ok(has_released_tail(table));
+}
+fn bool has_released_tail(ref Table table) {
+    return table.depth != 0 && !table.slots[table.order[table.depth - 1]].live;
+}
+// The caller pins the table after begin_release returns true. Each action
+// reclaims its last dead owner and reports whether another action is needed.
+pub fn bool reclaim_released(ref mut Table table) {
+    let usize last = table.depth - 1;
+    let usize top = table.order[last];
+    table.arena.used = table.slots[top].mark;
+    forget(table, top);
+    table.order[last] = 0;
+    table.depth = last;
+    return has_released_tail(table);
+}
+pub fn Result<usize, Error> release(ref mut Table table, Token token, usize capacity) {
+    let usize before = table.arena.used;
+    var bool more = begin_release(table, token, capacity)?;
+    while (more) { more = reclaim_released(table); }
     return .ok(before - table.arena.used);
 }
 pub fn Result<usize, Error> clear(ref mut Table table, usize capacity) {
