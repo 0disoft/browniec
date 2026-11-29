@@ -4441,7 +4441,7 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
             else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
-            else if(scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}else{0};
+            else if((s.kind==40 && source.len<=4096) || scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}else{0};
         if(kind!=0){
             return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,ref mut fuel);
         }
@@ -4493,6 +4493,10 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
         if(structure>signatures.semantic_depth){return .err(errors::make(4,s.begin));}
         let semantic_work::State started=semantic_work::begin(*s,kind,if(kind>=4){0}else{result},59,depth);
         *child=started;
+        if(kind==5 && s.kind==40){
+            child.phase=6;
+            child.row=1;
+        }
         pending.semantic_active=true;
         return .ok(false);
     }
@@ -4544,6 +4548,9 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     }
     if(!lexer_work::advance(source,ref mut child.token,meter)?){return .ok(false);}
     let lexer::State next=lexer_work::prepared(ref child.token)?;
+    if(child.phase>=6){
+        return advance_conditional_assignment_target(source,p,pending,child,next);
+    }
     if(child.phase==0){
         if(!lexer::assignment(next.kind)){
             // Leave the original token intact for non-assignment diagnostics.
@@ -4552,18 +4559,52 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
         }
         let usize binding=scalar_assignment_binding(source,s,ref pending.cursor.names);
         let usize slot=pending.cursor.names.registers[binding];
-        pending.store=scalar_store(next,p,slot,s.begin)?;
-        child.token=lexer_work::begin(next);
-        child.phase=1;
-    }else{
-        *s=next;
-        if(child.phase==1){
-            let ScalarStore store=pending.store;
-            child.value=load_scalar_store(p,store)?;
-            child.expression=expression_work::begin(child.depth,1,store.tag);
-            child.phase=2;
-        }else{child.phase=4;}
+        return prepare_conditional_store(p,pending,child,next,slot,s.begin);
     }
+    let u8 phase=child.phase;
+    *s=next;
+    if(phase==1){
+        let ScalarStore store=pending.store;
+        child.value=load_scalar_store(p,store)?;
+        child.expression=expression_work::begin(child.depth,1,store.tag);
+        child.phase=2;
+    }else{child.phase=4;}
+    return .ok(false);
+}
+
+// A grouped name is resolved without changing the lexer until its operator
+// is known. Selectors keep the original grouped-place path and diagnostics.
+fn Result<bool,errors::Error> advance_conditional_assignment_target(ref u8[] source,
+    ref ir::Program p,ref mut ConditionalArgument pending,ref mut semantic_work::State child,lexer::State next){
+    if(child.phase==6){
+        if(next.kind==40){
+            if(child.row==32){return .err(errors::make(4,next.begin));}
+            child.row+=1;
+        }else{
+            let usize binding=scalar_assignment_binding(source,ref next,ref pending.cursor.names);
+            if(binding==64){child.phase=5;return .ok(false);}
+            child.target=pending.cursor.names.registers[binding];
+            child.begin=next.begin;
+            child.phase=7;
+        }
+    }else if(child.row!=0){
+        if(next.kind!=41){child.phase=5;return .ok(false);}
+        child.row-=1;
+    }else{
+        if(!lexer::assignment(next.kind)){child.phase=5;return .ok(false);}
+        let usize slot=child.target;
+        let usize at=child.begin;
+        return prepare_conditional_store(p,pending,child,next,slot,at);
+    }
+    child.token=lexer_work::begin(next);
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> prepare_conditional_store(ref ir::Program p,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,lexer::State operation,usize slot,usize at){
+    pending.store=scalar_store(operation,p,slot,at)?;
+    child.token=lexer_work::begin(operation);
+    child.phase=1;
     return .ok(false);
 }
 

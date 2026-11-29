@@ -12,6 +12,10 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     if(!candidate->f_16.f_2)return 0;
+    if(expression_kind==5){
+        return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
+            candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;
+    }
     if(candidate->f_17.f_3.f_7<2)return 0;
     if(expression_kind==0)return candidate->f_16.f_3;
     if(!candidate->f_16.f_4)return 0;
