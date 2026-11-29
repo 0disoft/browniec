@@ -873,6 +873,24 @@ Program and restored the idle heap. Both completed Programs returned 77,
 and both test processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T145234593349Z/receipt.json`.
 
+### Resumable inferred whole-record copies
+
+Bare and grouped record locals reuse the validated layout from Engine
+body preparation. The declaration checks the existing 128-byte limit,
+consumes the terminator, and advances the shared clone cursor through
+destination reservation and copy emission. A later step adds the lexical
+binding. The compile candidate needs no additional retained storage.
+Projected subrecords, constructors, and record-returning calls keep their
+existing lowering paths.
+
+Windows development and /O2 verified cancellation and deadline expiry
+after copy emission and before binding, with no Program registered and
+the idle heap restored. One copy emission step consumed one unit of
+finite compile Fuel without an SDK allocation attempt. Both completed
+Programs returned 77 after changes to the original record. Both native
+processes exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T150505809045Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

@@ -1067,7 +1067,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31){1}else{16});
+        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33){1}else{16});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3113,6 +3113,8 @@ fn void initializer_probes(ref Heap before){
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){var a=[38,39];let copy=((a));a[0]=0;return copy[0]+copy[1];}",31).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn i32[2] make(i32 a,i32 b){return [a,b];}pub fn i32 chosen(){var a=make( /* stay inside the lowering token scan for several Engine steps while fetching the first argument */ (17+20),39);a[0]+=1;return a[0]+a[1];}",32).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn i32[2] make(i32[2] a,i32 b){return [a[0],b];}pub fn i32 chosen(){var a=[38,0];let result=((make( /* stay inside the lowering token scan for several Engine steps while fetching the array argument */ a,39)));a[0]=0;return result[0]+result[1];}",32).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}pub fn i32 chosen(){var original=Price{.amount=76};var copy=original;copy.amount+=1;original.amount=0;return copy.amount;}",33).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}pub fn i32 chosen(){var original=Price{.amount=77};let copy=((original));original.amount=0;return copy.amount;}",33).is_ok);same_heap(before);
 }
 
 pub fn void run(){
