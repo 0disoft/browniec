@@ -3,6 +3,7 @@ import lexer as lexer;
 import functions as functions;
 import lexer_work as tokens;
 import type_parse_work as annotations;
+import declaration_name_work as headers;
 import expression_source_work as expressions;
 import ir as ir;
 import types as types;
@@ -16,7 +17,7 @@ pub struct State { lexer::State start; tokens::State token; annotations::State a
     expressions::State expression; usize depth; usize at; usize begin; usize end; usize target;
     usize value; usize row; usize pending; u8 kind; u8 phase; u8 request;
     u8 tag; u8 terminator; bool mutable; bool lexing; bool typing; bool evaluating;
-    bool stopped; bool done; }
+    bool stopped; bool done; headers::State header; }
 // kind 0 legacy, 1 ordinary statement, 2 scalar return, 3 void return,
 // 4 Engine statement with inferred-initializer support.
 pub fn State begin(lexer::State token,u8 kind,u8 tag,u8 terminator,usize depth){
@@ -24,7 +25,7 @@ pub fn State begin(lexer::State token,u8 kind,u8 tag,u8 terminator,usize depth){
         .expression=expressions::begin(depth,1,tag),.depth=depth,.at=token.begin,.begin=0,.end=0,.target=0,
         .value=0,.row=0,.pending=0,.kind=kind,.phase=0,.request=0,.tag=tag,
         .terminator=terminator,.mutable=false,.lexing=false,.typing=false,
-        .evaluating=false,.stopped=false,.done=false};
+        .evaluating=false,.stopped=false,.done=false,.header=headers::begin(token,false,0)};
 }
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] text){return s.kind==2 && lexer::equal(source[s.begin..s.end],text);}
 fn bool typed(ref u8[] source,ref lexer::State s){return word(source,s,b"i32") || word(source,s,b"i64") ||
@@ -44,15 +45,24 @@ pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value
     if(request!=2 && request!=4 && request!=5){return .err(errors::make(5,w.at));}
     w.value=value;w.stopped=stopped;w.done=true;return .ok(value);
 }
-// Header preparation remains an explicit child without enlarging semantic State.
+// The synchronous compatibility driver prepares annotated headers as a child.
 pub fn Result<usize,errors::Error> resume_header(ref mut State w,usize begin,usize end){
     if(w.done || w.request!=3){return .err(errors::make(5,w.at));}w.begin=begin;w.end=end;w.request=0;return .ok(begin);
 }
-pub fn Result<usize,errors::Error> start_inferred(ref mut State w,usize begin,usize end,usize before){
+pub fn Result<usize,errors::Error> start_inferred(ref mut State w,usize before){
     if(w.done || w.request!=4){return .err(errors::make(5,w.at));}
-    w.begin=begin;w.end=end;w.target=before;w.request=0;
+    w.target=before;w.request=0;
     evaluate(w,18);
-    return .ok(begin);
+    return .ok(w.begin);
+}
+fn Result<bool,errors::Error> advance_header(ref u8[] source,ref mut lexer::State s,
+    ref locals::Table names,ref mut State w,ref mut budget::State meter){
+    if(!headers::advance(source,s,names,ref mut w.header,meter)?){return .ok(false);}
+    if(w.phase==20 && !w.header.matched){return legacy(w,s);}
+    w.begin=headers::prepared(ref w.header)?;
+    w.end=w.header.end;
+    if(w.phase==20){w.request=4;}else{w.phase=13;}
+    return .ok(false);
 }
 // The owning operand service has either installed a continuation or resumed it.
 pub fn Result<usize,errors::Error> continue_operand(ref mut State w){
@@ -72,6 +82,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(w.evaluating){let bool done=expressions::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?;
         if(w.expression.waiting){w.request=1;}
         if(done){w.value=expressions::prepared(ref w.expression)?;w.evaluating=false;}return .ok(false);}
+    if(w.phase==12 || w.phase==20){return advance_header(source,s,names,w,meter);}
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
     let u8 phase=w.phase;let usize value=w.value;
     if(phase==0){if(w.kind==0){return legacy(w,s);}
@@ -80,12 +91,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         return legacy(w,s);
     }
     if(phase==10){if(!typed(source,s)){
-            if(w.kind==4){w.request=4;return .ok(false);}
+            if(w.kind==4){w.header=headers::begin(*s,false,2);w.phase=20;return .ok(false);}
             return legacy(w,s);
         }
         w.at=s.begin;w.annotation=annotations::begin(*s);w.typing=true;w.phase=11;return .ok(false);}
     if(phase==11){if(s.kind==91){return legacy(w,s);}
         if(signatures.semantic_depth<2 && types::tagged(w.tag)){return .err(errors::make(4,w.at));}
+        if(w.kind==4){w.header=headers::begin(*s,false,0);w.phase=12;return .ok(false);}
         w.request=3;w.phase=13;return .ok(false);}
     if(phase==13){evaluate(w,14);return .ok(false);}
     if(phase==14){

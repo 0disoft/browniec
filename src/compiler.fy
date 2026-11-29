@@ -3179,7 +3179,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        discard prepare_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,deadline,fuel)?;
+        discard prepare_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w)?;
     }else if(w.request==5){
         let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
         let usize value=bind_inferred(p,names,signatures,name,w.value,w.target,w.mutable,w.terminator,result_type)?;
@@ -3190,19 +3190,13 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
 
 fn Result<usize,errors::Error> prepare_inferred_work(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
-    u8 result_type,usize depth,ref mut loops::State flow,ref mut semantic_work::State w,
-    usize deadline,ref mut usize fuel){
+    u8 result_type,usize depth,ref mut loops::State flow,ref mut semantic_work::State w){
     let u8 terminator=w.terminator;
     let usize expr_depth=w.depth;
-    if(!inference::follows(source,s)?){
-        *s=w.start;
-        let usize value=statement(source,s,p,names,signatures,terminator,result_type,expr_depth,depth,flow,deadline,fuel)?;
-        return semantic_work::resume(w,4,value,false);
-    }
-    let inference::Header name=inference::header(source,s,names)?;
+    let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
     let usize special=inferred_special(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
-    return semantic_work::start_inferred(w,name.begin,name.end,p.count);
+    return semantic_work::start_inferred(w,p.count);
 }
 
 // Scalar/void returns resume expression, terminator, reverse cleanup and RETURN

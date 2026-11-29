@@ -739,6 +739,24 @@ completed Programs returned 77. Both processes exited 0 with zero live SDK
 allocations.
 Local receipt: `build/runtime-engine/20261129T124110967122Z/receipt.json`.
 
+### Resumable local declaration headers
+
+The timed and finite-Fuel Engine paths retain the declaration header cursor
+for annotated and inferred locals. Each dispatch checks one name-table row,
+compares at most 64 spelling bytes, or advances the token scanner, which
+handles ordinary input in batches of at most 16 scan transitions. Inferred
+headers reuse the equals token read during classification. Neither header
+installs a binding. The compile candidate grows from 99,960 to 100,312 bytes.
+Specialized initializer classification and lowering still run synchronously.
+
+Windows development and /O2 verified cancellation and expiry while scanning
+comments before the equals sign in an annotated local and an inferred
+`for` initializer. One tested advance consumed 16 scan transitions and one
+unit of finite Fuel with zero SDK allocation attempts. Stopped compiles
+registered no Program and restored the idle heap. Both completed Programs
+returned 77, and both native processes exited 0 with zero live SDK
+allocations. Local receipt: `build/runtime-engine/20261129T125612231420Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

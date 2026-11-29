@@ -5,7 +5,8 @@ import argument_name_work as lookup;
 import locals as locals;
 import errors as errors;
 import metadata_budget as budget;
-// mode 0 consumes a binder and equals; mode 1 is advisory inference lookahead.
+// Mode 0 consumes a binder and equals; mode 1 is advisory lookahead.
+// Mode 2 recognizes an inferred binder and continues from the scanned equals.
 // Names stay immutable and no IR/name publication occurs here.
 pub struct State { tokens::State token; lookup::State name; usize begin; usize end;
     u8 mode; u8 phase; u8 resume; bool full; bool waiting; bool matched; bool done; }
@@ -23,15 +24,25 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(done){w.phase=2;}return .ok(false);}
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
     if(w.phase==0){if(s.kind!=2 || locals::reserved(source[s.begin..s.end])){
-            if(w.mode==1){w.done=true;return .ok(true);}return .err(errors::make(2,s.begin));}
+            if(w.mode!=0){w.done=true;return .ok(true);}return .err(errors::make(2,s.begin));}
         w.begin=s.begin;w.end=s.end;
-        if(w.mode==1){next(w,s,10);return .ok(false);}
+        if(w.mode!=0){next(w,s,10);return .ok(false);}
         w.name=lookup::begin(s.begin,s.end,64);w.phase=1;return .ok(false);}
     if(w.phase==2){if(w.name.result!=64){return .err(errors::make(3,w.begin));}w.phase=3;return .ok(false);}
-    if(w.phase==3){if(names.count>=64 || w.full){return .err(errors::make(4,w.begin));}next(w,s,4);return .ok(false);}
+    if(w.phase==3){
+        if(names.count>=64 || w.full){return .err(errors::make(4,w.begin));}
+        if(w.mode==2){next(w,s,5);}else{next(w,s,4);}
+        return .ok(false);
+    }
     if(w.phase==4){if(s.kind!=61){return .err(errors::make(2,s.begin));}next(w,s,5);return .ok(false);}
     if(w.phase==5){w.done=true;return .ok(true);}
-    if(w.phase==10){w.matched=s.kind==61;w.done=true;return .ok(true);}
+    if(w.phase==10){
+        w.matched=s.kind==61;
+        if(w.mode==2 && w.matched){
+            w.name=lookup::begin(w.begin,w.end,64);w.phase=1;return .ok(false);
+        }
+        w.done=true;return .ok(true);
+    }
     return .err(errors::make(5,s.begin));
 }
 pub fn Result<usize,errors::Error> prepare(ref u8[] source,ref mut lexer::State s,ref locals::Table names,bool full){

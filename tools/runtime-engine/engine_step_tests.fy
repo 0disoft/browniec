@@ -52,6 +52,7 @@ unsafe extern C fn usize bc_runtime_engine_test_body_bindings(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_post_rewind(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_body_token_visits(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_body_operand_visits(ptr void owner,u8 request);
+unsafe extern C fn usize bc_runtime_engine_test_declaration_header_visits(ptr void owner,u8 request);
 unsafe extern C fn usize bc_runtime_engine_test_body_finish_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
@@ -1037,6 +1038,13 @@ fn Result<usize,u8> pending_control_operand(u8 request){
     return pending_body_operand(request,source);
 }
 fn Result<usize,u8> pending_body_operand(u8 request,ref u8[] source){
+    return pending_body_statement(request,source,false);
+}
+fn usize statement_visits(ref engine::Engine e,u8 request,bool header){
+    return unsafe{if(header){bc_runtime_engine_test_declaration_header_visits(e as ptr void,request)}
+        else{bc_runtime_engine_test_body_operand_visits(e as ptr void,request)}};
+}
+fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,bool header){
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
@@ -1048,15 +1056,16 @@ fn Result<usize,u8> pending_body_operand(u8 request,ref u8[] source){
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         var usize steps=0;
-        while(unsafe{bc_runtime_engine_test_body_operand_visits(ref e as ptr void,request)}==0){
+        while(statement_visits(ref e,request,header)==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             steps+=1;assert(steps<1024 && compile_state(progress.state)==6 && progress.program==0);
         }
+        let usize visits=statement_visits(ref e,request,header);
         let usize attempts=unsafe{probe_attempts()};
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(unsafe{bc_runtime_engine_test_body_operand_visits(ref e as ptr void,request)}==2);
+        assert(statement_visits(ref e,request,header)==visits+if(header){16}else{1});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3123,6 +3132,8 @@ pub fn void run(){
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let i32 n /* a long comment keeps the declaration header scan pending across several compile batches */ =77;return n;}",true).is_ok);same_heap(ref before);
+    assert(pending_body_statement(6,b"module app;pub fn i32 chosen(){for(var i /* a long comment keeps the inferred declaration header scan pending across several compile batches */ =39;i<40;i+=1){return i+38;}return 0;}",true).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
