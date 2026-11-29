@@ -54,50 +54,50 @@ fn Result<usize,errors::Error> check_depth(usize depth,usize at){
 pub struct ExpressionWork { Value value; u8 phase; bool range; }
 fn ExpressionWork expression_work(){return ExpressionWork{.value=unknown(),.phase=0,.range=false};}
 
-fn Result<bool,errors::Error> advance_expression(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,ref mut ExpressionWork work){
-    if(work.phase==0){
-        discard check_depth(depth,s.begin)?;
-        work.value=atom(source,s,t,summaries,n,depth,active)?;
-        work.phase=1;
-        return .ok(false);
-    }
-    var Value value=work.value;
+// Phases 0, 3 and 4 request an initial atom, operator RHS and index atom.
+fn bool needs_atom(ref ExpressionWork work){return work.phase==0 || work.phase>=3;}
+fn bool atom_active(ref ExpressionWork work,bool active){
+    return active && (work.phase==0 || work.value.live);
+}
+fn void accept_atom(ref mut ExpressionWork work,Value atom){
+    if(work.phase==0){work.value=atom;work.phase=1;return;}
+    work.value.live=work.value.live && atom.live;
+    if(work.phase==4){work.phase=2;return;}
+    work.value.tag=255;work.value.input=255;work.phase=1;
+}
+fn Result<bool,errors::Error> advance_expression_syntax(ref u8[] source,ref mut lexer::State s,
+    usize deadline,ref mut ExpressionWork work){
     if(work.phase==2){
         if(s.kind==93 || s.kind==0){
-            discard punctuation(source,s,93,n.deadline)?;
-            if(!work.range){value.tag=255;value.input=255;}
+            discard punctuation(source,s,93,deadline)?;
+            if(!work.range){work.value.tag=255;work.value.input=255;}
             work.phase=1;
         }else if(s.kind==46){
-            work.range=true;discard next(source,s,n.deadline)?;
-        }else{
-            let Value index=atom(source,s,t,summaries,n,depth+1,active && value.live)?;
-            value.live=value.live && index.live;
-        }
+            work.range=true;discard next(source,s,deadline)?;
+        }else{work.phase=4;}
     }else if(s.kind==91){
-        discard next(source,s,n.deadline)?;
+        discard next(source,s,deadline)?;
         work.range=false;work.phase=2;
     }else if(s.kind==46){
-        discard next(source,s,n.deadline)?;
-        if(s.kind==2){discard next(source,s,n.deadline)?;}
-        value.tag=255;value.input=255;
+        discard next(source,s,deadline)?;
+        if(s.kind==2){discard next(source,s,deadline)?;}
+        work.value.tag=255;work.value.input=255;
     }else if((s.kind>=128 && s.kind<=145) || s.kind==43 || s.kind==45 || s.kind==42 || s.kind==47 || s.kind==37 || s.kind==60 || s.kind==62 || s.kind==38 || s.kind==124 || s.kind==94 || word(source,s,b"as")){
-        // Walk scalar operands for any returns in their value blocks.
-        discard next(source,s,n.deadline)?;
+        discard next(source,s,deadline)?;
         if(s.kind==59 || s.kind==44 || s.kind==41 || s.kind==93 || s.kind==125){return .ok(true);}
-        let Value rhs=atom(source,s,t,summaries,n,depth,active && value.live)?;
-        value.live=value.live && rhs.live;value.tag=255;value.input=255;
-    }else{
-        return .ok(true);
-    }
-    work.value=value;
+        work.phase=3;
+    }else{return .ok(true);}
     return .ok(false);
 }
 fn Result<Value,errors::Error> expression(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
     var ExpressionWork work=expression_work();
     while(true){
-        if(advance_expression(source,s,t,summaries,n,depth,active,ref mut work)?){return .ok(work.value);}
+        if(needs_atom(ref work)){
+            let usize operand_depth=if(work.phase==4){depth+1}else{depth};
+            let Value value=atom(source,s,t,summaries,n,operand_depth,atom_active(ref work,active))?;
+            accept_atom(ref mut work,value);
+        }else if(advance_expression_syntax(source,s,n.deadline,ref mut work)?){return .ok(work.value);}
     }
     return .err(errors::make(5,s.begin));
 }
@@ -341,17 +341,17 @@ fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     n.count=count;return .ok(tail);
 }
 
-pub struct LexicalFrame { usize count; Value tail; bool active; StatementTarget target; bool else_if; }
+pub struct LexicalFrame { usize count; Value tail; bool active; StatementTarget target; bool else_if; ExpressionWork expression; }
 fn LexicalFrame empty_frame(){
-    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.target=empty_target(),.else_if=false};
+    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.target=empty_target(),.else_if=false,.expression=expression_work()};
 }
 pub struct BranchWork {
-    ExpressionWork test; Value joined;
-    usize count; usize parens; bool selection; bool seen_arm; u8 phase;
+    Value test; Value joined;
+    usize count; usize parens; bool selection; bool seen_arm; u8 phase; Value child;
 }
 fn BranchWork empty_branch(){
-    return BranchWork{.test=expression_work(),.joined=unknown(),
-        .count=0,.parens=0,.selection=false,.seen_arm=false,.phase=0};
+    return BranchWork{.test=unknown(),.joined=unknown(),
+        .count=0,.parens=0,.selection=false,.seen_arm=false,.phase=0,.child=unknown()};
 }
 // A parent at this depth is waiting for a group, actual argument or borrow atom.
 pub struct OperandWork { CallWork call; u8 kind; bool writer; }
@@ -394,7 +394,7 @@ pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,
 fn void push_frame(ref mut BodyWork work,bool active,bool else_if){
     let usize slot=work.depth;
     let LexicalFrame frame=LexicalFrame{.count=work.names.count,.tail=work.tail,.active=active,
-        .target=work.target,.else_if=else_if};
+        .target=work.target,.else_if=else_if,.expression=work.value};
     work.blocks[slot]=frame;
     work.depth=slot+1;work.tail=unknown();
     if(slot+1<32){work.branches[slot+1].phase=0;}
@@ -409,16 +409,18 @@ fn Result<usize,errors::Error> enter_scope(ref u8[] source,ref mut lexer::State 
     return .ok(depth);
 }
 fn void operand_ready(ref mut BodyWork work,Value value){
-    work.value=ExpressionWork{.value=value,.phase=1,.range=false};
+    accept_atom(ref mut work.value,value);
 }
 fn void leave_scope(ref mut BodyWork work,Value value){
     let usize slot=work.depth-1;
     let LexicalFrame parent=work.blocks[slot];
     work.names.count=parent.count;
     work.depth=slot;work.tail=parent.tail;work.target=parent.target;
-    operand_ready(work,value);
+    work.value=parent.expression;
+    if(slot<32 && work.branches[slot].phase!=0){work.branches[slot].child=value;}
+    else{operand_ready(work,value);}
 }
-fn Result<usize,errors::Error> begin_branch(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work,bool selection){
+fn Result<usize,errors::Error> begin_branch(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work,bool selection,bool active){
     discard next(source,token,work.names.deadline)?;
     discard punctuation(source,token,40,work.names.deadline)?;
     let usize depth=work.depth;
@@ -426,6 +428,9 @@ fn Result<usize,errors::Error> begin_branch(ref u8[] source,ref mut lexer::State
     var BranchWork branch=empty_branch();
     branch.selection=selection;branch.phase=1;
     work.branches[depth]=branch;
+    var OperandWork operand=empty_operand();
+    operand.kind=4;
+    push_operand(work,operand,active,6);
     return .ok(depth);
 }
 fn Origins branch_origins(ref u8[] slots,usize depth){
@@ -445,7 +450,7 @@ fn void finish_branch(ref mut BodyWork work,BranchWork branch){
     let Origins output=branch_origins(ref work.output,depth);
     restore(ref mut work.names,ref output,branch.count);
     var Value value=branch.joined;
-    value.live=value.live && branch.test.value.live;
+    value.live=value.live && branch.test.live;
     work.branches[depth].phase=0;
     if(depth>0 && work.blocks[depth-1].else_if){leave_scope(work,value);}
     else{operand_ready(work,value);}
@@ -453,33 +458,29 @@ fn void finish_branch(ref mut BodyWork work,BranchWork branch){
 // Phases: test, left arm, after left arm, after else arm,
 // next switch case, case pattern, after switch arm.
 fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::State token,
-    ref functions::Table t,ref u8[] summaries,ref mut BodyWork work,bool active){
+    ref mut BodyWork work,bool active){
     let usize depth=work.depth;
     var BranchWork branch=work.branches[depth];
     if(branch.phase==1){
-        var ExpressionWork test=branch.test;
-        let bool done=advance_expression(source,token,t,summaries,ref mut work.names,depth+1,active,ref mut test)?;
-        branch.test=test;
-        if(done){
-            discard punctuation(source,token,41,work.names.deadline)?;
-            if(branch.selection){discard punctuation(source,token,123,work.names.deadline)?;}
-            branch.count=work.names.count;
-            let Origins before=snapshot(ref work.names);
-            save_branch_origins(ref mut work.before,depth,ref before);
-            save_branch_origins(ref mut work.output,depth,ref before);
-            branch.joined.live=false;
-            branch.phase=if(branch.selection){5}else{2};
-        }
+        discard punctuation(source,token,41,work.names.deadline)?;
+        if(branch.selection){discard punctuation(source,token,123,work.names.deadline)?;}
+        branch.test=branch.child;
+        branch.count=work.names.count;
+        let Origins before=snapshot(ref work.names);
+        save_branch_origins(ref mut work.before,depth,ref before);
+        save_branch_origins(ref mut work.output,depth,ref before);
+        branch.joined.live=false;
+        branch.phase=if(branch.selection){5}else{2};
         work.branches[depth]=branch;
         return .ok(0);
     }
-    let bool enabled=active && branch.test.value.live;
+    let bool enabled=active && branch.test.live;
     if(branch.phase==2){
         branch.phase=3;work.branches[depth]=branch;
         return enter_scope(source,token,work,enabled,false);
     }
     if(branch.phase==3){
-        branch.joined=work.value.value;
+        branch.joined=branch.child;
         var Origins output=snapshot(ref work.names);
         let Origins before=branch_origins(ref work.before,depth);
         restore(ref mut work.names,ref before,branch.count);
@@ -489,7 +490,7 @@ fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::Sta
             branch.phase=4;work.branches[depth]=branch;
             let bool nested=word(source,token,b"if");
             discard enter_scope(source,token,work,enabled,nested)?;
-            if(nested){discard begin_branch(source,token,work,false)?;}
+            if(nested){discard begin_branch(source,token,work,false,enabled)?;}
             return .ok(0);
         }
         collect(ref work.names,ref mut output,branch.count,!branch.joined.live);
@@ -499,7 +500,7 @@ fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::Sta
         return .ok(0);
     }
     if(branch.phase==4 || branch.phase==7){
-        let Value arm=work.value.value;
+        let Value arm=branch.child;
         if(arm.live){
             var Origins output=branch_origins(ref work.output,depth);
             collect(ref work.names,ref mut output,branch.count,!branch.joined.live);
@@ -539,6 +540,12 @@ fn void begin_operand_value(ref mut BodyWork work,u8 kind){
     work.target=StatementTarget{.begin=0,.end=0,.tag=255,.kind=kind};
     work.value=expression_work();
 }
+fn void push_operand(ref mut BodyWork work,OperandWork operand,bool active,u8 target){
+    let usize depth=work.depth;
+    work.operands[depth]=operand;
+    push_frame(work,active,false);
+    begin_operand_value(work,target);
+}
 fn Result<bool,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State token,
     ref functions::Table t,ref u8[] summaries,ref mut BodyWork work,bool active){
     if(token.kind==123){
@@ -547,11 +554,10 @@ fn Result<bool,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State
     }
     if(word(source,token,b"if") || word(source,token,b"switch")){
         let bool selection=word(source,token,b"switch");
-        discard begin_branch(source,token,work,selection)?;
+        discard begin_branch(source,token,work,selection,active)?;
         return .ok(true);
     }
     var OperandWork operand=empty_operand();
-    let usize depth=work.depth;
     let usize deadline=work.names.deadline;
     if(token.kind==40){
         discard next(source,token,deadline)?;
@@ -574,10 +580,8 @@ fn Result<bool,errors::Error> begin_operand(ref u8[] source,ref mut lexer::State
         operand.call.explicit_ref=word(source,token,b"ref");
         operand.kind=2;
     }else{return .ok(false);}
-    discard check_depth(depth+1,token.begin)?;
-    work.operands[depth]=operand;
-    push_frame(work,active,false);
-    begin_operand_value(work,if(operand.kind==3){7}else{6});
+    discard check_depth(work.depth+1,token.begin)?;
+    push_operand(work,operand,active,if(operand.kind==3){7}else{6});
     return .ok(true);
 }
 fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::State token,
@@ -590,7 +594,7 @@ fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::Sta
         if(operand.writer && result.tag!=255){result.tag|=128;}
     }else if(operand.kind==1){
         discard punctuation(source,token,41,deadline)?;
-    }else{
+    }else if(operand.kind==2){
         var CallWork call=operand.call;
         accept_argument(t,summaries,ref mut call,value);
         if(token.kind!=41){
@@ -615,7 +619,7 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
     let bool active=if(depth==0){true}else{work.blocks[depth-1].active};
     let bool enabled=active && work.tail.live;
     if(depth<32 && work.branches[depth].phase!=0){
-        discard advance_branch(source,token,t,summaries,work,enabled)?;
+        discard advance_branch(source,token,work,enabled)?;
         return .ok(false);
     }
     if(work.target.kind==3){
@@ -625,10 +629,22 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
     }
     if(work.target.kind!=0){
         var ExpressionWork value=work.value;
-        if(value.phase==0 && begin_operand(source,token,t,summaries,work,enabled)?){return .ok(false);}
+        if(needs_atom(ref value)){
+            let bool reachable=atom_active(ref value,enabled);
+            if(value.phase==4){
+                discard check_depth(depth+1,token.begin)?;
+                var OperandWork operand=empty_operand();
+                operand.kind=5;
+                push_operand(work,operand,reachable,7);
+            }else if(!begin_operand(source,token,t,summaries,work,reachable)?){
+                let Value atom=atom(source,token,t,summaries,ref mut work.names,depth,reachable)?;
+                operand_ready(work,atom);
+            }
+            return .ok(false);
+        }
         let u8 kind=work.target.kind;
-        let bool atom_only=kind==7 && value.phase!=0;
-        if(atom_only || advance_expression(source,token,t,summaries,ref mut work.names,depth,enabled,ref mut value)?){
+        let usize deadline=work.names.deadline;
+        if(kind==7 || advance_expression_syntax(source,token,deadline,ref mut value)?){
             if(kind==6 || kind==7){
                 discard finish_operand(source,token,t,summaries,work,value.value,active)?;
                 return .ok(false);

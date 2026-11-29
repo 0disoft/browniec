@@ -648,6 +648,23 @@ executing the resulting Program returned 77. Both native runs exited 0
 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T081327266933Z/receipt.json`.
 
+### Resumable borrowed-return conditions and operator operands
+
+Conditions, infix right operands and slice indices now use the same operand
+cursor as call arguments. The cursor saves the enclosing expression before
+entering a child, then combines reachability with the child's result. It
+retains the original slice origin for range syntax and discards the origin
+for a scalar index or infix result. Branch joins still use only the origins
+of live arms. Synchronous fallback remains for recursive atoms such as
+array literals and scalar prefixes.
+
+Windows development and /O2 verified cancellation inside the right
+operand of a condition and deadline expiry between arguments of a call
+that computes a range bound. Both stops preserved the next Program ID
+and restored the idle heap and compile ledger. Normal execution returned
+77, and both profiles exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T083504385756Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its
