@@ -147,6 +147,14 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
     if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
     if(phase==31 || phase==33) return candidate->f_14.f_13.f_14;
+    if(phase==35) {
+        /* Observe the transition after the first projected read was emitted. */
+        const uint8_t copy_phase=candidate->f_14.f_13.f_17;
+        const uintptr_t row=candidate->f_14.f_13.f_8;
+        return candidate->f_14.f_13.f_18==0 &&
+            ((copy_phase==31 && row==0) || (copy_phase==2 && row==1))
+            ? candidate->f_14.f_13.f_14 : 0;
+    }
     if(phase==34) {
         /* A field value has been stored and its separator consumed. */
         const uint8_t field_phase=candidate->f_15.f_0.f_10;

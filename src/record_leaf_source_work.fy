@@ -6,6 +6,16 @@ import metadata_budget as budget;
 pub struct State { usize[16] records; usize[16] fields; usize depth; usize count; usize visits; usize at; bool done; }
 pub fn State begin(usize root,usize at){var State w=State{.records=[0;16],.fields=[0;16],.depth=1,.count=0,.visits=0,.at=at,.done=false};w.records[0]=root;return w;}
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.count);}
+// Zero means the next DFS visit descends or leaves a record.
+pub fn u8 next_scalar_tag(ref ir::Program p,ref State w){
+    if(w.done || w.depth==0){return 0;}
+    let usize level=w.depth-1;
+    let usize record=w.records[level];
+    let usize field=w.fields[level];
+    if(record>=p.records.layouts.count || field>=p.records.layouts.fields[record] as usize){return 0;}
+    let usize slot=record*16+field;
+    return if(p.records.layouts.kinds[slot]==0){p.records.layouts.types[slot]}else{0};
+}
 pub fn Result<bool,errors::Error> advance(ref ir::Program p,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}

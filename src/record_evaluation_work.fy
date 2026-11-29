@@ -11,10 +11,10 @@ pub struct State { records::Initializer initializer; usize[16] slots; usize root
     usize depth; usize leaves; usize row; usize value; usize visits; u8 tag; u8 phase; u8 request; bool done; }
 pub fn State begin(usize root,usize at,usize depth){return State{.initializer=records::initializer(root),.slots=[0;16],.root=root,.at=at,
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
-// One inferred declaration is active in the compiler's expression bank.
-pub struct Declaration { State fields; members::State member; leaves::State layout; }
+// One inferred record declaration is active in the heap compile candidate.
+pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
-    return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at)};
+    return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),.projection_tags=[0;16]};
 }
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.leaves);}
 pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value){if(w.done || request==0 || request!=w.request){return .err(errors::make(5,w.at));}

@@ -927,6 +927,23 @@ Programs returned 77. Both test processes exited 0 with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T154352023045Z/receipt.json`.
 
+### Resumable inferred subrecord copies
+
+Inferred copies from a local record reuse the nominal type and leaf ordinal
+resolved by the bounded field path probe. The compiler walks the subrecord
+layout once, emits one scalar read at a time, then reserves and initializes
+the independent destination before adding its lexical binding. Independent
+proof still checks each read against its source owner. The heap candidate
+grows by 16 bytes to 107,224 bytes.
+
+Windows development and /O2 stopped after the first projected read for a
+plain path and a grouped, nested path. Cancellation and deadline expiry
+registered no Program and restored the idle heap. The next transition used
+one unit of finite compile Fuel and made no SDK allocation attempt.
+Both completed Programs returned 77 after mutation of the original.
+Both native processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T160316811913Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
