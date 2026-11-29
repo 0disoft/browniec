@@ -59,7 +59,7 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
  bc_compile_work *job=raw;
  bc_compile_candidate *work=candidate;
  return B49(meta,selected,&job->f_9,work->f_2,job->f_12!=0,&job->f_10,&work->f_3,&work->f_0,&work->f_4,&work->f_5,
-     &work->f_6,&work->f_7,&work->f_8,&work->f_14,meter,deadline,&job->f_13);
+     &work->f_6,&work->f_7,&work->f_8,&work->f_14,&work->f_15,meter,deadline,&job->f_13);
 }
 /* Reserve a single SDK-owned slot before Fairy initializes its value. */
 struct fy_std_system_heap_block_v0 {

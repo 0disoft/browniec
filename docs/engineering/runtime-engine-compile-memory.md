@@ -891,6 +891,23 @@ Programs returned 77 after changes to the original record. Both native
 processes exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T150505809045Z/receipt.json`.
 
+### Resumable inferred record constructors
+
+The Engine advances field lookup, scalar expressions, staged stores and
+destination initialization separately for bare and grouped constructors.
+Inline nested constructors share the member cursor. The lexical binding is
+added after initialization and the statement terminator. Owner-valued fields
+still use the existing child protocol. The charged heap candidate grows
+from 101,672 to 107,208 bytes. The shared expression bank retains its width.
+
+Windows development and /O2 verified cancellation and deadline expiry
+after the first field was staged, with zero Program bytes and an exact
+refund to the idle heap. The next field transition consumed one unit of
+finite compile Fuel without an SDK allocation attempt. Both completed
+Programs returned 77, and both test processes exited 0 with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T153237796800Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

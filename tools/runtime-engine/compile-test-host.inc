@@ -147,6 +147,12 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
     if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
     if(phase==31 || phase==33) return candidate->f_14.f_13.f_14;
+    if(phase==34) {
+        /* A field value has been stored and its separator consumed. */
+        const uint8_t field_phase=candidate->f_15.f_0.f_10;
+        return candidate->f_15.f_0.f_6 != 0 && candidate->f_15.f_0.f_11 == 0 &&
+            (field_phase == 6 || field_phase == 2) ? candidate->f_15.f_0.f_8 : 0;
+    }
     if(phase==32) {
         /* Count token scans inside the captured CALL, after classification. */
         return candidate->f_14.f_0.data[0].f_21 && candidate->f_14.f_0.data[0].f_16==1
