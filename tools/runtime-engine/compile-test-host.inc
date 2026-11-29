@@ -146,6 +146,8 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     assert(job->f_1==6);
     if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
     if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
+    /* The named initializer first peeks past the name. Watch the argument scan. */
+    if(phase==28 && (!candidate->f_14.f_9.f_38 || candidate->f_14.f_9.f_36!=11)) return 0;
     return candidate->f_14.f_9.f_6.f_0.f_6;
 }
 

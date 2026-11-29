@@ -10,7 +10,9 @@ import source_state_work as states;
 import errors as errors;
 import metadata_budget as budget;
 // Advisory plans only: 1 record atom, 2 array atom, 3 literal projection,
-// 4 grouped static projection, 5 repeated/list separator. No guest evaluation.
+// 4 grouped static projection, 5 repeated/list separator, 6 named initializer.
+// Named initializer plans use kinds 4/5 for an array local/return respectively.
+// No guest evaluation.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
     tokens::State scan; names::State name; locations::State location; states::State state;
@@ -38,28 +40,62 @@ fn void lookup(ref mut State w,u8 kind){w.lookup=kind;w.row=0;w.phase=3;}
 fn void located(ref mut State w,usize selected,u8 phase){w.location=locations::begin(w.query.begin,w.query.end,selected);w.phase=phase;}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref locals::Table table,
     ref functions::Table signatures,ref mut State w,ref mut budget::State meter){
-    if(w.mode>=3){return advance_syntax(source,table,w,meter);}
+    if(w.mode>=3 && w.mode<=5){return advance_syntax(source,table,w,meter);}
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.waiting){let bool done=tokens::advance(source,ref mut w.scan,meter)?;if(done){let lexer::State s=tokens::prepared(ref w.scan)?;
             if(w.field_scan){w.field=s;}else{w.look=s;}w.waiting=false;w.phase=w.resume;}return .ok(false);}
     if(w.phase==5){let bool done=names::advance(source,ref signatures.context,ref mut w.name,meter)?;
-        if(done){w.target=if(w.name.result<signatures.count){w.name.result}else{16};next(w,6,false);}return .ok(false);}
+        if(done){w.target=if(w.name.result<signatures.count){w.name.result}else{16};
+            if(w.mode==6){w.phase=6;}else{next(w,6,false);}}return .ok(false);}
     if(w.phase==7 || w.phase==18){let bool done=locations::advance(source,ref signatures.context,ref mut w.location,meter)?;
-        if(done){if(w.phase==7){w.record=w.location.record;w.phase=10;}else{w.phase=23;}}return .ok(false);}
+        if(done){if(w.phase==7){w.record=w.location.record;if(w.mode==6){return finish(w,true);}w.phase=10;}
+            else{w.phase=23;}}return .ok(false);}
     if(w.phase==24){let bool done=states::advance(source,ref signatures.context,ref mut w.state,meter)?;
         if(done){w.field=states::prepared(ref w.state)?;next(w,25,true);}return .ok(false);}
     if(!budget::admit(meter,4096,w.original.begin)?){return .ok(false);}w.visits+=1;let lexer::State s=w.look;
+    if(w.phase==0 && w.mode==6){
+        if(s.kind!=2 && s.kind!=5){return finish(w,false);}
+        w.query=s;next(w,32,false);return .ok(false);
+    }
+    if(w.phase==32){
+        if(s.kind==123){w.kind=1;located(w,32,7);return .ok(false);}
+        lookup(w,0);return .ok(false);
+    }
     if(w.phase==0){if(s.kind==40){if(w.groups>=32){return .err(errors::make(4,s.begin));}w.groups+=1;next(w,0,false);return .ok(false);}
         w.left=w.groups;if(w.mode==2 && s.kind==91){w.kind=1;w.open=91;w.close=93;w.phase=10;return .ok(false);}
         if(s.kind!=2 && s.kind!=5){return finish(w,false);}w.query=s;lookup(w,0);return .ok(false);}
     if(w.phase==3){let usize count=if(w.lookup==0){table.count}else{signatures.count};
         if(w.lookup==1 && signatures.context.modules!=0 && signatures.count<=16){w.name=names::begin(w.query.begin,w.query.end,false);w.phase=5;return .ok(false);}
-        if(w.row==count || w.lookup==1 && signatures.count>16){if(w.lookup==0){lookup(w,1);}else{next(w,6,false);}return .ok(false);}
+        if(w.row==count || w.lookup==1 && signatures.count>16){
+            if(w.mode==6){if(w.lookup==0 && s.kind==40){lookup(w,1);}else{w.phase=6;}}
+            else if(w.lookup==0){lookup(w,1);}else{next(w,6,false);}
+            return .ok(false);}
         let usize a=if(w.lookup==0){table.begins[w.row]}else{signatures.begins[w.row]};let usize b=if(w.lookup==0){table.ends[w.row]}else{signatures.ends[w.row]};
         if(b-a!=w.query.end-w.query.begin){w.row+=1;return .ok(false);}w.spelling=a;w.width=b-a;w.compared=0;w.phase=4;return .ok(false);}
     if(w.phase==4){var usize stop=w.compared+64;if(stop>w.width){stop=w.width;}
         while(w.compared<stop){if(source[w.query.begin+w.compared]!=source[w.spelling+w.compared]){w.row+=1;w.phase=3;return .ok(false);}w.compared+=1;}
-        if(w.compared==w.width){if(w.lookup==0){w.local=w.row;lookup(w,1);}else{w.target=w.row;next(w,6,false);}}return .ok(false);}
+        if(w.compared==w.width){
+            if(w.lookup==0){w.local=w.row;if(w.mode==6){w.phase=6;}else{lookup(w,1);}}
+            else{w.target=w.row;if(w.mode==6){w.phase=6;}else{next(w,6,false);}}}
+        return .ok(false);}
+    if(w.phase==6 && w.mode==6){
+        if(s.kind==40 && w.local==64){
+            if(w.target>=signatures.count){return finish(w,false);}
+            let usize record=signatures.return_records[w.target] as usize;
+            if(record==0 && signatures.return_lengths[w.target]==0){return finish(w,false);}
+            w.kind=if(record!=0){3}else{5};w.record=if(record!=0){record-1}else{0};
+            w.open=40;w.close=41;w.phase=10;return .ok(false);
+        }
+        if(array_binding(table,w.local)){
+            let usize id=table.registers[w.local]-128;
+            if(id>=p.arrays.count || p.array_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
+            w.kind=4;return finish(w,s.kind==59);
+        }
+        if(!record_binding(table,w.local)){return finish(w,false);}
+        let usize id=table.registers[w.local]-144;
+        if(id>=p.records.count || p.record_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
+        w.record=p.records.records[id] as usize;w.kind=2;w.phase=15;return .ok(false);
+    }
     if(w.phase==6){if(w.mode==1){
             if(s.kind==123){w.kind=1;w.open=123;w.close=125;located(w,32,7);return .ok(false);}
             if(s.kind==40 && w.local==64 && w.target<signatures.count && signatures.return_records[w.target]!=0){w.kind=3;w.record=signatures.return_records[w.target] as usize-1;w.open=40;w.close=41;w.phase=10;return .ok(false);}
@@ -74,7 +110,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     if(w.phase==11){if(s.kind==0){return .err(errors::make(2,s.begin));}if(s.kind==w.open){w.depth+=1;}else if(s.kind==w.close){w.depth-=1;}
         next(w,12,false);return .ok(false);}
     if(w.phase==12){w.phase=if(w.depth==0){15}else{11};return .ok(false);}
-    if(w.phase==15){if(w.mode==1 && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
+    if(w.phase==15){if((w.mode==1 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
+    if(w.phase==22 && w.mode==6){let bool valid=s.kind==59 && w.tag==0;return finish(w,valid);}
     if(w.phase==22){if(w.left==0){return finish(w,true);}if(s.kind!=41){return finish(w,false);}w.left-=1;next(w,15,false);return .ok(false);}
     if(w.phase==16){if(w.path_depth>=16){return .err(errors::make(4,s.begin));}w.path_depth+=1;next(w,17,false);return .ok(false);}
     if(w.phase==17){if(s.kind!=2){return .err(errors::make(2,s.begin));}w.query=s;let usize record=w.record;located(w,record,18);return .ok(false);}

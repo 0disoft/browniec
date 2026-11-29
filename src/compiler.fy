@@ -1956,6 +1956,13 @@ fn Result<usize,errors::Error> inferred_named_aggregate(ref u8[] source,ref mut 
     inference::Header name,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
     usize structure,ref mut loops::State loop_state){
     let aggregate_inference::Shape shape=aggregate_inference::inspect(source,s,p,table,signatures)?;
+    return lower_named_aggregate(source,s,p,table,signatures,name,shape,mutable,terminator,result_type,expr_depth,structure,loop_state);
+}
+
+fn Result<usize,errors::Error> lower_named_aggregate(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,aggregate_inference::Shape shape,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
     if(shape.record!=0){
         let usize record=shape.record-1;
         let usize checked=record_values::declaration_limit(p,table,record,terminator,result_type,name.begin)?;
@@ -3218,7 +3225,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
     return .ok(w.done);
 }
 
-// Both classifiers only read the source and IR. The original initializer
+// Classifiers only read the source and IR. The original initializer
 // token stays pinned until the selected lowering path takes over.
 fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
@@ -3284,9 +3291,27 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         else{bank.aggregate=aggregate_work::begin(*s,5);w.phase=26;}
         return .ok(0);
     }
-    let usize special=inferred_named_aggregate(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+    if(w.phase==27){bank.aggregate=aggregate_work::begin(*s,6);w.phase=28;return .ok(0);}
+    if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(0);}
+    let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+    if(plan.kind==0){return semantic_work::start_inferred(w,p.count);}
+    let aggregate_inference::Shape shape=named_initializer_shape(p,names,signatures,ref bank.aggregate,plan);
+    let usize special=lower_named_aggregate(source,s,p,names,signatures,name,shape,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
+}
+
+fn aggregate_inference::Shape named_initializer_shape(ref ir::Program p,ref locals::Table names,
+    ref functions::Table signatures,ref aggregate_work::State probe,aggregate_work::Plan plan){
+    if(plan.kind==4){
+        let usize id=names.registers[probe.local]-128;
+        return aggregate_inference::Shape{.element=p.arrays.elements[id],.length=p.arrays.lengths[id],.record=0};
+    }
+    if(plan.kind==5){
+        let usize target=probe.target;
+        return aggregate_inference::Shape{.element=signatures.return_types[target],.length=signatures.return_lengths[target],.record=0};
+    }
+    return aggregate_inference::Shape{.element=0,.length=0,.record=plan.record+1};
 }
 
 // Scalar/void returns resume expression, terminator, reverse cleanup and RETURN

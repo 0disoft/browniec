@@ -789,6 +789,23 @@ registered no Program and restored the idle heap. The three completed
 Programs each returned 77, and both processes exited 0 with zero live SDK
 allocations. Local receipt: `build/runtime-engine/20261129T132529777061Z/receipt.json`.
 
+### Resumable named aggregate initializer classification
+
+Engine steps classify named array and record initializers using the existing
+aggregate probe state. Name comparisons process at most 64 bytes per stage,
+and the call scan advances at most 16 token scan transitions per stage. The
+original lexer remains pinned until the existing initializer lowering starts.
+The compile candidate stays at 100,312 accounted bytes. Reference
+classification and specialized initializer lowering still run synchronously.
+
+The Windows development and /O2 tests paused inside the argument scan of an
+array-returning call. One dispatch advanced 16 transitions for one unit of
+finite compile Fuel without an SDK allocation attempt. Cancellation and
+expiry registered no Program and restored the idle heap. The completed
+Program copied the array into a second local and returned 77. Both processes
+exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T134939571272Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

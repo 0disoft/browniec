@@ -3098,6 +3098,15 @@ fn Result<usize,u8> pending_ledger_fault(bool through_cancel){
     destroy(ref mut e,target);destroy(ref mut e,complete);
     ledger(ref e,0);counts(ref mut e,0,0,0);close(ref mut e);return .ok(0);
 }
+fn void initializer_probes(ref Heap before){
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let n=if /* keep the conditional initializer probe pending for several steps across this comment */ (true){77}else{0};return n;}",21).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}pub fn i32 chosen(){let price=Price /* keep the nominal record initializer probe pending for several steps across this comment */ {.amount=77};return price.amount;}",22).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=( /* keep grouped array classification pending across several Engine steps */ [77,0]);return a[0];}",24).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep array projection classification pending across several Engine steps */ 77,0];return a[0];}",25).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep repeat separator classification pending across several Engine steps */ 77;2];return a[1];}",26).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32[2] prices(i32 n){return [n,0];}pub fn i32 chosen(){let a=prices( /* keep named array call classification pending across several Engine steps */ 77);let copy=a;return copy[0];}",28).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3136,11 +3145,7 @@ pub fn void run(){
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let i32 n /* a long comment keeps the declaration header scan pending across several compile batches */ =77;return n;}",1).is_ok);same_heap(ref before);
     assert(pending_body_statement(6,b"module app;pub fn i32 chosen(){for(var i /* a long comment keeps the inferred declaration header scan pending across several compile batches */ =39;i<40;i+=1){return i+38;}return 0;}",1).is_ok);same_heap(ref before);
-    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let n=if /* keep the conditional initializer probe pending for several steps across this comment */ (true){77}else{0};return n;}",21).is_ok);same_heap(ref before);
-    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}pub fn i32 chosen(){let price=Price /* keep the nominal record initializer probe pending for several steps across this comment */ {.amount=77};return price.amount;}",22).is_ok);same_heap(ref before);
-    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=( /* keep grouped array classification pending across several Engine steps */ [77,0]);return a[0];}",24).is_ok);same_heap(ref before);
-    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep array projection classification pending across several Engine steps */ 77,0];return a[0];}",25).is_ok);same_heap(ref before);
-    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep repeat separator classification pending across several Engine steps */ 77;2];return a[1];}",26).is_ok);same_heap(ref before);
+    initializer_probes(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
