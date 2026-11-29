@@ -111,9 +111,9 @@ def project_layouts(t, c, *, host_compile=True):
     for binding, index in [(49,15),(59,5)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
-    assert arg(59,0)==arg(51,1)==field_type(c['compileCandidateType'],1)
+    assert arg(59,0)==field_type(c['compileCandidateType'],1)
     assert arg(59,2)==field_type(c['compileWorkType'],21)
-    assert arg(61,0)==arg(62,0)==arg(50,0)==field_type(c['compileCandidateType'],0)
+    assert arg(61,0)==arg(62,0)==arg(50,0)==arg(51,0)==field_type(c['compileCandidateType'],0)
     stored=c['programVariants']['output']['stored']
     assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)==field_type(stored,0)
     assert arg(62,0)==field_type(stored,1)
@@ -121,9 +121,9 @@ def project_layouts(t, c, *, host_compile=True):
     assert_inline_types(t, [field_type(stored,0),field_type(stored,1)])
     assert arg(61,5)==arg(50,4)
     assert arg(50,2)==arg(52,2)==arg(58,2)==c['compileProofType']
-    assert arg(50,1)==arg(51,2)==arg(52,1)==arg(58,1)==c['compileProofImageType']
+    assert arg(50,1)==arg(52,1)==arg(58,1)==c['compileProofImageType']
     assert arg(42,4)==arg(45,3)==arg(47,0)==arg(55,4)==arg(56,3)==c['compileCandidateVectorType']
-    assert arg(48,1)==arg(49,1)==arg(50,3)==arg(51,4)==c['sourceIndexType']
+    assert arg(48,1)==arg(49,1)==arg(50,3)==arg(51,2)==c['sourceIndexType']
     assert arg(58,3)==c['entryTypes']['input']
     assert arg(58,4)==field_type(c['programType'],4)
     assert arg(42,3)==arg(43,0)==arg(44,2)==arg(44,3)==arg(45,2)==field_type(c['engineType'],10)==c['incomingType']

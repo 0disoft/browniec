@@ -2025,14 +2025,18 @@ fn u32 begin_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::I
     };
     if(!retention::admit(ref mut retained,payload).is_ok){return failed(m,8);}
     let bool output=job.output_mode!=0;
-    let usize storage=if(output){output_programs::proof_storage_bytes(lowered)}else{programs::proof_storage_bytes(lowered)};
-    let usize initial_payload=if(output){0}else{payload};
-    if(storage==0 || initial_payload>18446744073709551615-storage){return failed(m,7);}
-    let usize bytes=initial_payload+storage;
+    if(!output){
+        let usize limit=programs::proof_image_limit(lowered,job.image_limit);
+        if(limit<images::metadata_charge() || payload>limit-images::metadata_charge()){
+            return compile_error(m,diagnostics::absent(errors::make(4,0)));
+        }
+    }
+    let usize bytes=if(output){output_programs::proof_storage_bytes(lowered)}else{programs::proof_storage_bytes(lowered)};
+    if(bytes==0){return failed(m,7);}
     var memory::Budget charged=m.programs;
     if(!memory::hold_compile_candidate(ref mut charged,bytes).is_ok){return failed(m,8);}
     let Result<usize,diagnostics::Error> opened=if(output){output_programs::begin_proof(lowered,job.input)}
-        else{programs::begin_proof(index,lowered,job.image_limit,job.deadline,job.input)};
+        else{programs::begin_proof(index,lowered,job.deadline,job.input)};
     switch(opened){
         case .ok(_):{}case .err(e):{return compile_error(m,e);}
     };
@@ -2049,7 +2053,7 @@ fn u32 step_pending_proof(ref mut Meta m,ref mut CompileWork job,ref mut vec::Ve
     if(status!=0){let Error cause=m.error;return stop_compile(m,job,selected,candidate,staging,cause);}
     return 0;
 }
-fn u32 step_output_freeze(ref mut Meta m,ref mut CompileWork job,ref mut programs::Lowered lowered){
+fn u32 step_compile_freeze(ref mut Meta m,ref mut CompileWork job,ref mut programs::Lowered lowered){
     let bool allocating=images::freeze_allocates(ref job.freeze);
     var memory::Budget charged=m.programs;
     var usize bytes=0;
@@ -2057,13 +2061,14 @@ fn u32 step_output_freeze(ref mut Meta m,ref mut CompileWork job,ref mut program
         let usize payload=switch(programs::proof_payload(lowered)){
             case .ok(v):{v}case .err(e):{return compile_error(m,e);}
         };
-        let usize backing=output_programs::image_storage_bytes(lowered);
+        let usize backing=programs::image_storage_bytes(lowered);
         if(backing==0 || payload>18446744073709551615-backing){return failed(m,7);}
         bytes=payload+backing;
         if(!memory::hold_compile_candidate(ref mut charged,bytes).is_ok){return failed(m,8);}
     }
     var images::FreezeWork work=job.freeze;
-    switch(output_programs::advance_freeze(lowered,ref mut work,job.image_limit,job.deadline,ref mut job.fuel)){
+    let usize limit=if(job.output_mode!=0){job.image_limit}else{programs::proof_image_limit(lowered,job.image_limit)};
+    switch(programs::advance_freeze(lowered,ref mut work,limit,job.deadline,ref mut job.fuel)){
         case .ok(_):{}case .err(e):{return compile_error(m,e);}
     };
     job.freeze=work;
@@ -2075,7 +2080,7 @@ fn u32 step_output_freeze(ref mut Meta m,ref mut CompileWork job,ref mut program
 fn u32 step_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     ref mut vec::Vec<programs::Lowered> candidate){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
-    if(job.output_mode!=0 && !images::freeze_done(ref job.freeze)){return step_output_freeze(m,job,lowered);}
+    if(!images::freeze_done(ref job.freeze)){return step_compile_freeze(m,job,lowered);}
     if(!metadata_budget::prepay(ref mut job.fuel,0).is_ok){return compile_fuel_exhausted(m);}
     var metadata_budget::State meter=metadata_budget::empty();
     let Result<bool,diagnostics::Error> advanced=if(job.output_mode!=0){output_programs::advance_proof(

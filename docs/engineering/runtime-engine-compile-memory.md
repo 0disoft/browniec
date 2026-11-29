@@ -710,6 +710,24 @@ SDK allocations. The freeze cursor added 192 bytes to the eight-slot
 compile-work backing. Local receipt:
 `build/runtime-engine/20261129T030331932154Z/receipt.json`.
 
+### Resumable ordinary and input-only literal image construction
+
+Ordinary and input-only jobs use the same freeze cursor before advancing the
+independent proof. Proof setup reserves only the proof state. The allocation
+phase admits and charges the exact image vector backing and payload capacity
+together. The existing image-size gate still rejects an undersized budget at
+proof setup, and the legacy profile still uses the empty image metadata limit.
+The legacy verifier and final Program retention remain synchronous.
+
+Windows development and /O2 verified both additional routes at the 258-byte
+UTF-8 window and 256-byte payload boundary. Cancellation after the window
+and expiry after the copy left Program ID and registered bytes at zero and
+restored the idle SDK heap. Ordinary compilation also recovered from injected
+allocation failures at proof setup, payload reservation, and image vector
+reservation. Both routes returned 77 on completion, and both native processes
+exited with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T033309750769Z/receipt.json`.
+
 ### Resumable array-list scratch planning
 
 Output and input-output jobs now calculate the array-list scratch requirement

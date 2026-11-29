@@ -580,7 +580,7 @@ fn Result<usize,u8> pending_compile_candidate_cleanup(){
     let Heap idle=heap();
     let ref u8[] source=b"module app;pub fn i32 chosen(){let ref u8[] data=b\"M\";return data[0] as i32;}";
     var usize mode=0;
-    while(mode<7){
+    while(mode<8){
         let usize job=id(engine::begin_compile(ref mut e,selected(source)?,if(mode==2){0}else{65536}));
         let engine::CompileStatus prepared=prepare_compile(ref mut e,job)?;
         if(mode==0){
@@ -619,7 +619,15 @@ fn Result<usize,u8> pending_compile_candidate_cleanup(){
                     let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
                     assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==partial.batches);
                 }else{
-                    unsafe{bc_runtime_engine_test_fail(if(mode==5){1}else{2})};
+                    if(mode>=6){
+                        let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
+                        var engine::CompileStatus partial=proving;
+                        while(unsafe{bc_runtime_engine_test_freeze_position(ref e as ptr void,0)}!=3){
+                            partial=compile_status(engine::step_compile(ref mut e,job))?;
+                            assert(compile_state(partial.state)==7 && partial.batches<8192);
+                        }
+                    }
+                    unsafe{bc_runtime_engine_test_fail(if(mode==7){1}else{0})};
                     let engine::CompileStatus failed=compile_status(engine::step_compile(ref mut e,job))?;
                     unsafe{bc_runtime_engine_test_fail(-1)};
                     assert(compile_state(failed.state)==3 && failed.failure.status==6 && failed.program==0);
@@ -694,16 +702,37 @@ fn Result<usize,u8> pending_output_freeze(){
     assert(bytes::append(ref mut source,b"\");return 77;}").is_ok);
     var usize mode=0;
     while(mode<3){
-        discard try_output_freeze(bytes::view(ref source),payload,mode)?;
+        discard try_compile_freeze(bytes::view(ref source),payload,0,mode)?;
+        mode+=1;
+    }
+    discard pending_non_output_freeze(text,payload,false)?;
+    discard pending_non_output_freeze(text,payload,true)?;
+    return .ok(0);
+}
+fn Result<usize,u8> pending_non_output_freeze(ref u8[] text,ref u8[] payload,bool input){
+    var bytes::Buffer source=bytes::empty();
+    assert(bytes::append(ref mut source,if(input){b"module app;pub fn i32 chosen(ref u8[] data){"}
+        else{b"module app;pub fn i32 chosen(){"}).is_ok);
+    assert(bytes::append(ref mut source,b"let ref str message=\"").is_ok);
+    assert(bytes::append(ref mut source,text).is_ok);
+    assert(bytes::append(ref mut source,b"\";let ref u8[] payload=b\"").is_ok);
+    assert(bytes::append(ref mut source,payload).is_ok);
+    assert(bytes::append(ref mut source,if(input){b"\";return (payload[0] as i32)-(data[0] as i32);}"}
+        else{b"\";return (payload[0] as i32)-20;}"}).is_ok);
+    var usize mode=0;
+    while(mode<3){
+        discard try_compile_freeze(bytes::view(ref source),payload,if(input){2}else{1},mode)?;
         mode+=1;
     }
     return .ok(0);
 }
-fn Result<usize,u8> try_output_freeze(ref u8[] source,ref u8[] payload,usize mode){
+fn Result<usize,u8> try_compile_freeze(ref u8[] source,ref u8[] payload,usize route,usize mode){
     var engine::Engine owner=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
     let Heap idle=heap();
     unsafe{bc_runtime_engine_test_set_clock(100)};
-    let usize job=id(engine::begin_compile_output(ref mut owner,selected(source)?,65536));
+    let usize job=if(route==0){id(engine::begin_compile_output(ref mut owner,selected(source)?,65536))}
+        else if(route==1){id(engine::begin_compile(ref mut owner,selected(source)?,65536))}
+        else{id(engine::begin_compile_input(ref mut owner,selected_input(source)?,65536))};
     let engine::CompileStatus ready=prepare_compile(ref mut owner,job)?;
     let engine::CompileStatus lowered=lower_compile(ref mut owner,job,ready)?;
     var engine::CompileStatus progress=start_proof(ref mut owner,job,lowered)?;
@@ -733,10 +762,12 @@ fn Result<usize,u8> try_output_freeze(ref u8[] source,ref u8[] payload,usize mod
             stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
     }else{
         let engine::CompileStatus done=complete_proof(ref mut owner,job,progress)?;
-        let usize instance=id(engine::create_output_instance(ref mut owner,done.program,16000000,payload.len,true));
+        let usize instance=if(route==0){id(engine::create_output_instance(ref mut owner,done.program,16000000,payload.len,true))}
+            else if(route==1){id(engine::create_instance(ref mut owner,done.program,16000000))}
+            else{id(engine::create_input_instance(ref mut owner,done.program,captured(b"\x14")?,16000000))};
         let engine::Event outcome=event(engine::execute_once(ref mut owner,instance));
         assert(outcome.kind==1 && outcome.value==77);
-        {
+        if(route==0){
             let engine::Output output=take(ref mut owner,instance)?;
             assert(bytes::equal(engine::output_view(ref output),payload));
         }

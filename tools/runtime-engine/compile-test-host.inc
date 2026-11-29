@@ -77,6 +77,6 @@ uintptr_t bc_runtime_engine_test_freeze_position(const void *raw,uint32_t cursor
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
     const bc_compile_work *job=e->f_9.f_0;
-    assert(job->f_1==7 && job->f_12!=0);
+    assert(job->f_1==7);
     return cursor?job->f_21.f_2:job->f_21.f_0;
 }

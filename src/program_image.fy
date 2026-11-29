@@ -127,16 +127,11 @@ pub fn Result<execution::Scalar,errors::Error> run_reference_returns_scalar(ref 
 // One retained IR and one optional-empty image owner across both public paths.
 // Fields stay private: body borrows cannot change the admitted code/image/mode.
 pub resource PublicProgram { ReferenceReturnProgram program; bool reference; cleanup { } }
-// The candidate owns the exact immutable IR and image until the proof seals.
-pub fn Result<usize,Error> begin_pending(ref mut vec::Vec<images::Image> storage,
-    ref calls::Program code,images::Image image,bool reference,usize deadline){
-    if(vec::len<images::Image>(storage)!=0){return .err(code_error(errors::absent(5,0)));}
-    if(!reference){
-        switch(call_verifier::verify_until(ref code.body,deadline)){case .ok(_):{}case .err(e):{return .err(code_error(e));}};
-    }
-    if(!vec::push<images::Image>(storage,image).is_ok){return .err(image_error(.Allocation));}
-    assert(vec::capacity<images::Image>(storage)==8);
-    return .ok(0);
+// Legacy admission additionally verifies the scalar/aggregate call contract.
+pub fn Result<usize,Error> verify_pending_legacy(ref ordinary::Program code,usize deadline){
+    return switch(call_verifier::verify_until(code,deadline)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(code_error(e))}
+    };
 }
 pub fn Result<bool,Error> advance_pending(ref calls::Program code,ref vec::Vec<images::Image> storage,
     ref mut proof_work::State proof,ref mut budget::State meter){

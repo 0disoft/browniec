@@ -99,33 +99,47 @@ pub fn Result<usize,diagnostics::Error> proof_payload(ref Lowered lowered){
         case .ok(v):{.ok(v)}case .err(_):{.err(diagnostics::absent(errors::absent(5,0)))}
     };
 }
-fn Result<usize,programs::Error> open_proof(ref candidate::Program code,ref images::Builder builder,
-    ref mut vec::Vec<images::Image> storage,bool references,usize image_limit,usize deadline){
-    let usize limit=if(references){image_limit}else{images::metadata_charge()};
-    let images::Image image=switch(images::freeze(builder,limit)){
-        case .ok(v):{v}case .err(e):{return .err(programs::Error{.kind=.Literal,.code=errors::make(0,0),.literal=e});}
-    };
-    return programs::begin_pending(storage,code,image,references,deadline);
+pub fn usize proof_image_limit(ref Lowered lowered,usize limit){
+    return if(lowered.references){limit}else{images::metadata_charge()};
 }
 @link_name("bc_runtime_engine_begin_compile_proof")
-unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,ptr void index,usize image_limit,usize deadline,u32 input,ptr mut void failure);
+unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,ptr void index,usize deadline,u32 input,ptr mut void failure);
 fn bool seed_proof(ref mut vec::Vec<proof_work::State> proof,bool input){
     if(vec::len<proof_work::State>(proof)!=0 || vec::capacity<proof_work::State>(proof)!=1){return false;}
     return vec::push<proof_work::State>(proof,if(input){proof_work::empty_input()}else{proof_work::empty_ordinary()}).is_ok;
 }
-fn u32 open_proof_inner(ref candidate::Program code,ref images::Builder builder,ref mut vec::Vec<images::Image> storage,
-    bool references,ref modules::Index index,usize image_limit,usize deadline,ref mut diagnostics::Error failure){
-    return switch(open_proof(code,builder,storage,references,image_limit,deadline)){
+fn u32 open_proof_inner(ref candidate::Program code,bool references,ref modules::Index index,
+    usize deadline,ref mut diagnostics::Error failure){
+    if(references){return 0;}
+    return switch(programs::verify_pending_legacy(ref code.body,deadline)){
         case .ok(_):{0}case .err(e):{*failure=proof_error(index,e,ref code.body);1}
     };
 }
 fn diagnostics::Error missing_proof(){return diagnostics::absent(errors::absent(5,0));}
-pub fn Result<usize,diagnostics::Error> begin_proof(ref modules::Index index,ref mut Lowered lowered,
-    usize image_limit,usize deadline,bool input){
+pub fn Result<usize,diagnostics::Error> begin_proof(ref modules::Index index,ref mut Lowered lowered,usize deadline,bool input){
     var diagnostics::Error failure=missing_proof();
     let u32 status=unsafe{open_proof_raw(lowered as ptr mut void,index as ptr void,
-        image_limit,deadline,if(input){1}else{0},ref mut failure as ptr mut void)};
+        deadline,if(input){1}else{0},ref mut failure as ptr mut void)};
     return if(status==0){.ok(0)}else{.err(if(status==2){diagnostics::absent(errors::make(15,0))}else{failure})};
+}
+@link_name("bc_runtime_engine_compile_image_storage")
+unsafe extern C fn usize image_storage_raw(ptr void candidate);
+@link_name("bc_runtime_engine_step_compile_freeze")
+unsafe extern C fn u32 step_freeze_raw(ptr mut void candidate,ptr mut void work,usize image_limit,
+    usize deadline,ptr mut usize fuel,ptr mut void failure);
+pub fn usize image_storage_bytes(ref Lowered lowered){return unsafe{image_storage_raw(lowered as ptr void)};}
+pub fn Result<bool,diagnostics::Error> advance_freeze(ref mut Lowered lowered,ref mut images::FreezeWork work,
+    usize image_limit,usize deadline,ref mut usize fuel){
+    var diagnostics::Error failure=missing_proof();
+    let u32 status=unsafe{step_freeze_raw(lowered as ptr mut void,work as ptr mut void,image_limit,
+        deadline,fuel as ptr mut usize,ref mut failure as ptr mut void)};
+    return if(status<=1){.ok(status==1)}else{.err(failure)};
+}
+fn u32 advance_freeze_inner(ref images::Builder builder,ref mut vec::Vec<images::Image> storage,
+    ref mut images::FreezeWork work,usize image_limit,usize deadline,ref mut usize fuel,ref mut diagnostics::Error failure){
+    return switch(images::advance_freeze(builder,storage,work,image_limit,deadline,fuel)){
+        case .ok(done):{if(done){1}else{0}}case .err(e):{*failure=diagnostics::absent(e);2}
+    };
 }
 @link_name("bc_runtime_engine_advance_compile_proof")
 unsafe extern C fn u32 advance_proof_raw(ptr mut void candidate,ptr void selected,ptr mut void meter,ptr mut void failure);
@@ -172,9 +186,11 @@ pub fn void retain_proof_binding(ref entries::Entry selected){
     var diagnostics::Error diagnostic=diagnostics::absent(errors::absent(5,0));
     let ref modules::Index index=entries::index(selected);
     unsafe{binding_raw(50)};discard advance_proof_inner(ref code,ref storage,ref mut proof,index,ref mut meter,ref mut diagnostic);
-    unsafe{binding_raw(51)};discard open_proof_inner(ref code,ref builder,ref mut storage,true,index,0,0,ref mut diagnostic);
+    unsafe{binding_raw(51)};discard open_proof_inner(ref code,false,index,0,ref mut diagnostic);
     retain_seed_binding();
     unsafe{binding_raw(52)};discard finish_proof_inner(ref code,ref mut storage,ref proof,true,selected,ref mut outgoing,ref mut diagnostic);
+    var images::FreezeWork freeze=images::freeze_work();var usize fuel=budget::unlimited();
+    unsafe{binding_raw(59)};discard advance_freeze_inner(ref builder,ref mut storage,ref mut freeze,0,0,ref mut fuel,ref mut diagnostic);
 }
 fn void retain_seed_binding(){
     var vec::Vec<proof_work::State> storage=vec::empty<proof_work::State>();

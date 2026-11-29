@@ -96,10 +96,6 @@ pub fn Result<Program,diagnostics::Error> compile_input_with_retention_until(inp
 unsafe extern C fn usize proof_storage_raw(ptr void candidate);
 @link_name("bc_runtime_engine_begin_output_proof")
 unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,u32 input);
-@link_name("bc_runtime_engine_output_image_storage")
-unsafe extern C fn usize image_storage_raw(ptr void candidate);
-@link_name("bc_runtime_engine_step_output_freeze")
-unsafe extern C fn u32 step_freeze_raw(ptr mut void candidate,ptr mut void work,usize image_limit,usize deadline,ptr mut usize fuel,ptr mut void failure);
 @link_name("bc_runtime_engine_step_output_proof")
 unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure);
 @link_name("bc_runtime_engine_finish_output_proof")
@@ -119,17 +115,9 @@ unsafe extern C fn void binding_raw(u32 number);
 unsafe extern C fn usize retention_layout_raw(u32 kind);
 
 pub fn usize proof_storage_bytes(ref ordinary::Lowered lowered){return unsafe{proof_storage_raw(lowered as ptr void)};}
-pub fn usize image_storage_bytes(ref ordinary::Lowered lowered){return unsafe{image_storage_raw(lowered as ptr void)};}
 pub fn Result<usize,diagnostics::Error> begin_proof(ref mut ordinary::Lowered lowered,bool input){
     let u32 status=unsafe{open_proof_raw(lowered as ptr mut void,if(input){1}else{0})};
     return if(status==0){.ok(0)}else{.err(absent(errors::make(15,0)))};
-}
-pub fn Result<bool,diagnostics::Error> advance_freeze(ref mut ordinary::Lowered lowered,ref mut images::FreezeWork work,
-    usize image_limit,usize deadline,ref mut usize fuel){
-    var diagnostics::Error failure=absent(errors::absent(5,0));
-    let u32 status=unsafe{step_freeze_raw(lowered as ptr mut void,work as ptr mut void,image_limit,
-        deadline,fuel as ptr mut usize,ref mut failure as ptr mut void)};
-    return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
 pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,ref mut budget::State meter){
     var diagnostics::Error failure=absent(errors::absent(5,0));
@@ -159,12 +147,6 @@ pub fn Result<usize,diagnostics::Error> finish_proof(ref sources::Snapshot snaps
         copied,outgoing as ptr mut void,ref mut failure as ptr mut void,plan as ptr void,if(emits){1}else{0})};
     return if(status==0){.ok(0)}else{.err(failure)};
 }
-fn u32 advance_freeze_inner(ref images::Builder builder,ref mut vec::Vec<images::Image> storage,
-    ref mut images::FreezeWork work,usize image_limit,usize deadline,ref mut usize fuel,ref mut diagnostics::Error failure){
-    return switch(images::advance_freeze(builder,storage,work,image_limit,deadline,fuel)){
-        case .ok(done):{if(done){1}else{0}}case .err(e):{*failure=absent(e);2}
-    };
-}
 fn u32 advance_proof_inner(ref candidates::Program code,ref vec::Vec<images::Image> storage,
     ref mut proof_work::State state,ref mut candidates::Program normalized,ref sources::Snapshot snapshot,
     ref mut budget::State meter,ref mut diagnostics::Error failure){
@@ -188,13 +170,8 @@ fn u32 finish_proof_inner(ref candidates::Program code,ref mut vec::Vec<images::
     return 0;
 }
 pub fn void retain_proof_bindings(ref sources::Snapshot snapshot){
-    let images::Builder builder=images::full_builder();
     var vec::Vec<images::Image> storage=vec::empty<images::Image>();
     let vec::Vec<proof_work::Pending> work=vec::empty<proof_work::Pending>();
-    var diagnostics::Error failure=absent(errors::absent(5,0));
-    var usize fuel=budget::unlimited();
-    var images::FreezeWork freeze=images::freeze_work();
-    unsafe{binding_raw(59)};discard advance_freeze_inner(ref builder,ref mut storage,ref mut freeze,0,0,ref mut fuel,ref mut failure);
     var proof_work::State state=proof_work::empty(false);
     var candidates::Program normalized=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     if(vec::len<proof_work::Pending>(ref work)==1){
