@@ -92,6 +92,8 @@ unsafe extern C fn void bc_runtime_engine_test_origin_stopped(u32 single_pass);
 unsafe extern C fn void bc_runtime_engine_test_expire_in_record_scan(usize deadline,u8 stage);
 unsafe extern C fn void bc_runtime_engine_test_record_scan_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_body(usize deadline);
+unsafe extern C fn void bc_runtime_engine_test_expire_in_conditional(usize deadline);
+unsafe extern C fn void bc_runtime_engine_test_conditional_stopped();
 unsafe extern C fn void bc_runtime_engine_test_body_stopped();
 unsafe extern C fn usize bc_runtime_engine_test_proof_count();
 unsafe extern C fn void bc_runtime_engine_test_fail(i64 count);
@@ -2636,6 +2638,40 @@ fn Result<usize,u8> compile_body_deadline(ref mut engine::Engine e,ref configs::
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
+fn Result<usize,u8> conditional_argument_deadline(ref u8[] source){
+    var engine::Engine e=configured_engine(output_policy(true)?)?;
+    let Heap idle=heap();
+    unsafe{bc_runtime_engine_test_set_clock(100)};
+    let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
+    var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+    unsafe{bc_runtime_engine_test_expire_in_conditional(20000100)};
+    while(compile_state(progress.state)==6){
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(progress.program==0 && progress.batches<4096);
+    }
+    unsafe{bc_runtime_engine_test_conditional_stopped()};
+    assert(compile_state(progress.state)==3 && progress.failure.status==4);
+    assert(progress.failure.diagnostic.code.kind==errors::deadline_kind());
+    assert(progress.failure.diagnostic.at.source==sources::no_source().source);
+    let memory::Observation released=retained(ref e);
+    assert(released.compile_source_bytes==0 && released.program_bytes==0);
+    counts(ref mut e,0,0,0);same_heap(ref idle);
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    let usize retry=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    let engine::CompileStatus prepared=prepare_compile_bounded(ref mut e,retry,1024)?;
+    let engine::CompileStatus lowered=lower_compile(ref mut e,retry,prepared)?;
+    let engine::CompileStatus proving=start_proof(ref mut e,retry,lowered)?;
+    let engine::CompileStatus done=complete_proof(ref mut e,retry,proving)?;
+    assert(done.program==1 && engine::detach_compile(ref mut e,retry).is_ok);
+    counts(ref mut e,1,0,0);
+    assert(retained(ref e).program_bytes>0 && retained(ref e).compile_source_bytes==0);
+    release(ref mut e,done.program);
+    counts(ref mut e,0,0,0);same_heap(ref idle);
+    close(ref mut e);unsafe{bc_runtime_engine_test_use_os_clock()};
+    return .ok(0);
+}
+
 fn Result<usize,u8> ordinary_proof_deadline(ref mut engine::Engine e){
     let ref u8[] legacy=b"module app;pub fn i32 chosen(){var a=[0,0];a[1]=42;let b=a;return b[1];}";
     let ref u8[] references=b"module app;pub fn i32 chosen(){let ref u8[] marker=b\"*\";var a=[0,0];a[1]=42;let b=a;return b[1];}";
@@ -3212,6 +3248,8 @@ pub fn void run(){
     assert(project_output().is_ok);same_heap(ref before);
     assert(project_type_cursor_fuel().is_ok);same_heap(ref before);
     assert(configured_compile_deadline().is_ok);same_heap(ref before);
+    assert(conditional_argument_deadline(b"module app;fn i32[2] use(i32[2] a){return a;}pub fn i32 chosen(){let result=use((if(true){[38,39]}else{[0,0]}));return result[0]+result[1];}").is_ok);same_heap(ref before);
+    assert(conditional_argument_deadline(b"module app;struct Price{i32 amount;}fn i32[2] use(Price p){return [p.amount,39];}pub fn i32 chosen(){let result=use(if(true){Price{.amount=38}}else{Price{.amount=0}});return result[0]+result[1];}").is_ok);same_heap(ref before);
     assert(pending_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_compile_candidate_cleanup().is_ok);same_heap(ref before);
     assert(pending_compile_deadline().is_ok);same_heap(ref before);

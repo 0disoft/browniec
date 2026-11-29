@@ -372,6 +372,21 @@ void bc_runtime_engine_test_body_request(uint8_t request){
 }
 void bc_runtime_engine_test_body_child(void){assert(!body_expiry);}
 void bc_runtime_engine_test_body_stopped(void){assert(body_expiry&&body_requested);body_expiry=0;}
+static uintptr_t conditional_expiry;
+static int conditional_started;
+void bc_runtime_engine_test_expire_in_conditional(uintptr_t deadline){
+ assert(host_clock_fixed&&deadline>host_clock_ticks&&!conditional_expiry);
+ conditional_expiry=deadline;conditional_started=0;
+}
+void bc_runtime_engine_test_conditional_start(void){
+ if(conditional_expiry){
+  assert(!conditional_started);conditional_started=1;bc_runtime_engine_test_set_clock(conditional_expiry);
+ }
+}
+void bc_runtime_engine_test_conditional_head(void){assert(!conditional_expiry);}
+void bc_runtime_engine_test_conditional_stopped(void){
+ assert(conditional_expiry&&conditional_started);conditional_expiry=0;
+}
 static uintptr_t output_proof_visits=0;
 static uintptr_t output_proof_expiry;
 static size_t output_proof_attempts;

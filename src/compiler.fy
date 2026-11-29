@@ -672,7 +672,7 @@ fn Result<record_expressions::Value,errors::Error> record_value_into_staged(ref 
     var usize groups=0;while(s.kind==40){if(groups>=signatures.semantic_depth-depth){return .err(errors::make(4,s.begin));}
         let usize next=lexer::next(source,s)?;groups+=1;}
     if(arm_syntax::operand_kind(source,s)!=0){
-        return record_conditional_value(source,s,p,names,signatures,mutable,at,depth,result_type,structure,loop_state,destination,groups);
+        return record_conditional_value(source,s,p,names,signatures,mutable,at,depth,result_type,structure,loop_state,destination,groups,0);
     }
     if(s.kind!=2 && s.kind!=5){return .err(errors::make(3,s.begin));}
     let usize local=locals::find(source,names,s.begin,s.end);let usize target=functions::find(source,signatures,s.begin,s.end);
@@ -710,7 +710,7 @@ fn Result<record_expressions::Value,errors::Error> record_value_into(ref u8[] so
         discard metadata_budget::visit(fuel,deadline,s.begin)?;
         let usize next=lexer::next(source,s)?;groups+=1;}
     if(arm_syntax::operand_kind(source,s)!=0){
-        return record_conditional_value(source,s,p,names,signatures,mutable,at,depth,result_type,structure,loop_state,destination,groups);
+        return record_conditional_value(source,s,p,names,signatures,mutable,at,depth,result_type,structure,loop_state,destination,groups,deadline);
     }
     if(s.kind!=2 && s.kind!=5){return .err(errors::make(3,s.begin));}
     let usize local=argument_names::local_metered(source,names,s.begin,s.end,deadline,fuel)?;let usize target=functions::find(source,signatures,s.begin,s.end);
@@ -744,10 +744,11 @@ fn Result<record_expressions::Value,errors::Error> record_value_into(ref u8[] so
 // record atom frames, including the original 32-deep captured CALL path.
 fn Result<record_expressions::Value,errors::Error> record_conditional_value(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
-    bool mutable,usize at,usize depth,u8 result_type,usize structure,ref mut loops::State loop_state,usize destination,usize groups){
+    bool mutable,usize at,usize depth,u8 result_type,usize structure,ref mut loops::State loop_state,usize destination,usize groups,usize deadline){
+    var usize fuel=metadata_budget::unlimited();
     var joins::Join join=joins::empty(0,mutable);
     if(destination!=16){join=joins::record(p.records.records[destination] as usize,mutable);join.value=144+destination;}
-    let bool terminal=value_join(source,s,p,names,signatures,ref mut join,depth+groups,result_type,structure,loop_state)?;
+    let bool terminal=value_join_metered(source,s,p,names,signatures,ref mut join,depth+groups,result_type,structure,loop_state,deadline,ref mut fuel)?;
     if(terminal || join.kind!=3){return .err(errors::make(3,at));}
     let usize encoded=joins::finish(p,ref join,at)?;let usize id=encoded-144;
     var usize record=p.records.records[id] as usize;var usize ordinal=0;var u8 tag=0;var usize left=groups;
@@ -896,7 +897,8 @@ fn Result<array_expressions::Value,errors::Error> array_value_into(ref u8[] sour
     if(arm_syntax::operand_kind(source,s)!=0){
         var joins::Join join=joins::array(expected,length,mutable);
         if(destination!=16){join.value=128+destination;}
-        let bool terminal=value_join(source,s,p,names,signatures,ref mut join,depth+groups,result_type,structure,loop_state)?;
+        var usize join_fuel=metadata_budget::unlimited();
+        let bool terminal=value_join_metered(source,s,p,names,signatures,ref mut join,depth+groups,result_type,structure,loop_state,deadline,ref mut join_fuel)?;
         if(terminal || join.kind!=2){return .err(errors::make(3,at));}
         let usize value=joins::finish(p,ref join,at)?;id=value-128;owned=true;
     }else if(s.kind==91){
@@ -1545,8 +1547,8 @@ fn Result<usize,errors::Error> complete_captured_operand(ref u8[] source,ref mut
             if(sliced){value=if(reference_calls::parameter(signatures,parameter)){
                 reference_argument(source,s,p,ref mut active,signatures,parameter,f.depth,result_type,structure,flow,0,ref mut operand_fuel)?
             }else{slice_argument(source,s,p,ref mut active,signatures,parameter,f.depth,result_type,structure,flow,0,ref mut operand_fuel)?};}
-            else if(record!=0){value=record_argument(source,s,p,ref mut active,signatures,record-1,f.depth,result_type,structure,flow,0,ref mut operand_fuel)?;}
-            else{value=array_argument(source,s,p,ref mut active,signatures,tag,length,f.depth,result_type,structure,flow,0,ref mut operand_fuel)?;}
+            else if(record!=0){value=record_argument(source,s,p,ref mut active,signatures,record-1,f.depth,result_type,structure,flow,deadline,ref mut operand_fuel)?;}
+            else{value=array_argument(source,s,p,ref mut active,signatures,tag,length,f.depth,result_type,structure,flow,deadline,ref mut operand_fuel)?;}
         }
         return expression_work::captured_argument(w,bank,ref active,value,prefix);
     }
