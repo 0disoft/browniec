@@ -4,6 +4,7 @@ import ir as ir;
 import types as types;
 import locals as locals;
 import array_source as arrays;
+import array_local_source as array_locals;
 import cells as cells;
 import std::num as num;
 import errors as errors;
@@ -14,11 +15,13 @@ import metadata_budget as budget;
 pub struct Frame { usize at; usize depth; usize groups; usize left; usize binding; usize id;
     usize start; usize count; usize length; usize row; usize list_start; usize inner;
     usize value; usize child_depth; u8 expected; u8 element; u8 phase; u8 request;
-    bool literal; bool repeated; bool owned; bool done; bool declaration; bool mutable; usize argument_length; bool borrowed; }
+    bool literal; bool repeated; bool owned; bool done; bool declaration; bool mutable; usize argument_length; bool borrowed;
+    bool tail; usize destination; }
 pub fn Frame begin(usize at,usize depth,usize groups,u8 expected,bool literal,usize binding,usize start){
     return Frame{.at=at,.depth=depth,.groups=groups,.left=0,.binding=binding,.id=16,.start=start,.count=0,.length=0,.row=0,
         .list_start=0,.inner=at,.value=0,.child_depth=depth+groups+1,.expected=expected,.element=expected,.phase=0,.request=0,
-        .literal=literal,.repeated=false,.owned=literal,.done=false,.declaration=false,.mutable=false,.argument_length=0,.borrowed=false};}
+        .literal=literal,.repeated=false,.owned=literal,.done=false,.declaration=false,.mutable=false,.argument_length=0,.borrowed=false,
+        .tail=false,.destination=16};}
 pub fn Frame declaration(usize at,usize depth,usize groups,bool repeated,bool mutable){
     var Frame f=begin(at,depth,groups,0,true,64,0);
     f.declaration=true;f.mutable=mutable;f.child_depth=depth+groups;
@@ -40,6 +43,12 @@ pub fn Frame temporary(usize at,usize depth,u8 encoded,usize start){
     f.mutable=(encoded&128)!=0;
     return f;
 }
+pub fn Frame conditional_tail(usize at,usize depth,usize groups,u8 element,usize length,bool mutable,usize destination){
+    var Frame f=begin(at,depth,groups,element,true,64,0);
+    f.tail=true;f.argument_length=length;f.mutable=mutable;f.destination=destination;
+    f.child_depth=depth+groups;
+    return f;
+}
 fn Result<bool,errors::Error> take(ref lexer::State s,ref mut Frame f,u8 kind,u8 next){
     if(kind!=0 && s.kind!=kind){return .err(errors::make(2,s.begin));}f.phase=next;f.request=1;return .ok(false);}
 fn Result<u8,errors::Error> register_byte(usize value,usize at){
@@ -54,8 +63,8 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
     ref locals::Table names,ref mut Frame f,ref mut u8[] values,ref mut usize used,ref mut budget::State meter,usize limit){
     if(f.done){return .ok(true);}if(meter.last!=0 || f.request!=0){return .ok(false);}
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
-    if(f.phase==0){if(f.depth>limit || f.literal && f.groups>limit-f.depth){return .err(errors::make(4,f.at));}
-        if(f.left<f.groups){if(!f.literal && f.left>=limit-f.depth){return .err(errors::make(4,s.begin));}f.left+=1;return take(s,f,40,0);}
+    if(f.phase==0){if(f.depth>limit || f.literal && !f.tail && f.groups>limit-f.depth){return .err(errors::make(4,f.at));}
+        if(f.left<f.groups){if((!f.literal || f.tail) && f.left>=limit-f.depth){return .err(errors::make(4,s.begin));}f.left+=1;return take(s,f,40,0);}
         f.left=f.groups;f.phase=if(f.literal){1}else{20};return .ok(false);}
     if(f.phase==1){f.request=4;f.phase=2;return .ok(false);}
     if(f.phase==2){return take(s,f,91,3);}
@@ -80,9 +89,9 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
     if(f.phase==10){let usize length=if(f.repeated){f.length}else{f.count};
         if(f.argument_length!=0){
             if(!f.repeated && length!=f.argument_length){return .err(errors::make(3,f.at));}
-            if(f.repeated && f.groups==0 && s.kind!=44 && s.kind!=41){return .err(errors::make(3,s.begin));}
+            if(!f.tail && f.repeated && f.groups==0 && s.kind!=44 && s.kind!=41){return .err(errors::make(3,s.begin));}
         }
-        f.id=ir::array_in(p,names.function,f.element,length,f.mutable,f.at)?;f.phase=11;return .ok(false);}
+        f.id=array_locals::site(p,names.function,f.element,length,f.mutable,f.at,f.destination)?;f.phase=11;return .ok(false);}
     if(f.phase==11){if(f.repeated){let usize initialized=ir::array_init(p,f.id,f.value,f.at)?;f.phase=19;return .ok(false);}
         if(f.id>=16 || f.id>=p.arrays.count || f.count!=p.arrays.lengths[f.id] || f.count==0 || f.count>4096 || !types::scalar(p.arrays.elements[f.id])){return .err(errors::make(3,f.at));}
         if(p.count>=256 || p.list_used>4096 || f.count>4096-p.list_used){return .err(errors::make(4,f.at));}f.row=0;f.phase=12;return .ok(false);}
@@ -99,6 +108,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
     if(f.phase==21){if(f.id>=16 || f.id>=p.arrays.count || p.array_functions[f.id] as usize!=names.function){return .err(errors::make(3,f.at));}f.phase=22;return .ok(false);}
     if(f.phase==22){
         if(f.left!=0){f.left-=1;return take(s,f,41,22);}
+        if(f.tail){if(s.kind!=125){return .err(errors::make(2,s.begin));}f.phase=33;return .ok(false);}
         if(f.declaration){
             if(f.repeated && f.groups==0){f.phase=33;return .ok(false);}
             return take(s,f,59,33);

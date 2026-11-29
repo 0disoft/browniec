@@ -18,6 +18,14 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         const uint8_t phase=candidate->f_20.f_0.data[used-1].f_8;
         return phase==82 || phase==83;
     }
+    if(expression_kind==17 || expression_kind==18){
+        const uint8_t phase=candidate->f_18.f_10.data[0].f_16;
+        if(!candidate->f_16.f_3 || !candidate->f_18.f_10.data[0].f_26)return 0;
+        if(expression_kind==17)return phase==14;
+        const uintptr_t destination=candidate->f_18.f_10.data[0].f_27;
+        return destination<16 && candidate->f_18.f_10.data[0].f_5==destination &&
+            (phase==11 || phase==19);
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;

@@ -4442,6 +4442,9 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
     if(pending.cursor.request==1 || pending.cursor.request==4){
         return advance_conditional_scalar(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
     }
+    if(pending.cursor.request==3 && pending.cursor.aggregate.mode==2 && pending.cursor.aggregate.result.kind==1){
+        return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
+    }
     if(pending.cursor.request==2){
         if(pending.control_active || (!pending.semantic_active && conditional_control_statement(source,s))){
             return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
@@ -4464,6 +4467,35 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         discard value_work::advance(source,s,p,signatures,ref mut join,ref mut pending.cursor,meter)?;
     }
     pending.join=join;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_conditional_array_tail(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut expression_work::State operand,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    usize deadline,ref mut usize fuel){
+    let usize at=pending.cursor.aggregate.original.begin;
+    if(!pending.scalar_active){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        let usize depth=pending.cursor.child_depth;
+        let usize groups=pending.cursor.aggregate.result.groups;
+        let u8 element=if(pending.join.kind==2){pending.join.tag}else{0};
+        let usize length=if(pending.join.kind==2){pending.join.size}else{0};
+        let usize destination=joins::array_target(ref pending.join,element,length);
+        let expression_work::State started=expression_work::begin(depth,1,element);
+        *operand=started;
+        expression_work::array_conditional_tail(operand,bank,at,depth,groups,element,length,pending.join.mutable,destination);
+        pending.scalar_active=true;
+        return .ok(false);
+    }
+    if(advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,operand,bank,meter,
+        pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){
+        let usize value=expression_work::prepared(operand)?;
+        let usize function=pending.cursor.names.function;
+        discard joins::accept_array(p,ref mut pending.join,function,value-128,true,at)?;
+        discard value_work::resume(ref mut pending.cursor,3,0,false)?;
+        pending.scalar_active=false;
+    }
     return .ok(false);
 }
 
