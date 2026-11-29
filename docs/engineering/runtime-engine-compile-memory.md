@@ -510,10 +510,9 @@ The private Engine reports Lowering after signatures finish. It preserves the
 current function, lexer, lexical bindings, loop state, body control cursor and
 partial IR across calls. Each call advances one control batch, completes one
 requested semantic child, or handles a setup or finalization stage. Control
-batches use the existing 4,096-unit allowance. Aggregate and origin preparation,
-first-token setup, semantic children and finalization still run synchronously
-at their respective boundaries. Lowered becomes visible after all bodies and
-reference metadata are complete; independent Program admission follows.
+batches use the existing 4,096-unit allowance. Lowered becomes visible after
+all bodies and reference metadata are complete. Independent Program admission
+follows.
 
 The candidate uses one SDK allocation of 39,920 bytes. The default eight
 slots would require 319,360 bytes. Together with the 173,760-byte adopted Index
@@ -527,6 +526,23 @@ source and candidate refunds. Both profiles ended with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261121T051002326671Z/receipt.json`.
 The locked /O2 CLI returned 77 in the quick start.
+
+### Resumable first body token
+
+After setting up the function scope and formal bindings, the compiler uses
+the existing lexer cursor for the first body token and its qualified-name
+lookahead. Each ordinary scan batch advances at most 16 transitions.
+Literals continue through the lexer's staged literal scanner. The original
+setup step pays compile Fuel once, and the body cursor holds the scan state
+until it can hand the complete token to the statement parser.
+
+Windows development and /O2 exercised a comment within the lookahead after
+the first identifier. The compiler yielded across multiple lexer batches
+without further compile Fuel or SDK allocation attempts. Cancellation and
+policy deadline expiry registered no Program and restored the idle heap.
+The successful compile returned 77. Both native processes exited 0 with
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T093506060647Z/receipt.json`.
 
 ### Bounded implicit void returns
 

@@ -3996,10 +3996,15 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         *names=locals::empty();
         let usize bound=bind_body(signatures,f,ref mut code.body,names)?;
         *token=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
-        let usize first=lexer::next(source,token)?;
         *flow=loops::empty();
         *cursor=body_work::begin(0,false);
-        progress.phase=2;
+        body_work::start_token(cursor,token);
+        progress.phase=8;
+        return .ok(false);
+    }
+    if(progress.phase==8){
+        // The setup step already paid for the first token and its lookahead.
+        if(body_work::advance_token(source,token,cursor,meter)?){progress.phase=2;}
         return .ok(false);
     }
     if(cursor.done){

@@ -32,9 +32,18 @@ fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 
 fn void finish(ref mut State w,bool stopped){w.used-=1;w.stopped=stopped;w.done=w.used==0;}
 fn Result<bool,errors::Error> push(ref mut State w,usize depth,u8 phase,usize at){
     if(w.used>=67){return .err(errors::make(4,at));}let usize i=w.used;w.frames[i]=frame(depth,phase);w.used+=1;return .ok(false);}
+pub fn void start_token(ref mut State w,ref lexer::State s){
+    w.token=tokens::begin(*s);w.lexing=true;
+}
+pub fn Result<bool,errors::Error> advance_token(ref u8[] source,ref mut lexer::State s,ref mut State w,ref mut budget::State meter){
+    return switch(tokens::advance(source,ref mut w.token,meter)){
+        case .err(e):{*s=tokens::observed(ref w.token);.err(e)}
+        case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(done);}
+    };
+}
 fn Result<bool,errors::Error> take(ref mut State w,ref lexer::State s,u8 expected,u8 phase){
     if(expected!=0 && s.kind!=expected){return .err(errors::make(2,s.begin));}
-    let usize i=w.used-1;w.frames[i].phase=phase;w.token=tokens::begin(*s);w.lexing=true;return .ok(false);}
+    let usize i=w.used-1;w.frames[i].phase=phase;start_token(w,s);return .ok(false);}
 fn Result<bool,errors::Error> ask(ref mut State w,u8 request,u8 phase){let usize i=w.used-1;
     w.request=request;w.frames[i].phase=phase;return .ok(false);}
 // Only the pinned owner completes a pending child, exactly once.
@@ -51,9 +60,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
 pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref mut locals::Table names,ref mut loops::State flow,ref mut State w,ref mut budget::State meter,usize depth_limit){
     if(w.done){return .ok(true);}if(meter.last!=0 || w.request!=0){return .ok(false);}
-    if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){
-        case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}
-        case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
+    if(w.lexing){discard advance_token(source,s,w,meter)?;return .ok(false);}
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
     let usize i=w.used-1;let Frame f=current(w);let usize value=w.value;let bool stopped=w.stopped;w.visits+=1;
     if(f.phase==0 || f.phase==2){
