@@ -102,6 +102,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(49,16)==field_type(c['compileCandidateType'],17)
     assert arg(49,17)==field_type(c['compileCandidateType'],18)==arg(49,13)
     assert arg(49,18)==field_type(c['compileCandidateType'],19)==arg(49,14)
+    assert arg(49,19)==field_type(c['compileCandidateType'],20)==arg(49,12)
     c['compileProofVectorType']=field_type(c['compileCandidateType'],9)
     c['compileProofType']=arg(50,2)
     assert arg(53,0)==c['compileProofType']
@@ -116,7 +117,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(59,1)==arg(61,1)==arg(62,1)==c['compileProofImageType']
     assert arg(62,6)==field_type(c['programType'],5)==field_type(c['engineType'],13)
     assert all(arg(n,i)==arg(62,6) for n,i in [(3,5),(8,12),(42,5),(45,4),(55,5),(56,4)])
-    for binding, index in [(49,21),(59,5),(61,7)]:
+    for binding, index in [(49,22),(59,5),(61,7)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
     assert arg(59,0)==field_type(c['compileCandidateType'],1)

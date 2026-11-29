@@ -12,6 +12,12 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     if(!candidate->f_16.f_2)return 0;
+    if(expression_kind==16){
+        const uintptr_t used=candidate->f_20.f_3;
+        if(!candidate->f_16.f_8 || used<2 || candidate->f_20.f_7)return 0;
+        const uint8_t phase=candidate->f_20.f_0.data[used-1].f_8;
+        return phase==82 || phase==83;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;

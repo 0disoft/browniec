@@ -2702,6 +2702,7 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] fields=b"module app;struct Price{i32 base;i32 amount;}struct Cart{i32 count;Price item;}fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var Cart cart=Cart{.count=0,.item=Price{.base=39,.amount=0}};let result=use(if(true){cart.item.amount=19;cart.item.amount+=same(18+1);[cart.item.amount,cart.item.base]}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] grouped_fields=b"module app;struct Price{i32 base;i32 amount;}struct Cart{i32 count;Price item;}fn i32[2] use(i32[2] a){return a;}fn i32 same(i32 n){return n;}pub fn i32 chosen(){var Cart cart=Cart{.count=0,.item=Price{.base=39,.amount=0}};let result=use(if(true){(cart).item.amount=19;((cart.item).amount)+=same(18+1);[cart.item.amount,cart.item.base]}else{[0,0]});return result[0]+result[1];}";
     let ref u8[] record_copies=b"module app;struct Price{i32 amount;}struct Cart{i32 count;Price item;}fn i32[2] use(i32[2] a){return a;}pub fn i32 chosen(){var Cart cart=Cart{.count=0,.item=Price{.amount=0}};let seed=Cart{.count=38,.item=Price{.amount=0}};let replacement=Cart{.count=0,.item=Price{.amount=39}};let result=use(if(true){cart=seed;((cart))=seed;((cart).item)=((replacement.item));[cart.count,cart.item.amount]}else{[0,0]});return result[0]+result[1];}";
+    let ref u8[] control=b"module app;fn i32[2] use(i32[2] a){return a;}fn Option<i32> pick(i32 n){return .some(n);}pub fn i32 chosen(){var i32 x=0;let result=use(if(true){{var i32 i=0;while(i<4){i+=1;if(i==1){continue;}if(i==3){break;}x+=38;}for(var i32 j=0;j<2;j+=1){if(j==0){continue;}x+=39;}switch(pick(1)){case .some(v):{x+=v-1;}case .none:{x=0;}}}[x,0]}else{[0,0]});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2724,6 +2725,7 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(grouped_fields,mode,14).is_ok);same_heap(before);
         assert(conditional_argument_steps(record_copies,mode,15).is_ok);same_heap(before);
         assert(conditional_argument_steps(record_copies,mode,16).is_ok);same_heap(before);
+        assert(conditional_argument_steps(control,mode,17).is_ok);same_heap(before);
         mode+=1;
     }
 }

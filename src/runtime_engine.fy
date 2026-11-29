@@ -1993,9 +1993,10 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
     ref mut compiler::ConditionalArgument conditional,ref mut semantic_work::State conditional_child,
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
+    ref mut body_work::State conditional_control,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let Result<bool,diagnostics::Error> step=compiler::advance_module_bodies(index,source,references,output,literals,
-        signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,meter,deadline,fuel);
+        signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,conditional_control,meter,deadline,fuel);
     return switch(step){case .ok(complete):{if(complete){1}else{0}}case .err(e):{compile_error(m,e)}};
 }
 fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
@@ -3822,9 +3823,10 @@ fn void retain_compile_body_binding(ref mut Meta m,ref entries::Entry entry,ref 
     var semantic_work::State conditional_child=semantic_work::begin(lexer::empty(),0,0,59,0);
     var expression_work::Bank conditional_bank=expression_work::empty_bank();
     var record_work::Declaration conditional_record=record_work::declaration(0,0,0);
+    var body_work::State conditional_control=body_work::statement(0);
     unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,ref mut signatures,ref mut code,
         ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut bank,ref mut record,ref mut conditional,
-        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut meter,0,ref mut fuel);
+        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter,0,ref mut fuel);
 }
 fn void retain_compile_input_bindings(ref mut Meta m){
     var vec::Vec<CompileWork> jobs=vec::empty<CompileWork>();

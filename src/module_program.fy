@@ -41,7 +41,7 @@ pub resource Lowered {
     vec::Vec<Program> retained_ordinary; expression_work::Bank bank;
     record_work::Declaration record; compiler::ConditionalArgument conditional;
     semantic_work::State conditional_child; expression_work::Bank conditional_bank;
-    record_work::Declaration conditional_record; cleanup { }
+    record_work::Declaration conditional_record; body_work::State conditional_control; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
