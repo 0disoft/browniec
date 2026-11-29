@@ -3387,15 +3387,19 @@ fn Result<usize,errors::Error> finish_lowering(ref mut ir::Program p,ref functio
 fn Result<usize,errors::Error> check_lowered_entry_calls(ref ir::Program p){
     // Preserve the current source/IR restriction on entry calls in array programs.
     if (p.arrays.count != 0 || p.records.count != 0) {
-        var usize pc = 0;
-        while (pc < p.count) {
-            if (p.code[pc * 8] == 9 && p.code[pc * 8 + 2] as usize == p.entry) {
-                return .err(errors::make(3, p.offsets[pc]));
-            }
-            pc += 1;
-        }
+        return check_entry_call_range(p,0,p.count);
     }
     return .ok(p.count);
+}
+fn Result<usize,errors::Error> check_entry_call_range(ref ir::Program p,usize first,usize end){
+    var usize pc=first;
+    while(pc<end){
+        if(p.code[pc*8]==9 && p.code[pc*8+2] as usize==p.entry){
+            return .err(errors::make(3,p.offsets[pc]));
+        }
+        pc+=1;
+    }
+    return .ok(end);
 }
 
 pub fn Result<ir::Program,errors::Error> compile(ref u8[] source){
@@ -3772,11 +3776,44 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
     };
     return .ok(references);
 }
-pub struct BodyProgress { usize function; usize active; u8 phase; output_returns::LowerWork returns; }
-pub fn BodyProgress begin_module_bodies(){
-    return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work()};
+pub struct BodyProgress {
+    usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
 }
-pub fn bool body_finalization_prepaid(ref BodyProgress progress){return progress.phase==4;}
+pub fn BodyProgress begin_module_bodies(){
+    return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0};
+}
+pub fn bool body_finalization_prepaid(ref BodyProgress progress){return progress.phase>=4;}
+fn Result<bool,errors::Error> advance_module_finalization(ref functions::Table signatures,
+    ref mut reference_ir::Program code,bool references,ref mut BodyProgress work,ref mut metadata_budget::State meter){
+    if(meter.last!=0){return .ok(false);}
+    work.active=16;
+    if(work.phase==1){work.phase=if(signatures.output && references){4}else{5};}
+    if(work.phase==4){
+        let bool done=output_returns::advance_lower(ref mut code.body,signatures,ref mut work.returns,meter)?;
+        if(done){work.phase=5;}
+        return .ok(false);
+    }
+    if(work.phase==5){
+        let ref ir::Program body=ref code.body;
+        if(body.arrays.count!=0 || body.records.count!=0){
+            let usize start=work.finalize_cursor;
+            let usize stop=if(body.count-start>16){start+16}else{body.count};
+            if(!metadata_budget::admit(meter,4096,start)?){return .ok(false);}
+            work.finalize_cursor=check_entry_call_range(body,start,stop)?;
+            if(stop!=body.count){return .ok(false);}
+        }
+        if(!references){work.phase=3;return .ok(true);}
+        work.phase=6;work.finalize_cursor=0;
+        return .ok(false);
+    }
+    let usize f=work.finalize_cursor;
+    if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
+    if(f==0){seed_reference_metadata(signatures,code);}
+    write_reference_metadata(signatures,code,f);
+    work.finalize_cursor+=1;
+    if(work.finalize_cursor==signatures.count){work.phase=3;}
+    return .ok(work.phase==3);
+}
 
 pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index::Index index,
     ref module_source::State work,bool references,bool output,ref literal_work::State collection,ref mut signature_scan::State scan,
@@ -3809,19 +3846,7 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         progress.phase=1;
         return .ok(false);
     }
-    if(f==signatures.count){
-        progress.active=16;
-        if(signatures.output && references){
-            progress.phase=4;
-            if(!output_returns::advance_lower(ref mut code.body,signatures,ref mut progress.returns,meter)?){
-                return .ok(false);
-            }
-        }
-        discard check_lowered_entry_calls(ref code.body)?;
-        if(references){let usize bound=finish_reference_lowering(signatures,code);}
-        progress.phase=3;
-        return .ok(true);
-    }
+    if(f==signatures.count){return advance_module_finalization(signatures,code,references,progress,meter);}
     if(progress.phase==1){
         let usize active=locate_body(source,signatures,f,ref mut progress.active)?;
         *names=locals::empty();
@@ -4023,16 +4048,27 @@ fn Result<usize,source_errors::Error> lower_input_collected(ref source_context::
     };
     return .ok(finish_reference_lowering(ref signatures,code));
 }
-fn usize finish_reference_lowering(ref functions::Table signatures,ref mut reference_ir::Program code){
+fn void seed_reference_metadata(ref functions::Table signatures,ref mut reference_ir::Program code){
     code.origins=signatures.return_slice_inputs;
     code.parameters=[0;128];code.results=[0;16];
+}
+fn void write_reference_metadata(ref functions::Table signatures,ref mut reference_ir::Program code,usize f){
+    if(signatures.return_slice_elements[f]==10){code.results[f]=3;}
+    var usize i=0;
+    while(i<signatures.arities[f]){
+        let usize at=f*8+i;
+        if(signatures.param_slices[at] && signatures.param_slice_elements[at]==10){
+            let usize formal=code.body.register_starts[f]+i;
+            code.parameters[formal]=3;
+        }
+        i+=1;
+    }
+}
+fn usize finish_reference_lowering(ref functions::Table signatures,ref mut reference_ir::Program code){
+    seed_reference_metadata(signatures,code);
     var usize f=0;
-    while(f<signatures.count){
-        if(signatures.return_slice_elements[f]==10){code.results[f]=3;}
-        var usize i=0;while(i<signatures.arities[f]){let usize at=f*8+i;
-            if(signatures.param_slices[at] && signatures.param_slice_elements[at]==10){let usize formal=code.body.register_starts[f]+i;code.parameters[formal]=3;}i+=1;
-        }f+=1;
-    }return code.body.count;
+    while(f<signatures.count){write_reference_metadata(signatures,code,f);f+=1;}
+    return code.body.count;
 }
 fn source_errors::Error input_module_error(ref module_index::Index index,errors::Error e,usize active){
     return if(e.offset==0){source_errors::absent(e)}else{source_errors::map(module_index::snapshot(index),e,active)};

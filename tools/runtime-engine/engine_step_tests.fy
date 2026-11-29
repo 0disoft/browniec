@@ -42,6 +42,7 @@ unsafe extern C fn u32 bc_runtime_engine_test_legacy_verifier_flow(ptr void owne
 unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void owner,u32 site);
 unsafe extern C fn usize bc_runtime_engine_test_compile_fuel(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
@@ -1034,10 +1035,10 @@ fn Result<usize,errors::Error> borrowed_return_search_batches(){
     return .ok(work.count);
 }
 fn Result<usize,u8> pending_borrowed_return_lowering(){
-    let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){return ref p;}pub fn i32 chosen(){let i32[1] a=[77];let ref i32[] b=tail(ref a);return b[0];}";
+    let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){return ref p;}pub fn i32 chosen(){let i32[16] a=[77,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];let ref i32[] b=tail(ref a);return b[0];}";
     var usize mode=0;
-    while(mode<3){
-        var engine::Engine e=if(mode<2){configured_engine(output_policy(true)?)?}else{created()?};
+    while(mode<5){
+        var engine::Engine e=if(mode!=4){configured_engine(output_policy(true)?)?}else{created()?};
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
@@ -1049,11 +1050,20 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
             assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<8192);
         }
         assert(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==1);
+        if(mode>=2){
+            let u32 stop_phase=if(mode==2){5}else{6};
+            while(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==0){
+                let usize prior=progress.batches;
+                progress=compile_status(engine::step_compile(ref mut e,job))?;
+                assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<=prior+1 && progress.batches<8192);
+            }
+            assert(unsafe{bc_runtime_engine_test_finalization_cursor(ref e as ptr void,stop_phase)}==if(stop_phase==5){16}else{1});
+        }
         assert(retained(ref e).program_bytes==0);
-        if(mode==0){
+        if(mode==0 || mode==2){
             let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
             assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
-        }else if(mode==1){
+        }else if(mode==1 || mode==3){
             unsafe{bc_runtime_engine_test_set_clock(start+20000000)};
             let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut e,job))?;
             assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches);

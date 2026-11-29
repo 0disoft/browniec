@@ -545,6 +545,22 @@ returned 77, and both native processes exited 0 with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T052106373867Z/receipt.json`.
 
+### Bounded final checks and reference metadata
+
+After borrowed return lowering, an aggregate Program checks for calls to its
+entry in batches of at most 16 instruction headers. The check preserves the
+first offending source offset. Reference Programs then write one function's
+result and at most eight parameter bindings per batch. Finalization still
+pays its original compile Fuel once, and the Engine only reports Lowered when
+the metadata is complete.
+
+Windows development and /O2 verified cancellation after the first entry-call
+scan and deadline expiry after the first reference metadata row. Both stops
+left the Program ID at zero and restored the idle heap. The completed
+borrowed-return fixture returned 77, and both processes exited 0 with zero
+live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T053041192778Z/receipt.json`.
+
 ## Resumable ordinary canonical proof
 
 The staged canonical verifier now accepts the ordinary zero-argument entry
