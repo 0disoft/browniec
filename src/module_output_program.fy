@@ -106,8 +106,13 @@ unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,p
 unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,usize copied,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
 @link_name("bc_runtime_engine_copy_output_retention")
 unsafe extern C fn u32 copy_retention_raw(ptr void candidate,ptr void snapshot,ptr mut void outgoing,ptr mut usize copied);
+@link_name("bc_runtime_engine_copy_direct_output_retention")
+unsafe extern C fn u32 copy_direct_retention_raw(ptr void code,ptr void snapshot,ptr mut void retained,ptr mut usize copied);
 @link_name("bc_runtime_engine_seal_output_retention")
 unsafe extern C fn u32 seal_retention_raw(ptr mut void outgoing,ptr mut void images,ptr void prepared,usize copied,u32 input,u32 emits);
+@link_name("bc_runtime_engine_seal_direct_output_retention")
+unsafe extern C fn u32 seal_direct_retention_raw(ptr mut void retained,ptr mut void image,ptr void empty,
+    ptr void prepared,usize copied,u32 input,u32 emits);
 @link_name("bc_runtime_engine_binding")
 unsafe extern C fn void binding_raw(u32 number);
 @link_name("bc_runtime_engine_program_layout")
@@ -133,15 +138,18 @@ pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snaps
 }
 pub fn Result<usize,diagnostics::Error> begin_retention(ref mut vec::Vec<Program> outgoing,usize deadline,ref mut usize fuel){
     discard charge_retention(deadline,fuel)?;
-    var vec::Vec<Stored> retained=vec::empty<Stored>();
-    if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return .err(absent(errors::make(15,0)));}
-    if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
+    let vec::Vec<Stored> retained=reserve_retention(deadline)?;
     if(!vec::push<Program>(outgoing,Program{.stored=retained}).is_ok){return .err(absent(errors::make(15,0)));}
     return .ok(0);
 }
 pub fn Result<bool,diagnostics::Error> copy_retention(ref sources::Snapshot snapshot,ref ordinary::Lowered lowered,
     ref mut vec::Vec<Program> outgoing,ref mut usize copied){
     let u32 status=unsafe{copy_retention_raw(lowered as ptr void,snapshot as ptr void,outgoing as ptr mut void,copied as ptr mut usize)};
+    return if(status<=1){.ok(status==1)}else{.err(absent(errors::absent(5,0)))};
+}
+fn Result<bool,diagnostics::Error> copy_retention_fields(ref sources::Snapshot snapshot,ref candidates::Program code,
+    ref mut vec::Vec<Stored> retained,ref mut usize copied){
+    let u32 status=unsafe{copy_direct_retention_raw(code as ptr void,snapshot as ptr void,retained as ptr mut void,copied as ptr mut usize)};
     return if(status<=1){.ok(status==1)}else{.err(absent(errors::absent(5,0)))};
 }
 pub fn Result<usize,diagnostics::Error> finish_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,
@@ -311,15 +319,27 @@ fn Result<usize,diagnostics::Error> charge_retention(usize deadline,ref mut usiz
         case .ok(v):{.ok(v)}case .err(e):{.err(absent(errors::absent(e.kind,0)))}
     };
 }
-fn Result<Program,diagnostics::Error> retain(ref sources::Snapshot sources,ref candidates::Program code,
-    images::Image image,bool input,bool emits,ref Preparation prepared,usize deadline,ref mut usize fuel){
-    discard charge_retention(deadline,fuel)?;
+fn Result<vec::Vec<Stored>,diagnostics::Error> reserve_retention(usize deadline){
     var vec::Vec<Stored> retained=vec::empty<Stored>();
     if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return .err(absent(errors::make(15,0)));}
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    let sources::Snapshot snapshot=sources::duplicate(sources);
-    if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    if(!vec::push<Stored>(ref mut retained,Stored{.sources=snapshot,.code=*code,.image=image,.input=input,.emits=emits,.prepared=*prepared}).is_ok){return .err(absent(errors::make(15,0)));}
+    return .ok(retained);
+}
+fn Result<Program,diagnostics::Error> retain(ref sources::Snapshot sources,ref candidates::Program code,
+    images::Image image,bool input,bool emits,ref Preparation prepared,usize deadline,ref mut usize fuel){
+    discard charge_retention(deadline,fuel)?;
+    var vec::Vec<Stored> retained=reserve_retention(deadline)?;
+    var usize copied=0;
+    var bool done=false;
+    while(!done){
+        done=copy_retention_fields(sources,code,ref mut retained,ref mut copied)?;
+        if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
+    }
+    var images::Image owned=image;
+    let images::Image empty=images::empty_image();
+    let u32 status=unsafe{seal_direct_retention_raw(ref mut retained as ptr mut void,ref mut owned as ptr mut void,
+        ref empty as ptr void,prepared as ptr void,copied,if(input){1}else{0},if(emits){1}else{0})};
+    if(status!=0){return .err(absent(errors::absent(5,0)));}
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
     return .ok(Program{.stored=retained});
 }

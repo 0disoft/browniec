@@ -41,6 +41,8 @@ unsafe extern C fn void bc_runtime_engine_test_proof_begin();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_proof(usize deadline);
 unsafe extern C fn void bc_runtime_engine_test_expire_in_output_prepare(usize deadline,u8 stage);
 unsafe extern C fn void bc_runtime_engine_test_output_prepare_stopped();
+unsafe extern C fn void bc_runtime_engine_test_begin_direct_retention(usize deadline,u32 mode);
+unsafe extern C fn void bc_runtime_engine_test_end_direct_retention();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_plan(usize deadline,u8 scan,u8 kind);
 unsafe extern C fn void bc_runtime_engine_test_plan_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_ordinary_proof(usize deadline,u8 phase);
@@ -1693,6 +1695,42 @@ fn Result<usize,u8> output_prepare_deadline(ref mut engine::Engine e,ref configs
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
+fn Result<usize,u8> direct_output_retention_stops(ref mut engine::Engine e){
+    let ref u8[] source=b"module app;pub fn i32 chosen(){output::emit(ref b\"ok\");return 77;}";
+    let Heap idle=heap();
+    let usize next=unsafe{bc_runtime_engine_test_compile_next(e as ptr void)};
+    var u32 mode=1;
+    while(mode<=3){
+        let usize start=100+(mode as usize)*20000000;
+        unsafe{bc_runtime_engine_test_set_clock(start)};
+        let entries::Entry entry=selected(source)?;
+        unsafe{bc_runtime_engine_test_begin_direct_retention(start+20000000,mode)};
+        rejected_compile_deadline(engine::compile_output(e,entry,65536));
+        unsafe{bc_runtime_engine_test_end_direct_retention()};
+        counts(e,0,0,0);same_heap(ref idle);
+        let memory::Observation balance=retained(e);
+        assert(balance.program_bytes==0 && balance.compile_source_bytes==0);
+        mode+=1;
+    }
+    unsafe{bc_runtime_engine_test_use_os_clock()};
+    let usize program=id(engine::compile_output(e,selected(source)?,65536));
+    assert(program==next);
+    release(e,program);same_heap(ref idle);
+
+    var engine::Engine trusted=created()?;
+    let Heap trusted_idle=heap();
+    let usize executable=id(engine::compile_output(ref mut trusted,selected(source)?,65536));
+    let usize instance=id(engine::create_output_instance(ref mut trusted,executable,16000000,2,true));
+    let engine::Event result=event(engine::execute_once(ref mut trusted,instance));
+    assert(result.kind==1 && result.value==77);
+    {
+        let engine::Output output=take(ref mut trusted,instance)?;
+        assert(bytes::equal(engine::output_view(ref output),b"ok"));
+    }
+    destroy(ref mut trusted,instance);release(ref mut trusted,executable);same_heap(ref trusted_idle);
+    close(ref mut trusted);
+    return .ok(0);
+}
 fn Result<usize,u8> place_plan_deadline(ref mut engine::Engine e,ref configs::RunConfig run){
     let ref u8[] ordinary=b"module app;pub fn i32 chosen(){return 42;}";
     let ref u8[] input=b"module app;pub fn i32 chosen(ref u8[] data){return 42;}";
@@ -1798,6 +1836,7 @@ fn Result<usize,u8> configured_compile_deadline(){
     let usize record_proof_checked=ordinary_record_proof_deadline(ref mut e)?;
     let usize slice_proof_checked=ordinary_slice_proof_deadline(ref mut e)?;
     let usize output_prepare_checked=output_prepare_deadline(ref mut e,ref granted)?;
+    discard direct_output_retention_stops(ref mut e)?;
     let usize place_checked=place_plan_deadline(ref mut e,ref granted)?;
     let usize list_checked=list_plan_deadline(ref mut e,ref granted)?;
     let usize image_checked=ordinary_image_deadline(ref mut e)?;

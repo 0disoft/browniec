@@ -163,7 +163,11 @@ def source_copy(path):
         charge = '    discard charge_retention(deadline,fuel)?;'
         need(tail.count(charge) == 1, 'Synchronous output retention charge anchor changed')
         tail = tail.replace(charge, '    unsafe{bc_runtime_engine_test_output_prepare_step(6)};\n' + charge, 1)
-        probe = 'unsafe extern C fn void bc_runtime_engine_test_output_prepare_step(u8 stage);\n'
+        copied = '        done=copy_retention_fields(sources,code,ref mut retained,ref mut copied)?;'
+        need(tail.count(copied) == 1, 'Synchronous output retention copy anchor changed')
+        tail = tail.replace(copied, copied + '\n        unsafe{bc_runtime_engine_test_direct_retention_copy(copied)};')
+        probe = ('unsafe extern C fn void bc_runtime_engine_test_output_prepare_step(u8 stage);\n'
+                 'unsafe extern C fn void bc_runtime_engine_test_direct_retention_copy(usize copied);\n')
         return path.name, (head + probe + declaration + body + retention + tail).encode('utf-8')
     if path.name in ('aggregate_place_vm.fy', 'record_place_vm.fy', 'array_list_vm.fy') and path.parent == ROOT / 'src':
         plan_kind = 1 if path.name == 'array_list_vm.fy' else 0

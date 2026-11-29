@@ -20,6 +20,7 @@ pub fn usize literal_limit(){return 16;}
 // Logical header plus 16 index rows. Not sizeof(Image) or process RAM.
 pub fn usize metadata_charge(){return 576;}
 fn Catalog empty_catalog(){return Catalog{.starts=[0;16],.ends=[0;16],.text=[false;16],.count=0,.used=0};}
+pub fn Image empty_image(){return Image{.data=bytes::empty(),.catalog=empty_catalog()};}
 pub fn Result<Builder,Error> builder(usize limit){
     if(limit>byte_limit()){return .err(.Limit);}
     return .ok(empty_builder(limit));

@@ -139,22 +139,24 @@ uint32_t bc_runtime_engine_step_output_proof(void *raw,const void *snapshot,void
 }
 typedef __typeof__(((bc_engine_program *)0)->f_5) bc_output_program_vector;
 typedef __typeof__(((bc_compile_candidate *)0)->f_10) bc_output_image_vector;
+typedef __typeof__(((bc_output_program *)0)->f_0) bc_output_stored_vector;
+typedef __typeof__(((bc_output_stored *)0)->f_2) bc_output_image;
 #define BC_OUTPUT_RETENTION_BYTES (sizeof(((bc_output_stored *)0)->f_0)+sizeof(((bc_output_stored *)0)->f_1))
 
 /* Only the two inline, heap-free fields may be written while Stored.len is zero. */
-static bc_output_program *output_retention_owner(bc_output_program_vector *outgoing){
- if(outgoing->f_3!=1 || outgoing->f_4!=sizeof(bc_output_program) ||
-    outgoing->f_1<sizeof(bc_output_program) || !outgoing->f_0)return NULL;
- bc_output_program *owner=outgoing->f_0;
- if(owner->f_0.f_3!=0 || owner->f_0.f_4!=sizeof(bc_output_stored) ||
-    owner->f_0.f_1<sizeof(bc_output_stored) || !owner->f_0.f_0)return NULL;
- return owner;
+static bc_output_stored *output_retention_slot(bc_output_stored_vector *retained){
+ if(retained->f_3!=0 || retained->f_4!=sizeof(bc_output_stored) ||
+    retained->f_1<sizeof(bc_output_stored) || !retained->f_0)return NULL;
+ return retained->f_0;
 }
-uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *snapshot,void *outgoing,uintptr_t *copied){
- const bc_compile_candidate *work=raw;
- bc_output_program *owner=output_retention_owner(outgoing);
- if(!owner || *copied>=BC_OUTPUT_RETENTION_BYTES)return 2;
- bc_output_stored *stored=owner->f_0.f_0;
+static bc_output_program *output_retention_owner(bc_output_program_vector *programs){
+ if(programs->f_3!=1 || programs->f_4!=sizeof(bc_output_program) ||
+    programs->f_1<sizeof(bc_output_program) || !programs->f_0)return NULL;
+ return programs->f_0;
+}
+uint32_t bc_runtime_engine_copy_direct_output_retention(const void *code,const void *snapshot,void *retained,uintptr_t *copied){
+ bc_output_stored *stored=output_retention_slot(retained);
+ if(!stored || *copied>=BC_OUTPUT_RETENTION_BYTES)return 2;
  const size_t source_size=sizeof(stored->f_0);
  size_t offset=*copied,remaining;
  unsigned char *target;
@@ -166,7 +168,7 @@ uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *sna
  }else{
   offset-=source_size;
   target=(unsigned char *)&stored->f_1;
-  source=(const unsigned char *)&work->f_0;
+  source=code;
   remaining=sizeof(stored->f_1)-offset;
  }
  const size_t amount=remaining<1024?remaining:1024;
@@ -174,18 +176,41 @@ uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *sna
  *copied+=amount;
  return *copied==BC_OUTPUT_RETENTION_BYTES;
 }
+uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *snapshot,void *outgoing,uintptr_t *copied){
+ const bc_compile_candidate *work=raw;
+ bc_output_program *owner=output_retention_owner(outgoing);
+ if(!owner)return 2;
+ return bc_runtime_engine_copy_direct_output_retention(&work->f_0,snapshot,&owner->f_0,copied);
+}
+static void fill_output_retention(bc_output_stored *stored,const bc_output_image *image,
+ const bc_output_preparation *prepared,uint32_t input,uint32_t emits){
+ stored->f_2=*image;
+ stored->f_3=input!=0;
+ stored->f_4=emits!=0;
+ stored->f_5=*prepared;
+}
 uint32_t bc_runtime_engine_seal_output_retention(void *outgoing,void *images,const void *prepared,uintptr_t copied,uint32_t input,uint32_t emits){
  bc_output_program *owner=output_retention_owner(outgoing);
  bc_output_image_vector *image=images;
- if(!owner || copied!=BC_OUTPUT_RETENTION_BYTES || image->f_3!=1 || !image->f_0)return 1;
- bc_output_stored *stored=owner->f_0.f_0;
- if(image->f_4!=sizeof(stored->f_2) || image->f_1<sizeof(stored->f_2))return 1;
- stored->f_2=*(const __typeof__(stored->f_2) *)image->f_0;
- stored->f_3=input!=0;
- stored->f_4=emits!=0;
- stored->f_5=*(const bc_output_preparation *)prepared;
+ if(!owner || copied!=BC_OUTPUT_RETENTION_BYTES || image->f_3!=1 || !image->f_0 ||
+    image->f_4!=sizeof(bc_output_image) || image->f_1<sizeof(bc_output_image))return 1;
+ bc_output_stored *stored=output_retention_slot(&owner->f_0);
+ if(!stored)return 1;
+ fill_output_retention(stored,image->f_0,prepared,input,emits);
  image->f_3=0;
  owner->f_0.f_3=1;
+ return 0;
+}
+uint32_t bc_runtime_engine_seal_direct_output_retention(void *raw,void *raw_image,const void *empty,
+ const void *prepared,uintptr_t copied,uint32_t input,uint32_t emits){
+ bc_output_stored_vector *retained=raw;
+ bc_output_image *image=raw_image;
+ bc_output_stored *stored=output_retention_slot(retained);
+ if(!stored || copied!=BC_OUTPUT_RETENTION_BYTES)return 1;
+ fill_output_retention(stored,image,prepared,input,emits);
+ /* The caller still owns its stack Image, now with an empty backing. */
+ *image=*(const bc_output_image *)empty;
+ retained->f_3=1;
  return 0;
 }
 uint32_t bc_runtime_engine_finish_output_proof(void *raw,const void *snapshot,uintptr_t deadline,uintptr_t copied,void *outgoing,void *failure,const void *plan,uint32_t emits){

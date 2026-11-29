@@ -805,6 +805,23 @@ Both profiles exited with zero live SDK allocations. The cursor increased
 the eight-slot compile-work backing by 64 bytes. Local receipt:
 `build/runtime-engine/20261129T025058024564Z/receipt.json`.
 
+### Stop checks during synchronous output Program retention
+
+Synchronous output compilation uses the same 1,024-byte copy kernel for the
+inline source snapshot and verified IR. It checks the compile deadline and
+any installed cancellation probe after each copy. The same retention Fuel
+charge is paid before reserving the Stored vector. The vector remains empty
+until both fields are complete and the existing literal image is moved into
+the retained Program. Failure before sealing drops the separate image and
+empty vector. Failure after sealing drops the complete private Program.
+
+Windows development and /O2 expired the job after the first source chunk and
+after the first IR chunk, and latched cancellation after the first IR chunk.
+All three cases left the Program table and its memory charge empty, preserved
+the next Program ID, and restored the idle heap. A successful run returned 77
+and emitted both bytes of `ok`. Both processes exited with zero live SDK
+allocations. Local receipt: `build/runtime-engine/20261129T032112660858Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

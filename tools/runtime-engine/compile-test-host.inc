@@ -37,6 +37,42 @@ uintptr_t bc_runtime_engine_test_compile_copy_bytes(void){
     return BC_OUTPUT_RETENTION_BYTES;
 }
 
+static uintptr_t direct_retention_deadline, direct_retention_cursor;
+static size_t direct_retention_attempts;
+static uint32_t direct_retention_mode, direct_retention_stopped;
+
+static uint32_t direct_retention_stop_probe(void){return direct_retention_stopped?2:0;}
+
+void bc_runtime_engine_test_begin_direct_retention(uintptr_t deadline,uint32_t mode){
+    assert(!direct_retention_mode && mode>=1 && mode<=3);
+    direct_retention_deadline=deadline;
+    direct_retention_cursor=0;
+    direct_retention_stopped=0;
+    direct_retention_mode=mode;
+    if(mode==3)bc_runtime_engine_compile_stop_begin(direct_retention_stop_probe);
+}
+
+void bc_runtime_engine_test_direct_retention_copy(uintptr_t copied){
+    if(!direct_retention_mode)return;
+    assert(!direct_retention_stopped && copied>direct_retention_cursor && copied-direct_retention_cursor<=1024);
+    if(direct_retention_cursor==0)direct_retention_attempts=probe_attempts();
+    assert(probe_attempts()==direct_retention_attempts);
+    const size_t source_width=sizeof(((bc_output_stored *)0)->f_0);
+    assert(direct_retention_cursor>=source_width || copied<=source_width);
+    direct_retention_cursor=copied;
+    if((direct_retention_mode==1 && copied==1024) ||
+       (direct_retention_mode!=1 && copied>source_width)){
+        if(direct_retention_mode!=3)bc_runtime_engine_test_set_clock(direct_retention_deadline);
+        direct_retention_stopped=1;
+    }
+}
+
+void bc_runtime_engine_test_end_direct_retention(void){
+    assert(direct_retention_stopped && probe_attempts()==direct_retention_attempts);
+    if(direct_retention_mode==3)assert(bc_runtime_engine_compile_stop_end()==2);
+    direct_retention_mode=0;
+}
+
 uintptr_t bc_runtime_engine_test_freeze_position(const void *raw,uint32_t cursor){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
