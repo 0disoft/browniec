@@ -4442,8 +4442,8 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
             else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
-            else if(s.kind==40 && grouped_array_assignment_binding(source,ref pending.cursor)!=64){7}
-            else if((s.kind==40 && source.len<=4096) || scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
+            else if(s.kind==40){conditional_grouped_assignment_kind(source,ref pending.cursor)}
+            else if(scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
             else{conditional_named_assignment_kind(source,s,ref pending.cursor.names)};
         if(kind!=0){
             return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,ref mut fuel);
@@ -4484,6 +4484,13 @@ fn Result<bool,errors::Error> advance_conditional_scalar(ref u8[] source,ref mut
     return .ok(false);
 }
 
+fn u8 conditional_grouped_assignment_kind(ref u8[] source,ref value_work::State cursor){
+    let ref syntax_work::GroupedPlace plan=ref cursor.syntax.grouped_place;
+    if(plan.indexed && grouped_assignment_binding(source,cursor,true)!=64){return 7;}
+    if(plan.field_count!=0 && grouped_assignment_binding(source,cursor,false)!=64){return 9;}
+    return if(source.len<=4096){5}else{0};
+}
+
 fn u8 conditional_named_assignment_kind(ref u8[] source,ref lexer::State token,ref locals::Table names){
     let usize binding=mutable_assignment_binding(source,token,names);
     if(arrays::binding(names,binding)){return 6;}
@@ -4503,6 +4510,7 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
         let semantic_work::State started=semantic_work::begin(*s,kind,if(kind>=4){0}else{result},59,depth);
         *child=started;
         if(kind==7){discard begin_grouped_conditional_array_target(source,s,p,ref pending.cursor,child)?;}
+        if(kind==9){discard begin_grouped_conditional_record_path(source,p,pending,child)?;}
         if(kind==5 && s.kind==40){
             child.phase=6;
             child.row=1;
@@ -4587,17 +4595,17 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     return .ok(false);
 }
 
-fn usize grouped_array_assignment_binding(ref u8[] source,ref value_work::State cursor){
-    let ref syntax_work::GroupedIndex plan=ref cursor.syntax.grouped_index;
-    if(!plan.valid){return 64;}
+fn usize grouped_assignment_binding(ref u8[] source,ref value_work::State cursor,bool indexed){
+    let ref syntax_work::GroupedPlace plan=ref cursor.syntax.grouped_place;
     let usize binding=locals::find(source,ref cursor.names,plan.root_begin,plan.root_end);
-    return if(arrays::binding(ref cursor.names,binding) && cursor.names.mutable[binding]){binding}else{64};
+    let bool matched=if(indexed){arrays::binding(ref cursor.names,binding)}else{record_values::binding(ref cursor.names,binding)};
+    return if(matched && cursor.names.mutable[binding]){binding}else{64};
 }
 
 fn Result<usize,errors::Error> begin_grouped_conditional_array_target(ref u8[] source,ref mut lexer::State s,
     ref ir::Program p,ref value_work::State cursor,ref mut semantic_work::State child){
-    let ref syntax_work::GroupedIndex plan=ref cursor.syntax.grouped_index;
-    let usize binding=grouped_array_assignment_binding(source,cursor);
+    let ref syntax_work::GroupedPlace plan=ref cursor.syntax.grouped_place;
+    let usize binding=grouped_assignment_binding(source,cursor,true);
     let usize root=cursor.names.registers[binding]-128;
     if(cursor.result_type==0 || slices::borrowed(ref cursor.names,p,root)){return .err(errors::make(3,plan.root_begin));}
     child.at=plan.root_begin;
@@ -4626,7 +4634,7 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
         if(s.kind!=93){return .err(errors::make(2,s.begin));}
         child.target=index;
         if(child.kind==7){
-            let ref syntax_work::GroupedIndex plan=ref pending.cursor.syntax.grouped_index;
+            let ref syntax_work::GroupedPlace plan=ref pending.cursor.syntax.grouped_place;
             if(s.begin!=plan.close){return .err(errors::make(2,s.begin));}
             let lexer::State operation=plan.operation;
             return prepare_conditional_array_operator(s,p,pending,child,operation,true);
@@ -4638,7 +4646,7 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
     discard metadata_budget::visit(fuel,deadline,s.begin)?;
     if(child.phase==12){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        if(child.kind==8 && pending.store.tag==0){
+        if(child.kind>=8 && pending.store.tag==0){
             let record_values::Leaf leaf=record_path::prepared(ref pending.field_path)?;
             let usize root=pending.store.slot;
             let u8 result=pending.cursor.result_type;
@@ -4692,6 +4700,22 @@ fn Result<bool,errors::Error> begin_conditional_record_path(ref u8[] source,ref 
     return .ok(false);
 }
 
+fn Result<usize,errors::Error> begin_grouped_conditional_record_path(ref u8[] source,ref ir::Program p,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child){
+    let usize binding=grouped_assignment_binding(source,ref pending.cursor,false);
+    let usize root=pending.cursor.names.registers[binding]-144;
+    let usize at=pending.cursor.syntax.grouped_place.root_begin;
+    if(pending.cursor.result_type==0){return .err(errors::make(3,at));}
+    let usize nominal=p.records.records[root] as usize;
+    let syntax_work::FieldSpan field=syntax_work::grouped_field(ref pending.cursor.syntax.grouped_place,0);
+    let record_values::Leaf parent=record_values::Leaf{.ordinal=0,.tag=0,.record=nominal};
+    pending.field_path=record_path::begin_project(parent,field.begin,field.end);
+    child.at=at;
+    child.end=root;
+    child.phase=13;
+    return .ok(0);
+}
+
 fn Result<bool,errors::Error> advance_conditional_record_path(ref u8[] source,ref mut lexer::State s,
     ref ir::Program p,ref functions::Table signatures,ref mut ConditionalArgument pending,
     ref mut semantic_work::State child,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
@@ -4702,8 +4726,26 @@ fn Result<bool,errors::Error> advance_conditional_record_path(ref u8[] source,re
     }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
     let record_values::Leaf leaf=record_path::prepared(ref pending.field_path)?;
+    if(child.kind==9){
+        return advance_grouped_conditional_record_path(s,pending,child,leaf);
+    }
     child.target=leaf.ordinal;
     let lexer::State operation=*s;
+    return prepare_conditional_place_operator(s,pending,child,operation,leaf.tag,true);
+}
+
+fn Result<bool,errors::Error> advance_grouped_conditional_record_path(ref mut lexer::State s,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child,record_values::Leaf leaf){
+    let usize row=child.row+1;
+    if(row<pending.cursor.syntax.grouped_place.field_count){
+        let syntax_work::FieldSpan field=syntax_work::grouped_field(ref pending.cursor.syntax.grouped_place,row);
+        pending.field_path=record_path::begin_project(leaf,field.begin,field.end);
+        child.row=row;
+        child.phase=13;
+        return .ok(false);
+    }
+    child.target=leaf.ordinal;
+    let lexer::State operation=pending.cursor.syntax.grouped_place.operation;
     return prepare_conditional_place_operator(s,pending,child,operation,leaf.tag,true);
 }
 
@@ -4729,11 +4771,11 @@ fn Result<bool,errors::Error> select_conditional_place(ref mut ir::Program p,
     ref mut ConditionalArgument pending,ref mut semantic_work::State child){
     let ScalarStore store=pending.store;
     if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
-    let usize place=if(child.kind==8){places::record(p,ref mut pending.cursor.names,store.slot,child.target,store.at)?}
+    let usize place=if(child.kind>=8){places::record(p,ref mut pending.cursor.names,store.slot,child.target,store.at)?}
         else{places::select(p,ref mut pending.cursor.names,store.slot,child.target,child.begin)?};
     child.pending=place;
     child.value=if(store.operation==0){128}
-        else if(child.kind==8){record_places::read(p,place,store.slot,child.target,store.operation_at)?}
+        else if(child.kind>=8){record_places::read(p,place,store.slot,child.target,store.operation_at)?}
         else{ir::place_read(p,place,store.slot,store.operation_at)?};
     child.expression=expression_work::begin(child.depth,1,store.tag);
     child.phase=2;
@@ -4745,7 +4787,7 @@ fn Result<usize,errors::Error> finish_conditional_place_store(ref mut ir::Progra
     let ScalarStore store=pending.store;
     let usize value=if(store.operation==0){operand}else{ir::emit(p,store.operation,child.value,operand,store.operation_at)?};
     let usize place=child.pending;
-    if(child.kind==8){discard record_places::store(p,place,store.slot,child.target,value,store.operation_at)?;}
+    if(child.kind>=8){discard record_places::store(p,place,store.slot,child.target,value,store.operation_at)?;}
     else{discard ir::place_store(p,place,store.slot,value,store.operation_at)?;}
     return places::end(p,ref mut pending.cursor.names,place,store.operation_at);
 }
