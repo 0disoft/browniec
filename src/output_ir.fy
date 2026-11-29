@@ -40,32 +40,39 @@ pub fn Result<usize,errors::Error> inspect(ref ir::Program p,ref statics::Sites 
 
 // Walk only a verified output Program. Follow both outcomes of conditional
 // branches; constant folding is not part of authority analysis.
-struct Reachability { bool[256] seen; usize[256] work; usize count; }
-pub fn Result<bool,errors::Error> reachable_emit(ref ir::Program p,usize deadline,ref mut usize fuel){
-    var Reachability search=Reachability{.seen=[false;256],.work=[0;256],.count=0};
-    let usize entry=p.starts[p.entry];
-    enqueue(ref mut search,entry);
-    var usize cursor=0;
-    while(cursor<search.count){
+pub struct Reachability { bool[256] seen; usize[256] work; usize count; usize cursor; bool emits; }
+pub fn Reachability reachability(){
+    return Reachability{.seen=[false;256],.work=[0;256],.count=0,.cursor=0,.emits=false};
+}
+pub fn bool emits(ref Reachability search){return search.emits;}
+pub fn Result<bool,errors::Error> advance_reachability(ref mut Reachability search,ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(search.count==0){enqueue(search,p.starts[p.entry]);}
+    let usize end=search.cursor+16;
+    while(search.cursor<search.count && search.cursor<end && !search.emits){
         discard budget::visit(fuel,deadline,0)?;
-        let usize pc=search.work[cursor];
-        cursor+=1;
+        let usize pc=search.work[search.cursor];
+        search.cursor+=1;
         let usize at=pc*8;
         let u8 op=p.code[at];
-        if(op==116){return .ok(true);}
+        if(op==116){search.emits=true;break;}
         if(op==8 || op==25 || op==39 || op==50 || op==65 || op==79 || op==82){continue;}
         let usize a=p.code[at+2] as usize;
         if(op==19 || op==22 || op==20 || op==21 || op==24){
             let usize branch=if(op==19 || op==22){a}else if(op==24){p.code[at+4] as usize}else{p.code[at+3] as usize};
-            enqueue(ref mut search,branch);
+            enqueue(search,branch);
             if(op==19 || op==22){continue;}
         }
         if(op==9 || op==64 || op==66 || op==78){
-            enqueue(ref mut search,p.starts[a]);
+            enqueue(search,p.starts[a]);
         }
-        enqueue(ref mut search,pc+1);
+        enqueue(search,pc+1);
     }
-    return .ok(false);
+    return .ok(search.emits || search.cursor==search.count);
+}
+pub fn Result<bool,errors::Error> reachable_emit(ref ir::Program p,usize deadline,ref mut usize fuel){
+    var Reachability search=reachability();
+    while(!advance_reachability(ref mut search,p,deadline,fuel)?){}
+    return .ok(search.emits);
 }
 fn void enqueue(ref mut Reachability search,usize pc){
     if(search.seen[pc]){return;}

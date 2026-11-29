@@ -128,9 +128,9 @@ uint32_t bc_runtime_engine_step_output_proof(void *raw,const void *snapshot,void
  bc_compile_output_proof *proof=work->f_11.f_0;
  return B61(&work->f_0,&work->f_10,&proof->f_0,&proof->f_1,snapshot,meter,failure);
 }
-uint32_t bc_runtime_engine_finish_output_proof(void *raw,const void *snapshot,uintptr_t deadline,uintptr_t *fuel,void *outgoing,void *failure,const void *list,const void *place){
+uint32_t bc_runtime_engine_finish_output_proof(void *raw,const void *snapshot,uintptr_t deadline,uintptr_t *fuel,void *outgoing,void *failure,const void *plan,uint32_t emits){
  bc_compile_candidate *work=raw;
- return B62(&work->f_0,&work->f_10,work->f_11.f_0,snapshot,deadline,fuel,outgoing,failure,list,place);
+ return B62(&work->f_0,&work->f_10,work->f_11.f_0,snapshot,deadline,fuel,outgoing,failure,plan,emits!=0);
 }
 uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw){
  bc_compile_candidates *storage=raw;

@@ -722,6 +722,23 @@ compiled and executed an indexed array assignment, returned 77 and emitted
 `ok`. Both profiles exited with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T015845997279Z/receipt.json`.
 
+### Resumable output reachability
+
+After execution scratch and CALL capture planning, an output compile job
+retains the queue and visited set for the verified IR. Each call visits at
+most 16 instructions and charges one compile Fuel per visit. Conditional
+branches still visit both successors, and calls still enqueue the callee.
+The result is sealed before final Program retention. CALL capture planning
+and the final retention and publication step still run synchronously.
+
+Windows development and /O2 verified a yield after the first reachability
+batch with Program ID 0 and no SDK allocation attempts. Cancellation and
+policy deadline expiry both restored the idle heap and left Program bytes
+at zero. The successful fixture returned 77 and emitted `ok`. Both profiles
+exited with zero live SDK allocations. Fixed compile-work backing increased
+from 87,040 to 119,680 bytes. Local receipt:
+`build/runtime-engine/20261129T021611282210Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the
