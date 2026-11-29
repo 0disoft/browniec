@@ -32,6 +32,7 @@ unsafe extern C fn usize probe_live();
 unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_compile_phase(ptr void owner);
 unsafe extern C fn void bc_runtime_engine_test_seed(ptr mut void owner,u32 kind);
 unsafe extern C fn void bc_runtime_engine_test_proof_begin();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_proof(usize deadline);
@@ -911,6 +912,7 @@ fn Result<usize,u8> project_output(){
     discard project_output_quota(ref manifest,root,b"\"instructions\":262144",b"\"instructions\":1")?;
     discard project_output_quota(ref manifest,root,b"\"registers_per_function\":1024",b"\"registers_per_function\":1")?;
     discard project_output_quota(ref manifest,root,b"\"types\":4096",b"\"types\":1")?;
+    discard project_output_type_batches(ref manifest,root)?;
     rejected_id(engine::compile_project_output(ref mut e,ref manifest,b"",ref omitted,65536),5);
     rejected_id(engine::compile_project_output(ref mut e,ref manifest,b"",ref wrong_entry,65536),5);
     rejected_id(engine::compile_project_output(ref mut e,ref manifest,b"",ref granted,65536),1);
@@ -1017,6 +1019,60 @@ fn Result<usize,u8> project_output_quota(ref projects::Project manifest,ref u8[]
     assert(retained(ref owner).program_bytes==0);
     same_heap(ref idle);
     counts(ref mut owner,0,0,0);
+    close(ref mut owner);
+    return .ok(0);
+}
+fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,ref u8[] root){
+    let policy::Policy ceiling=output_policy_with_limit(true,b"\"types\":4096",b"\"types\":64")?;
+    let configs::RunConfig granted=run_config(ref ceiling,0)?;
+    var engine::Engine owner=configured_engine(ceiling)?;
+    let Heap idle=heap();
+    var usize mode=0;
+    while(mode<3){
+        let usize start=100+mode*20000000;
+        unsafe{bc_runtime_engine_test_set_clock(start)};
+        let usize job=id(engine::begin_compile_project_output(ref mut owner,manifest,root,ref granted,65536));
+        let engine::CompileStatus ready=prepare_compile(ref mut owner,job)?;
+        let engine::CompileStatus lowered=lower_compile(ref mut owner,job,ready)?;
+        var engine::CompileStatus progress=start_proof(ref mut owner,job,lowered)?;
+        while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==7){
+            progress=compile_status(engine::step_compile(ref mut owner,job))?;
+            assert(compile_state(progress.state)==7 && progress.batches<8192 && progress.program==0);
+        }
+        assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==8);
+        let usize before=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut owner,job))?;
+        assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==9);
+        assert(progress.program==0 && progress.batches==before+1);
+        let memory::Observation held=retained(ref owner);
+        assert(held.program_bytes==0 && held.compile_source_bytes>0 &&
+            unsafe{probe_live_bytes()}==idle.bytes+held.compile_source_bytes);
+        if(mode==0){
+            let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut owner,job))?;
+            assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+        }else if(mode==1){
+            unsafe{bc_runtime_engine_test_set_clock(start+20000000)};
+            let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut owner,job))?;
+            assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches &&
+                stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+        }else{
+            while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==9){
+                let usize prior=progress.batches;
+                progress=compile_status(engine::step_compile(ref mut owner,job))?;
+                assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches==prior+1 && progress.batches<8192);
+            }
+            assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==10);
+            assert(progress.batches>before+1);
+            let engine::CompileStatus done=compile_status(engine::step_compile(ref mut owner,job))?;
+            assert(compile_state(done.state)==2 && done.program==1 && done.batches==progress.batches);
+            release(ref mut owner,done.program);
+        }
+        assert(retained(ref owner).compile_source_bytes==0 && retained(ref owner).program_bytes==0);
+        assert(engine::detach_compile(ref mut owner,job).is_ok);
+        same_heap(ref idle);
+        mode+=1;
+    }
+    unsafe{bc_runtime_engine_test_use_os_clock()};
     close(ref mut owner);
     return .ok(0);
 }

@@ -74,6 +74,7 @@ struct CompileWork {
     usize id; u8 state; usize program; Error failure; usize batches;
     usize next; usize deadline; usize image_limit;
     usize source_bytes; source_work::State source; literal_work::State literals; bool input; u32 output_mode; usize fuel;
+    compile_types::ImageWork image;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -276,7 +277,8 @@ pub fn Result<usize,Error> compile(ref mut Engine e,entries::Entry selected,usiz
 }
 fn CompileWork empty_compile(usize next){
     return CompileWork{.id=0,.state=0,.program=0,.failure=error(0),.batches=0,
-        .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited()};
+        .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
+        .image=compile_types::image_work()};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2207,12 +2209,13 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
     if(id==0 || job.id!=id){return 2;}
     if(compile_terminal(job.state)){return 0;}
     if(clock::expired(job.deadline)){return stop_compile_input(m,job,selected,candidate,compile_timeout());}
-    if(job.state==8){
-        if(job.output_mode>=2){
-            let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(policies,0));
-            let u32 admitted=check_pending_project_image(m,job,vec::at<programs::Lowered>(candidate,0),limits);
-            if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,cause);}
-        }
+    if(job.output_mode>=2 && (job.state==8 || job.state==9)){
+        let policy_limits::CompileLimits limits=policy::compile_limits(vec::at<policy::Policy>(policies,0));
+        let u32 admitted=check_pending_project_image(m,job,vec::at<programs::Lowered>(candidate,0),limits);
+        if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,cause);}
+        return 0;
+    }
+    if(job.state==8 || job.state==10){
         if(job.output_mode!=0){return finish_pending_input_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_input_compile(m,programs,job,selected,candidate);
     }
@@ -2229,10 +2232,21 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
 fn u32 check_pending_project_image(ref mut Meta m,ref mut CompileWork job,ref programs::Lowered lowered,
     policy_limits::CompileLimits limits){
     let ref compile_ir::Program code=programs::lowered_code(lowered);
-    if(!check_compile_image(ref code.body,limits).is_ok){return failed(m,8);}
+    if(job.state==8 && !check_compile_image(ref code.body,limits).is_ok){return failed(m,8);}
     let u8[16] kinds=programs::output_static_kinds(lowered);
-    return switch(compile_types::fits(ref code.body,ref code.results,ref kinds,limits.types,job.deadline,ref mut job.fuel)){
-        case .ok(fits):{if(fits){0}else{failed(m,8)}}
+    var compile_types::ImageWork image=job.image;
+    let Result<compile_types::ImageProgress,errors::Error> advanced=compile_types::advance_image(
+        ref mut image,ref code.body,ref code.results,ref kinds,limits.types,job.deadline,ref mut job.fuel);
+    job.image=image;
+    return switch(advanced){
+        case .ok(progress):{
+            job.batches+=1;
+            switch(progress){
+                case .Pending:{job.state=9;0}
+                case .Fits:{job.state=10;0}
+                case .Excess:{failed(m,8)}
+            }
+        }
         case .err(cause):{compile_error(m,diagnostics::absent(cause))}
     };
 }

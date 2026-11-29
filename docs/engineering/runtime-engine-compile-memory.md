@@ -747,6 +747,20 @@ source and Program ledgers and idle heap. Both processes exited 0 with zero
 live SDK allocations. Local receipt:
 `build/runtime-engine/20261122T071705815356Z/receipt.json`.
 
+The configured project job now advances type admission across caller returns
+while retaining the same verified image, compile Fuel and deadline. Each
+advance visits at most 32 type entries. Instruction and register widths are
+checked before type admission, and Program publication takes a separate step.
+The cursor adds 56 bytes per compile slot and 448 bytes to the reserved
+compile-work vector.
+
+Windows development and /O2 verified cancellation and deadline expiry after
+the first type batch. Each failure returned Program ID 0 and restored the
+compile ledger and idle heap. A fresh job completed admission and published
+Program 1 on its next step. Both profiles finished with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T013000548301Z/receipt.json`.
+
 ### Project working allowance before source collection
 
 Rooted and anchored resumable jobs now preview the lowering reservation before

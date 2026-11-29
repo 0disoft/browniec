@@ -12,10 +12,19 @@ import metadata_budget as budget;
 import runtime_clock as clock;
 import errors as errors;
 
-struct Count { bool[143] seen; usize used; usize views; }
+pub struct Count { usize[3] seen; usize used; usize views; }
+pub struct ImageWork { Count count; usize index; u8 phase; }
+pub enum ImageProgress { Pending; Fits; Excess; }
+
+fn Count empty_count(){return Count{.seen=[0;3],.used=0,.views=0};}
+pub fn ImageWork image_work(){return ImageWork{.count=empty_count(),.index=0,.phase=0};}
 
 fn void add(ref mut Count count,u8 tag){
-    if(!count.seen[tag as usize]){count.seen[tag as usize]=true;count.used+=1;}
+    let usize key=tag as usize;
+    let usize word=key/64;
+    let usize one=1;
+    let usize bit=one<<(key%64);
+    if((count.seen[word]&bit)==0){count.seen[word]|=bit;count.used+=1;}
 }
 fn void value(ref mut Count count,u8 tag){
     if(types::valid(tag)){
@@ -34,9 +43,9 @@ fn void value(ref mut Count count,u8 tag){
 }
 
 fn Result<usize,errors::Error> array_types(ref mut Count count,ref arrays::Catalog catalog,
-    usize deadline,ref mut usize fuel){
-    var usize i=0;
-    while(i<catalog.count){
+    usize start,usize end,usize deadline,ref mut usize fuel){
+    var usize i=start;
+    while(i<end){
         discard budget::visit(fuel,deadline,0)?;
         let u8 element=catalog.elements[i];
         let usize length=catalog.lengths[i];
@@ -93,10 +102,45 @@ pub fn Result<bool,errors::Error> fits(ref ir::Program code,ref u8[] reference_r
     usize limit,usize deadline,ref mut usize fuel){
     if(limit>=upper_bound(code)){return .ok(true);}
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    var Count count=Count{.seen=[false;143],.used=0,.views=0};
+    var Count count=empty_count();
     let bool valid=image_types(ref mut count,code,reference_returns,static_kinds,deadline,fuel)?;
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(valid && count.used<=limit);
+}
+
+// The Engine pins the verified image and keeps the same Fuel balance across
+// caller returns. Every advance keeps the synchronous visit/diagnostic order.
+pub fn Result<ImageProgress,errors::Error> advance_image(ref mut ImageWork work,ref ir::Program code,
+    ref u8[] reference_returns,ref u8[] static_kinds,usize limit,usize deadline,ref mut usize fuel){
+    if(limit>=upper_bound(code)){return .ok(.Fits);}
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let ref records::Catalog layouts=ref code.records.layouts;
+    let usize start=work.index;
+    if(work.phase==0){
+        let usize end=if(code.registers-start>16){start+16}else{code.registers};
+        discard register_types(ref mut work.count,code,start,end,deadline,fuel)?;
+        work.index=end;
+        if(end==code.registers){work.phase=1;work.index=0;}
+    }else if(work.phase==1){
+        discard return_types(ref mut work.count,code,reference_returns,deadline,fuel)?;
+        work.phase=2;
+    }else if(work.phase==2 && start<layouts.count){
+        discard record_types(ref mut work.count,layouts,start,start+1,deadline,fuel)?;
+        work.index+=1;
+    }else if(work.phase<=3 && (work.phase==2 || start<code.arrays.count)){
+        let usize at=if(work.phase==2){0}else{start};
+        work.phase=3;
+        if(at<code.arrays.count){
+            discard array_types(ref mut work.count,ref code.arrays,at,at+1,deadline,fuel)?;
+            work.index=at+1;
+        }else{work.index=0;}
+    }else{
+        let bool valid=view_types(ref mut work.count,code,static_kinds,deadline,fuel)?;
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        if(valid && work.count.used<=limit){return .ok(.Fits);}
+        return .ok(.Excess);
+    }
+    return .ok(.Pending);
 }
 // The typed source lowerer interns its catalog in dependency order. Scalar,
 // array and nominal identities can also appear in the ordinary instruction bank.
@@ -104,9 +148,9 @@ pub fn Result<bool,errors::Error> fits_values(ref values::Program unit,usize lim
     let ref ir::Program code=ref unit.body;
     let ref properties::Catalog exact=ref unit.catalog;
     if(limit>=upper_bound(code)+exact.count+exact.records.count){return .ok(true);}
-    var Count count=Count{.seen=[false;143],.used=0,.views=0};
+    var Count count=empty_count();
     if(!(image_types(ref mut count,code,ref unit.results,b"",deadline,fuel)?)){return .ok(false);}
-    discard record_types(ref mut count,ref exact.records,code.records.layouts.count,deadline,fuel)?;
+    discard record_types(ref mut count,ref exact.records,code.records.layouts.count,exact.records.count,deadline,fuel)?;
     var usize i=0;
     while(i<exact.count){
         discard budget::visit(fuel,deadline,0)?;
@@ -150,7 +194,7 @@ pub fn Result<bool,errors::Error> fits_host(ref host::Program program,usize limi
     let ref ir::Program code=host::code(program);
     if(limit>=upper_bound(code)){return .ok(true);}
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    var Count count=Count{.seen=[false;143],.used=0,.views=0};
+    var Count count=empty_count();
     let ref u8[] input=if(host::accepts_input(program)){b"\x03"}else{b""};
     if(!(image_types(ref mut count,code,b"",input,deadline,fuel)?)){return .ok(false);}
     let ref catalog::Catalog imports=host::imports(program);
@@ -191,27 +235,39 @@ fn Result<bool,errors::Error> host_signature(ref mut Count count,ref catalog::Ca
 fn Result<bool,errors::Error> image_types(ref mut Count count,ref ir::Program code,
     ref u8[] reference_returns,ref u8[] static_kinds,usize deadline,ref mut usize fuel){
     let ref records::Catalog layouts=ref code.records.layouts;
-    var usize r=0;
-    while(r<code.registers){
+    discard register_types(count,code,0,code.registers,deadline,fuel)?;
+    discard return_types(count,code,reference_returns,deadline,fuel)?;
+    discard record_types(count,layouts,0,layouts.count,deadline,fuel)?;
+    discard array_types(count,ref code.arrays,0,code.arrays.count,deadline,fuel)?;
+    return view_types(count,code,static_kinds,deadline,fuel);
+}
+
+fn Result<usize,errors::Error> register_types(ref mut Count count,ref ir::Program code,
+    usize start,usize end,usize deadline,ref mut usize fuel){
+    var usize r=start;
+    while(r<end){
         discard budget::visit(fuel,deadline,0)?;
         value(count,code.types[r]);
         r+=1;
     }
+    return .ok(r);
+}
+
+fn Result<usize,errors::Error> return_types(ref mut Count count,ref ir::Program code,
+    ref u8[] reference_returns,usize deadline,ref mut usize fuel){
     var usize f=0;
     while(f<code.function_count){
         discard budget::visit(fuel,deadline,0)?;
         if(reference_returns.len==0 || reference_returns[f]==0){value(count,code.return_types[f]);}
         f+=1;
     }
-    discard record_types(count,layouts,0,deadline,fuel)?;
-    discard array_types(count,ref code.arrays,deadline,fuel)?;
-    return view_types(count,code,static_kinds,deadline,fuel);
+    return .ok(f);
 }
 
 fn Result<usize,errors::Error> record_types(ref mut Count count,ref records::Catalog layouts,
-    usize start,usize deadline,ref mut usize fuel){
+    usize start,usize end,usize deadline,ref mut usize fuel){
     var usize r=start;
-    while(r<layouts.count){
+    while(r<end){
         discard budget::visit(fuel,deadline,0)?;
         count.used+=1;
         var usize i=0;
