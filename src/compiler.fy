@@ -2307,22 +2307,33 @@ fn Result<usize,errors::Error> discard_statement(ref u8[] source,ref mut lexer::
     if(value>=128 || !types::valid(p.types[value])){return .err(errors::make(3,at));}
     let usize end=lexer::punctuation(source,s,59)?;return .ok(64);
 }
+pub struct ScalarStore { usize slot; usize at; usize operation_at; u8 operation; u8 tag; }
+fn Result<ScalarStore,errors::Error> scalar_store(lexer::State s,ref ir::Program p,usize slot,usize at){
+    if(!lexer::assignment(s.kind)){return .err(errors::make(2,s.begin));}
+    let u8 operation=places::compound(s.kind);
+    let u8 tag=p.types[slot];
+    if(operation!=0 && !types::integer(tag)){return .err(errors::make(3,s.begin));}
+    return .ok(ScalarStore{.slot=slot,.at=at,.operation_at=s.begin,.operation=operation,.tag=tag});
+}
+fn Result<usize,errors::Error> load_scalar_store(ref mut ir::Program p,ScalarStore store){
+    return if(store.operation==0){.ok(128)}else{ir::emit(p,17,store.slot,0,store.operation_at)};
+}
+fn Result<usize,errors::Error> emit_scalar_store(ref mut ir::Program p,ref ScalarStore store,usize old,usize operand){
+    let usize value=if(store.operation==0){operand}else{ir::emit(p,store.operation,old,operand,store.operation_at)?};
+    return ir::raw(p,18,store.slot,value,0,store.at);
+}
 fn Result<usize,errors::Error> scalar_assignment(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table table,ref functions::Table signatures,
     usize index,usize at,u8 terminator,u8 result_type,usize expr_depth,usize structure,ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
-    if(!lexer::assignment(s.kind)){return .err(errors::make(2,s.begin));}
-    let usize operation_at=s.begin;let u8 operation=places::compound(s.kind);
+    let ScalarStore store=scalar_store(*s,p,table.registers[index],at)?;
     // Mutable scalar bindings name stable frame slots. Capture the old value
     // before RHS work; its LOAD result is a fresh immutable register.
-    let usize slot=table.registers[index];let u8 target_type=p.types[slot];
-    if(operation!=0 && !types::integer(target_type)){return .err(errors::make(3,operation_at));}
     let usize equals=lexer::next(source,s)?;
-    let usize old=if(operation==0){128}else{ir::emit(p,17,slot,0,operation_at)?};
-    var usize value=assignment_operand(source,s,p,table,signatures,expr_depth,target_type,result_type,structure,loop_state,deadline,fuel)?;
-    if (p.types[value] != target_type) { return .err(errors::make(3, at)); }
+    let usize old=load_scalar_store(p,store)?;
+    let usize value=assignment_operand(source,s,p,table,signatures,expr_depth,store.tag,result_type,structure,loop_state,deadline,fuel)?;
+    if (p.types[value] != store.tag) { return .err(errors::make(3, at)); }
     let usize end_statement = lexer::punctuation(source, s, terminator)?;
-    if(operation!=0){value=ir::emit(p,operation,old,value,operation_at)?;}
-    let usize stored = ir::raw(p, 18, slot, value, 0, at)?;
+    let usize stored=emit_scalar_store(p,ref store,old,value)?;
     return .ok(index);
 }
 // Reuse existing effectful view/CALL/range lowering and lexical suffix cleanup.
@@ -3839,18 +3850,24 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
     };
     return .ok(references);
 }
+pub struct PostAssignment {
+    ScalarStore store; usize binding; usize old;
+    lexer::State token; expression_work::State operand;
+}
 pub struct BodyProgress {
     usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
     bool preparing; source_origins::Work origins;
     u8 aggregate_phase; struct_scan::State records; usize aggregate_cursor;
     bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
-    PostRewind post;
+    PostRewind post; PostAssignment replay;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
         .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
         .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
-        .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0}};
+        .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0},
+        .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
+            .binding=0,.old=0,.token=lexer::empty(),.operand=expression_work::begin(0,1,0)}};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress,ref body_work::State cursor){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing) ||
@@ -3892,7 +3909,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     ref module_source::State work,bool references,bool output,ref literal_work::State collection,ref mut signature_scan::State scan,
     ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
-    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(!work.done || !scan.done || (references && !collection.done)){
         return .err(source_errors::absent(errors::absent(5,0)));
     }
@@ -3901,7 +3918,11 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     let literal_collection::Index unused=literal_collection::empty();
     let ref literal_collection::Index literals=if(references){ref collection.result}else{ref unused};
     if(progress.phase==0){scan.result.output=output;}
-    return switch(advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)){
+    return switch(if(cursor.request==9){
+        advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
+    }else{
+        advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
+    }){
         case .ok(v):{.ok(v)}case .err(e):{.err(input_module_error(index,e,progress.active))}
     };
 }
@@ -4064,9 +4085,6 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(cursor.request==8){
         return advance_module_post(source,signatures,ref mut code.body,progress,token,names,flow,cursor,meter,deadline,fuel);
     }
-    if(cursor.request==9){
-        return advance_module_post_replay(source,signatures,ref mut code.body,progress,names,flow,cursor,meter,deadline,fuel);
-    }
     if(cursor.request!=0){
         let u8 result=if(reference_calls::result(signatures,f)){12}else{record_results::context(ref code.body,f)};
         let usize completed=complete_body_child_metered(source,token,ref mut code.body,names,signatures,result,0,flow,cursor,deadline,fuel)?;
@@ -4095,25 +4113,111 @@ fn Result<bool,errors::Error> advance_module_post(ref u8[] source,ref functions:
     return .ok(false);
 }
 
-fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref functions::Table signatures,
-    ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
-    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+fn Result<bool,errors::Error> advance_module_post_token(ref u8[] source,ref functions::Table signatures,
+    ref mut BodyProgress work,ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase==11){
         var lexer::State post=lexer::empty();
         if(body_work::advance_token(source,ref mut post,cursor,meter)?){work.phase=12;}
         return .ok(false);
     }
+    if(work.phase>=12){return .ok(true);}
     let body_work::Frame frame=body_work::current(cursor);
-    if(work.phase!=12){
-        discard metadata_budget::visit(fuel,deadline,frame.c)?;
-        let lexer::State first=source_context::state(source,ref signatures.context,frame.c)?;
-        body_work::start_token(cursor,ref first);
-        work.phase=11;
+    discard metadata_budget::visit(fuel,deadline,frame.c)?;
+    let lexer::State first=source_context::state(source,ref signatures.context,frame.c)?;
+    body_work::start_token(cursor,ref first);
+    work.phase=11;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(work.phase>12){
+        return advance_post_assignment(source,signatures,code,work,names,flow,cursor,bank,meter,deadline,fuel);
+    }
+    if(!advance_module_post_token(source,signatures,work,cursor,meter,deadline,fuel)?){return .ok(false);}
+    // Validation already ran before the loop body. Only a named scalar
+    // assignment uses this continuation. Other forms keep their original parser.
+    let lexer::State post=lexer_work::prepared(ref cursor.token)?;
+    if(post.kind==2 && (deadline!=0 || *fuel!=metadata_budget::unlimited())){
+        let usize binding=locals::find(source,names,post.begin,post.end);
+        if(binding<64 && names.mutable[binding] && names.registers[binding]<128){
+            work.replay.binding=binding;
+            work.replay.token=post;
+            body_work::start_token(cursor,ref post);
+            work.phase=13;
+            return .ok(false);
+        }
+    }
+    return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,deadline,fuel);
+}
+
+fn Result<bool,errors::Error> lower_post_synchronously(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,usize deadline,ref mut usize fuel){
+    var lexer::State post=lexer_work::prepared(ref cursor.token)?;
+    let usize depth=body_work::current(cursor).depth;
+    let usize value=statement(source,ref mut post,code,names,signatures,41,0,0,depth,flow,deadline,fuel)?;
+    return finish_post_replay(work,cursor,value,deadline);
+}
+
+fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=work.phase;
+    let ref mut PostAssignment replay=ref mut work.replay;
+    if(phase==15){
+        var lexer::State token=replay.token;
+        let bool done=advance_post_operand(source,signatures,code,ref mut token,names,flow,
+            ref mut replay.operand,bank,meter,body_work::current(cursor).depth,deadline,fuel)?;
+        replay.token=token;
+        if(done){
+            let usize value=expression_work::prepared(ref replay.operand)?;
+            if(code.types[value]!=replay.store.tag){return .err(errors::make(3,replay.store.at));}
+            if(token.kind!=41){return .err(errors::make(2,token.begin));}
+            body_work::start_token(cursor,ref token);
+            work.phase=16;
+        }
         return .ok(false);
     }
-    // Use a separate lexer so the surrounding body retains its position.
-    var lexer::State post=lexer_work::prepared(ref cursor.token)?;
-    let usize value=statement(source,ref mut post,code,names,signatures,41,0,0,frame.depth,flow,deadline,fuel)?;
+    let usize at=replay.token.begin;
+    if(!body_work::advance_token(source,ref mut replay.token,cursor,meter)?){return .ok(false);}
+    if(phase==13){
+        let ScalarStore store=scalar_store(replay.token,code,names.registers[replay.binding],at)?;
+        replay.store=store;
+        body_work::start_token(cursor,ref replay.token);
+        work.phase=14;
+        return .ok(false);
+    }
+    if(phase==14){
+        let usize old=load_scalar_store(code,replay.store)?;
+        replay.old=old;
+        replay.operand=expression_work::begin(0,1,replay.store.tag);
+        work.phase=15;
+        return .ok(false);
+    }
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let usize value=expression_work::prepared(ref replay.operand)?;
+    discard emit_scalar_store(code,ref replay.store,replay.old,value)?;
+    let usize binding=replay.binding;
+    return finish_post_replay(work,cursor,binding,deadline);
+}
+
+fn Result<bool,errors::Error> advance_post_operand(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut lexer::State token,ref locals::Table names,ref mut loops::State flow,
+    ref mut expression_work::State operand,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    usize depth,usize deadline,ref mut usize fuel){
+    // Preserve the owning expression driver's one-unit visit charge.
+    discard metadata_budget::visit(fuel,deadline,0)?;
+    let bool done=expression_work::advance(source,token,code,names,signatures,bank,operand,meter)?;
+    if(operand.waiting){
+        discard complete_expression_operand(source,token,code,names,signatures,0,depth,flow,bank,operand,deadline,fuel)?;
+    }
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return .ok(done);
+}
+
+fn Result<bool,errors::Error> finish_post_replay(ref mut BodyProgress work,ref mut body_work::State cursor,usize value,usize deadline){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard body_work::resume(cursor,9,value,false)?;
     work.phase=2;
@@ -4294,13 +4398,24 @@ fn Result<usize,source_errors::Error> lower_reference_bodies_until(ref module_in
             };
         }
         var metadata_budget::State meter=metadata_budget::empty();
-        switch(advance_module_body(source,true,literals,signatures,code,ref mut progress,
+        switch(advance_synchronous_body(source,literals,signatures,code,ref mut progress,
             ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut meter,deadline,fuel)){
             case .ok(done):{if(done){return .ok(code.body.count);}}
             case .err(e):{return .err(input_module_error(index,e,progress.active));}
         };
     }
     return .err(source_errors::absent(errors::absent(5,0)));
+}
+
+fn Result<bool,errors::Error> advance_synchronous_body(ref u8[] source,ref literal_collection::Index literals,
+    ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
+    ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(cursor.request==9){
+        if(!advance_module_post_token(source,signatures,progress,cursor,meter,deadline,fuel)?){return .ok(false);}
+        return lower_post_synchronously(source,signatures,ref mut code.body,progress,names,flow,cursor,deadline,fuel);
+    }
+    return advance_module_body(source,true,literals,signatures,code,progress,token,names,flow,cursor,meter,deadline,fuel);
 }
 fn Result<usize,source_errors::Error> lower_input_modules_mode(ref input_entries::InputEntry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){

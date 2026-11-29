@@ -600,7 +600,7 @@ to scan the first token of the for-loop's post clause. Each ordinary scan
 batch advances at most 16 transitions, including qualified-name lookahead.
 The original replay setup pays the compile Fuel charge once. Once the token
 is ready, statement lowering uses a separate lexer state and preserves the
-surrounding body's position. Statement lowering still runs synchronously.
+surrounding body's position.
 
 Windows development and /O2 verified a comment spanning multiple lookahead
 batches, with no additional compile Fuel or SDK allocations during the scan.
@@ -608,6 +608,28 @@ Cancellation and deadline expiry registered no Program and restored the idle
 SDK heap. The completed loop returned 77 and both native processes exited 0
 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T102157627302Z/receipt.json`.
+
+### Resumable for-loop post-clause scalar assignment
+
+Replay of an assignment to a named scalar slot retains the operator, old
+value for compound assignments, lexer, and Pratt cursor in the unpublished
+compile candidate. It scans the assignment operator, operand start, and
+closing delimiter in separate batches. The existing expression driver
+advances once per dispatch and spends one compile Fuel per advance, with
+its existing charges for nested work. The store is emitted after the
+whole operand and delimiter have been checked.
+
+The Windows candidate grows from 62,752 to 99,216 bytes. The existing
+candidate reservation charges all 36,464 additional bytes up front.
+Validation before the loop body, grouped assignment targets, legacy
+operand children, and the synchronous compiler still lower synchronously.
+
+Windows development and /O2 verified one replay operand advance with zero
+SDK allocation attempts and one unit of Fuel on the finite-budget path.
+Cancellation and deadline expiry at the same operand boundary returned
+all compile storage without registering a Program. The completed loop
+returned 77. Both processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T111256357138Z/receipt.json`.
 
 ### Bounded implicit void returns
 

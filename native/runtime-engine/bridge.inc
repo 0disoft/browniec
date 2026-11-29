@@ -59,7 +59,7 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
  bc_compile_work *job=raw;
  bc_compile_candidate *work=candidate;
  return B49(meta,selected,&job->f_9,work->f_2,job->f_12!=0,&job->f_10,&work->f_3,&work->f_0,&work->f_4,&work->f_5,
-     &work->f_6,&work->f_7,&work->f_8,meter,deadline,&job->f_13);
+     &work->f_6,&work->f_7,&work->f_8,&work->f_14,meter,deadline,&job->f_13);
 }
 /* Reserve a single SDK-owned slot before Fairy initializes its value. */
 struct fy_std_system_heap_block_v0 {
@@ -328,6 +328,7 @@ uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,u
  BC_INIT_CANDIDATE_VEC(f_13,bc_ordinary_program);
  #undef BC_INIT_CANDIDATE_VEC
  work->f_2=references!=0;
+ /* The expression driver initializes each scratch member before reading it. */
  B65(&work->f_0,&work->f_1,&work->f_3,&work->f_4,&work->f_5,&work->f_6,&work->f_7,&work->f_8,entry,references!=0);
  storage->f_3=1;
  return 0;

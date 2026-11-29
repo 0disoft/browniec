@@ -18,6 +18,7 @@ import lexer as lexer;
 import locals as locals;
 import loops as loops;
 import body_source_work as body_work;
+import expression_source_work as expression_work;
 import metadata_budget as budget;
 import output_canonical_proof_work as proof_work;
 import output_proof_work as output_work;
@@ -35,7 +36,7 @@ pub resource Lowered {
     compiler::BodyProgress progress; lexer::State token; locals::Table names; loops::State flow; body_work::State cursor;
     vec::Vec<proof_work::State> proof; vec::Vec<images::Image> image;
     vec::Vec<output_work::Pending> output_proof; vec::Vec<input_programs::Program> retained_input;
-    vec::Vec<Program> retained_ordinary; cleanup { }
+    vec::Vec<Program> retained_ordinary; expression_work::Bank bank; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);

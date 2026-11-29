@@ -59,6 +59,13 @@ uintptr_t bc_runtime_engine_test_compile_fuel(const void *raw){
     const bc_compile_work *job=e->f_9.f_0;
     return job->f_13;
 }
+void bc_runtime_engine_test_set_compile_fuel(void *raw,uintptr_t fuel){
+    bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
+    bc_compile_work *job=e->f_9.f_0;
+    assert(job->f_0!=0 && job->f_1==0 && job->f_13==UINTPTR_MAX);
+    job->f_13=fuel;
+}
 uint32_t bc_runtime_engine_test_output_reborrow(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
@@ -106,6 +113,15 @@ uintptr_t bc_runtime_engine_test_body_token_visits(const void *raw,uint8_t phase
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     return candidate->f_4.f_2==phase ? 1+candidate->f_8.f_1.f_0.f_6 : 0;
+}
+
+uintptr_t bc_runtime_engine_test_post_operand_visits(const void *raw){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==6);
+    return candidate->f_4.f_2==15 ? 1+candidate->f_4.f_14.f_4.f_7 : 0;
 }
 
 uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
