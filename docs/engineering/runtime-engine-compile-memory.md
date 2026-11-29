@@ -773,6 +773,22 @@ no Program and restored the idle heap. Both completed Programs returned
 77, and both processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T131325022649Z/receipt.json`.
 
+### Resumable array initializer probes
+
+Inferred declarations advance the grouped-array probe, the literal
+projection probe and the list-versus-repeat probe across Engine steps.
+They preserve the original initializer token and classification order, then
+dispatch to existing lowering code. The probes share the expression bank,
+so the compile candidate stays at 100,312 bytes. Reference and named
+aggregate classification and specialized lowering still run synchronously.
+
+Windows development and /O2 verified cancellation and expiry during all
+three probes. One tested dispatch advanced 16 token scan transitions for
+one unit of finite Fuel without an SDK allocation attempt. Stopped compiles
+registered no Program and restored the idle heap. The three completed
+Programs each returned 77, and both processes exited 0 with zero live SDK
+allocations. Local receipt: `build/runtime-engine/20261129T132529777061Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

@@ -1935,11 +1935,26 @@ fn Result<usize,errors::Error> inferred_nonrecord(ref u8[] source,ref mut lexer:
         }
     }
     if(s.kind==91 && array_locals::projection(source,s)?.kind==0){
-        if(!array_locals::is_repeated(source,s)?){
-            return array_list_initializer(source,s,p,table,signatures,name,0,0,mutable,terminator,result_type,expr_depth,structure,loop_state);
-        }
+        let bool repeated=array_locals::is_repeated(source,s)?;
+        return inferred_array_literal(source,s,p,table,signatures,name,repeated,mutable,terminator,result_type,expr_depth,structure,loop_state);
+    }
+    return inferred_named_aggregate(source,s,p,table,signatures,name,mutable,terminator,result_type,expr_depth,structure,loop_state);
+}
+
+fn Result<usize,errors::Error> inferred_array_literal(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,bool repeated,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
+    if(repeated){
         return inferred_repeated_array(source,s,p,table,signatures,name,mutable,terminator,result_type,expr_depth,structure,loop_state);
     }
+    return array_list_initializer(source,s,p,table,signatures,name,0,0,mutable,terminator,result_type,expr_depth,structure,loop_state);
+}
+
+fn Result<usize,errors::Error> inferred_named_aggregate(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
     let aggregate_inference::Shape shape=aggregate_inference::inspect(source,s,p,table,signatures)?;
     if(shape.record!=0){
         let usize record=shape.record-1;
@@ -3237,7 +3252,39 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         w.phase=23;
         return .ok(0);
     }
-    let usize special=inferred_nonrecord(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+    if(w.phase==23){
+        let reference_inference::Shape view=reference_inference::inspect(source,s,p,names,signatures)?;
+        if(view.kind!=0){
+            let usize value=inferred_reference(source,s,p,names,signatures,name,view,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+            return semantic_work::resume(w,4,value,false);
+        }
+        if(s.kind==40){bank.aggregate=aggregate_work::begin(*s,2);w.phase=24;}
+        else if(s.kind==91){bank.aggregate=aggregate_work::begin(*s,3);w.phase=25;}
+        else{w.phase=27;}
+        return .ok(0);
+    }
+    if(w.phase==24){
+        if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(0);}
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        if(plan.kind!=0 && plan.suffix==terminator){
+            let usize value=array_grouped_initializer(source,s,p,names,signatures,name,0,0,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+            return semantic_work::resume(w,4,value,false);
+        }
+        w.phase=27;
+        return .ok(0);
+    }
+    if(w.phase==25 || w.phase==26){
+        if(!aggregate_work::advance_syntax(source,names,ref mut bank.aggregate,meter)?){return .ok(0);}
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        if(w.phase==26){
+            let usize value=inferred_array_literal(source,s,p,names,signatures,name,plan.kind!=0,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+            return semantic_work::resume(w,4,value,false);
+        }
+        if(plan.suffix==91 || plan.suffix==46){w.phase=27;}
+        else{bank.aggregate=aggregate_work::begin(*s,5);w.phase=26;}
+        return .ok(0);
+    }
+    let usize special=inferred_named_aggregate(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
 }
