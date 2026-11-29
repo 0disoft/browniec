@@ -17,6 +17,7 @@ import slice_argument_work as slice_args;
 import argument_source_work as endpoints;
 import slice_capture_source_work as slices;
 import array_source as array_owners;
+import array_result_source as array_results;
 import lexer_work as tokens;
 import ir as ir;
 import types as types;
@@ -306,10 +307,53 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
     }
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
+    if(phase==84){
+        if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        if(s.kind!=91 && s.kind!=44 && s.kind!=41){return .err(errors::make(3,s.begin));}
+        let usize at=w.frames[caller].left;
+        let bool exclusive=(w.frames[caller].operation&128)!=0;
+        let usize value=w.value;
+        discard locals::declare(ref mut active,at,at,value,exclusive)?;
+        save_environment(bank,caller,ref active);
+        slice_args::begin_range(ref mut bank.slice,*s,value-128,16,exclusive,at);
+        w.frames[caller].phase=80;
+        return .ok(false);
+    }
+    if(phase==83){
+        if(!routes::advance(source,ref active,signatures,ref mut bank.route,meter)?){return .ok(false);}
+        let usize target=bank.route.target;
+        if(bank.route.local!=64 || target>=signatures.count){return .err(errors::make(3,bank.route.start.begin));}
+        // Borrow-returning calls retain their established result dependency path.
+        if(signatures.return_slice_elements[target]!=0){
+            w.frames[caller].phase=30;w.waiting=true;w.request=3;
+            return .ok(false);
+        }
+        let usize at=bank.slice.original.begin;
+        let usize depth=w.frames[caller].depth+1;
+        if(w.used>=34 || depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+        let u8 encoded=bank.slice.encoded;
+        let usize owner=array_results::destination(signatures,target,encoded&127,
+            signatures.return_lengths[target],(encoded&128)!=0,p,active.function,at)?;
+        let lexer::State open=bank.slice.look;
+        var calls::State child=calls::begin(ref active,open,target,at,depth);
+        let usize next=w.used;
+        save_call(w,bank,next,ref child);
+        w.frames[next]=frame(depth,1,0);
+        w.frames[next].slot=owner+1;w.frames[next].kind=46;w.frames[next].phase=30;
+        w.frames[caller].left=at;w.frames[caller].operation=encoded;w.frames[caller].phase=84;
+        *s=open;w.used+=1;
+        return .ok(false);
+    }
     if(phase==79){
         if(!slice_args::advance_source(source,s,p,ref mut active,ref mut bank.slice,meter)?){return .ok(false);}
         if(bank.slice.phase==5){
             w.frames[caller].phase=80;
+            return .ok(false);
+        }
+        if(bank.slice.phase==7){
+            let usize depth=w.frames[caller].depth;
+            bank.route=routes::known_call(bank.slice.name,bank.slice.look,depth);
+            w.frames[caller].phase=83;
             return .ok(false);
         }
         if(bank.slice.phase==6){
@@ -386,7 +430,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     let usize caller=w.used-1;
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
-    if(phase>=79 && phase<=82){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
+    if(phase>=79 && phase<=84){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
@@ -534,7 +578,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(f.count==0){return take(w,s,59,34);}
         w.frames[i].count=f.count-1;return take(w,s,41,33);
     }
-    if(f.phase==34){w.value=f.left;w.used=0;w.done=true;return .ok(true);}
+    if(f.phase==34){w.value=f.left;w.used-=1;w.done=w.used==0;return .ok(w.done);}
     if(f.phase==40){if(f.kind==45 && types::unsigned(f.context)){return .err(errors::make(3,f.operand_at));}
         return take(w,s,f.kind,41);}
     if(f.phase==41){if(f.kind==45 && s.kind==1){

@@ -144,6 +144,13 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==44) {
+        /* Observe pause after the inner CALL and before acquiring its slice. */
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
+           candidate->f_4.f_15.f_3.f_4!=1) return 0;
+        const uint8_t frame_phase=candidate->f_4.f_15.f_3.f_2.data[0].f_15;
+        return frame_phase==84 ? 1 : frame_phase==80 ? 2 : 0;
+    }
     if(phase==42 || phase==43) {
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
            candidate->f_4.f_15.f_3.f_4!=1) return 0;

@@ -17,6 +17,12 @@ pub struct State { lexer::State start; lexer::State look; tokens::State scan; sc
 pub fn State begin(lexer::State token,usize depth){return State{.start=token,.look=token,.scan=tokens::begin(token),.name=scoped::begin(0,0,false),
     .depth=depth,.groups=0,.begin=token.begin,.end=token.end,.row=0,.compared=0,.width=0,.spelling=0,.target=16,.local=64,.visits=0,
     .phase=0,.next=0,.lane=0,.group=false,.waiting=false,.naming=false,.plain=true,.done=false};}
+// A caller that already scanned the opening parenthesis can start at lookup.
+pub fn State known_call(lexer::State name,lexer::State open,usize depth){
+    var State w=begin(name,depth);
+    w.look=open;w.phase=20;
+    return w;
+}
 fn Result<bool,errors::Error> finish(ref mut State w,u8 lane){w.lane=lane;w.done=true;return .ok(true);}
 fn void next(ref mut State w,u8 phase){let lexer::State s=w.look;w.scan=tokens::begin(s);w.next=phase;w.waiting=true;}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}

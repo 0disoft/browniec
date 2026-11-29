@@ -66,7 +66,7 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
     }
     if(w.phase==1 || w.phase==2){
         if(look.kind==91){w.phase=6;*s=look;return .ok(true);}
-        if(look.kind!=2){return .ok(true);}
+        if(look.kind!=2 && look.kind!=5){return .ok(true);}
         let u8 encoded=w.encoded;
         let usize at=w.original.begin;
         w.name=look;
@@ -74,6 +74,8 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         next(w,look,3);return .ok(false);
     }
     if(w.phase==3){
+        if(look.kind==40){w.phase=7;return .ok(true);}
+        if(w.name.kind!=2){return .ok(true);}
         if(look.kind!=91 && look.kind!=44 && look.kind!=41){return .ok(true);}
         w.look=w.name;
         w.phase=4;return .ok(false);
