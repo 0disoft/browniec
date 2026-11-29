@@ -1,5 +1,6 @@
 module static_image;
 import std::bytes as bytes;
+import std::vec as vec;
 import std::text as utf8;
 import errors as errors;
 import metadata_budget as budget;
@@ -132,6 +133,70 @@ pub fn Result<Image,errors::Error> freeze_metered(ref Builder b,usize program_li
     };
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(image);
+}
+// The owning candidate keeps the builder immutable and the image private
+// until the last chunk succeeds. Each advance does one bounded unit of work.
+pub struct FreezeWork { u8 phase; usize literal; usize cursor; }
+pub fn FreezeWork freeze_work(){return FreezeWork{.phase=0,.literal=0,.cursor=0};}
+pub fn bool freeze_allocates(ref FreezeWork work){return work.phase==3;}
+pub fn bool freeze_done(ref FreezeWork work){return work.phase==5;}
+@link_name("bc_runtime_engine_append_freeze")
+unsafe extern C fn u32 append_freeze_raw(ptr mut void image,ptr u8 data,usize length);
+pub fn Result<bool,errors::Error> advance_freeze(ref Builder b,ref mut vec::Vec<Image> storage,
+    ref mut FreezeWork work,usize program_limit,usize deadline,ref mut usize fuel){
+    if(work.phase==0){
+        discard charge_freeze(fuel,deadline,literal_limit())?;
+        if(!scratch(b).is_ok){return .err(errors::make(5,0));}
+        work.phase=if(b.catalog.count==0){3}else{1};return .ok(false);
+    }
+    if(work.phase==1){
+        discard charge_freeze(fuel,deadline,1)?;
+        let usize site=work.literal;
+        if(b.catalog.text[site] && b.catalog.starts[site]<b.catalog.ends[site]){
+            work.phase=2;work.cursor=0;
+        }else{next_freeze_literal(work,b.catalog.count);}
+        return .ok(false);
+    }
+    if(work.phase==2){
+        let usize site=work.literal;
+        let ref u8[] data=ref b.data;
+        let ref u8[] literal=data[b.catalog.starts[site]..b.catalog.ends[site]];
+        let usize end=text_chunk_end(literal,work.cursor);
+        discard charge_freeze(fuel,deadline,end-work.cursor)?;
+        if(!utf8::validate_utf8(literal[work.cursor..end]).is_ok){return .err(errors::make(1,0));}
+        work.cursor=end;
+        if(end==literal.len){next_freeze_literal(work,b.catalog.count);}
+        return .ok(false);
+    }
+    if(work.phase==3){
+        if(program_limit<metadata_charge() || b.catalog.used>program_limit-metadata_charge()){return .err(errors::make(4,0));}
+        discard charge_freeze(fuel,deadline,b.catalog.used)?;
+        let bytes::Buffer payload=switch(bytes::with_capacity(b.catalog.used)){
+            case .ok(v):{v}case .err(_):{return .err(errors::make(15,0));}
+        };
+        if(bytes::capacity(ref payload)!=b.catalog.used || bytes::len(ref payload)!=0){return .err(errors::make(5,0));}
+        if(!vec::push<Image>(storage,Image{.data=payload,.catalog=b.catalog}).is_ok){return .err(errors::make(15,0));}
+        work.cursor=0;work.phase=if(b.catalog.used==0){5}else{4};
+        return .ok(work.phase==5);
+    }
+    if(work.phase==5){return .ok(true);}
+    let usize start=work.cursor;
+    let usize end=start+if(b.catalog.used-start<256){b.catalog.used-start}else{256};
+    {
+        let ref Image current=vec::at<Image>(storage,0);
+        if(payload_bytes(current)!=start || payload_capacity(current)!=b.catalog.used){return .err(errors::make(5,0));}
+    }
+    let ref mut Image image=vec::at_mut<Image>(storage,0);
+    let ref u8[] data=ref b.data;
+    let ref u8[] chunk=data[start..end];
+    if(unsafe{append_freeze_raw(image as ptr mut void,chunk as ptr u8,chunk.len)}!=0){return .err(errors::make(5,0));}
+    work.cursor=end;
+    if(end==b.catalog.used){work.phase=5;}
+    return .ok(work.phase==5);
+}
+fn void next_freeze_literal(ref mut FreezeWork work,usize count){
+    work.literal+=1;
+    work.phase=if(work.literal==count){3}else{1};
 }
 // Independent whole-image admission, including actual UTF-8 bytes. The later
 // Program verifier must call this before accepting static literal definitions.

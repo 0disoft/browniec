@@ -108,10 +108,11 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(59,1)==arg(61,1)==arg(62,1)==c['compileProofImageType']
     assert arg(62,6)==field_type(c['programType'],5)==field_type(c['engineType'],13)
     assert all(arg(n,i)==arg(62,6) for n,i in [(3,5),(8,12),(42,5),(45,4),(55,5),(56,4)])
-    for binding, index in [(49,15),(59,4)]:
+    for binding, index in [(49,15),(59,5)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
     assert arg(59,0)==arg(51,1)==field_type(c['compileCandidateType'],1)
+    assert arg(59,2)==field_type(c['compileWorkType'],21)
     assert arg(61,0)==arg(62,0)==arg(50,0)==field_type(c['compileCandidateType'],0)
     stored=c['programVariants']['output']['stored']
     assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)==field_type(stored,0)
@@ -182,6 +183,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(26,8)==c['callMetadataType']
     assert re.fullmatch(r'\s*'+re.escape(c['callMetadataType'])+r'\s*\*\s*fy_l_\d+\s*',decl(26).split('(',1)[1].split(',')[8])
     c['transactionType']=field_type(c['machineType'],6)
+    assert field_type(field_type(stored,2),0)==field_type(c['transactionType'],0)
     c['preparationType']=field_type(c['programVariants']['output']['stored'],OUTPUT_PREPARATION_FIELD)
     c['capturePlanType']=field_type(c['preparationType'],8)
     types={k:c[k] for k in ['engineType','programType','instanceType','boundInputType','outputType','sourceIndexType','sourceIndexVectorType','sourceIndexStoredType','programVectorType','snapshotType','snapshotVectorType','machineType','coreType','executionType','pendingVectorType','completionType','publishedVectorType','pendingMetaType','cursorType','outputCopyType','transactionType']}

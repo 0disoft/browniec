@@ -32,6 +32,7 @@ unsafe extern C fn usize probe_live();
 unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_freeze_position(ptr void owner,u32 cursor);
 unsafe extern C fn usize bc_runtime_engine_test_compile_phase(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
@@ -680,6 +681,71 @@ fn Result<usize,u8> pending_input_compile_lifecycle(){
     destroy(ref mut e,i);release(ref mut e,done.program);
     same_heap(ref idle);close(ref mut e);return .ok(0);
 }
+fn Result<usize,u8> pending_output_freeze(){
+    let ref u8[] text=b"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\xED\x95\x9C end";
+    let ref u8[] payload=b"abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab";
+    var bytes::Buffer source=bytes::empty();
+    assert(bytes::append(ref mut source,b"module app;pub fn i32 chosen(){let ref str message=\"").is_ok);
+    assert(bytes::append(ref mut source,text).is_ok);
+    assert(bytes::append(ref mut source,b"\";output::emit(ref b\"").is_ok);
+    assert(bytes::append(ref mut source,payload).is_ok);
+    assert(bytes::append(ref mut source,b"\");return 77;}").is_ok);
+    var usize mode=0;
+    while(mode<3){
+        discard try_output_freeze(bytes::view(ref source),payload,mode)?;
+        mode+=1;
+    }
+    return .ok(0);
+}
+fn Result<usize,u8> try_output_freeze(ref u8[] source,ref u8[] payload,usize mode){
+    var engine::Engine owner=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
+    let Heap idle=heap();
+    unsafe{bc_runtime_engine_test_set_clock(100)};
+    let usize job=id(engine::begin_compile_output(ref mut owner,selected(source)?,65536));
+    let engine::CompileStatus ready=prepare_compile(ref mut owner,job)?;
+    let engine::CompileStatus lowered=lower_compile(ref mut owner,job,ready)?;
+    var engine::CompileStatus progress=start_proof(ref mut owner,job,lowered)?;
+    let usize phase=if(mode==0){2}else{4};
+    while(unsafe{bc_runtime_engine_test_freeze_position(ref owner as ptr void,0)}!=phase){
+        let usize before=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut owner,job))?;
+        assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches==before+1 && progress.batches<8192);
+    }
+    assert(unsafe{bc_runtime_engine_test_freeze_position(ref owner as ptr void,1)}==0);
+    let Heap held=heap();
+    let usize attempts=unsafe{probe_attempts()};
+    progress=compile_status(engine::step_compile(ref mut owner,job))?;
+    let usize cursor=unsafe{bc_runtime_engine_test_freeze_position(ref owner as ptr void,1)};
+    assert(cursor==if(mode==0){258}else{256});
+    assert(compile_state(progress.state)==7 && progress.program==0 && unsafe{probe_attempts()}==attempts);
+    same_heap(ref held);
+    let memory::Observation active=retained(ref owner);
+    assert(active.program_bytes==0 && held.bytes==idle.bytes+active.compile_source_bytes);
+    if(mode==0){
+        let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut owner,job))?;
+        assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+    }else if(mode==1){
+        unsafe{bc_runtime_engine_test_set_clock(20000100)};
+        let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut owner,job))?;
+        assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches &&
+            stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+    }else{
+        let engine::CompileStatus done=complete_proof(ref mut owner,job,progress)?;
+        let usize instance=id(engine::create_output_instance(ref mut owner,done.program,16000000,payload.len,true));
+        let engine::Event outcome=event(engine::execute_once(ref mut owner,instance));
+        assert(outcome.kind==1 && outcome.value==77);
+        {
+            let engine::Output output=take(ref mut owner,instance)?;
+            assert(bytes::equal(engine::output_view(ref output),payload));
+        }
+        destroy(ref mut owner,instance);release(ref mut owner,done.program);
+    }
+    assert(engine::detach_compile(ref mut owner,job).is_ok);
+    assert(retained(ref owner).compile_source_bytes==0 && retained(ref owner).program_bytes==0);
+    counts(ref mut owner,0,0,0);same_heap(ref idle);
+    unsafe{bc_runtime_engine_test_use_os_clock()};
+    close(ref mut owner);return .ok(0);
+}
 fn Result<usize,u8> pending_output_compile_lifecycle(){
     var engine::Engine e=created()?;
     let Heap idle=heap();
@@ -712,6 +778,7 @@ fn Result<usize,u8> pending_output_compile_lifecycle(){
     discard cancel_output_list_plan(ref mut e,source)?;
     same_heap(ref idle);
     discard stop_output_metadata(source)?;
+    discard pending_output_freeze()?;
 
     let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
     assert(job==interrupted+2 && !engine::step_compile(ref mut e,interrupted).is_ok);

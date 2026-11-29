@@ -669,8 +669,7 @@ Output-only compilation now freezes the literal image and charges the frozen
 payload, image vector and a single heap slot for the proof and normalized scratch.
 The Engine drives the existing output proof coordinator one stage per step under
 a fresh 4096-unit allowance. The Program ID becomes visible only after proof,
-execution preparation, retention and publication. Image freeze, final preparation
-and publication remain synchronous steps.
+execution preparation, retention and publication.
 
 The Windows native development and /O2 suite checked cancellation in lowering
 and partial proof, expiry before publication, stale job rejection, and exact
@@ -691,6 +690,25 @@ Program ID at zero, expiry releases the exact charged bytes, and successful
 execution returns 77 and emits the supplied byte. Both native processes exited
 with zero live SDK allocations. The locked /O2 CLI quick start returned 77.
 Local receipt: `build/runtime-engine/20261121T081316707472Z/receipt.json`.
+
+### Resumable output literal image construction
+
+Output and input-output jobs validate the catalog before advancing through
+one literal header or one UTF-8 window per call. A text window includes at
+most 259 bytes so a scalar can straddle the 256-byte boundary. After validation,
+the job reserves the exact payload capacity and appends at most 256 bytes per
+call. The independent Program verifier starts after the full image is ready.
+The existing compile Fuel price covers the catalog, literal headers, text bytes
+and payload copy.
+
+Windows development and /O2 verified a 258-byte UTF-8 window across a
+three-byte scalar and a 256-byte first payload copy. Cancellation after the
+text window and expiry after the first copy left Program ID and registered
+bytes at zero and restored the idle SDK heap. The completed fixture returned
+77 and emitted all 600 expected bytes. Both profiles exited with zero live
+SDK allocations. The freeze cursor added 192 bytes to the eight-slot
+compile-work backing. Local receipt:
+`build/runtime-engine/20261129T030331932154Z/receipt.json`.
 
 ### Resumable array-list scratch planning
 

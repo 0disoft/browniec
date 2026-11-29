@@ -104,17 +104,26 @@ uint32_t bc_runtime_engine_retain_proved_input(void *raw,const void *selected,vo
  return B58(&work->f_0,&work->f_10,work->f_9.f_0,selected,outgoing,failure);
 }
 uintptr_t bc_runtime_engine_output_proof_storage(const void *raw){
- const bc_compile_candidate *work=raw;
- if(!work || work->f_10.f_4>(UINTPTR_MAX-sizeof(bc_compile_output_proof))/8)return 0;
- return sizeof(bc_compile_output_proof)+work->f_10.f_4*8;
+ return raw?sizeof(bc_compile_output_proof):0;
 }
-uint32_t bc_runtime_engine_begin_output_proof(void *raw,uintptr_t image_limit,uint32_t input,uintptr_t deadline,uintptr_t *fuel,void *failure){
+uintptr_t bc_runtime_engine_output_image_storage(const void *raw){
+ const bc_compile_candidate *work=raw;
+ if(!work || work->f_10.f_4>UINTPTR_MAX/8)return 0;
+ return work->f_10.f_4*8;
+}
+uint32_t bc_runtime_engine_append_freeze(void *raw,const uint8_t *data,uintptr_t length){
+ __typeof__(((bc_output_stored *)0)->f_2) *image=raw;
+ return fy_std_buffer_append_v0(&image->f_0,data,length);
+}
+uint32_t bc_runtime_engine_step_output_freeze(void *raw,void *freeze,uintptr_t limit,uintptr_t deadline,uintptr_t *fuel,void *failure){
+ bc_compile_candidate *work=raw;
+ return B59(&work->f_1,&work->f_10,freeze,limit,deadline,fuel,failure);
+}
+uint32_t bc_runtime_engine_begin_output_proof(void *raw,uint32_t input){
  bc_compile_candidate *work=raw;
  if(work->f_11.f_0 || work->f_11.f_1 || work->f_11.f_2 || work->f_11.f_3 ||
      work->f_11.f_4!=sizeof(bc_compile_output_proof) || work->f_11.f_5!=_Alignof(bc_compile_output_proof))return 2;
- uint32_t status=B59(&work->f_1,&work->f_10,image_limit,deadline,fuel,failure);
- if(status)return status;
- status=reserve_compile_slot(&work->f_11.f_0,&work->f_11.f_1,&work->f_11.f_2,
+ const uint32_t status=reserve_compile_slot(&work->f_11.f_0,&work->f_11.f_1,&work->f_11.f_2,
      sizeof(bc_compile_output_proof),_Alignof(bc_compile_output_proof));
  if(status)return 2;
  bc_compile_output_proof *proof=work->f_11.f_0;

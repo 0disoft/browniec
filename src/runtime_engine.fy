@@ -82,7 +82,7 @@ struct CompileWork {
     places::RequirementWork place;
     output_programs::ExecutionPlan output_plan;
     output_ir::Reachability reachability;
-    usize retained_bytes; usize retained_copy;
+    usize retained_bytes; usize retained_copy; images::FreezeWork freeze;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -289,7 +289,7 @@ fn CompileWork empty_compile(usize next){
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
         .image=compile_types::image_work(),.list=lists::requirement_work(),.place=places::requirement_work(),
         .output_plan=output_programs::empty_plan(),.reachability=output_ir::reachability(),
-        .retained_bytes=0,.retained_copy=0};
+        .retained_bytes=0,.retained_copy=0,.freeze=images::freeze_work()};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2024,14 +2024,14 @@ fn u32 begin_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::I
         case .ok(v):{v}case .err(status):{return failed(m,status);}
     };
     if(!retention::admit(ref mut retained,payload).is_ok){return failed(m,8);}
-    let usize storage=if(job.output_mode!=0){output_programs::proof_storage_bytes(lowered)}else{programs::proof_storage_bytes(lowered)};
-    if(storage==0 || payload>18446744073709551615-storage){return failed(m,7);}
-    let usize bytes=payload+storage;
+    let bool output=job.output_mode!=0;
+    let usize storage=if(output){output_programs::proof_storage_bytes(lowered)}else{programs::proof_storage_bytes(lowered)};
+    let usize initial_payload=if(output){0}else{payload};
+    if(storage==0 || initial_payload>18446744073709551615-storage){return failed(m,7);}
+    let usize bytes=initial_payload+storage;
     var memory::Budget charged=m.programs;
     if(!memory::hold_compile_candidate(ref mut charged,bytes).is_ok){return failed(m,8);}
-    let Result<usize,diagnostics::Error> opened=if(job.output_mode!=0){
-        output_programs::begin_proof(lowered,job.image_limit,job.input,job.deadline,ref mut job.fuel)
-    }
+    let Result<usize,diagnostics::Error> opened=if(output){output_programs::begin_proof(lowered,job.input)}
         else{programs::begin_proof(index,lowered,job.image_limit,job.deadline,job.input)};
     switch(opened){
         case .ok(_):{}case .err(e):{return compile_error(m,e);}
@@ -2049,11 +2049,35 @@ fn u32 step_pending_proof(ref mut Meta m,ref mut CompileWork job,ref mut vec::Ve
     if(status!=0){let Error cause=m.error;return stop_compile(m,job,selected,candidate,staging,cause);}
     return 0;
 }
+fn u32 step_output_freeze(ref mut Meta m,ref mut CompileWork job,ref mut programs::Lowered lowered){
+    let bool allocating=images::freeze_allocates(ref job.freeze);
+    var memory::Budget charged=m.programs;
+    var usize bytes=0;
+    if(allocating){
+        let usize payload=switch(programs::proof_payload(lowered)){
+            case .ok(v):{v}case .err(e):{return compile_error(m,e);}
+        };
+        let usize backing=output_programs::image_storage_bytes(lowered);
+        if(backing==0 || payload>18446744073709551615-backing){return failed(m,7);}
+        bytes=payload+backing;
+        if(!memory::hold_compile_candidate(ref mut charged,bytes).is_ok){return failed(m,8);}
+    }
+    var images::FreezeWork work=job.freeze;
+    switch(output_programs::advance_freeze(lowered,ref mut work,job.image_limit,job.deadline,ref mut job.fuel)){
+        case .ok(_):{}case .err(e):{return compile_error(m,e);}
+    };
+    job.freeze=work;
+    if(allocating){m.programs=charged;job.source_bytes+=bytes;}
+    job.batches+=1;
+    if(clock::expired(job.deadline)){return compile_timed_out(m);}
+    return 0;
+}
 fn u32 step_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     ref mut vec::Vec<programs::Lowered> candidate){
+    let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
+    if(job.output_mode!=0 && !images::freeze_done(ref job.freeze)){return step_output_freeze(m,job,lowered);}
     if(!metadata_budget::prepay(ref mut job.fuel,0).is_ok){return compile_fuel_exhausted(m);}
     var metadata_budget::State meter=metadata_budget::empty();
-    let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     let Result<bool,diagnostics::Error> advanced=if(job.output_mode!=0){output_programs::advance_proof(
         modules::snapshot(index),lowered,ref mut meter)}else{programs::advance_proof(index,lowered,ref mut meter)};
     job.batches+=meter.stages;
