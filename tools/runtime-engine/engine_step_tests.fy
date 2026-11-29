@@ -1067,7 +1067,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(statement_visits(ref e,request,stage)==visits+if(stage==0){1}else{16});
+        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30){1}else{16});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3107,6 +3107,8 @@ fn void initializer_probes(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] prices(i32 n){return [n,0];}pub fn i32 chosen(){let a=prices( /* keep named array call classification pending across several Engine steps */ 77);let copy=a;return copy[0];}",28).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let p=(b\"M\")[ /* keep the reference range classification pending across several Engine steps */ ..];return p[0] as i32;}",29).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn ref u8[] tail(ref u8[] p){return p[1..];}pub fn i32 chosen(){let p=tail( /* keep the reference call classification pending across several Engine steps */ ref b\"!M\");return p[0] as i32;}",29).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let r=[37+1;2];var a=[(1+2),r[1],35];a[0]+=1;return a[0]+a[1]+a[2];}",30).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=(([19,20,38]));return a[0]+a[1]+a[2];}",30).is_ok);same_heap(before);
 }
 
 pub fn void run(){

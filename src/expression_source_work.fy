@@ -84,6 +84,10 @@ pub fn Result<usize,errors::Error> array_operand(ref mut State w,ref mut Bank ba
     if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}let usize i=w.used-1;let usize depth=w.frames[i].depth;let usize start=w.cell_used;
     bank.arrays[i]=array_values::begin(at,depth,groups,expected,literal,binding,start);w.frames[i].phase=70;w.waiting=false;w.request=0;return .ok(0);
 }
+pub fn void array_declaration(ref mut State w,ref mut Bank bank,usize at,usize depth,usize groups,bool repeated,bool mutable){
+    bank.arrays[0]=array_values::declaration(at,depth,groups,repeated,mutable);
+    w.frames[0].phase=70;
+}
 fn Result<usize,errors::Error> load_call(ref State w,ref Bank bank,usize index,ref mut calls::State active){
     let calls::Frame f=bank.calls[index];calls::restore(active,f);let usize copied=names_into(bank,index,ref mut active.names)?;
     var usize row=0;while(row<8){active.arguments[row]=w.arguments[index*8+row];row+=1;}return .ok(0);
@@ -187,7 +191,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(w.frames[caller].phase==70){let usize environment=w.frames[caller].environment;var locals::Table active=locals::empty();
         if(environment==34){active=locals::snapshot(names);}else{let usize copied=names_into(bank,environment,ref mut active)?;}
         var array_values::Frame a=bank.arrays[caller];let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
-        if(done){w.frames[caller].left=a.value;w.frames[caller].phase=13;}
+        if(done){
+            if(a.declaration){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
+            w.frames[caller].left=a.value;w.frames[caller].phase=13;
+        }
         else if(a.request==1){a.request=0;w.token=tokens::begin(*s);w.lexing=true;}
         else if(a.request==4){a.request=0;bank.aggregate=aggregates::begin(*s,5);w.frames[caller].phase=71;}
         else if(a.request==3){a.request=0;let usize hidden=locals::declare(ref mut active,a.at,a.at,128+a.id,false)?;save_environment(bank,caller,ref active);}

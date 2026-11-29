@@ -3216,7 +3216,9 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter)?;
+        if(w.phase==30){
+            discard advance_array_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
+        }else{discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter)?;}
     }else if(w.request==5){
         let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
         let usize value=bind_inferred(p,names,signatures,name,w.value,w.target,w.mutable,w.terminator,result_type)?;
@@ -3275,6 +3277,9 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
     if(w.phase==24){
         if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(0);}
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        if(plan.kind==1 && plan.suffix==terminator){
+            return start_array_declaration(w,bank,plan.groups,false,result_type);
+        }
         if(plan.kind!=0 && plan.suffix==terminator){
             let usize value=array_grouped_initializer(source,s,p,names,signatures,name,0,0,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
             return semantic_work::resume(w,4,value,false);
@@ -3285,10 +3290,7 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
     if(w.phase==25 || w.phase==26){
         if(!aggregate_work::advance_syntax(source,names,ref mut bank.aggregate,meter)?){return .ok(0);}
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        if(w.phase==26){
-            let usize value=inferred_array_literal(source,s,p,names,signatures,name,plan.kind!=0,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
-            return semantic_work::resume(w,4,value,false);
-        }
+        if(w.phase==26){return start_array_declaration(w,bank,0,plan.kind!=0,result_type);}
         if(plan.suffix==91 || plan.suffix==46){w.phase=27;}
         else{bank.aggregate=aggregate_work::begin(*s,5);w.phase=26;}
         return .ok(0);
@@ -3301,6 +3303,30 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
     let usize special=lower_named_aggregate(source,s,p,names,signatures,name,shape,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
+}
+
+fn Result<usize,errors::Error> start_array_declaration(ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,usize groups,bool repeated,u8 result_type){
+    if(result_type==0 || w.terminator!=59){return .err(errors::make(3,w.begin));}
+    let usize at=w.begin;let usize depth=w.depth;let bool mutable=w.mutable;
+    w.expression=expression_work::begin(depth,1,0);
+    expression_work::array_declaration(ref mut w.expression,bank,at,depth,groups,repeated,mutable);
+    w.phase=30;
+    return .ok(0);
+}
+fn Result<usize,errors::Error> advance_array_declaration(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
+        if(w.expression.waiting){
+            discard complete_expression_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
+        }
+        return .ok(0);
+    }
+    let usize register=expression_work::prepared(ref w.expression)?;
+    let usize value=locals::declare(names,w.begin,w.end,register,w.mutable)?;
+    return semantic_work::resume(w,4,value,false);
 }
 
 fn aggregate_inference::Shape named_initializer_shape(ref ir::Program p,ref locals::Table names,

@@ -823,6 +823,23 @@ heap. Both completed Programs returned 77. Each test process exited 0 with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T140701652574Z/receipt.json`.
 
+### Resumable inferred array literal lowering
+
+Engine declarations reuse the array operand cursor for bare and grouped
+list and repeated literals. The cursor evaluates list cells in source order
+and a repeated filler once. List validation and copying advance one register
+per stage. The lexical binding is installed after the terminator is consumed.
+Array calls and copies keep the existing lowering paths. The compile
+candidate grows from 101,264 to 101,536 accounted bytes.
+
+Windows development and /O2 paused during list operand copying for both
+a mutable bare literal and a grouped literal. One step copied one register
+for one unit of finite compile Fuel without an SDK allocation attempt.
+Cancellation and deadline expiry registered no Program and restored the idle
+heap. Both completed Programs returned 77. Each test process exited 0 with
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T142451391936Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
