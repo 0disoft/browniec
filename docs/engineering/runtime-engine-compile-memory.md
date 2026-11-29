@@ -944,6 +944,22 @@ Both completed Programs returned 77 after mutation of the original.
 Both native processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T160316811913Z/receipt.json`.
 
+### Resumable projections from returned records
+
+The compiler pins the classified call boundary and subrecord range before
+argument lowering reuses the probe scratch. After the call and argument
+cleanup, it checks the returned owner and suffix position, then resumes the
+existing subrecord copy. The copy emits the temporary owner drop after the
+last read, before initializing and binding the independent destination. The
+heap candidate grows by 16 bytes to 107,240 bytes.
+
+Windows development and /O2 verified cancellation and deadline expiry
+during an argument scan and after the first read from a grouped call's
+returned record. Neither stop registered a Program or retained compile
+backing. Both completed Programs returned 77, and both test processes
+exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T161704656489Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

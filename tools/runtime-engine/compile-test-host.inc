@@ -161,7 +161,7 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         return candidate->f_15.f_0.f_6 != 0 && candidate->f_15.f_0.f_11 == 0 &&
             (field_phase == 6 || field_phase == 2) ? candidate->f_15.f_0.f_8 : 0;
     }
-    if(phase==32) {
+    if(phase==32 || phase==36) {
         /* Count token scans inside the captured CALL, after classification. */
         return candidate->f_14.f_0.data[0].f_21 && candidate->f_14.f_0.data[0].f_16==1
             ? candidate->f_14.f_0.data[0].f_0.f_0.f_6 : 0;

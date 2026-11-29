@@ -20,13 +20,13 @@ pub struct State { Plan result; lexer::State original; lexer::State look; lexer:
     usize spelling; usize width; usize local; usize target; usize record; usize path_depth; usize selected;
     usize prior; usize ordinal; usize leaves; usize leaf_depth; usize leaf_visits; usize visits;
     u8 mode; u8 phase; u8 kind; u8 tag; u8 open; u8 close; u8 resume; u8 lookup;
-    bool waiting; bool field_scan; bool scalar; bool done; }
+    bool waiting; bool field_scan; bool scalar; bool done; usize call_name; usize call_end; }
 fn Plan none(){return Plan{.groups=0,.record=0,.kind=0,.tag=0,.suffix=0};}
 pub fn State begin(lexer::State s,u8 mode){return State{.result=none(),.original=s,.look=s,.query=s,.field=s,.saved=s,
     .scan=tokens::begin(s),.name=names::begin(0,0,false),.location=locations::begin(0,0,32),.state=states::begin(0),
     .records=[0;16],.fields=[0;16],.groups=0,.left=0,.depth=0,.row=0,.compared=0,.spelling=0,.width=0,
     .local=64,.target=16,.record=32,.path_depth=0,.selected=0,.prior=0,.ordinal=0,.leaves=0,.leaf_depth=0,.leaf_visits=0,.visits=0,
-    .mode=mode,.phase=0,.kind=0,.tag=0,.open=0,.close=0,.resume=0,.lookup=0,.waiting=false,.field_scan=false,.scalar=false,.done=false};}
+    .mode=mode,.phase=0,.kind=0,.tag=0,.open=0,.close=0,.resume=0,.lookup=0,.waiting=false,.field_scan=false,.scalar=false,.done=false,.call_name=0,.call_end=0};}
 pub fn Result<Plan,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.original.begin));}return .ok(w.result);}
 fn Result<bool,errors::Error> finish(ref mut State w,bool valid){if(valid){w.result=Plan{.groups=w.groups,.record=w.record,.kind=w.kind,.tag=w.tag,.suffix=w.look.kind};}
     w.done=true;return .ok(true);}
@@ -98,7 +98,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     }
     if(w.phase==6){if(w.mode==1){
             if(s.kind==123){w.kind=1;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);}
-            if(s.kind==40 && w.local==64 && w.target<signatures.count && signatures.return_records[w.target]!=0){w.kind=3;w.record=signatures.return_records[w.target] as usize-1;w.saved=s;w.open=40;w.close=41;w.phase=10;return .ok(false);}
+            if(s.kind==40 && w.local==64 && w.target<signatures.count && signatures.return_records[w.target]!=0){w.kind=3;w.record=signatures.return_records[w.target] as usize-1;w.call_name=w.query.begin;w.saved=s;w.open=40;w.close=41;w.phase=10;return .ok(false);}
             if(!record_binding(table,w.local)){return finish(w,false);}let usize id=table.registers[w.local]-144;
             if(id>=16 || id>=p.records.count || p.record_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
             w.record=p.records.records[id] as usize;w.kind=2;w.phase=15;return .ok(false);}
@@ -109,7 +109,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     if(w.phase==10){w.depth=1;next(w,11,false);return .ok(false);}
     if(w.phase==11){if(s.kind==0){return .err(errors::make(2,s.begin));}if(s.kind==w.open){w.depth+=1;}else if(s.kind==w.close){w.depth-=1;}
         next(w,12,false);return .ok(false);}
-    if(w.phase==12){w.phase=if(w.depth==0){15}else{11};return .ok(false);}
+    if(w.phase==12){
+        if(w.depth==0 && w.mode==1 && w.kind==3){w.call_end=s.begin;}
+        w.phase=if(w.depth==0){15}else{11};return .ok(false);
+    }
     if(w.phase==15){if((w.mode==1 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
     if(w.phase==22 && w.mode==6){let bool valid=s.kind==59 && w.tag==0;return finish(w,valid);}
     if(w.phase==22){if(w.left==0){return finish(w,true);}if(s.kind!=41){return finish(w,false);}w.left-=1;next(w,15,false);return .ok(false);}

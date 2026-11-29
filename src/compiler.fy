@@ -3221,7 +3221,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
     }else if(w.request==4){
         if(w.phase==31 || w.phase==33){
             discard advance_clone_declaration(source,s,p,names,w,bank,meter)?;
-        }else if(w.phase==30 || w.phase==32){
+        }else if(w.phase==30 || w.phase==32 || w.phase==36){
             discard advance_aggregate_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
         }else{discard advance_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,bank,meter,record_widths)?;}
     }else if(w.request==5){
@@ -3262,10 +3262,8 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         if(plan.tag==0 && plan.suffix==terminator &&
             expr_depth<=signatures.semantic_depth && plan.groups<=signatures.semantic_depth-expr_depth){
             if(plan.kind==2){return start_record_copy(p,names,w,bank,plan.record,result_type,record_widths);}
-            if(bank.aggregate.path_depth==0){
-                if(plan.kind==1){return start_record_declaration(p,names,w,bank,plan,result_type,record_widths);}
-                if(plan.kind==3){return start_record_call(s,p,names,signatures,w,bank,plan,result_type,record_widths);}
-            }
+            if(plan.kind==3){return start_record_call(s,p,names,signatures,w,bank,plan,result_type,record_widths);}
+            if(plan.kind==1 && bank.aggregate.path_depth==0){return start_record_declaration(p,names,w,bank,plan,result_type,record_widths);}
         }
         if(plan.kind!=0 && plan.tag==0 && plan.suffix==terminator){
             let usize value=inferred_record(source,s,p,names,signatures,name,plan.record,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
@@ -3348,6 +3346,11 @@ fn Result<usize,errors::Error> advance_aggregate_declaration(ref u8[] source,ref
         return .ok(0);
     }
     let usize register=expression_work::prepared(ref w.expression)?;
+    if(w.phase==36){
+        if(register!=144+bank.clone.source || s.begin!=w.target){return .err(errors::make(5,w.begin));}
+        w.lexing=true;w.phase=35;
+        return .ok(0);
+    }
     let usize value=locals::declare(names,w.begin,w.end,register,w.mutable)?;
     return semantic_work::resume(w,4,value,false);
 }
@@ -3599,7 +3602,7 @@ fn Result<usize,errors::Error> start_array_call(ref mut lexer::State s,ref mut i
     let usize id=array_results::destination(signatures,target,tag,signatures.return_lengths[target],
         w.mutable,p,names.function,name_at)?;
     if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
-    return start_captured_declaration(s,names,w,bank,id,at,groups);
+    return start_captured_declaration(s,names,w,bank,id,at,groups,false);
 }
 
 fn Result<usize,errors::Error> start_record_call(ref mut lexer::State s,ref mut ir::Program p,
@@ -3608,20 +3611,30 @@ fn Result<usize,errors::Error> start_record_call(ref mut lexer::State s,ref mut 
     let usize at=w.begin;
     discard check_record_declaration(p,names,plan.record,w.terminator,result_type,at,record_widths)?;
     let usize target=bank.aggregate.target;
-    let usize id=record_results::destination(signatures,target,plan.record,w.mutable,p,names.function,bank.aggregate.query.begin)?;
-    return start_captured_declaration(s,names,w,bank,144+id,at,plan.groups);
+    let bool projected=bank.aggregate.path_depth!=0;
+    let usize root=signatures.return_records[target] as usize-1;
+    let usize id=record_results::destination(signatures,target,root,w.mutable,p,names.function,bank.aggregate.call_name)?;
+    if(projected){
+        // Argument continuations can reuse the probe bank. Pin the verified
+        // source offsets and copy range before starting the call.
+        bank.clone=clone_work::begin(7,id,plan.record,bank.aggregate.ordinal,0,names.function,w.mutable,true,at,at);
+        w.target=bank.aggregate.call_end;
+        w.token=lexer_work::begin(bank.aggregate.look);
+        w.pending=0;
+    }
+    return start_captured_declaration(s,names,w,bank,144+id,at,plan.groups,projected);
 }
 
 // The return slot stays private through argument evaluation and capture cleanup.
 fn Result<usize,errors::Error> start_captured_declaration(ref mut lexer::State s,ref locals::Table names,
-    ref mut semantic_work::State w,ref mut expression_work::Bank bank,usize destination,usize at,usize groups){
+    ref mut semantic_work::State w,ref mut expression_work::Bank bank,usize destination,usize at,usize groups,bool projected){
     let lexer::State open=bank.aggregate.saved;
     let usize target=bank.aggregate.target;
     let usize depth=w.depth+groups;
     *s=open;
     w.expression=expression_work::begin(depth,1,0);
-    expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,destination,at,groups);
-    w.phase=32;
+    expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,destination,at,groups,projected);
+    w.phase=if(projected){36}else{32};
     return .ok(0);
 }
 

@@ -100,11 +100,13 @@ pub fn Result<usize,errors::Error> captured(ref mut State w,ref mut Bank bank,re
     w.frames[i].phase=32;w.waiting=false;w.request=0;return .ok(0);
 }
 pub fn void captured_declaration(ref mut State w,ref mut Bank bank,ref locals::Table names,
-    lexer::State open,usize target,usize destination,usize at,usize groups){
+    lexer::State open,usize target,usize destination,usize at,usize groups,bool projected){
     let usize depth=w.frames[0].depth;
     var calls::State active=calls::begin(names,open,target,at,depth);
     save_call(w,bank,0,ref active);
     w.frames[0].phase=30;w.frames[0].slot=destination+1;w.frames[0].count=groups;
+    // A projected result returns at the first suffix token after CALL cleanup.
+    w.frames[0].kind=if(projected){46}else{0};
 }
 pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,ref mut locals::Table names){
     let Frame f=current(w);return names_into(bank,f.environment,names);
@@ -223,7 +225,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         save_call(w,bank,caller,ref active);
         if(done){
             w.frames[caller].left=calls::prepared(ref active)?;
-            w.frames[caller].phase=if(slot==0){13}else{33};
+            let bool projected=w.frames[caller].kind==46;
+            w.frames[caller].phase=if(slot==0){13}else if(projected){34}else{33};
         }
         else if(active.request==1){if(w.used>=34){return .err(errors::make(4,s.begin));}
             let usize depth=w.frames[caller].depth+1;let u8 tag=active.tag;let usize next=w.used;
