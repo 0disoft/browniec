@@ -612,6 +612,24 @@ calling the borrowed-result function from the scalar entry returned 77. Both
 native runs exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T075136544389Z/receipt.json`.
 
+### Resumable borrowed-return declaration and assignment analysis
+
+The origin pass retains the destination while it advances a declaration
+header, initializer or assignment value. After any explicit reference type
+prefix, the declaration header advances one token at a time. A declaration
+enters the binding table after its value completes, and an assignment updates
+its destination origin at the same boundary. A nested lexical block or
+branch restores the enclosing destination when it finishes. The synchronous
+walker shares the statement setup and completion rules.
+
+Windows development and /O2 verified cancellation while a declaration's
+initializer was inside a range and deadline expiry while an assignment was
+inside a range. The new declaration was still absent during its initializer,
+and both stops preserved the next Program ID and restored the idle heap
+and compile ledger. Resuming the assignment and executing the Program
+returned 77. Both profiles exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T080255263033Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its

@@ -206,54 +206,95 @@ fn Result<Value,errors::Error> selection(ref u8[] source,ref mut lexer::State s,
     }let usize close=punctuation(source,s,125,n.deadline)?;
     if(arms==0){return .err(errors::make(2,s.begin));}restore(n,ref output,count);result.live=result.live && test.live;return .ok(result);
 }
-fn Result<Value,errors::Error> declaration(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize keyword=next(source,s,n.deadline)?;var u8 tag=255;
+// 0 idle, 1 expression, 2 return, 3 declaration header, 4 initializer, 5 assignment.
+pub struct StatementTarget { usize begin; usize end; u8 tag; u8 kind; }
+fn StatementTarget empty_target(){return StatementTarget{.begin=0,.end=0,.tag=255,.kind=0};}
+
+fn Result<StatementTarget,errors::Error> declaration_target(ref u8[] source,ref mut lexer::State s,
+    bool reference_returns,usize deadline){
+    discard next(source,s,deadline)?;
+    var u8 tag=255;
     if(word(source,s,b"ref")){
-        let usize prefix=next(source,s,n.deadline)?;let bool writer=word(source,s,b"mut");if(writer){let usize access=next(source,s,n.deadline)?;}
-        let bool text=t.reference_returns && word(source,s,b"str");
-        tag=if(text){let usize text_word=next(source,s,n.deadline)?;0}else if(n.deadline==0){types::parse(source,s)?}else{type_parser::parse_until(source,s,n.deadline)?};
-        if(!text){let usize open=punctuation(source,s,91,n.deadline)?;let usize close=punctuation(source,s,93,n.deadline)?;}
+        discard next(source,s,deadline)?;
+        let bool writer=word(source,s,b"mut");
+        if(writer){discard next(source,s,deadline)?;}
+        let bool text=reference_returns && word(source,s,b"str");
+        tag=if(text){discard next(source,s,deadline)?;0}
+            else if(deadline==0){types::parse(source,s)?}else{type_parser::parse_until(source,s,deadline)?};
+        if(!text){
+            discard punctuation(source,s,91,deadline)?;
+            discard punctuation(source,s,93,deadline)?;
+        }
         if(writer){tag|=128;}
     }
-    var usize begin=s.begin;var usize end=s.end;
-    // All declarations enter the table, including scalar/owner shadowing names.
-    while(s.kind!=61 && s.kind!=0 && s.kind!=59){if(s.kind==2){begin=s.begin;end=s.end;}let usize token=next(source,s,n.deadline)?;}
-    let usize equal=punctuation(source,s,61,n.deadline)?;
-    var Value v=expression(source,s,t,summaries,n,depth,active)?;
-    if(tag!=255){if(v.tag!=tag){v.input=255;}v.tag=tag;}
-    let usize added=add(n,begin,end,v)?;return .ok(v);
+    return .ok(StatementTarget{.begin=s.begin,.end=s.end,.tag=tag,.kind=3});
 }
-// A statement owns any nested expression or lexical block it evaluates.
-fn Result<Value,errors::Error> advance_statement(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,Value prior){
-    if(s.kind==59){discard next(source,s,n.deadline)?;return .ok(prior);}
-    let bool enabled=active && prior.live;
-    var Value tail=unknown();
-    if(word(source,s,b"return")){
-        let usize at=s.begin;discard next(source,s,n.deadline)?;
-        let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
-        discard record(n,v,at,enabled)?;tail.live=false;
-    }else if(word(source,s,b"let") || word(source,s,b"var")){
-        let Value v=declaration(source,s,t,summaries,n,depth,enabled)?;
-        tail.live=prior.live && v.live;
+fn Result<usize,errors::Error> advance_declaration(ref u8[] source,ref mut lexer::State s,
+    usize deadline,ref mut StatementTarget target){
+    if(s.kind==61 || s.kind==0 || s.kind==59){
+        discard punctuation(source,s,61,deadline)?;
+        target.kind=4;
     }else{
-        var lexer::State look=lexer::snapshot(s);let usize local=find(source,n,ref look);
-        if(look.kind==2){discard next(source,ref mut look,n.deadline)?;}
-        if(local<64 && look.kind==61){
-            discard next(source,s,n.deadline)?;discard next(source,s,n.deadline)?;
-            let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
-            let u8 input=if(v.tag==n.tags[local]){v.input}else{255};
-            n.inputs[local]=input;
-            tail.live=prior.live && v.live;
-        }else{
-            let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
-            if(s.kind!=59){tail=v;}
-            tail.live=prior.live && v.live;
+        // Scalar and owner declarations also enter the table to shadow names.
+        if(s.kind==2){target.begin=s.begin;target.end=s.end;}
+        discard next(source,s,deadline)?;
+    }
+    return .ok(0);
+}
+fn Result<StatementTarget,errors::Error> begin_statement(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table t,ref Names n){
+    var StatementTarget target=empty_target();
+    if(word(source,s,b"return")){
+        target.kind=2;target.begin=s.begin;
+        discard next(source,s,n.deadline)?;
+    }else if(word(source,s,b"let") || word(source,s,b"var")){
+        return declaration_target(source,s,t.reference_returns,n.deadline);
+    }else{
+        target.kind=1;
+        if(s.kind==2){
+            var lexer::State look=lexer::snapshot(s);
+            let usize local=find(source,n,s);
+            discard next(source,ref mut look,n.deadline)?;
+            if(local<64 && look.kind==61){
+                target.kind=5;target.begin=local;
+                discard next(source,ref mut look,n.deadline)?;
+                *s=look;
+            }
         }
+    }
+    return .ok(target);
+}
+fn Result<Value,errors::Error> finish_statement(ref u8[] source,ref mut lexer::State s,
+    ref mut Names n,StatementTarget target,Value value,Value prior,bool active){
+    var Value tail=unknown();
+    if(target.kind==2){
+        discard record(n,value,target.begin,active && prior.live)?;
+        tail.live=false;
+    }else{
+        if(target.kind==4){
+            var Value bound=value;
+            if(target.tag!=255){
+                if(bound.tag!=target.tag){bound.input=255;}
+                bound.tag=target.tag;
+            }
+            discard add(n,target.begin,target.end,bound)?;
+        }else if(target.kind==5){
+            let usize local=target.begin;
+            let u8 input=if(value.tag==n.tags[local]){value.input}else{255};
+            n.inputs[local]=input;
+        }else if(s.kind!=59){tail=value;}
+        tail.live=prior.live && value.live;
     }
     if(s.kind==59){discard next(source,s,n.deadline)?;}
     return .ok(tail);
+}
+fn Result<Value,errors::Error> advance_statement(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,Value prior){
+    if(s.kind==59){discard next(source,s,n.deadline)?;return .ok(prior);}
+    var StatementTarget target=begin_statement(source,s,t,n)?;
+    while(target.kind==3){discard advance_declaration(source,s,n.deadline,ref mut target)?;}
+    let Value value=expression(source,s,t,summaries,n,depth,active && prior.live)?;
+    return finish_statement(source,s,n,target,value,prior,active);
 }
 fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
@@ -267,9 +308,9 @@ fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     n.count=count;return .ok(tail);
 }
 
-pub struct LexicalFrame { usize count; Value tail; bool active; bool returning; usize return_at; bool else_if; }
+pub struct LexicalFrame { usize count; Value tail; bool active; StatementTarget target; bool else_if; }
 fn LexicalFrame empty_frame(){
-    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.returning=false,.return_at=0,.else_if=false};
+    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.target=empty_target(),.else_if=false};
 }
 pub struct BranchWork {
     ExpressionWork test; Value joined;
@@ -281,20 +322,20 @@ fn BranchWork empty_branch(){
 }
 pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
-    bool returning; usize return_at; ExpressionWork return_value;
-    bool expression_pending; usize depth; LexicalFrame[32] blocks; BranchWork[32] branches;
+    StatementTarget target; ExpressionWork value;
+    usize depth; LexicalFrame[32] blocks; BranchWork[32] branches;
     u8[2048] before; u8[2048] output;
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
-        .tail=unknown(),.done=false,.statements=0,.returning=false,.return_at=0,.return_value=expression_work(),
-        .expression_pending=false,.depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
+        .tail=unknown(),.done=false,.statements=0,.target=empty_target(),.value=expression_work(),
+        .depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
         .before=[0;2048],.output=[0;2048]};
 }
 pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut BodyWork work){
     work.done=false;work.statements=0;work.tail=unknown();
-    work.returning=false;work.expression_pending=false;work.depth=0;work.branches[0].phase=0;
+    work.target=empty_target();work.depth=0;work.branches[0].phase=0;
     work.names.count=0;work.names.selected=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
     work.names.deadline=deadline;
@@ -318,22 +359,21 @@ fn Result<usize,errors::Error> enter_scope(ref u8[] source,ref mut lexer::State 
     discard check_depth(slot+1,token.begin)?;
     if(!else_if){discard punctuation(source,token,123,work.names.deadline)?;}
     let LexicalFrame frame=LexicalFrame{.count=work.names.count,.tail=work.tail,.active=active,
-        .returning=work.returning,.return_at=work.return_at,.else_if=else_if};
+        .target=work.target,.else_if=else_if};
     work.blocks[slot]=frame;
     work.depth=slot+1;work.tail=unknown();
     if(slot+1<32){work.branches[slot+1].phase=0;}
-    work.expression_pending=false;work.returning=false;
+    work.target=empty_target();
     return .ok(work.depth);
 }
 fn void operand_ready(ref mut BodyWork work,Value value){
-    work.return_value=ExpressionWork{.value=value,.phase=1,.range=false};
-    work.expression_pending=true;
+    work.value=ExpressionWork{.value=value,.phase=1,.range=false};
 }
 fn void leave_scope(ref mut BodyWork work,Value value){
     let usize slot=work.depth-1;
     let LexicalFrame parent=work.blocks[slot];
     work.names.count=parent.count;
-    work.depth=slot;work.tail=parent.tail;work.returning=parent.returning;work.return_at=parent.return_at;
+    work.depth=slot;work.tail=parent.tail;work.target=parent.target;
     operand_ready(work,value);
 }
 fn Result<usize,errors::Error> begin_branch(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work,bool selection){
@@ -397,7 +437,7 @@ fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::Sta
         return enter_scope(source,token,work,enabled,false);
     }
     if(branch.phase==3){
-        branch.joined=work.return_value.value;
+        branch.joined=work.value.value;
         var Origins output=snapshot(ref work.names);
         let Origins before=branch_origins(ref work.before,depth);
         restore(ref mut work.names,ref before,branch.count);
@@ -417,7 +457,7 @@ fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::Sta
         return .ok(0);
     }
     if(branch.phase==4 || branch.phase==7){
-        let Value arm=work.return_value.value;
+        let Value arm=work.value.value;
         if(arm.live){
             var Origins output=branch_origins(ref work.output,depth);
             collect(ref work.names,ref mut output,branch.count,!branch.joined.live);
@@ -462,8 +502,13 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         discard advance_branch(source,token,t,summaries,work,enabled)?;
         return .ok(false);
     }
-    if(work.expression_pending){
-        var ExpressionWork value=work.return_value;
+    if(work.target.kind==3){
+        let usize deadline=work.names.deadline;
+        discard advance_declaration(source,token,deadline,ref mut work.target)?;
+        return .ok(false);
+    }
+    if(work.target.kind!=0){
+        var ExpressionWork value=work.value;
         if(value.phase==0 && token.kind==123){
             discard enter_scope(source,token,work,enabled,false)?;
             return .ok(false);
@@ -474,39 +519,13 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
             return .ok(false);
         }
         if(advance_expression(source,token,t,summaries,ref mut work.names,depth,enabled,ref mut value)?){
-            if(work.returning){
-                let usize at=work.return_at;
-                discard record(ref mut work.names,value.value,at,enabled)?;
-                work.tail=Value{.tag=255,.input=255,.live=false};
-            }else{
-                var Value tail=if(token.kind==59){unknown()}else{value.value};
-                tail.live=work.tail.live && value.value.live;
-                work.tail=tail;
-            }
-            if(token.kind==59){discard next(source,token,work.names.deadline)?;}
-            work.expression_pending=false;work.returning=false;work.statements+=1;
+            let StatementTarget target=work.target;
+            let Value prior=work.tail;
+            let Value tail=finish_statement(source,token,ref mut work.names,target,value.value,prior,active)?;
+            work.tail=tail;work.target=empty_target();work.statements+=1;
         }
-        work.return_value=value;
+        work.value=value;
         return .ok(false);
-    }
-    if(word(source,token,b"return")){
-        work.return_at=token.begin;
-        discard next(source,token,work.names.deadline)?;
-        work.return_value=expression_work();work.returning=true;work.expression_pending=true;
-        return .ok(false);
-    }
-    if(token.kind==123){
-        discard enter_scope(source,token,work,enabled,false)?;
-        return .ok(false);
-    }
-    if(word(source,token,b"if") || word(source,token,b"switch")){
-        var lexer::State look=lexer::snapshot(token);
-        discard next(source,ref mut look,work.names.deadline)?;
-        if(look.kind==40){
-            let bool selection=word(source,token,b"switch");
-            discard begin_branch(source,token,work,selection)?;
-            return .ok(false);
-        }
     }
     if(token.kind==125 || token.kind==0){
         discard punctuation(source,token,125,work.names.deadline)?;
@@ -519,9 +538,13 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         work.done=true;
         return .ok(true);
     }
-    let Value prior=work.tail;
-    let Value tail=advance_statement(source,token,t,summaries,ref mut work.names,depth,active,prior)?;
-    work.tail=tail;work.statements+=1;
+    if(token.kind==59){
+        discard next(source,token,work.names.deadline)?;
+        work.statements+=1;
+    }else{
+        let StatementTarget target=begin_statement(source,token,t,ref work.names)?;
+        work.target=target;work.value=expression_work();
+    }
     return .ok(false);
 }
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t,ref u8[] summaries,
