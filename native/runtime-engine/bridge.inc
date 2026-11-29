@@ -14,7 +14,7 @@ static uint32_t finish(bc_engine *e,bc_engine_ticket ticket,uint32_t result){
  /* Admission already authenticated this synchronous no-callback operation.
     No second lock acquisition can strand an already committed operation. */
  if((uint64_t)GetCurrentThreadId()!=ticket.owner.thread){return 10;}
- uint32_t s=B3(&e->f_0,&e->f_9,&e->f_10,&e->f_12,&e->f_11,ticket.owner.thread,ticket.owner.lifetime,ticket.epoch);
+ uint32_t s=B3(&e->f_0,&e->f_9,&e->f_10,&e->f_12,&e->f_11,&e->f_13,ticket.owner.thread,ticket.owner.lifetime,ticket.epoch);
  return s?s:result;
 }
 static void reset_closed(bc_engine *e,uint32_t operation,uint32_t status){
@@ -30,8 +30,8 @@ static int compile_has_input(const bc_engine *e){
 }
 uint32_t bc_runtime_engine_step_compile(void *raw,uintptr_t id){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
- s=compile_has_input(e) ? B55(&e->f_0,&e->f_1,&e->f_9,&e->f_12,&e->f_11,&e->f_8,id)
-                 : B42(&e->f_0,&e->f_1,&e->f_9,&e->f_10,&e->f_11,id);
+ s=compile_has_input(e) ? B55(&e->f_0,&e->f_1,&e->f_9,&e->f_12,&e->f_11,&e->f_13,&e->f_8,id)
+                 : B42(&e->f_0,&e->f_1,&e->f_9,&e->f_10,&e->f_11,&e->f_13,id);
  return finish(e,ticket,s);
 }
 uint32_t bc_runtime_engine_begin_compile(void *raw,void *incoming,uintptr_t limit,uintptr_t deadline,uint32_t output){
@@ -46,8 +46,8 @@ uint32_t bc_runtime_engine_begin_compile_input(void *raw,void *incoming,uintptr_
 uint32_t bc_runtime_engine_end_compile(void *raw,uintptr_t id,uint32_t detach){
  bc_engine *e=raw;bc_abi_thread_identity id_owner;uint32_t s=bc_abi_guard_enter(&id_owner);if(s)return s;
  s=B18(&e->f_0,id_owner.thread,id_owner.lifetime);
- if(!s)s=compile_has_input(e) ? B56(&e->f_0,&e->f_9,&e->f_12,&e->f_11,id,detach!=0)
-                     : B45(&e->f_0,&e->f_9,&e->f_10,&e->f_11,id,detach!=0);
+ if(!s)s=compile_has_input(e) ? B56(&e->f_0,&e->f_9,&e->f_12,&e->f_11,&e->f_13,id,detach!=0)
+                     : B45(&e->f_0,&e->f_9,&e->f_10,&e->f_11,&e->f_13,id,detach!=0);
  uint32_t end=bc_abi_guard_leave(id_owner);return end?end:s;
 }
 uint32_t bc_runtime_engine_advance_compile_literals(void *meta,const void *selected,void *raw,void *candidate,void *meter,uint32_t collecting){
@@ -132,6 +132,14 @@ uint32_t bc_runtime_engine_finish_output_proof(void *raw,const void *snapshot,ui
  bc_compile_candidate *work=raw;
  return B62(&work->f_0,&work->f_10,work->f_11.f_0,snapshot,deadline,fuel,outgoing,failure,plan,emits!=0);
 }
+/* Both addresses refer to initialized vectors of the reviewed Program.output type. */
+void bc_runtime_engine_exchange_compile_output(void *staging,void *outgoing){
+ typedef __typeof__(((bc_engine_program *)0)->f_5) bc_output_program_vector;
+ bc_output_program_vector *source=staging,*target=outgoing;
+ const bc_output_program_vector previous=*source;
+ *source=*target;
+ *target=previous;
+}
 uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw){
  bc_compile_candidates *storage=raw;
  const size_t size=sizeof(bc_compile_candidate),align=_Alignof(bc_compile_candidate);
@@ -191,7 +199,7 @@ static uint32_t call_with_input(void *raw,uint32_t operation,uintptr_t id,uintpt
  s=B2(&e->f_0,owner.thread,owner.lifetime);
  if(s==8||s==14){
   s=B8(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,
-       &e->f_9,&e->f_10,&e->f_12,&e->f_11,owner.thread,owner.lifetime,operation,id,argument);
+       &e->f_9,&e->f_10,&e->f_12,&e->f_11,&e->f_13,owner.thread,owner.lifetime,operation,id,argument);
   reset_closed(e,operation,s);uint32_t end=bc_abi_guard_leave(owner);return end?end:s;
  }
  if(!s){ticket.owner=owner;ticket.epoch=e->f_0.f_3;}

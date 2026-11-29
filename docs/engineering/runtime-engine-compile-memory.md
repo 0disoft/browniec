@@ -728,8 +728,7 @@ After execution scratch and CALL capture planning, an output compile job
 retains the queue and visited set for the verified IR. Each call visits at
 most 16 instructions and charges one compile Fuel per visit. Conditional
 branches still visit both successors, and calls still enqueue the callee.
-The result is sealed before final Program retention. The final retention
-and publication step still runs synchronously.
+The result is sealed before final Program retention.
 
 Windows development and /O2 verified a yield after the first reachability
 batch with Program ID 0 and no SDK allocation attempts. Cancellation and
@@ -754,6 +753,22 @@ deadline expiry after a planning batch, Program ID 0, exact idle heap
 restoration and zero live SDK allocations at process exit. Fixed compile-work
 backing grew by 1,600 bytes to 121,280 bytes. Local receipt:
 `build/runtime-engine/20261129T022720361357Z/receipt.json`.
+
+### Staged output Program registration
+
+The retention step builds an owning Program in a private Engine slot. The
+compile ledger holds the two new vector backings and the transferred literal
+image until the next step. Registration checks the deadline and consumes that
+same owner, with no new SDK allocation. Cancellation, expiry and poison
+settlement release the private owner with the rest of the compile job. The
+fixed-width snapshot and IR copies within the retention step remain synchronous.
+
+Windows development and /O2 checked that staged storage increased observed SDK
+heap bytes by exactly the two vector backings while Program ID and registered
+bytes stayed zero. Cancellation and deadline expiry restored the idle heap.
+Configured project registration allocated nothing and transferred the charge
+out of compile storage. Both profiles exited with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T023959956063Z/receipt.json`.
 
 ## Engine-owned project compile
 

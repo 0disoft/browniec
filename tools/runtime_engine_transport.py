@@ -84,7 +84,8 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(61,2)==field_type(c['compileOutputProofType'],0)
     assert arg(61,3)==field_type(c['compileOutputProofType'],1)
     assert arg(59,1)==arg(61,1)==arg(62,1)==c['compileProofImageType']
-    assert arg(62,6)==field_type(c['programType'],5)
+    assert arg(62,6)==field_type(c['programType'],5)==field_type(c['engineType'],13)
+    assert all(arg(n,i)==arg(62,6) for n,i in [(3,5),(8,12),(42,5),(45,4),(55,5),(56,4)])
     for binding, index in [(49,15),(59,4),(62,5)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
@@ -124,7 +125,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(40,1)==c['programVectorType'] and arg(40,3)==arg(40,4)==c['outputVectorType']
     c['policyVectorType']=field_type(c['engineType'],8)
     c['policyType']=vector_element(c['policyVectorType'])
-    assert arg(37,0)==arg(55,5)==c['policyVectorType']
+    assert arg(37,0)==arg(55,6)==c['policyVectorType']
     c['pendingMetaType']=arg(26,2)
     c['cursorType']=field_type(c['pendingMetaType'],0)
     c['outputCopyType']=field_type(c['cursorType'],2)
