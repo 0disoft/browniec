@@ -10,14 +10,15 @@ import locals as locals;
 import array_source as arrays;
 import errors as errors;
 import metadata_budget as budget;
-// Annotated declarations and ordinary scalar/void returns. Unsupported forms
+// Local declarations and ordinary scalar/void returns. Unsupported forms
 // request an explicit legacy child outside this allowance; no operand is replayed.
 pub struct State { lexer::State start; tokens::State token; annotations::State annotation;
     expressions::State expression; usize depth; usize at; usize begin; usize end; usize target;
     usize value; usize row; usize pending; u8 kind; u8 phase; u8 request;
     u8 tag; u8 terminator; bool mutable; bool lexing; bool typing; bool evaluating;
     bool stopped; bool done; }
-// kind 0 legacy, 1 ordinary statement, 2 scalar return, 3 void return.
+// kind 0 legacy, 1 ordinary statement, 2 scalar return, 3 void return,
+// 4 Engine statement with inferred-initializer support.
 pub fn State begin(lexer::State token,u8 kind,u8 tag,u8 terminator,usize depth){
     return State{.start=token,.token=tokens::begin(token),.annotation=annotations::begin(token),
         .expression=expressions::begin(depth,1,tag),.depth=depth,.at=token.begin,.begin=0,.end=0,.target=0,
@@ -40,12 +41,18 @@ pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value
     if(w.done || request==0 || request!=w.request){return .err(errors::make(5,w.at));}
     w.request=0;
     if(request==1){return expressions::resume(ref mut w.expression,value);}
-    if(request!=2){return .err(errors::make(5,w.at));}
+    if(request!=2 && request!=4 && request!=5){return .err(errors::make(5,w.at));}
     w.value=value;w.stopped=stopped;w.done=true;return .ok(value);
 }
 // Header preparation remains an explicit child without enlarging semantic State.
 pub fn Result<usize,errors::Error> resume_header(ref mut State w,usize begin,usize end){
     if(w.done || w.request!=3){return .err(errors::make(5,w.at));}w.begin=begin;w.end=end;w.request=0;return .ok(begin);
+}
+pub fn Result<usize,errors::Error> start_inferred(ref mut State w,usize begin,usize end,usize before){
+    if(w.done || w.request!=4){return .err(errors::make(5,w.at));}
+    w.begin=begin;w.end=end;w.target=before;w.request=0;
+    evaluate(w,18);
+    return .ok(begin);
 }
 // The owning operand service has either installed a continuation or resumed it.
 pub fn Result<usize,errors::Error> continue_operand(ref mut State w){
@@ -72,7 +79,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(word(source,s,b"let") || word(source,s,b"var")){w.mutable=word(source,s,b"var");return take(w,s,0,10);}
         return legacy(w,s);
     }
-    if(phase==10){if(!typed(source,s)){return legacy(w,s);}
+    if(phase==10){if(!typed(source,s)){
+            if(w.kind==4){w.request=4;return .ok(false);}
+            return legacy(w,s);
+        }
         w.at=s.begin;w.annotation=annotations::begin(*s);w.typing=true;w.phase=11;return .ok(false);}
     if(phase==11){if(s.kind==91){return legacy(w,s);}
         if(signatures.semantic_depth<2 && types::tagged(w.tag)){return .err(errors::make(4,w.at));}
@@ -91,6 +101,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==15){if(w.mutable){w.target=ir::slot(p,w.tag,w.begin)?;}else{w.target=value;}w.phase=16;return .ok(false);}
     if(phase==16){if(w.mutable){let usize stored=ir::raw(p,18,w.target,value,0,w.begin)?;}w.phase=17;return .ok(false);}
     if(phase==17){w.value=locals::declare(names,w.begin,w.end,w.target,w.mutable)?;w.done=true;return .ok(true);}
+    if(phase==18){let u8 terminator=w.terminator;return take(w,s,terminator,19);}
+    if(phase==19){w.request=5;return .ok(false);}
     if(phase==30){if(w.kind==3){if(s.kind!=59){return .err(errors::make(3,s.begin));}return take(w,s,0,34);}
         evaluate(w,31);return .ok(false);}
     if(phase==31){

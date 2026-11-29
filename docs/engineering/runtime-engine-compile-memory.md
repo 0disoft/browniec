@@ -721,6 +721,24 @@ Fuel unit with zero SDK allocation attempts. Each completed Program
 returned 77. Both processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T122939221018Z/receipt.json`.
 
+### Resumable inferred scalar initializers
+
+With a deadline or finite compile Fuel, the Engine advances ordinary inferred
+initializers through the same expression cursor used by annotated
+declarations. It shares the existing declaration classifier and binding
+checks, derives the type from the completed value, and installs the binding
+after consuming the terminator. The compile candidate stays at 99,960 bytes.
+Declaration headers and initializer classification still run synchronously,
+as does specialized lowering for conditional, aggregate and reference values.
+
+Windows development and /O2 verified cancellation and expiry during
+inferred initializers in a function body and a `for` header. Neither stop
+registered a Program, and both restored the idle heap. Each tested advance
+spent one unit of finite Fuel with zero SDK allocation attempts. Both
+completed Programs returned 77. Both processes exited 0 with zero live SDK
+allocations.
+Local receipt: `build/runtime-engine/20261129T124110967122Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

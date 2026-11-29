@@ -1887,6 +1887,18 @@ fn Result<usize,errors::Error> inferred_declaration(ref u8[] source,ref mut lexe
     ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
     bool mutable,u8 terminator,u8 result_type,usize expr_depth,usize structure,ref mut loops::State loop_state){
     let inference::Header name=inference::header(source,s,table)?;
+    let usize special=inferred_special(source,s,p,table,signatures,name,mutable,terminator,result_type,expr_depth,structure,loop_state)?;
+    if(special!=64){return .ok(special);}
+    let usize before=p.count;
+    let usize value=expression(source,s,p,table,signatures,1,expr_depth,0,result_type,structure,loop_state)?;
+    let usize end=lexer::punctuation(source,s,terminator)?;
+    return bind_inferred(p,table,signatures,name,value,before,mutable,terminator,result_type);
+}
+
+fn Result<usize,errors::Error> inferred_special(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    inference::Header name,bool mutable,u8 terminator,u8 result_type,usize expr_depth,
+    usize structure,ref mut loops::State loop_state){
     let arm_syntax::Conditional conditional=arm_syntax::conditional_atom(source,s)?;
     if(conditional.valid && conditional.suffix==terminator){
         return conditional_initializer(source,s,p,table,signatures,name,mutable,terminator,result_type,expr_depth,structure,loop_state);
@@ -1924,9 +1936,11 @@ fn Result<usize,errors::Error> inferred_declaration(ref u8[] source,ref mut lexe
     if(shape.length!=0){
         return array_initializer(source,s,p,table,signatures,name,shape.element,shape.length,mutable,terminator,result_type,expr_depth,structure,loop_state);
     }
-    let usize before=p.count;
-    let usize value=expression(source,s,p,table,signatures,1,expr_depth,0,result_type,structure,loop_state)?;
-    let usize end=lexer::punctuation(source,s,terminator)?;
+    return .ok(64);
+}
+
+fn Result<usize,errors::Error> bind_inferred(ref mut ir::Program p,ref mut locals::Table table,
+    ref functions::Table signatures,inference::Header name,usize value,usize before,bool mutable,u8 terminator,u8 result_type){
     if(signatures.scalar_host_calls && value<128 && p.types[value]==14){
         if(mutable || terminator!=59 || result_type==0 || !host_source::fresh_bytes(p,before,value)){
             return .err(errors::make(3,name.begin));
@@ -3164,8 +3178,31 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let usize end=s.end;
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
+    }else if(w.request==4){
+        discard prepare_inferred_work(source,s,p,names,signatures,result_type,depth,flow,w,deadline,fuel)?;
+    }else if(w.request==5){
+        let inference::Header name=inference::Header{.begin=w.begin,.end=w.end};
+        let usize value=bind_inferred(p,names,signatures,name,w.value,w.target,w.mutable,w.terminator,result_type)?;
+        discard semantic_work::resume(w,5,value,false)?;
     }
     return .ok(w.done);
+}
+
+fn Result<usize,errors::Error> prepare_inferred_work(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize depth,ref mut loops::State flow,ref mut semantic_work::State w,
+    usize deadline,ref mut usize fuel){
+    let u8 terminator=w.terminator;
+    let usize expr_depth=w.depth;
+    if(!inference::follows(source,s)?){
+        *s=w.start;
+        let usize value=statement(source,s,p,names,signatures,terminator,result_type,expr_depth,depth,flow,deadline,fuel)?;
+        return semantic_work::resume(w,4,value,false);
+    }
+    let inference::Header name=inference::header(source,s,names)?;
+    let usize special=inferred_special(source,s,p,names,signatures,name,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
+    if(special!=64){return semantic_work::resume(w,4,special,false);}
+    return semantic_work::start_inferred(w,name.begin,name.end,p.count);
 }
 
 // Scalar/void returns resume expression, terminator, reverse cleanup and RETURN
@@ -4379,7 +4416,7 @@ fn Result<bool,errors::Error> advance_module_semantic(ref u8[] source,ref functi
         else if(reference_calls::result(signatures,f)){12}else{record_results::context(code,f)};
     let usize depth=body_work::current(cursor).depth;
     if(work.phase!=20){
-        let u8 kind=if(request==2){return_work_kind(signatures,code,f,result)}else{1};
+        let u8 kind=if(request==2){return_work_kind(signatures,code,f,result)}else if(signatures.scalar_host_calls){1}else{4};
         let u8 expected=if(request==2){result}else{0};
         work.semantic=semantic_work::begin(*token,kind,expected,59,0);
         work.phase=20;
