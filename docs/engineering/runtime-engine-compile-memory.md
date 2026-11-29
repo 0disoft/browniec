@@ -649,6 +649,25 @@ returned the compile storage. A CALL in an unreachable post was rejected.
 The valid loop returned 77, and both processes exited 0 with zero live SDK
 allocations. Local receipt: `build/runtime-engine/20261129T112347927976Z/receipt.json`.
 
+### Resumable grouped scalar targets in for-loop post clauses
+
+With a deadline or finite compile Fuel, the Engine scans the opening
+parentheses, scalar name, closing parentheses and assignment operator
+with the existing token continuation. Each dispatch advances the token
+scan once, including across comments. The target retains the original
+name offset and accepts up to 32 groups. Once the operator is known, the
+existing scalar assignment cursor checks the operand and delimiter in
+both pre-body validation and replay. The compile candidate grows from
+99,224 to 99,240 accounted bytes. Selector targets and other statement
+forms still use synchronous lowering.
+
+Windows development and /O2 verified one Fuel unit per operand advance
+under a finite budget, a loop result of 77, and CALL rejection when the
+loop body cannot reach the post clause. Cancellation and deadline expiry
+during validation and replay both registered no Program and returned the
+compile storage. Both processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T113631574416Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

@@ -1016,8 +1016,12 @@ fn Result<usize,u8> pending_body_token_scan(bool replay){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> pending_post_operand(u8 request){
-    let ref u8[] source=b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;i+=(1+0+0+0+0)){n=n+1;}return n;}";
+fn Result<usize,u8> pending_post_operand(u8 request,bool grouped){
+    let ref u8[] source=if(grouped){
+        b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;((/* grouped target */i))+=(1+0+0+0+0)){n=n+1;}return n;}"
+    }else{
+        b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;i+=(1+0+0+0+0)){n=n+1;}return n;}"
+    };
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
@@ -1069,8 +1073,12 @@ fn Result<usize,u8> pending_post_operand(u8 request){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> rejected_post_call(){
-    let ref u8[] source=b"module app;fn i32 next(){return 1;}pub fn i32 chosen(){for(var i32 i=0;false;i=next()){return 1;}return 77;}";
+fn Result<usize,u8> rejected_post_call(bool grouped){
+    let ref u8[] source=if(grouped){
+        b"module app;fn i32 next(){return 1;}pub fn i32 chosen(){for(var i32 i=0;false;((i))=next()){return 1;}return 77;}"
+    }else{
+        b"module app;fn i32 next(){return 1;}pub fn i32 chosen(){for(var i32 i=0;false;i=next()){return 1;}return 77;}"
+    };
     var engine::Engine e=created()?;
     let Heap idle=heap();
     let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
@@ -3079,9 +3087,12 @@ pub fn void run(){
     assert(pending_post_rewind().is_ok);same_heap(ref before);
     assert(pending_body_token_scan(false).is_ok);same_heap(ref before);
     assert(pending_body_token_scan(true).is_ok);same_heap(ref before);
-    assert(pending_post_operand(8).is_ok);same_heap(ref before);
-    assert(pending_post_operand(9).is_ok);same_heap(ref before);
-    assert(rejected_post_call().is_ok);same_heap(ref before);
+    assert(pending_post_operand(8,false).is_ok);same_heap(ref before);
+    assert(pending_post_operand(9,false).is_ok);same_heap(ref before);
+    assert(pending_post_operand(8,true).is_ok);same_heap(ref before);
+    assert(pending_post_operand(9,true).is_ok);same_heap(ref before);
+    assert(rejected_post_call(false).is_ok);same_heap(ref before);
+    assert(rejected_post_call(true).is_ok);same_heap(ref before);
     assert(pending_void_body_finish().is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);
