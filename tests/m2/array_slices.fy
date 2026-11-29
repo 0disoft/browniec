@@ -11,10 +11,10 @@ fn owners::Token token(Result<owners::Token, owners::Error> r) {
     return switch (r) { case .ok(v): { v } case .err(_): { assert(false); owners::Token { .slot = 16, .generation = 0 } } };
 }
 fn usize size(Result<usize, owners::Error> r) { return switch(r) { case .ok(v): { v } case .err(_): { assert(false); 0 } }; }
-fn bool token_error(Result<usize, owners::Error> result) {
+fn bool cleanup_error(Result<usize, owners::Error> result, bool token) {
     return switch (result) {
         case .ok(_): { false } case .err(e): { switch (e) {
-            case .Token: { true } case .Owners: { false } case .State: { false }
+            case .Token: { token } case .Owners: { false } case .State: { !token }
             case .Type: { false } case .Length: { false } case .Metadata: { false }
             case .Overflow: { false } case .Quota: { false } case .Bounds: { false }
             case .Alignment: { false } case .Value: { false }
@@ -181,14 +181,14 @@ fn void bad_metadata_and_short_backing_fail_without_partial_cleanup() {
     // Reusing the owner proof still rejects a stale root in a later row as Token.
     pool.slots[second.slot].view.root.generation+=1;
     pool.slots[second.slot].lease.root.generation+=1;
-    assert(token_error(slices::inspect_cleanup(ref pool,ref table,8)));
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,8),true));
     pool.slots=before.slots;
 
     // A stale first root wins over a bad table, as it did in singleton lookup.
     pool.slots[first.slot].view.root.generation+=1;
     pool.slots[first.slot].lease.root.generation+=1;
     table.depth=17;
-    assert(token_error(slices::inspect_cleanup(ref pool,ref table,8)));
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,8),true));
     pool.slots=before.slots;table.depth=locked.depth;
     let owners::ReadLease old=pool.slots[first.slot].lease; assert(owners::end_read(ref mut table,old,8).is_ok);
     let owners::ReadLease fresh=switch(owners::begin_read(ref mut table,a,8)) { case .ok(v): { v } case .err(_): { assert(false); old } };
@@ -196,6 +196,33 @@ fn void bad_metadata_and_short_backing_fail_without_partial_cleanup() {
     // Native caller fault injection is explicitly repaired; stale pool cannot end fresh.
     assert(owners::end_read(ref mut table,fresh,8).is_ok); table.slots[a.slot].read_generation=old.generation; table.slots[a.slot].reading=true;
     assert(size(slices::clear(ref mut pool,ref mut table,8))==2 && owners::clear(ref mut table,8).is_ok);
+}
+
+@test
+fn void writer_peer_conflicts_preserve_descriptor_error_order() {
+    var u8[16] data = [0;16];
+    var owners::Table table = owners::empty(16);
+    var slices::Pool pool = slices::empty();
+    let owners::Token root = create(ref mut table,10,2,65,ref mut data);
+    let owners::Token other = create(ref mut table,10,2,66,ref mut data);
+    let slices::Ticket writer = ticket(slices::open_exclusive(ref mut pool,ref mut table,root,0,2,16));
+    let slices::Ticket reader = ticket(slices::open(ref mut pool,ref mut table,other,0,2,16));
+    let slices::Slot saved_reader = pool.slots[reader.slot];
+    let slices::Slot saved_writer = pool.slots[writer.slot];
+    pool.slots[15] = saved_writer;
+    pool.slots[reader.slot].lease.root = root;
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,16),false));
+    pool.slots[15].exclusive = false;
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,16),false));
+    pool.slots[15].view.root.generation += 1;
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,16),true));
+    pool.slots[15].view.root = root;
+    pool.slots[writer.slot].lease.root = other;
+    assert(cleanup_error(slices::inspect_cleanup(ref pool,ref table,16),true));
+    pool.slots[writer.slot] = saved_writer;
+    pool.slots[reader.slot] = saved_reader;
+    slices::initialize_slot(ref mut pool,15,16);
+    assert(size(slices::clear(ref mut pool,ref mut table,16)) == 2);
 }
 
 @test

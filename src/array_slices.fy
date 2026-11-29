@@ -33,12 +33,42 @@ fn owners::WriteLease writer(ref Slot entry) {
 // Validate all retained sessions and descriptors before changing either table.
 fn Result<usize, owners::Error> validate(ref Pool pool, ref owners::Table table, usize capacity) {
     var usize count = 0;
+    var bool roots_indexed = false;
+    var usize duplicate_roots = 0;
+    let usize one = 1;
     var usize i = 0;
     while (i < 16) {
         count += inspect_cleanup_slot(pool, table, capacity, i, count != 0)?;
+        let ref Slot entry = ref pool.slots[i];
+        if (entry.exclusive) {
+            if (!roots_indexed) {
+                duplicate_roots = duplicate_live_roots(pool, table);
+                roots_indexed = true;
+            }
+            if ((duplicate_roots & (one << entry.view.root.slot)) != 0) { return .err(.State); }
+        }
         i += 1;
     }
     return .ok(count);
+}
+// Match raw live peer identities, even if a peer's descriptor will fail later.
+// A validated writer can only match the current generation of its owner slot.
+fn usize duplicate_live_roots(ref Pool pool, ref owners::Table table) {
+    var usize seen = 0;
+    var usize duplicates = 0;
+    let usize one = 1;
+    var usize i = 0;
+    while (i < 16) {
+        let ref Slot entry = ref pool.slots[i];
+        let owners::Token root = entry.view.root;
+        if (entry.live && root.slot < 16 && table.slots[root.slot].generation == root.generation) {
+            let usize bit = one << root.slot;
+            duplicates |= seen & bit;
+            seen |= bit;
+        }
+        i += 1;
+    }
+    return duplicates;
 }
 // The first live descriptor proves the table after checking root identity.
 // Later descriptors reuse that proof while the table and capacity are pinned.
@@ -59,14 +89,6 @@ fn Result<usize, owners::Error> inspect_cleanup_slot(ref Pool pool,
         discard owners::exclusive_length(table, ref lease, capacity)?;
     } else {
         discard owners::leased_length(table, entry.lease, ref entry.view, capacity)?;
-    }
-    if (entry.exclusive) {
-        var usize other = 0;
-        while (other < 16) {
-            if (other != index && pool.slots[other].live &&
-                same_root(pool.slots[other].view.root, entry.view.root)) { return .err(.State); }
-            other += 1;
-        }
     }
     return .ok(1);
 }
