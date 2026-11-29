@@ -668,6 +668,23 @@ during validation and replay both registered no Program and returned the
 compile storage. Both processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T113631574416Z/receipt.json`.
 
+### Resumable control expressions
+
+With a deadline or finite compile Fuel, the Engine advances the conditions
+of `if`, `while`, and `for` and the subject of `switch` through the same
+expression cursor used for post-clause assignments. The cursor and expression
+bank are shared, so the compile candidate stays at 99,240 bytes. Each
+expression advance keeps the existing one-unit Fuel charge. The control
+frame resumes with the completed value, then performs its existing type and
+delimiter checks. Legacy semantic children can still complete synchronously.
+
+Windows development and /O2 verified all four paths. Cancelling or expiring
+during the expression registered no Program and returned the compile
+storage. An operand advance made zero SDK allocation attempts and charged
+one unit under finite Fuel. Each completed Program returned 77. Both native
+processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T115402188831Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

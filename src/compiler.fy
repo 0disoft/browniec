@@ -3862,7 +3862,7 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
 }
 pub struct PostAssignment {
     ScalarStore store; usize binding; usize old;
-    lexer::State token; expression_work::State operand;
+    lexer::State token;
     usize root_at; usize groups;
 }
 pub struct BodyProgress {
@@ -3870,7 +3870,7 @@ pub struct BodyProgress {
     bool preparing; source_origins::Work origins;
     u8 aggregate_phase; struct_scan::State records; usize aggregate_cursor;
     bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
-    PostRewind post; PostAssignment replay;
+    PostRewind post; PostAssignment replay; expression_work::State operand;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
@@ -3878,7 +3878,8 @@ pub fn BodyProgress begin_module_bodies(){
         .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
         .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
         .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
-            .binding=0,.old=0,.token=lexer::empty(),.operand=expression_work::begin(0,1,0),.root_at=0,.groups=0}};
+            .binding=0,.old=0,.token=lexer::empty(),.root_at=0,.groups=0},
+        .operand=expression_work::begin(0,1,0)};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress,ref body_work::State cursor){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing) ||
@@ -3933,6 +3934,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
+    }else if(control_operand(cursor.request) && (deadline!=0 || *fuel!=metadata_budget::unlimited())){
+        advance_control_operand(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else{
         advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
     }){
@@ -4260,41 +4263,40 @@ fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functi
     ref mut ir::Program code,ref mut BodyProgress work,ref locals::Table names,ref mut loops::State flow,
     ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let u8 phase=work.phase;
-    let ref mut PostAssignment replay=ref mut work.replay;
     if(phase==15){
-        var lexer::State token=replay.token;
-        let bool done=advance_post_operand(source,signatures,code,ref mut token,names,flow,
-            ref mut replay.operand,bank,meter,body_work::current(cursor).depth,deadline,fuel)?;
-        replay.token=token;
+        var lexer::State token=work.replay.token;
+        let bool done=advance_body_operand(source,signatures,code,ref mut token,names,flow,
+            ref mut work.operand,bank,meter,0,body_work::current(cursor).depth,deadline,fuel)?;
+        work.replay.token=token;
         if(done){
-            let usize value=expression_work::prepared(ref replay.operand)?;
-            if(code.types[value]!=replay.store.tag){return .err(errors::make(3,replay.store.at));}
+            let usize value=expression_work::prepared(ref work.operand)?;
+            if(code.types[value]!=work.replay.store.tag){return .err(errors::make(3,work.replay.store.at));}
             if(token.kind!=41){return .err(errors::make(2,token.begin));}
             body_work::start_token(cursor,ref token);
             work.phase=16;
         }
         return .ok(false);
     }
-    let usize at=replay.token.begin;
-    if(!body_work::advance_token(source,ref mut replay.token,cursor,meter)?){return .ok(false);}
+    let usize at=work.replay.token.begin;
+    if(!body_work::advance_token(source,ref mut work.replay.token,cursor,meter)?){return .ok(false);}
     if(phase==13){
         // A name followed by '(' is a call statement, forbidden in a for header.
-        if(replay.token.kind==40){return .err(errors::make(3,at));}
-        let lexer::State operation=replay.token;
-        let usize slot=names.registers[replay.binding];
+        if(work.replay.token.kind==40){return .err(errors::make(3,at));}
+        let lexer::State operation=work.replay.token;
+        let usize slot=names.registers[work.replay.binding];
         discard prepare_post_operand(code,work,cursor,operation,slot,at)?;
         return .ok(false);
     }
     if(phase==14){
-        let usize old=load_scalar_store(code,replay.store)?;
-        replay.old=old;
-        replay.operand=expression_work::begin(0,1,replay.store.tag);
+        let usize old=load_scalar_store(code,work.replay.store)?;
+        work.replay.old=old;
+        work.operand=expression_work::begin(0,1,work.replay.store.tag);
         work.phase=15;
         return .ok(false);
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    let usize value=expression_work::prepared(ref replay.operand)?;
-    discard emit_scalar_store(code,ref replay.store,replay.old,value)?;
+    let usize value=expression_work::prepared(ref work.operand)?;
+    discard emit_scalar_store(code,ref work.replay.store,work.replay.old,value)?;
     return .ok(true);
 }
 
@@ -4307,15 +4309,41 @@ fn Result<usize,errors::Error> prepare_post_operand(ref ir::Program code,ref mut
     return .ok(0);
 }
 
-fn Result<bool,errors::Error> advance_post_operand(ref u8[] source,ref functions::Table signatures,
+fn bool control_operand(u8 request){
+    return request==4 || request==5 || request==7 || request==10;
+}
+
+fn Result<bool,errors::Error> advance_control_operand(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 request=cursor.request;
+    if(work.phase!=19){
+        work.operand=expression_work::begin(0,1,if(request==10){0}else{2});
+        work.phase=19;
+        return .ok(false);
+    }
+    let usize f=work.function;
+    let u8 result=if(request==7){0}
+        else if(reference_calls::result(signatures,f)){12}else{record_results::context(code,f)};
+    let usize depth=body_work::current(cursor).depth;
+    if(advance_body_operand(source,signatures,code,token,names,flow,ref mut work.operand,bank,meter,result,depth,deadline,fuel)?){
+        let usize value=expression_work::prepared(ref work.operand)?;
+        discard body_work::resume(cursor,request,value,false)?;
+        work.phase=2;
+    }
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_body_operand(ref u8[] source,ref functions::Table signatures,
     ref mut ir::Program code,ref mut lexer::State token,ref locals::Table names,ref mut loops::State flow,
     ref mut expression_work::State operand,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
-    usize depth,usize deadline,ref mut usize fuel){
+    u8 result,usize depth,usize deadline,ref mut usize fuel){
     // Preserve the owning expression driver's one-unit visit charge.
     discard metadata_budget::visit(fuel,deadline,0)?;
     let bool done=expression_work::advance(source,token,code,names,signatures,bank,operand,meter)?;
     if(operand.waiting){
-        discard complete_expression_operand(source,token,code,names,signatures,0,depth,flow,bank,operand,deadline,fuel)?;
+        discard complete_expression_operand(source,token,code,names,signatures,result,depth,flow,bank,operand,deadline,fuel)?;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(done);

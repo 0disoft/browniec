@@ -115,14 +115,15 @@ uintptr_t bc_runtime_engine_test_body_token_visits(const void *raw,uint8_t phase
     return candidate->f_4.f_2==phase ? 1+candidate->f_8.f_1.f_0.f_6 : 0;
 }
 
-uintptr_t bc_runtime_engine_test_post_operand_visits(const void *raw,uint8_t request){
+uintptr_t bc_runtime_engine_test_body_operand_visits(const void *raw,uint8_t request){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
-    return candidate->f_4.f_2==15 && candidate->f_8.f_6==request
-        ? 1+candidate->f_4.f_14.f_4.f_7 : 0;
+    const uint8_t phase=candidate->f_4.f_2;
+    return (phase==15 || phase==19) && candidate->f_8.f_6==request
+        ? 1+candidate->f_4.f_15.f_7 : 0;
 }
 
 uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){

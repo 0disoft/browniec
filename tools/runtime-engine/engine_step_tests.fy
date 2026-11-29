@@ -51,7 +51,7 @@ unsafe extern C fn usize bc_runtime_engine_test_loop_patch_cursor(ptr void owner
 unsafe extern C fn usize bc_runtime_engine_test_body_bindings(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_post_rewind(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_body_token_visits(ptr void owner,u8 phase);
-unsafe extern C fn usize bc_runtime_engine_test_post_operand_visits(ptr void owner,u8 request);
+unsafe extern C fn usize bc_runtime_engine_test_body_operand_visits(ptr void owner,u8 request);
 unsafe extern C fn usize bc_runtime_engine_test_body_finish_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
@@ -1022,6 +1022,21 @@ fn Result<usize,u8> pending_post_operand(u8 request,bool grouped){
     }else{
         b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;i+=(1+0+0+0+0)){n=n+1;}return n;}"
     };
+    return pending_body_operand(request,source);
+}
+fn Result<usize,u8> pending_control_operand(u8 request){
+    let ref u8[] source=if(request==4){
+        b"module app;pub fn i32 chosen(){if((1+2)==3){return 77;}else{return 0;}}"
+    }else if(request==5){
+        b"module app;pub fn i32 chosen(){var i32 n=75;while((n+1)<78){n+=1;}return n;}"
+    }else if(request==7){
+        b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;(i+1)<3;i+=1){n+=1;}return n;}"
+    }else{
+        b"module app;pub fn i32 chosen(){let Option<i32> maybe=.some(77);switch((maybe)){case .some(value):{return value;}case .none:{return 0;}}}"
+    };
+    return pending_body_operand(request,source);
+}
+fn Result<usize,u8> pending_body_operand(u8 request,ref u8[] source){
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
@@ -1033,7 +1048,7 @@ fn Result<usize,u8> pending_post_operand(u8 request,bool grouped){
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         var usize steps=0;
-        while(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void,request)}==0){
+        while(unsafe{bc_runtime_engine_test_body_operand_visits(ref e as ptr void,request)}==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             steps+=1;assert(steps<1024 && compile_state(progress.state)==6 && progress.program==0);
         }
@@ -1041,7 +1056,7 @@ fn Result<usize,u8> pending_post_operand(u8 request,bool grouped){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void,request)}==2);
+        assert(unsafe{bc_runtime_engine_test_body_operand_visits(ref e as ptr void,request)}==2);
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3091,6 +3106,10 @@ pub fn void run(){
     assert(pending_post_operand(9,false).is_ok);same_heap(ref before);
     assert(pending_post_operand(8,true).is_ok);same_heap(ref before);
     assert(pending_post_operand(9,true).is_ok);same_heap(ref before);
+    assert(pending_control_operand(4).is_ok);same_heap(ref before);
+    assert(pending_control_operand(5).is_ok);same_heap(ref before);
+    assert(pending_control_operand(7).is_ok);same_heap(ref before);
+    assert(pending_control_operand(10).is_ok);same_heap(ref before);
     assert(rejected_post_call(false).is_ok);same_heap(ref before);
     assert(rejected_post_call(true).is_ok);same_heap(ref before);
     assert(pending_void_body_finish().is_ok);same_heap(ref before);
