@@ -69,23 +69,28 @@ pub fn Result<Program,diagnostics::Error> compile_prepared_until(ref entries::En
     if(references){return finish_references(selected,ref builder,ref code,image_limit,plan,deadline);}
     return finish_legacy(selected,ref code.body,plan,deadline);
 }
-@link_name("bc_runtime_engine_reserve_compile_candidate") unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage);
+@link_name("bc_runtime_engine_reserve_compile_candidate") unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage,usize entry,u32 references);
+fn void seed_lowered(ref mut candidate::Program code,ref mut images::Builder literals,
+    ref mut signature_scan::State signatures,ref mut compiler::BodyProgress progress,
+    ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,ref mut body_work::State cursor,
+    usize entry,bool references){
+    *code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    *literals=images::full_builder();
+    *signatures=signature_scan::indexed(entry,references);
+    *progress=compiler::begin_module_bodies();
+    *token=lexer::empty();
+    *names=locals::empty();
+    *flow=loops::empty();
+    *cursor=body_work::begin(0,false);
+}
 pub fn Result<usize,diagnostics::Error> start_lowered(ref mut vec::Vec<Lowered> storage,usize entry,bool references){
     assert(vec::len<Lowered>(storage)==0 && vec::capacity<Lowered>(storage)==0);
-    if(unsafe{reserve_candidate_raw(storage as ptr mut void)}!=0){
+    if(unsafe{reserve_candidate_raw(storage as ptr mut void,entry,if(references){1}else{0})}!=0){
         return .err(diagnostics::absent(errors::make(15,0)));
     }
-    let Lowered empty=Lowered{
-        .code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]},
-        .literals=images::full_builder(),.references=references,.signatures=signature_scan::indexed(entry,references),
-        .progress=compiler::begin_module_bodies(),.token=lexer::empty(),.names=locals::empty(),
-        .flow=loops::empty(),.cursor=body_work::begin(0,false),.proof=vec::empty<proof_work::State>(),
-        .image=vec::empty<images::Image>(),.output_proof=vec::empty<output_work::Pending>(),
-        .retained_input=vec::empty<input_programs::Program>(),.retained_ordinary=vec::empty<Program>()};
-    return switch(vec::push<Lowered>(storage,empty)){
-        case .ok(v):{.ok(v)}case .err(_):{.err(diagnostics::absent(errors::make(15,0)))}
-    };
+    return .ok(0);
 }
+
 pub fn bool signatures_done(ref Lowered lowered){return lowered.signatures.done;}
 pub fn bool body_step_prepaid(ref Lowered lowered){return compiler::body_step_prepaid(ref lowered.progress);}
 pub fn ref candidate::Program lowered_code(ref Lowered lowered){return ref lowered.code;}
@@ -201,7 +206,20 @@ pub fn vec::Vec<Program> take_ordinary_retention(ref mut Lowered lowered){
     return outgoing;
 }
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
+fn void retain_seed_binding(){
+    var candidate::Program code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    var images::Builder literals=images::full_builder();
+    var signature_scan::State signatures=signature_scan::indexed(0,false);
+    var compiler::BodyProgress progress=compiler::begin_module_bodies();
+    var lexer::State token=lexer::empty();
+    var locals::Table names=locals::empty();
+    var loops::State flow=loops::empty();
+    var body_work::State cursor=body_work::begin(0,false);
+    unsafe{binding_raw(65)};seed_lowered(ref mut code,ref mut literals,ref mut signatures,
+        ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,0,false);
+}
 pub fn void retain_proof_binding(ref entries::Entry selected){
+    retain_seed_binding();
     let candidate::Program code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     let images::Builder builder=images::full_builder();var proof_work::State proof=proof_work::empty_ordinary();
     var vec::Vec<images::Image> storage=vec::empty<images::Image>();

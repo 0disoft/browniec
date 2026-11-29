@@ -254,16 +254,20 @@ def source_copy(path):
         return path.name, text.encode('utf-8')
     if path == ROOT / 'src/struct_scan_work.fy':
         text = path.read_text(encoding='utf-8')
-        declaration = 'pub fn Result<raw::Table,errors::Error> scan_scoped_until('
-        step = '        let bool done=advance_scoped(source,scope,ref mut w,ref mut meter)?;'
-        need(text.count(declaration) == text.count(step) == 1, 'Record scan deadline probe anchors changed')
+        declaration = 'pub fn Result<bool,errors::Error> advance_scoped('
+        signature = declaration + 'ref u8[] source,ref context::Table scope,ref mut State w,ref mut budget::State meter){'
+        need(text.count(signature) == 1, 'Record scan deadline probe anchor changed')
         text = text.replace(declaration, 'unsafe extern C fn void bc_runtime_engine_test_record_scan_step();\n'
                             'unsafe extern C fn void bc_runtime_engine_test_record_scan_progress(u8 stage);\n'
                             + declaration, 1)
-        text = text.replace(step, '        unsafe{bc_runtime_engine_test_record_scan_step()};\n' + step +
-                            '\n        if(done){unsafe{bc_runtime_engine_test_record_scan_progress(2)};}'
-                            '\n        else if(w.phase==20 && w.record==1 && !w.resolving){'
-                            'unsafe{bc_runtime_engine_test_record_scan_progress(1)};}', 1)
+        text = text.replace(signature, signature +
+                            '\n    unsafe{bc_runtime_engine_test_record_scan_step()};'
+                            '\n    let bool done=advance_scoped_probed(source,scope,w,meter)?;'
+                            '\n    if(done){unsafe{bc_runtime_engine_test_record_scan_progress(2)};}'
+                            '\n    else if(w.phase==20 && w.record==1 && !w.resolving){'
+                            'unsafe{bc_runtime_engine_test_record_scan_progress(1)};}'
+                            '\n    return .ok(done);\n}\n' +
+                            signature.replace('pub fn', 'fn').replace('advance_scoped(', 'advance_scoped_probed('), 1)
         return path.name, text.encode('utf-8')
     if path == ROOT / 'src/slice_result_source_origins.fy':
         text = path.read_text(encoding='utf-8')

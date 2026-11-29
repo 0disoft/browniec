@@ -94,6 +94,8 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(42,2)==arg(44,1)==arg(45,1)==arg(46,0)==c['compileWorkVectorType']
     c['compileCandidateVectorType']=field_type(c['engineType'],11)
     c['compileCandidateType']=vector_element(c['compileCandidateVectorType'])
+    for param, field in enumerate((0, 1, 3, 4, 5, 6, 7, 8)):
+        assert arg(65,param)==field_type(c['compileCandidateType'],field)
     c['compileProofVectorType']=field_type(c['compileCandidateType'],9)
     c['compileProofType']=arg(50,2)
     assert arg(53,0)==c['compileProofType']
@@ -215,7 +217,7 @@ def project_layouts(t, c, *, host_compile=True):
         if key in c:types[key]=c[key]
     types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==63 and len(c['reviewedLayouts'])==57+host_compile
+    assert len(c['bindings'])==64 and len(c['reviewedLayouts'])==57+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:

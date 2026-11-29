@@ -308,12 +308,29 @@ void bc_runtime_engine_exchange_compile_output(void *staging,void *outgoing){
  *source=*target;
  *target=previous;
 }
-uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw){
+uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,uint32_t references){
  bc_compile_candidates *storage=raw;
  const size_t size=sizeof(bc_compile_candidate),align=_Alignof(bc_compile_candidate);
  if(storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 ||
      storage->f_4!=size || storage->f_5!=align)return 4;
- return reserve_compile_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+ const uint32_t status=reserve_compile_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+ if(status)return status;
+ bc_compile_candidate *work=storage->f_0;
+ memset(work,0,size);
+ /* These descriptors start empty. Their element types are pinned by the
+    reviewed transport. Publication follows complete Fairy field seeding. */
+ #define BC_INIT_CANDIDATE_VEC(field,element) \
+     do { work->field.f_4=sizeof(element); work->field.f_5=_Alignof(element); } while(0)
+ BC_INIT_CANDIDATE_VEC(f_9,bc_compile_proof);
+ BC_INIT_CANDIDATE_VEC(f_10,bc_output_image);
+ BC_INIT_CANDIDATE_VEC(f_11,bc_compile_output_proof);
+ BC_INIT_CANDIDATE_VEC(f_12,bc_input_program);
+ BC_INIT_CANDIDATE_VEC(f_13,bc_ordinary_program);
+ #undef BC_INIT_CANDIDATE_VEC
+ work->f_2=references!=0;
+ B65(&work->f_0,&work->f_1,&work->f_3,&work->f_4,&work->f_5,&work->f_6,&work->f_7,&work->f_8,entry,references!=0);
+ storage->f_3=1;
+ return 0;
 }
 uintptr_t bc_runtime_engine_compile_candidate_width(void){return sizeof(bc_compile_candidate);}
 void bc_runtime_engine_dispose_compile_candidate(void *raw){

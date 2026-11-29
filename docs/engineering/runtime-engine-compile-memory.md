@@ -567,14 +567,35 @@ The staged compiler advances the source origin fixed point by at most one
 borrowed-return function body or one round transition per step. It preserves
 declaration order, the 17-round bound, and independent IR verification before
 registration. Reference preparation still charges 4,096 compile Fuel once.
-Continuations renew only their work allowance. Each individual body walk and
-aggregate preparation still run synchronously.
+Continuations renew only their work allowance. Each individual body walk
+still runs synchronously.
 
 Windows development and /O2 checked the Fuel balance, cancellation and expiry
 after the first body walk, and successful execution returning 77. Stopped jobs
 published no Program, preserved Program ID 1, and refunded the compile backing.
 Both processes exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T055209711001Z/receipt.json`.
+
+### Resumable record declaration and layout preparation
+
+The Engine now retains the scoped record scanner across Lowering steps. Array
+signature setup still precedes the scan. Function-name conflict checks and
+record signature setup run once after the scanner finishes validating the
+layouts. The scanner admits at most one batch per step, including at most
+64 bytes for a name scan or 16 catalog slots for a layout inspection. It
+uses the preparation Fuel charge already paid when entering Lowering.
+
+An initial development run overflowed the default Windows stack with the
+larger cursor embedded in the by-value lowering candidate. The Engine now
+seeds the candidate fields directly in its already charged SDK heap slot
+and marks the slot initialized only after seeding finishes.
+
+Windows development and /O2 verified cancellation between two record field
+declarations, expiry before proof, no extra allocation during the scan,
+unchanged next Program ID on cancellation, and the return of compile and
+Program charges to baseline. Both processes exited 0 with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T061745153910Z/receipt.json`.
 
 ## Resumable ordinary canonical proof
 

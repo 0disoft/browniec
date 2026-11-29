@@ -3280,9 +3280,13 @@ fn Result<usize,errors::Error> prepare_aggregates_from(ref u8[] source,ref mut f
     let structs::Table records = if(start!=0){struct_scan::scan_single_from(source,start)?}
         else if(signatures.context.modules==0){structs::scan(source)?}
         else{struct_scan::scan_scoped_until(source,ref signatures.context,deadline,signatures.semantic_depth)?};
+    return finish_aggregates(source,signatures,p,ref records);
+}
+fn Result<usize,errors::Error> finish_aggregates(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program p,ref structs::Table records){
     var usize f = 0;
     while (f < signatures.count) {
-        if (structs::find(source, ref records, signatures.begins[f], signatures.ends[f]) != 32) {
+        if (structs::find(source, records, signatures.begins[f], signatures.ends[f]) != 32) {
             return .err(errors::make(3, signatures.begins[f]));
         }
         f += 1;
@@ -3360,6 +3364,10 @@ fn Result<usize,errors::Error> validate_return_declarations(ref functions::Table
 }
 fn Result<usize,errors::Error> prepare_lowering_tables(ref u8[] source,bool origin_analysis,bool returns,
     ref mut functions::Table signatures,ref mut ir::Program p,usize start,usize deadline){
+    seed_lowering_types(signatures,p,origin_analysis,returns);
+    return prepare_aggregates_from(source,signatures,p,start,deadline);
+}
+fn void seed_lowering_types(ref functions::Table signatures,ref mut ir::Program p,bool origin_analysis,bool returns){
     var usize declaration=0;
     p.function_count = signatures.count;
     p.entry = signatures.entry;
@@ -3377,8 +3385,6 @@ fn Result<usize,errors::Error> prepare_lowering_tables(ref u8[] source,bool orig
             declaration+=1;
         }
     }
-    let usize aggregates=prepare_aggregates_from(source,signatures,p,start,deadline)?;
-    return .ok(aggregates);
 }
 fn Result<usize,errors::Error> locate_body(ref u8[] source,ref functions::Table signatures,usize f,ref mut usize active){
     if(signatures.context.modules!=0){
@@ -3788,10 +3794,11 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
 pub struct BodyProgress {
     usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
     bool preparing; source_origins::Work origins;
+    bool scanning_records; struct_scan::State records;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
-        .preparing=false,.origins=source_origins::empty()};
+        .preparing=false,.origins=source_origins::empty(),.scanning_records=false,.records=struct_scan::scoped()};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing);
@@ -3849,30 +3856,42 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
 fn Result<bool,errors::Error> advance_module_preparation(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut ir::Program code,ref mut BodyProgress progress,
     ref mut metadata_budget::State meter,usize deadline){
-    if(!references){
-        discard prepare_lowering(source,false,false,false,literals,signatures,code,0,deadline)?;
-    }else if(!progress.preparing){
-        signatures.literals=*literals;signatures.reference_calls=true;
-        discard validate_return_declarations(signatures,false,true)?;
-        discard source_origins::begin(source,signatures,deadline)?;
+    if(!progress.preparing){
+        signatures.literals=*literals;signatures.reference_calls=references;
+        discard validate_return_declarations(signatures,false,references)?;
         progress.preparing=true;
-        return .ok(false);
-    }else if(!progress.origins.done){
+        if(references){
+            discard source_origins::begin(source,signatures,deadline)?;
+            return .ok(false);
+        }
+    }
+    if(references && !progress.origins.done){
         if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
         // The existing preparation Fuel charge covers the origin walk. Only
         // the dispatch allowance is renewed on a continuation.
         var usize fuel=metadata_budget::unlimited();
         discard source_origins::advance(source,signatures,ref mut progress.origins,deadline,ref mut fuel)?;
         return .ok(false);
-    }else{
-        discard prepare_lowering_tables(source,false,true,signatures,code,0,deadline)?;
     }
+    if(!progress.scanning_records){
+        seed_lowering_types(signatures,code,false,references);
+        discard array_calls::prepare(signatures,code)?;
+        discard array_results::prepare(signatures,code)?;
+        progress.records.max_depth=signatures.semantic_depth;
+        progress.scanning_records=true;
+        return .ok(false);
+    }
+    if(!progress.records.done){
+        discard struct_scan::advance_scoped(source,ref signatures.context,ref mut progress.records,meter)?;
+        return .ok(false);
+    }
+    discard finish_aggregates(source,signatures,code,ref progress.records.result)?;
     progress.phase=1;
     return .ok(false);
 }
 
 // Semantic child calls return before another control advance. Individual
-// origin bodies, aggregate tables and other child internals are synchronous.
+// origin bodies, array/record call table setup and other children are synchronous.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
