@@ -26,6 +26,8 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
     if(expression_kind==3)return kind==4 && phase==34;
     if(expression_kind==6)return kind==6 && phase==9;
     if(expression_kind==7)return kind==6 && phase==2 && candidate->f_16.f_5.f_3!=0;
+    if(expression_kind==8)return kind==7 && phase==9;
+    if(expression_kind==9)return kind==7 && phase==2 && candidate->f_16.f_5.f_3!=0;
     return kind==5 && phase==2 && candidate->f_16.f_5.f_3!=0;
 }
 

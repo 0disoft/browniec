@@ -4441,6 +4441,7 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
             else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
+            else if(s.kind==40 && grouped_array_assignment_binding(source,ref pending.cursor)!=64){7}
             else if((s.kind==40 && source.len<=4096) || scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
             else if(arrays::binding(ref pending.cursor.names,mutable_assignment_binding(source,s,ref pending.cursor.names))){6}else{0};
         if(kind!=0){
@@ -4494,6 +4495,7 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
         if(structure>signatures.semantic_depth){return .err(errors::make(4,s.begin));}
         let semantic_work::State started=semantic_work::begin(*s,kind,if(kind>=4){0}else{result},59,depth);
         *child=started;
+        if(kind==7){discard begin_grouped_conditional_array_target(source,s,p,ref pending.cursor,child)?;}
         if(kind==5 && s.kind==40){
             child.phase=6;
             child.row=1;
@@ -4522,7 +4524,7 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
     ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
-    if(child.kind==6 && (child.phase==0 || child.phase>=8)){
+    if(child.kind>=6 && (child.phase==0 || child.phase>=8)){
         return advance_conditional_array_target(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel);
     }
     if(child.phase==2){
@@ -4547,7 +4549,7 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     if(child.phase==4){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize value=expression_work::prepared(ref child.expression)?;
-        if(child.kind==6){
+        if(child.kind>=6){
             discard finish_conditional_array_store(p,pending,child,value)?;
         }else{discard emit_scalar_store(p,ref pending.store,child.value,value)?;}
         return .ok(true);
@@ -4578,6 +4580,28 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     return .ok(false);
 }
 
+fn usize grouped_array_assignment_binding(ref u8[] source,ref value_work::State cursor){
+    let ref syntax_work::GroupedIndex plan=ref cursor.syntax.grouped_index;
+    if(!plan.valid){return 64;}
+    let usize binding=locals::find(source,ref cursor.names,plan.root_begin,plan.root_end);
+    return if(arrays::binding(ref cursor.names,binding) && cursor.names.mutable[binding]){binding}else{64};
+}
+
+fn Result<usize,errors::Error> begin_grouped_conditional_array_target(ref u8[] source,ref mut lexer::State s,
+    ref ir::Program p,ref value_work::State cursor,ref mut semantic_work::State child){
+    let ref syntax_work::GroupedIndex plan=ref cursor.syntax.grouped_index;
+    let usize binding=grouped_array_assignment_binding(source,cursor);
+    let usize root=cursor.names.registers[binding]-128;
+    if(cursor.result_type==0 || slices::borrowed(ref cursor.names,p,root)){return .err(errors::make(3,plan.root_begin));}
+    child.at=plan.root_begin;
+    child.begin=plan.operand.begin;
+    child.end=root;
+    child.expression=expression_work::begin(child.depth+1,1,12);
+    child.phase=9;
+    *s=plan.operand;
+    return .ok(0);
+}
+
 // Keep the selected place live through RHS evaluation. Lexing the operator
 // and selecting the destination use separate dispatches.
 fn Result<bool,errors::Error> advance_conditional_array_target(ref u8[] source,ref mut lexer::State s,
@@ -4591,6 +4615,12 @@ fn Result<bool,errors::Error> advance_conditional_array_target(ref u8[] source,r
         if(p.types[index]!=12){return .err(errors::make(3,child.at));}
         if(s.kind!=93){return .err(errors::make(2,s.begin));}
         child.target=index;
+        if(child.kind==7){
+            let ref syntax_work::GroupedIndex plan=ref pending.cursor.syntax.grouped_index;
+            if(s.begin!=plan.close){return .err(errors::make(2,s.begin));}
+            let lexer::State operation=plan.operation;
+            return prepare_conditional_array_operator(s,p,pending,child,operation,true);
+        }
         child.token=lexer_work::begin(*s);
         child.phase=10;
         return .ok(false);
@@ -4621,13 +4651,22 @@ fn Result<bool,errors::Error> advance_conditional_array_target(ref u8[] source,r
         child.expression=expression_work::begin(child.depth+1,1,12);
         child.phase=9;
     }else if(phase==10){
-        if(!lexer::assignment(next.kind)){return .err(errors::make(2,next.begin));}
-        let usize root=child.end;
-        let u8 tag=p.arrays.elements[root];
-        pending.store=ScalarStore{.slot=root,.at=child.at,.operation_at=next.begin,.operation=places::compound(next.kind),.tag=tag};
-        child.token=lexer_work::begin(next);
-        child.phase=11;
+        return prepare_conditional_array_operator(s,p,pending,child,next,false);
     }else{child.phase=12;}
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> prepare_conditional_array_operator(ref mut lexer::State s,ref ir::Program p,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child,lexer::State token,bool grouped){
+    if(!lexer::assignment(token.kind)){return .err(errors::make(2,token.begin));}
+    let usize root=child.end;
+    let u8 tag=p.arrays.elements[root];
+    let u8 operation=places::compound(token.kind);
+    if(grouped && operation!=0 && !types::integer(tag)){return .err(errors::make(3,token.begin));}
+    pending.store=ScalarStore{.slot=root,.at=child.at,.operation_at=token.begin,.operation=operation,.tag=tag};
+    child.token=lexer_work::begin(token);
+    child.phase=11;
+    *s=token;
     return .ok(false);
 }
 
