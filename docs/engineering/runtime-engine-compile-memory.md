@@ -703,6 +703,24 @@ tested boundary. Both completed Programs returned 77, and both native
 processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T121540156358Z/receipt.json`.
 
+### Resumable annotated local declarations
+
+With a deadline or finite compile Fuel, annotated local declarations in
+function bodies and `for` initializers use the shared statement cursor.
+The cursor retains the type and initializer across steps and installs the
+binding only after it checks the value and terminator. It reuses the
+99,960-byte compile candidate and charges the existing one Fuel unit per
+advance. Declaration names and their equals sign are prepared by the
+existing synchronous header helper. Inferred and aggregate declarations
+still use their existing synchronous lowering.
+
+Windows development and /O2 verified cancellation and expiry during an
+annotated initializer in both locations. Those stops registered no
+Program and restored the idle heap. A finite-budget advance spent one
+Fuel unit with zero SDK allocation attempts. Each completed Program
+returned 77. Both processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T122939221018Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

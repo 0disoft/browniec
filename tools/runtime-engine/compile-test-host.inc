@@ -122,8 +122,8 @@ uintptr_t bc_runtime_engine_test_body_operand_visits(const void *raw,uint8_t req
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     const uint8_t phase=candidate->f_4.f_2;
-    const int evaluating_return=phase==20 && candidate->f_4.f_15.f_20;
-    return (phase==15 || phase==19 || evaluating_return) && candidate->f_8.f_6==request
+    const int evaluating_statement=phase==20 && candidate->f_4.f_15.f_20;
+    return (phase==15 || phase==19 || evaluating_statement) && candidate->f_8.f_6==request
         ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
 }
 

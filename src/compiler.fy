@@ -3140,16 +3140,32 @@ fn Result<usize,errors::Error> statement_in_bank(ref u8[] source,ref mut lexer::
     var semantic_work::State w=semantic_work::begin(*s,1,0,terminator,expr_depth);
     var metadata_budget::State meter=metadata_budget::empty();
     while(!w.done){
-        discard metadata_budget::visit(fuel,deadline,0)?;
-        let usize allowance=metadata_budget::reset(ref mut meter,s.begin)?;
-        let bool done=semantic_work::advance(source,s,p,names,signatures,bank,ref mut w,ref mut meter)?;
-        if(w.request==1){let usize completed=complete_expression_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
-            let usize continued=semantic_work::continue_operand(ref mut w)?;
-        }else if(w.request==2){let usize value=statement(source,s,p,names,signatures,terminator,result_type,expr_depth,structure,flow,deadline,fuel)?;
-            let usize completed=semantic_work::resume(ref mut w,2,value,false)?;}
-        else if(w.request==3){let usize end=s.end;let inference::Header header=inference::header(source,s,names)?;let usize begin=header.begin;
-            let usize completed=semantic_work::resume_header(ref mut w,begin,end)?;}
-    }return semantic_work::prepared(ref w);
+        discard metadata_budget::reset(ref mut meter,s.begin)?;
+        discard advance_statement_work(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w,ref mut meter,deadline,fuel)?;
+    }
+    return semantic_work::prepared(ref w);
+}
+
+fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize depth,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    discard metadata_budget::visit(fuel,deadline,0)?;
+    discard semantic_work::advance(source,s,p,names,signatures,bank,w,meter)?;
+    if(w.request==1){
+        discard complete_expression_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
+        discard semantic_work::continue_operand(w)?;
+    }else if(w.request==2){
+        let u8 terminator=w.terminator;
+        let usize expr_depth=w.depth;
+        let usize value=statement(source,s,p,names,signatures,terminator,result_type,expr_depth,depth,flow,deadline,fuel)?;
+        discard semantic_work::resume(w,2,value,false)?;
+    }else if(w.request==3){
+        let usize end=s.end;
+        let inference::Header header=inference::header(source,s,names)?;
+        discard semantic_work::resume_header(w,header.begin,end)?;
+    }
+    return .ok(w.done);
 }
 
 // Scalar/void returns resume expression, terminator, reverse cleanup and RETURN
@@ -3949,8 +3965,9 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
-    }else if(cursor.request==2 && bounded){
-        advance_module_return(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
+    }else if(bounded && (cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
+        (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var")))){
+        advance_module_semantic(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(control_operand(cursor.request) && bounded){
         advance_control_operand(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else{
@@ -4352,23 +4369,31 @@ fn Result<bool,errors::Error> advance_control_operand(ref u8[] source,ref functi
     return .ok(false);
 }
 
-fn Result<bool,errors::Error> advance_module_return(ref u8[] source,ref functions::Table signatures,
+fn Result<bool,errors::Error> advance_module_semantic(ref u8[] source,ref functions::Table signatures,
     ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 request=cursor.request;
     let usize f=work.function;
-    let u8 result=if(reference_calls::result(signatures,f)){12}else{record_results::context(code,f)};
+    let u8 result=if(request==6){0}
+        else if(reference_calls::result(signatures,f)){12}else{record_results::context(code,f)};
     let usize depth=body_work::current(cursor).depth;
     if(work.phase!=20){
-        let u8 kind=return_work_kind(signatures,code,f,result);
-        work.semantic=semantic_work::begin(*token,kind,result,59,0);
+        let u8 kind=if(request==2){return_work_kind(signatures,code,f,result)}else{1};
+        let u8 expected=if(request==2){result}else{0};
+        work.semantic=semantic_work::begin(*token,kind,expected,59,0);
         work.phase=20;
         return .ok(false);
     }
-    let bool done=advance_return_work(source,token,code,names,signatures,result,depth,flow,bank,ref mut work.semantic,meter,deadline,fuel)?;
+    let bool done=if(request==2){
+        advance_return_work(source,token,code,names,signatures,result,depth,flow,bank,ref mut work.semantic,meter,deadline,fuel)?
+    }else{
+        advance_statement_work(source,token,code,names,signatures,result,depth,flow,bank,ref mut work.semantic,meter,deadline,fuel)?
+    };
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     if(done){
-        discard body_work::resume(cursor,2,0,work.semantic.stopped)?;
+        let usize value=semantic_work::prepared(ref work.semantic)?;
+        discard body_work::resume(cursor,request,value,work.semantic.stopped)?;
         work.phase=2;
     }
     return .ok(false);
