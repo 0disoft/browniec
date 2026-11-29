@@ -2009,12 +2009,11 @@ fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Ind
 fn bool compile_terminal(u8 phase){return phase>=3 && phase<=5;}
 fn u32 begin_pending_proof(ref mut Meta m,ref mut CompileWork job,ref mut vec::Vec<entries::Entry> selected,
     ref mut vec::Vec<programs::Lowered> candidate,ref mut vec::Vec<output_programs::Program> staging){
-    let ref modules::Index index=entries::index(vec::at<entries::Entry>(selected,0));
-    let u32 status=begin_compile_proof(m,job,index,candidate);
+    let u32 status=begin_compile_proof(m,job,candidate);
     if(status!=0){let Error cause=m.error;return stop_compile(m,job,selected,candidate,staging,cause);}
     return 0;
 }
-fn u32 begin_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
+fn u32 begin_compile_proof(ref mut Meta m,ref mut CompileWork job,
     ref mut vec::Vec<programs::Lowered> candidate){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     let usize payload=switch(programs::proof_payload(lowered)){
@@ -2036,7 +2035,7 @@ fn u32 begin_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::I
     var memory::Budget charged=m.programs;
     if(!memory::hold_compile_candidate(ref mut charged,bytes).is_ok){return failed(m,8);}
     let Result<usize,diagnostics::Error> opened=if(output){output_programs::begin_proof(lowered,job.input)}
-        else{programs::begin_proof(index,lowered,job.deadline,job.input)};
+        else{programs::begin_proof(lowered,job.input)};
     switch(opened){
         case .ok(_):{}case .err(e):{return compile_error(m,e);}
     };
@@ -2369,7 +2368,7 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
     }
     let ref input_entries::InputEntry entry=vec::at<input_entries::InputEntry>(selected,0);
     let ref modules::Index index=input_entries::index(entry);
-    let u32 status=if(job.state==2){begin_compile_proof(m,job,index,candidate)}
+    let u32 status=if(job.state==2){begin_compile_proof(m,job,candidate)}
         else if(job.state==7){step_compile_proof(m,job,index,candidate)}
         else if(job.state==1){lower_compile_metadata(m,job,index,input_entries::selected(entry),true,candidate)}
         else if(job.state==6){step_compile_body(m,job,index,candidate)}

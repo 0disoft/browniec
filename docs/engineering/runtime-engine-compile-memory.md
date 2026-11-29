@@ -890,6 +890,24 @@ registration. The retained-reference and legacy cases both returned 77.
 Both processes exited with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T041259297097Z/receipt.json`.
 
+### Resumable legacy CALL verification
+
+Ordinary legacy jobs run their CALL verifier after freezing the empty literal
+image. They advance the same bounded metadata, CFG, placement lifetime and
+executable CALL stages with an empty Static catalog. Once that pass succeeds,
+the job reuses its proof slot for canonical image admission. Each dispatch
+executes at most one stage under the 4,096-unit metadata allowance. The
+compile path initializes the reserved heap slot field by field to keep the
+complete proof state off the native stack. Legacy and canonical admission both
+finish before the job can retain and register a Program.
+
+Windows development and /O2 each yielded during the legacy CFG phase with no
+SDK allocation attempts. Cancellation and policy deadline expiry kept the
+Program ID at zero, refunded the compile charge and restored the idle heap.
+The successful scalar CALL returned 77. Both native processes exited 0 with
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T043650714176Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

@@ -128,24 +128,14 @@ pub fn usize proof_image_limit(ref Lowered lowered,usize limit){
     return if(lowered.references){limit}else{images::metadata_charge()};
 }
 @link_name("bc_runtime_engine_begin_compile_proof")
-unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,ptr void index,usize deadline,u32 input,ptr mut void failure);
-fn bool seed_proof(ref mut vec::Vec<proof_work::State> proof,bool input){
-    if(vec::len<proof_work::State>(proof)!=0 || vec::capacity<proof_work::State>(proof)!=1){return false;}
-    return vec::push<proof_work::State>(proof,if(input){proof_work::empty_input()}else{proof_work::empty_ordinary()}).is_ok;
-}
-fn u32 open_proof_inner(ref candidate::Program code,bool references,ref modules::Index index,
-    usize deadline,ref mut diagnostics::Error failure){
-    if(references){return 0;}
-    return switch(programs::verify_pending_legacy(ref code.body,deadline)){
-        case .ok(_):{0}case .err(e):{*failure=proof_error(index,e,ref code.body);1}
-    };
+unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,u32 input);
+fn void seed_proof(ref mut proof_work::State proof,bool input,bool references){
+    proof_work::seed_plain(proof,input,references);
 }
 fn diagnostics::Error missing_proof(){return diagnostics::absent(errors::absent(5,0));}
-pub fn Result<usize,diagnostics::Error> begin_proof(ref modules::Index index,ref mut Lowered lowered,usize deadline,bool input){
-    var diagnostics::Error failure=missing_proof();
-    let u32 status=unsafe{open_proof_raw(lowered as ptr mut void,index as ptr void,
-        deadline,if(input){1}else{0},ref mut failure as ptr mut void)};
-    return if(status==0){.ok(0)}else{.err(if(status==2){diagnostics::absent(errors::make(15,0))}else{failure})};
+pub fn Result<usize,diagnostics::Error> begin_proof(ref mut Lowered lowered,bool input){
+    let u32 status=unsafe{open_proof_raw(lowered as ptr mut void,if(input){1}else{0})};
+    return if(status==0){.ok(0)}else{.err(diagnostics::absent(errors::make(15,0)))};
 }
 @link_name("bc_runtime_engine_compile_image_storage")
 unsafe extern C fn usize image_storage_raw(ptr void candidate);
@@ -219,15 +209,10 @@ pub fn void retain_proof_binding(ref entries::Entry selected){
     var diagnostics::Error diagnostic=diagnostics::absent(errors::absent(5,0));
     let ref modules::Index index=entries::index(selected);
     unsafe{binding_raw(50)};discard advance_proof_inner(ref code,ref storage,ref mut proof,index,ref mut meter,ref mut diagnostic);
-    unsafe{binding_raw(51)};discard open_proof_inner(ref code,false,index,0,ref mut diagnostic);
-    retain_seed_binding();
+    unsafe{binding_raw(53)};seed_proof(ref mut proof,false,false);
     unsafe{binding_raw(52)};discard begin_retention_inner(ref proof,ref mut outgoing);
     var images::FreezeWork freeze=images::freeze_work();var usize fuel=budget::unlimited();
     unsafe{binding_raw(59)};discard advance_freeze_inner(ref builder,ref mut storage,ref mut freeze,0,0,ref mut fuel,ref mut diagnostic);
-}
-fn void retain_seed_binding(){
-    var vec::Vec<proof_work::State> storage=vec::empty<proof_work::State>();
-    unsafe{binding_raw(53)};discard seed_proof(ref mut storage,false);
 }
 fn diagnostics::Error error(ref entries::Entry selected,errors::Error e){
     return if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(modules::snapshot(entries::index(selected)),e,16)};

@@ -83,15 +83,18 @@ uint32_t bc_runtime_engine_advance_compile_proof(void *raw,const void *selected,
  bc_compile_candidate *work=raw;
  return B50(&work->f_0,&work->f_10,work->f_9.f_0,selected,meter,failure);
 }
-uint32_t bc_runtime_engine_begin_compile_proof(void *raw,const void *selected,uintptr_t deadline,uint32_t input,void *failure){
+uint32_t bc_runtime_engine_begin_compile_proof(void *raw,uint32_t input){
  bc_compile_candidate *work=raw;
- uint32_t status=B51(&work->f_0,work->f_2,selected,deadline,failure);
- if(status)return status;
  if(work->f_9.f_0 || work->f_9.f_1 || work->f_9.f_2 || work->f_9.f_3 ||
      work->f_9.f_4!=sizeof(bc_compile_proof) || work->f_9.f_5!=_Alignof(bc_compile_proof))return 2;
- status=reserve_compile_slot(&work->f_9.f_0,&work->f_9.f_1,&work->f_9.f_2,
+ uint32_t status=reserve_compile_slot(&work->f_9.f_0,&work->f_9.f_1,&work->f_9.f_2,
      sizeof(bc_compile_proof),_Alignof(bc_compile_proof));
- return status || !B53(&work->f_9,input!=0) ? 2 : 0;
+ if(status)return 2;
+ bc_compile_proof *proof=work->f_9.f_0;
+ memset(proof,0,sizeof(*proof));
+ B53(proof,input!=0,work->f_2!=0);
+ work->f_9.f_3=1;
+ return 0;
 }
 uint32_t bc_runtime_engine_begin_ordinary_retention(void *raw){
  bc_compile_candidate *work=raw;

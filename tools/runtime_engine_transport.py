@@ -96,7 +96,7 @@ def project_layouts(t, c, *, host_compile=True):
     c['compileCandidateType']=vector_element(c['compileCandidateVectorType'])
     c['compileProofVectorType']=field_type(c['compileCandidateType'],9)
     c['compileProofType']=arg(50,2)
-    assert arg(53,0)==c['compileProofVectorType']
+    assert arg(53,0)==c['compileProofType']
     c['compileProofImageType']=field_type(c['compileCandidateType'],10)
     c['compileOutputProofVectorType']=field_type(c['compileCandidateType'],11)
     c['compileOutputProofType']=vector_element(c['compileOutputProofVectorType'])
@@ -113,7 +113,7 @@ def project_layouts(t, c, *, host_compile=True):
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
     assert arg(59,0)==field_type(c['compileCandidateType'],1)
     assert arg(59,2)==field_type(c['compileWorkType'],21)
-    assert arg(61,0)==arg(62,0)==arg(50,0)==arg(51,0)==field_type(c['compileCandidateType'],0)
+    assert arg(61,0)==arg(62,0)==arg(50,0)==field_type(c['compileCandidateType'],0)
     stored=c['programVariants']['output']['stored']
     assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)==field_type(stored,0)
     assert arg(62,0)==field_type(stored,1)
@@ -123,7 +123,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(50,2)==arg(52,0)==arg(58,0)==c['compileProofType']
     assert arg(50,1)==c['compileProofImageType']
     assert arg(42,4)==arg(45,3)==arg(47,0)==arg(55,4)==arg(56,3)==c['compileCandidateVectorType']
-    assert arg(48,1)==arg(49,1)==arg(50,3)==arg(51,2)==c['sourceIndexType']
+    assert arg(48,1)==arg(49,1)==arg(50,3)==c['sourceIndexType']
     assert arg(58,1)==field_type(c['programType'],4)==field_type(c['compileCandidateType'],12)
     input_stored=c['programVariants']['input']['stored']
     assert all(field_type(input_stored,i)==field_type(stored,i) for i in range(3))
@@ -215,7 +215,7 @@ def project_layouts(t, c, *, host_compile=True):
         if key in c:types[key]=c[key]
     types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==64 and len(c['reviewedLayouts'])==57+host_compile
+    assert len(c['bindings'])==63 and len(c['reviewedLayouts'])==57+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:

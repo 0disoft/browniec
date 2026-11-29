@@ -29,14 +29,28 @@ pub struct State {
     recipes::State recipes; sites::State sites; metadata::State metadata;
     flow::State flow; tasks::State task; places::State places;
     references::State references; usize function; usize pc; u8 phase;
-    bool input; bool output; bool done;
+    bool input; bool output; bool done; bool legacy;
 }
 pub fn State empty(bool input){return State{.recipes=recipes::empty(),.sites=sites::empty(),
     .metadata=metadata::empty(input),.flow=flow::empty(),.task=tasks::empty(),
-    .places=places::empty(),.references=references::empty(),.function=0,.pc=0,.phase=0,.input=input,.output=true,.done=false};}
+    .places=places::empty(),.references=references::empty(),.function=0,.pc=0,.phase=0,.input=input,.output=true,.done=false,.legacy=false};}
 fn State empty_without_output(bool input){var State w=empty(input);w.output=false;return w;}
 pub fn State empty_input(){return empty_without_output(true);}
 pub fn State empty_ordinary(){return empty_without_output(false);}
+// Initialize the reserved Engine slot without constructing a full State on
+// the native stack. Each child starts with its own canonical empty value.
+pub fn void seed_plain(ref mut State w,bool input,bool references){
+    w.recipes=recipes::empty();
+    w.sites=sites::empty();
+    w.metadata=metadata::empty(input);
+    w.flow=flow::empty();
+    w.task=tasks::empty();
+    w.places=places::empty();
+    w.references=references::empty();
+    w.function=0;w.pc=0;w.input=input;w.output=false;w.done=false;
+    w.legacy=!input && !references;
+    w.phase=if(w.legacy){3}else{0};
+}
 // Narrow references prevent the bootstrap emitter from materializing every
 // enclosing fixed bank when projecting one immutable prepared field.
 fn records::Prepared shapes(ref metadata::State w){let ref record_work::State records=ref w.records;return records.result;}
@@ -98,9 +112,16 @@ pub fn Result<bool,errors::Error> advance(ref programs::Program unit,ref images:
         else{if(!used(ref w.flow,w.pc)){return .err(errors::make(5,0));}w.pc+=1;}
     }else if(w.phase==9){
         let loans::Sites forest=forest(ref w.metadata);
-        if(forest.count==0 || w.pc==p.count){w.phase=10;}
+        if(forest.count==0 || w.pc==p.count){w.phase=if(w.legacy){11}else{10};}
         else{let u8 op=p.code[w.pc*8];if(op==9 || op==78){
             let usize checked=executable::call(p,ref forest,w.pc)?;}w.pc+=1;}
+    }else if(w.phase==11){
+        // The first pass used empty Static sites and proved the legacy CALL
+        // contract. Start canonical image admission only after that succeeds.
+        metadata::restart(ref mut w.metadata);
+        w.flow.calls=[false;32];
+        places::restart(ref mut w.places);
+        w.function=0;w.pc=0;w.legacy=false;w.phase=0;
     }else{return .err(errors::make(5,0));}
     return .ok(false);
 }

@@ -104,7 +104,7 @@ fn State seed(bool input){
     return State{.signature=signatures::empty(),.copy=copying::empty(),
     .normalize=normalizing::empty(),.canonical=canonical::State{.recipes=recipe_work::empty(),.sites=site_work::empty(),
     .metadata=metadata_work::empty(input),.flow=flow_work::empty(),.task=task_work::empty(),
-    .places=place_work::empty(),.references=reference_work::empty(),.function=0,.pc=0,.phase=0,.input=input,.output=true,.done=false},.origins=origins::empty(),
+    .places=place_work::empty(),.references=reference_work::empty(),.function=0,.pc=0,.phase=0,.input=input,.output=true,.done=false,.legacy=false},.origins=origins::empty(),
     .borrowed=borrowed_calls::empty(),.phase=0,.input=input,.done=false};
 }
 // The Engine owns this scratch in one heap slot while the original is pinned.

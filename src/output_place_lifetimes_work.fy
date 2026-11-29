@@ -20,6 +20,7 @@ pub fn State empty(){
     return State{.origins=[0;4096],.phases=[0;256],.seen=[false;256],
         .function=0,.pc=0,.count=0,.cleared=0,.phase=0,.active=true,.done=false};
 }
+pub fn void restart(ref mut State w){w.phase=0;w.active=true;w.done=false;}
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 
 fn Result<usize,errors::Error> merge(ref mut State w,usize target,ref u8[] origins,

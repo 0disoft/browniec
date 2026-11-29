@@ -29,6 +29,10 @@ pub struct State {
 pub fn State empty(bool input){return State{.list=lists::empty(),.records=records::empty(),.copy=copies::empty(),
     .loans=reborrows::Sites{.parents=[16;16],.newer=[0;16],.count=0},
     .function=0,.pc=0,.code_end=0,.register_end=0,.phase=0,.input=input,.done=false};}
+pub fn void restart(ref mut State w){
+    w.list=lists::empty();
+    w.function=0;w.pc=0;w.code_end=0;w.register_end=0;w.phase=0;w.done=false;
+}
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 fn Result<usize,errors::Error> owners(ref ir::Program p,ref statics::Sites sites,bool input){
     var usize id=0;while(id<16){
