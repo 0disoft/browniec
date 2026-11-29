@@ -708,6 +708,20 @@ also passed the existing deadline checks. Both processes exited with zero
 live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T014230483498Z/receipt.json`.
 
+### Resumable assignment-place scratch planning
+
+After array-list planning, output compile jobs advance the place scratch
+requirement by at most 16 instruction headers per call. The legacy scan
+runs only if the aggregate scan finds no aggregate placement. Each pass
+charges its original compile Fuel once. The cursor adds 64 bytes per
+compile slot. Final retention consumes the completed requirement.
+
+Windows development and /O2 verified deadline expiry between place batches
+with Program ID 0 and restoration of the idle heap. A separate fixture
+compiled and executed an indexed array assignment, returned 77 and emitted
+`ok`. Both profiles exited with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T015845997279Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

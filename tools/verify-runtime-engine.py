@@ -167,9 +167,8 @@ def source_copy(path):
         plan_kind = 1 if path.name == 'array_list_vm.fy' else 0
         text = path.read_text(encoding='utf-8')
         signature = 'pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel('
-        anchor = '        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}'
-        if plan_kind:
-            anchor = '    while(pc<end){\n' + anchor
+        anchor = ('    while(pc<end){\n'
+                  '        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}')
         need(text.count(signature) == text.count(anchor) == 1, 'Execution planning deadline probe anchors changed')
         declaration = 'unsafe extern C fn void bc_runtime_engine_test_plan_visit(usize pc,u8 kind);\n'
         text = text.replace(signature, declaration + signature, 1)

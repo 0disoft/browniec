@@ -17,6 +17,8 @@ import std::vec as vec;
 
 // Private adapter only. This plan is storage metadata, never execution admission.
 pub struct Requirement { usize width; bool slices; bool records; usize cost; }
+pub struct RequirementWork { usize next; usize width; bool slices; bool records; bool started; }
+pub fn RequirementWork requirement_work(){return RequirementWork{.next=0,.width=0,.slices=false,.records=false,.started=false};}
 fn Result<usize,errors::Error> kind(ref ir::Program p,usize pc){
     if(p.count>256 || pc>=p.count || pc>=256){return .err(errors::make(5,pc));}
     let usize at=pc*8;let u8 op=p.code[at];let usize mode=p.code[at+4] as usize;
@@ -34,19 +36,33 @@ pub fn Result<Requirement,errors::Error> requirement_until(ref ir::Program p,usi
     return requirement_with_compile_fuel(p,deadline,ref mut fuel);
 }
 pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::Program p,usize deadline,ref mut usize fuel){
-    if(p.count>256){return .err(errors::make(5,0));}
-    var usize width=0;var bool slices=false;var bool records=false;var usize pc=0;
-    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard budget::charge(fuel,p.count,0)?;
-    while(pc<p.count){
+    var RequirementWork work=requirement_work();
+    while(!advance_requirement(ref mut work,p,deadline,fuel)?){}
+    return .ok(requirement_result(ref work));
+}
+pub fn Result<bool,errors::Error> advance_requirement(ref mut RequirementWork work,ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(p.count>256 || work.next>p.count){return .err(errors::make(5,0));}
+    if(!work.started){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::charge(fuel,p.count,0)?;
+        work.started=true;
+    }
+    var usize pc=work.next;
+    let usize end=if(p.count-pc>16){pc+16}else{p.count};
+    while(pc<end){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         if(proof::operation(p.code[pc*8])){
         let usize mode=kind(p,pc)?;let usize id=p.code[pc*8+if(p.code[pc*8]==84){2}else{1}] as usize;
-        if(mode==1){slices=true;}if(mode==2){records=true;}if(width<=id){width=id+1;}
+        if(mode==1){work.slices=true;}if(mode==2){work.records=true;}if(work.width<=id){work.width=id+1;}
     }pc+=1;}
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    let usize price=if(records){meter::record_place_prepare(width)}else if(slices){meter::slice_place_prepare(width)}else{meter::place_prepare(width)};
-    return .ok(Requirement{.width=width,.slices=slices,.records=records,.cost=price});
+    work.next=end;
+    return .ok(end==p.count);
+}
+pub fn Requirement requirement_result(ref RequirementWork work){
+    let usize width=work.width;
+    let usize price=if(work.records){meter::record_place_prepare(width)}else if(work.slices){meter::slice_place_prepare(width)}else{meter::place_prepare(width)};
+    return Requirement{.width=width,.slices=work.slices,.records=work.records,.cost=price};
 }
 pub fn Result<vec::Vec<usize>,errors::Error> prepare(ref Requirement plan){
     if(plan.width>16 || (plan.width==0 && (plan.slices || plan.records)) ||

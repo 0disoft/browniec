@@ -93,7 +93,7 @@ unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,usize image_limit,u
 @link_name("bc_runtime_engine_step_output_proof")
 unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure);
 @link_name("bc_runtime_engine_finish_output_proof")
-unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,ptr mut usize fuel,ptr mut void outgoing,ptr mut void failure,ptr void list);
+unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,ptr mut usize fuel,ptr mut void outgoing,ptr mut void failure,ptr void list,ptr void place);
 @link_name("bc_runtime_engine_binding")
 unsafe extern C fn void binding_raw(u32 number);
 @link_name("bc_runtime_engine_program_layout")
@@ -114,10 +114,10 @@ pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snaps
     return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
 pub fn Result<usize,diagnostics::Error> finish_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,
-    usize deadline,ref mut usize fuel,ref mut vec::Vec<Program> outgoing,ref lists::Requirement list){
+    usize deadline,ref mut usize fuel,ref mut vec::Vec<Program> outgoing,ref lists::Requirement list,ref places::Requirement place){
     var diagnostics::Error failure=absent(errors::absent(5,0));
     let u32 status=unsafe{finish_proof_raw(lowered as ptr mut void,snapshot as ptr void,deadline,
-        fuel as ptr mut usize,outgoing as ptr mut void,ref mut failure as ptr mut void,list as ptr void)};
+        fuel as ptr mut usize,outgoing as ptr mut void,ref mut failure as ptr mut void,list as ptr void,place as ptr void)};
     return if(status==0){.ok(0)}else{.err(failure)};
 }
 fn u32 open_proof_inner(ref images::Builder builder,ref mut vec::Vec<images::Image> storage,
@@ -139,12 +139,12 @@ fn u32 advance_proof_inner(ref candidates::Program code,ref vec::Vec<images::Ima
 }
 fn u32 finish_proof_inner(ref candidates::Program code,ref mut vec::Vec<images::Image> storage,
     ref proof_work::Pending work,ref sources::Snapshot snapshot,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<Program> outgoing,ref mut diagnostics::Error failure,ref lists::Requirement list){
+    ref mut vec::Vec<Program> outgoing,ref mut diagnostics::Error failure,ref lists::Requirement list,ref places::Requirement place){
     let output_proof::Proof proof=switch(proof_work::prepared(ref work.state)){
         case .ok(v):{v}case .err(e):{*failure=proof_error(snapshot,code,e);return 1;}
     };
     let Result<Program,diagnostics::Error> built=switch(vec::pop<images::Image>(storage)){
-        case .some(image):{finish_verified(snapshot,code,image,work.state.input,ref proof,deadline,fuel,.some(*list))}
+        case .some(image):{finish_verified(snapshot,code,image,work.state.input,ref proof,deadline,fuel,.some(*list),.some(*place))}
         case .none:{.err(absent(errors::absent(5,0)))}
     };
     let Program program=switch(built){case .ok(v):{v}case .err(e):{*failure=e;return 1;}};
@@ -182,7 +182,8 @@ fn void retain_proof_finish_binding(ref sources::Snapshot snapshot,ref mut vec::
     var diagnostics::Error failure=absent(errors::absent(5,0));
     var usize fuel=budget::unlimited();
     let lists::Requirement list=lists::Requirement{.length=0,.bytes=0,.cost=0};
-    unsafe{binding_raw(62)};discard finish_proof_inner(ref code,storage,work,snapshot,0,ref mut fuel,ref mut outgoing,ref mut failure,ref list);
+    let places::Requirement place=places::Requirement{.width=0,.cost=0,.aggregate=false,.slices=false,.records=false};
+    unsafe{binding_raw(62)};discard finish_proof_inner(ref code,storage,work,snapshot,0,ref mut fuel,ref mut outgoing,ref mut failure,ref list,ref place);
 }
 fn Result<usize,diagnostics::Error> admit_image(ref images::Builder builder,ref mut retention::Plan plan){
     let usize payload=switch(images::planned_payload(builder)){case .ok(v):{v}case .err(_):{return .err(absent(errors::make(5,0)));}};
@@ -203,7 +204,7 @@ fn Result<Program,diagnostics::Error> finish(ref sources::Snapshot sources,ref i
         case .ok(v):{v}case .err(e):{return .err(proof_error(sources,code,e));}
     };
     var usize fuel=budget::unlimited();
-    return finish_verified(sources,code,image,input,ref proof,0,ref mut fuel,.none);
+    return finish_verified(sources,code,image,input,ref proof,0,ref mut fuel,.none,.none);
 }
 fn Result<Program,diagnostics::Error> finish_until(ref sources::Snapshot sources,ref images::Builder builder,
     ref candidates::Program code,usize image_limit,bool input,ref mut retention::Plan plan,usize deadline,ref mut usize fuel,usize type_limit){
@@ -222,17 +223,21 @@ fn Result<Program,diagnostics::Error> finish_until(ref sources::Snapshot sources
         case .ok(allowed):{if(!allowed){return .err(absent(errors::absent(retention::quota_kind(),0)));}}
         case .err(e):{return .err(absent(e));}
     };
-    return finish_verified(sources,code,image,input,ref proof,deadline,fuel,.none);
+    return finish_verified(sources,code,image,input,ref proof,deadline,fuel,.none,.none);
 }
 fn Result<Program,diagnostics::Error> finish_verified(ref sources::Snapshot sources,ref candidates::Program code,
-    images::Image image,bool input,ref output_proof::Proof proof,usize deadline,ref mut usize fuel,Option<lists::Requirement> planned){
+    images::Image image,bool input,ref output_proof::Proof proof,usize deadline,ref mut usize fuel,
+    Option<lists::Requirement> planned_list,Option<places::Requirement> planned_place){
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    let lists::Requirement list=switch(planned){
+    let lists::Requirement list=switch(planned_list){
         case .some(v):{v}
         case .none:{switch(lists::requirement_with_compile_fuel(ref code.body,deadline,fuel)){case .ok(v):{v}case .err(e):{return .err(absent(e));}}}
     };
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    let places::Requirement place=switch(places::requirement_with_compile_fuel(ref code.body,deadline,fuel)){case .ok(v):{v}case .err(e):{return .err(absent(e));}};
+    let places::Requirement place=switch(planned_place){
+        case .some(v):{v}
+        case .none:{switch(places::requirement_with_compile_fuel(ref code.body,deadline,fuel)){case .ok(v):{v}case .err(e):{return .err(absent(e));}}}
+    };
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
     let usize arity=code.body.arities[code.body.entry];
     // One entry header and one formal visit in each of the record and array scans.

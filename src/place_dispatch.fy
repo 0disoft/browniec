@@ -16,6 +16,12 @@ import std::bytes as bytes;
 // One shared namespace, counter and allocation for every pending location.
 // Existing invocations retain their exact original storage and setup prices.
 pub struct Requirement { usize width; usize cost; bool aggregate; bool slices; bool records; }
+pub struct RequirementWork {
+    aggregates::RequirementWork aggregate; records::RequirementWork legacy; bool use_legacy;
+}
+pub fn RequirementWork requirement_work(){
+    return RequirementWork{.aggregate=aggregates::requirement_work(),.legacy=records::requirement_work(),.use_legacy=false};
+}
 pub fn Result<Requirement,errors::Error> requirement(ref ir::Program p){
     return requirement_until(p,0);
 }
@@ -24,11 +30,25 @@ pub fn Result<Requirement,errors::Error> requirement_until(ref ir::Program p,usi
     return requirement_with_compile_fuel(p,deadline,ref mut fuel);
 }
 pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::Program p,usize deadline,ref mut usize fuel){
-    let aggregates::Requirement extended=aggregates::requirement_with_compile_fuel(p,deadline,fuel)?;
-    if(extended.width!=0){return .ok(Requirement{.width=extended.width,.cost=extended.cost,
-        .aggregate=true,.slices=false,.records=false});}
-    let records::Requirement old=records::requirement_with_compile_fuel(p,deadline,fuel)?;
-    return .ok(Requirement{.width=old.width,.cost=old.cost,.aggregate=false,.slices=old.slices,.records=old.records});
+    var RequirementWork work=requirement_work();
+    while(!advance_requirement(ref mut work,p,deadline,fuel)?){}
+    return .ok(requirement_result(ref work));
+}
+// Finish the aggregate pass before selecting the legacy pass. This preserves
+// both diagnostic precedence and the once-per-pass compile Fuel charge.
+pub fn Result<bool,errors::Error> advance_requirement(ref mut RequirementWork work,ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(work.use_legacy){return records::advance_requirement(ref mut work.legacy,p,deadline,fuel);}
+    if(!aggregates::advance_requirement(ref mut work.aggregate,p,deadline,fuel)?){return .ok(false);}
+    work.use_legacy=!work.aggregate.aggregate;
+    return .ok(!work.use_legacy);
+}
+pub fn Requirement requirement_result(ref RequirementWork work){
+    if(!work.use_legacy){
+        let aggregates::Requirement extended=aggregates::requirement_result(ref work.aggregate);
+        return Requirement{.width=extended.width,.cost=extended.cost,.aggregate=true,.slices=false,.records=false};
+    }
+    let records::Requirement old=records::requirement_result(ref work.legacy);
+    return Requirement{.width=old.width,.cost=old.cost,.aggregate=false,.slices=old.slices,.records=old.records};
 }
 pub fn Result<vec::Vec<usize>,errors::Error> prepare_metered(ref Requirement plan,usize fuel){
     if(plan.aggregate){

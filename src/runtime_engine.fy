@@ -37,6 +37,7 @@ import runtime_pending_memory as pending_heap;
 import output_copy_cursor as output_copy;
 import array_fill_cursor as array_fill;
 import array_list_vm as lists;
+import place_dispatch as places;
 import runtime_policy as policy;
 import runtime_policy_limits as policy_limits;
 import runtime_run_config as run_config;
@@ -77,6 +78,7 @@ struct CompileWork {
     usize source_bytes; source_work::State source; literal_work::State literals; bool input; u32 output_mode; usize fuel;
     compile_types::ImageWork image;
     lists::RequirementWork list;
+    places::RequirementWork place;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -280,7 +282,7 @@ pub fn Result<usize,Error> compile(ref mut Engine e,entries::Entry selected,usiz
 fn CompileWork empty_compile(usize next){
     return CompileWork{.id=0,.state=0,.program=0,.failure=error(0),.batches=0,
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
-        .image=compile_types::image_work(),.list=lists::requirement_work()};
+        .image=compile_types::image_work(),.list=lists::requirement_work(),.place=places::requirement_work()};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2096,8 +2098,8 @@ fn Result<Option<usize>,Error> retain_pending_output(ref mut Meta m,ref sources:
         case .ok(v):{v}case .err(_):{return .err(error(8));}
     };
     if(!retention::admit(ref mut plan,payload).is_ok){return .err(error(8));}
-    if(job.state!=11){
-        let ref compile_ir::Program image=programs::lowered_code(lowered);
+    let ref compile_ir::Program image=programs::lowered_code(lowered);
+    if(job.state==8 || job.state==10){
         var lists::RequirementWork list=job.list;
         let bool ready=switch(lists::advance_requirement(ref mut list,ref image.body,job.deadline,ref mut job.fuel)){
             case .ok(v):{v}
@@ -2109,9 +2111,22 @@ fn Result<Option<usize>,Error> retain_pending_output(ref mut Meta m,ref sources:
             if(ready){job.state=11;}
             return .ok(.none);
         }
+        job.state=11;
+    }
+    if(job.state==11){
+        var places::RequirementWork place=job.place;
+        let bool ready=switch(places::advance_requirement(ref mut place,ref image.body,job.deadline,ref mut job.fuel)){
+            case .ok(v):{v}
+            case .err(e):{discard compile_error(m,diagnostics::absent(e));return .err(m.error);}
+        };
+        job.place=place;
+        job.batches+=1;
+        if(ready){job.state=12;}
+        return .ok(.none);
     }
     let lists::Requirement list=job.list.result;
-    let Result<usize,diagnostics::Error> built=output_programs::finish_proof(snapshot,lowered,job.deadline,ref mut job.fuel,code,ref list);
+    let places::Requirement place=places::requirement_result(ref job.place);
+    let Result<usize,diagnostics::Error> built=output_programs::finish_proof(snapshot,lowered,job.deadline,ref mut job.fuel,code,ref list,ref place);
     assert(memory::record_transfer(ref mut m.programs,ref plan,payload).is_ok);
     return switch(built){
         case .ok(_):{.ok(.some(plan.bytes))}case .err(e):{discard compile_error(m,e);.err(m.error)}
@@ -2136,7 +2151,7 @@ fn u32 step_compile_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref 
     if(clock::expired(job.deadline)){return stop_compile(m,job,selected,candidate,compile_timeout());}
     if(job.state==2){return begin_pending_proof(m,job,selected,candidate);}
     if(job.state==7){return step_pending_proof(m,job,selected,candidate);}
-    if(job.state==8 || job.state==11){
+    if(job.state==8 || job.state==11 || job.state==12){
         if(job.output_mode!=0){return finish_pending_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_compile(m,programs,job,selected,candidate);
     }
@@ -2235,7 +2250,7 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
         if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,cause);}
         return 0;
     }
-    if(job.state==8 || job.state==10 || job.state==11){
+    if(job.state==8 || job.state==10 || job.state==11 || job.state==12){
         if(job.output_mode!=0){return finish_pending_input_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_input_compile(m,programs,job,selected,candidate);
     }

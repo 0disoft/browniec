@@ -21,6 +21,8 @@ import std::bytes as bytes;
 // vector, including frame reuse/abort, not global identities or owner pins.
 // As with legacy native adapters, callers must never import/transplant rows.
 pub struct Requirement { usize width; usize cost; }
+pub struct RequirementWork { usize next; usize width; bool aggregate; bool started; }
+pub fn RequirementWork requirement_work(){return RequirementWork{.next=0,.width=0,.aggregate=false,.started=false};}
 fn errors::Error invalid(usize at){return errors::make(5,at);}
 pub fn Result<Requirement,errors::Error> requirement(ref ir::Program p){
     return requirement_until(p,0);
@@ -30,11 +32,20 @@ pub fn Result<Requirement,errors::Error> requirement_until(ref ir::Program p,usi
     return requirement_with_compile_fuel(p,deadline,ref mut fuel);
 }
 pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::Program p,usize deadline,ref mut usize fuel){
-    if(p.count>256){return .err(invalid(0));}
-    var usize width=0;var bool aggregate=false;var usize pc=0;
-    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard budget::charge(fuel,p.count,0)?;
-    while(pc<p.count){
+    var RequirementWork work=requirement_work();
+    while(!advance_requirement(ref mut work,p,deadline,fuel)?){}
+    return .ok(requirement_result(ref work));
+}
+pub fn Result<bool,errors::Error> advance_requirement(ref mut RequirementWork work,ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(p.count>256 || work.next>p.count){return .err(invalid(0));}
+    if(!work.started){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::charge(fuel,p.count,0)?;
+        work.started=true;
+    }
+    var usize pc=work.next;
+    let usize end=if(p.count-pc>16){pc+16}else{p.count};
+    while(pc<end){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         let usize at=pc*8;let u8 op=p.code[at];
         if(graph::operation(op)){
@@ -44,12 +55,16 @@ pub fn Result<Requirement,errors::Error> requirement_with_compile_fuel(ref ir::P
             }
             if(op==86 && (p.code[at+2]!=0 || p.code[at+3]!=0 || kind!=0 ||
                 p.code[at+5]!=0 || p.code[at+6]!=0 || p.code[at+7]!=0)){return .err(invalid(pc));}
-            if(kind>=3){aggregate=true;}if(width<=id){width=id+1;}
+            if(kind>=3){work.aggregate=true;}if(work.width<=id){work.width=id+1;}
         }pc+=1;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    let usize selected=if(aggregate){width}else{0};
-    return .ok(Requirement{.width=selected,.cost=meter::aggregate_place_prepare(selected)});
+    work.next=end;
+    return .ok(end==p.count);
+}
+pub fn Requirement requirement_result(ref RequirementWork work){
+    let usize selected=if(work.aggregate){work.width}else{0};
+    return Requirement{.width=selected,.cost=meter::aggregate_place_prepare(selected)};
 }
 // Validate the bounded plan before arithmetic/allocation; Fuel is checked before
 // reserve/initialization. The coordinator debits cost once after successful setup.
