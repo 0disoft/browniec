@@ -99,7 +99,11 @@ unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,usize image_limit,u
 @link_name("bc_runtime_engine_step_output_proof")
 unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure);
 @link_name("bc_runtime_engine_finish_output_proof")
-unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,ptr mut usize fuel,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
+unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,usize copied,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
+@link_name("bc_runtime_engine_copy_output_retention")
+unsafe extern C fn u32 copy_retention_raw(ptr void candidate,ptr void snapshot,ptr mut void outgoing,ptr mut usize copied);
+@link_name("bc_runtime_engine_seal_output_retention")
+unsafe extern C fn u32 seal_retention_raw(ptr mut void outgoing,ptr mut void images,ptr void prepared,usize copied,u32 input,u32 emits);
 @link_name("bc_runtime_engine_binding")
 unsafe extern C fn void binding_raw(u32 number);
 @link_name("bc_runtime_engine_program_layout")
@@ -119,11 +123,24 @@ pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snaps
     let u32 status=unsafe{step_proof_raw(lowered as ptr mut void,snapshot as ptr void,meter as ptr mut void,ref mut failure as ptr mut void)};
     return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
+pub fn Result<usize,diagnostics::Error> begin_retention(ref mut vec::Vec<Program> outgoing,usize deadline,ref mut usize fuel){
+    discard charge_retention(deadline,fuel)?;
+    var vec::Vec<Stored> retained=vec::empty<Stored>();
+    if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return .err(absent(errors::make(15,0)));}
+    if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
+    if(!vec::push<Program>(outgoing,Program{.stored=retained}).is_ok){return .err(absent(errors::make(15,0)));}
+    return .ok(0);
+}
+pub fn Result<bool,diagnostics::Error> copy_retention(ref sources::Snapshot snapshot,ref ordinary::Lowered lowered,
+    ref mut vec::Vec<Program> outgoing,ref mut usize copied){
+    let u32 status=unsafe{copy_retention_raw(lowered as ptr void,snapshot as ptr void,outgoing as ptr mut void,copied as ptr mut usize)};
+    return if(status<=1){.ok(status==1)}else{.err(absent(errors::absent(5,0)))};
+}
 pub fn Result<usize,diagnostics::Error> finish_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,
-    usize deadline,ref mut usize fuel,ref mut vec::Vec<Program> outgoing,ref ExecutionPlan plan,bool emits){
+    usize deadline,usize copied,ref mut vec::Vec<Program> outgoing,ref ExecutionPlan plan,bool emits){
     var diagnostics::Error failure=absent(errors::absent(5,0));
     let u32 status=unsafe{finish_proof_raw(lowered as ptr mut void,snapshot as ptr void,deadline,
-        fuel as ptr mut usize,outgoing as ptr mut void,ref mut failure as ptr mut void,plan as ptr void,if(emits){1}else{0})};
+        copied,outgoing as ptr mut void,ref mut failure as ptr mut void,plan as ptr void,if(emits){1}else{0})};
     return if(status==0){.ok(0)}else{.err(failure)};
 }
 fn u32 open_proof_inner(ref images::Builder builder,ref mut vec::Vec<images::Image> storage,
@@ -144,17 +161,17 @@ fn u32 advance_proof_inner(ref candidates::Program code,ref vec::Vec<images::Ima
     };
 }
 fn u32 finish_proof_inner(ref candidates::Program code,ref mut vec::Vec<images::Image> storage,
-    ref proof_work::Pending work,ref sources::Snapshot snapshot,usize deadline,ref mut usize fuel,
+    ref proof_work::Pending work,ref sources::Snapshot snapshot,usize deadline,usize copied,
     ref mut vec::Vec<Program> outgoing,ref mut diagnostics::Error failure,ref ExecutionPlan plan,bool emits){
     let output_proof::Proof proof=switch(proof_work::prepared(ref work.state)){
         case .ok(v):{v}case .err(e):{*failure=proof_error(snapshot,code,e);return 1;}
     };
-    let Result<Program,diagnostics::Error> built=switch(vec::pop<images::Image>(storage)){
-        case .some(image):{retain_verified(snapshot,code,image,work.state.input,ref proof,plan,emits,deadline,fuel)}
-        case .none:{.err(absent(errors::absent(5,0)))}
-    };
-    let Program program=switch(built){case .ok(v):{v}case .err(e):{*failure=e;return 1;}};
-    if(!vec::push<Program>(outgoing,program).is_ok){*failure=absent(errors::make(15,0));return 1;}
+    let Preparation prepared=preparation_for(ref proof,plan);
+    if(clock::expired(deadline)){*failure=absent(errors::absent(errors::deadline_kind(),0));return 1;}
+    let bool input=work.state.input;
+    let u32 status=unsafe{seal_retention_raw(outgoing as ptr mut void,storage as ptr mut void,ref prepared as ptr void,
+        copied,if(input){1}else{0},if(emits){1}else{0})};
+    if(status!=0){*failure=absent(errors::absent(5,0));return 1;}
     return 0;
 }
 pub fn void retain_proof_bindings(ref sources::Snapshot snapshot){
@@ -186,9 +203,8 @@ fn void retain_proof_finish_binding(ref sources::Snapshot snapshot,ref mut vec::
     let candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     var vec::Vec<Program> outgoing=vec::empty<Program>();
     var diagnostics::Error failure=absent(errors::absent(5,0));
-    var usize fuel=budget::unlimited();
     let ExecutionPlan plan=empty_plan();
-    unsafe{binding_raw(62)};discard finish_proof_inner(ref code,storage,work,snapshot,0,ref mut fuel,ref mut outgoing,ref mut failure,ref plan,false);
+    unsafe{binding_raw(62)};discard finish_proof_inner(ref code,storage,work,snapshot,0,0,ref mut outgoing,ref mut failure,ref plan,false);
 }
 fn Result<usize,diagnostics::Error> admit_image(ref images::Builder builder,ref mut retention::Plan plan){
     let usize payload=switch(images::planned_payload(builder)){case .ok(v):{v}case .err(_):{return .err(absent(errors::make(5,0)));}};
@@ -271,21 +287,27 @@ pub fn Result<bool,diagnostics::Error> advance_calls(ref mut ExecutionPlan plan,
 }
 fn Result<Program,diagnostics::Error> retain_verified(ref sources::Snapshot sources,ref candidates::Program code,
     images::Image image,bool input,ref output_proof::Proof proof,ref ExecutionPlan plan,bool emits,usize deadline,ref mut usize fuel){
-    let Preparation prepared=Preparation{.sites=proof.ordinary.statics,.origins=proof.ordinary.recipes.site_origins,.list=plan.list,.place=plan.place,
-        .work=plan.work,.capacity=plan.capacity,.scratch=plan.scratch,.parameters=proof.parameters,.calls=*call_captures::result(ref plan.calls)};
+    let Preparation prepared=preparation_for(proof,plan);
     return retain(sources,code,image,input,emits,ref prepared,deadline,fuel);
 }
-fn Result<Program,diagnostics::Error> retain(ref sources::Snapshot sources,ref candidates::Program code,
-    images::Image image,bool input,bool emits,ref Preparation prepared,usize deadline,ref mut usize fuel){
+fn Preparation preparation_for(ref output_proof::Proof proof,ref ExecutionPlan plan){
+    return Preparation{.sites=proof.ordinary.statics,.origins=proof.ordinary.recipes.site_origins,.list=plan.list,.place=plan.place,
+        .work=plan.work,.capacity=plan.capacity,.scratch=plan.scratch,.parameters=proof.parameters,.calls=*call_captures::result(ref plan.calls)};
+}
+fn Result<usize,diagnostics::Error> charge_retention(usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    // Charge one allocation and each 64-byte block of both fixed-width copies.
+    // Both retention paths use the same established admission price.
     let usize snapshot_width=unsafe{retention_layout_raw(6)};
     let usize stored_width=unsafe{retention_layout_raw(4)};
     if(snapshot_width==0 || stored_width<snapshot_width){return .err(absent(errors::absent(5,0)));}
     let usize work=1+(snapshot_width-1)/64+1+(stored_width-1)/64+1;
-    switch(budget::charge(fuel,work,0)){
-        case .ok(_):{}case .err(e):{return .err(absent(errors::absent(e.kind,0)));}
+    return switch(budget::charge(fuel,work,0)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(absent(errors::absent(e.kind,0)))}
     };
+}
+fn Result<Program,diagnostics::Error> retain(ref sources::Snapshot sources,ref candidates::Program code,
+    images::Image image,bool input,bool emits,ref Preparation prepared,usize deadline,ref mut usize fuel){
+    discard charge_retention(deadline,fuel)?;
     var vec::Vec<Stored> retained=vec::empty<Stored>();
     if(!vec::reserve<Stored>(ref mut retained,1).is_ok){return .err(absent(errors::make(15,0)));}
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}

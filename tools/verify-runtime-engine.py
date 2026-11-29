@@ -151,7 +151,7 @@ def source_copy(path):
         declaration = 'fn Result<Program,diagnostics::Error> finish_verified('
         need(text.count(declaration) == 1, 'Output preparation deadline probe declaration changed')
         head, body = text.split(declaration)
-        retention = 'fn Result<Program,diagnostics::Error> retain('
+        retention = 'fn Result<usize,diagnostics::Error> charge_retention('
         need(body.count(retention) == 1, 'Output retention deadline probe declaration changed')
         body, tail = body.split(retention)
         check = '    if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}'
@@ -160,7 +160,9 @@ def source_copy(path):
         body = parts[0]
         for stage, rest in enumerate(parts[1:], 1):
             body += f'    unsafe{{bc_runtime_engine_test_output_prepare_step({stage})}};\n' + check + rest
-        tail = tail.replace(check, '    unsafe{bc_runtime_engine_test_output_prepare_step(6)};\n' + check, 1)
+        charge = '    discard charge_retention(deadline,fuel)?;'
+        need(tail.count(charge) == 1, 'Synchronous output retention charge anchor changed')
+        tail = tail.replace(charge, '    unsafe{bc_runtime_engine_test_output_prepare_step(6)};\n' + charge, 1)
         probe = 'unsafe extern C fn void bc_runtime_engine_test_output_prepare_step(u8 stage);\n'
         return path.name, (head + probe + declaration + body + retention + tail).encode('utf-8')
     if path.name in ('aggregate_place_vm.fy', 'record_place_vm.fy', 'array_list_vm.fy') and path.parent == ROOT / 'src':

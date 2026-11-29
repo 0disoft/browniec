@@ -82,7 +82,7 @@ struct CompileWork {
     places::RequirementWork place;
     output_programs::ExecutionPlan output_plan;
     output_ir::Reachability reachability;
-    usize retained_bytes;
+    usize retained_bytes; usize retained_copy;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -289,7 +289,7 @@ fn CompileWork empty_compile(usize next){
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
         .image=compile_types::image_work(),.list=lists::requirement_work(),.place=places::requirement_work(),
         .output_plan=output_programs::empty_plan(),.reachability=output_ir::reachability(),
-        .retained_bytes=0};
+        .retained_bytes=0,.retained_copy=0};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2092,7 +2092,7 @@ fn u32 finish_pending_compile(ref mut Meta m,ref mut vec::Vec<Program> programs,
 fn u32 finish_pending_output_compile(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut CompileWork job,
     ref mut vec::Vec<entries::Entry> selected,ref mut vec::Vec<programs::Lowered> candidate,ref mut vec::Vec<output_programs::Program> staging){
     if(vec::len<Program>(programs)>=m.limits.programs || m.next==0){return stop_compile(m,job,selected,candidate,staging,error(8));}
-    if(job.state!=16){
+    if(job.state!=18){
         let ref sources::Snapshot snapshot=modules::snapshot(entries::index(vec::at<entries::Entry>(selected,0)));
         return switch(retain_pending_output(m,snapshot,candidate,staging,job)){
             case .ok(_):{0}
@@ -2107,6 +2107,23 @@ fn u32 finish_pending_output_compile(ref mut Meta m,ref mut vec::Vec<Program> pr
 fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapshot snapshot,
     ref mut vec::Vec<programs::Lowered> candidate,ref mut vec::Vec<output_programs::Program> staging,ref mut CompileWork job){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
+    if(job.state==16){
+        var usize copied=job.retained_copy;
+        switch(output_programs::copy_retention(snapshot,lowered,staging,ref mut copied)){
+            case .ok(done):{if(done){job.state=17;}}
+            case .err(e):{discard compile_error(m,e);return .err(m.error);}
+        };
+        job.retained_copy=copied;
+        job.batches+=1;
+        return .ok(0);
+    }
+    if(job.state==17){
+        let bool emits=output_ir::emits(ref job.reachability);
+        switch(output_programs::finish_proof(snapshot,lowered,job.deadline,job.retained_copy,staging,ref job.output_plan,emits)){
+            case .ok(_):{job.state=18;job.batches+=1;return .ok(0);}
+            case .err(e):{discard compile_error(m,e);return .err(m.error);}
+        };
+    }
     let usize payload=switch(programs::proof_payload(lowered)){
         case .ok(v):{v}case .err(e):{discard compile_error(m,e);return .err(m.error);}
     };
@@ -2177,12 +2194,8 @@ fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapsho
     // the two retained vector backings before the still-private copies.
     if(!memory::hold_compile_candidate(ref mut m.programs,plan.fixed).is_ok){return .err(error(8));}
     job.source_bytes+=plan.fixed;
-    let bool emits=output_ir::emits(ref job.reachability);
-    let usize deadline=job.deadline;
-    var usize fuel=job.fuel;
     assert(vec::capacity<output_programs::Program>(staging)==0);
-    let Result<usize,diagnostics::Error> built=output_programs::finish_proof(snapshot,lowered,deadline,ref mut fuel,staging,ref job.output_plan,emits);
-    job.fuel=fuel;
+    let Result<usize,diagnostics::Error> built=output_programs::begin_retention(staging,job.deadline,ref mut job.fuel);
     assert(memory::record_transfer(ref mut m.programs,ref plan,plan.bytes).is_ok);
     switch(built){case .ok(_):{}case .err(e):{discard compile_error(m,e);return .err(m.error);}};
     job.retained_bytes=plan.bytes;
@@ -2209,7 +2222,7 @@ fn u32 step_compile_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref 
     if(clock::expired(job.deadline)){return stop_compile(m,job,selected,candidate,staging,compile_timeout());}
     if(job.state==2){return begin_pending_proof(m,job,selected,candidate,staging);}
     if(job.state==7){return step_pending_proof(m,job,selected,candidate,staging);}
-    if(job.state==8 || (job.state>=11 && job.state<=16)){
+    if(job.state==8 || (job.state>=11 && job.state<=18)){
         if(job.output_mode!=0){return finish_pending_output_compile(m,programs,job,selected,candidate,staging);}
         return finish_pending_compile(m,programs,job,selected,candidate,staging);
     }
@@ -2309,7 +2322,7 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
         if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,staging,cause);}
         return 0;
     }
-    if(job.state==8 || (job.state>=10 && job.state<=16)){
+    if(job.state==8 || (job.state>=10 && job.state<=18)){
         if(job.output_mode!=0){return finish_pending_input_output_compile(m,programs,job,selected,candidate,staging);}
         return finish_pending_input_compile(m,programs,job,selected,candidate,staging);
     }
@@ -2353,7 +2366,7 @@ fn u32 finish_pending_input_output_compile(ref mut Meta m,ref mut vec::Vec<Progr
     let EntryBinding entry=switch(bind_entry(m.configured,source)){
         case .ok(v):{v}case .err(status):{return stop_compile_input(m,job,selected,candidate,staging,error(status));}
     };
-    if(job.state!=16){
+    if(job.state!=18){
         let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(source));
         return switch(retain_pending_output(m,snapshot,candidate,staging,job)){
             case .ok(_):{0}

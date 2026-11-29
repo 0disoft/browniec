@@ -33,6 +33,8 @@ unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_phase(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
 unsafe extern C fn void bc_runtime_engine_test_seed(ptr mut void owner,u32 kind);
 unsafe extern C fn void bc_runtime_engine_test_proof_begin();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_proof(usize deadline);
@@ -755,7 +757,7 @@ fn Result<usize,u8> stop_output_metadata(ref u8[] source){
     var engine::Engine owner=configured_engine(output_policy(true)?)?;
     let Heap idle=heap();
     var usize mode=0;
-    while(mode<6){
+    while(mode<8){
         let usize phase=13+mode/2;
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
@@ -783,6 +785,11 @@ fn Result<usize,u8> stop_output_metadata(ref u8[] source){
             assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==phase);
             assert(unsafe{probe_attempts()}==attempts);
             same_heap(ref held);
+        }
+        if(phase==16){
+            assert(unsafe{bc_runtime_engine_test_compile_copied(ref owner as ptr void)}==1024);
+            let memory::Observation staged=retained(ref owner);
+            assert(staged.program_bytes==0 && unsafe{probe_live_bytes()}==idle.bytes+staged.compile_source_bytes);
         }
         if(mode%2==0){
             let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut owner,job))?;
@@ -1168,6 +1175,23 @@ fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,r
                 assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==16);
                 assert(progress.program==0 && progress.batches==prior+1 && retained(ref owner).program_bytes==0);
                 let usize attempts=unsafe{probe_attempts()};
+                let Heap copy_heap=heap();
+                var usize copied=0;
+                while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==16){
+                    let usize previous=progress.batches;
+                    progress=compile_status(engine::step_compile(ref mut owner,job))?;
+                    let usize next=unsafe{bc_runtime_engine_test_compile_copied(ref owner as ptr void)};
+                    assert(next>copied && next-copied<=1024);
+                    copied=next;
+                    assert(progress.program==0 && progress.batches==previous+1 && progress.batches<8192);
+                    same_heap(ref copy_heap);
+                }
+                assert(copied==unsafe{bc_runtime_engine_test_compile_copy_bytes()});
+                assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==17);
+                progress=compile_status(engine::step_compile(ref mut owner,job))?;
+                assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==18);
+                assert(progress.program==0 && retained(ref owner).program_bytes==0);
+                same_heap(ref copy_heap);
                 let engine::CompileStatus done=compile_status(engine::step_compile(ref mut owner,job))?;
                 assert(compile_state(done.state)==2 && done.program==1 && done.batches==progress.batches);
                 assert(unsafe{probe_attempts()}==attempts && retained(ref owner).compile_source_bytes==0);

@@ -760,8 +760,7 @@ The retention step builds an owning Program in a private Engine slot. The
 compile ledger holds the two new vector backings and the transferred literal
 image until the next step. Registration checks the deadline and consumes that
 same owner, with no new SDK allocation. Cancellation, expiry and poison
-settlement release the private owner with the rest of the compile job. The
-fixed-width snapshot and IR copies within the retention step remain synchronous.
+settlement release the private owner with the rest of the compile job.
 
 Windows development and /O2 checked that staged storage increased observed SDK
 heap bytes by exactly the two vector backings while Program ID and registered
@@ -769,6 +768,24 @@ bytes stayed zero. Cancellation and deadline expiry restored the idle heap.
 Configured project registration allocated nothing and transferred the charge
 out of compile storage. Both profiles exited with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T023959956063Z/receipt.json`.
+
+### Resumable output Program retention
+
+Output jobs reserve the unpublished Program backing before copying its source
+snapshot and verified IR. Each advance copies at most 1,024 bytes into one
+inline field. The Stored vector remains logically empty until both copies
+finish and a separate step moves the literal image and seals the element.
+Registration still requires its own step. The synchronous path and the
+stepped path share the existing compile Fuel charge.
+
+The Windows development and /O2 suite measured each copy advance and checked
+that the cursor reached the exact combined field widths. After the first
+1,024 bytes, cancellation and deadline expiry both left Program ID and
+registered bytes at zero and returned the heap to its idle baseline. Copying,
+sealing and registration made no SDK allocation attempts after reservation.
+Both profiles exited with zero live SDK allocations. The cursor increased
+the eight-slot compile-work backing by 64 bytes. Local receipt:
+`build/runtime-engine/20261129T025058024564Z/receipt.json`.
 
 ## Engine-owned project compile
 

@@ -5,6 +5,28 @@ import re
 # The retained emit flag precedes the cached preparation data.
 OUTPUT_PREPARATION_FIELD = 5
 
+def assert_inline_types(source, roots):
+    # Native retention copies these emitted values by byte. Fail closed on
+    # pointers, unions and fields whose representation has not been reviewed.
+    definitions = {name: body for body, name in
+                   re.findall(r'^typedef struct \{([^{}]*)\} (fy_\w+);$', source, re.M)}
+    checked = set()
+
+    def check(name):
+        if re.fullmatch(r'(?:u?int(?:8|16|32|64)_t|uintptr_t|intptr_t)', name) or name in checked:
+            return
+        fields = definitions[name].strip().split(';')
+        assert fields[-1] == '' and len(fields) > 1, name
+        for field in fields[:-1]:
+            match = re.fullmatch(r'\s*(\w+) \w+(?:\[UINT64_C\(\d+\)\])?', field)
+            assert match, (name, field)
+            check(match[1])
+        checked.add(name)
+
+    for root in roots:
+        check(root)
+
+
 def project_layouts(t, c, *, host_compile=True):
     c['bindings']={}
     for number,tail in re.findall(r'bc_runtime_engine_binding\(UINT32_C\((\d+)\)\);(.*?)(?=bc_runtime_engine_binding|\Z)',t,re.S):
@@ -86,12 +108,16 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(59,1)==arg(61,1)==arg(62,1)==c['compileProofImageType']
     assert arg(62,6)==field_type(c['programType'],5)==field_type(c['engineType'],13)
     assert all(arg(n,i)==arg(62,6) for n,i in [(3,5),(8,12),(42,5),(45,4),(55,5),(56,4)])
-    for binding, index in [(49,15),(59,4),(62,5)]:
+    for binding, index in [(49,15),(59,4)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
     assert arg(59,0)==arg(51,1)==field_type(c['compileCandidateType'],1)
     assert arg(61,0)==arg(62,0)==arg(50,0)==field_type(c['compileCandidateType'],0)
-    assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)
+    stored=c['programVariants']['output']['stored']
+    assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)==field_type(stored,0)
+    assert arg(62,0)==field_type(stored,1)
+    assert vector_element(c['compileProofImageType'])==field_type(stored,2)
+    assert_inline_types(t, [field_type(stored,0),field_type(stored,1)])
     assert arg(61,5)==arg(50,4)
     assert arg(50,2)==arg(52,2)==arg(58,2)==c['compileProofType']
     assert arg(50,1)==arg(51,2)==arg(52,1)==arg(58,1)==c['compileProofImageType']
