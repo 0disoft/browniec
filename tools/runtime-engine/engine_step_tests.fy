@@ -1996,12 +1996,13 @@ fn Result<usize,u8> stop_during_aggregate_preparation(ref mut engine::Engine e,u
     assert(fuel==budget::unlimited() && unsafe{bc_runtime_engine_test_compile_fuel(e as ptr void)}==fuel);
     assert(unsafe{probe_attempts()}==attempts);
     assert(retained(e).program_bytes==0);
-    let engine::CompileStatus stopped=if(phase==1){
+    let bool expiry=phase==1 || phase==7;
+    let engine::CompileStatus stopped=if(expiry){
         unsafe{bc_runtime_engine_test_set_clock(20000100)};
         compile_status(engine::step_compile(e,job))?
     }else{compile_status(engine::cancel_compile(e,job))?};
     assert(stopped.program==0 && stopped.batches==progress.batches);
-    if(phase==1){
+    if(expiry){
         assert(compile_state(stopped.state)==3 && stopped.failure.status==4);
         assert(stopped.failure.diagnostic.code.kind==errors::deadline_kind());
     }else{assert(compile_state(stopped.state)==4);}
@@ -2285,7 +2286,9 @@ fn Result<usize,u8> configured_compile_deadline(){
     let usize record_publication=record_scan_publication_deadline()?;
     discard stop_during_aggregate_preparation(ref mut e,1)?;
     discard stop_during_aggregate_preparation(ref mut e,3)?;
+    discard stop_during_aggregate_preparation(ref mut e,4)?;
     discard stop_during_aggregate_preparation(ref mut e,5)?;
+    discard stop_during_aggregate_preparation(ref mut e,7)?;
     let usize record_checked=compile_record_scan_deadline(ref mut e,ref granted)?;
     let usize body_checked=compile_body_deadline(ref mut e,ref granted)?;
     let usize proof_checked=ordinary_proof_deadline(ref mut e)?;

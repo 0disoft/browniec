@@ -68,7 +68,12 @@ uintptr_t bc_runtime_engine_test_aggregate_cursor(const void *raw,uint8_t phase)
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6 && candidate->f_4.f_2==0);
+    if(phase==7){
+        if(candidate->f_4.f_7!=5 || !candidate->f_4.f_10)return 0;
+        return candidate->f_4.f_12.f_4;
+    }
     if(candidate->f_4.f_7!=phase)return 0;
+    if(phase==4)return candidate->f_4.f_10 ? candidate->f_4.f_11.f_17 : 0;
     if(phase==5)return candidate->f_4.f_9>1 ? candidate->f_4.f_9-1 : 0;
     if(phase!=3)return candidate->f_4.f_9;
     if(candidate->f_4.f_8.f_17!=20 || candidate->f_4.f_8.f_22)return 0;

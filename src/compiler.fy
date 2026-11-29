@@ -20,6 +20,8 @@ import std::vec as vec;
 import functions as functions;
 import struct_source as structs;
 import struct_scan_work as struct_scan;
+import source_name_work as aggregate_names;
+import record_leaf_source_work as aggregate_leaves;
 import struct_value_source as record_values;
 import types as types;
 import loops as loops;
@@ -3800,10 +3802,12 @@ pub struct BodyProgress {
     usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
     bool preparing; source_origins::Work origins;
     u8 aggregate_phase; struct_scan::State records; usize aggregate_cursor;
+    bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
-        .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0};
+        .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
+        .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0)};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing);
@@ -3896,26 +3900,21 @@ fn Result<bool,errors::Error> advance_module_aggregates(ref u8[] source,ref mut 
         if(struct_scan::advance_scoped(source,ref signatures.context,ref mut work.records,meter)?){work.aggregate_phase=4;}
         return .ok(false);
     }
-    if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
-    if(phase==5){
-        // Skip unused parameter slots, then validate at most one formal's
-        // record shape. Its existing bounded leaf walk owns the diagnostic.
-        var usize at=work.aggregate_cursor;
-        while(at/8<signatures.count && at%8>=signatures.arities[at/8]){at=(at/8+1)*8;}
-        if(at/8<signatures.count){
-            discard record_calls::prepare_parameter(signatures,code,at/8,at%8)?;
-            work.aggregate_cursor=at+1;
-        }else{
-            work.aggregate_phase=6;work.aggregate_cursor=0;
-        }
-        return .ok(false);
-    }
+    if(phase==5){return advance_record_formals(signatures,code,work,meter);}
     let usize f=work.aggregate_cursor;
-    if(phase==1){discard array_calls::prepare_function(signatures,code,f)?;}
-    else if(phase==2){discard array_results::prepare_function(signatures,code,f)?;}
-    else if(phase==4){discard check_record_name(source,signatures,ref work.records.result,f)?;}
-    else if(phase==6){discard record_results::prepare_function(signatures,code,f)?;}
-    else{return .err(errors::make(5,0));}
+    if(phase==4){
+        if(!advance_record_conflict(source,signatures,work,meter)?){return .ok(false);}
+    }else if(phase==6 && signatures.return_records[f]!=0){
+        let usize nominal=signatures.return_records[f] as usize-1;
+        let usize at=signatures.begins[f];
+        if(!advance_aggregate_leaves(code,work,nominal,at,meter)?){return .ok(false);}
+        discard record_results::prepare_site(code,f,nominal,at)?;
+    }else{
+        if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
+        if(phase==1){discard array_calls::prepare_function(signatures,code,f)?;}
+        else if(phase==2){discard array_results::prepare_function(signatures,code,f)?;}
+        else if(phase!=6){return .err(errors::make(5,0));}
+    }
     if(f+1<signatures.count){
         work.aggregate_cursor=f+1;
     }else{
@@ -3926,8 +3925,58 @@ fn Result<bool,errors::Error> advance_module_aggregates(ref u8[] source,ref mut 
     return .ok(false);
 }
 
+fn Result<bool,errors::Error> advance_record_conflict(ref u8[] source,ref functions::Table signatures,
+    ref mut BodyProgress work,ref mut metadata_budget::State meter){
+    let usize f=work.aggregate_cursor;
+    let usize at=signatures.begins[f];
+    if(!work.aggregate_pending){
+        var aggregate_names::State name=aggregate_names::begin(at,signatures.ends[f],true);
+        // The completed scanner authenticated this exact source and scope.
+        name.check=work.records.check;
+        work.aggregate_name=name;
+        work.aggregate_pending=true;
+    }
+    if(!aggregate_names::advance(source,ref signatures.context,ref mut work.aggregate_name,meter)?){
+        return .ok(false);
+    }
+    if(work.aggregate_name.result<work.records.result.layouts.count){return .err(errors::make(3,at));}
+    work.aggregate_pending=false;
+    return .ok(true);
+}
+
+fn Result<bool,errors::Error> advance_aggregate_leaves(ref ir::Program code,ref mut BodyProgress work,
+    usize nominal,usize at,ref mut metadata_budget::State meter){
+    if(!work.aggregate_pending){
+        work.aggregate_leaf=aggregate_leaves::begin(nominal,at);
+        work.aggregate_pending=true;
+    }
+    if(!aggregate_leaves::advance(code,ref mut work.aggregate_leaf,meter)?){return .ok(false);}
+    work.aggregate_pending=false;
+    return .ok(true);
+}
+
+fn Result<bool,errors::Error> advance_record_formals(ref functions::Table signatures,ref mut ir::Program code,
+    ref mut BodyProgress work,ref mut metadata_budget::State meter){
+    var usize at=work.aggregate_cursor;
+    while(at/8<signatures.count && at%8>=signatures.arities[at/8]){at=(at/8+1)*8;}
+    if(at/8==signatures.count){
+        work.aggregate_phase=6;work.aggregate_cursor=0;
+        return .ok(false);
+    }
+    let usize encoded=signatures.param_records[at] as usize;
+    if(encoded==0){
+        if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
+    }else{
+        let usize offset=signatures.param_begins[at];
+        if(!advance_aggregate_leaves(code,work,encoded-1,offset,meter)?){return .ok(false);}
+        discard ir::record_in(code,at/8,encoded-1,false,offset)?;
+    }
+    work.aggregate_cursor=at+1;
+    return .ok(false);
+}
+
 // Semantic child calls return before another control advance. Individual
-// origin bodies, name lookups and record leaf walks still run synchronously.
+// borrowed-return origin bodies still run synchronously.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,

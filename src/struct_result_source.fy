@@ -22,24 +22,26 @@ pub fn Result<usize,errors::Error> prepare(ref functions::Table signatures,ref m
     return .ok(count);
 }
 pub fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
-    var usize count=0;
     let usize encoded=signatures.return_records[f] as usize;
-    if(encoded!=0) {
-        let usize nominal=encoded-1;
-        let usize leaves=values::leaf_count(p,nominal,signatures.begins[f])?;
-        var usize site=0;
-        while(site<p.records.count) {
-            if(p.record_functions[site] as usize==f && p.records.records[site] as usize==nominal) {break;}
-            site+=1;
-        }
-        if(site==p.records.count) {site=ir::record_in(p,f,nominal,false,signatures.begins[f])?;}
-        let i64 value=cells::pack(site+1,signatures.begins[f])?;
-        p.record_results[f]=switch(num::u8_from_i64(value)) {
-            case .ok(n):{n}case .err(_):{return .err(errors::make(4,signatures.begins[f]));}
-        };
-        count+=1;
+    if(encoded==0){return .ok(0);}
+    let usize nominal=encoded-1;
+    let usize at=signatures.begins[f];
+    discard values::leaf_count(p,nominal,at)?;
+    return prepare_site(p,f,nominal,at);
+}
+// The caller validates the nominal record's scalar leaves before reserving a site.
+pub fn Result<usize,errors::Error> prepare_site(ref mut ir::Program p,usize f,usize nominal,usize at){
+    var usize site=0;
+    while(site<p.records.count) {
+        if(p.record_functions[site] as usize==f && p.records.records[site] as usize==nominal) {break;}
+        site+=1;
     }
-    return .ok(count);
+    if(site==p.records.count) {site=ir::record_in(p,f,nominal,false,at)?;}
+    let i64 value=cells::pack(site+1,at)?;
+    p.record_results[f]=switch(num::u8_from_i64(value)) {
+        case .ok(n):{n}case .err(_):{return .err(errors::make(4,at));}
+    };
+    return .ok(1);
 }
 // 0 is the existing for-header restriction; 1..12 are scalar/wrapper contexts.
 // 255 marks an enclosing record result and is never a scalar/IR type tag.

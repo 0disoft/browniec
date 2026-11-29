@@ -603,8 +603,7 @@ Each Engine advance processes at most one function in the array-parameter,
 array-result, record-name conflict, and record-result passes. The record
 parameter pass processes at most one formal. The synchronous compiler shares
 the same handlers and pass order, preserving site numbering and error
-precedence. The existing preparation Fuel charge covers all passes. Individual
-record-name lookups and bounded record leaf walks still run synchronously.
+precedence. The existing preparation Fuel charge covers all passes.
 
 Windows development and /O2 verified expiry after the first array-parameter
 row and cancellation after the first record field declaration and first record
@@ -613,6 +612,21 @@ restored the compile ledger and SDK heap. No extra SDK allocation occurred
 between Lowering entry and those checkpoints. Both profiles exited 0 with zero
 live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T062833511864Z/receipt.json`.
+
+### Resumable record name checks and leaf validation
+
+The scoped name lookup resumes with the scope check already completed by the
+record scanner. Each spelling comparison processes at most 64 bytes.
+Record formals and returns advance their original depth-first validation by
+one visit before reserving a site. Site numbering, error order and the
+original preparation Fuel charge are preserved.
+
+Windows development and /O2 verified cancellation during a name comparison
+and expiry after one record leaf walk visit. Both stops preserved the next
+Program ID and restored the compile ledger and SDK heap. The scan performed
+no additional SDK allocations. Both processes exited 0 with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T063854086518Z/receipt.json`.
 
 ## Resumable ordinary canonical proof
 
