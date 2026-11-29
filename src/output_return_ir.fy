@@ -6,6 +6,7 @@ import reference_call_source as references;
 import slice_result_call_ir as calls;
 import errors as errors;
 import types as types;
+import metadata_budget as budget;
 
 // Construction/normalization only. These descriptors contain no proof or live
 // tickets. The output adapter must prove the exact normalized CFG and then
@@ -14,25 +15,60 @@ pub struct Signature { u8[16] elements; u8[16] parameters; bool borrowed; }
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 pub fn Signature empty(){return Signature{.elements=[0;16],.parameters=[0;16],.borrowed=false};}
 
-// The source lowerer already emits CALL66 recipes. Convert only terminal
-// borrowed-result identities; shared image/input returns retain their dialect.
-pub fn Result<usize,errors::Error> lower(ref mut ir::Program p,ref functions::Table signatures){
-    if(p.count>256 || p.function_count>16 || signatures.count!=p.function_count){return .err(invalid(0));}
-    var usize count=0;var usize f=0;
-    while(f<p.function_count){
-        if(p.starts[f]>=p.ends[f] || p.ends[f]>p.count){return .err(invalid(0));}
-        if(signatures.return_slice_elements[f]!=0 && !references::result(signatures,f)){
-            var usize pc=p.starts[f];
-            while(pc<p.ends[f]){if(p.code[pc*8]==8){
-                let u8 identity=p.code[pc*8+2];var usize definition=256;var usize at=p.starts[f];
-                while(at<pc){if((p.code[at*8]==57 || p.code[at*8]==9) && p.code[at*8+1]==identity){definition=at;}at+=1;}
-                if(definition==256){return .err(errors::make(5,p.offsets[pc]));}
-                let u8 prepared=if(p.code[definition*8]==57){63}else{64};
-                p.code[definition*8]=prepared;p.code[pc*8]=65;count+=1;
-            }pc+=1;}
-        }f+=1;
-    }return .ok(count);
+// Convert terminal borrowed-result identities on the private lowering
+// candidate. The same function and return PC stay pinned during a search.
+pub struct LowerWork { usize function; usize pc; usize search; usize count; u8 phase; }
+pub fn LowerWork lower_work(){return LowerWork{.function=0,.pc=0,.search=0,.count=0,.phase=0};}
+
+fn Result<bool,errors::Error> search_definition(ref mut ir::Program p,ref mut LowerWork w){
+    let usize start=p.starts[w.function];let usize pc=w.pc;let u8 identity=p.code[pc*8+2];
+    var usize remaining=16;
+    while(w.search>start && remaining!=0){
+        w.search-=1;remaining-=1;
+        let usize at=w.search*8;
+        let u8 op=p.code[at];
+        if((op==57 || op==9) && p.code[at+1]==identity){
+            p.code[at]=if(op==57){63}else{64};
+            p.code[pc*8]=65;w.count+=1;w.pc+=1;w.phase=1;
+            return .ok(false);
+        }
+    }
+    if(w.search==start){return .err(errors::make(5,p.offsets[pc]));}
+    return .ok(false);
 }
+pub fn Result<bool,errors::Error> advance_lower(ref mut ir::Program p,ref functions::Table signatures,
+    ref mut LowerWork w,ref mut budget::State meter){
+    if(w.function==0 && w.phase==0 && (p.count>256 || p.function_count>16 ||
+        signatures.count!=p.function_count)){return .err(invalid(0));}
+    if(w.function==p.function_count){return .ok(true);}
+    if(!budget::admit(meter,4096,w.pc)?){return .ok(false);}
+    if(w.phase==2){return search_definition(p,w);}
+    let usize f=w.function;
+    let usize end=p.ends[f];
+    if(w.phase==0){
+        if(p.starts[f]>=end || end>p.count){return .err(invalid(0));}
+        if(signatures.return_slice_elements[f]==0 || references::result(signatures,f)){
+            w.function+=1;return .ok(w.function==p.function_count);
+        }
+        w.pc=p.starts[f];w.phase=1;
+    }
+    var usize remaining=16;
+    while(w.pc<end && remaining!=0){
+        if(p.code[w.pc*8]==8){w.search=w.pc;w.phase=2;return .ok(false);}
+        w.pc+=1;remaining-=1;
+    }
+    if(w.pc==end){w.function+=1;w.phase=0;}
+    return .ok(w.function==p.function_count);
+}
+pub fn Result<usize,errors::Error> lower(ref mut ir::Program p,ref functions::Table signatures){
+    var LowerWork w=lower_work();
+    while(true){
+        var budget::State meter=budget::empty();
+        if(advance_lower(p,signatures,ref mut w,ref mut meter)?){return .ok(w.count);}
+    }
+    return .err(invalid(0));
+}
+
 // Bound all reads before the complete canonical proof. Infer exact result tags
 // from PREPARE_VIEW and propagate through forwarding edges; cycles without a
 // grounded producer fail. Claimed input positions are rechecked independently.

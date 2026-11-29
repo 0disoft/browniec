@@ -1994,8 +1994,10 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
 }
 fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     ref mut vec::Vec<programs::Lowered> candidate){
-    if(!metadata_budget::prepay(ref mut job.fuel,0).is_ok){return compile_fuel_exhausted(m);}
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
+    if(!programs::body_finalization_prepaid(lowered) && !metadata_budget::prepay(ref mut job.fuel,0).is_ok){
+        return compile_fuel_exhausted(m);
+    }
     var metadata_budget::State meter=metadata_budget::empty();
     let usize deadline=job.deadline;
     let u32 status=unsafe{advance_compile_body_raw(m as ptr mut void,index as ptr void,

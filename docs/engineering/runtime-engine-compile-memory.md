@@ -528,6 +528,23 @@ allocations. Local receipt:
 `build/runtime-engine/20261121T051002326671Z/receipt.json`.
 The locked /O2 CLI returned 77 in the quick start.
 
+### Resumable borrowed return lowering
+
+Output compilation scans for borrowed returns in batches of at most 16
+instruction headers. For each return it searches backward in batches of at
+most 16 for the nearest eligible definition in the same function. It rewrites
+the definition and return together on the private candidate. The first
+finalization step pays the existing compile Fuel, and continuations consume
+fresh work allowances. Independent Program admission follows complete lowering.
+
+Windows development and /O2 checked a 38-instruction search across three
+advances, including preservation of an earlier matching definition.
+Cancellation and deadline expiry after a real source return was rewritten
+registered no Program and restored the idle heap. The completed Program
+returned 77, and both native processes exited 0 with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T052106373867Z/receipt.json`.
+
 ## Resumable ordinary canonical proof
 
 The staged canonical verifier now accepts the ordinary zero-argument entry

@@ -3382,6 +3382,9 @@ fn Result<usize,errors::Error> locate_body(ref u8[] source,ref functions::Table 
 fn Result<usize,errors::Error> finish_lowering(ref mut ir::Program p,ref functions::Table signatures,bool returns,ref mut usize active){
     *active=16;
     if(signatures.output && returns){let usize prepared=output_returns::lower(p,signatures)?;}
+    return check_lowered_entry_calls(p);
+}
+fn Result<usize,errors::Error> check_lowered_entry_calls(ref ir::Program p){
     // Preserve the current source/IR restriction on entry calls in array programs.
     if (p.arrays.count != 0 || p.records.count != 0) {
         var usize pc = 0;
@@ -3769,8 +3772,11 @@ fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_e
     };
     return .ok(references);
 }
-pub struct BodyProgress { usize function; usize active; u8 phase; }
-pub fn BodyProgress begin_module_bodies(){return BodyProgress{.function=0,.active=16,.phase=0};}
+pub struct BodyProgress { usize function; usize active; u8 phase; output_returns::LowerWork returns; }
+pub fn BodyProgress begin_module_bodies(){
+    return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work()};
+}
+pub fn bool body_finalization_prepaid(ref BodyProgress progress){return progress.phase==4;}
 
 pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index::Index index,
     ref module_source::State work,bool references,bool output,ref literal_work::State collection,ref mut signature_scan::State scan,
@@ -3804,7 +3810,14 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         return .ok(false);
     }
     if(f==signatures.count){
-        let usize done=finish_lowering(ref mut code.body,signatures,references,ref mut progress.active)?;
+        progress.active=16;
+        if(signatures.output && references){
+            progress.phase=4;
+            if(!output_returns::advance_lower(ref mut code.body,signatures,ref mut progress.returns,meter)?){
+                return .ok(false);
+            }
+        }
+        discard check_lowered_entry_calls(ref code.body)?;
         if(references){let usize bound=finish_reference_lowering(signatures,code);}
         progress.phase=3;
         return .ok(true);
@@ -3974,9 +3987,11 @@ fn Result<usize,source_errors::Error> lower_reference_bodies_until(ref module_in
     var loops::State flow=loops::empty();var body_work::State cursor=body_work::begin(0,false);
     while(true){
         if(clock::expired(deadline)){return .err(source_errors::absent(errors::absent(errors::deadline_kind(),0)));}
-        switch(metadata_budget::prepay(fuel,token.begin)){
-            case .ok(_):{}case .err(e):{return .err(input_module_error(index,e,progress.active));}
-        };
+        if(!body_finalization_prepaid(ref progress)){
+            switch(metadata_budget::prepay(fuel,token.begin)){
+                case .ok(_):{}case .err(e):{return .err(input_module_error(index,e,progress.active));}
+            };
+        }
         var metadata_budget::State meter=metadata_budget::empty();
         switch(advance_module_body(source,true,literals,signatures,code,ref mut progress,
             ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut meter,deadline,fuel)){
