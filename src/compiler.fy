@@ -3257,23 +3257,32 @@ fn Result<usize,errors::Error> lower_body_until(ref u8[] source, ref functions::
     return finish_body(signatures,f,p,ref table,ref s,terminal);
 }
 
-fn Result<usize,errors::Error> bind_body(ref functions::Table signatures,usize f,ref mut ir::Program p,ref mut locals::Table table){
-    table.function = f;
-    let usize arity = signatures.arities[f];
-    if (p.registers + arity > 128) { return .err(errors::make(4, signatures.begins[f])); }
-    let usize start = p.count;
-    let usize registers_start = p.registers;
-    p.starts[f] = start;
-    p.register_starts[f] = registers_start;
-    p.arities[f] = arity;
-    var usize i = 0;
-    while (i < arity) {
-        let usize at = f * 8 + i;
-        let usize parameter = if(reference_calls::parameter(signatures,at)){reference_calls::bind(signatures,at,p,table)?}
-            else if(signatures.param_slices[at]){slice_calls::bind(signatures,at,p,table)?}
-            else if(signatures.param_records[at]!=0){record_calls::bind(signatures,at,p,table)?}
-            else{array_calls::bind(signatures,at,p,table)?};
-        i += 1;
+fn Result<usize,errors::Error> begin_body_bindings(ref functions::Table signatures,usize f,
+    ref mut ir::Program p,ref mut locals::Table table){
+    table.function=f;
+    let usize arity=signatures.arities[f];
+    if(p.registers+arity>128){return .err(errors::make(4,signatures.begins[f]));}
+    let usize start=p.count;
+    let usize registers_start=p.registers;
+    p.starts[f]=start;
+    p.register_starts[f]=registers_start;
+    p.arities[f]=arity;
+    return .ok(arity);
+}
+fn Result<usize,errors::Error> bind_body_parameter(ref functions::Table signatures,usize at,
+    ref mut ir::Program p,ref mut locals::Table table){
+    if(reference_calls::parameter(signatures,at)){return reference_calls::bind(signatures,at,p,table);}
+    if(signatures.param_slices[at]){return slice_calls::bind(signatures,at,p,table);}
+    if(signatures.param_records[at]!=0){return record_calls::bind(signatures,at,p,table);}
+    return array_calls::bind(signatures,at,p,table);
+}
+fn Result<usize,errors::Error> bind_body(ref functions::Table signatures,usize f,
+    ref mut ir::Program p,ref mut locals::Table table){
+    let usize arity=begin_body_bindings(signatures,f,p,table)?;
+    var usize i=0;
+    while(i<arity){
+        discard bind_body_parameter(signatures,f*8+i,p,table)?;
+        i+=1;
     }
     return .ok(f);
 }
@@ -4022,8 +4031,20 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(progress.phase==1){
         let usize active=locate_body(source,signatures,f,ref mut progress.active)?;
         *names=locals::empty();
-        let usize bound=bind_body(signatures,f,ref mut code.body,names)?;
-        *token=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
+        let usize arity=begin_body_bindings(signatures,f,ref mut code.body,names)?;
+        if(arity!=0){progress.phase=10;return .ok(false);}
+    }
+    if(progress.phase==1 || progress.phase==10){
+        let usize parameter=names.count;
+        if(parameter<signatures.arities[f]){
+            if(!metadata_budget::admit(meter,4096,signatures.param_begins[f*8+parameter])?){return .ok(false);}
+            // Every successful formal creates one lexical binding. Reuse that
+            // count as the cursor until the first body token is ready.
+            discard bind_body_parameter(signatures,f*8+parameter,ref mut code.body,names)?;
+            return .ok(false);
+        }
+        let lexer::State first=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
+        *token=first;
         *flow=loops::empty();
         *cursor=body_work::begin(0,false);
         body_work::start_token(cursor,token);

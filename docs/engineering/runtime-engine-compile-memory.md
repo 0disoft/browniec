@@ -527,6 +527,22 @@ allocations. Local receipt:
 `build/runtime-engine/20261121T051002326671Z/receipt.json`.
 The locked /O2 CLI returned 77 in the quick start.
 
+### Resumable function parameter binding
+
+Function setup checks capacity for the full parameter list before recording
+the instruction and register starts. Each subsequent binding step installs
+one formal in declaration order and uses the lexical binding count to resume.
+The setup Fuel charge covers these steps. The synchronous compiler shares
+the same capacity check and binding handlers.
+
+Windows development and /O2 verified one array and seven scalar formals
+over eight steps, with no additional compile Fuel or SDK allocation attempts
+during binding. Cancellation after the first formal and deadline expiry
+after the second left the Program ID and registered bytes at zero and
+restored the idle SDK heap. The completed call returned 77. Both processes
+exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T100158884117Z/receipt.json`.
+
 ### Resumable first body token
 
 After setting up the function scope and formal bindings, the compiler uses
