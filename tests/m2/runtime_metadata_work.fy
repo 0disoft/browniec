@@ -165,10 +165,11 @@ fn Result<usize,errors::Error> eight_checked(){
 
 @test
 fn void exclusive_borrowed_nested_children_and_local_root_cleanup_match_handoff_roots(){
-    assert(borrowed_checked(false).is_ok);
-    assert(borrowed_checked(true).is_ok);
+    assert(borrowed_checked(0).is_ok);
+    assert(borrowed_checked(1).is_ok);
+    assert(borrowed_checked(9).is_ok);
 }
-fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
+fn Result<usize,errors::Error> borrowed_checked(usize capture_depth){
     var u8[64] data=[0;64];var runtime::State live=runtime::empty(64);let owners::Token root=create(ref mut live,ref mut data)?;
     let slices::Ticket parent=open(ref mut live,root,true)?;
     // These aliases predate the CALL and survive the general reader sweep.
@@ -176,14 +177,15 @@ fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
     let slices::Ticket retained_reader=open(ref mut live,retained,false)?;
     let slices::Ticket retained_alias=sub(ref mut live,retained_reader,1,3)?;
     var slices::Ticket argument=parent;
-    if(capture_child){argument=child(ref mut live,parent,0,4)?;}
-    let runtime::Capture[1] args=[runtime::capture(argument,capture_child,false)];
+    var usize depth=0;
+    while(depth<capture_depth){argument=child(ref mut live,argument,0,4)?;depth+=1;}
+    let runtime::Capture[1] args=[runtime::chain_capture(argument,capture_depth)];
     var work::State w=work::empty();let usize started=work::start_enter(ref mut w,borrowed(),ref args,64,runtime::cost()+17)?;
     let usize entered=drive(ref mut w,ref live,0)?;let usize checked=entry_oracle(ref live,borrowed(),ref args,ref w)?;
     work::publish(ref w,ref mut live);var runtime::Call call=w.call;
     same_metadata(ref live.runtime,ref w.planned);
     let usize one=1;
-    assert(w.pool_changes==(one<<parent.slot) && call.depth==if(capture_child){1}else{0});
+    assert(w.pool_changes==(one<<parent.slot) && call.depth==capture_depth);
     let slices::Ticket first=child(ref mut live,call.issued[0],1,4)?;let slices::Ticket leaf=child(ref mut live,first,0,2)?;
     let usize written=size(slices::write(ref live.runtime.pool,leaf,ref live.runtime.owners,0,42,ref mut data))?;
     let owners::Token older=create(ref mut live,ref mut data)?;
@@ -194,7 +196,10 @@ fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
     let slices::Ticket extra=sub(ref mut live,local_reader,1,3)?;
     let owners::Token[2] roots=[local,retained];let runtime::Call receipt=call;
     let usize returning=work::start_return(ref mut w,ref call,leaf,ref roots,64,runtime::handoff_cost()+19,true)?;
+    let usize pending=drive(ref mut w,ref live,6)?;
+    assert(w.child_counts[parent.slot] as usize==capture_depth);
     let usize left=drive(ref mut w,ref live,0)?;same_call(ref call,ref receipt);
+    assert(w.child_counts[parent.slot]==0);
     let usize verified=return_oracle(ref live,ref call,leaf,ref roots,true,ref w)?;
     // A captured caller child is replaced below the callee's CALL row.
     assert(w.result_depth==0);
@@ -204,7 +209,7 @@ fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
     assert(w.owner_changes==((one<<local.slot)|(one<<retained.slot)));
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
     var runtime::Returned result=w.returned;assert(result.remaining==19 && result.held.active && result.held.exclusive && !result.held.drop);
-    let usize rotations=if(capture_child){9}else{7};
+    let usize rotations=7+2*capture_depth;
     assert(result.held.issued.generation==parent.generation+rotations && result.held.view.start==1 && result.held.view.end==3);
     assert(live.runtime.authority.depth==1 && live.runtime.authority.frame==0 && !owners::view(ref live.runtime.owners,local,0,0,64).is_ok);
     assert(!live.runtime.owners.slots[older.slot].occupied && live.runtime.owners.depth==1 && live.runtime.owners.arena.used==4);

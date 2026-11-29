@@ -23,6 +23,7 @@ pub struct State {
     usize ended; usize closed; usize dropped; usize root_index; usize root_pending; usize pool_changes; usize owner_changes;
     bool root_checked; bool reclaiming; bool drop; bool exclusive; bool active; bool done;
     u8 mode; u8 phase; runtime::Returned returned;
+    u8[16] child_counts;
 }
 fn slices::Ticket none(){return slices::Ticket{.slot=16,.generation=0};}
 fn owners::View blank(){return owners::View{.root=owners::Token{.slot=16,.generation=0},.element=0,.length=0,.start=0,.end=0};}
@@ -31,6 +32,7 @@ fn runtime::Call empty_call(){return runtime::Call{.captures=[runtime::capture(n
 pub fn State empty(){return State{.planned=runtime::Runtime{.authority=authority::empty(),.pool=slices::empty(),.owners=owners::empty(0)},
     .call=empty_call(),.writer=writers::empty(),.moved=slices::empty_arguments(),.resumed=[none();8],.inputs=[none();8],
     .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.root_slots=[0;16],.roots_count=0,.roots_invalid=false,
+    .child_counts=[0;16],
     .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,.authority_frames=0,
     .ended=0,.closed=0,.dropped=0,.root_index=0,.root_pending=0,.pool_changes=0,.owner_changes=0,.root_checked=false,.reclaiming=false,.drop=false,.exclusive=false,.active=false,.done=false,
     .mode=0,.phase=0,.returned=runtime::Returned{.held=runtime::Held{.issued=none(),.view=blank(),.exclusive=false,
@@ -49,6 +51,12 @@ fn Result<usize,errors::Error> snapshot_chunk(ref mut State w,ref runtime::Runti
     w.authority_frames=frames;
     while(index<end){
         authority::copy_entry(ref mut w.planned.authority,ref original.authority,index);
+        if(w.mode!=1 && original.authority.kinds[index]==2){
+            // Capture discovery used to match the raw slot and authenticate
+            // the receipt only when restoring the top row.
+            let usize slot=original.authority.children[index].issued.slot;
+            if(slot<16){w.child_counts[slot]+=1;}
+        }
         if(index<16){
             w.planned.pool.slots[index]=original.pool.slots[index];
             w.planned.owners.slots[index]=original.owners.slots[index];
@@ -84,6 +92,7 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
     w.authority_frames=0;w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
     w.pool_changes=0;w.owner_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;w.reclaiming=false;
+    w.child_counts=[0;16];
     w.root_slots=[0;16];w.root_pending=0;w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
@@ -116,6 +125,7 @@ fn Result<slices::Ticket,errors::Error> restore_planned_child(ref mut State w,sl
     reborrow::publish_rotation(ref mut w.planned.pool,restored,receipt.parent.view);
     mark_pool_slot(w,restored.slot);
     authority::publish_leave_child(ref mut w.planned.authority);
+    w.child_counts[restored.slot]-=1;
     return .ok(restored);
 }
 fn Result<usize,errors::Error> start_writers(ref mut State w,bool entering){
@@ -251,10 +261,7 @@ fn Result<usize,errors::Error> captures(ref mut State w){
     if(w.mode==3 && c.drop && tag!=0 && root(w.call.views[i].root,w.selected_view.root)){w.drop=true;}
     if(tag!=0 && c.close){
         let slices::Ticket current=w.resumed[i];if(current.slot>=16){return .err(invalid());}
-        var bool pending=false;var usize at=0;
-        if((tag&128)!=0){while(at<w.planned.authority.depth){
-            if(w.planned.authority.kinds[at]==2 && w.planned.authority.children[at].issued.slot==current.slot){pending=true;}at+=1;
-        }}
+        let bool pending=(tag&128)!=0 && w.child_counts[current.slot]!=0;
         if(pending){let usize depth=w.planned.authority.depth;
             if(c.drop || depth==0 || w.planned.authority.kinds[depth-1]!=2 || w.planned.authority.frames[depth-1]!=w.call.frame ||
                 w.planned.authority.children[depth-1].issued.slot!=current.slot){return .err(invalid());}
