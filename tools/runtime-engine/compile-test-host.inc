@@ -24,6 +24,14 @@ uintptr_t bc_runtime_engine_test_compile_phase(const void *raw){
     return job->f_1;
 }
 
+uintptr_t bc_runtime_engine_test_compile_view_cursor(const void *raw){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    assert(job->f_1==9);
+    return job->f_14.f_2==4 ? job->f_14.f_1 : 0;
+}
+
 uint32_t bc_runtime_engine_test_legacy_verifier_flow(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);

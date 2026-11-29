@@ -13,11 +13,11 @@ import runtime_clock as clock;
 import errors as errors;
 
 pub struct Count { usize[3] seen; usize used; usize views; }
-pub struct ImageWork { Count count; usize index; u8 phase; }
+pub struct ImageWork { Count count; usize index; u8 phase; usize prior; bool array_started; }
 pub enum ImageProgress { Pending; Fits; Excess; }
 
 fn Count empty_count(){return Count{.seen=[0;3],.used=0,.views=0};}
-pub fn ImageWork image_work(){return ImageWork{.count=empty_count(),.index=0,.phase=0};}
+pub fn ImageWork image_work(){return ImageWork{.count=empty_count(),.index=0,.phase=0,.prior=0,.array_started=false};}
 
 fn void add(ref mut Count count,u8 tag){
     let usize key=tag as usize;
@@ -42,18 +42,21 @@ fn void value(ref mut Count count,u8 tag){
     }
 }
 
+fn bool same_array(ref arrays::Catalog catalog,usize a,usize b){
+    return catalog.elements[a]==catalog.elements[b] && catalog.lengths[a]==catalog.lengths[b];
+}
+
 fn Result<usize,errors::Error> array_types(ref mut Count count,ref arrays::Catalog catalog,
     usize start,usize end,usize deadline,ref mut usize fuel){
     var usize i=start;
     while(i<end){
         discard budget::visit(fuel,deadline,0)?;
         let u8 element=catalog.elements[i];
-        let usize length=catalog.lengths[i];
         add(count,element);
         var usize prior=0;
         while(prior<i){
             discard budget::visit(fuel,deadline,0)?;
-            if(catalog.elements[prior]==element && catalog.lengths[prior]==length){break;}
+            if(same_array(catalog,i,prior)){break;}
             prior+=1;
         }
         if(prior==i){count.used+=1;}
@@ -70,25 +73,26 @@ fn void slice_type(ref mut Count count,u8 element,bool exclusive){
     add(count,element);
     view(count,element as usize+if(exclusive){16}else{0});
 }
-fn Result<bool,errors::Error> view_types(ref mut Count count,ref ir::Program code,ref u8[] static_kinds,
-    usize deadline,ref mut usize fuel){
-    var usize site=0;
-    while(site<16){
+fn bool slice_site(ref mut Count count,ref ir::Program code,usize site){
+    if(code.slice_roots[site]==0 && code.slice_origins[site]==0){return true;}
+    let u8 element=switch(ir::slice_element(code,site,0)){
+        case .ok(v):{v}case .err(_):{return false;}
+    };
+    slice_type(count,element,ir::exclusive(code,site));
+    return true;
+}
+fn void static_site(ref mut Count count,u8 kind){
+    if(kind==1 || kind==3){slice_type(count,10,false);}
+    else if(kind==2){view(count,32);}
+}
+fn Result<bool,errors::Error> view_sites(ref mut Count count,ref ir::Program code,ref u8[] static_kinds,
+    usize start,usize end,usize deadline,ref mut usize fuel){
+    var usize site=start;
+    while(site<end){
         discard budget::visit(fuel,deadline,0)?;
-        if(code.slice_roots[site]!=0 || code.slice_origins[site]!=0){
-            let u8 element=switch(ir::slice_element(code,site,0)){
-                case .ok(v):{v}case .err(_):{return .ok(false);}
-            };
-            slice_type(count,element,ir::exclusive(code,site));
-        }
-        site+=1;
-    }
-    site=0;
-    while(site<static_kinds.len){
-        discard budget::visit(fuel,deadline,0)?;
-        let u8 kind=static_kinds[site];
-        if(kind==1 || kind==3){slice_type(count,10,false);}
-        else if(kind==2){view(count,32);}
+        if(site<16){
+            if(!slice_site(count,code,site)){return .ok(false);}
+        }else{static_site(count,static_kinds[site-16]);}
         site+=1;
     }
     return .ok(true);
@@ -106,6 +110,34 @@ pub fn Result<bool,errors::Error> fits(ref ir::Program code,ref u8[] reference_r
     let bool valid=image_types(ref mut count,code,reference_returns,static_kinds,deadline,fuel)?;
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(valid && count.used<=limit);
+}
+
+// Finish the current array after at most four charged visits. The declaration
+// visit precedes every earlier-shape comparison, as in the synchronous path.
+fn Result<usize,errors::Error> advance_array(ref mut ImageWork work,ref arrays::Catalog catalog,
+    usize deadline,ref mut usize fuel){
+    let usize at=work.index;
+    var usize visits=0;
+    if(!work.array_started){
+        discard budget::visit(fuel,deadline,0)?;
+        add(ref mut work.count,catalog.elements[at]);
+        work.array_started=true;
+        visits=1;
+    }
+    while(work.prior<at && visits<4){
+        discard budget::visit(fuel,deadline,0)?;
+        visits+=1;
+        if(same_array(catalog,at,work.prior)){
+            work.index+=1;work.prior=0;work.array_started=false;
+            return .ok(visits);
+        }
+        work.prior+=1;
+    }
+    if(work.prior==at){
+        work.count.used+=1;
+        work.index+=1;work.prior=0;work.array_started=false;
+    }
+    return .ok(visits);
 }
 
 // The Engine pins the verified image and keeps the same Fuel balance across
@@ -127,18 +159,20 @@ pub fn Result<ImageProgress,errors::Error> advance_image(ref mut ImageWork work,
     }else if(work.phase==2 && start<layouts.count){
         discard record_types(ref mut work.count,layouts,start,start+1,deadline,fuel)?;
         work.index+=1;
-    }else if(work.phase<=3 && (work.phase==2 || start<code.arrays.count)){
-        let usize at=if(work.phase==2){0}else{start};
-        work.phase=3;
-        if(at<code.arrays.count){
-            discard array_types(ref mut work.count,ref code.arrays,at,at+1,deadline,fuel)?;
-            work.index=at+1;
-        }else{work.index=0;}
+    }else if(work.phase<=3){
+        if(work.phase==2){work.phase=3;work.index=0;}
+        if(work.index<code.arrays.count){
+            discard advance_array(work,ref code.arrays,deadline,fuel)?;
+        }
+        if(work.index==code.arrays.count){work.phase=4;work.index=0;}
     }else{
-        let bool valid=view_types(ref mut work.count,code,static_kinds,deadline,fuel)?;
+        let usize sites=16+static_kinds.len;
+        let usize end=if(sites-start>8){start+8}else{sites};
+        let bool valid=view_sites(ref mut work.count,code,static_kinds,start,end,deadline,fuel)?;
+        work.index=end;
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        if(valid && work.count.used<=limit){return .ok(.Fits);}
-        return .ok(.Excess);
+        if(!valid){return .ok(.Excess);}
+        if(end==sites){return .ok(if(work.count.used<=limit){.Fits}else{.Excess});}
     }
     return .ok(.Pending);
 }
@@ -239,7 +273,7 @@ fn Result<bool,errors::Error> image_types(ref mut Count count,ref ir::Program co
     discard return_types(count,code,reference_returns,deadline,fuel)?;
     discard record_types(count,layouts,0,layouts.count,deadline,fuel)?;
     discard array_types(count,ref code.arrays,0,code.arrays.count,deadline,fuel)?;
-    return view_types(count,code,static_kinds,deadline,fuel);
+    return view_sites(count,code,static_kinds,0,16+static_kinds.len,deadline,fuel);
 }
 
 fn Result<usize,errors::Error> register_types(ref mut Count count,ref ir::Program code,

@@ -30,6 +30,8 @@ import struct_scan_work as record_scan;
 import output_return_ir as return_ir;
 import functions as functions;
 import ir as ir;
+import array_meta as arrays;
+import compile_type_budget as compile_types;
 
 // Engine.step fixtures only. The parent owns native transport and integration.
 unsafe extern C fn usize probe_live();
@@ -37,6 +39,7 @@ unsafe extern C fn usize probe_live_bytes();
 unsafe extern C fn usize probe_attempts();
 unsafe extern C fn usize bc_runtime_engine_test_compile_next(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_freeze_position(ptr void owner,u32 cursor);
+unsafe extern C fn usize bc_runtime_engine_test_compile_view_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_phase(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_legacy_verifier_flow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void owner,u32 site);
@@ -1653,6 +1656,43 @@ fn Result<usize,u8> project_output_quota(ref projects::Project manifest,ref u8[]
     close(ref mut owner);
     return .ok(0);
 }
+fn Result<usize,errors::Error> project_type_cursor_fuel(){
+    var ir::Program code=ir::empty();
+    var usize i=0;
+    while(i<16){
+        discard arrays::declare(ref mut code.arrays,10,if(i==15){15}else{i+1},i==15,0)?;
+        i+=1;
+    }
+    var u8[16] kinds=[0;16];
+    kinds[0]=1;kinds[1]=3;kinds[15]=2;
+    let usize visits=168; // 16 declarations, 120 shape comparisons and 32 view sites.
+    var usize limit=17;
+    while(limit<=18){
+        var usize baseline=visits;
+        assert(compile_types::fits(ref code,b"",ref kinds,limit,0,ref mut baseline)?==(limit==18));
+        assert(baseline==0);
+        var compile_types::ImageWork work=compile_types::image_work();
+        var usize fuel=visits;
+        var bool done=false;
+        var bool split_array=false;
+        while(!done){
+            let usize before=fuel;
+            let u8 phase=work.phase;
+            let compile_types::ImageProgress progress=compile_types::advance_image(
+                ref mut work,ref code,b"",ref kinds,limit,0,ref mut fuel)?;
+            assert(before-fuel<=if(phase<=3){4}else{8});
+            if(work.array_started){assert(work.prior>0 && work.prior<work.index);split_array=true;}
+            switch(progress){
+                case .Pending:{}
+                case .Fits:{assert(limit==18);done=true;}
+                case .Excess:{assert(limit==17);done=true;}
+            };
+        }
+        assert(split_array && fuel==0);
+        limit+=1;
+    }
+    return .ok(visits);
+}
 fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,ref u8[] root){
     let policy::Policy ceiling=output_policy_with_limit(true,b"\"types\":4096",b"\"types\":64")?;
     let configs::RunConfig granted=run_config(ref ceiling,0)?;
@@ -1675,6 +1715,20 @@ fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,r
         progress=compile_status(engine::step_compile(ref mut owner,job))?;
         assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==9);
         assert(progress.program==0 && progress.batches==before+1);
+        if(mode<2){
+            let usize target=if(mode==0){8}else{16};
+            let usize attempts=unsafe{probe_attempts()};
+            while(unsafe{bc_runtime_engine_test_compile_view_cursor(ref owner as ptr void)}<target){
+                let usize prior=progress.batches;
+                let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref owner as ptr void)};
+                progress=compile_status(engine::step_compile(ref mut owner,job))?;
+                assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==9);
+                assert(progress.program==0 && progress.batches==prior+1 && progress.batches<8192);
+                let usize cursor=unsafe{bc_runtime_engine_test_compile_view_cursor(ref owner as ptr void)};
+                if(cursor!=0){assert(fuel-unsafe{bc_runtime_engine_test_compile_fuel(ref owner as ptr void)}==8);}
+            }
+            assert(unsafe{probe_attempts()}==attempts);
+        }
         let memory::Observation held=retained(ref owner);
         assert(held.program_bytes==0 && held.compile_source_bytes>0 &&
             unsafe{probe_live_bytes()}==idle.bytes+held.compile_source_bytes);
@@ -2660,6 +2714,7 @@ pub fn void run(){
     assert(empty_output_and_running_drop().is_ok);same_heap(ref before);
     assert(configured_output().is_ok);same_heap(ref before);
     assert(project_output().is_ok);same_heap(ref before);
+    assert(project_type_cursor_fuel().is_ok);same_heap(ref before);
     assert(configured_compile_deadline().is_ok);same_heap(ref before);
     assert(pending_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_compile_candidate_cleanup().is_ok);same_heap(ref before);

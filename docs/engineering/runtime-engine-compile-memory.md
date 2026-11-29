@@ -1271,6 +1271,24 @@ without publication, two independently bound Instances and zero live SDK
 allocations at teardown. The locked /O2 CLI quick start returned 77. Local
 receipt: `build/runtime-engine/20261121T084904682045Z/receipt.json`.
 
+### Bounded array and view type quotas
+
+A project image quota advance visits at most four array declarations or
+shape comparisons while counting array types. The cursor preserves the
+comparison index and charges the declaration once. View counting visits at
+most eight slice or static view sites per advance, in the same order as the
+synchronous check. The eight compile slots account for 128 additional bytes
+of fixed backing.
+
+Windows development and /O2 counted 18 types across 16 array sites with one
+duplicate shape and repeated read-only byte views. Both paths accepted a
+limit of 18, rejected 17 and spent exactly 168 compile Fuel for either
+result. The configured project fixture cancelled after eight view visits
+and expired after sixteen. Both stops registered no Program and restored
+the idle heap without new SDK allocations during type counting. Both native
+runs exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T090205882951Z/receipt.json`.
+
 ## Host literal finalization
 
 Single-source and anchored project host lowering drain the same finalization
