@@ -20,7 +20,7 @@ pub struct State {
     bool[8] restored; owners::Token[16] roots; usize roots_count; bool roots_invalid;
     owners::View selected_view; slices::Ticket selected; slices::Ticket issued;
     usize capacity; usize fuel; usize result_depth; usize index; usize count;
-    usize ended; usize closed; usize dropped; usize root_index; usize slot; usize pool_changes;
+    usize ended; usize closed; usize dropped; usize root_index; usize slot; usize pool_changes; usize owner_changes;
     bool root_checked; bool drop; bool exclusive; bool active; bool done;
     u8 mode; u8 phase; runtime::Returned returned;
 }
@@ -32,7 +32,7 @@ pub fn State empty(){return State{.planned=runtime::Runtime{.authority=authority
     .call=empty_call(),.writer=writers::empty(),.moved=slices::empty_arguments(),.resumed=[none();8],.inputs=[none();8],
     .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.roots_count=0,.roots_invalid=false,
     .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,
-    .ended=0,.closed=0,.dropped=0,.root_index=0,.slot=0,.pool_changes=0,.root_checked=false,.drop=false,.exclusive=false,.active=false,.done=false,
+    .ended=0,.closed=0,.dropped=0,.root_index=0,.slot=0,.pool_changes=0,.owner_changes=0,.root_checked=false,.drop=false,.exclusive=false,.active=false,.done=false,
     .mode=0,.phase=0,.returned=runtime::Returned{.held=runtime::Held{.issued=none(),.view=blank(),.exclusive=false,
         .close_parent=false,.drop=false,.depth=0,.frame=0,.active=false},.resumed=[none();8],.remaining=0}};}
 fn errors::Error invalid(){return errors::make(5,0);}
@@ -80,7 +80,7 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     if(w.active){return .err(invalid());}
     w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
     w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
-    w.pool_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;
+    w.pool_changes=0;w.owner_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;
     w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
@@ -96,7 +96,11 @@ fn Result<usize,errors::Error> close_planned(ref mut State w,slices::Ticket curr
     let slices::Close plan=switch(slices::prepare_close(ref w.planned.pool,current,ref w.planned.owners,capacity)){
         case .ok(v):{v}case .err(e):{return .err(runtime_error(e));}
     };
-    discard size(slices::end_prepared_close(ref plan,ref mut w.planned.owners,capacity))?;
+    let usize owner=size(slices::end_prepared_close(ref plan,ref mut w.planned.owners,capacity))?;
+    if(plan.last){
+        let usize one=1;
+        w.owner_changes|=one<<owner;
+    }
     slices::publish_close(ref mut w.planned.pool,ref plan);
     mark_pool_slot(w,plan.index);
     return .ok(plan.index);
@@ -279,13 +283,20 @@ fn Result<usize,errors::Error> install(ref mut State w){
     let usize slot=w.issued.slot;mark_pool_slot(w,slot);
     w.phase=8;w.index=16;return .ok(0);
 }
+fn Result<usize,errors::Error> release_planned(ref mut State w,owners::Token token){
+    let usize capacity=w.capacity;
+    let usize released=size(owners::release(ref mut w.planned.owners,token,capacity))?;
+    let usize one=1;
+    w.owner_changes|=one<<token.slot;
+    return .ok(released);
+}
 fn Result<usize,errors::Error> drop_capture(ref mut State w){
     if(w.index==0){w.phase=if(w.mode==3){10}else{11};return .ok(0);}
     w.index-=1;let usize i=w.index;
     if(w.call.captures[i].drop && w.call.contract.tags[i]!=0 && (w.mode==2 || !root(w.call.views[i].root,w.selected_view.root))){
         let owners::Token token=w.call.views[i].root;let usize one=1;
         if(token.slot>=16){return .err(invalid());}
-        if((w.dropped&(one<<token.slot))==0){let usize capacity=w.capacity;let usize released=size(owners::release(ref mut w.planned.owners,token,capacity))?;w.dropped|=one<<token.slot;}
+        if((w.dropped&(one<<token.slot))==0){discard release_planned(w,token)?;w.dropped|=one<<token.slot;}
     }return .ok(0);
 }
 fn Result<usize,errors::Error> drop_root(ref mut State w){
@@ -304,7 +315,7 @@ fn Result<usize,errors::Error> drop_root(ref mut State w){
             let usize closed=close_planned(w,current)?;
         }return .ok(0);
     }
-    let usize capacity=w.capacity;let usize released=size(owners::release(ref mut w.planned.owners,token,capacity))?;
+    discard release_planned(w,token)?;
     w.root_index+=1;w.root_checked=false;return .ok(0);
 }
 fn Result<usize,errors::Error> return_stage(ref mut State w){
@@ -351,10 +362,33 @@ pub fn Result<bool,errors::Error> advance(ref mut State w,ref runtime::State ori
         switch(progressed){case .ok(_):{}case .err(e):{w.active=false;return .err(e);}};
     }return .ok(true);
 }
+// A RET only ends sessions and releases owners. Releasing a root may also
+// reclaim older dead owners at the end of the allocation order. That retired
+// suffix is still available in the pinned live table.
+fn void publish_owners(ref owners::Table planned,ref mut owners::Table live,usize touched){
+    var usize changed=touched;
+    var usize depth=live.depth;
+    let usize one=1;
+    while(depth>planned.depth){
+        depth-=1;
+        changed|=one<<live.order[depth];
+        live.order[depth]=planned.order[depth];
+    }
+    if(live.depth!=depth){
+        live.depth=depth;
+        live.arena=planned.arena;
+    }
+    var usize slot=0;
+    while(changed!=0){
+        if((changed&1)!=0){live.slots[slot]=planned.slots[slot];}
+        changed>>=1;slot+=1;
+    }
+}
+
 // All failure/cancellation paths discard the unpublished Work. The parent must
 // reserve a final publication stage before calling this infallible private API.
 pub fn void publish(ref State w,ref mut runtime::State live){
-    if(w.mode!=1){live.runtime.owners=w.planned.owners;}
+    if(w.mode!=1){publish_owners(ref w.planned.owners,ref mut live.runtime.owners,w.owner_changes);}
     var usize changed=w.pool_changes;
     var usize slot=0;
     while(changed!=0){

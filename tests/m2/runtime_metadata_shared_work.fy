@@ -104,6 +104,7 @@ fn Result<usize,errors::Error> shared_return(){
     let usize started=work::start_return(ref mut w,ref call,selected,ref roots[..0],64,runtime::handoff_cost()+23,true)?;
     let usize dispatches=drive(ref mut w,ref live)?;assert(call.active && call.remaining==7);
     let usize compared=handoff_oracle(ref live,ref call,selected,ref w)?;
+    assert(w.owner_changes==0);
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
     var runtime::Returned result=w.returned;
     assert(result.remaining==23 && result.held.active && !result.held.exclusive && result.held.close_parent && result.held.drop);
