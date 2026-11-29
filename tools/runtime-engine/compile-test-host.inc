@@ -122,8 +122,9 @@ uintptr_t bc_runtime_engine_test_body_operand_visits(const void *raw,uint8_t req
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
     const uint8_t phase=candidate->f_4.f_2;
-    return (phase==15 || phase==19) && candidate->f_8.f_6==request
-        ? 1+candidate->f_4.f_15.f_7 : 0;
+    const int evaluating_return=phase==20 && candidate->f_4.f_15.f_20;
+    return (phase==15 || phase==19 || evaluating_return) && candidate->f_8.f_6==request
+        ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
 }
 
 uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
@@ -132,7 +133,10 @@ uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
-    return candidate->f_4.f_2==7 ? candidate->f_4.f_4 : 0;
+    if(candidate->f_4.f_2==7) return candidate->f_4.f_4;
+    if(candidate->f_4.f_2==20 && candidate->f_4.f_15.f_12==3 && candidate->f_4.f_15.f_13==36)
+        return candidate->f_4.f_15.f_10;
+    return 0;
 }
 
 uintptr_t bc_runtime_engine_test_aggregate_cursor(const void *raw,uint8_t phase){

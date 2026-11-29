@@ -1113,8 +1113,12 @@ fn Result<usize,u8> rejected_post_call(bool grouped){
     close(ref mut e);
     return .ok(0);
 }
-fn Result<usize,u8> pending_void_body_finish(){
-    let ref u8[] source=b"module app;fn void scratch(){let a=[0,1];let b=[1,2];let c=[2,3];let d=[3,4];let e=[4,5];let f=[5,6];let g=[6,7];let h=[7,8];let i=[8,9];let j=[9,10];let k=0;let l=1;let m=2;let n=3;let o=4;let p=5;let q=6;}pub fn i32 chosen(){scratch();return 77;}";
+fn Result<usize,u8> pending_void_body_finish(bool explicit){
+    let ref u8[] source=if(explicit){
+        b"module app;fn void scratch(){let a=[0,1];let b=[1,2];let c=[2,3];return;}pub fn i32 chosen(){scratch();return 77;}"
+    }else{
+        b"module app;fn void scratch(){let a=[0,1];let b=[1,2];let c=[2,3];let d=[3,4];let e=[4,5];let f=[5,6];let g=[6,7];let h=[7,8];let i=[8,9];let j=[9,10];let k=0;let l=1;let m=2;let n=3;let o=4;let p=5;let q=6;}pub fn i32 chosen(){scratch();return 77;}"
+    };
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
@@ -1122,6 +1126,7 @@ fn Result<usize,u8> pending_void_body_finish(){
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
         let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+        if(explicit && mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         var usize steps=0;
@@ -1129,14 +1134,15 @@ fn Result<usize,u8> pending_void_body_finish(){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             steps+=1;assert(steps<4096 && compile_state(progress.state)==6 && progress.program==0);
         }
-        assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==9);
+        assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==if(explicit){3}else{9});
         if(mode!=0){
             let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
             let usize attempts=unsafe{probe_attempts()};
             let usize batches=progress.batches;
             progress=compile_status(engine::step_compile(ref mut e,job))?;
-            assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==1);
-            assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel && unsafe{probe_attempts()}==attempts);
+            assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==if(explicit){2}else{1});
+            let usize expected=if(explicit && mode==2){fuel-1}else{fuel};
+            assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==expected && unsafe{probe_attempts()}==attempts);
             assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         }
         if(mode==0){
@@ -3112,7 +3118,9 @@ pub fn void run(){
     assert(pending_control_operand(10).is_ok);same_heap(ref before);
     assert(rejected_post_call(false).is_ok);same_heap(ref before);
     assert(rejected_post_call(true).is_ok);same_heap(ref before);
-    assert(pending_void_body_finish().is_ok);same_heap(ref before);
+    assert(pending_body_operand(2,b"module app;pub fn i32 chosen(){return (40+30)+(2*3)+1;}").is_ok);same_heap(ref before);
+    assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
+    assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);
     assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);

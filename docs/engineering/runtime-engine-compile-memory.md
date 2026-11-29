@@ -685,6 +685,24 @@ one unit under finite Fuel. Each completed Program returned 77. Both native
 processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T115402188831Z/receipt.json`.
 
+### Resumable scalar and explicit void returns
+
+With a deadline or finite compile Fuel, the Engine uses the existing
+return cursor to advance expression evaluation, terminator scanning,
+reverse-order cleanup, and RETURN emission across calls. Cleanup visits
+one pending place or local row per advance. Control expressions and
+post-clause assignments reuse the expression state inside the return
+cursor. The compile candidate grows from 99,240 to 99,960 accounted bytes.
+Specialized reference and aggregate return lowering still runs synchronously.
+
+Windows development and /O2 verified cancellation and expiry during
+scalar expression evaluation and explicit void cleanup. Both stops
+registered no Program and restored the idle heap. A finite-budget step
+charged one Fuel unit and made zero SDK allocation attempts at each
+tested boundary. Both completed Programs returned 77, and both native
+processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T121540156358Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
