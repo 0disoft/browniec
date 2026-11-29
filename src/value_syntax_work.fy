@@ -104,13 +104,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
         if(phase==1){if(s.kind==40){if(f.left==32){return .err(errors::make(4,s.begin));}w.frames[i].left=f.left+1;next(w,1);return .ok(false);}
             if(s.kind!=2 || locals::reserved(source[s.begin..s.end])){return finish(w,false);}
             w.grouped_place.root_begin=s.begin;w.grouped_place.root_end=s.end;
-            w.grouped_place.operand=lexer::empty();w.grouped_place.indexed=false;w.grouped_place.field_count=0;
+            w.grouped_place.operand=lexer::empty();w.grouped_place.operation=lexer::empty();
+            w.grouped_place.indexed=false;w.grouped_place.field_count=0;
             next(w,2);return .ok(false);}
         if(phase==2){if(s.kind==46 || s.kind==91){if(f.count==16){return .err(errors::make(4,s.begin));}next(w,if(s.kind==46){3}else{4});return .ok(false);}
             if(s.kind==41 && f.left!=0){w.frames[i].left=f.left-1;next(w,2);return .ok(false);}let bool valid=f.left==0 && lexer::assignment(s.kind);
             if(valid && f.count==1 && w.grouped_place.operand.kind!=0){
                 w.grouped_place.operation=s;w.grouped_place.indexed=true;
-            }else if(valid && f.count==f.third && f.count!=0){
+            }else if(valid && f.count==f.third){
                 w.grouped_place.operation=s;w.grouped_place.field_count=f.count;
             }
             return finish(w,valid);}
