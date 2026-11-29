@@ -4397,15 +4397,16 @@ fn Result<bool,errors::Error> advance_module_finalization(ref functions::Table s
 }
 
 // A single aggregate conditional owns this slot while its CALL frame waits.
-pub struct ConditionalArgument { value_work::State cursor; joins::Join join; bool active; }
+pub struct ConditionalArgument { value_work::State cursor; joins::Join join; bool active; bool scalar_active; }
 
 pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
-    return ConditionalArgument{.cursor=value_work::begin(names,0,0,0),.join=joins::empty(0,false),.active=false};
+    return ConditionalArgument{.cursor=value_work::begin(names,0,0,0),.join=joins::empty(0,false),.active=false,.scalar_active=false};
 }
 
 fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut expression_work::Bank bank,
-    ref mut semantic_work::State semantic,ref mut ConditionalArgument pending,ref mut metadata_budget::State meter,usize deadline){
+    ref mut semantic_work::State semantic,ref mut ConditionalArgument pending,
+    ref mut expression_work::State scalar,ref mut expression_work::Bank scalar_bank,ref mut metadata_budget::State meter,usize deadline){
     let expression_work::Frame frame=expression_work::current(ref semantic.expression);
     let usize index=semantic.expression.used-1;
     let usize record=bank.calls[index].record;
@@ -4428,6 +4429,9 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
         return .ok(false);
     }
+    if(pending.cursor.request==1 || pending.cursor.request==4){
+        return advance_conditional_scalar(source,s,p,signatures,flow,pending,scalar,scalar_bank,meter,deadline,ref mut fuel);
+    }
     var joins::Join join=pending.join;
     if(pending.cursor.request!=0){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
@@ -4439,20 +4443,42 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
     return .ok(false);
 }
 
+// The nested expression has its own capture bank. Its token, frames and
+// operands survive the Engine return while the original CALL stays suspended.
+fn Result<bool,errors::Error> advance_conditional_scalar(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut expression_work::State scalar,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    usize deadline,ref mut usize fuel){
+    if(!pending.scalar_active){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let expression_work::State child=expression_work::begin(pending.cursor.child_depth,1,pending.cursor.expected);
+        *scalar=child;
+        pending.scalar_active=true;
+        return .ok(false);
+    }
+    let u8 result=pending.cursor.result_type;
+    let usize structure=pending.cursor.child_structure;
+    if(advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,scalar,bank,meter,result,structure,deadline,fuel)?){
+        let usize value=expression_work::prepared(scalar)?;
+        let u8 request=pending.cursor.request;
+        discard value_work::resume(ref mut pending.cursor,request,value,false)?;
+        pending.scalar_active=false;
+    }
+    return .ok(false);
+}
+
 fn Result<usize,errors::Error> complete_conditional_argument_child(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut value_work::State cursor,
     ref mut joins::Join join,usize deadline,ref mut usize fuel){
     let u8 request=cursor.request;let u8 result=cursor.result_type;
     let usize depth=cursor.child_depth;let usize structure=cursor.child_structure;
-    var bool stopped=false;var usize value=0;
-    if(request==1 || request==4){
-        value=raw_expression(source,s,p,ref cursor.names,signatures,1,depth,cursor.expected,result,structure,flow,deadline,fuel)?;
-    }else if(request==2){
+    var bool stopped=false;
+    if(request==2){
         stopped=control(source,s,p,ref mut cursor.names,signatures,result,structure,depth,flow,deadline,fuel)?;
     }else if(request==3){
         stopped=conditional_tail(source,s,p,ref mut cursor.names,signatures,join,depth,result,structure,flow,deadline,fuel)?;
     }else{return .err(errors::make(5,s.begin));}
-    return value_work::resume(cursor,request,value,stopped);
+    return value_work::resume(cursor,request,0,stopped);
 }
 
 fn Result<usize,errors::Error> finish_conditional_argument(ref u8[] source,ref mut lexer::State s,
@@ -4482,7 +4508,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
     ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
-    ref mut ConditionalArgument conditional,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    ref mut ConditionalArgument conditional,ref mut expression_work::State conditional_scalar,
+    ref mut expression_work::Bank conditional_bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(!work.done || !scan.done || (references && !collection.done)){
         return .err(source_errors::absent(errors::absent(5,0)));
     }
@@ -4494,7 +4521,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     let bool bounded=deadline!=0 || *fuel!=metadata_budget::unlimited();
     bank.step_conditionals=true;
     return switch(if(expression_work::conditional_pending(ref progress.semantic.expression)){
-        advance_conditional_argument(source,token,ref mut code.body,ref scan.result,flow,bank,ref mut progress.semantic,conditional,meter,deadline)
+        advance_conditional_argument(source,token,ref mut code.body,ref scan.result,flow,bank,ref mut progress.semantic,conditional,conditional_scalar,conditional_bank,meter,deadline)
     }else if(cursor.request==8){
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(cursor.request==9){
