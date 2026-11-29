@@ -45,6 +45,7 @@ unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
+unsafe extern C fn u32 bc_runtime_engine_test_origin_between_cases(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_inside_nested_scope(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_origin_statements(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_in_range(ptr void owner);
@@ -1128,8 +1129,14 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> pending_origin_lexical_blocks(){
-    let ref u8[] source=b"module app;fn ref u8[] tail(ref u8[] data){{let i32 first=0;{let i32 second=1;}}return data[1..];}pub fn i32 chosen(){return 77;}";
+fn u32 origin_pause_point(ref engine::Engine e,bool branching){
+    return unsafe{if(branching){bc_runtime_engine_test_origin_between_cases(e as ptr void)}
+        else{bc_runtime_engine_test_origin_inside_nested_scope(e as ptr void)}};
+}
+fn Result<usize,u8> pending_origin_blocks(bool branching){
+    let ref u8[] source=if(branching){
+        b"module app;fn ref u8[] tail(ref u8[] data,bool pick){let Option<i32> maybe=.some(1);if(pick){let i32 first=0;switch(maybe){case .some(value):{let i32 second=value;}case .none:{let i32 fallback=1;}}}else if(!pick){let i32 last=2;}return data[1..];}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\",true);return result[0] as i32;}"
+    }else{b"module app;fn ref u8[] tail(ref u8[] data){{let i32 first=0;{let i32 second=1;}}return data[1..];}pub fn i32 chosen(){return 77;}"};
     var usize mode=0;
     while(mode<3){
         var engine::Engine e=if(mode<2){configured_engine(output_policy(true)?)?}else{created()?};
@@ -1140,18 +1147,20 @@ fn Result<usize,u8> pending_origin_lexical_blocks(){
         let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         let usize start=progress.batches;
-        while(unsafe{bc_runtime_engine_test_origin_inside_nested_scope(ref e as ptr void)}==0){
+        while(origin_pause_point(ref e,branching)==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
-            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<32);
+            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<64);
         }
-        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
+        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==if(branching){3}else{1});
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize attempts=unsafe{probe_attempts()};
         let usize prior=progress.batches;
-        progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
-        assert(unsafe{bc_runtime_engine_test_origin_inside_nested_scope(ref e as ptr void)}==1);
-        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==2);
+        if(!branching || mode!=1){
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
+            assert(origin_pause_point(ref e,branching)==if(branching){0}else{1});
+            assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==if(branching){3}else{2});
+        }
         assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
         assert(unsafe{probe_attempts()}==attempts);
         assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel);
@@ -2630,7 +2639,8 @@ pub fn void run(){
     assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);
     assert(borrowed_return_search_batches().is_ok);same_heap(ref before);
     assert(pending_borrowed_return_lowering().is_ok);same_heap(ref before);
-    assert(pending_origin_lexical_blocks().is_ok);same_heap(ref before);
+    assert(pending_origin_blocks(false).is_ok);same_heap(ref before);
+    assert(pending_origin_blocks(true).is_ok);same_heap(ref before);
     assert(pending_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(configured_deadline().is_ok);same_heap(ref before);

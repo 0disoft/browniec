@@ -273,7 +273,7 @@ def source_copy(path):
         text = path.read_text(encoding='utf-8')
         declaration = 'pub fn Result<usize,errors::Error> begin('
         signature = declaration + 'ref u8[] source,ref mut functions::Table t,usize deadline){'
-        start = '        work.body=walk::start(source,t,f,deadline)?;'
+        start = '        discard walk::start(source,t,f,deadline,ref mut work.body)?;'
         finish = '    let u8 found=walk::selected(ref work.body);'
         need(text.count(declaration) == text.count(signature) == text.count(start) == text.count(finish) == 1,
              'Source origin deadline probe anchors changed')

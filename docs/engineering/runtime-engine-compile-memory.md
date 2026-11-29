@@ -593,6 +593,25 @@ completion ran the scalar entry and returned 77. Both processes exited 0
 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T073041999713Z/receipt.json`.
 
+### Resumable borrowed-return branch analysis
+
+A leading `if` or `switch` in a statement or return expression now advances its
+test, arm blocks and joins across Engine steps. Each switch pattern advances
+one token at a time. The cursor preserves the incoming origins for each arm,
+merges origins from arms that can continue, and drops case payload bindings
+before the next arm. The two origin tables add 4,096 bytes to the charged
+compile candidate and reuse its lifetime. The body-span Fuel charge still
+covers these transitions. Control expressions reached through other nested
+operands use the synchronous walker.
+
+Windows development and /O2 verified cancellation and expiry between switch
+arms inside an if block. Both stops preserved the next Program ID and returned
+the compile ledger and SDK heap to idle. Starting the next case advanced one
+batch without allocating or charging more Fuel. Completing compilation and
+calling the borrowed-result function from the scalar entry returned 77. Both
+native runs exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T075136544389Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its

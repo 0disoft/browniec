@@ -179,6 +179,17 @@ fn Result<Value,errors::Error> conditional(ref u8[] source,ref mut lexer::State 
     if(right.live){collect(n,ref mut output,count,!left.live);}
     restore(n,ref output,count);var Value result=joined(left,right);result.live=result.live && test.live;return .ok(result);
 }
+// Pattern payload names shadow earlier bindings only within their arm.
+fn Result<usize,errors::Error> pattern_token(ref u8[] source,ref mut lexer::State s,ref mut Names n,usize parens){
+    var usize depth=parens;
+    if(s.kind==40){depth+=1;}
+    else if(s.kind==41){
+        if(depth==0){return .err(errors::make(2,s.begin));}
+        depth-=1;
+    }else if(s.kind==2 && depth>0){discard add(n,s.begin,s.end,unknown())?;}
+    discard next(source,s,n.deadline)?;
+    return .ok(depth);
+}
 fn Result<Value,errors::Error> selection(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
     let usize keyword=next(source,s,n.deadline)?;let Value test=condition(source,s,t,summaries,n,depth,active)?;
@@ -187,13 +198,9 @@ fn Result<Value,errors::Error> selection(ref u8[] source,ref mut lexer::State s,
     while(s.kind!=125 && s.kind!=0){
         restore(n,ref before,count);if(!word(source,s,b"case")){return .err(errors::make(2,s.begin));}
         let usize case_word=next(source,s,n.deadline)?;
-        // Case payload bindings shadow outer names inside this arm only.
         var usize parens=0;
-        while(s.kind!=58 && s.kind!=0){
-            if(s.kind==40){parens+=1;}else if(s.kind==41){if(parens==0){return .err(errors::make(2,s.begin));}parens-=1;}
-            else if(s.kind==2 && parens>0){let usize added=add(n,s.begin,s.end,unknown())?;}
-            let usize pattern=next(source,s,n.deadline)?;
-        }let usize colon=punctuation(source,s,58,n.deadline)?;
+        while(s.kind!=58 && s.kind!=0){parens=pattern_token(source,s,n,parens)?;}
+        let usize colon=punctuation(source,s,58,n.deadline)?;
         let Value arm=block(source,s,t,summaries,n,depth+1,active && test.live)?;
         if(arm.live){collect(n,ref mut output,count,!result.live);}result=joined(result,arm);arms+=1;
     }let usize close=punctuation(source,s,125,n.deadline)?;
@@ -260,23 +267,35 @@ fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     n.count=count;return .ok(tail);
 }
 
-pub struct LexicalFrame { usize count; Value tail; bool active; bool returning; usize return_at; }
+pub struct LexicalFrame { usize count; Value tail; bool active; bool returning; usize return_at; bool else_if; }
 fn LexicalFrame empty_frame(){
-    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.returning=false,.return_at=0};
+    return LexicalFrame{.count=0,.tail=unknown(),.active=false,.returning=false,.return_at=0,.else_if=false};
+}
+pub struct BranchWork {
+    ExpressionWork test; Value joined;
+    usize count; usize parens; bool selection; bool seen_arm; u8 phase;
+}
+fn BranchWork empty_branch(){
+    return BranchWork{.test=expression_work(),.joined=unknown(),
+        .count=0,.parens=0,.selection=false,.seen_arm=false,.phase=0};
 }
 pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
     bool returning; usize return_at; ExpressionWork return_value;
-    bool expression_pending; usize depth; LexicalFrame[32] blocks;
+    bool expression_pending; usize depth; LexicalFrame[32] blocks; BranchWork[32] branches;
+    u8[2048] before; u8[2048] output;
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
         .tail=unknown(),.done=false,.statements=0,.returning=false,.return_at=0,.return_value=expression_work(),
-        .expression_pending=false,.depth=0,.blocks=[empty_frame();32]};
+        .expression_pending=false,.depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
+        .before=[0;2048],.output=[0;2048]};
 }
-pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline){
-    var BodyWork work=empty();
+pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut BodyWork work){
+    work.done=false;work.statements=0;work.tail=unknown();
+    work.returning=false;work.expression_pending=false;work.depth=0;work.branches[0].phase=0;
+    work.names.count=0;work.names.selected=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
     work.names.deadline=deadline;
     var usize i=0;
@@ -291,40 +310,167 @@ pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table
     // The indexed span starts just inside the outer brace.
     discard next(source,ref mut token,deadline)?;
     work.token=token;
-    return .ok(work);
+    return .ok(0);
 }
-fn Result<usize,errors::Error> enter_lexical(ref u8[] source,ref mut lexer::State token,
-    ref mut BodyWork work,bool active){
+fn Result<usize,errors::Error> enter_scope(ref u8[] source,ref mut lexer::State token,
+    ref mut BodyWork work,bool active,bool else_if){
     let usize slot=work.depth;
     discard check_depth(slot+1,token.begin)?;
-    discard punctuation(source,token,123,work.names.deadline)?;
+    if(!else_if){discard punctuation(source,token,123,work.names.deadline)?;}
     let LexicalFrame frame=LexicalFrame{.count=work.names.count,.tail=work.tail,.active=active,
-        .returning=work.returning,.return_at=work.return_at};
+        .returning=work.returning,.return_at=work.return_at,.else_if=else_if};
     work.blocks[slot]=frame;
     work.depth=slot+1;work.tail=unknown();
+    if(slot+1<32){work.branches[slot+1].phase=0;}
     work.expression_pending=false;work.returning=false;
     return .ok(work.depth);
 }
-fn Result<usize,errors::Error> leave_lexical(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work){
-    discard punctuation(source,token,125,work.names.deadline)?;
+fn void operand_ready(ref mut BodyWork work,Value value){
+    work.return_value=ExpressionWork{.value=value,.phase=1,.range=false};
+    work.expression_pending=true;
+}
+fn void leave_scope(ref mut BodyWork work,Value value){
     let usize slot=work.depth-1;
     let LexicalFrame parent=work.blocks[slot];
     work.names.count=parent.count;
-    work.return_value=ExpressionWork{.value=work.tail,.phase=1,.range=false};
     work.depth=slot;work.tail=parent.tail;work.returning=parent.returning;work.return_at=parent.return_at;
-    work.expression_pending=true;
-    return .ok(slot);
+    operand_ready(work,value);
+}
+fn Result<usize,errors::Error> begin_branch(ref u8[] source,ref mut lexer::State token,ref mut BodyWork work,bool selection){
+    discard next(source,token,work.names.deadline)?;
+    discard punctuation(source,token,40,work.names.deadline)?;
+    let usize depth=work.depth;
+    discard check_depth(depth+1,token.begin)?;
+    var BranchWork branch=empty_branch();
+    branch.selection=selection;branch.phase=1;
+    work.branches[depth]=branch;
+    return .ok(depth);
+}
+fn Origins branch_origins(ref u8[] slots,usize depth){
+    let usize begin=depth*64;
+    var Origins saved=Origins{.inputs=[0;64]};
+    var usize i=0;
+    while(i<64){saved.inputs[i]=slots[begin+i];i+=1;}
+    return saved;
+}
+fn void save_branch_origins(ref mut u8[] slots,usize depth,ref Origins saved){
+    let usize begin=depth*64;
+    var usize i=0;
+    while(i<64){slots[begin+i]=saved.inputs[i];i+=1;}
+}
+fn void finish_branch(ref mut BodyWork work,BranchWork branch){
+    let usize depth=work.depth;
+    let Origins output=branch_origins(ref work.output,depth);
+    restore(ref mut work.names,ref output,branch.count);
+    var Value value=branch.joined;
+    value.live=value.live && branch.test.value.live;
+    work.branches[depth].phase=0;
+    if(depth>0 && work.blocks[depth-1].else_if){leave_scope(work,value);}
+    else{operand_ready(work,value);}
+}
+// Phases: test, left arm, after left arm, after else arm,
+// next switch case, case pattern, after switch arm.
+fn Result<usize,errors::Error> advance_branch(ref u8[] source,ref mut lexer::State token,
+    ref functions::Table t,ref u8[] summaries,ref mut BodyWork work,bool active){
+    let usize depth=work.depth;
+    var BranchWork branch=work.branches[depth];
+    if(branch.phase==1){
+        var ExpressionWork test=branch.test;
+        let bool done=advance_expression(source,token,t,summaries,ref mut work.names,depth+1,active,ref mut test)?;
+        branch.test=test;
+        if(done){
+            discard punctuation(source,token,41,work.names.deadline)?;
+            if(branch.selection){discard punctuation(source,token,123,work.names.deadline)?;}
+            branch.count=work.names.count;
+            let Origins before=snapshot(ref work.names);
+            save_branch_origins(ref mut work.before,depth,ref before);
+            save_branch_origins(ref mut work.output,depth,ref before);
+            branch.joined.live=false;
+            branch.phase=if(branch.selection){5}else{2};
+        }
+        work.branches[depth]=branch;
+        return .ok(0);
+    }
+    let bool enabled=active && branch.test.value.live;
+    if(branch.phase==2){
+        branch.phase=3;work.branches[depth]=branch;
+        return enter_scope(source,token,work,enabled,false);
+    }
+    if(branch.phase==3){
+        branch.joined=work.return_value.value;
+        var Origins output=snapshot(ref work.names);
+        let Origins before=branch_origins(ref work.before,depth);
+        restore(ref mut work.names,ref before,branch.count);
+        if(word(source,token,b"else")){
+            discard next(source,token,work.names.deadline)?;
+            save_branch_origins(ref mut work.output,depth,ref output);
+            branch.phase=4;work.branches[depth]=branch;
+            let bool nested=word(source,token,b"if");
+            discard enter_scope(source,token,work,enabled,nested)?;
+            if(nested){discard begin_branch(source,token,work,false)?;}
+            return .ok(0);
+        }
+        collect(ref work.names,ref mut output,branch.count,!branch.joined.live);
+        save_branch_origins(ref mut work.output,depth,ref output);
+        branch.joined=joined(branch.joined,unknown());
+        finish_branch(work,branch);
+        return .ok(0);
+    }
+    if(branch.phase==4 || branch.phase==7){
+        let Value arm=work.return_value.value;
+        if(arm.live){
+            var Origins output=branch_origins(ref work.output,depth);
+            collect(ref work.names,ref mut output,branch.count,!branch.joined.live);
+            save_branch_origins(ref mut work.output,depth,ref output);
+        }
+        branch.joined=joined(branch.joined,arm);
+        if(branch.phase==4){finish_branch(work,branch);}
+        else{
+            let Origins before=branch_origins(ref work.before,depth);
+            restore(ref mut work.names,ref before,branch.count);
+            branch.phase=5;branch.seen_arm=true;work.branches[depth]=branch;
+        }
+        return .ok(0);
+    }
+    if(branch.phase==5){
+        if(token.kind==125 || token.kind==0){
+            discard punctuation(source,token,125,work.names.deadline)?;
+            if(!branch.seen_arm){return .err(errors::make(2,token.begin));}
+            finish_branch(work,branch);
+            return .ok(0);
+        }
+        if(!word(source,token,b"case")){return .err(errors::make(2,token.begin));}
+        discard next(source,token,work.names.deadline)?;
+        branch.phase=6;branch.parens=0;work.branches[depth]=branch;
+        return .ok(0);
+    }
+    if(token.kind!=58 && token.kind!=0){
+        branch.parens=pattern_token(source,token,ref mut work.names,branch.parens)?;
+        work.branches[depth]=branch;
+        return .ok(0);
+    }
+    discard punctuation(source,token,58,work.names.deadline)?;
+    branch.phase=7;work.branches[depth]=branch;
+    return enter_scope(source,token,work,enabled,false);
 }
 fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State token,
     ref functions::Table t,ref u8[] summaries,usize f,ref mut BodyWork work){
     let usize depth=work.depth;
     let bool active=if(depth==0){true}else{work.blocks[depth-1].active};
     let bool enabled=active && work.tail.live;
+    if(depth<32 && work.branches[depth].phase!=0){
+        discard advance_branch(source,token,t,summaries,work,enabled)?;
+        return .ok(false);
+    }
     if(work.expression_pending){
-        // A leading lexical block supplies the first operand when it closes.
         var ExpressionWork value=work.return_value;
         if(value.phase==0 && token.kind==123){
-            discard enter_lexical(source,token,work,enabled)?;
+            discard enter_scope(source,token,work,enabled,false)?;
+            return .ok(false);
+        }
+        if(value.phase==0 && (word(source,token,b"if") || word(source,token,b"switch"))){
+            let bool selection=word(source,token,b"switch");
+            discard begin_branch(source,token,work,selection)?;
             return .ok(false);
         }
         if(advance_expression(source,token,t,summaries,ref mut work.names,depth,enabled,ref mut value)?){
@@ -350,12 +496,25 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         return .ok(false);
     }
     if(token.kind==123){
-        discard enter_lexical(source,token,work,enabled)?;
+        discard enter_scope(source,token,work,enabled,false)?;
         return .ok(false);
     }
+    if(word(source,token,b"if") || word(source,token,b"switch")){
+        var lexer::State look=lexer::snapshot(token);
+        discard next(source,ref mut look,work.names.deadline)?;
+        if(look.kind==40){
+            let bool selection=word(source,token,b"switch");
+            discard begin_branch(source,token,work,selection)?;
+            return .ok(false);
+        }
+    }
     if(token.kind==125 || token.kind==0){
-        if(depth>0){discard leave_lexical(source,token,work)?;return .ok(false);}
         discard punctuation(source,token,125,work.names.deadline)?;
+        if(depth>0){
+            let Value value=work.tail;
+            leave_scope(work,value);
+            return .ok(false);
+        }
         if(work.names.returns==0){return .err(errors::make(3,t.begins[f]));}
         work.done=true;
         return .ok(true);

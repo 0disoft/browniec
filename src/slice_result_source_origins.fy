@@ -54,7 +54,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
     if(!work.walking){
         // Revisited bodies spend Fuel again. Include the closing brace.
         discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
-        work.body=walk::start(source,t,f,deadline)?;
+        discard walk::start(source,t,f,deadline,ref mut work.body)?;
         work.walking=true;
         return .ok(false);
     }
