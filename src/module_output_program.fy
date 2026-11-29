@@ -35,11 +35,11 @@ import runtime_execution_memory as execution_heap;
 import metadata_budget as budget;
 import compile_type_budget as types_budget;
 
-pub struct ExecutionPlan { lists::Requirement list; places::Requirement place; usize work; usize capacity; usize scratch; call_captures::Plan calls; }
+pub struct ExecutionPlan { lists::Requirement list; places::Requirement place; usize work; usize capacity; usize scratch; call_captures::Work calls; }
 pub fn ExecutionPlan empty_plan(){
     return ExecutionPlan{.list=lists::Requirement{.length=0,.bytes=0,.cost=0},
         .place=places::Requirement{.width=0,.cost=0,.aggregate=false,.slices=false,.records=false},
-        .work=0,.capacity=0,.scratch=0,.calls=call_captures::empty()};
+        .work=0,.capacity=0,.scratch=0,.calls=call_captures::work()};
 }
 pub struct Preparation { statics::Sites sites; u8[16] origins; lists::Requirement list; places::Requirement place; usize work; usize capacity; usize scratch; u8[16] parameters; call_captures::Plan calls; }
 resource Stored { sources::Snapshot sources; candidates::Program code; images::Image image; bool input; bool emits; Preparation prepared; cleanup { } }
@@ -240,7 +240,8 @@ fn Result<Program,diagnostics::Error> finish_verified(ref sources::Snapshot sour
     let places::Requirement place=switch(places::requirement_with_compile_fuel(ref code.body,deadline,fuel)){
         case .ok(v):{v}case .err(e):{return .err(absent(e));}
     };
-    let ExecutionPlan plan=plan_execution(ref code.body,input,list,place,deadline,fuel)?;
+    var ExecutionPlan plan=plan_execution(ref code.body,input,list,place,deadline,fuel)?;
+    while(!advance_calls(ref mut plan,ref code.body,deadline,fuel)?){}
     let bool emits=switch(output_ir::reachable_emit(ref code.body,deadline,fuel)){
         case .ok(v):{v}case .err(e):{return .err(absent(e));}
     };
@@ -261,13 +262,17 @@ pub fn Result<ExecutionPlan,diagnostics::Error> plan_execution(ref ir::Program b
         case .ok(v):{v}case .err(e):{return .err(absent(e));}
     };
     if(clock::expired(deadline)){return .err(absent(errors::absent(errors::deadline_kind(),0)));}
-    let call_captures::Plan calls=switch(call_captures::prepare_metered(body,deadline,fuel)){case .ok(v):{v}case .err(e):{return .err(absent(e));}};
-    return .ok(ExecutionPlan{.list=list,.place=place,.work=work+arity,.capacity=if(aggregates){65536}else{0},.scratch=scratch,.calls=calls});
+    return .ok(ExecutionPlan{.list=list,.place=place,.work=work+arity,.capacity=if(aggregates){65536}else{0},.scratch=scratch,.calls=call_captures::work()});
+}
+pub fn Result<bool,diagnostics::Error> advance_calls(ref mut ExecutionPlan plan,ref ir::Program body,usize deadline,ref mut usize fuel){
+    return switch(call_captures::advance(ref mut plan.calls,body,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(e):{.err(absent(e))}
+    };
 }
 fn Result<Program,diagnostics::Error> retain_verified(ref sources::Snapshot sources,ref candidates::Program code,
     images::Image image,bool input,ref output_proof::Proof proof,ref ExecutionPlan plan,bool emits,usize deadline,ref mut usize fuel){
     let Preparation prepared=Preparation{.sites=proof.ordinary.statics,.origins=proof.ordinary.recipes.site_origins,.list=plan.list,.place=plan.place,
-        .work=plan.work,.capacity=plan.capacity,.scratch=plan.scratch,.parameters=proof.parameters,.calls=plan.calls};
+        .work=plan.work,.capacity=plan.capacity,.scratch=plan.scratch,.parameters=proof.parameters,.calls=*call_captures::result(ref plan.calls)};
     return retain(sources,code,image,input,emits,ref prepared,deadline,fuel);
 }
 fn Result<Program,diagnostics::Error> retain(ref sources::Snapshot sources,ref candidates::Program code,

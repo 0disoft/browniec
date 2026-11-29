@@ -108,4 +108,24 @@ fn void frozen_moves_and_lookup_guards(){var ir::Program p=ir::empty();let usize
     p.call_arities[1]=9;rejected_lookup(ref final,ref p,pc);p.call_arities[1]=0;rejected_lookup(ref final,ref p,pc);p.call_arities[1]=1;
     p.code[pc*8+4]=2;rejected_lookup(ref final,ref p,pc);p.code[pc*8+4]=1;p.call_args[8]=159;rejected_lookup(ref final,ref p,pc);p.call_args[8]=176;rejected_lookup(ref final,ref p,pc);p.call_args[8]=162;
     same_entry(entry(ref final,ref p,pc),wanted);same_plan(ref final,ref saved);unchanged(ref h);}
-pub fn void run(){let Heap before=heap();empty_and_no_call();recipe_parity_and_numeric_extremes();dimensions_maps_and_error_before_index();missing_creator_before_index();frozen_moves_and_lookup_guards();unchanged(ref before);}
+fn void resumable_capture_fuel(){
+    var ir::Program p=ir::empty();let usize pc=fixture(ref mut p,2);
+    let Heap h=heap();var plans::Work cursor=plans::work();
+    // 34 headers, 1 formal, and twice (16 binding + 15 markers + 120 creator visits).
+    var usize fuel=337;var usize batches=0;var bool ready=false;
+    while(!ready){
+        let usize before=fuel;
+        ready=switch(plans::advance(ref mut cursor,ref p,0,ref mut fuel)){
+            case .ok(done):{done}case .err(_):{assert(false);false}
+        };
+        assert(before-fuel<=16);batches+=1;
+    }
+    assert(batches>21 && fuel==0);
+    same_entry(entry(plans::result(ref cursor),ref p,pc),oracle(ref p,pc));
+    fuel=336;
+    switch(plans::prepare_metered(ref p,0,ref mut fuel)){
+        case .ok(_):{assert(false);}case .err(e):{assert(e.kind==4 && e.offset==33);}
+    };
+    unchanged(ref h);
+}
+pub fn void run(){let Heap before=heap();empty_and_no_call();recipe_parity_and_numeric_extremes();dimensions_maps_and_error_before_index();missing_creator_before_index();frozen_moves_and_lookup_guards();resumable_capture_fuel();unchanged(ref before);}

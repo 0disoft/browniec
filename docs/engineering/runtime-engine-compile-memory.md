@@ -728,8 +728,8 @@ After execution scratch and CALL capture planning, an output compile job
 retains the queue and visited set for the verified IR. Each call visits at
 most 16 instructions and charges one compile Fuel per visit. Conditional
 branches still visit both successors, and calls still enqueue the callee.
-The result is sealed before final Program retention. CALL capture planning
-and the final retention and publication step still run synchronously.
+The result is sealed before final Program retention. The final retention
+and publication step still runs synchronously.
 
 Windows development and /O2 verified a yield after the first reachability
 batch with Program ID 0 and no SDK allocation attempts. Cancellation and
@@ -738,6 +738,22 @@ at zero. The successful fixture returned 77 and emitted `ok`. Both profiles
 exited with zero live SDK allocations. Fixed compile-work backing increased
 from 87,040 to 119,680 bytes. Local receipt:
 `build/runtime-engine/20261129T021611282210Z/receipt.json`.
+
+### Resumable CALL capture planning
+
+Output compile jobs now keep their CALL capture plan and scanner in the
+compile slot. Each advance performs at most 16 transitions, including visits
+to instruction headers, formals, BIND searches, END markers and creator
+searches. The original visit order and compile Fuel charges are preserved.
+The sealed plan is retained with the Program after output reachability.
+
+Windows development and /O2 verified the 15-link capture fixture against the
+existing recipe oracle. It consumed exactly 337 compile Fuel. With 336, it
+failed at instruction 33. Both profiles also verified cancellation and policy
+deadline expiry after a planning batch, Program ID 0, exact idle heap
+restoration and zero live SDK allocations at process exit. Fixed compile-work
+backing grew by 1,600 bytes to 121,280 bytes. Local receipt:
+`build/runtime-engine/20261129T022720361357Z/receipt.json`.
 
 ## Engine-owned project compile
 

@@ -2140,10 +2140,22 @@ fn Result<Option<usize>,Error> retain_pending_output(ref mut Meta m,ref sources:
     if(job.state==13){
         let usize deadline=job.deadline;
         var usize fuel=job.fuel;
-        let Result<bool,errors::Error> progress=output_ir::advance_reachability(ref mut job.reachability,ref image.body,deadline,ref mut fuel);
+        let Result<bool,diagnostics::Error> progress=output_programs::advance_calls(ref mut job.output_plan,ref image.body,deadline,ref mut fuel);
         job.fuel=fuel;
         switch(progress){
             case .ok(ready):{if(ready){job.state=14;}}
+            case .err(e):{discard compile_error(m,e);return .err(m.error);}
+        };
+        job.batches+=1;
+        return .ok(.none);
+    }
+    if(job.state==14){
+        let usize deadline=job.deadline;
+        var usize fuel=job.fuel;
+        let Result<bool,errors::Error> progress=output_ir::advance_reachability(ref mut job.reachability,ref image.body,deadline,ref mut fuel);
+        job.fuel=fuel;
+        switch(progress){
+            case .ok(ready):{if(ready){job.state=15;}}
             case .err(e):{discard compile_error(m,diagnostics::absent(e));return .err(m.error);}
         };
         job.batches+=1;
@@ -2176,7 +2188,7 @@ fn u32 step_compile_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref 
     if(clock::expired(job.deadline)){return stop_compile(m,job,selected,candidate,compile_timeout());}
     if(job.state==2){return begin_pending_proof(m,job,selected,candidate);}
     if(job.state==7){return step_pending_proof(m,job,selected,candidate);}
-    if(job.state==8 || (job.state>=11 && job.state<=14)){
+    if(job.state==8 || (job.state>=11 && job.state<=15)){
         if(job.output_mode!=0){return finish_pending_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_compile(m,programs,job,selected,candidate);
     }
@@ -2275,7 +2287,7 @@ fn u32 step_compile_input_inner(ref mut Meta m,ref mut vec::Vec<Program> program
         if(admitted!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,cause);}
         return 0;
     }
-    if(job.state==8 || (job.state>=10 && job.state<=14)){
+    if(job.state==8 || (job.state>=10 && job.state<=15)){
         if(job.output_mode!=0){return finish_pending_input_output_compile(m,programs,job,selected,candidate);}
         return finish_pending_input_compile(m,programs,job,selected,candidate);
     }

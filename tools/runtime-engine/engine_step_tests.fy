@@ -709,7 +709,7 @@ fn Result<usize,u8> pending_output_compile_lifecycle(){
 
     discard cancel_output_list_plan(ref mut e,source)?;
     same_heap(ref idle);
-    discard stop_output_reachability(source)?;
+    discard stop_output_metadata(source)?;
 
     let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
     assert(job==interrupted+2 && !engine::step_compile(ref mut e,interrupted).is_ok);
@@ -751,18 +751,19 @@ fn Result<usize,u8> cancel_output_list_plan(ref mut engine::Engine e,ref u8[] so
     assert(engine::detach_compile(e,job).is_ok && retained(e).compile_source_bytes==0 && retained(e).program_bytes==0);
     return .ok(0);
 }
-fn Result<usize,u8> stop_output_reachability(ref u8[] source){
+fn Result<usize,u8> stop_output_metadata(ref u8[] source){
     var engine::Engine owner=configured_engine(output_policy(true)?)?;
     let Heap idle=heap();
     var usize mode=0;
-    while(mode<2){
+    while(mode<4){
+        let usize phase=13+mode/2;
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
         let usize job=id(engine::begin_compile_output(ref mut owner,selected(source)?,65536));
         let engine::CompileStatus ready=prepare_compile(ref mut owner,job)?;
         let engine::CompileStatus lowered=lower_compile(ref mut owner,job,ready)?;
         var engine::CompileStatus progress=start_proof(ref mut owner,job,lowered)?;
-        while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}<13){
+        while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}<phase){
             progress=compile_status(engine::step_compile(ref mut owner,job))?;
             assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches<8192);
         }
@@ -770,10 +771,10 @@ fn Result<usize,u8> stop_output_reachability(ref u8[] source){
         let usize attempts=unsafe{probe_attempts()};
         let Heap held=heap();
         progress=compile_status(engine::step_compile(ref mut owner,job))?;
-        assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==13);
+        assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==phase);
         assert(progress.program==0 && progress.batches==prior+1 && unsafe{probe_attempts()}==attempts);
         same_heap(ref held);
-        if(mode==0){
+        if(mode%2==0){
             let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut owner,job))?;
             assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
         }else{
@@ -1146,12 +1147,12 @@ fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,r
                 assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==12 && progress.batches>typed+1);
                 progress=compile_status(engine::step_compile(ref mut owner,job))?;
                 assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==13 && progress.program==0);
-                while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==13){
+                while(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}<15){
                     let usize prior=progress.batches;
                     progress=compile_status(engine::step_compile(ref mut owner,job))?;
                     assert(progress.program==0 && progress.batches==prior+1 && progress.batches<8192);
                 }
-                assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==14);
+                assert(unsafe{bc_runtime_engine_test_compile_phase(ref owner as ptr void)}==15);
                 let engine::CompileStatus done=compile_status(engine::step_compile(ref mut owner,job))?;
                 assert(compile_state(done.state)==2 && done.program==1 && done.batches==progress.batches);
                 release(ref mut owner,done.program);

@@ -2,7 +2,6 @@ module call_capture_plan;
 import ir as ir;
 import errors as errors;
 import metadata_budget as budget;
-import slice_result_call_ir as recipes;
 
 // Immutable recipes for this exact compiled Program. No live loan/owner state
 // is cached; callers still authenticate Held receipts against these masks.
@@ -18,12 +17,20 @@ pub fn Plan empty(){
         .required=[0;32],.absent=[0;32],.ready=false};
 }
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
-// Bounded conversion without an unchecked narrowing cast or SDK extension.
-fn Result<u8,errors::Error> recipe_byte(usize value,usize pc){
-    if(value>16){return .err(invalid(pc));}
-    var u8 result=0;var usize i=0;
-    while(i<value){result+=1;i+=1;}return .ok(result);
+// The cursor belongs to the same immutable, verified body on every advance.
+// Scanner positions are private until the complete plan is sealed.
+pub struct Work {
+    Plan plan; bool[32] used; u32 pc; u8 phase;
+    usize map; usize arity; usize mask; usize argument;
+    usize scan; usize marker; usize end;
+    u8 parent; u8 ends;
 }
+pub fn Work work(){
+    return Work{.plan=empty(),.used=[false;32],.pc=0,.phase=0,
+        .map=0,.arity=0,.mask=0,.argument=0,.scan=0,.marker=0,.end=0,.parent=0,.ends=0};
+}
+pub fn ref Plan result(ref Work cursor){assert(cursor.plan.ready);return ref cursor.plan;}
+
 // Whole-Program proof remains the caller's responsibility. Independently bound
 // every operand used here and reject map reuse across all four CALL forms.
 pub fn Result<Plan,errors::Error> prepare(ref ir::Program p){
@@ -31,61 +38,110 @@ pub fn Result<Plan,errors::Error> prepare(ref ir::Program p){
     return prepare_metered(p,0,ref mut fuel);
 }
 pub fn Result<Plan,errors::Error> prepare_metered(ref ir::Program p,usize deadline,ref mut usize fuel){
+    var Work cursor=work();
+    while(!advance(ref mut cursor,p,deadline,fuel)?){}
+    return .ok(cursor.plan);
+}
+pub fn Result<bool,errors::Error> advance(ref mut Work cursor,ref ir::Program p,usize deadline,ref mut usize fuel){
     if(p.count>256 || p.call_count>32 || p.function_count>16){return .err(invalid(0));}
-    var Plan plan=empty();var bool[32] used=[false;32];
-    var usize pc=0;var u32 stored_pc=0;let usize one=1;
-    while(pc<p.count){
-        discard budget::visit(fuel,deadline,pc)?;
-        // pc < count <= 256 proves at + 7 < 2048 and stored_pc <= 255.
-        let usize at=pc*8;let u8 op=p.code[at];
-        if(op==9 || op==64 || op==66 || op==78){
-            let usize map=p.code[at+3] as usize;let usize target=p.code[at+2] as usize;
-            if(map>=32 || map>=p.call_count || target>=16 || target>=p.function_count){return .err(invalid(pc));}
-            let usize arity=p.call_arities[map] as usize;
-            if(used[map] || arity>8 || p.arities[target]>8 || arity!=p.arities[target]){return .err(invalid(pc));}
-            used[map]=true;
-            if(op==66){
-                let usize row=map*8;let usize mask=p.code[at+4] as usize;
-                if(mask>=(one<<arity)){return .err(invalid(pc));}
-                var usize i=0;
-                while(i<arity){
-                    discard budget::visit(fuel,deadline,pc)?;
-                    if((mask&(one<<i))!=0){
-                        // The canonical recipe proves source namespace, each
-                        // creator/parent link and the sixteen-END bound.
-                        let recipes::Chain chain=recipes::chain_metered(p,pc,i,deadline,fuel)?;
-                        if(chain.count==0 || chain.count>16 || chain.parent>=16){return .err(invalid(pc));}
-                        plan.ends[row+i]=recipe_byte(chain.count,pc)?;
-                        plan.parents[row+i]=recipe_byte(chain.parent,pc)?;
-                    }i+=1;
-                }
-                let usize end=recipes::binding_metered(p,pc,deadline,fuel)?;
-                if(end<=pc || end>=p.count || end>=256){return .err(invalid(pc));}
-                var usize marker=pc+1;
-                while(marker<end){
-                    discard budget::visit(fuel,deadline,pc)?;
-                    let usize marker_at=marker*8;
-                    if(p.code[marker_at]==68){
-                        let usize site=p.code[marker_at+1] as usize;
-                        if(site>=16 || p.code[marker_at+2]>=16){return .err(invalid(pc));}
-                        let usize made=recipes::creator_metered(p,site,deadline,fuel)?;
-                        // Check the absent-creator sentinel before reading code.
-                        if(made>=pc || made>=p.count || made>=256){return .err(invalid(pc));}
-                        let usize made_at=made*8;
-                        if(p.code[marker_at+2]!=p.code[made_at+2]){return .err(invalid(pc));}
-                        var u32 bit=1;var usize shift=0;
-                        while(shift<site){bit*=2;shift+=1;}
-                        if(p.code[made_at]==67){plan.required[map]|=bit;}
-                        else{plan.absent[map]|=bit;}
-                    }marker+=1;
-                }
-                if((plan.required[map]&plan.absent[map])!=0){return .err(invalid(pc));}
-                plan.pcs[map]=stored_pc;
-            }
-        }
-        pc+=1;stored_pc+=1;
+    var usize steps=0;
+    while(steps<16){
+        let usize pc=cursor.pc as usize;
+        if(pc==p.count){cursor.plan.ready=true;return .ok(true);}
+        let u8 phase=cursor.phase;
+        let Result<usize,errors::Error> visited=if(phase==0){header(cursor,p,pc,deadline,fuel)}
+            else if(phase==1){formal(cursor,p,pc,deadline,fuel)}
+            else if(phase==2){binding(cursor,p,pc,deadline,fuel)}
+            else if(phase==3){marker(cursor,p,pc,deadline,fuel)}
+            else{creator(cursor,p,pc,deadline,fuel)};
+        discard visited?;
+        steps+=1;
     }
-    plan.ready=true;return .ok(plan);
+    return .ok(false);
+}
+fn Result<usize,errors::Error> header(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
+    discard budget::visit(fuel,deadline,pc)?;
+    let usize at=pc*8;let u8 op=p.code[at];
+    if(op==9 || op==64 || op==66 || op==78){
+        let usize map=p.code[at+3] as usize;let usize target=p.code[at+2] as usize;
+        if(map>=32 || map>=p.call_count || target>=16 || target>=p.function_count){return .err(invalid(pc));}
+        let usize arity=p.call_arities[map] as usize;
+        if(cursor.used[map] || arity>8 || p.arities[target]>8 || arity!=p.arities[target]){return .err(invalid(pc));}
+        cursor.used[map]=true;
+        if(op==66){
+            let usize one=1;let usize mask=p.code[at+4] as usize;
+            if(mask>=(one<<arity)){return .err(invalid(pc));}
+            cursor.map=map;cursor.arity=arity;cursor.mask=mask;cursor.argument=0;cursor.phase=1;
+            return .ok(0);
+        }
+    }
+    cursor.pc+=1;return .ok(0);
+}
+fn Result<usize,errors::Error> formal(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
+    if(cursor.argument<cursor.arity){
+        discard budget::visit(fuel,deadline,pc)?;
+        let usize one=1;
+        if((cursor.mask&(one<<cursor.argument))==0){cursor.argument+=1;return .ok(0);}
+        let u8 source=p.call_args[cursor.map*8+cursor.argument];
+        if(source<160 || source>=176){return .err(invalid(pc));}
+        cursor.parent=source-160;cursor.ends=0;
+    }
+    cursor.scan=pc+1;cursor.phase=2;return .ok(0);
+}
+fn Result<usize,errors::Error> binding(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
+    if(cursor.scan>=p.count){return .err(invalid(pc));}
+    discard budget::visit(fuel,deadline,pc)?;
+    let u8 op=p.code[cursor.scan*8];
+    if(op==67){
+        cursor.end=cursor.scan;cursor.marker=pc+1;cursor.phase=3;
+    }else{
+        if(op!=68 && op!=56 && op!=37 && op!=45 && op!=86){return .err(invalid(pc));}
+        cursor.scan+=1;
+    }
+    return .ok(0);
+}
+fn Result<usize,errors::Error> marker(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
+    let bool argument=cursor.argument<cursor.arity;
+    if(cursor.marker==cursor.end){
+        let usize map=cursor.map;
+        if(argument){
+            if(cursor.ends==0){return .err(invalid(pc));}
+            let usize slot=map*8+cursor.argument;
+            let u8 ends=cursor.ends;let u8 parent=cursor.parent;
+            cursor.plan.ends[slot]=ends;cursor.plan.parents[slot]=parent;
+            cursor.argument+=1;cursor.phase=1;
+        }else{
+            if((cursor.plan.required[map]&cursor.plan.absent[map])!=0){return .err(invalid(pc));}
+            let u32 position=cursor.pc;
+            cursor.plan.pcs[map]=position;cursor.pc+=1;cursor.phase=0;
+        }
+        return .ok(0);
+    }
+    discard budget::visit(fuel,deadline,pc)?;
+    let usize at=cursor.marker*8;
+    if(p.code[at]==68 && (!argument || p.code[at+1]==cursor.parent)){
+        if(!argument && (p.code[at+1]>=16 || p.code[at+2]>=16)){return .err(invalid(pc));}
+        cursor.scan=0;cursor.phase=4;
+    }else{cursor.marker+=1;}
+    return .ok(0);
+}
+fn Result<usize,errors::Error> creator(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
+    if(cursor.scan>=p.count){return .err(invalid(pc));}
+    discard budget::visit(fuel,deadline,pc)?;
+    let usize made=cursor.scan*8;let u8 op=p.code[made];
+    let usize at=cursor.marker*8;let u8 site=p.code[at+1];
+    if((op!=61 && op!=67) || p.code[made+1]!=site){cursor.scan+=1;return .ok(0);}
+    if(cursor.scan>=pc || p.code[at+2]!=p.code[made+2]){return .err(invalid(pc));}
+    if(cursor.argument<cursor.arity){
+        if(cursor.ends>=16 || p.code[at+2]>=16){return .err(invalid(pc));}
+        cursor.parent=p.code[at+2];cursor.ends+=1;
+    }else{
+        var u32 bit=1;var u8 shift=0;
+        while(shift<site){bit*=2;shift+=1;}
+        let usize map=cursor.map;
+        if(op==67){cursor.plan.required[map]|=bit;}else{cursor.plan.absent[map]|=bit;}
+    }
+    cursor.marker+=1;cursor.phase=3;return .ok(0);
 }
 // Constant-size lookup only: one CALL and its eight cached arguments. The
 // owning Program pins this cache with the same immutable IR; no recipe scan.
