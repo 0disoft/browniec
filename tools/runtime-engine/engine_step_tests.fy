@@ -1060,7 +1060,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         // Nominal constructors and borrowed-return origin analysis advance before the pause point.
-        let usize search_bound=if(stage==40 || stage==41 || stage==45 || stage==46){4096}else{1024};
+        let usize search_bound=if(stage==40 || stage==41 || stage>=45){4096}else{1024};
         var usize steps=0;
         while(statement_visits(ref e,request,stage)==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
@@ -3176,6 +3176,13 @@ fn void returned_view_slice_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn ref mut i32[] same(ref mut i32[] a){return ref mut a;}fn i32[2] use(ref mut i32[] a){a[0]+=1;return [a[0],39];}pub fn i32 chosen(){var values=[37,0];let result=use(ref mut same(ref mut values));if(values[0]!=38){return 0;}return result[0]+result[1];}",46).is_ok);same_heap(before);
 }
 
+fn void returned_byte_view_argument_steps(ref Heap before){
+    let ref u8[] shared=b"module app;fn ref u8[] same(ref u8[] a){return a;}fn i32[2] use(ref u8[] a){return [a[0] as i32,0];}pub fn i32 chosen(){let result=use(ref same(ref same(ref b\"!M\")));return result[0]+44;}";
+    assert(pending_body_statement(1,shared,47).is_ok);same_heap(before);
+    let ref u8[] ranged=b"module app;fn ref u8[] same(ref u8[] a){return a;}fn i32[2] use(ref u8[] a){return [a[0] as i32,0];}fn usize offset(){return 1;}pub fn i32 chosen(){let result=use(ref same(ref [0,77,0])[offset()..][..1]);return result[0];}";
+    assert(pending_body_statement(1,ranged,48).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3231,6 +3238,7 @@ pub fn void run(){
     temporary_slice_argument_steps(ref before);
     returned_array_slice_argument_steps(ref before);
     returned_view_slice_argument_steps(ref before);
+    returned_byte_view_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

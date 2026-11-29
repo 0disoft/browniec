@@ -89,7 +89,15 @@ pub fn Result<usize,errors::Error> call(ref mut ir::Program p,ref functions::Tab
     ref locals::Table names,ref locals::Table captures,usize target,ref usize[] arguments,usize at){
     var work::State w=work::call_begin(names.count,captures.count,target,at);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,at)?;
-        let bool done=work::call_advance(p,signatures,captures,arguments,ref mut w,ref mut meter)?;
-        if(w.request==1){let usize count=arrays::release_at(captures,p,w.index,at)?;let usize resumed=work::resume(ref mut w,count)?;}}
+        discard call_step(p,signatures,captures,arguments,ref mut w,ref mut meter)?;}
     return work::prepared(ref w);
+}
+pub fn Result<bool,errors::Error> call_step(ref mut ir::Program p,ref functions::Table signatures,
+    ref locals::Table captures,ref usize[] arguments,ref mut work::State w,ref mut budget::State meter){
+    let bool done=work::call_advance(p,signatures,captures,arguments,w,meter)?;
+    if(w.request==1){
+        let usize count=arrays::release_at(captures,p,w.index,w.at)?;
+        discard work::resume(w,count)?;
+    }
+    return .ok(done);
 }

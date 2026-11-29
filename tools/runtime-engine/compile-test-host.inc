@@ -144,6 +144,13 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==47 || phase==48) {
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32) return 0;
+        const uintptr_t used=candidate->f_4.f_15.f_3.f_4;
+        if(used!=(phase==47 ? 2u : 1u)) return 0;
+        const uint8_t frame_phase=candidate->f_4.f_15.f_3.f_2.data[used-1].f_15;
+        return frame_phase==(phase==47 ? 87 : 88) ? candidate->f_14.f_17.f_10.f_0.f_6 : 0;
+    }
     if(phase==45 || phase==46) {
         /* Track visits in returned-view dependency finishing and publication. */
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32) return 0;

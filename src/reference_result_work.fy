@@ -39,7 +39,10 @@ pub fn Result<bool,errors::Error> release_advance(ref mut ir::Program p,ref loca
 pub fn Result<bool,errors::Error> publish_advance(ref ir::Program p,ref functions::Table signatures,
     ref mut locals::Table names,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
-    if(w.phase==30){if(!w.owner.done){return owners::advance(p,signatures,ref mut w.owner,meter);}
+    if(w.phase==30){if(!w.owner.done){
+        discard owners::advance(p,signatures,ref mut w.owner,meter)?;
+        return .ok(false);
+    }
         w.keep=owners::prepared(ref w.owner)?;w.phase=31;}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.visits+=1;
     if(w.phase==31){if(w.root>=16){w.value=w.count;w.done=true;return .ok(true);}let usize one=1;
@@ -53,7 +56,10 @@ pub fn Result<bool,errors::Error> publish_advance(ref ir::Program p,ref function
 pub fn Result<bool,errors::Error> call_advance(ref mut ir::Program p,ref functions::Table signatures,
     ref locals::Table captures,ref usize[] arguments,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(w.request!=0 || meter.last!=0){return .ok(false);}
-    if(w.phase==6){if(!w.owner.done){return owners::advance(p,signatures,ref mut w.owner,meter);}
+    if(w.phase==6){if(!w.owner.done){
+        discard owners::advance(p,signatures,ref mut w.owner,meter)?;
+        return .ok(false);
+    }
         w.keep=owners::prepared(ref w.owner)?;w.phase=7;}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.visits+=1;
     if(w.phase==0){if(!calls::result(signatures,w.target) || p.call_count>=32 || arguments.len>8){return .err(errors::make(3,w.at));}

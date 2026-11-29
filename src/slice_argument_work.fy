@@ -8,22 +8,23 @@ import argument_source_work as endpoints;
 import errors as errors;
 import metadata_budget as budget;
 import slice_result_dependency_work as dependencies;
+import reference_result_work as byte_results;
 
 // Named operands and temporary array owners share endpoint and capture work.
-// Only endpoint expressions can suspend this cursor under another CALL.
-pub struct Parked { usize at; usize root; usize parent; usize lo; u8 phase; bool exclusive; }
-pub fn Parked empty_parked(){return Parked{.at=0,.root=16,.parent=16,.lo=0,.phase=0,.exclusive=false};}
+// Endpoint expressions park their range state when a child uses this bank.
+pub struct Parked { usize at; usize root; usize parent; usize lo; u8 phase; bool exclusive; u8 mode; }
+pub fn Parked empty_parked(){return Parked{.at=0,.root=16,.parent=16,.lo=0,.phase=0,.exclusive=false,.mode=3};}
 
 pub struct State {
     lexer::State original; lexer::State look; lexer::State name; tokens::State scan;
     capture::State capture; endpoints::State endpoints;
-    u8 encoded; u8 phase; bool scanning; dependencies::State dependency;
+    u8 encoded; u8 phase; bool scanning; dependencies::State dependency; byte_results::State bytes;
 }
 pub fn State begin(lexer::State s,u8 encoded){
     return State{.original=s,.look=s,.name=s,.scan=tokens::begin(s),
         .capture=capture::begin(s,1,encoded,s.begin),
         .endpoints=endpoints::begin(s,3,12,0,0,s.begin),
-        .encoded=encoded,.phase=0,.scanning=false,.dependency=dependencies::publish_begin(0,0)};
+        .encoded=encoded,.phase=0,.scanning=false,.dependency=dependencies::publish_begin(0,0),.bytes=byte_results::publish_begin(0,0)};
 }
 fn void next(ref mut State w,lexer::State s,u8 phase){
     w.scan=tokens::begin(s);w.scanning=true;w.phase=phase;
@@ -90,12 +91,16 @@ pub fn void begin_range(ref mut State w,lexer::State token,usize root,usize pare
     w.endpoints.exclusive=exclusive;
     w.phase=5;
 }
+pub fn void begin_byte_range(ref mut State w,lexer::State token,usize parent){
+    w.endpoints=endpoints::begin(token,4,12,0,0,token.begin);
+    w.endpoints.parent=parent;
+}
 pub fn Parked park(ref State w){
     return Parked{.at=w.endpoints.at,.root=w.endpoints.root,.parent=w.endpoints.parent,
-        .lo=w.endpoints.lo,.phase=w.endpoints.phase,.exclusive=w.endpoints.exclusive};
+        .lo=w.endpoints.lo,.phase=w.endpoints.phase,.exclusive=w.endpoints.exclusive,.mode=w.endpoints.mode};
 }
 pub fn void unpark(ref mut State w,Parked saved,lexer::State token,usize value){
-    w.endpoints=endpoints::begin(token,3,12,0,0,saved.at);
+    w.endpoints=endpoints::begin(token,saved.mode,12,0,0,saved.at);
     w.endpoints.root=saved.root;w.endpoints.parent=saved.parent;
     w.endpoints.lo=saved.lo;w.endpoints.phase=saved.phase;
     w.endpoints.exclusive=saved.exclusive;w.endpoints.value=value;

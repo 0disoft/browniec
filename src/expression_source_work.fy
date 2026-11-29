@@ -19,6 +19,9 @@ import slice_capture_source_work as slices;
 import array_source as array_owners;
 import array_result_source as array_results;
 import reference_call_source as reference_calls;
+import reference_result_source as reference_results;
+import reference_result_work as byte_results;
+import static_builders as views;
 import slice_result_call_source as result_calls;
 import slice_result_dependency_work as dependencies;
 import lexer_work as tokens;
@@ -278,6 +281,55 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     return .ok(false);
 }
 
+fn Result<bool,errors::Error> advance_byte_view_argument(ref lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    let usize caller=w.used-1;
+    let u8 phase=w.frames[caller].phase;
+    var locals::Table active=locals::empty();
+    discard names_into(bank,caller,ref mut active)?;
+    if(phase==87){
+        let calls::Frame call=bank.calls[caller];
+        let usize first=caller*8;
+        if(!reference_results::call_step(p,signatures,ref active,ref w.arguments[first..first+call.arity],
+            ref mut bank.slice.bytes,meter)?){return .ok(false);}
+        w.value=byte_results::prepared(ref bank.slice.bytes)?;
+        w.used-=1;
+        return .ok(false);
+    }
+    if(phase==88){
+        if(!byte_results::publish_advance(p,signatures,ref mut active,ref mut bank.slice.bytes,meter)?){
+            save_environment(bank,caller,ref active);
+            return .ok(false);
+        }
+        let usize at=w.frames[caller].left;
+        let usize value=w.frames[caller].at;
+        discard locals::declare(ref mut active,at,at,value,false)?;
+    }else{
+        if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let usize parent=bank.slice.endpoints.parent;
+        let usize at=bank.slice.endpoints.at;
+        let usize site=views::range(p,parent,bank.slice.endpoints.lo,bank.slice.endpoints.hi,at)?;
+        discard views::close(p,parent,at)?;
+        // The child retains its own descriptor. Keep the selected owner and
+        // replace the closed parent so lexical cleanup cannot close it again.
+        let usize row=active.count-1;
+        active.registers[row]=192+site;
+        w.frames[caller].at=192+site;
+    }
+    let usize value=w.frames[caller].at;
+    save_environment(bank,caller,ref active);
+    if(s.kind==91){
+        slice_args::begin_byte_range(ref mut bank.slice,*s,value-192);
+        w.frames[caller].phase=80;
+    }else{
+        if(s.kind!=44 && s.kind!=41){return .err(errors::make(3,w.frames[caller].left));}
+        w.waiting=true;w.request=3;
+        discard captured_argument(w,bank,ref active,value,false)?;
+        w.frames[caller].phase=30;
+    }
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     let usize caller=w.used-1;
@@ -303,8 +355,12 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
             w.frames[caller].phase=81;
             w.used+=1;
         }else if(request==2){
-            slice_args::acquisition(ref mut bank.slice,*s);
-            w.frames[caller].phase=82;
+            if(bank.slice.endpoints.mode==4){
+                w.frames[caller].phase=89;
+            }else{
+                slice_args::acquisition(ref mut bank.slice,*s);
+                w.frames[caller].phase=82;
+            }
         }
         return .ok(false);
     }
@@ -345,6 +401,12 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         let usize at=w.frames[caller].left;
         let bool exclusive=(w.frames[caller].operation&128)!=0;
         let usize value=w.value;
+        if(value>=192){
+            bank.slice.bytes=byte_results::publish_begin(value-192,at);
+            w.frames[caller].at=value;
+            w.frames[caller].phase=88;
+            return .ok(false);
+        }
         if(value>=160){
             bank.slice.dependency=dependencies::publish_begin(value,at);
             w.frames[caller].at=value;
@@ -361,20 +423,16 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         if(!routes::advance(source,ref active,signatures,ref mut bank.route,meter)?){return .ok(false);}
         let usize target=bank.route.target;
         if(bank.route.local!=64 || target>=signatures.count){return .err(errors::make(3,bank.route.start.begin));}
-        // Generic shared-byte results also allow Static and other backing kinds.
-        if(reference_calls::result(signatures,target)){
-            w.frames[caller].phase=30;w.waiting=true;w.request=3;
-            return .ok(false);
-        }
+        let bool generic=reference_calls::result(signatures,target);
         let usize at=bank.slice.original.begin;
-        let usize depth=w.frames[caller].depth+1;
+        let usize depth=w.frames[caller].depth+if(generic){0}else{1};
         if(w.used>=34 || depth>signatures.semantic_depth){return .err(errors::make(4,at));}
         let u8 encoded=bank.slice.encoded;
         let u8 returned=signatures.return_slice_elements[target];
         if(returned!=0 && returned!=encoded){return .err(errors::make(3,bank.route.start.begin));}
-        let usize destination=if(returned!=0){176}else{array_results::destination(signatures,target,encoded&127,
+        let usize destination=if(generic){240}else if(returned!=0){176}else{array_results::destination(signatures,target,encoded&127,
             signatures.return_lengths[target],(encoded&128)!=0,p,active.function,at)?};
-        let usize zero=if(returned!=0){ir::integer(p,0,12,at)?}else{0};
+        let usize zero=if(returned!=0 && !generic){ir::integer(p,0,12,at)?}else{0};
         let lexer::State open=bank.slice.look;
         var calls::State child=calls::begin(ref active,open,target,at,depth);
         let usize next=w.used;
@@ -472,6 +530,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     let usize caller=w.used-1;
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
     if(phase>=79 && phase<=86){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
+    if(phase>=87 && phase<=89){return advance_byte_view_argument(s,p,signatures,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
@@ -543,6 +602,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         else if(active.request==1){if(w.used>=34){return .err(errors::make(4,s.begin));}
             let usize depth=w.frames[caller].depth+1;let u8 tag=active.tag;let usize next=w.used;
             w.frames[caller].phase=31;w.frames[next]=frame(depth,1,tag);w.frames[next].environment=caller;w.used+=1;
+        }else if(active.request==3 && slot==241){
+            bank.slice.bytes=byte_results::call_begin(active.outer,active.names.count,active.target,active.at);
+            w.frames[caller].phase=87;
         }else if(active.request==3 && slot==177){
             bank.slice.dependency=dependencies::finish_begin(active.outer,active.names.count,
                 active.target,w.frames[caller].jump,active.at);
