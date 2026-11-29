@@ -52,7 +52,23 @@ pub fn Result<usize,errors::Error> resume(ref mut State w,u8 request,usize value
     w.request=0;w.value=value;w.stopped=stopped;return .ok(value);}
 
 fn Result<usize,errors::Error> target(ref mut ir::Program p,usize pc,usize at){let usize end=p.count;return ir::patch(p,pc,end,at);}
-fn Result<usize,errors::Error> resolve(ref mut loops::State flow,ref mut ir::Program p,bool leave,usize at){let usize end=p.count;return loops::resolve(flow,p,leave,end,at);}
+// The loop and the code count stay pinned until the final range is patched.
+fn Result<bool,errors::Error> patch_transfers(ref mut loops::State flow,ref mut ir::Program p,ref mut State w,
+    bool leave,usize at){
+    let usize i=w.used-1;
+    let usize first=w.frames[i].e;
+    let usize target=p.count;
+    let usize end=if(target-first>16){first+16}else{target};
+    let usize patched=loops::resolve_range(flow,p,leave,target,at,first,end)?;
+    w.frames[i].e=end;
+    if(!leave){w.value+=patched;}
+    return .ok(end==target);
+}
+pub fn bool control_step_prepaid(ref State w){
+    if(w.used==0){return false;}
+    let u8 phase=current(w).phase;
+    return phase==35 || phase==61 || phase==62;
+}
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref mut locals::Table names,ref mut loops::State flow,ref mut State w,ref mut budget::State meter){
     return advance_limited(source,s,p,names,flow,w,meter,32);
@@ -109,8 +125,13 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut lexer:
     if(f.phase==32){if(p.types[value]!=2){return .err(errors::make(3,f.at));}w.frames[i].b=value;return take(w,s,41,33);}
     if(f.phase==33){let usize exit=ir::raw(p,20,0,f.b,0,f.at)?;w.frames[i].b=exit;
         w.frames[i].phase=34;return push(w,f.depth+1,1,s.begin);}
-    if(f.phase==34){if(!stopped){let usize back=ir::raw(p,22,0,f.a,0,f.at)?;}
-        let usize patched=target(p,f.b,f.at)?;let usize breaks=resolve(flow,p,true,f.at)?;
+    if(f.phase==34 || f.phase==35){
+        if(f.phase==34){
+            if(!stopped){let usize back=ir::raw(p,22,0,f.a,0,f.at)?;}
+            let usize patched=target(p,f.b,f.at)?;
+            w.frames[i].phase=35;
+        }
+        if(!patch_transfers(flow,p,w,true,f.at)?){return .ok(false);}
         flow.depth-=1;finish(w,false);return .ok(w.done);}
     // for: header probes and post replay remain explicit pending children.
     if(f.phase==40){return take(w,s,40,41);}
@@ -125,12 +146,17 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut lexer:
         if(s.kind!=41){return ask(w,8,47);}return take(w,s,0,47);}
     if(f.phase==47){let usize level=loops::enter(flow,f.a,true,f.at)?;flow.bindings[level]=places::scope(names);
         w.frames[i].phase=48;return push(w,f.depth+1,1,s.begin);}
-    if(f.phase==48){let usize continues=resolve(flow,p,false,f.at)?;
-        if(!stopped || continues!=0){if(f.flag){return ask(w,9,49);}let usize back=ir::raw(p,22,0,f.a,0,f.at)?;}
+    if(f.phase==48 || f.phase==61){
+        if(f.phase==48){w.value=0;w.frames[i].phase=61;}
+        if(!patch_transfers(flow,p,w,false,f.at)?){return .ok(false);}
+        w.frames[i].e=0;
+        if(!stopped || w.value!=0){if(f.flag){return ask(w,9,49);}let usize back=ir::raw(p,22,0,f.a,0,f.at)?;}
         w.frames[i].phase=60;return .ok(false);}
     if(f.phase==49){let usize back=ir::raw(p,22,0,f.a,0,f.at)?;w.frames[i].phase=60;return .ok(false);}
-    if(f.phase==60){let usize patched=target(p,f.b,f.at)?;
-        let usize breaks=resolve(flow,p,true,f.at)?;flow.depth-=1;names.count=f.outer;finish(w,false);return .ok(w.done);}
+    if(f.phase==60 || f.phase==62){
+        if(f.phase==60){let usize patched=target(p,f.b,f.at)?;w.frames[i].phase=62;}
+        if(!patch_transfers(flow,p,w,true,f.at)?){return .ok(false);}
+        flow.depth-=1;names.count=f.outer;finish(w,false);return .ok(w.done);}
     // switch: precisely two variants, with separate arm entry/exit stages.
     if(f.phase==50){return take(w,s,40,51);}
     if(f.phase==51){return ask(w,10,52);}

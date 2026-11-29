@@ -32,9 +32,14 @@ pub fn Result<usize, errors::Error> transfer(ref mut State s, ref mut ir::Progra
     return .ok(pc);
 }
 pub fn Result<usize, errors::Error> resolve(ref mut State s, ref mut ir::Program p, bool leave, usize target, usize offset) {
-    var usize pc=0;
+    let usize end=p.count;
+    return resolve_range(s,p,leave,target,offset,0,end);
+}
+pub fn Result<usize,errors::Error> resolve_range(ref mut State s,ref mut ir::Program p,
+    bool leave,usize target,usize offset,usize first,usize end){
+    var usize pc=first;
     var usize patched=0;
-    while (pc<p.count) {
+    while(pc<end){
         let usize owner=if (leave) {s.breaks[pc]} else {s.continues[pc]};
         if (owner==s.depth) {
             let usize jump=ir::patch(p,pc,target,offset)?;

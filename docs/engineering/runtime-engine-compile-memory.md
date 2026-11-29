@@ -560,6 +560,22 @@ The successful compile returned 77. Both native processes exited 0 with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T093506060647Z/receipt.json`.
 
+### Resumable loop jump patching
+
+The body cursor patches pending while-loop breaks and for-loop continues
+and breaks in batches of at most 16 instruction slots. The loop depth and
+jump target stay fixed until the scan finishes. A for-loop resumes its
+post clause only after resolving continues. The original control step
+pays compile Fuel once for each scan, and the synchronous compiler shares
+the range patcher.
+
+Windows development and /O2 verified scans yielding at slots 16 and 32,
+with no extra compile Fuel or SDK allocations on resume. Cancellation
+during while-loop break patching and deadline expiry during for-loop
+continue patching registered no Program and restored the idle SDK heap.
+The completed nested loops returned 77 and both processes exited 0 with
+zero live SDK allocations. Local receipt: `build/runtime-engine/20261129T101223857591Z/receipt.json`.
+
 ### Bounded for-loop post-clause rewind
 
 The compiler type-checks a for-loop's post clause before lowering its body.

@@ -3851,8 +3851,9 @@ pub fn BodyProgress begin_module_bodies(){
         .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
         .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0}};
 }
-pub fn bool body_step_prepaid(ref BodyProgress progress){
-    return progress.phase>=4 || (progress.phase==0 && progress.preparing);
+pub fn bool body_step_prepaid(ref BodyProgress progress,ref body_work::State cursor){
+    return progress.phase>=4 || (progress.phase==0 && progress.preparing) ||
+        (progress.phase==2 && body_work::control_step_prepaid(cursor));
 }
 fn Result<bool,errors::Error> advance_module_finalization(ref functions::Table signatures,
     ref mut reference_ir::Program code,bool references,ref mut BodyProgress work,ref mut metadata_budget::State meter){
@@ -4258,7 +4259,7 @@ fn Result<usize,source_errors::Error> lower_reference_bodies_until(ref module_in
     var loops::State flow=loops::empty();var body_work::State cursor=body_work::begin(0,false);
     while(true){
         if(clock::expired(deadline)){return .err(source_errors::absent(errors::absent(errors::deadline_kind(),0)));}
-        if(!body_step_prepaid(ref progress)){
+        if(!body_step_prepaid(ref progress,ref cursor)){
             switch(metadata_budget::prepay(fuel,token.begin)){
                 case .ok(_):{}case .err(e):{return .err(input_module_error(index,e,progress.active));}
             };
