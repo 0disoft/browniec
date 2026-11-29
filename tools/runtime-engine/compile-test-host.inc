@@ -26,6 +26,11 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         return destination<16 && candidate->f_18.f_10.data[0].f_5==destination &&
             (phase==11 || phase==19);
     }
+    if(expression_kind==19){
+        const uintptr_t slot=candidate->f_17.f_3.f_2.data[0].f_7;
+        return candidate->f_16.f_3 && candidate->f_17.f_3.f_2.data[0].f_15==94 &&
+            slot!=0 && candidate->f_16.f_1.f_3==127+slot;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;

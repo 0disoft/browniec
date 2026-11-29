@@ -4442,7 +4442,8 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
     if(pending.cursor.request==1 || pending.cursor.request==4){
         return advance_conditional_scalar(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
     }
-    if(pending.cursor.request==3 && pending.cursor.aggregate.mode==2 && pending.cursor.aggregate.result.kind==1){
+    if(pending.cursor.request==3 && pending.cursor.aggregate.mode==2 &&
+        pending.cursor.child_depth+pending.cursor.aggregate.result.groups<=signatures.semantic_depth){
         return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
     }
     if(pending.cursor.request==2){
@@ -4477,6 +4478,16 @@ fn Result<bool,errors::Error> advance_conditional_array_tail(ref u8[] source,ref
     let usize at=pending.cursor.aggregate.original.begin;
     if(!pending.scalar_active){
         if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        let u8 kind=pending.cursor.aggregate.result.kind;
+        if(kind==2){
+            let usize id=pending.cursor.names.registers[pending.cursor.aggregate.local]-128;
+            let usize function=pending.cursor.names.function;
+            let lexer::State end=pending.cursor.aggregate.look;
+            discard joins::accept_array(p,ref mut pending.join,function,id,false,at)?;
+            *s=end;
+            discard value_work::resume(ref mut pending.cursor,3,0,false)?;
+            return .ok(false);
+        }
         let usize depth=pending.cursor.child_depth;
         let usize groups=pending.cursor.aggregate.result.groups;
         let u8 element=if(pending.join.kind==2){pending.join.tag}else{0};
@@ -4484,7 +4495,11 @@ fn Result<bool,errors::Error> advance_conditional_array_tail(ref u8[] source,ref
         let usize destination=joins::array_target(ref pending.join,element,length);
         let expression_work::State started=expression_work::begin(depth,1,element);
         *operand=started;
-        expression_work::array_conditional_tail(operand,bank,at,depth,groups,element,length,pending.join.mutable,destination);
+        if(kind==1){
+            expression_work::array_conditional_tail(operand,bank,at,depth,groups,element,length,pending.join.mutable,destination);
+        }else{
+            discard begin_conditional_array_call(s,p,signatures,ref pending.cursor,operand,bank,element,length,pending.join.mutable,destination)?;
+        }
         pending.scalar_active=true;
         return .ok(false);
     }
@@ -4497,6 +4512,22 @@ fn Result<bool,errors::Error> advance_conditional_array_tail(ref u8[] source,ref
         pending.scalar_active=false;
     }
     return .ok(false);
+}
+
+fn Result<usize,errors::Error> begin_conditional_array_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref value_work::State cursor,ref mut expression_work::State operand,
+    ref mut expression_work::Bank bank,u8 expected,usize length,bool mutable,usize destination){
+    let usize target=cursor.aggregate.target;
+    let usize at=cursor.aggregate.original.begin;
+    let u8 element=signatures.return_types[target];
+    let usize size=signatures.return_lengths[target];
+    if(expected!=0 && expected!=element || length!=0 && length!=size){return .err(errors::make(3,at));}
+    let usize site=array_locals::site(p,cursor.names.function,element,size,mutable,cursor.aggregate.query.begin,destination)?;
+    let lexer::State open=cursor.aggregate.saved;
+    let usize groups=cursor.aggregate.result.groups;
+    expression_work::array_tail_call(operand,bank,ref cursor.names,open,target,site,at,cursor.child_depth+groups,groups);
+    *s=open;
+    return .ok(site);
 }
 
 fn bool conditional_control_statement(ref u8[] source,ref lexer::State s){
