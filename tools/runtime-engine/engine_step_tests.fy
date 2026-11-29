@@ -48,6 +48,7 @@ unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_between_cases(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_inside_nested_scope(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_origin_statements(ptr void owner);
+unsafe extern C fn u32 bc_runtime_engine_test_origin_argument(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_binding_range(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_in_range(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
@@ -1138,7 +1139,8 @@ fn bool origin_pause_point(ref engine::Engine e,u8 fixture,usize mode){
     return unsafe{
         if(fixture==0){bc_runtime_engine_test_origin_inside_nested_scope(e as ptr void)!=0}
         else if(fixture==1){bc_runtime_engine_test_origin_between_cases(e as ptr void)!=0}
-        else{bc_runtime_engine_test_origin_binding_range(e as ptr void)==if(mode==0){1}else{2}}
+        else if(fixture==2){bc_runtime_engine_test_origin_binding_range(e as ptr void)==if(mode==0){1}else{2}}
+        else{bc_runtime_engine_test_origin_argument(e as ptr void)==if(mode==0){1}else{2}}
     };
 }
 fn Result<usize,u8> pending_origin_work(u8 fixture){
@@ -1146,6 +1148,8 @@ fn Result<usize,u8> pending_origin_work(u8 fixture){
         b"module app;fn ref u8[] tail(ref u8[] data,bool pick){let Option<i32> maybe=.some(1);if(pick){let i32 first=0;switch(maybe){case .some(value):{let i32 second=value;}case .none:{let i32 fallback=1;}}}else if(!pick){let i32 last=2;}return data[1..];}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\",true);return result[0] as i32;}"
     }else if(fixture==2){
         b"module app;fn ref u8[] tail(ref u8[] data){var usize limit=data[0..].len;limit=data[1..].len;return data[limit..];}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\");return result[0] as i32;}"
+    }else if(fixture==3){
+        b"module app;fn ref u8[] tail(ref u8[] data){let usize limit=select((data[1..].len),0);return data[limit..];}fn usize select(usize width,usize unused){return width;}pub fn i32 chosen(){let ref u8[] result=tail(ref b\"!M\");return result[0] as i32;}"
     }else{b"module app;fn ref u8[] tail(ref u8[] data){{let i32 first=0;{let i32 second=1;}}return data[1..];}pub fn i32 chosen(){return 77;}"};
     var usize mode=0;
     while(mode<3){
@@ -1161,7 +1165,7 @@ fn Result<usize,u8> pending_origin_work(u8 fixture){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<64);
         }
-        let usize statements=if(fixture==1){3}else if(fixture==2 && mode==0){0}else{1};
+        let usize statements=if(fixture==1){3}else if(fixture==3 || (fixture==2 && mode==0)){0}else{1};
         assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==statements);
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize attempts=unsafe{probe_attempts()};
@@ -2661,6 +2665,7 @@ pub fn void run(){
     assert(pending_origin_work(0).is_ok);same_heap(ref before);
     assert(pending_origin_work(1).is_ok);same_heap(ref before);
     assert(pending_origin_work(2).is_ok);same_heap(ref before);
+    assert(pending_origin_work(3).is_ok);same_heap(ref before);
     assert(pending_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(configured_deadline().is_ok);same_heap(ref before);

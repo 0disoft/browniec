@@ -630,6 +630,24 @@ and compile ledger. Resuming the assignment and executing the Program
 returned 77. Both profiles exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T080255263033Z/receipt.json`.
 
+### Resumable borrowed-return nested operands
+
+The origin pass now retains leading parenthesized expressions, explicit
+borrow operands and function call arguments in the compile candidate. The
+cursor preserves argument order, explicit reference syntax, liveness and
+the selected formal origin. Each completed argument advances to the next
+argument or closes the call. The original nesting limit and body-span Fuel
+charge still apply. Operands entered by the synchronous branch-test,
+infix and range walkers remain on that path.
+
+Windows development and /O2 verified cancellation inside a parenthesized
+first argument and deadline expiry after that argument completed, before
+the second argument ran. Both stops preserved the next Program ID and
+restored the idle heap and compile ledger. Completing both arguments and
+executing the resulting Program returned 77. Both native runs exited 0
+with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T081327266933Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its
