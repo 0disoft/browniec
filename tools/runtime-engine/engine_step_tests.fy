@@ -45,6 +45,7 @@ unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_origin_statements(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_borrowed_return_count(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
@@ -1037,7 +1038,7 @@ fn Result<usize,errors::Error> borrowed_return_search_batches(){
     return .ok(work.count);
 }
 fn Result<usize,u8> pending_borrowed_return_lowering(){
-    let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){return ref p;}pub fn i32 chosen(){let i32[16] a=[77,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];let ref i32[] b=tail(ref a);return b[0];}";
+    let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){let i32 unused=0;return ref p;}pub fn i32 chosen(){let i32[16] a=[77,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];let ref i32[] b=tail(ref a);return b[0];}";
     var usize mode=0;
     while(mode<7){
         var engine::Engine e=if(mode!=4){configured_engine(output_policy(true)?)?}else{created()?};
@@ -1057,7 +1058,13 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
         progress=compile_status(engine::step_compile(ref mut e,job))?;
         assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==batches+1);
         assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==prepaid);
-        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==1);
+        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
+        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==0);
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==batches+2);
+        assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==prepaid);
+        assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
+        assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
         if(mode<5){
             while(unsafe{bc_runtime_engine_test_borrowed_return_count(ref e as ptr void)}==0){
                 progress=compile_status(engine::step_compile(ref mut e,job))?;

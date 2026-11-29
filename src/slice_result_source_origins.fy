@@ -15,8 +15,12 @@ pub fn Result<usize,errors::Error> infer_until(ref u8[] source,ref mut functions
     return infer_metered(source,t,deadline,ref mut fuel);
 }
 
-pub struct Work { usize round; usize function; usize unresolved; bool changed; bool done; }
-pub fn Work empty(){return Work{.round=1,.function=0,.unresolved=16,.changed=false,.done=false};}
+pub struct Work {
+    usize round; usize function; usize unresolved; bool changed; bool done;
+    bool walking; walk::BodyWork body;
+}
+pub fn Work empty(){return Work{.round=1,.function=0,.unresolved=16,.changed=false,.done=false,
+    .walking=false,.body=walk::empty()};}
 
 pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Table t,usize deadline){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
@@ -30,8 +34,8 @@ pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Tabl
     return .ok(t.count);
 }
 
-// Read at most one return-bearing body. Keep declaration order within each
-// round so callers see the same summaries and errors as the original drain.
+// Advance one top-level statement, body boundary or fixed-point round.
+// Keep declaration order and publish a summary only after its body closes.
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Table t,ref mut Work work,
     usize deadline,ref mut usize fuel){
     if(work.done){return .ok(true);}
@@ -47,10 +51,17 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         return .ok(false);
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    // Revisited bodies spend Fuel again. Include the closing brace.
-    discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
-    let u8 found=walk::body(source,t,ref t.return_slice_inputs,f,deadline)?;
+    if(!work.walking){
+        // Revisited bodies spend Fuel again. Include the closing brace.
+        discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
+        work.body=walk::start(source,t,f,deadline)?;
+        work.walking=true;
+        return .ok(false);
+    }
+    if(!walk::advance(source,t,ref t.return_slice_inputs,f,ref mut work.body)?){return .ok(false);}
+    let u8 found=walk::selected(ref work.body);
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    work.walking=false;
     if(found==0){if(work.unresolved==16){work.unresolved=f;}}
     else if(t.return_slice_inputs[f]!=0 && t.return_slice_inputs[f]!=found){return .err(errors::make(3,t.begins[f]));}
     else if(t.return_slice_inputs[f]==0){t.return_slice_inputs[f]=found;work.changed=true;}

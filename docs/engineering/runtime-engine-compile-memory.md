@@ -545,6 +545,21 @@ returned 77, and both native processes exited 0 with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T052106373867Z/receipt.json`.
 
+### Resumable borrowed-return statements
+
+The origin pass now retains the lexer, lexical bindings and reachability
+between top-level statements. It advances at most one statement or body
+boundary per Engine step. The original body-span Fuel charge is paid once
+per fixed-point visit, and the summary is installed only after the closing
+brace. Nested expressions and lexical blocks still run synchronously.
+
+Windows development and /O2 verified cancellation and expiry after the
+first statement of a two-statement body, before advancing the function
+cursor. Both stops preserved the next Program ID and restored the compile
+ledger and SDK heap. Normal execution returned 77, and both processes
+exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T065301392812Z/receipt.json`.
+
 ### Bounded final checks and reference metadata
 
 After borrowed return lowering, an aggregate Program checks for calls to its
@@ -567,8 +582,7 @@ The staged compiler advances the source origin fixed point by at most one
 borrowed-return function body or one round transition per step. It preserves
 declaration order, the 17-round bound, and independent IR verification before
 registration. Reference preparation still charges 4,096 compile Fuel once.
-Continuations renew only their work allowance. Each individual body walk
-still runs synchronously.
+Continuations renew only their work allowance.
 
 Windows development and /O2 checked the Fuel balance, cancellation and expiry
 after the first body walk, and successful execution returning 77. Stopped jobs

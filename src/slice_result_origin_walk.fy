@@ -9,8 +9,8 @@ import source_context as context;
 
 // Advisory data flow only. The independent verifier must prove every result.
 // 0 pending recursive summary, 1..8 formal, 9 Static, 255 unknown/local/conflict.
-struct Value { u8 tag; u8 input; bool live; }
-struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; usize deadline; }
+pub struct Value { u8 tag; u8 input; bool live; }
+pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; usize deadline; }
 // Recursive joins copy only 64 origin bytes, never the large name/span table.
 struct Origins { u8[64] inputs; }
 fn Value unknown(){return Value{.tag=255,.input=255,.live=true};}
@@ -191,45 +191,86 @@ fn Result<Value,errors::Error> declaration(ref u8[] source,ref mut lexer::State 
     if(tag!=255){if(v.tag!=tag){v.input=255;}v.tag=tag;}
     let usize added=add(n,begin,end,v)?;return .ok(v);
 }
+// A statement owns any nested expression or lexical block it evaluates.
+fn Result<Value,errors::Error> advance_statement(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active,Value prior){
+    if(s.kind==59){discard next(source,s,n.deadline)?;return .ok(prior);}
+    let bool enabled=active && prior.live;
+    var Value tail=unknown();
+    if(word(source,s,b"return")){
+        let usize at=s.begin;discard next(source,s,n.deadline)?;
+        let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
+        discard record(n,v,at,enabled)?;tail.live=false;
+    }else if(word(source,s,b"let") || word(source,s,b"var")){
+        let Value v=declaration(source,s,t,summaries,n,depth,enabled)?;
+        tail.live=prior.live && v.live;
+    }else{
+        var lexer::State look=lexer::snapshot(s);let usize local=find(source,n,ref look);
+        if(look.kind==2){discard next(source,ref mut look,n.deadline)?;}
+        if(local<64 && look.kind==61){
+            discard next(source,s,n.deadline)?;discard next(source,s,n.deadline)?;
+            let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
+            let u8 input=if(v.tag==n.tags[local]){v.input}else{255};
+            n.inputs[local]=input;
+            tail.live=prior.live && v.live;
+        }else{
+            let Value v=expression(source,s,t,summaries,n,depth,enabled)?;
+            if(s.kind!=59){tail=v;}
+            tail.live=prior.live && v.live;
+        }
+    }
+    if(s.kind==59){discard next(source,s,n.deadline)?;}
+    return .ok(tail);
+}
 fn Result<Value,errors::Error> block(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref u8[] summaries,ref mut Names n,usize depth,bool active){
-    let usize checked=check_depth(depth,s.begin)?;let usize open=punctuation(source,s,123,n.deadline)?;
-    let usize count=n.count;var bool live=true;var Value tail=unknown();
+    discard check_depth(depth,s.begin)?;
+    discard punctuation(source,s,123,n.deadline)?;
+    let usize count=n.count;var Value tail=unknown();
     while(s.kind!=125 && s.kind!=0){
-        if(s.kind==59){let usize semicolon=next(source,s,n.deadline)?;continue;}
-        if(word(source,s,b"return")){
-            let usize at=s.begin;let usize keyword=next(source,s,n.deadline)?;
-            let Value v=expression(source,s,t,summaries,n,depth,active && live)?;
-            let usize saved=record(n,v,at,active && live)?;live=false;tail=unknown();
-        }else if(word(source,s,b"let") || word(source,s,b"var")){
-            let Value v=declaration(source,s,t,summaries,n,depth,active && live)?;live=live && v.live;tail=unknown();
-        }else{
-            var lexer::State look=lexer::snapshot(s);let usize local=find(source,n,ref look);
-            if(look.kind==2){let usize name=next(source,ref mut look,n.deadline)?;}
-            if(local<64 && look.kind==61){
-                let usize name=next(source,s,n.deadline)?;let usize equal=next(source,s,n.deadline)?;
-                let Value v=expression(source,s,t,summaries,n,depth,active && live)?;
-                let u8 input=if(v.tag==n.tags[local]){v.input}else{255};n.inputs[local]=input;live=live && v.live;tail=unknown();
-            }else{
-                let Value v=expression(source,s,t,summaries,n,depth,active && live)?;live=live && v.live;
-                tail=if(s.kind==59){unknown()}else{v};
-            }
-        }
-        if(s.kind==59){let usize semicolon=next(source,s,n.deadline)?;}
-    }let usize close=punctuation(source,s,125,n.deadline)?;n.count=count;tail.live=live;return .ok(tail);
+        tail=advance_statement(source,s,t,summaries,n,depth,active,tail)?;
+    }
+    discard punctuation(source,s,125,n.deadline)?;
+    n.count=count;return .ok(tail);
 }
-pub fn Result<u8,errors::Error> body(ref u8[] source,ref functions::Table t,ref u8[] summaries,usize f,usize deadline){
-    var Names n=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],.inputs=[255;64],.count=0,.result=t.return_slice_elements[f],.selected=0,.returns=0,.deadline=deadline};
-    var usize i=0;while(i<t.arities[f]){let usize at=f*8+i;
+
+pub struct BodyWork { lexer::State token; Names names; Value tail; bool done; usize statements; }
+pub fn BodyWork empty(){
+    return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
+        .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
+        .tail=unknown(),.done=false,.statements=0};
+}
+pub fn Result<BodyWork,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline){
+    var BodyWork work=empty();
+    work.names.result=t.return_slice_elements[f];
+    work.names.deadline=deadline;
+    var usize i=0;
+    while(i<t.arities[f]){
+        let usize at=f*8+i;
         let u8 input=if(i==0){1}else if(i==1){2}else if(i==2){3}else if(i==3){4}else if(i==4){5}else if(i==5){6}else if(i==6){7}else{8};
         let Value v=Value{.tag=if(t.param_slices[at]){t.param_slice_elements[at]}else{255},.input=input,.live=true};
-        let usize added=add(ref mut n,t.param_begins[at],t.param_ends[at],v)?;i+=1;
+        discard add(ref mut work.names,t.param_begins[at],t.param_ends[at],v)?;
+        i+=1;
     }
-    // functions::Table.bodies points to the first token inside the outer body.
-    var lexer::State s=context::state(source,ref t.context,t.bodies[f])?;
-    // Synthetic opener: cursor still points to the first real body token. This
-    // avoids a backwards search through comments for the outer opening brace.
-    s.kind=123;s.begin=t.bodies[f];s.end=s.begin;
-    let Value result=block(source,ref mut s,t,summaries,ref mut n,0,true)?;
-    if(n.returns==0){return .err(errors::make(3,t.begins[f]));}return .ok(n.selected);
+    var lexer::State token=context::state(source,ref t.context,t.bodies[f])?;
+    // The indexed span starts just inside the outer brace.
+    discard next(source,ref mut token,deadline)?;
+    work.token=token;
+    return .ok(work);
 }
+pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t,ref u8[] summaries,
+    usize f,ref mut BodyWork work){
+    if(work.done){return .ok(true);}
+    var lexer::State token=work.token;
+    if(token.kind==125 || token.kind==0){
+        discard punctuation(source,ref mut token,125,work.names.deadline)?;
+        if(work.names.returns==0){return .err(errors::make(3,t.begins[f]));}
+        work.done=true;
+        return .ok(true);
+    }
+    let Value prior=work.tail;
+    let Value tail=advance_statement(source,ref mut token,t,summaries,ref mut work.names,0,true,prior)?;
+    work.token=token;work.tail=tail;work.statements+=1;
+    return .ok(false);
+}
+pub fn u8 selected(ref BodyWork work){return work.names.selected;}
