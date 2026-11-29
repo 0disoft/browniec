@@ -70,6 +70,15 @@ uint32_t bc_runtime_engine_test_output_reborrow(const void *raw){
     return proof->f_0.f_3.f_2.f_3.f_3 ? 2 : 1;
 }
 
+uintptr_t bc_runtime_engine_test_body_finish_cursor(const void *raw){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==6);
+    return candidate->f_4.f_2==7 ? candidate->f_4.f_4 : 0;
+}
+
 uintptr_t bc_runtime_engine_test_aggregate_cursor(const void *raw,uint8_t phase){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);

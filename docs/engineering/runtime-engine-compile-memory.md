@@ -528,6 +528,22 @@ allocations. Local receipt:
 `build/runtime-engine/20261121T051002326671Z/receipt.json`.
 The locked /O2 CLI returned 77 in the quick start.
 
+### Bounded implicit void returns
+
+The Engine finalizes a void function that reaches its closing brace by
+releasing outstanding places first, then visiting at most eight local rows
+per step in reverse order. It emits the implicit return and seals the body
+after the last batch. The existing finish step pays the compile Fuel once,
+and continuation steps reuse the candidate's finalization cursor.
+
+Windows development and /O2 verified 17 rows across three batches.
+Cancellation after eight visits and deadline expiry after sixteen both left
+Program ID and registered bytes at zero and restored the idle SDK heap.
+The second batch made no SDK allocation attempts and spent no additional
+compile Fuel. The completed Program returned 77, and both native processes
+exited 0 with zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T092423758730Z/receipt.json`.
+
 ### Resumable borrowed return lowering
 
 Output compilation scans for borrowed returns in batches of at most 16

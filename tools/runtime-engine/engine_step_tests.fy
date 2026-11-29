@@ -46,6 +46,7 @@ unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void 
 unsafe extern C fn usize bc_runtime_engine_test_compile_fuel(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_finalization_cursor(ptr void owner,u32 phase);
+unsafe extern C fn usize bc_runtime_engine_test_body_finish_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_origin_between_cases(ptr void owner);
@@ -495,11 +496,14 @@ fn u8 compile_state(engine::CompileState state){
     return switch(state){case .Preparing:{0}case .Prepared:{1}case .Lowering:{6}case .Lowered:{5}case .Proving:{7}case .Completed:{2}case .Failed:{3}case .Cancelled:{4}};
 }
 fn Result<engine::CompileStatus,u8> prepare_compile(ref mut engine::Engine e,usize job){
+    return prepare_compile_bounded(e,job,256);
+}
+fn Result<engine::CompileStatus,u8> prepare_compile_bounded(ref mut engine::Engine e,usize job,usize limit){
     var engine::CompileStatus progress=compile_status(engine::observe_compile(e,job))?;
     while(compile_state(progress.state)==0){
         let usize prior=progress.batches;
         progress=compile_status(engine::step_compile(e,job))?;
-        assert(progress.batches==prior+1 && progress.batches<256);
+        assert(progress.batches==prior+1 && progress.batches<limit);
     }
     assert(compile_state(progress.state)==1 && progress.program==0 && progress.batches>1);
     return .ok(progress);
@@ -788,6 +792,59 @@ fn Result<usize,u8> pending_plain_retention(ref u8[] source,bool input,usize mod
     counts(ref mut e,0,0,0);same_heap(ref idle);
     unsafe{bc_runtime_engine_test_use_os_clock()};
     close(ref mut e);return .ok(0);
+}
+fn Result<usize,u8> pending_void_body_finish(){
+    let ref u8[] source=b"module app;fn void scratch(){let a=[0,1];let b=[1,2];let c=[2,3];let d=[3,4];let e=[4,5];let f=[5,6];let g=[6,7];let h=[7,8];let i=[8,9];let j=[9,10];let k=0;let l=1;let m=2;let n=3;let o=4;let p=5;let q=6;}pub fn i32 chosen(){scratch();return 77;}";
+    var usize mode=0;
+    while(mode<3){
+        var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
+        let Heap idle=heap();
+        let usize start=100+mode*20000000;
+        unsafe{bc_runtime_engine_test_set_clock(start)};
+        let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+        let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
+        var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+        var usize steps=0;
+        while(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==0){
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            steps+=1;assert(steps<4096 && compile_state(progress.state)==6 && progress.program==0);
+        }
+        assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==9);
+        if(mode!=0){
+            let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+            let usize attempts=unsafe{probe_attempts()};
+            let usize batches=progress.batches;
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(unsafe{bc_runtime_engine_test_body_finish_cursor(ref e as ptr void)}==1);
+            assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel && unsafe{probe_attempts()}==attempts);
+            assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
+        }
+        if(mode==0){
+            let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
+            assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+        }else if(mode==1){
+            unsafe{bc_runtime_engine_test_set_clock(start+20000000)};
+            let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(compile_state(stopped.state)==3 && stopped.program==0 && stopped.batches==progress.batches);
+            assert(stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+        }else{
+            let engine::CompileStatus lowered=lower_compile(ref mut e,job,progress)?;
+            let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
+            let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
+            let usize instance=id(engine::create_instance(ref mut e,done.program,16000000));
+            let engine::Event result=event(engine::execute_once(ref mut e,instance));
+            assert(result.kind==1 && result.value==77);
+            destroy(ref mut e,instance);release(ref mut e,done.program);
+        }
+        assert(engine::detach_compile(ref mut e,job).is_ok);
+        let memory::Observation released=retained(ref e);
+        assert(released.compile_source_bytes==0 && released.program_bytes==0);
+        counts(ref mut e,0,0,0);same_heap(ref idle);
+        close(ref mut e);
+        mode+=1;
+    }
+    unsafe{bc_runtime_engine_test_use_os_clock()};
+    return .ok(0);
 }
 fn Result<usize,u8> pending_legacy_verifier_lifecycle(){
     let ref u8[] scalar=b"module app;fn i32 adjust(i32 n){return n+35;}pub fn i32 chosen(){return adjust(42);}";
@@ -2720,6 +2777,7 @@ pub fn void run(){
     assert(pending_compile_candidate_cleanup().is_ok);same_heap(ref before);
     assert(pending_compile_deadline().is_ok);same_heap(ref before);
     assert(pending_input_compile_lifecycle().is_ok);same_heap(ref before);
+    assert(pending_void_body_finish().is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);
     assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);

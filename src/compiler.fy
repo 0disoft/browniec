@@ -3253,12 +3253,17 @@ fn Result<usize,errors::Error> bind_body(ref functions::Table signatures,usize f
 }
 fn Result<usize,errors::Error> finish_body(ref functions::Table signatures,usize f,ref mut ir::Program p,
     ref locals::Table table,ref lexer::State s,bool stopped){
-    var bool terminal=stopped;
-    if(!terminal && signatures.return_types[f]==13){
+    if(!stopped && signatures.return_types[f]==13){
         let usize dropped=arrays::release_visible(table,p,s.begin)?;
-        let usize returned=ir::raw(p,82,0,0,0,s.begin)?;terminal=true;
     }
-    if (!terminal) { return .err(errors::make(2, s.begin)); }
+    return seal_body(signatures,f,p,s,stopped);
+}
+fn Result<usize,errors::Error> seal_body(ref functions::Table signatures,usize f,ref mut ir::Program p,
+    ref lexer::State s,bool stopped){
+    if(!stopped){
+        if(signatures.return_types[f]!=13){return .err(errors::make(2,s.begin));}
+        let usize returned=ir::raw(p,82,0,0,0,s.begin)?;
+    }
     if (s.kind != 125 || s.begin != signatures.body_ends[f]) { return .err(errors::make(2, s.begin)); }
     let usize end = p.count;
     let usize registers_end = p.registers;
@@ -3975,8 +3980,7 @@ fn Result<bool,errors::Error> advance_record_formals(ref functions::Table signat
     return .ok(false);
 }
 
-// Semantic child calls return before another control advance. Individual
-// borrowed-return origin bodies still run synchronously.
+// Semantic child calls return before another control advance.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
@@ -3999,11 +4003,7 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         return .ok(false);
     }
     if(cursor.done){
-        let bool terminal=body_work::prepared(cursor)?;
-        let usize finished=finish_body(signatures,f,ref mut code.body,names,token,terminal)?;
-        progress.function=f+1;
-        progress.phase=1;
-        return .ok(false);
+        return advance_body_finish(signatures,ref mut code.body,progress,names,token,cursor,meter);
     }
     if(cursor.request!=0){
         let u8 result=if(reference_calls::result(signatures,f)){12}else{record_results::context(ref code.body,f)};
@@ -4011,6 +4011,36 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         return .ok(false);
     }
     let bool advanced=body_work::advance_limited(source,token,ref mut code.body,names,flow,cursor,meter,signatures.semantic_depth)?;
+    return .ok(false);
+}
+
+// The first finish step pays the existing Fuel. Phase 7 carries the
+// remaining local rows, so additional batches only renew the work allowance.
+fn Result<bool,errors::Error> advance_body_finish(ref functions::Table signatures,ref mut ir::Program code,
+    ref mut BodyProgress work,ref locals::Table names,ref lexer::State token,ref body_work::State cursor,
+    ref mut metadata_budget::State meter){
+    let usize f=work.function;
+    let bool terminal=body_work::prepared(cursor)?;
+    if(!terminal && signatures.return_types[f]==13){
+        if(!metadata_budget::admit(meter,4096,token.begin)?){return .ok(false);}
+        if(work.phase!=7){
+            let usize ended=places::release(names,code,0,token.begin)?;
+            work.finalize_cursor=names.count;
+            work.phase=7;
+        }
+        let usize start=work.finalize_cursor;
+        let usize stop=if(start>8){start-8}else{0};
+        var usize row=start;
+        while(row>stop){
+            row-=1;
+            let usize released=arrays::release_at(names,code,row,token.begin)?;
+        }
+        work.finalize_cursor=stop;
+        if(stop!=0){return .ok(false);}
+    }
+    let usize finished=seal_body(signatures,f,code,token,terminal)?;
+    work.function=f+1;
+    work.phase=1;
     return .ok(false);
 }
 
