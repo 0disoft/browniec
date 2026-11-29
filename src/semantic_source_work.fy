@@ -19,7 +19,8 @@ pub struct State { lexer::State start; tokens::State token; annotations::State a
     u8 tag; u8 terminator; bool mutable; bool lexing; bool typing; bool evaluating;
     bool stopped; bool done; headers::State header; }
 // kind 0 legacy, 1 ordinary statement, 2 scalar return, 3 void return,
-// 4 Engine statement with inferred-initializer support, 5 conditional scalar assignment.
+// 4 Engine statement with inferred-initializer support, 5 conditional scalar assignment,
+// 6 conditional array element assignment.
 pub fn State begin(lexer::State token,u8 kind,u8 tag,u8 terminator,usize depth){
     return State{.start=token,.token=tokens::begin(token),.annotation=annotations::begin(token),
         .expression=expressions::begin(depth,1,tag),.depth=depth,.at=token.begin,.begin=0,.end=0,.target=0,

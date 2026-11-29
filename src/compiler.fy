@@ -4441,7 +4441,8 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
             else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
-            else if((s.kind==40 && source.len<=4096) || scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}else{0};
+            else if((s.kind==40 && source.len<=4096) || scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
+            else if(arrays::binding(ref pending.cursor.names,mutable_assignment_binding(source,s,ref pending.cursor.names))){6}else{0};
         if(kind!=0){
             return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,ref mut fuel);
         }
@@ -4503,7 +4504,7 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
     let bool done=if(kind==4){
         advance_module_statement_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,
             child,record,record_widths,meter,deadline,fuel)?
-    }else if(kind==5){
+    }else if(kind>=5){
         advance_conditional_assignment(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel)?
     }else{
         advance_return_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
@@ -4521,6 +4522,9 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
     ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
+    if(child.kind==6 && (child.phase==0 || child.phase>=8)){
+        return advance_conditional_array_target(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel);
+    }
     if(child.phase==2){
         if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,ref mut child.expression,bank,
             meter,pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
@@ -4543,7 +4547,9 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
     if(child.phase==4){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize value=expression_work::prepared(ref child.expression)?;
-        discard emit_scalar_store(p,ref pending.store,child.value,value)?;
+        if(child.kind==6){
+            discard finish_conditional_array_store(p,pending,child,value)?;
+        }else{discard emit_scalar_store(p,ref pending.store,child.value,value)?;}
         return .ok(true);
     }
     if(!lexer_work::advance(source,ref mut child.token,meter)?){return .ok(false);}
@@ -4570,6 +4576,80 @@ fn Result<bool,errors::Error> advance_conditional_assignment(ref u8[] source,ref
         child.phase=2;
     }else{child.phase=4;}
     return .ok(false);
+}
+
+// Keep the selected place live through RHS evaluation. Lexing the operator
+// and selecting the destination use separate dispatches.
+fn Result<bool,errors::Error> advance_conditional_array_target(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    usize deadline,ref mut usize fuel){
+    if(child.phase==9){
+        if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,ref mut child.expression,bank,
+            meter,pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
+        let usize index=expression_work::prepared(ref child.expression)?;
+        if(p.types[index]!=12){return .err(errors::make(3,child.at));}
+        if(s.kind!=93){return .err(errors::make(2,s.begin));}
+        child.target=index;
+        child.token=lexer_work::begin(*s);
+        child.phase=10;
+        return .ok(false);
+    }
+    discard metadata_budget::visit(fuel,deadline,s.begin)?;
+    if(child.phase==12){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        return select_conditional_array_place(p,pending,child);
+    }
+    if(!lexer_work::advance(source,ref mut child.token,meter)?){return .ok(false);}
+    let lexer::State next=lexer_work::prepared(ref child.token)?;
+    if(child.phase==0){
+        if(next.kind!=91){child.phase=5;return .ok(false);}
+        let usize binding=mutable_assignment_binding(source,s,ref pending.cursor.names);
+        let usize root=pending.cursor.names.registers[binding]-128;
+        if(pending.cursor.result_type==0 || slices::borrowed(ref pending.cursor.names,p,root)){
+            return .err(errors::make(3,child.at));
+        }
+        child.end=root;
+        child.token=lexer_work::begin(next);
+        child.phase=8;
+        return .ok(false);
+    }
+    let u8 phase=child.phase;
+    *s=next;
+    if(phase==8){
+        child.begin=next.begin;
+        child.expression=expression_work::begin(child.depth+1,1,12);
+        child.phase=9;
+    }else if(phase==10){
+        if(!lexer::assignment(next.kind)){return .err(errors::make(2,next.begin));}
+        let usize root=child.end;
+        let u8 tag=p.arrays.elements[root];
+        pending.store=ScalarStore{.slot=root,.at=child.at,.operation_at=next.begin,.operation=places::compound(next.kind),.tag=tag};
+        child.token=lexer_work::begin(next);
+        child.phase=11;
+    }else{child.phase=12;}
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> select_conditional_array_place(ref mut ir::Program p,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child){
+    let ScalarStore store=pending.store;
+    if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
+    let usize place=places::select(p,ref mut pending.cursor.names,store.slot,child.target,child.begin)?;
+    child.pending=place;
+    child.value=if(store.operation==0){128}else{ir::place_read(p,place,store.slot,store.operation_at)?};
+    child.expression=expression_work::begin(child.depth,1,store.tag);
+    child.phase=2;
+    return .ok(false);
+}
+
+fn Result<usize,errors::Error> finish_conditional_array_store(ref mut ir::Program p,
+    ref mut ConditionalArgument pending,ref semantic_work::State child,usize operand){
+    let ScalarStore store=pending.store;
+    let usize value=if(store.operation==0){operand}else{ir::emit(p,store.operation,child.value,operand,store.operation_at)?};
+    let usize place=child.pending;
+    discard ir::place_store(p,place,store.slot,value,store.operation_at)?;
+    return places::end(p,ref mut pending.cursor.names,place,store.operation_at);
 }
 
 // A grouped name is resolved without changing the lexer until its operator
@@ -4902,10 +4982,15 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
     return .ok(false);
 }
 
-fn usize scalar_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
+fn usize mutable_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
     if(token.kind!=2 || locals::reserved(source[token.begin..token.end])){return 64;}
     let usize binding=locals::find(source,names,token.begin,token.end);
-    return if(binding<64 && names.mutable[binding] && names.registers[binding]<128){binding}else{64};
+    return if(binding<64 && names.mutable[binding]){binding}else{64};
+}
+
+fn usize scalar_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
+    let usize binding=mutable_assignment_binding(source,token,names);
+    return if(binding<64 && names.registers[binding]<128){binding}else{64};
 }
 
 fn bool begin_post_assignment(ref u8[] source,ref mut BodyProgress work,ref mut body_work::State cursor,
