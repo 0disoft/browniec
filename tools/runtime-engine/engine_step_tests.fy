@@ -3188,6 +3188,13 @@ fn void returned_aggregate_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}fn Price make(i32 n){return Price{.amount=n};}fn i32[2] use(Price p,i32 fee){return [p.amount,fee];}pub fn i32 chosen(){let result=use(((make(38))),39);return result[0]+result[1];}",49).is_ok);same_heap(before);
 }
 
+fn void returned_subrecord_argument_steps(ref Heap before){
+    let ref u8[] inside=b"module app;struct Price{i32 amount;u8 tax;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=99,.item=Price{.amount=n,.tax=39}};}fn i32[2] use(Price p){return [p.amount,p.tax as i32];}pub fn i32 chosen(){let result=use(((make(38).item)));return result[0]+result[1];}";
+    assert(pending_body_statement(1,inside,50).is_ok);same_heap(before);
+    let ref u8[] outside=b"module app;struct Price{i32 amount;}struct Cart{Price item;}struct Order{i32 count;Cart cart;}fn Order make(i32 n){return Order{.count=0,.cart=Cart{.item=Price{.amount=n}}};}fn i32[2] use(Price p,i32 n){return [p.amount,n];}pub fn i32 chosen(){let result=use((((make(38)).cart).item),39);return result[0]+result[1];}";
+    assert(pending_body_statement(1,outside,50).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3245,6 +3252,7 @@ pub fn void run(){
     returned_view_slice_argument_steps(ref before);
     returned_byte_view_argument_steps(ref before);
     returned_aggregate_argument_steps(ref before);
+    returned_subrecord_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

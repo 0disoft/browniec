@@ -146,8 +146,6 @@ fn Result<bool,errors::Error> start_aggregate_argument_call(ref mut lexer::State
     let usize target=bank.aggregate.target;
     let usize groups=bank.aggregate.result.groups;
     let usize at=bank.aggregate.original.begin;
-    // A different record could still provide the requested type via a field.
-    if(call.record!=0 && signatures.return_records[target] as usize!=call.record){return .ok(false);}
     if(w.used>=34){return .err(errors::make(4,at));}
     let usize depth=w.frames[caller].depth+groups+if(call.length!=0 && groups==0){1}else{0};
     if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
@@ -155,7 +153,8 @@ fn Result<bool,errors::Error> start_aggregate_argument_call(ref mut lexer::State
     let usize destination=if(call.length!=0){
         array_results::destination(signatures,target,call.tag,call.length,false,p,names.function,name_at)?
     }else{
-        144+record_results::destination(signatures,target,call.record-1,false,p,names.function,name_at)?
+        let usize nominal=signatures.return_records[target] as usize-1;
+        144+record_results::destination(signatures,target,nominal,false,p,names.function,name_at)?
     };
     let lexer::State open=bank.aggregate.saved;
     let usize next=w.used;
@@ -169,15 +168,25 @@ fn Result<bool,errors::Error> start_aggregate_argument_call(ref mut lexer::State
     return .ok(false);
 }
 fn Result<bool,errors::Error> finish_aggregate_argument_call(ref mut lexer::State s,
-    ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    ref ir::Program p,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     let usize caller=w.used-1;
     let usize at=w.frames[caller].at;
     if(!budget::admit(meter,4096,at)?){return .ok(false);}
-    if(w.frames[caller].jump!=0){
-        w.frames[caller].jump-=1;
+    let usize value=w.value;
+    let usize groups=w.frames[caller].jump;
+    if(value>=144 && s.kind==46){
+        let usize nominal=p.records.records[value-144] as usize;
+        bank.aggregate=aggregates::argument_projection(*s,nominal,groups);
+        w.frames[caller].phase=91;
+        return .ok(false);
+    }
+    if(groups!=0){
+        w.frames[caller].jump=groups-1;
         return take(w,s,41,90);
     }
-    let usize value=w.value;
+    if(value>=144 && p.records.records[value-144] as usize+1!=bank.calls[caller].record){
+        return .err(errors::make(3,at));
+    }
     if(s.kind!=44 && s.kind!=41){return .err(errors::make(3,if(value>=144){at}else{s.begin}));}
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
@@ -187,6 +196,37 @@ fn Result<bool,errors::Error> finish_aggregate_argument_call(ref mut lexer::Stat
     w.frames[caller].phase=30;
     return .ok(false);
 }
+fn Result<bool,errors::Error> advance_projected_argument(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,
+    ref mut budget::State meter){
+    let usize caller=w.used-1;
+    let usize at=w.frames[caller].at;
+    if(w.frames[caller].phase==91){
+        var locals::Table active=locals::empty();
+        discard names_into(bank,caller,ref mut active)?;
+        if(!aggregates::advance(source,p,ref active,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
+        let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
+        if(plan.kind==0 || plan.tag!=0 || plan.record+1!=bank.calls[caller].record){
+            return .err(errors::make(3,at));
+        }
+        let usize source_id=w.value-144;
+        let usize ordinal=bank.aggregate.ordinal;
+        bank.argument_copy=copies::begin(7,source_id,plan.record,ordinal,0,active.function,false,true,at,at);
+        records::begin_projection(ref mut bank.record,plan.record,at);
+        *s=bank.aggregate.look;
+        w.frames[caller].jump=0;w.frames[caller].phase=92;
+        return .ok(false);
+    }
+    var copies::State copy=bank.argument_copy;
+    let bool done=records::advance_projection(p,ref mut bank.record,ref mut copy,meter)?;
+    bank.argument_copy=copy;
+    if(done){
+        w.value=144+copies::prepared(ref copy)?;
+        w.frames[caller].phase=90;
+    }
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> advance_aggregate_argument(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     let usize frame=w.used-1;
@@ -582,7 +622,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
     if(phase>=79 && phase<=86){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
     if(phase>=87 && phase<=89){return advance_byte_view_argument(s,p,signatures,bank,w,meter);}
-    if(phase==90){return finish_aggregate_argument_call(s,bank,w,meter);}
+    if(phase==90){return finish_aggregate_argument_call(s,p,bank,w,meter);}
+    if(phase==91 || phase==92){return advance_projected_argument(source,s,p,signatures,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;

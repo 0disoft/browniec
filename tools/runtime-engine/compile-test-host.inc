@@ -144,6 +144,12 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==50) {
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
+           candidate->f_4.f_15.f_3.f_4!=1) return 0;
+        return candidate->f_4.f_15.f_3.f_2.data[0].f_15==92 &&
+            candidate->f_14.f_14.f_18==1 ? 1+candidate->f_14.f_15.f_2.f_4 : 0;
+    }
     if(phase==49) {
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
            candidate->f_4.f_15.f_3.f_4!=1) return 0;

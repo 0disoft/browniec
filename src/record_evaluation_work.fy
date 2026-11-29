@@ -1,6 +1,7 @@
 module record_evaluation_work;
 import record_initializer_source_work as members;
 import record_leaf_source_work as leaves;
+import aggregate_copy_source_work as copies;
 import struct_value_source as records;
 import ir as ir;
 import lexer as lexer;
@@ -19,6 +20,39 @@ pub struct Declaration { State fields; members::State member; leaves::State layo
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),.projection_tags=[0;16]};
 }
+// A projection reads validated scalar leaves in the cursor's layout order.
+pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
+    record.layout=leaves::begin(nominal,at);
+}
+pub fn Result<bool,errors::Error> advance_projection(ref mut ir::Program p,
+    ref mut Declaration record,ref mut copies::State copy,ref mut budget::State meter){
+    let usize at=copy.at;
+    if(copy.request==1){
+        let usize row=record.layout.count;
+        let u8 tag=leaves::next_scalar_tag(p,ref record.layout);
+        let bool done=leaves::advance(p,ref mut record.layout,meter)?;
+        if(record.layout.count>row){record.projection_tags[row]=tag;}
+        if(done){
+            let usize count=leaves::prepared(ref record.layout)?;
+            discard copies::resume(copy,count)?;
+        }
+        return .ok(false);
+    }
+    if(copy.request==2){
+        if(!budget::admit(meter,4096,at)?){return .ok(false);}
+        let usize row=copy.row;
+        let usize id=copy.source;
+        let usize leaf=copy.ordinal+row;
+        if(id>=p.records.count || leaf>=128 || row>=16){return .err(errors::make(5,at));}
+        let u8 tag=record.projection_tags[row];
+        let usize value=ir::emit(p,43,id,leaf,at)?;
+        p.types[value]=tag;
+        discard copies::resume(copy,value)?;
+        return .ok(false);
+    }
+    return copies::advance_clone(p,copy,meter);
+}
+
 // Park only between a scalar field request and its completed value. The
 // member scanner and layout DFS have no pending work at that boundary.
 pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; }

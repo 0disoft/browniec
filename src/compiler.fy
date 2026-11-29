@@ -3538,35 +3538,14 @@ fn Result<usize,errors::Error> advance_record_projection(ref u8[] source,ref mut
     ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     discard metadata_budget::visit(fuel,deadline,0)?;
-    if(bank.clone.request==1){
-        if(w.pending==0){
+    if(bank.clone.request!=0){
+        if(bank.clone.request==1 && w.pending==0){
             let usize nominal=bank.clone.record;
-            record.layout=aggregate_leaves::begin(nominal,w.begin);
+            record_work::begin_projection(record,nominal,w.begin);
             w.pending=1;
         }
-        let usize row=record.layout.count;
-        let u8 tag=aggregate_leaves::next_scalar_tag(p,ref record.layout);
-        let bool done=aggregate_leaves::advance(p,ref mut record.layout,meter)?;
-        if(record.layout.count>row){record.projection_tags[row]=tag;}
-        if(done){
-            let usize count=aggregate_leaves::prepared(ref record.layout)?;
-            discard clone_work::resume(ref mut bank.clone,count)?;
-        }
+        discard record_work::advance_projection(p,record,ref mut bank.clone,meter)?;
         return .ok(0);
-    }
-    if(bank.clone.request==2){
-        let usize at=w.begin;
-        if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
-        let usize row=bank.clone.row;
-        let usize id=bank.clone.source;
-        let usize leaf=bank.clone.ordinal+row;
-        if(id>=p.records.count || leaf>=128 || row>=16){return .err(errors::make(5,at));}
-        // The probe resolved this range against the validated nominal catalog.
-        // The independent verifier checks the emitted read against its owner.
-        let u8 tag=record.projection_tags[row];
-        let usize value=ir::emit(p,43,id,leaf,at)?;
-        p.types[value]=tag;
-        return clone_work::resume(ref mut bank.clone,value);
     }
     return advance_clone_declaration(source,token,p,names,w,bank,meter);
 }
