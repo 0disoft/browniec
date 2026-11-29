@@ -12,7 +12,7 @@ import metadata_budget as budget;
 // Advisory plans only: 1 record atom, 2 array atom, 3 literal projection,
 // 4 grouped static projection, 5 repeated/list separator, 6 named initializer.
 // Named initializer plans use kinds 4/5 for an array local/return respectively.
-// Mode 7 recognizes only a bare or grouped CALL argument owner.
+// Mode 7 recognizes bare or grouped CALL owners and array literal openings.
 // No guest evaluation.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
@@ -64,6 +64,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     }
     if(w.phase==0){if(s.kind==40){if(w.groups>=32){return .err(errors::make(4,s.begin));}w.groups+=1;next(w,0,false);return .ok(false);}
         w.left=w.groups;if(w.mode==2 && s.kind==91){w.kind=1;w.open=91;w.close=93;w.phase=10;return .ok(false);}
+        if(w.mode==7 && s.kind==91){w.kind=6;return finish(w,true);}
         if(s.kind!=2 && (w.mode==7 || s.kind!=5)){return finish(w,false);}w.query=s;lookup(w,0);return .ok(false);}
     if(w.phase==3){let usize count=if(w.lookup==0){table.count}else{signatures.count};
         if(w.lookup==1 && signatures.context.modules!=0 && signatures.count<=16){w.name=names::begin(w.query.begin,w.query.end,false);w.phase=5;return .ok(false);}

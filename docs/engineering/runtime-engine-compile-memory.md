@@ -978,6 +978,24 @@ Programs returned 77 after a later argument changed the original value.
 Both test processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T162808452450Z/receipt.json`.
 
+### Resumable array literal arguments
+
+Captured CALLs now lower bare and grouped scalar array literals through the
+array cursor. Element expressions advance left to right as child work. For
+lists, the cursor checks and copies one register ID per advance. For repeated
+literals, it evaluates the filler once and separates owner reservation from
+initialization. The formal element type and length are checked before capture.
+Only a complete owner enters the CALL's lexical suffix for reverse-order
+cleanup. The pinned expression bank grows by 272 bytes to 32,408 bytes.
+
+Windows development and /O2 passed a nested array-list argument and a grouped
+repeated argument. Both completed Programs returned 77. Cancellation and
+deadline expiry during materialization registered no Program and restored
+the idle heap. Each observed materialization advance used one unit of finite
+compile Fuel and made zero SDK allocation attempts. Both native processes
+exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T164017479313Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

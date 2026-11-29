@@ -121,7 +121,7 @@ pub fn Result<usize,errors::Error> captured_argument(ref mut State w,ref mut Ban
     let usize accepted=calls::argument(ref mut active,names,value,prefix)?;save_call(w,bank,i,ref active);
     w.waiting=false;w.request=0;return .ok(accepted);
 }
-fn Result<bool,errors::Error> advance_named_argument(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+fn Result<bool,errors::Error> advance_aggregate_argument(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     let usize frame=w.used-1;
     var locals::Table active=locals::empty();
@@ -148,8 +148,17 @@ fn Result<bool,errors::Error> advance_named_argument(ref u8[] source,ref mut lex
     let usize depth=w.frames[frame].depth;
     w.frames[frame].phase=30;
     if(plan.kind==0 || depth>signatures.semantic_depth || plan.groups>signatures.semantic_depth-depth){return .ok(false);}
-    let usize register=active.registers[bank.aggregate.local];
     let usize at=bank.aggregate.original.begin;
+    if(plan.kind==6 && call.length!=0){
+        let usize start=w.cell_used;
+        bank.arrays[frame]=array_values::argument(at,depth,plan.groups,call.tag,call.length,start);
+        *s=bank.aggregate.look;
+        w.frames[frame].phase=70;
+        w.waiting=false;
+        return .ok(false);
+    }
+    if(plan.kind==6){return .ok(false);}
+    let usize register=active.registers[bank.aggregate.local];
     let bool array=plan.kind==4 && call.length!=0;
     if(!array && (plan.kind!=2 || call.record==0)){return .ok(false);}
     let usize base=if(array){128}else{144};
@@ -224,7 +233,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     ref locals::Table names,ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     let u8 phase=current(w).phase;
-    if(phase==73 || phase==74){return advance_named_argument(source,s,p,signatures,bank,w,meter);}
+    if(phase==73 || phase==74){return advance_aggregate_argument(source,s,p,signatures,bank,w,meter);}
     if(w.waiting){return .ok(false);}
     if(w.lexing){switch(tokens::advance(source,ref mut w.token,meter)){
         case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}
@@ -257,12 +266,19 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(w.frames[caller].phase==71){let bool done=aggregates::advance_syntax(source,names,ref mut bank.aggregate,meter)?;
         if(done){let bool repeated=bank.aggregate.result.kind!=0;bank.arrays[caller].repeated=repeated;w.frames[caller].phase=70;}return .ok(false);}
     if(w.frames[caller].phase==72){let usize value=w.value;bank.arrays[caller].value=value;bank.arrays[caller].request=0;w.frames[caller].phase=70;return .ok(false);}
-    if(w.frames[caller].phase==70){let usize environment=w.frames[caller].environment;var locals::Table active=locals::empty();
+    if(w.frames[caller].phase==70){var array_values::Frame a=bank.arrays[caller];
+        let usize environment=if(a.argument_length!=0){caller}else{w.frames[caller].environment};
+        var locals::Table active=locals::empty();
         if(environment==34){active=locals::snapshot(names);}else{let usize copied=names_into(bank,environment,ref mut active)?;}
-        var array_values::Frame a=bank.arrays[caller];let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
+        let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
         if(done){
             if(a.declaration){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
-            w.frames[caller].left=a.value;w.frames[caller].phase=13;
+            if(a.argument_length!=0){
+                discard locals::declare(ref mut active,a.at,a.at,a.value,false)?;
+                w.waiting=true;w.request=3;
+                discard captured_argument(w,bank,ref active,a.value,false)?;
+                w.frames[caller].phase=30;
+            }else{w.frames[caller].left=a.value;w.frames[caller].phase=13;}
         }
         else if(a.request==1){a.request=0;w.token=tokens::begin(*s);w.lexing=true;}
         else if(a.request==4){a.request=0;bank.aggregate=aggregates::begin(*s,5);w.frames[caller].phase=71;}
@@ -291,7 +307,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
             w.frames[caller].phase=31;w.frames[next]=frame(depth,1,tag);w.frames[next].environment=caller;w.used+=1;
         }else if(active.request==2){
             w.waiting=true;w.request=3;
-            if(!active.sliced && (s.kind==2 || s.kind==40)){
+            if(!active.sliced && (s.kind==2 || s.kind==40 || (active.length!=0 && s.kind==91))){
                 bank.aggregate=aggregates::begin(*s,7);
                 w.frames[caller].phase=73;
                 w.waiting=false;
