@@ -87,7 +87,7 @@ pub fn Result<usize,errors::Error> accept_array(ref mut ir::Program p,ref mut Jo
     let usize copied=ir::array_copy(p,destination,id,at)?;
     if(owned){let usize dropped=ir::array_drop(p,id,at)?;}return .ok(destination);
 }
-pub fn Result<usize,errors::Error> accept_record(ref mut ir::Program p,ref mut Join join,
+pub fn Result<usize,errors::Error> record_site(ref mut ir::Program p,ref mut Join join,
     usize function,ref records::Value value,usize at){
     if(value.tag!=0 || (join.kind!=0 && join.kind!=3) ||
         (join.kind==3 && join.size!=value.record)){return .err(errors::make(3,at));}
@@ -98,7 +98,11 @@ pub fn Result<usize,errors::Error> accept_record(ref mut ir::Program p,ref mut J
         }
         join.value=144+ir::record_in(p,function,value.record,join.mutable,at)?;
     }
-    let usize destination=join.value-144;
+    return .ok(join.value-144);
+}
+pub fn Result<usize,errors::Error> accept_record(ref mut ir::Program p,ref mut Join join,
+    usize function,ref records::Value value,usize at){
+    let usize destination=record_site(p,join,function,value,at)?;
     if(value.id==destination){if(!value.owned || !records::whole(p,value)){return .err(errors::make(3,at));}return .ok(destination);}
     if(records::whole(p,value)){let usize copied=ir::record_copy(p,destination,value.id,at)?;}
     else{

@@ -3,7 +3,8 @@ import ir as ir;
 import errors as errors;
 import metadata_budget as budget;
 // 1 stage owner leaves; 2 materialize slots/subrecord; 3 transfer staging slots;
-// 4 clone record; 5 clone array; 6 load constructor registers; 7 extract owner.
+// 4 clone record; 5 clone array; 6 load constructor registers; 7 extract owner;
+// 8 initialize a reserved conditional join from a projected owner.
 // Requests 1 (source leaf count) and 2 (authenticated record read) are explicit
 // children. Their scanning work is never charged as a single copy transition.
 pub struct State { usize source; usize record; usize ordinal; usize first; usize function;
@@ -14,6 +15,11 @@ pub fn State begin(u8 mode,usize source,usize record,usize ordinal,usize first,u
     bool mutable,bool consume,usize offset,usize at){return State{.source=source,.record=record,.ordinal=ordinal,.first=first,
     .function=function,.offset=offset,.at=at,.count=0,.row=0,.value=0,.start=0,.destination=16,.slot=0,.length=0,.visits=0,
     .element=0,.mode=mode,.phase=if(mode==4 || mode==5){20}else{0},.request=0,.mutable=mutable,.consume=consume,.done=false};}
+pub fn State join_projection(usize source,usize record,usize ordinal,usize destination,bool owned,usize at){
+    var State w=begin(8,source,record,ordinal,0,0,false,owned,at,at);
+    w.destination=destination;
+    return w;
+}
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.value);}
 pub fn Result<usize,errors::Error> resume(ref mut State w,usize value){if(w.done || (w.request!=1 && w.request!=2)){return .err(errors::make(5,w.at));}
     if(w.request==1){w.count=value;}else{w.value=value;}w.request=0;return .ok(value);}
@@ -36,9 +42,12 @@ pub fn Result<bool,errors::Error> advance(ref mut ir::Program p,ref usize[] inpu
         slots[w.first+w.row]=w.slot;w.phase=4;return .ok(false);}
     if(w.phase==4){let usize stored=ir::raw(p,18,w.slot,w.value,0,w.at)?;w.row+=1;w.phase=2;return .ok(false);}
     if(w.phase==5){if(w.mode==1 || w.mode==3 || w.mode==6){w.value=if(w.mode==6){w.start}else{w.count};w.done=true;return .ok(true);}
+        if(w.mode==8){w.phase=7;return .ok(false);}
         if(w.consume && (w.mode==7 || w.source!=16)){let usize dropped=ir::record_drop(p,w.source,w.at)?;}w.phase=6;return .ok(false);}
     if(w.phase==6){w.destination=ir::record_in(p,w.function,w.record,w.mutable,w.offset)?;w.phase=7;return .ok(false);}
-    if(w.phase==7){let usize initialized=ir::record_init(p,w.destination,w.start,w.offset)?;w.value=w.destination;w.done=true;return .ok(true);}
+    if(w.phase==7){let usize initialized=ir::record_init(p,w.destination,w.start,w.offset)?;
+        if(w.mode==8 && w.consume){let usize dropped=ir::record_drop(p,w.source,w.at)?;}
+        w.value=w.destination;w.done=true;return .ok(true);}
     if(w.phase==20){if(w.mode==5){let usize source=w.source;
             if(source>=16 || source>=p.arrays.count || p.arrays.elements[source]!=w.element || p.arrays.lengths[source]!=w.length ||
                 p.array_functions[source] as usize!=w.function){return .err(errors::make(3,w.at));}
