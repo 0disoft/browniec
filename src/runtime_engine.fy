@@ -2097,6 +2097,17 @@ fn u32 finish_pending_compile(ref mut Meta m,ref mut vec::Vec<Program> programs,
     ref mut vec::Vec<entries::Entry> selected,ref mut vec::Vec<programs::Lowered> candidate,ref mut vec::Vec<output_programs::Program> staging){
     if(vec::len<Program>(programs)>=m.limits.programs || m.next==0){return stop_compile(m,job,selected,candidate,staging,error(8));}
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
+    let ref ir::Program body=ref programs::lowered_code(lowered).body;
+    if(job.state<12){
+        switch(advance_compile_scratch(job,body)){
+            case .ok(_):{return 0;}
+            case .err(e):{return stop_compile(m,job,selected,candidate,staging,compile_scratch_error(e));}
+        };
+    }
+    let usize scratch=switch(pending_scratch(job,body)){
+        case .ok(v):{v}
+        case .err(e):{return stop_compile(m,job,selected,candidate,staging,compile_scratch_error(e));}
+    };
     let usize payload=switch(programs::proof_payload(lowered)){
         case .ok(v):{v}case .err(e):{let u32 status=compile_error(m,e);let Error cause=m.error;return stop_compile(m,job,selected,candidate,staging,cause);}
     };
@@ -2113,7 +2124,7 @@ fn u32 finish_pending_compile(ref mut Meta m,ref mut vec::Vec<Program> programs,
         case .ok(_):{}
         case .err(failure):{discard compile_error(m,failure);job.state=4;job.failure=m.error;return 0;}
     };
-    let u32 status=publish_program_storage(m,programs,code,retained.bytes,job.deadline);
+    let u32 status=register_program(m,programs,code,retained.bytes,scratch,job.deadline);
     if(status==0){job.state=3;job.program=m.result;}
     else{job.state=4;job.failure=m.error;}
     return 0;
@@ -2161,30 +2172,11 @@ fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapsho
     };
     if(!retention::admit(ref mut plan,payload).is_ok){return .err(error(8));}
     let ref compile_ir::Program image=programs::lowered_code(lowered);
-    if(job.state==8 || job.state==10){
-        var lists::RequirementWork list=job.list;
-        let bool ready=switch(lists::advance_requirement(ref mut list,ref image.body,job.deadline,ref mut job.fuel)){
-            case .ok(v):{v}
-            case .err(e):{discard compile_error(m,diagnostics::absent(e));return .err(m.error);}
+    if(job.state<12){
+        return switch(advance_compile_scratch(job,ref image.body)){
+            case .ok(v):{.ok(v)}
+            case .err(e):{discard compile_error(m,diagnostics::absent(e));.err(m.error)}
         };
-        job.list=list;
-        if(list.started){
-            job.batches+=1;
-            if(ready){job.state=11;}
-            return .ok(0);
-        }
-        job.state=11;
-    }
-    if(job.state==11){
-        var places::RequirementWork place=job.place;
-        let bool ready=switch(places::advance_requirement(ref mut place,ref image.body,job.deadline,ref mut job.fuel)){
-            case .ok(v):{v}
-            case .err(e):{discard compile_error(m,diagnostics::absent(e));return .err(m.error);}
-        };
-        job.place=place;
-        job.batches+=1;
-        if(ready){job.state=12;}
-        return .ok(0);
     }
     if(job.state==12){
         let places::Requirement place=places::requirement_result(ref job.place);
@@ -2230,6 +2222,32 @@ fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapsho
     job.retained_bytes=plan.bytes;
     job.state=16;job.batches+=1;
     return .ok(0);
+}
+fn Result<usize,errors::Error> advance_compile_scratch(ref mut CompileWork job,ref ir::Program body){
+    if(job.state!=11){
+        var lists::RequirementWork list=job.list;
+        let bool ready=lists::advance_requirement(ref mut list,body,job.deadline,ref mut job.fuel)?;
+        job.list=list;
+        if(list.started){
+            job.batches+=1;
+            if(ready){job.state=11;}
+            return .ok(0);
+        }
+        job.state=11;
+    }
+    var places::RequirementWork place=job.place;
+    let bool ready=places::advance_requirement(ref mut place,body,job.deadline,ref mut job.fuel)?;
+    job.place=place;
+    job.batches+=1;
+    if(ready){job.state=12;}
+    return .ok(0);
+}
+fn Result<usize,errors::Error> pending_scratch(ref CompileWork job,ref ir::Program body){
+    let places::Requirement place=places::requirement_result(ref job.place);
+    return execution_heap::scratch_bytes(ref job.list.result,ref place,body.arrays.count!=0 || body.records.count!=0,job.input);
+}
+fn Error compile_scratch_error(errors::Error cause){
+    return if(cause.kind==errors::deadline_kind()){compile_timeout()}else{error(7)};
 }
 fn u32 publish_pending_output(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut CompileWork job,
     vec::Vec<output_programs::Program> code,usize bytes,EntryBinding selected){
@@ -2413,17 +2431,27 @@ fn u32 finish_pending_input_compile(ref mut Meta m,ref mut vec::Vec<Program> pro
         return stop_compile_input(m,job,selected,candidate,staging,error(8));
     }
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
+    if(job.state<12){
+        switch(advance_compile_scratch(job,ref programs::lowered_code(lowered).body)){
+            case .ok(_):{return 0;}
+            case .err(e):{return stop_compile_input(m,job,selected,candidate,staging,compile_scratch_error(e));}
+        };
+    }
     if(job.state!=18){
         let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(vec::at<input_entries::InputEntry>(selected,0)));
         let u32 status=retain_pending_input(m,job,lowered,snapshot);
         if(status!=0){let Error cause=m.error;return stop_compile_input(m,job,selected,candidate,staging,cause);}
         return 0;
     }
+    let usize scratch=switch(pending_scratch(job,ref programs::lowered_code(lowered).body)){
+        case .ok(v):{v}
+        case .err(e):{return stop_compile_input(m,job,selected,candidate,staging,compile_scratch_error(e));}
+    };
     let usize bytes=job.retained_bytes;
     let vec::Vec<input_programs::Program> code=programs::take_input_retention(lowered);
     finish_compile_input_source(m,job,selected,candidate,staging);
     if(!memory::can_publish(ref m.programs,bytes)){job.state=4;job.failure=error(8);return 0;}
-    let u32 status=publish_input_program_storage(m,programs,code,bytes,job.deadline);
+    let u32 status=register_input_program(m,programs,code,bytes,scratch,job.deadline);
     if(status==0){job.state=3;job.program=m.result;}
     else{job.state=4;job.failure=m.error;}
     return 0;
@@ -2523,9 +2551,13 @@ fn u32 publish_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v,
             return failed(m,7);
         }
     };
+    return register_program(m,v,retained,bytes,heap.scratch,deadline);
+}
+fn u32 register_program(ref mut Meta m,ref mut vec::Vec<Program> v,
+    vec::Vec<programs::Program> retained,usize bytes,usize scratch,usize deadline){
     let usize id=m.next;
     if(clock::expired(deadline)){return compile_timed_out(m);}
-    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=retained,.input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
+    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=retained,.input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
 fn input_entries::InputEntry pop_input_entry(ref mut vec::Vec<input_entries::InputEntry> v){return switch(vec::pop<input_entries::InputEntry>(v)){
@@ -2557,9 +2589,13 @@ fn u32 publish_input_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v,
             return failed(m,7);
         }
     };
+    return register_input_program(m,v,retained,bytes,heap.scratch,deadline);
+}
+fn u32 register_input_program(ref mut Meta m,ref mut vec::Vec<Program> v,
+    vec::Vec<input_programs::Program> retained,usize bytes,usize scratch,usize deadline){
     let usize id=m.next;
     if(clock::expired(deadline)){return compile_timed_out(m);}
-    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),.input=retained,.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=heap.scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
+    if(!vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),.input=retained,.output=vec::empty<output_programs::Program>(),.bytes=bytes,.execution_scratch=scratch,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
 fn u32 compile_output_inner(ref mut Meta m,ref mut vec::Vec<Program> v,ref mut vec::Vec<entries::Entry> incoming,

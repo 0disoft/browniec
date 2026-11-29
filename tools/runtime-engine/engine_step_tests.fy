@@ -700,11 +700,11 @@ fn Result<usize,u8> pending_input_retention(ref u8[] source,usize mode){
     let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
     let engine::CompileStatus lowered=lower_compile(ref mut e,job,ready)?;
     var engine::CompileStatus progress=start_proof(ref mut e,job,lowered)?;
-    while(unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)}==7){
+    while(unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)}<12){
         progress=compile_status(engine::step_compile(ref mut e,job))?;
         assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches<8192);
     }
-    assert(unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)}==8);
+    assert(unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)}==12);
     let Heap proved=heap();
     let usize before=unsafe{probe_attempts()};
     if(mode<2){unsafe{bc_runtime_engine_test_fail(if(mode==0){0}else{1})};}
@@ -767,6 +767,82 @@ fn Result<usize,u8> pending_input_retention_lifecycle(){
     let ref u8[] source=b"module app;pub fn i32 chosen(ref u8[] data){let ref u8[] marker=b\"*\";return (marker[0] as i32)+(data[0] as i32);}";
     var usize mode=0;
     while(mode<5){discard pending_input_retention(source,mode)?;mode+=1;}
+    return .ok(0);
+}
+fn Result<usize,u8> pending_compile_scratch(ref u8[] source,bool input,usize mode){
+    var engine::Engine e=if(mode==2){created()?}else{configured_engine(output_policy(true)?)?};
+    let Heap idle=heap();
+    unsafe{bc_runtime_engine_test_set_clock(100)};
+    let usize job=if(input){id(engine::begin_compile_input(ref mut e,selected_input(source)?,65536))}
+        else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
+    let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
+    let engine::CompileStatus lowered=lower_compile(ref mut e,job,ready)?;
+    var engine::CompileStatus progress=start_proof(ref mut e,job,lowered)?;
+    while(unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)}==7){
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)==7 && progress.batches<8192);
+    }
+    let Heap held=heap();
+    let usize attempts=unsafe{probe_attempts()};
+    let usize target=if(mode==0){8}else if(mode==1){11}else{12};
+    var usize phase=8;
+    var usize list_batches=0;
+    var usize place_batches=0;
+    while(phase<target || (mode==0 && list_batches==0) || (mode==1 && place_batches==0)){
+        let usize prior=progress.batches;
+        if(phase==8){list_batches+=1;}else{place_batches+=1;}
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        phase=unsafe{bc_runtime_engine_test_compile_phase(ref e as ptr void)};
+        assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches==prior+1 && progress.batches<8192);
+        assert(retained(ref e).program_bytes==0 && unsafe{probe_attempts()}==attempts);
+        same_heap(ref held);
+    }
+    assert(phase==target && list_batches>0);
+    if(mode==0){
+        let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
+        assert(compile_state(stopped.state)==4 && stopped.program==0);
+    }else if(mode==1){
+        unsafe{bc_runtime_engine_test_set_clock(20000100)};
+        let engine::CompileStatus stopped=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(stopped.state)==3 && stopped.program==0 &&
+            stopped.failure.status==4 && stopped.failure.diagnostic.code.kind==errors::deadline_kind());
+    }else{
+        assert(list_batches>1 && place_batches>1);
+        var engine::CompileStatus done=progress;
+        var usize steps=0;
+        while(compile_state(done.state)==7){
+            done=compile_status(engine::step_compile(ref mut e,job))?;
+            steps+=1;assert(steps<8192);
+        }
+        assert(compile_state(done.state)==2 && done.program==1);
+        if(!input){assert(steps==1 && done.batches==progress.batches);}
+        assert(engine::detach_compile(ref mut e,job).is_ok);
+        let usize planned=id(engine::required_execution_bytes(ref e,done.program,0));
+        assert(planned>65536+128+36+if(input){18432}else{0});
+        let usize synchronous=if(input){id(engine::compile_input(ref mut e,selected_input(source)?,65536))}
+            else{id(engine::compile(ref mut e,selected(source)?,65536))};
+        assert(id(engine::required_execution_bytes(ref e,synchronous,0))==planned);
+        let usize i=if(input){id(engine::create_input_instance(ref mut e,done.program,captured(b"#")?,16000000))}
+            else{id(engine::create_instance(ref mut e,done.program,16000000))};
+        let engine::Event result=event(engine::execute_once(ref mut e,i));
+        assert(result.kind==1 && result.value==77);
+        destroy(ref mut e,i);release(ref mut e,done.program);release(ref mut e,synchronous);
+    }
+    if(mode!=2){assert(engine::detach_compile(ref mut e,job).is_ok);}
+    assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
+    counts(ref mut e,0,0,0);same_heap(ref idle);
+    unsafe{bc_runtime_engine_test_use_os_clock()};
+    close(ref mut e);return .ok(0);
+}
+fn Result<usize,u8> pending_compile_scratch_lifecycle(){
+    let ref u8[] ordinary=b"module app;pub fn i32 chosen(){let i32 x=38;var a=[x,x,x,x,x,x,x,x,x];a[0]+=1;a[1]+=1;return a[0]+a[8];}";
+    let ref u8[] input=b"module app;pub fn i32 chosen(ref u8[] data){let i32 x=38;var a=[x,x,x,x,x,x,x,x,x];a[0]+=1;a[1]+=1;return a[0]+a[8];}";
+    var usize mode=0;
+    while(mode<3){
+        discard pending_compile_scratch(ordinary,false,mode)?;
+        discard pending_compile_scratch(input,true,mode)?;
+        mode+=1;
+    }
     return .ok(0);
 }
 fn Result<usize,u8> pending_output_freeze(){
@@ -2195,6 +2271,7 @@ pub fn void run(){
     assert(pending_compile_deadline().is_ok);same_heap(ref before);
     assert(pending_input_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_retention_lifecycle().is_ok);same_heap(ref before);
+    assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);
     assert(pending_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(pending_input_output_compile_lifecycle().is_ok);same_heap(ref before);
     assert(configured_deadline().is_ok);same_heap(ref before);

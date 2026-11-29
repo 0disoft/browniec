@@ -847,7 +847,7 @@ backings against the compile ledger. The same 1,024-byte copy kernel advances
 over the source snapshot and verified IR. The Stored element remains private
 until both fields are complete and a separate step moves the literal image.
 The following step transfers the retained owner to the Program table.
-Execution scratch planning still runs synchronously at registration.
+The next section covers the subsequent change to execution scratch planning.
 
 Windows development and /O2 passed both reserve failures, cancellation after
 the first 1,024 bytes and expiry after sealing. Each stopped case left Program
@@ -856,6 +856,21 @@ verified the full copy width, zero allocation attempts after reservation
 through registration, and execution result 77. Both processes exited with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T034522845893Z/receipt.json`.
+
+### Resumable ordinary and input-only scratch planning
+
+Ordinary and input-only jobs reuse the array-list and assignment-place cursors
+before retention. Each scan visits at most 16 instruction headers per step.
+Registration uses the completed requirements to size execution scratch without
+rescanning instructions. Synchronous compilation still drains the same
+requirement scans in one call.
+
+Windows development and /O2 verified both routes with array lists and compound
+assignment. Cancellation during list planning and expiry during place
+planning published no Program and restored the idle heap. Both routes matched
+the synchronous scratch byte count and returned 77. Planning made no SDK
+allocation attempts, and both processes exited with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T040244248653Z/receipt.json`.
 
 ## Engine-owned project compile
 
