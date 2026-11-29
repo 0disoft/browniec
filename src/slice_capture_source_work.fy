@@ -10,7 +10,8 @@ import slice_reborrow_ir as reborrow;
 import types as types;
 import errors as errors;
 import metadata_budget as budget;
-// 0 named capture, 2 acquire a completed endpoint pair.
+// 0 named capture, 1 advisory named capture, 2 acquire a completed endpoint pair.
+// The advisory mode yields a zero value and no root or parent on a name miss.
 // Lookup visits one row or <=64 spelling bytes; token work has its own bound.
 pub struct State { tokens::State token; usize at; usize row;
     usize compared; usize begin; usize end; usize spelling; usize width;
@@ -32,7 +33,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.waiting=false;}return .ok(false);}};}
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}
     if(w.phase==0){if(s.kind!=2){return .err(errors::make(3,s.begin));}w.phase=1;return .ok(false);}
-    if(w.phase==1){if(w.row==names.count){return .err(errors::make(3,s.begin));}
+    if(w.phase==1){if(w.row==names.count){
+            if(w.mode==1){w.done=true;return .ok(true);}
+            return .err(errors::make(3,s.begin));}
         let usize a=names.begins[w.row];let usize b=names.ends[w.row];
         if(b-a!=w.end-w.begin){w.row+=1;return .ok(false);}w.spelling=a;w.width=b-a;w.compared=0;w.phase=2;return .ok(false);}
     if(w.phase==2){var usize stop=w.compared+64;if(stop>w.width){stop=w.width;}
@@ -46,7 +49,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
             if(!types::scalar(element) || root>=16 || root>=p.arrays.count || p.arrays.elements[root]!=element ||
                 p.array_functions[root] as usize!=names.function){return .err(errors::make(3,s.begin));}
             w.root=root;next(w,*s,10);return .ok(false);}
-        if(!slices::binding(names,index)){return .err(errors::make(3,s.begin));}
+        if(!slices::binding(names,index)){
+            if(w.mode==1){w.done=true;return .ok(true);}
+            return .err(errors::make(3,s.begin));}
         let usize site=names.registers[index]-160;
         if(ir::exclusive(p,site)!=w.exclusive){return .err(errors::make(3,w.at));}
         let usize root=p.slice_roots[site] as usize;let usize origin=p.slice_origins[site] as usize;

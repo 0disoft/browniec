@@ -144,6 +144,18 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==42 || phase==43) {
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
+           candidate->f_4.f_15.f_3.f_4!=1) return 0;
+        const uint8_t frame_phase=candidate->f_4.f_15.f_3.f_2.data[0].f_15;
+        if(phase==42) {
+            const uint8_t capture_phase=candidate->f_14.f_17.f_4.f_16;
+            return frame_phase==82 && (capture_phase==31 || capture_phase==32)
+                ? capture_phase-30 : 0;
+        }
+        const uint8_t endpoint_phase=candidate->f_14.f_17.f_5.f_12;
+        return frame_phase==81 ? 1 : frame_phase==80 && endpoint_phase==2 ? 2 : 0;
+    }
     if(phase==40 || phase==41) {
         /* Observe outer constructor staging independently of nested CALLs. */
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||

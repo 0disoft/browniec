@@ -3149,6 +3149,11 @@ fn void record_constructor_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 amount;Fee fee;}fn i32[2] use(Price p){return [p.amount,p.fee.value];}pub fn i32 chosen(){let result=use(Price{.amount=38,.fee=Fee{.value=39}});return result[0]+result[1];}",41).is_ok);same_heap(before);
 }
 
+fn void named_slice_argument_steps(ref Heap before){
+    assert(pending_body_statement(1,b"module app;fn usize bound(ref i32[] a){return a.len-2;}fn i32[2] use(ref i32[] a){return [a[0],39];}pub fn i32 chosen(){let values=[0,38,0];let offsets=[0;3];let result=use(ref values[bound(ref offsets[..])..(2+1)]);return result[0]+result[1];}",43).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32[2] use(ref mut i32[] a){a[0]+=1;return [a[0],39];}pub fn i32 chosen(){var values=[0,37,0];let ref mut i32[] parent=ref mut values;let result=use(ref mut parent[(0+1)..2]);if(parent[1]!=38){return 0;}return result[0]+result[1];}",42).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3200,6 +3205,7 @@ pub fn void run(){
     named_argument_steps(ref before);
     array_literal_argument_steps(ref before);
     record_constructor_argument_steps(ref before);
+    named_slice_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);

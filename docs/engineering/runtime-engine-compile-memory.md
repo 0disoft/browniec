@@ -1020,6 +1020,24 @@ one unit of finite compile Fuel and attempted no SDK allocation. Both test
 processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T171622843834Z/receipt.json`.
 
+### Resumable named slice arguments
+
+Captured CALLs can resolve named arrays and slices through the bounded
+capture cursor. Range endpoints advance as scalar children in source order.
+If an endpoint calls a function with its own slice argument, the enclosing
+range retains its root, parent and completed lower endpoint. The new slice
+enters the CALL's cleanup scope after both endpoints and the opening
+instruction complete. Literal and returned view arguments still use the
+existing operand paths.
+
+Windows development and /O2 verified a nested shared range argument and an
+exclusive reborrow of a named parent. Both completed Programs returned 77.
+Cancellation after an endpoint and expiry during acquisition left no Program
+and restored the idle heap. Both observed advances used one unit of finite
+compile Fuel and made zero SDK allocation attempts. Both test processes
+exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T172823642198Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

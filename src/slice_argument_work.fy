@@ -1,0 +1,99 @@
+module slice_argument_work;
+import lexer as lexer;
+import lexer_work as tokens;
+import locals as locals;
+import ir as ir;
+import slice_capture_source_work as capture;
+import argument_source_work as endpoints;
+import errors as errors;
+import metadata_budget as budget;
+
+// Named array and slice operands share the existing endpoint and capture work.
+// Only endpoint expressions can suspend this cursor under another CALL.
+pub struct Parked { usize at; usize root; usize parent; usize lo; u8 phase; bool exclusive; }
+pub fn Parked empty_parked(){return Parked{.at=0,.root=16,.parent=16,.lo=0,.phase=0,.exclusive=false};}
+
+pub struct State {
+    lexer::State original; lexer::State look; lexer::State name; tokens::State scan;
+    capture::State capture; endpoints::State endpoints;
+    u8 encoded; u8 phase; bool scanning;
+}
+pub fn State begin(lexer::State s,u8 encoded){
+    return State{.original=s,.look=s,.name=s,.scan=tokens::begin(s),
+        .capture=capture::begin(s,1,encoded,s.begin),
+        .endpoints=endpoints::begin(s,3,12,0,0,s.begin),
+        .encoded=encoded,.phase=0,.scanning=false};
+}
+fn void next(ref mut State w,lexer::State s,u8 phase){
+    w.scan=tokens::begin(s);w.scanning=true;w.phase=phase;
+}
+fn bool word(ref u8[] source,ref lexer::State s,ref u8[] spelling){
+    return s.kind==2 && lexer::equal(source[s.begin..s.end],spelling);
+}
+pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref mut State w,ref mut budget::State meter){
+    if(w.scanning){
+        if(tokens::advance(source,ref mut w.scan,meter)?){
+            w.look=tokens::prepared(ref w.scan)?;
+            w.scanning=false;
+        }
+        return .ok(false);
+    }
+    if(w.phase==4){
+        var lexer::State look=w.look;
+        let bool done=capture::advance(source,ref mut look,p,names,ref mut w.capture,meter)?;
+        w.look=look;
+        if(!done){return .ok(false);}
+        if(w.capture.root!=16 || w.capture.parent!=16){
+            let usize at=w.capture.at;
+            w.endpoints=endpoints::begin(w.look,3,12,0,names.function,at);
+            w.endpoints.root=w.capture.root;
+            w.endpoints.parent=w.capture.parent;
+            w.endpoints.exclusive=w.capture.exclusive;
+            w.phase=5;
+        }
+        if(w.phase==5 || w.capture.value!=0){*s=w.look;}
+        return .ok(true);
+    }
+    if(!budget::admit(meter,4096,w.original.begin)?){return .ok(false);}
+    let lexer::State look=w.look;
+    if(w.phase==0){
+        if(!word(source,ref look,b"ref")){return .ok(true);}
+        next(w,look,1);return .ok(false);
+    }
+    if(w.phase==1 && (w.encoded&128)!=0){
+        if(!word(source,ref look,b"mut")){return .ok(true);}
+        next(w,look,2);return .ok(false);
+    }
+    if(w.phase==1 || w.phase==2){
+        if(look.kind!=2){return .ok(true);}
+        let u8 encoded=w.encoded;
+        let usize at=w.original.begin;
+        w.name=look;
+        w.capture=capture::begin(look,1,encoded,at);
+        next(w,look,3);return .ok(false);
+    }
+    if(w.phase==3){
+        if(look.kind!=91 && look.kind!=44 && look.kind!=41){return .ok(true);}
+        w.look=w.name;
+        w.phase=4;return .ok(false);
+    }
+    return .err(errors::make(5,w.original.begin));
+}
+pub fn Parked park(ref State w){
+    return Parked{.at=w.endpoints.at,.root=w.endpoints.root,.parent=w.endpoints.parent,
+        .lo=w.endpoints.lo,.phase=w.endpoints.phase,.exclusive=w.endpoints.exclusive};
+}
+pub fn void unpark(ref mut State w,Parked saved,lexer::State token,usize value){
+    w.endpoints=endpoints::begin(token,3,12,0,0,saved.at);
+    w.endpoints.root=saved.root;w.endpoints.parent=saved.parent;
+    w.endpoints.lo=saved.lo;w.endpoints.phase=saved.phase;
+    w.endpoints.exclusive=saved.exclusive;w.endpoints.value=value;
+}
+pub fn void acquisition(ref mut State w,lexer::State token){
+    let usize at=w.endpoints.at;
+    w.capture=capture::begin(token,2,0,at);
+    w.capture.root=w.endpoints.root;w.capture.parent=w.endpoints.parent;
+    w.capture.lo=w.endpoints.lo;w.capture.hi=w.endpoints.hi;
+    w.capture.exclusive=w.endpoints.exclusive;
+}

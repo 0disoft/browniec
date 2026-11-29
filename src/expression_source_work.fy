@@ -13,6 +13,9 @@ import reference_inference as references;
 import aggregate_copy_source_work as copies;
 import record_evaluation_work as records;
 import array_operand_work as array_values;
+import slice_argument_work as slice_args;
+import argument_source_work as endpoints;
+import slice_capture_source_work as slices;
 import array_source as array_owners;
 import lexer_work as tokens;
 import ir as ir;
@@ -29,8 +32,8 @@ pub struct Frame { usize environment; usize target; usize arity; usize count; us
 // child cleanup. Unused rows are scratch; original caller names stay immutable.
 // The owner pins this bank separately from semantic State construction.
 // List cells contain checked register IDs 0..127, not source offsets or values.
-pub struct Bank { calls::Frame[34] calls; usize[64] begins; usize[64] ends; usize[64] registers; bool[64] mutability; tails::State tail; probes::State probe; routes::State route; syntax::State syntax; aggregates::State aggregate; array_values::Frame[34] arrays; u8[1024] cells; references::State reference; copies::State clone; copies::State argument_copy; records::Declaration record; records::Parked parked_records; }
-pub fn Bank empty_bank(){return Bank{.calls=[calls::empty_frame();34],.begins=[0;64],.ends=[0;64],.registers=[0;64],.mutability=[false;64],.tail=tails::begin(lexer::empty(),0,0,false),.probe=probes::begin(lexer::empty(),0,false),.route=routes::begin(lexer::empty(),0),.syntax=syntax::begin(lexer::empty(),1),.aggregate=aggregates::begin(lexer::empty(),1),.arrays=[array_values::begin(0,0,0,0,false,64,0);34],.cells=[0;1024],.reference=references::begin(lexer::empty()),.clone=copies::begin(5,0,0,0,0,0,false,false,0,0),.argument_copy=copies::begin(5,0,0,0,0,0,false,false,0,0),.record=records::declaration(0,0,0),.parked_records=records::empty_parked()};}
+pub struct Bank { calls::Frame[34] calls; usize[64] begins; usize[64] ends; usize[64] registers; bool[64] mutability; tails::State tail; probes::State probe; routes::State route; syntax::State syntax; aggregates::State aggregate; array_values::Frame[34] arrays; u8[1024] cells; references::State reference; copies::State clone; copies::State argument_copy; records::Declaration record; records::Parked parked_records; slice_args::State slice; slice_args::Parked[34] parked_slices; }
+pub fn Bank empty_bank(){return Bank{.calls=[calls::empty_frame();34],.begins=[0;64],.ends=[0;64],.registers=[0;64],.mutability=[false;64],.tail=tails::begin(lexer::empty(),0,0,false),.probe=probes::begin(lexer::empty(),0,false),.route=routes::begin(lexer::empty(),0),.syntax=syntax::begin(lexer::empty(),1),.aggregate=aggregates::begin(lexer::empty(),1),.arrays=[array_values::begin(0,0,0,0,false,64,0);34],.cells=[0;1024],.reference=references::begin(lexer::empty()),.clone=copies::begin(5,0,0,0,0,0,false,false,0,0),.argument_copy=copies::begin(5,0,0,0,0,0,false,false,0,0),.record=records::declaration(0,0,0),.parked_records=records::empty_parked(),.slice=slice_args::begin(lexer::empty(),0),.parked_slices=[slice_args::empty_parked();34]};}
 pub struct State { usize[272] arguments; u8[272] parameters; Frame[34] frames; tokens::State token; usize used; usize value; usize cell_used;
     usize visits; u8 request; bool waiting; bool lexing; bool done; usize record_nesting; }
 fn Frame frame(usize depth,u8 minimum,u8 expected){return Frame{.environment=34,.target=0,.arity=0,.count=0,.operand_at=0,.depth=depth,.left=0,.slot=0,.jump=0,.at=0,
@@ -271,6 +274,52 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     return .ok(false);
 }
 
+fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    let usize caller=w.used-1;
+    let u8 phase=w.frames[caller].phase;
+    if(phase==81){
+        if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let slice_args::Parked saved=bank.parked_slices[caller];
+        slice_args::unpark(ref mut bank.slice,saved,*s,w.value);
+        w.frames[caller].phase=80;
+        return .ok(false);
+    }
+    if(phase==80){
+        discard endpoints::advance(source,s,p,ref mut bank.slice.endpoints,meter)?;
+        let u8 request=bank.slice.endpoints.request;
+        if(request==1){
+            if(w.used>=34){return .err(errors::make(4,s.begin));}
+            let slice_args::Parked saved=slice_args::park(ref bank.slice);
+            bank.parked_slices[caller]=saved;
+            let usize next=w.used;
+            let usize depth=w.frames[caller].depth+1;
+            w.frames[next]=frame(depth,1,12);
+            w.frames[next].environment=caller;
+            w.frames[caller].phase=81;
+            w.used+=1;
+        }else if(request==2){
+            slice_args::acquisition(ref mut bank.slice,*s);
+            w.frames[caller].phase=82;
+        }
+        return .ok(false);
+    }
+    var locals::Table active=locals::empty();
+    discard names_into(bank,caller,ref mut active)?;
+    if(phase==79){
+        if(!slice_args::advance_source(source,s,p,ref mut active,ref mut bank.slice,meter)?){return .ok(false);}
+        if(bank.slice.phase==5){
+            w.frames[caller].phase=80;
+            return .ok(false);
+        }
+    }else if(!slices::advance(source,s,p,ref mut active,ref mut bank.slice.capture,meter)?){return .ok(false);}
+    let usize value=bank.slice.capture.value;
+    w.frames[caller].phase=30;
+    w.waiting=true;w.request=3;
+    if(value!=0){discard captured_argument(w,bank,ref active,value,false)?;}
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> take(ref mut State w,ref lexer::State s,u8 kind,u8 phase){
     if(s.kind!=kind){return .err(errors::make(2,s.begin));}
     let usize i=w.used-1;w.frames[i].phase=phase;w.token=tokens::begin(*s);w.lexing=true;return .ok(false);
@@ -327,6 +376,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     let usize caller=w.used-1;
     if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
+    if(phase>=79 && phase<=82){return advance_slice_argument(source,s,p,bank,w,meter);}
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
@@ -395,7 +445,11 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
             w.frames[caller].phase=31;w.frames[next]=frame(depth,1,tag);w.frames[next].environment=caller;w.used+=1;
         }else if(active.request==2){
             w.waiting=true;w.request=3;
-            if(!active.sliced && (s.kind==2 || s.kind==40 || (active.length!=0 && s.kind==91) || (active.record!=0 && s.kind==5))){
+            if(active.sliced && active.parameter<128){
+                bank.slice=slice_args::begin(*s,signatures.param_slice_elements[active.parameter]);
+                w.frames[caller].phase=79;
+                w.waiting=false;
+            }else if(!active.sliced && (s.kind==2 || s.kind==40 || (active.length!=0 && s.kind==91) || (active.record!=0 && s.kind==5))){
                 bank.aggregate=aggregates::begin(*s,if(active.record!=0){8}else{7});
                 w.frames[caller].phase=73;
                 w.waiting=false;
