@@ -48,17 +48,21 @@ pub fn Result<bool,errors::Error> advance(ref mut ir::Program p,ref usize[] inpu
             else{ir::record_copy(p,w.destination,w.source,w.offset)?};w.value=w.destination;w.done=true;return .ok(true);}
     return .err(errors::make(5,w.at));
 }
-// Clone adapters have no metadata request or expression child. No heap scratch.
+// Cloning needs no input cells, staging slots, or expression children.
+pub fn Result<bool,errors::Error> advance_clone(ref mut ir::Program p,ref mut State w,ref mut budget::State meter){
+    let usize[1] input=[0];var usize[1] slots=[0];
+    return advance(p,ref input,ref mut slots,w,meter);
+}
 pub fn Result<usize,errors::Error> clone(ref mut ir::Program p,ref mut State w){
     var usize fuel=budget::unlimited();
     return clone_metered(p,w,0,ref mut fuel);
 }
 pub fn Result<usize,errors::Error> clone_metered(ref mut ir::Program p,ref mut State w,usize deadline,ref mut usize fuel){
-    let usize[1] input=[0];var usize[1] slots=[0];var budget::State meter=budget::empty();
+    var budget::State meter=budget::empty();
     while(!w.done){
         discard budget::visit(fuel,deadline,w.at)?;
         let usize allowance=budget::reset(ref mut meter,w.at)?;
-        let bool done=advance(p,ref input,ref mut slots,w,ref mut meter)?;
+        let bool done=advance_clone(p,w,ref mut meter)?;
     }
     return prepared(w);
 }

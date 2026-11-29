@@ -840,6 +840,21 @@ heap. Both completed Programs returned 77. Each test process exited 0 with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T142451391936Z/receipt.json`.
 
+### Resumable inferred array copies
+
+For bare and grouped array locals, Engine declaration lowering consumes the
+terminator using the lexer snapshot from classification. It advances the
+existing clone cursor to reserve the destination and emit the array copy in
+separate steps. The new local is bound after both steps. The compile
+candidate grows from 101,536 to 101,672 accounted bytes.
+
+Windows development and /O2 verified cancellation and deadline expiry
+before binding, with no Program registered and the idle heap restored.
+The copy emission step consumed one unit of finite compile Fuel without an
+SDK allocation attempt. Both completed Programs returned 77 after changes
+to the source array. Both processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T143953521245Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

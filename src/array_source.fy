@@ -144,6 +144,10 @@ pub fn Result<usize,errors::Error> copy(ref mut ir::Program p,usize function,usi
 }
 pub fn Result<usize,errors::Error> copy_metered(ref mut ir::Program p,usize function,usize source,
     u8 tag,usize length,bool mutable,usize offset,usize deadline,ref mut usize fuel){
-    var copies::State w=copies::begin(5,source,0,0,0,function,mutable,false,offset,offset);w.element=tag;w.length=length;
+    var copies::State w=begin_copy(function,source,tag,length,mutable,offset);
     return copies::clone_metered(p,ref mut w,deadline,fuel);
+}
+pub fn copies::State begin_copy(usize function,usize source,u8 tag,usize length,bool mutable,usize offset){
+    var copies::State w=copies::begin(5,source,0,0,0,function,mutable,false,offset,offset);
+    w.element=tag;w.length=length;return w;
 }
