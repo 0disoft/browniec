@@ -544,6 +544,23 @@ The successful compile returned 77. Both native processes exited 0 with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T093506060647Z/receipt.json`.
 
+### Bounded for-loop post-clause rewind
+
+The compiler type-checks a for-loop's post clause before lowering its body.
+The Engine retains the saved code, register, and constant counts and the
+validated binding in the unpublished candidate. Each rewind step clears at
+most eight register rows and eight instruction slots (64 code bytes).
+The compiler resumes body lowering only after the rewind restores all
+three counts. The existing compile Fuel charge covers the entire rewind.
+The synchronous compiler uses the same clearing routine.
+
+Windows development and /O2 verified an eight-instruction rewind step
+with no additional compile Fuel or SDK allocation attempts. Cancellation
+and deadline expiry at that boundary left Program ID and registered bytes
+at zero and restored the idle SDK heap. The completed loop returned 77.
+Both native processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T095121931170Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

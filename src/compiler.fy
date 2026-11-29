@@ -2640,26 +2640,52 @@ fn Result<bool,errors::Error> switch_join(ref u8[] source,ref mut lexer::State s
 // Validate the post clause before the body (body locals are not visible), then
 // rewind only its appended IR. Re-emission after the body preserves source order.
 // A dead post is still type checked, but consumes no runtime registers or Fuel.
-fn Result<usize, errors::Error> checked_post(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p, ref mut locals::Table table, ref functions::Table signatures, usize expr_depth, usize structure, ref mut loops::State loop_state, usize deadline, ref mut usize fuel) {
+pub struct PostRewind { usize code; usize registers; usize constants; usize binding; }
+fn Result<PostRewind,errors::Error> prepare_post(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    usize expr_depth,usize structure,ref mut loops::State flow,usize deadline,ref mut usize fuel){
     let usize at=s.begin;
     discard metadata_budget::visit(fuel,deadline,at)?;
-    if (word_is(source,s,b"let") || word_is(source,s,b"var")) {return .err(errors::make(2,at));}
+    if(word_is(source,s,b"let") || word_is(source,s,b"var")){return .err(errors::make(2,at));}
     let usize code=p.count;
     let usize registers=p.registers;
     let usize constants=p.constant_count;
     let usize calls=p.call_count;
-    let usize post=statement(source,s,p,table,signatures,41,0,expr_depth,structure,loop_state,deadline,fuel)?;
-    if (p.call_count!=calls || !types::scalar(p.types[table.registers[post]])) {return .err(errors::make(3,at));}
+    let usize binding=statement(source,s,p,table,signatures,41,0,expr_depth,structure,flow,deadline,fuel)?;
+    if(p.call_count!=calls || !types::scalar(p.types[table.registers[binding]])){return .err(errors::make(3,at));}
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard metadata_budget::charge(fuel,(p.registers-registers)+(p.count-code)*8,at)?;
-    var usize r=registers;
-    while(r<p.registers) {p.slots[r]=false; p.types[r]=0; r+=1;}
-    // Extended instructions carry nonzero range bytes. Clear the discarded
-    // region before body emission can reuse it for ordinary scalar operations.
-    var usize discarded=code*8;let usize end=p.count*8;
-    while(discarded<end){p.code[discarded]=0;discarded+=1;}
-    p.count=code; p.registers=registers; p.constant_count=constants;
-    return .ok(post);
+    return .ok(PostRewind{.code=code,.registers=registers,.constants=constants,.binding=binding});
+}
+
+// Only this rewind may touch the unpublished IR until both ranges are clear.
+// Clear all bytes of discarded instructions before body emission reuses them.
+fn bool rewind_post_batch(ref mut ir::Program p,ref PostRewind post){
+    let usize row_stop=if(p.registers-post.registers>8){p.registers-8}else{post.registers};
+    while(p.registers>row_stop){
+        let usize row=p.registers-1;
+        p.slots[row]=false;
+        p.types[row]=0;
+        p.registers=row;
+    }
+    let usize code_stop=if(p.count-post.code>8){p.count-8}else{post.code};
+    var usize byte=p.count*8;
+    while(byte>code_stop*8){byte-=1;p.code[byte]=0;}
+    p.count=code_stop;
+    if(p.count!=post.code || p.registers!=post.registers){return false;}
+    p.constant_count=post.constants;
+    return true;
+}
+fn Result<usize,errors::Error> checked_post(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
+    usize expr_depth,usize structure,ref mut loops::State flow,usize deadline,ref mut usize fuel){
+    let PostRewind post=prepare_post(source,s,p,table,signatures,expr_depth,structure,flow,deadline,fuel)?;
+    var bool done=rewind_post_batch(p,ref post);
+    while(!done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        done=rewind_post_batch(p,ref post);
+    }
+    return .ok(post.binding);
 }
 
 fn Result<bool, errors::Error> block(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p, ref mut locals::Table table, ref functions::Table signatures, u8 result_type, usize depth, usize expr_depth, ref mut loops::State loop_state,usize deadline,ref mut usize fuel) {
@@ -3808,11 +3834,13 @@ pub struct BodyProgress {
     bool preparing; source_origins::Work origins;
     u8 aggregate_phase; struct_scan::State records; usize aggregate_cursor;
     bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
+    PostRewind post;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
         .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
-        .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0)};
+        .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
+        .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0}};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing);
@@ -4010,12 +4038,34 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(cursor.done){
         return advance_body_finish(signatures,ref mut code.body,progress,names,token,cursor,meter);
     }
+    if(cursor.request==8){
+        return advance_module_post(source,signatures,ref mut code.body,progress,token,names,flow,cursor,meter,deadline,fuel);
+    }
     if(cursor.request!=0){
         let u8 result=if(reference_calls::result(signatures,f)){12}else{record_results::context(ref code.body,f)};
         let usize completed=complete_body_child_metered(source,token,ref mut code.body,names,signatures,result,0,flow,cursor,deadline,fuel)?;
         return .ok(false);
     }
     let bool advanced=body_work::advance_limited(source,token,ref mut code.body,names,flow,cursor,meter,signatures.semantic_depth)?;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_module_post(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(work.phase!=9){
+        let body_work::Frame frame=body_work::current(cursor);
+        work.post=prepare_post(source,token,code,names,signatures,0,frame.depth,flow,deadline,fuel)?;
+        work.phase=9;
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,token.begin)?){return .ok(false);}
+    let bool done=rewind_post_batch(code,ref work.post);
+    if(done){
+        let usize binding=work.post.binding;
+        discard body_work::resume(cursor,8,binding,false)?;
+        work.phase=2;
+    }
     return .ok(false);
 }
 
