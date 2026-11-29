@@ -89,6 +89,17 @@ pub fn Result<bool,errors::Error> advance(ref programs::Program original,ref ima
     }else{return .err(errors::make(5,0));}
     return .ok(false);
 }
+// Reborrow metadata keeps its original flat price. Once the first scan
+// advances the pinned IR cursor, future batches still need fresh work room.
+pub fn Result<bool,errors::Error> advance_metered(ref programs::Program original,ref images::Image image,
+    ref mut programs::Program normalized,ref mut State w,ref mut budget::State meter,ref mut usize fuel){
+    if(w.done){return .ok(true);}
+    if(meter.last!=0){return .ok(false);}
+    if(!(w.phase==4 && canonical::reborrow_prepaid(ref w.canonical))){
+        if(!budget::prepay(fuel,0).is_ok){return .err(errors::absent(4,0));}
+    }
+    return advance(original,image,normalized,w,meter);
+}
 pub fn Result<raw::Proof,errors::Error> prepared(ref State w){
     if(!w.done){return .err(errors::make(5,0));}
     let returns::Signature signature=signature_output(ref w.signature);
@@ -144,8 +155,8 @@ pub fn Result<raw::Proof,errors::Error> inspect_until(ref programs::Program unit
         .parameters=[0;128],.results=[0;16],.origins=[0;16]};var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        let usize allowance=budget::reset_metered(ref mut meter,fuel,0)?;
-        let bool done=advance(unit,image,ref mut normalized,ref mut w,ref mut meter)?;
+        discard budget::reset(ref mut meter,0)?;
+        discard advance_metered(unit,image,ref mut normalized,ref mut w,ref mut meter,fuel)?;
     }
     return prepared(ref w);
 }

@@ -36,6 +36,8 @@ unsafe extern C fn usize bc_runtime_engine_test_freeze_position(ptr void owner,u
 unsafe extern C fn usize bc_runtime_engine_test_compile_phase(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_legacy_verifier_flow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_legacy_reborrow_cursor(ptr void owner,u32 site);
+unsafe extern C fn usize bc_runtime_engine_test_compile_fuel(ptr void owner);
+unsafe extern C fn u32 bc_runtime_engine_test_output_reborrow(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copied(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_compile_copy_bytes();
 unsafe extern C fn usize bc_runtime_engine_test_plain_compile_copy_bytes(u32 input);
@@ -1318,6 +1320,7 @@ fn Result<usize,u8> project_output(){
     discard project_output_quota(ref manifest,root,b"\"instructions\":262144",b"\"instructions\":1")?;
     discard project_output_quota(ref manifest,root,b"\"registers_per_function\":1024",b"\"registers_per_function\":1")?;
     discard project_output_quota(ref manifest,root,b"\"types\":4096",b"\"types\":1")?;
+    discard project_reborrow_fuel(ref manifest,root)?;
     discard project_output_type_batches(ref manifest,root)?;
     rejected_id(engine::compile_project_output(ref mut e,ref manifest,b"",ref omitted,65536),5);
     rejected_id(engine::compile_project_output(ref mut e,ref manifest,b"",ref wrong_entry,65536),5);
@@ -1528,6 +1531,65 @@ fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,r
     }
     unsafe{bc_runtime_engine_test_use_os_clock()};
     close(ref mut owner);
+    return .ok(0);
+}
+fn Result<usize,u8> project_reborrow_fuel(ref projects::Project manifest,ref u8[] root){
+    let usize baseline=10000000;
+    let usize price=budget::limit();
+    var usize limit=baseline;
+    var usize mode=0;
+    while(mode<3){
+        var bytes::Buffer field=bytes::empty();
+        assert(bytes::append(ref mut field,b"\"fuel\":").is_ok);
+        assert(bytes::append_usize(ref mut field,limit).is_ok);
+        let policy::Policy ceiling=output_policy_with_limit(true,b"\"fuel\":10000000",bytes::view(ref field))?;
+        let configs::RunConfig granted=run_config(ref ceiling,0)?;
+        var engine::Engine e=configured_engine(ceiling)?;
+        let Heap idle=heap();
+        let usize job=id(engine::begin_compile_project_output(ref mut e,manifest,root,ref granted,65536));
+        let engine::CompileStatus ready=prepare_compile(ref mut e,job)?;
+        let engine::CompileStatus lowered=lower_compile(ref mut e,job,ready)?;
+        var engine::CompileStatus progress=start_proof(ref mut e,job,lowered)?;
+        while(unsafe{bc_runtime_engine_test_output_reborrow(ref e as ptr void)}==0){
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            assert(compile_state(progress.state)==7 && progress.batches<8192 && progress.program==0);
+        }
+        assert(unsafe{bc_runtime_engine_test_output_reborrow(ref e as ptr void)}==1);
+        let usize initial=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+        if(mode!=0){assert(initial==price-(mode-1));}
+        let usize before=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        if(mode<2){
+            assert(compile_state(progress.state)==7 && progress.batches==before+1);
+            assert(unsafe{bc_runtime_engine_test_output_reborrow(ref e as ptr void)}==2);
+            let usize balance=initial-price;
+            var usize resumes=0;
+            while(unsafe{bc_runtime_engine_test_output_reborrow(ref e as ptr void)}==2){
+                let usize prior=progress.batches;
+                progress=compile_status(engine::step_compile(ref mut e,job))?;
+                assert(compile_state(progress.state)==7 && progress.program==0 && progress.batches==prior+1);
+                assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==balance);
+                resumes+=1;assert(resumes<=31);
+            }
+            assert(resumes>=16);
+        }
+        if(mode==0){
+            limit=baseline-initial+price;
+            let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
+            assert(compile_state(stopped.state)==4 && stopped.program==0);
+        }else{
+            let usize charged=progress.batches;
+            if(mode==1){progress=compile_status(engine::step_compile(ref mut e,job))?;}
+            assert(compile_state(progress.state)==3 && progress.program==0 && progress.batches==charged);
+            assert(progress.failure.status==4 && progress.failure.diagnostic.code.kind==4);
+            if(mode==2){assert(progress.batches==before);}
+            limit-=1;
+        }
+        assert(engine::detach_compile(ref mut e,job).is_ok);
+        assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
+        counts(ref mut e,0,0,0);same_heap(ref idle);
+        close(ref mut e);mode+=1;
+    }
     return .ok(0);
 }
 fn Result<usize,u8> project_output_fuel(ref projects::Project manifest,ref u8[] root){

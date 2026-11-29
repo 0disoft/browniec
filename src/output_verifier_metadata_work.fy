@@ -33,6 +33,10 @@ pub fn void restart(ref mut State w){
     w.list=lists::empty();w.loans=reborrows::work();
     w.function=0;w.pc=0;w.code_end=0;w.register_end=0;w.phase=0;w.done=false;
 }
+pub fn bool reborrow_prepaid(ref State w){
+    let ref reborrows::Work scan=ref w.loans;
+    return w.phase==9 && scan.pc!=0;
+}
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 fn Result<usize,errors::Error> owners(ref ir::Program p,ref statics::Sites sites,bool input){
     var usize id=0;while(id<16){

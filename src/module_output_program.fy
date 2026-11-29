@@ -97,7 +97,7 @@ unsafe extern C fn usize proof_storage_raw(ptr void candidate);
 @link_name("bc_runtime_engine_begin_output_proof")
 unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,u32 input);
 @link_name("bc_runtime_engine_step_output_proof")
-unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure);
+unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure,ptr mut usize fuel);
 @link_name("bc_runtime_engine_finish_output_proof")
 unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,usize copied,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
 @link_name("bc_runtime_engine_copy_output_retention")
@@ -119,9 +119,9 @@ pub fn Result<usize,diagnostics::Error> begin_proof(ref mut ordinary::Lowered lo
     let u32 status=unsafe{open_proof_raw(lowered as ptr mut void,if(input){1}else{0})};
     return if(status==0){.ok(0)}else{.err(absent(errors::make(15,0)))};
 }
-pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,ref mut budget::State meter){
+pub fn Result<bool,diagnostics::Error> advance_proof(ref sources::Snapshot snapshot,ref mut ordinary::Lowered lowered,ref mut budget::State meter,ref mut usize fuel){
     var diagnostics::Error failure=absent(errors::absent(5,0));
-    let u32 status=unsafe{step_proof_raw(lowered as ptr mut void,snapshot as ptr void,meter as ptr mut void,ref mut failure as ptr mut void)};
+    let u32 status=unsafe{step_proof_raw(lowered as ptr mut void,snapshot as ptr void,meter as ptr mut void,ref mut failure as ptr mut void,fuel as ptr mut usize)};
     return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
 pub fn Result<usize,diagnostics::Error> begin_retention(ref mut vec::Vec<Program> outgoing,usize deadline,ref mut usize fuel){
@@ -149,9 +149,9 @@ pub fn Result<usize,diagnostics::Error> finish_proof(ref sources::Snapshot snaps
 }
 fn u32 advance_proof_inner(ref candidates::Program code,ref vec::Vec<images::Image> storage,
     ref mut proof_work::State state,ref mut candidates::Program normalized,ref sources::Snapshot snapshot,
-    ref mut budget::State meter,ref mut diagnostics::Error failure){
+    ref mut budget::State meter,ref mut diagnostics::Error failure,ref mut usize fuel){
     if(vec::len<images::Image>(storage)!=1){*failure=absent(errors::absent(5,0));return 2;}
-    return switch(proof_work::advance(code,vec::at<images::Image>(storage,0),normalized,state,meter)){
+    return switch(proof_work::advance_metered(code,vec::at<images::Image>(storage,0),normalized,state,meter,fuel)){
         case .ok(done):{if(done){1}else{0}}case .err(e):{*failure=proof_error(snapshot,code,e);2}
     };
 }
@@ -188,7 +188,8 @@ fn void retain_proof_advance_binding(ref sources::Snapshot snapshot,ref vec::Vec
     let candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     var budget::State meter=budget::empty();
     var diagnostics::Error failure=absent(errors::absent(5,0));
-    unsafe{binding_raw(61)};discard advance_proof_inner(ref code,storage,state,normalized,snapshot,ref mut meter,ref mut failure);
+    var usize fuel=budget::unlimited();
+    unsafe{binding_raw(61)};discard advance_proof_inner(ref code,storage,state,normalized,snapshot,ref mut meter,ref mut failure,ref mut fuel);
 }
 fn void retain_proof_finish_binding(ref sources::Snapshot snapshot,ref mut vec::Vec<images::Image> storage,ref proof_work::Pending work){
     let candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};

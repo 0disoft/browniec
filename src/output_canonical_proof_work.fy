@@ -64,6 +64,9 @@ fn tasks::Request request(ref flow::State w){return tasks::Request{.function=w.f
 fn bool used(ref flow::State w,usize call){return w.calls[call];}
 fn usize live(ref tasks::State w){return w.output;}
 fn usize[16] roots(ref references::State w){return w.roots;}
+pub fn bool reborrow_prepaid(ref State w){
+    return w.phase==3 && metadata::reborrow_prepaid(ref w.metadata);
+}
 pub fn layouts::Plan layout(ref State w){return record_plan(ref w.metadata);}
 pub fn Result<bool,errors::Error> advance(ref programs::Program unit,ref images::Image image,
     ref mut State w,ref mut budget::State meter){

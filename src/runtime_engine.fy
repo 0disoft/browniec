@@ -2080,10 +2080,11 @@ fn u32 step_compile_proof(ref mut Meta m,ref mut CompileWork job,ref modules::In
     ref mut vec::Vec<programs::Lowered> candidate){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     if(!images::freeze_done(ref job.freeze)){return step_compile_freeze(m,job,lowered);}
-    if(!metadata_budget::prepay(ref mut job.fuel,0).is_ok){return compile_fuel_exhausted(m);}
+    let bool output=job.output_mode!=0;
+    if(!output && !metadata_budget::prepay(ref mut job.fuel,0).is_ok){return compile_fuel_exhausted(m);}
     var metadata_budget::State meter=metadata_budget::empty();
-    let Result<bool,diagnostics::Error> advanced=if(job.output_mode!=0){output_programs::advance_proof(
-        modules::snapshot(index),lowered,ref mut meter)}else{programs::advance_proof(index,lowered,ref mut meter)};
+    let Result<bool,diagnostics::Error> advanced=if(output){output_programs::advance_proof(
+        modules::snapshot(index),lowered,ref mut meter,ref mut job.fuel)}else{programs::advance_proof(index,lowered,ref mut meter)};
     job.batches+=meter.stages;
     switch(advanced){
         case .ok(done):{if(done){job.state=8;}}

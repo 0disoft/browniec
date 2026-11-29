@@ -135,10 +135,10 @@ uint32_t bc_runtime_engine_begin_output_proof(void *raw,uint32_t input){
  work->f_11.f_3=1;
  return 0;
 }
-uint32_t bc_runtime_engine_step_output_proof(void *raw,const void *snapshot,void *meter,void *failure){
+uint32_t bc_runtime_engine_step_output_proof(void *raw,const void *snapshot,void *meter,void *failure,uintptr_t *fuel){
  bc_compile_candidate *work=raw;
  bc_compile_output_proof *proof=work->f_11.f_0;
- return B61(&work->f_0,&work->f_10,&proof->f_0,&proof->f_1,snapshot,meter,failure);
+ return B61(&work->f_0,&work->f_10,&proof->f_0,&proof->f_1,snapshot,meter,failure,fuel);
 }
 typedef __typeof__(((bc_engine_program *)0)->f_5) bc_output_program_vector;
 typedef __typeof__(((bc_compile_candidate *)0)->f_10) bc_output_image_vector;

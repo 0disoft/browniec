@@ -108,7 +108,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(59,1)==arg(61,1)==arg(62,1)==c['compileProofImageType']
     assert arg(62,6)==field_type(c['programType'],5)==field_type(c['engineType'],13)
     assert all(arg(n,i)==arg(62,6) for n,i in [(3,5),(8,12),(42,5),(45,4),(55,5),(56,4)])
-    for binding, index in [(49,15),(59,5)]:
+    for binding, index in [(49,15),(59,5),(61,7)]:
         parameter=decl(binding).split('(',1)[1].split(')',1)[0].split(',')[index]
         assert re.fullmatch(r'\s*uintptr_t\s*\*\s*fy_l_\d+\s*',parameter), parameter
     assert arg(59,0)==field_type(c['compileCandidateType'],1)

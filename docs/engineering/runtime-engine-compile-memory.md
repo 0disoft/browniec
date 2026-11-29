@@ -917,10 +917,11 @@ sites. The synchronous verifier shares these checks and keeps its existing
 deadlines and visitation order. CFG verification uses the forest only after
 both passes finish.
 
-Metered proof keeps the existing 4,096 Fuel charge per advance. A pass over
-N instructions now uses ceil(N/16) scan advances and 16 site advances instead
-of one metadata advance. At the 256-instruction limit this adds 126,976
-compile Fuel to metered proof. Guest execution Fuel is unaffected.
+A pass over N instructions uses ceil(N/16) scan advances and 16 site
+advances. Metered proof charges the original 4,096 compile Fuel when the
+pass starts. The Engine and synchronous output compiler share this charge
+rule. Each continuation still uses a fresh work allowance, and the next
+proof phase requires its own Fuel.
 
 Windows development and /O2 advanced the scan from instruction 16 and the
 site cursor from site 1 without SDK allocations. The cancellation and expiry
@@ -928,6 +929,14 @@ cases registered no Program and restored the idle heap. The completed
 reborrow fixture returned 77, and both processes exited with zero live SDK
 allocations. Local receipt:
 `build/runtime-engine/20261129T045249781625Z/receipt.json`.
+
+Windows development and /O2 verified the metered Engine path at the
+reborrow boundary. With 4,096 compile Fuel remaining, the full pass finished
+with zero remaining. With 4,095, the first advance failed before visiting
+any instruction. The exact-budget job stopped at the following proof phase,
+and both rejected jobs refunded their working memory without registering a
+Program. Both processes exited 0 with zero live SDK allocations. Local
+receipt: `build/runtime-engine/20261129T050339607999Z/receipt.json`.
 
 ## Engine-owned project compile
 
