@@ -908,6 +908,27 @@ The successful scalar CALL returned 77. Both native processes exited 0 with
 zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T043650714176Z/receipt.json`.
 
+### Resumable reborrow metadata verification
+
+The staged canonical and legacy verifiers collect reborrow definitions in
+batches of at most 16 instruction headers. Each subsequent advance validates
+one site's parent chain and computes its creation order against at most 16
+sites. The synchronous verifier shares these checks and keeps its existing
+deadlines and visitation order. CFG verification uses the forest only after
+both passes finish.
+
+Metered proof keeps the existing 4,096 Fuel charge per advance. A pass over
+N instructions now uses ceil(N/16) scan advances and 16 site advances instead
+of one metadata advance. At the 256-instruction limit this adds 126,976
+compile Fuel to metered proof. Guest execution Fuel is unaffected.
+
+Windows development and /O2 advanced the scan from instruction 16 and the
+site cursor from site 1 without SDK allocations. The cancellation and expiry
+cases registered no Program and restored the idle heap. The completed
+reborrow fixture returned 77, and both processes exited with zero live SDK
+allocations. Local receipt:
+`build/runtime-engine/20261129T045249781625Z/receipt.json`.
+
 ## Engine-owned project compile
 
 The private Engine starts ordinary and input-only project jobs from the

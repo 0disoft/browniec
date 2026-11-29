@@ -2,6 +2,7 @@ module slice_reborrow_ir;
 import ir as ir;
 import errors as errors;
 import runtime_clock as clock;
+import metadata_budget as budget;
 import register_set as registers;
 import slice_verifier as slices;
 import std::num as num;
@@ -27,20 +28,44 @@ fn usize function(ref ir::Program p,usize site) {
     let usize root=p.slice_roots[site] as usize;
     return if(root!=0){p.array_functions[root-1] as usize}else{(p.slice_functions[site] as usize)-1};
 }
+pub struct Work { Sites sites; usize[16] begins; usize function; usize pc; usize site; }
+pub fn Work work(){return Work{.sites=empty(),.begins=[256;16],.function=0,.pc=0,.site=0};}
+fn Result<usize,errors::Error> collect(ref ir::Program p,ref mut Work w,usize pc,usize f){
+    if(p.code[pc*8]==61) {
+        let usize child=p.code[pc*8+1] as usize;let usize parent=p.code[pc*8+2] as usize;
+        if(!compatible(p,child,parent) || w.sites.parents[child]!=16 || function(p,child)!=f) { return .err(errors::make(5,pc)); }
+        w.sites.parents[child]=parent;w.begins[child]=pc;w.sites.count+=1;
+    }
+    return .ok(pc);
+}
+fn Result<usize,errors::Error> finish_site(ref ir::Program p,ref mut Work w,usize site){
+    if(p.slice_roots[site]==0 && ir::exclusive(p,site) && p.slice_origins[site] as usize!=site+1 && w.sites.parents[site]==16) { return .err(errors::make(5,0)); }
+    var usize cursor=site;var usize steps=0;
+    while(w.sites.parents[cursor]!=16) {
+        cursor=w.sites.parents[cursor];steps+=1;
+        if(steps>=16) { return .err(errors::make(5,0)); }
+    }
+    // Creation rank is immutable, independent of site allocation order.
+    // Together with the live word it uniquely determines the pending stack.
+    if(w.begins[site]!=256) {
+        var usize other=0;let usize one=1;
+        while(other<16) {
+            if(w.begins[other]!=256 && w.begins[other]>w.begins[site]) { w.sites.newer[site]|=one<<other; }
+            other+=1;
+        }
+    }
+    return .ok(site);
+}
 pub fn Result<Sites,errors::Error> metadata(ref ir::Program p) {
     return metadata_until(p,0);
 }
 pub fn Result<Sites,errors::Error> metadata_until(ref ir::Program p,usize deadline) {
-    var Sites sites=empty();var usize[16] begins=[256;16];var usize f=0;
+    var Work w=work();var usize f=0;
     while(f<p.function_count) {
         var usize pc=p.starts[f];
         while(pc<p.ends[f]) {
             if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-            if(p.code[pc*8]==61) {
-                let usize child=p.code[pc*8+1] as usize;let usize parent=p.code[pc*8+2] as usize;
-                if(!compatible(p,child,parent) || sites.parents[child]!=16 || function(p,child)!=f) { return .err(errors::make(5,pc)); }
-                sites.parents[child]=parent;begins[child]=pc;sites.count+=1;
-            }
+            discard collect(p,ref mut w,pc,f)?;
             pc+=1;
         }
         f+=1;
@@ -48,25 +73,33 @@ pub fn Result<Sites,errors::Error> metadata_until(ref ir::Program p,usize deadli
     var usize site=0;
     while(site<16) {
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        if(p.slice_roots[site]==0 && ir::exclusive(p,site) && p.slice_origins[site] as usize!=site+1 && sites.parents[site]==16) { return .err(errors::make(5,0)); }
-        var usize cursor=site;var usize steps=0;
-        while(sites.parents[cursor]!=16) {
-            cursor=sites.parents[cursor];steps+=1;
-            if(steps>=16) { return .err(errors::make(5,0)); }
-        }
-        // Creation rank is immutable, independent of site allocation order.
-        // Together with the live word it uniquely determines the pending stack.
-        if(begins[site]!=256) {
-            var usize other=0;let usize one=1;
-            while(other<16) {
-                if(begins[other]!=256 && begins[other]>begins[site]) { sites.newer[site]|=one<<other; }
-                other+=1;
-            }
-        }
+        discard finish_site(p,ref mut w,site)?;
         site+=1;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    return .ok(sites);
+    return .ok(w.sites);
+}
+
+// The owning proof has already checked function boundaries and the slice
+// table. Pin that same IR through both passes. Publish only the complete forest.
+pub fn Result<bool,errors::Error> advance_metadata(ref ir::Program p,ref mut Work w,ref mut budget::State meter){
+    if(w.site==16){return .ok(true);}
+    if(!budget::admit(meter,4096,w.pc)?){return .ok(false);}
+    if(w.pc<p.count){
+        let usize stop=if(w.pc+16<p.count){w.pc+16}else{p.count};
+        while(w.pc<stop){
+            let usize pc=w.pc;
+            if(pc==p.ends[w.function]){w.function+=1;}
+            let usize function=w.function;
+            discard collect(p,w,pc,function)?;
+            w.pc+=1;
+        }
+        return .ok(false);
+    }
+    let usize site=w.site;
+    discard finish_site(p,w,site)?;
+    w.site+=1;
+    return .ok(w.site==16);
 }
 
 // Construction reserves shape only. Independent metadata/flow proof is required.

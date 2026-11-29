@@ -56,7 +56,7 @@ pub fn void seed_plain(ref mut State w,bool input,bool references){
 fn records::Prepared shapes(ref metadata::State w){let ref record_work::State records=ref w.records;return records.result;}
 fn layouts::Plan record_plan(ref metadata::State w){let ref record_work::State records=ref w.records;
     let ref layout_work::State layout=ref records.layout;return layout.plan;}
-fn loans::Sites forest(ref metadata::State w){return w.loans;}
+fn loans::Sites forest(ref metadata::State w){let ref loans::Work scan=ref w.loans;return scan.sites;}
 fn static_ir::Sites catalog(ref sites::State w){return w.result;}
 fn bool requested(ref flow::State w){return w.task!=0 && !w.approved;}
 fn tasks::Request request(ref flow::State w){return tasks::Request{.function=w.function,.pc=w.pc,

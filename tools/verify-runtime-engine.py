@@ -114,8 +114,8 @@ def source_copy(path):
         if path.name == 'slice_parameters.fy':
             stages = [('        let usize encoded = p.slice_parameters[r] as usize;', 12)]
         else:
-            stages = [('            if(p.code[pc*8]==61) {', 13),
-                      ('        var usize cursor=site;var usize steps=0;', 14)]
+            stages = [('            discard collect(p,ref mut w,pc,f)?;', 13),
+                      ('        discard finish_site(p,ref mut w,site)?;', 14)]
         start = text.index(' metadata_until(ref ')
         end = text.index('\n}', start)
         head, body, tail = text[:start], text[start:end], text[end:]

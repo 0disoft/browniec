@@ -20,17 +20,17 @@ import metadata_budget as budget;
 // Canonical output metadata, in the raw verifier's exact order. The owning
 // parent pins the Program/Sites. No CFG or executable admission is published.
 // Remaining scalar parameter/result passes visit <=128 registers, <=16 sites
-// or <=256 PCs plus two sixteen-site scans, each in its own fresh stage.
+// each in its own fresh stage. Reborrow metadata has its own scan cursor.
 pub struct State {
     lists::State list; records::State records; copies::State copy;
-    reborrows::Sites loans; usize function; usize pc; usize code_end; usize register_end;
+    reborrows::Work loans; usize function; usize pc; usize code_end; usize register_end;
     u8 phase; bool input; bool done;
 }
 pub fn State empty(bool input){return State{.list=lists::empty(),.records=records::empty(),.copy=copies::empty(),
-    .loans=reborrows::Sites{.parents=[16;16],.newer=[0;16],.count=0},
+    .loans=reborrows::work(),
     .function=0,.pc=0,.code_end=0,.register_end=0,.phase=0,.input=input,.done=false};}
 pub fn void restart(ref mut State w){
-    w.list=lists::empty();
+    w.list=lists::empty();w.loans=reborrows::work();
     w.function=0;w.pc=0;w.code_end=0;w.register_end=0;w.phase=0;w.done=false;
 }
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
@@ -85,6 +85,10 @@ pub fn Result<bool,errors::Error> advance(ref ir::Program p,ref statics::Sites s
         let bool done=copies::advance(p,ref plan,ref mut w.copy,meter)?;
         if(done){w.pc+=1;w.phase=6;}return .ok(false);
     }
+    if(w.phase==9){
+        let bool done=reborrows::advance_metadata(p,ref mut w.loans,meter)?;
+        if(done){w.phase=10;}return .ok(false);
+    }
     if(!budget::admit(meter,4096,w.pc)?){return .ok(false);}
     if(w.phase==0){
         if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
@@ -95,7 +99,6 @@ pub fn Result<bool,errors::Error> advance(ref ir::Program p,ref statics::Sites s
     else if(w.phase==5){let usize checked=partition(p,sites,w)?;}
     else if(w.phase==6){let usize checked=copy_header(p,w)?;}
     else if(w.phase==8){let usize checked=if(w.input){slice_parameters::metadata_input(p)?}else{slice_parameters::metadata(p)?};w.phase=9;}
-    else if(w.phase==9){let reborrows::Sites loans=reborrows::metadata(p)?;w.loans=loans;w.phase=10;}
     else if(w.phase==10){let usize checked=array_parameters::metadata(p)?;w.phase=11;}
     else if(w.phase==11){let usize checked=struct_parameters::metadata(p)?;w.phase=12;}
     else if(w.phase==12){let usize checked=array_results::metadata(p)?;w.phase=13;}

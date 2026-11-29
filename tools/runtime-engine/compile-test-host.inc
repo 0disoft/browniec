@@ -34,6 +34,17 @@ uint32_t bc_runtime_engine_test_legacy_verifier_flow(const void *raw){
     return proof->f_13 && proof->f_9==5;
 }
 
+uintptr_t bc_runtime_engine_test_legacy_reborrow_cursor(const void *raw,uint32_t site){
+    const bc_engine *e=raw;
+    assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1 && e->f_11.f_3==1);
+    const bc_compile_work *job=e->f_9.f_0;
+    const bc_compile_candidate *candidate=e->f_11.f_0;
+    assert(job->f_1==7 && candidate->f_9.f_3==1);
+    const bc_compile_proof *proof=candidate->f_9.f_0;
+    if(!proof->f_13 || proof->f_9!=3 || proof->f_2.f_8!=9)return 0;
+    return site?proof->f_2.f_3.f_4:proof->f_2.f_3.f_3;
+}
+
 uintptr_t bc_runtime_engine_test_compile_copied(const void *raw){
     const bc_engine *e=raw;
     assert(bc_runtime_engine_control_access(raw)==0 && e->f_9.f_3==1);
