@@ -621,8 +621,8 @@ whole operand and delimiter have been checked.
 
 The Windows candidate grows from 62,752 to 99,216 bytes. The existing
 candidate reservation charges all 36,464 additional bytes up front.
-Validation before the loop body, grouped assignment targets, legacy
-operand children, and the synchronous compiler still lower synchronously.
+Grouped assignment targets, legacy operand children, and the synchronous
+compiler lower synchronously.
 
 Windows development and /O2 verified one replay operand advance with zero
 SDK allocation attempts and one unit of Fuel on the finite-budget path.
@@ -630,6 +630,24 @@ Cancellation and deadline expiry at the same operand boundary returned
 all compile storage without registering a Program. The completed loop
 returned 77. Both processes exited 0 with zero live SDK allocations.
 Local receipt: `build/runtime-engine/20261129T111256357138Z/receipt.json`.
+
+### Resumable for-loop post-clause validation
+
+With a deadline or finite compile Fuel, the Engine uses the same scalar
+assignment cursor to check the post clause before entering the loop body.
+The candidate records the original CALL count alongside its existing IR
+watermarks. The completed check rejects CALLs even when the body cannot
+reach the post clause, charges the existing rewind cost once, and then
+clears the temporary IR in batches. Body lowering starts after the rewind.
+The cursor and expression bank are reused for replay. The Windows compile
+candidate adds eight accounted bytes for the CALL watermark.
+
+Windows development and /O2 verified a single operand advance without SDK
+allocation attempts and with one Fuel unit charged under a finite budget.
+Cancellation and deadline expiry during validation registered no Program and
+returned the compile storage. A CALL in an unreachable post was rejected.
+The valid loop returned 77, and both processes exited 0 with zero live SDK
+allocations. Local receipt: `build/runtime-engine/20261129T112347927976Z/receipt.json`.
 
 ### Bounded implicit void returns
 

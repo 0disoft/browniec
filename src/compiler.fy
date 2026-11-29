@@ -2652,22 +2652,27 @@ fn Result<bool,errors::Error> switch_join(ref u8[] source,ref mut lexer::State s
 // Validate the post clause before the body (body locals are not visible), then
 // rewind only its appended IR. Re-emission after the body preserves source order.
 // A dead post is still type checked, but consumes no runtime registers or Fuel.
-pub struct PostRewind { usize code; usize registers; usize constants; usize binding; }
+pub struct PostRewind { usize code; usize registers; usize constants; usize binding; usize calls; }
+fn PostRewind post_start(ref ir::Program p){
+    return PostRewind{.code=p.count,.registers=p.registers,.constants=p.constant_count,.binding=0,.calls=p.call_count};
+}
+fn Result<usize,errors::Error> check_lowered_post(ref ir::Program p,ref locals::Table names,
+    ref PostRewind saved,usize binding,usize at,usize deadline,ref mut usize fuel){
+    if(p.call_count!=saved.calls || !types::scalar(p.types[names.registers[binding]])){return .err(errors::make(3,at));}
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return metadata_budget::charge(fuel,(p.registers-saved.registers)+(p.count-saved.code)*8,at);
+}
 fn Result<PostRewind,errors::Error> prepare_post(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
     usize expr_depth,usize structure,ref mut loops::State flow,usize deadline,ref mut usize fuel){
     let usize at=s.begin;
     discard metadata_budget::visit(fuel,deadline,at)?;
     if(word_is(source,s,b"let") || word_is(source,s,b"var")){return .err(errors::make(2,at));}
-    let usize code=p.count;
-    let usize registers=p.registers;
-    let usize constants=p.constant_count;
-    let usize calls=p.call_count;
+    var PostRewind saved=post_start(p);
     let usize binding=statement(source,s,p,table,signatures,41,0,expr_depth,structure,flow,deadline,fuel)?;
-    if(p.call_count!=calls || !types::scalar(p.types[table.registers[binding]])){return .err(errors::make(3,at));}
-    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard metadata_budget::charge(fuel,(p.registers-registers)+(p.count-code)*8,at)?;
-    return .ok(PostRewind{.code=code,.registers=registers,.constants=constants,.binding=binding});
+    discard check_lowered_post(p,table,ref saved,binding,at,deadline,fuel)?;
+    saved.binding=binding;
+    return .ok(saved);
 }
 
 // Only this rewind may touch the unpublished IR until both ranges are clear.
@@ -3865,7 +3870,7 @@ pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
         .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
         .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
-        .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0},
+        .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
         .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
             .binding=0,.old=0,.token=lexer::empty(),.operand=expression_work::begin(0,1,0)}};
 }
@@ -3918,7 +3923,9 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     let literal_collection::Index unused=literal_collection::empty();
     let ref literal_collection::Index literals=if(references){ref collection.result}else{ref unused};
     if(progress.phase==0){scan.result.output=output;}
-    return switch(if(cursor.request==9){
+    return switch(if(cursor.request==8){
+        advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
+    }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
     }else{
         advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
@@ -4103,6 +4110,11 @@ fn Result<bool,errors::Error> advance_module_post(ref u8[] source,ref functions:
         work.phase=9;
         return .ok(false);
     }
+    return advance_post_rewind(code,work,token,cursor,meter);
+}
+
+fn Result<bool,errors::Error> advance_post_rewind(ref mut ir::Program code,ref mut BodyProgress work,
+    ref lexer::State token,ref mut body_work::State cursor,ref mut metadata_budget::State meter){
     if(!metadata_budget::admit(meter,4096,token.begin)?){return .ok(false);}
     let bool done=rewind_post_batch(code,ref work.post);
     if(done){
@@ -4111,6 +4123,42 @@ fn Result<bool,errors::Error> advance_module_post(ref u8[] source,ref functions:
         work.phase=2;
     }
     return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(work.phase==9){return advance_post_rewind(code,work,token,cursor,meter);}
+    if(work.phase>=13){
+        if(!advance_post_assignment(source,signatures,code,work,names,flow,cursor,bank,meter,deadline,fuel)?){return .ok(false);}
+        let usize binding=work.replay.binding;
+        discard check_lowered_post(code,names,ref work.post,binding,token.begin,deadline,fuel)?;
+        work.post.binding=binding;
+        *token=work.replay.token;
+        work.phase=9;
+        return .ok(false);
+    }
+    let usize binding=post_assignment_binding(source,token,names,deadline,*fuel);
+    if(binding==64){return advance_module_post(source,signatures,code,work,token,names,flow,cursor,meter,deadline,fuel);}
+    discard metadata_budget::visit(fuel,deadline,token.begin)?;
+    work.post=post_start(code);
+    begin_post_assignment(work,cursor,*token,binding);
+    return .ok(false);
+}
+
+fn usize post_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names,usize deadline,usize fuel){
+    if(token.kind!=2 || (deadline==0 && fuel==metadata_budget::unlimited()) ||
+        locals::reserved(source[token.begin..token.end])){return 64;}
+    let usize binding=locals::find(source,names,token.begin,token.end);
+    return if(binding<64 && names.mutable[binding] && names.registers[binding]<128){binding}else{64};
+}
+
+fn void begin_post_assignment(ref mut BodyProgress work,ref mut body_work::State cursor,lexer::State token,usize binding){
+    work.replay.binding=binding;
+    work.replay.token=token;
+    body_work::start_token(cursor,ref token);
+    work.phase=13;
 }
 
 fn Result<bool,errors::Error> advance_module_post_token(ref u8[] source,ref functions::Table signatures,
@@ -4133,21 +4181,18 @@ fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref fun
     ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
     ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase>12){
-        return advance_post_assignment(source,signatures,code,work,names,flow,cursor,bank,meter,deadline,fuel);
+        if(!advance_post_assignment(source,signatures,code,work,names,flow,cursor,bank,meter,deadline,fuel)?){return .ok(false);}
+        let usize binding=work.replay.binding;
+        return finish_post_replay(work,cursor,binding,deadline);
     }
     if(!advance_module_post_token(source,signatures,work,cursor,meter,deadline,fuel)?){return .ok(false);}
     // Validation already ran before the loop body. Only a named scalar
     // assignment uses this continuation. Other forms keep their original parser.
     let lexer::State post=lexer_work::prepared(ref cursor.token)?;
-    if(post.kind==2 && (deadline!=0 || *fuel!=metadata_budget::unlimited())){
-        let usize binding=locals::find(source,names,post.begin,post.end);
-        if(binding<64 && names.mutable[binding] && names.registers[binding]<128){
-            work.replay.binding=binding;
-            work.replay.token=post;
-            body_work::start_token(cursor,ref post);
-            work.phase=13;
-            return .ok(false);
-        }
+    let usize binding=post_assignment_binding(source,ref post,names,deadline,*fuel);
+    if(binding!=64){
+        begin_post_assignment(work,cursor,post,binding);
+        return .ok(false);
     }
     return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,deadline,fuel);
 }
@@ -4183,6 +4228,8 @@ fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functi
     let usize at=replay.token.begin;
     if(!body_work::advance_token(source,ref mut replay.token,cursor,meter)?){return .ok(false);}
     if(phase==13){
+        // A name followed by '(' is a call statement, forbidden in a for header.
+        if(replay.token.kind==40){return .err(errors::make(3,at));}
         let ScalarStore store=scalar_store(replay.token,code,names.registers[replay.binding],at)?;
         replay.store=store;
         body_work::start_token(cursor,ref replay.token);
@@ -4199,8 +4246,7 @@ fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functi
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     let usize value=expression_work::prepared(ref replay.operand)?;
     discard emit_scalar_store(code,ref replay.store,replay.old,value)?;
-    let usize binding=replay.binding;
-    return finish_post_replay(work,cursor,binding,deadline);
+    return .ok(true);
 }
 
 fn Result<bool,errors::Error> advance_post_operand(ref u8[] source,ref functions::Table signatures,

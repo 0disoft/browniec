@@ -51,7 +51,7 @@ unsafe extern C fn usize bc_runtime_engine_test_loop_patch_cursor(ptr void owner
 unsafe extern C fn usize bc_runtime_engine_test_body_bindings(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_post_rewind(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_body_token_visits(ptr void owner,u8 phase);
-unsafe extern C fn usize bc_runtime_engine_test_post_operand_visits(ptr void owner);
+unsafe extern C fn usize bc_runtime_engine_test_post_operand_visits(ptr void owner,u8 request);
 unsafe extern C fn usize bc_runtime_engine_test_body_finish_cursor(ptr void owner);
 unsafe extern C fn usize bc_runtime_engine_test_aggregate_cursor(ptr void owner,u8 phase);
 unsafe extern C fn usize bc_runtime_engine_test_origin_cursor(ptr void owner);
@@ -1016,7 +1016,7 @@ fn Result<usize,u8> pending_body_token_scan(bool replay){
     unsafe{bc_runtime_engine_test_use_os_clock()};
     return .ok(0);
 }
-fn Result<usize,u8> pending_post_operand(){
+fn Result<usize,u8> pending_post_operand(u8 request){
     let ref u8[] source=b"module app;pub fn i32 chosen(){var i32 n=75;for(var i32 i=0;i<2;i+=(1+0+0+0+0)){n=n+1;}return n;}";
     var usize mode=0;
     while(mode<3){
@@ -1029,7 +1029,7 @@ fn Result<usize,u8> pending_post_operand(){
         let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
         var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
         var usize steps=0;
-        while(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void)}==0){
+        while(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void,request)}==0){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             steps+=1;assert(steps<1024 && compile_state(progress.state)==6 && progress.program==0);
         }
@@ -1037,7 +1037,7 @@ fn Result<usize,u8> pending_post_operand(){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void)}==2);
+        assert(unsafe{bc_runtime_engine_test_post_operand_visits(ref e as ptr void,request)}==2);
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -1067,6 +1067,27 @@ fn Result<usize,u8> pending_post_operand(){
         mode+=1;
     }
     unsafe{bc_runtime_engine_test_use_os_clock()};
+    return .ok(0);
+}
+fn Result<usize,u8> rejected_post_call(){
+    let ref u8[] source=b"module app;fn i32 next(){return 1;}pub fn i32 chosen(){for(var i32 i=0;false;i=next()){return 1;}return 77;}";
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};
+    let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
+    var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+    var usize steps=0;
+    while(compile_state(progress.state)==6){
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        steps+=1;assert(steps<1024 && progress.program==0);
+    }
+    assert(compile_state(progress.state)==3 && progress.failure.status==4 && progress.failure.diagnostic.code.kind==3);
+    let memory::Observation released=retained(ref e);
+    assert(released.compile_source_bytes==0 && released.program_bytes==0);
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    counts(ref mut e,0,0,0);same_heap(ref idle);
+    close(ref mut e);
     return .ok(0);
 }
 fn Result<usize,u8> pending_void_body_finish(){
@@ -3058,7 +3079,9 @@ pub fn void run(){
     assert(pending_post_rewind().is_ok);same_heap(ref before);
     assert(pending_body_token_scan(false).is_ok);same_heap(ref before);
     assert(pending_body_token_scan(true).is_ok);same_heap(ref before);
-    assert(pending_post_operand().is_ok);same_heap(ref before);
+    assert(pending_post_operand(8).is_ok);same_heap(ref before);
+    assert(pending_post_operand(9).is_ok);same_heap(ref before);
+    assert(rejected_post_call().is_ok);same_heap(ref before);
     assert(pending_void_body_finish().is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);
