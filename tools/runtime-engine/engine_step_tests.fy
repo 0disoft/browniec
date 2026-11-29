@@ -3105,6 +3105,8 @@ fn void initializer_probes(ref Heap before){
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep array projection classification pending across several Engine steps */ 77,0];return a[0];}",25).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let a=[ /* keep repeat separator classification pending across several Engine steps */ 77;2];return a[1];}",26).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn i32[2] prices(i32 n){return [n,0];}pub fn i32 chosen(){let a=prices( /* keep named array call classification pending across several Engine steps */ 77);let copy=a;return copy[0];}",28).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let p=(b\"M\")[ /* keep the reference range classification pending across several Engine steps */ ..];return p[0] as i32;}",29).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn ref u8[] tail(ref u8[] p){return p[1..];}pub fn i32 chosen(){let p=tail( /* keep the reference call classification pending across several Engine steps */ ref b\"!M\");return p[0] as i32;}",29).is_ok);same_heap(before);
 }
 
 pub fn void run(){

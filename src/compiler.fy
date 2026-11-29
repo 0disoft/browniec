@@ -3259,8 +3259,10 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         w.phase=23;
         return .ok(0);
     }
-    if(w.phase==23){
-        let reference_inference::Shape view=reference_inference::inspect(source,s,p,names,signatures)?;
+    if(w.phase==23){bank.reference=reference_inference::begin(*s);w.phase=29;return .ok(0);}
+    if(w.phase==29){
+        if(!reference_inference::advance(source,p,names,signatures,ref mut bank.reference,meter)?){return .ok(0);}
+        let reference_inference::Shape view=reference_inference::prepared(ref bank.reference)?;
         if(view.kind!=0){
             let usize value=inferred_reference(source,s,p,names,signatures,name,view,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
             return semantic_work::resume(w,4,value,false);

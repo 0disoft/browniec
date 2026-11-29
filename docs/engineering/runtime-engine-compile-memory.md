@@ -806,6 +806,23 @@ Program copied the array into a second local and returned 77. Both processes
 exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T134939571272Z/receipt.json`.
 
+### Resumable reference initializer classification
+
+Reference classification now retains private token, name lookup and grouping
+state across Engine steps. A token stage advances up to 16 scan transitions
+and a name comparison stage reads up to 64 bytes. Range lookahead continues
+from the outer two dots to the closing bracket. The original initializer
+token stays pinned until existing reference lowering starts. The compile
+candidate grows from 100,312 to 101,264 accounted bytes.
+
+Windows development and /O2 paused inside both a grouped byte-view range
+and a reference-returning call's argument scan. One dispatch advanced 16
+transitions for one unit of finite compile Fuel without an SDK allocation
+attempt. Cancellation and expiry registered no Program and restored the idle
+heap. Both completed Programs returned 77. Each test process exited 0 with
+zero live SDK allocations. Local receipt:
+`build/runtime-engine/20261129T140701652574Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by
