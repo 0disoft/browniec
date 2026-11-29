@@ -17,10 +17,10 @@ const u8 snapshot_phase=12;
 pub struct State {
     runtime::Runtime planned; runtime::Call call; writers::State writer;
     slices::Arguments moved; slices::Ticket[8] resumed; slices::Ticket[8] inputs;
-    bool[8] restored; owners::Token[16] roots; usize roots_count; bool roots_invalid;
+    bool[8] restored; owners::Token[16] roots; usize[16] root_slots; usize roots_count; bool roots_invalid;
     owners::View selected_view; slices::Ticket selected; slices::Ticket issued;
     usize capacity; usize fuel; usize result_depth; usize index; usize count;
-    usize ended; usize closed; usize dropped; usize root_index; usize slot; usize pool_changes; usize owner_changes;
+    usize ended; usize closed; usize dropped; usize root_index; usize root_pending; usize pool_changes; usize owner_changes;
     bool root_checked; bool reclaiming; bool drop; bool exclusive; bool active; bool done;
     u8 mode; u8 phase; runtime::Returned returned;
 }
@@ -30,9 +30,9 @@ fn runtime::Call empty_call(){return runtime::Call{.captures=[runtime::capture(n
     .issued=[none();8],.before=[none();16],.contract=runtime::Contract{.tags=[0;8],.arity=0,.selected=0},.depth=0,.frame=0,.remaining=0,.active=false};}
 pub fn State empty(){return State{.planned=runtime::Runtime{.authority=authority::empty(),.pool=slices::empty(),.owners=owners::empty(0)},
     .call=empty_call(),.writer=writers::empty(),.moved=slices::empty_arguments(),.resumed=[none();8],.inputs=[none();8],
-    .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.roots_count=0,.roots_invalid=false,
+    .restored=[false;8],.roots=[owners::Token{.slot=0,.generation=0};16],.root_slots=[0;16],.roots_count=0,.roots_invalid=false,
     .selected_view=blank(),.selected=none(),.issued=none(),.capacity=0,.fuel=0,.result_depth=0,.index=0,.count=0,
-    .ended=0,.closed=0,.dropped=0,.root_index=0,.slot=0,.pool_changes=0,.owner_changes=0,.root_checked=false,.reclaiming=false,.drop=false,.exclusive=false,.active=false,.done=false,
+    .ended=0,.closed=0,.dropped=0,.root_index=0,.root_pending=0,.pool_changes=0,.owner_changes=0,.root_checked=false,.reclaiming=false,.drop=false,.exclusive=false,.active=false,.done=false,
     .mode=0,.phase=0,.returned=runtime::Returned{.held=runtime::Held{.issued=none(),.view=blank(),.exclusive=false,
         .close_parent=false,.drop=false,.depth=0,.frame=0,.active=false},.resumed=[none();8],.remaining=0}};}
 fn errors::Error invalid(){return errors::make(5,0);}
@@ -81,7 +81,7 @@ pub fn Result<usize,errors::Error> start_return(ref mut State w,ref runtime::Cal
     w.active=true;w.done=false;w.mode=if(borrowed){3}else{2};w.phase=snapshot_phase;w.index=0;w.count=0;
     w.capacity=capacity;w.fuel=fuel;w.call=*call;w.selected=selected;w.issued=selected;
     w.pool_changes=0;w.owner_changes=0;w.closed=0;w.dropped=0;w.drop=false;w.ended=0;w.root_index=0;w.root_checked=false;w.reclaiming=false;
-    w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
+    w.root_slots=[0;16];w.root_pending=0;w.roots_invalid=roots.len>16;w.roots_count=if(roots.len>16){16}else{roots.len};
     let usize roots_count=w.roots_count;var usize i=0;while(i<16){w.roots[i]=if(i<roots_count){roots[i]}else{owners::Token{.slot=0,.generation=0}};i+=1;}
     i=0;while(i<8){w.resumed[i]=none();w.restored[i]=false;i+=1;}
     return .ok(0);
@@ -231,7 +231,14 @@ fn Result<usize,errors::Error> readers(ref mut State w,bool borrowed){
         !same(w.call.before[i],slices::Ticket{.slot=i,.generation=entry.generation})){
         let slices::Ticket current=slices::Ticket{.slot=i,.generation=entry.generation};
         let usize closed=close_planned(w,current)?;
-    }return .ok(0);
+    }else if(borrowed && w.roots_count!=0 && entry.live && entry.view.root.slot<16){
+        // Capture surviving tickets during the existing reader sweep.
+        // After this pass no return phase installs or retargets a ticket.
+        let usize owner=entry.view.root.slot;
+        let usize one=1;
+        w.root_slots[owner]|=one<<i;
+    }
+    return .ok(0);
 }
 fn Result<usize,errors::Error> captures(ref mut State w){
     if(w.index==0){w.phase=if(w.mode==3){7}else{9};w.index=w.call.contract.arity;return .ok(0);}
@@ -302,6 +309,17 @@ fn Result<usize,errors::Error> drop_capture(ref mut State w){
         if((w.dropped&(one<<token.slot))==0){discard release_planned(w,token)?;w.dropped|=one<<token.slot;}
     }return .ok(0);
 }
+// A nonempty mask represents up to sixteen slots. Four comparisons find
+// the highest one, preserving the reverse order of the original scan.
+fn usize last_slot(usize mask){
+    var usize bits=mask;
+    var usize slot=0;
+    if(bits>=256){bits>>=8;slot+=8;}
+    if(bits>=16){bits>>=4;slot+=4;}
+    if(bits>=4){bits>>=2;slot+=2;}
+    if(bits>=2){slot+=1;}
+    return slot;
+}
 fn Result<usize,errors::Error> drop_root(ref mut State w){
     if(w.roots_invalid){return .err(invalid());}
     if(w.root_index==w.roots_count){w.phase=11;return .ok(0);}
@@ -310,13 +328,19 @@ fn Result<usize,errors::Error> drop_root(ref mut State w){
     if(!w.root_checked){
         var usize a=0;while(a<w.call.contract.arity){if(w.call.contract.tags[a]!=0 && root(token,w.call.views[a].root)){return .err(invalid());}a+=1;}
         var usize prior=0;while(prior<w.root_index){if(root(token,w.roots[prior])){return .err(invalid());}prior+=1;}
-        w.root_checked=true;w.slot=16;return .ok(0);
+        w.root_pending=if(token.slot<16){w.root_slots[token.slot]}else{0};
+        w.root_checked=true;return .ok(0);
     }
-    if(w.slot!=0){w.slot-=1;let usize slot=w.slot;
-        if(w.planned.pool.slots[slot].live && root(w.planned.pool.slots[slot].view.root,token)){
-            let slices::Ticket current=slices::Ticket{.slot=slot,.generation=w.planned.pool.slots[slot].generation};
+    if(w.root_pending!=0){
+        let usize slot=last_slot(w.root_pending);
+        let usize one=1;
+        w.root_pending^=one<<slot;
+        let slices::Slot entry=w.planned.pool.slots[slot];
+        if(entry.live && root(entry.view.root,token)){
+            let slices::Ticket current=slices::Ticket{.slot=slot,.generation=entry.generation};
             let usize closed=close_planned(w,current)?;
-        }return .ok(0);
+        }
+        return .ok(0);
     }
     discard release_planned(w,token)?;
     w.root_index+=1;w.root_checked=false;return .ok(0);

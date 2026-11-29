@@ -171,6 +171,10 @@ fn void exclusive_borrowed_nested_children_and_local_root_cleanup_match_handoff_
 fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
     var u8[64] data=[0;64];var runtime::State live=runtime::empty(64);let owners::Token root=create(ref mut live,ref mut data)?;
     let slices::Ticket parent=open(ref mut live,root,true)?;
+    // These aliases predate the CALL and survive the general reader sweep.
+    let owners::Token retained=create(ref mut live,ref mut data)?;
+    let slices::Ticket retained_reader=open(ref mut live,retained,false)?;
+    let slices::Ticket retained_alias=sub(ref mut live,retained_reader,1,3)?;
     var slices::Ticket argument=parent;
     if(capture_child){argument=child(ref mut live,parent,0,4)?;}
     let runtime::Capture[1] args=[runtime::capture(argument,capture_child,false)];
@@ -188,20 +192,24 @@ fn Result<usize,errors::Error> borrowed_checked(bool capture_child){
     let usize deferred=size(owners::release(ref mut live.runtime.owners,older,64))?;
     assert(deferred==0 && live.runtime.owners.slots[older.slot].occupied);
     let slices::Ticket extra=sub(ref mut live,local_reader,1,3)?;
-    let owners::Token[1] roots=[local];let runtime::Call receipt=call;
+    let owners::Token[2] roots=[local,retained];let runtime::Call receipt=call;
     let usize returning=work::start_return(ref mut w,ref call,leaf,ref roots,64,runtime::handoff_cost()+19,true)?;
     let usize left=drive(ref mut w,ref live,0)?;same_call(ref call,ref receipt);
     let usize verified=return_oracle(ref live,ref call,leaf,ref roots,true,ref w)?;
     // A captured caller child is replaced below the callee's CALL row.
     assert(w.result_depth==0);
-    assert(w.pool_changes==((one<<parent.slot)|(one<<local_reader.slot)|(one<<extra.slot)));
-    assert(w.owner_changes==(one<<local.slot));
+    let usize retained_slots=(one<<retained_reader.slot)|(one<<retained_alias.slot);
+    assert(w.root_slots[local.slot]==0 && w.root_slots[retained.slot]==retained_slots);
+    assert(w.pool_changes==((one<<parent.slot)|(one<<local_reader.slot)|(one<<extra.slot)|retained_slots));
+    assert(w.owner_changes==((one<<local.slot)|(one<<retained.slot)));
     work::publish(ref w,ref mut live);call.active=false;same_metadata(ref live.runtime,ref w.planned);
     var runtime::Returned result=w.returned;assert(result.remaining==19 && result.held.active && result.held.exclusive && !result.held.drop);
     let usize rotations=if(capture_child){9}else{7};
     assert(result.held.issued.generation==parent.generation+rotations && result.held.view.start==1 && result.held.view.end==3);
     assert(live.runtime.authority.depth==1 && live.runtime.authority.frame==0 && !owners::view(ref live.runtime.owners,local,0,0,64).is_ok);
     assert(!live.runtime.owners.slots[older.slot].occupied && live.runtime.owners.depth==1 && live.runtime.owners.arena.used==4);
+    assert(!slices::length(ref live.runtime.pool,retained_reader,ref live.runtime.owners,64).is_ok &&
+        !slices::length(ref live.runtime.pool,retained_alias,ref live.runtime.owners,64).is_ok);
     assert(!slices::length(ref live.runtime.pool,leaf,ref live.runtime.owners,64).is_ok && !slices::length(ref live.runtime.pool,extra,ref live.runtime.owners,64).is_ok);
     switch(slices::read(ref live.runtime.pool,result.held.issued,ref live.runtime.owners,0,ref data)){case .ok(v):{assert(v==42);}case .err(e):{return .err(arrays::failure(e,0));}};
     let slices::Ticket selected=result.held.issued;let runtime::Closed closed=runtime::close(ref mut live,ref mut result.held,selected,64,0)?;
