@@ -144,6 +144,12 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==37) {
+        const uint8_t statement_phase=candidate->f_4.f_15.f_13;
+        /* An argument capture has reserved its private destination. */
+        return candidate->f_4.f_2==20 && (statement_phase==32 || statement_phase==36)
+            ? candidate->f_14.f_14.f_14 : 0;
+    }
     if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=phase) return 0;
     if(phase==21) return candidate->f_14.f_8.f_3.f_0.f_6;
     if(phase==31 || phase==33) return candidate->f_14.f_13.f_14;

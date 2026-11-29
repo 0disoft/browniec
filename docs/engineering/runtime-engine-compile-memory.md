@@ -960,6 +960,24 @@ backing. Both completed Programs returned 77, and both test processes
 exited 0 with zero live SDK allocations. Local receipt:
 `build/runtime-engine/20261129T161704656489Z/receipt.json`.
 
+### Resumable named aggregate argument captures
+
+The captured CALL cursor resolves bare and grouped record or array locals
+with bounded token and name scans. Immutable values can keep their existing
+owner. For mutable values, destination reservation and copy emission run in
+separate advances. The hidden binding is added before the next argument
+starts, preserving the caller's snapshot even if a later argument mutates
+the original. Capture storage is separate from any pending result
+projection. The expression bank grows by 136 bytes to 32,136 bytes.
+
+Windows development and /O2 verified cancellation and deadline expiry
+during mutable array and record capture with no Program registered and
+the idle heap restored. Each measured copy transition used one unit of
+finite compile Fuel and made no SDK allocation attempt. Both completed
+Programs returned 77 after a later argument changed the original value.
+Both test processes exited 0 with zero live SDK allocations.
+Local receipt: `build/runtime-engine/20261129T162808452450Z/receipt.json`.
+
 ### Bounded implicit void returns
 
 The Engine finalizes a void function that reaches its closing brace by

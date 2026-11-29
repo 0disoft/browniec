@@ -1067,7 +1067,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33 || stage==34 || stage==35){1}else{16});
+        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33 || stage==34 || stage==35 || stage==37){1}else{16});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3132,6 +3132,11 @@ fn void record_call_projection_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.amount=n,.fee=39}};}pub fn i32 chosen(){let p=((make(38)).item);return p.amount+p.fee as i32;}",35).is_ok);same_heap(before);
 }
 
+fn void named_argument_steps(ref Heap before){
+    assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let Option<i32> o=.none;let result=use(((a)),switch(o){case .some(v):{v}case .none:{a[0]=0;39}});return result[0]+result[1];}",37).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Cart use(Price p,i32 fee){return Cart{.item=Price{.amount=p.amount+fee}};}pub fn i32 chosen(){var Price p=Price{.amount=38};let Option<i32> o=.none;let result=use(p,switch(o){case .some(v):{v}case .none:{p.amount=0;39}}).item;return result.amount;}",37).is_ok);same_heap(before);
+}
+
 fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32 base(i32 a){return a+1;}struct Price{i32 subtotal;i32 fee;}pub fn i32 chosen(){let fee=39;var price=Price{.subtotal=base(35),.fee};price.subtotal+=2;return price.subtotal+price.fee;}",34).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
@@ -3180,6 +3185,7 @@ pub fn void run(){
     record_call_steps(ref before);
     record_projection_steps(ref before);
     record_call_projection_steps(ref before);
+    named_argument_steps(ref before);
     assert(pending_void_body_finish(false).is_ok);same_heap(ref before);
     assert(pending_void_body_finish(true).is_ok);same_heap(ref before);
     assert(pending_legacy_verifier_lifecycle().is_ok);same_heap(ref before);
