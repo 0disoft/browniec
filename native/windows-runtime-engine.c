@@ -5,6 +5,9 @@
 typedef fy_private_type_72756e74696d655f656e67696e653a3a456e67696e65 bc_engine; /* runtime_engine::Engine */
 typedef fy_private_type_6d6f64756c655f70726f6772616d3a3a4c6f7765726564 bc_compile_candidate; /* module_program::Lowered */
 typedef __typeof__(((bc_engine *)0)->f_11) bc_compile_candidates;
+typedef fy_private_type_636f6d70696c65723a3a436f6e646974696f6e616c536c6f74 bc_compile_conditional_slot;
+typedef fy_private_type_636f6d70696c65723a3a436f6e646974696f6e616c4c6576656c bc_compile_conditional_level;
+typedef __typeof__(((bc_compile_conditional_slot *)0)->f_0) bc_compile_conditional_vector;
 typedef fy_private_type_6f75747075745f63616e6f6e6963616c5f70726f6f665f776f726b3a3a5374617465 bc_compile_proof;
 typedef fy_private_type_6f75747075745f70726f6f665f776f726b3a3a50656e64696e67 bc_compile_output_proof; /* output_proof_work::Pending */
 typedef fy_private_type_72756e74696d655f656e67696e653a3a436f6d70696c65576f726b bc_compile_work; /* runtime_engine::CompileWork */
@@ -29,6 +32,7 @@ typedef fy_private_type_6d6f64756c655f6f75747075745f70726f6772616d3a3a50726f6772
 typedef fy_private_type_6d6f64756c655f70726f6772616d3a3a53746f726564 bc_ordinary_stored; /* module_program::Stored */
 typedef fy_private_type_6d6f64756c655f696e7075745f70726f6772616d3a3a53746f726564 bc_input_stored; /* module_input_program::Stored */
 typedef fy_private_type_6d6f64756c655f6f75747075745f70726f6772616d3a3a53746f726564 bc_output_stored; /* module_output_program::Stored */
+typedef __typeof__(((bc_output_stored *)0)->f_5) bc_output_preparation;
 typedef __typeof__(((bc_engine *)0)->f_10) bc_engine_input;
 typedef __typeof__(((bc_engine *)0)->f_12) bc_engine_input_entry;
 typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
@@ -50,7 +54,6 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B15 fy_private_fn_72756e74696d655f656e67696e653a3a6f75747075745f696e7374616e63655f696e6e6572 /* runtime_engine::output_instance_inner */
 #define B16 fy_private_fn_72756e74696d655f656e67696e653a3a74616b655f6f75747075745f696e6e6572 /* runtime_engine::take_output_inner */
 #define B17 fy_private_fn_72756e74696d655f656e67696e653a3a72657365745f6f75747075745f73746f72616765 /* runtime_engine::reset_output_storage */
-#define B18 fy_private_fn_72756e74696d655f656e67696e653a3a636f6e74726f6c5f6163636573735f696e6e6572 /* runtime_engine::control_access_inner */
 #define B21 fy_private_fn_72756e74696d655f656e67696e653a3a636f6d70696c655f707265666c696768745f696e6e6572 /* runtime_engine::compile_preflight_inner */
 #define B23 fy_private_fn_72756e74696d655f656e67696e653a3a696e7075745f707265666c696768745f696e6e6572 /* runtime_engine::input_preflight_inner */
 #define B24 fy_private_fn_72756e74696d655f656e67696e653a3a6f75747075745f707265666c696768745f7769647468 /* runtime_engine::output_preflight_width */
@@ -73,7 +76,7 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B44 fy_private_fn_72756e74696d655f656e67696e653a3a626567696e5f636f6d70696c655f696e6e6572 /* runtime_engine::begin_compile_inner */
 #define B45 fy_private_fn_72756e74696d655f656e67696e653a3a656e645f636f6d70696c655f696e6e6572 /* runtime_engine::end_compile_inner */
 #define B46 fy_private_fn_72756e74696d655f656e67696e653a3a72657365745f636f6d70696c655f776f726b /* runtime_engine::reset_compile_work */
-#define B47 fy_private_fn_72756e74696d655f656e67696e653a3a72657365745f636f6d70696c655f63616e646964617465 /* runtime_engine::reset_compile_candidate */
+#define B47 fy_private_fn_6d6f64756c655f70726f6772616d3a3a646973706f73655f636f6d70696c655f63616e6469646174655f7061727473 /* module_program::dispose_compile_candidate_parts */
 
 #define B48 fy_private_fn_72756e74696d655f656e67696e653a3a616476616e63655f636f6d70696c655f6c69746572616c735f696e6e6572 /* runtime_engine::advance_compile_literals_inner */
 #define B49 fy_private_fn_72756e74696d655f656e67696e653a3a616476616e63655f636f6d70696c655f626f64795f696e6e6572 /* runtime_engine::advance_compile_body_inner */
@@ -95,6 +98,8 @@ typedef __typeof__(((bc_engine *)0)->f_6) bc_engine_outputs;
 #define B62 fy_private_fn_6d6f64756c655f6f75747075745f70726f6772616d3a3a66696e6973685f70726f6f665f696e6e6572 /* module_output_program::finish_proof_inner */
 
 #define B63 fy_private_fn_72756e74696d655f656e67696e653a3a7365616c5f686f73745f6f776e6572 /* runtime_engine::seal_host_owner */
+#define B65 fy_private_fn_6d6f64756c655f70726f6772616d3a3a736565645f6c6f7765726564 /* module_program::seed_lowered */
+#define B66 fy_private_fn_636f6d70696c65723a3a616476616e63655f6e65737465645f7265636f72645f696e6e6572 /* compiler::advance_nested_record_inner */
 
 #include "native/runtime-engine/bridge.inc"
 #define BC_VALUE_ENGINE_OWNER

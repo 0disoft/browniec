@@ -1,4 +1,6 @@
 #include "clock.inc"
+#include <stdbool.h>
+#include <stdlib.h>
 
 typedef struct bc_engine_ticket { bc_abi_thread_identity owner; uintptr_t epoch; } bc_engine_ticket;
 uint32_t bc_runtime_engine_bind(void *raw){
@@ -7,7 +9,7 @@ uint32_t bc_runtime_engine_bind(void *raw){
 }
 static uint32_t admission(bc_engine *e,bc_engine_ticket *ticket){
  bc_abi_thread_identity id;uint32_t s=bc_abi_guard_enter(&id);if(s)return s;
- s=B2(&e->f_0,id.thread,id.lifetime);if(!s){ticket->epoch=e->f_0.f_3;ticket->owner=id;}
+ s=B2(&e->f_0,id.thread,id.lifetime,true);if(!s){ticket->epoch=e->f_0.f_3;ticket->owner=id;}
  uint32_t end=bc_abi_guard_leave(id);return end?end:s;
 }
 static uint32_t finish(bc_engine *e,bc_engine_ticket ticket,uint32_t result){
@@ -45,7 +47,7 @@ uint32_t bc_runtime_engine_begin_compile_input(void *raw,void *incoming,uintptr_
 }
 uint32_t bc_runtime_engine_end_compile(void *raw,uintptr_t id,uint32_t detach){
  bc_engine *e=raw;bc_abi_thread_identity id_owner;uint32_t s=bc_abi_guard_enter(&id_owner);if(s)return s;
- s=B18(&e->f_0,id_owner.thread,id_owner.lifetime);
+ s=B2(&e->f_0,id_owner.thread,id_owner.lifetime,false);
  if(!s)s=compile_has_input(e) ? B56(&e->f_0,&e->f_9,&e->f_12,&e->f_11,&e->f_13,id,detach!=0)
                      : B45(&e->f_0,&e->f_9,&e->f_10,&e->f_11,&e->f_13,id,detach!=0);
  uint32_t end=bc_abi_guard_leave(id_owner);return end?end:s;
@@ -61,7 +63,7 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
  return B49(meta,selected,&job->f_9,work->f_2,job->f_12!=0,&job->f_10,&work->f_3,&work->f_0,&work->f_4,&work->f_5,
      &work->f_6,&work->f_7,&work->f_8,&work->f_14,&work->f_15,&work->f_16,&work->f_17,&work->f_18,&work->f_19,
      &work->f_20,meter,deadline,&job->f_13,&work->f_21,&job->f_8,
-     sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot));
+     sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot),&work->f_22);
 }
 uint32_t bc_runtime_engine_advance_nested_record(const uint8_t *source,uintptr_t length,void *s,void *p,
     const void *signatures,void *flow,void *progress,void *raw,void *meter,uintptr_t deadline,void *failure){
@@ -84,6 +86,7 @@ struct fy_std_system_heap_block_v0 {
  size_t size, alignment;
 };
 extern uint32_t fy_std_system_heap_allocate_v0(size_t,size_t,struct fy_std_system_heap_block_v0 *);
+extern uint32_t fy_std_system_heap_deallocate_v0(struct fy_std_system_heap_block_v0 *);
 static uint32_t reserve_compile_slot(void **data,uintptr_t *bytes,uintptr_t *alignment,size_t size,size_t align){
  struct fy_std_system_heap_block_v0 block={0};
  const uint32_t status=fy_std_system_heap_allocate_v0(size,align,&block);
@@ -363,7 +366,18 @@ uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,u
 }
 uintptr_t bc_runtime_engine_compile_candidate_width(void){return sizeof(bc_compile_candidate);}
 void bc_runtime_engine_dispose_compile_candidate(void *raw){
- bc_compile_candidates *candidate=raw;*candidate=B47(*candidate);
+ bc_compile_candidates *candidate=raw;
+ if(!candidate->f_0)return;
+ if(candidate->f_3!=1 || candidate->f_1!=sizeof(bc_compile_candidate) ||
+     candidate->f_2!=_Alignof(bc_compile_candidate))abort();
+ bc_compile_candidate *work=candidate->f_0;
+ struct fy_std_system_heap_block_v0 block={work,candidate->f_1,candidate->f_2};
+ B47(work->f_9,work->f_10,work->f_11,work->f_12,work->f_13,work->f_21);
+ if(fy_std_system_heap_deallocate_v0(&block))abort();
+ candidate->f_0=NULL;
+ candidate->f_1=0;
+ candidate->f_2=0;
+ candidate->f_3=0;
 }
 uint32_t bc_runtime_engine_compile_input(void *raw,void *incoming,uintptr_t limit,uintptr_t deadline){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
@@ -389,7 +403,7 @@ uint32_t bc_runtime_engine_instance_output(void *raw,uintptr_t program,void *inp
 uint32_t bc_runtime_engine_take_output(void *raw,uintptr_t instance,void *outgoing){
  bc_engine *e=raw;bc_engine_ticket ticket={0};bc_abi_thread_identity owner;
  uint32_t s=bc_abi_guard_enter(&owner);if(s)return s;
- s=B2(&e->f_0,owner.thread,owner.lifetime);
+ s=B2(&e->f_0,owner.thread,owner.lifetime,true);
  if(s==8||s==14){
   /* Already-owned output extraction is bounded maintenance, not guest work. */
   s=B16(&e->f_0,&e->f_3,&e->f_6,&e->f_7,instance,(bc_engine_outputs *)outgoing,&e->f_1);
@@ -406,11 +420,11 @@ static uint32_t call_with_input(void *raw,uint32_t operation,uintptr_t id,uintpt
  if(operation==16){
   /* Typed lowering has released its scratch. Retain the observed peak without
      starting an execution epoch or changing the last operation result. */
-  s=B18(&e->f_0,owner.thread,owner.lifetime);
+  s=B2(&e->f_0,owner.thread,owner.lifetime,false);
   if(!s)s=B5(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,operation,id,argument,deadline,input);
   uint32_t end=bc_abi_guard_leave(owner);return end?end:s;
  }
- s=B2(&e->f_0,owner.thread,owner.lifetime);
+ s=B2(&e->f_0,owner.thread,owner.lifetime,true);
  if(s==8||s==14){
   s=B8(&e->f_0,&e->f_1,&e->f_2,&e->f_3,&e->f_4,&e->f_5,&e->f_6,&e->f_7,
        &e->f_9,&e->f_10,&e->f_12,&e->f_11,&e->f_13,owner.thread,owner.lifetime,operation,id,argument);
@@ -505,7 +519,8 @@ uintptr_t bc_runtime_engine_control_layout(uint32_t kind){
 }
 uint32_t bc_runtime_engine_control_access(const void *raw){
  const bc_engine *e=raw;bc_abi_thread_identity id;uint32_t s=bc_abi_guard_enter(&id);if(s)return s;
- s=B18(&e->f_0,id.thread,id.lifetime);uint32_t end=bc_abi_guard_leave(id);return end?end:s;
+ /* Access-only mode reads the owner and epoch without starting an admission. */
+ s=B2((void *)&e->f_0,id.thread,id.lifetime,false);uint32_t end=bc_abi_guard_leave(id);return end?end:s;
 }
 
 uintptr_t bc_runtime_engine_program_layout(uint32_t kind){
@@ -537,7 +552,7 @@ uintptr_t bc_runtime_engine_compile_fact(const void *source,uint32_t kind,uint32
 }
 uint32_t bc_runtime_engine_compile_preflight(void *raw,uint32_t mode,const void *selected){
  bc_engine *e=raw;bc_abi_thread_identity id;uint32_t s=bc_abi_guard_enter(&id);if(s)return s;
- s=B18(&e->f_0,id.thread,id.lifetime);
+ s=B2(&e->f_0,id.thread,id.lifetime,false);
  if(!s)s=B21(&e->f_0,&e->f_1,mode,0,0);
  if(!s&&selected){
   uint32_t kind=mode==1||mode==3;
@@ -548,7 +563,7 @@ uint32_t bc_runtime_engine_compile_preflight(void *raw,uint32_t mode,const void 
 uint32_t bc_runtime_engine_input_preflight(void *raw,uintptr_t program,uintptr_t budget,
  const void *input,uint32_t output,uintptr_t limit,uint32_t allowed){
  bc_engine *e=raw;bc_abi_thread_identity id;uint32_t s=bc_abi_guard_enter(&id);if(s)return s;
- s=B18(&e->f_0,id.thread,id.lifetime);
+ s=B2(&e->f_0,id.thread,id.lifetime,false);
  if(!s)s=B23(&e->f_0,&e->f_1,&e->f_3,program,budget,(const bc_engine_snapshot *)input,output,limit,allowed,sizeof(bc_engine_snapshot),&e->f_4,&e->f_6);
  uint32_t end=bc_abi_guard_leave(id);return end?end:s;
 }
@@ -559,7 +574,7 @@ uintptr_t bc_runtime_engine_output_fact(const void *source,uint32_t fact){
 }
 uint32_t bc_runtime_engine_output_preflight(void *raw,uintptr_t instance){
  bc_engine *e=raw;bc_abi_thread_identity id;uint32_t s=bc_abi_guard_enter(&id);if(s)return s;
- s=B18(&e->f_0,id.thread,id.lifetime);
+ s=B2(&e->f_0,id.thread,id.lifetime,false);
  if(!s)s=B24(&e->f_0,&e->f_3,&e->f_6,instance,sizeof(bc_engine_output),&e->f_1);
  uint32_t end=bc_abi_guard_leave(id);return end?end:s;
 }

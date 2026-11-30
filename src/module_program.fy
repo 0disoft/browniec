@@ -42,7 +42,7 @@ pub resource Lowered {
     record_work::Declaration record; compiler::ConditionalArgument conditional;
     semantic_work::State conditional_child; expression_work::Bank conditional_bank;
     record_work::Declaration conditional_record; body_work::State conditional_control;
-    vec::Vec<compiler::ConditionalSlot> conditional_levels; cleanup { }
+    vec::Vec<compiler::ConditionalSlot> conditional_levels; compiler::FieldAssignment field_assignment; cleanup { }
 }
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
@@ -213,6 +213,20 @@ pub fn vec::Vec<Program> take_ordinary_retention(ref mut Lowered lowered){
     return outgoing;
 }
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
+// The native owner transfers the child descriptors, keeping the candidate
+// itself at its heap address during destruction.
+fn void dispose_compile_candidate_parts(vec::Vec<proof_work::State> proof,vec::Vec<images::Image> image,
+    vec::Vec<output_work::Pending> output,vec::Vec<input_programs::Program> input,
+    vec::Vec<Program> ordinary,vec::Vec<compiler::ConditionalSlot> levels){}
+fn void retain_candidate_dispose_binding(){
+    let vec::Vec<proof_work::State> proof=vec::empty<proof_work::State>();
+    let vec::Vec<images::Image> image=vec::empty<images::Image>();
+    let vec::Vec<output_work::Pending> output=vec::empty<output_work::Pending>();
+    let vec::Vec<input_programs::Program> input=vec::empty<input_programs::Program>();
+    let vec::Vec<Program> ordinary=vec::empty<Program>();
+    let vec::Vec<compiler::ConditionalSlot> levels=vec::empty<compiler::ConditionalSlot>();
+    unsafe{binding_raw(47)};dispose_compile_candidate_parts(proof,image,output,input,ordinary,levels);
+}
 fn void retain_seed_binding(){
     var candidate::Program code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     var images::Builder literals=images::full_builder();
@@ -226,6 +240,7 @@ fn void retain_seed_binding(){
         ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,0,false);
 }
 pub fn void retain_proof_binding(ref entries::Entry selected){
+    retain_candidate_dispose_binding();
     retain_seed_binding();
     let candidate::Program code=candidate::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
     let images::Builder builder=images::full_builder();var proof_work::State proof=proof_work::empty_ordinary();

@@ -552,7 +552,7 @@ def main():
                             ('43',0,'incomingType'),('44',1,'compileWorkVectorType'),('44',2,'incomingType'),
                             ('44',3,'incomingType'),('45',1,'compileWorkVectorType'),('45',2,'incomingType'),
                             ('46',0,'compileWorkVectorType'),('42',4,'compileCandidateVectorType'),
-                            ('45',3,'compileCandidateVectorType'),('47',0,'compileCandidateVectorType')])
+                            ('45',3,'compileCandidateVectorType')])
         projections.extend([('31',0,'pendingVectorType'),('31',1,'completionType'),('31',2,'publishedVectorType'),
                             ('31',3,'outputProgramType'),('31',4,'snapshotType'),('33',0,'pendingVectorType')])
         for binding, index, key in projections:

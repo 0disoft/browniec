@@ -105,6 +105,7 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(49,19)==field_type(c['compileCandidateType'],20)==arg(49,12)
     c['compileConditionalTableType']=field_type(c['compileCandidateType'],21)
     assert arg(49,23)==c['compileConditionalTableType']
+    assert arg(49,27)==field_type(c['compileCandidateType'],22)
     c['compileConditionalSlotType']=vector_element(c['compileConditionalTableType'])
     c['compileConditionalVectorType']=field_type(c['compileConditionalSlotType'],0)
     c['compileConditionalLevelType']=vector_element(c['compileConditionalVectorType'])
@@ -138,7 +139,9 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(61,5)==arg(50,4)
     assert arg(50,2)==arg(52,0)==arg(58,0)==c['compileProofType']
     assert arg(50,1)==c['compileProofImageType']
-    assert arg(42,4)==arg(45,3)==arg(47,0)==arg(55,4)==arg(56,3)==c['compileCandidateVectorType']
+    assert arg(42,4)==arg(45,3)==arg(55,4)==arg(56,3)==c['compileCandidateVectorType']
+    for param, field in enumerate((9,10,11,12,13,21)):
+        assert arg(47,param)==field_type(c['compileCandidateType'],field)
     assert arg(48,1)==arg(49,1)==arg(50,3)==c['sourceIndexType']
     assert arg(58,1)==field_type(c['programType'],4)==field_type(c['compileCandidateType'],12)
     input_stored=c['programVariants']['input']['stored']
@@ -231,7 +234,7 @@ def project_layouts(t, c, *, host_compile=True):
         if key in c:types[key]=c[key]
     types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==65 and len(c['reviewedLayouts'])==57+host_compile
+    assert len(c['bindings'])==64 and len(c['reviewedLayouts'])==57+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:

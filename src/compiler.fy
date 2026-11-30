@@ -38,6 +38,7 @@ import casts as casts;
 import array_source as arrays;
 import place_source as places;
 import destination_place_work as destinations;
+import destination_record_work as destination_records;
 import aggregate_place_source as aggregate_stores;
 import place_syntax as place_syntax;
 import slice_place_ir as slice_places;
@@ -4475,6 +4476,12 @@ pub struct BodyProgress {
     usize conditional_depth; usize conditional_result;
     destinations::State destination;
 }
+// This scratch belongs to the heap-backed Engine candidate. The synchronous
+// body driver does not use it.
+pub struct FieldAssignment { record_path::State path; destination_records::State destination; }
+pub fn FieldAssignment empty_field_assignment(){
+    return FieldAssignment{.path=record_path::begin_path(0,0),.destination=destination_records::begin(2,0,0,0,0)};
+}
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
         .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
@@ -5536,7 +5543,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     ref mut ConditionalArgument conditional,ref mut semantic_work::State conditional_child,
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
     ref mut body_work::State conditional_control,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<ConditionalSlot> levels){
+    ref mut vec::Vec<ConditionalSlot> levels,ref mut FieldAssignment field){
     if(!work.done || !scan.done || (references && !collection.done)){
         return .err(source_errors::absent(errors::absent(5,0)));
     }
@@ -5573,7 +5580,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     }else if(bounded && (cursor.request==1 || cursor.request==6) &&
         (progress.phase>=21 || progress.phase>=14 && progress.phase<=16 ||
          progress.phase==2 && (grouped_scalar_candidate(source,token) || module_assignment_binding(source,token,names)!=64))){
-        advance_module_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
+        advance_module_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,field,meter,deadline,fuel)
     }else if(bounded && (cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
         (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var")))){
         advance_module_semantic(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,record,meter,deadline,fuel)
@@ -5940,12 +5947,12 @@ fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functi
 
 fn usize module_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
     let usize binding=mutable_assignment_binding(source,token,names);
-    return if(binding<64 && (names.registers[binding]<144 || slices::binding(names,binding))){binding}else{64};
+    return if(binding<64 && (names.registers[binding]<160 || slices::binding(names,binding))){binding}else{64};
 }
 
 fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref functions::Table signatures,
     ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
-    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut FieldAssignment field,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let u8 request=cursor.request;
     let usize f=work.function;
@@ -5970,6 +5977,15 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
         let ref syntax_work::GroupedPlace plan=ref bank.syntax.grouped_place;
         let usize binding=locals::find(source,names,plan.root_begin,plan.root_end);
         if(binding==64 || !names.mutable[binding]){return .err(errors::make(3,plan.root_begin));}
+        if(plan.field_count!=0 && record_values::binding(names,binding)){
+            let usize site=names.registers[binding]-144;
+            let syntax_work::FieldSpan first=syntax_work::grouped_field(plan,0);
+            let record_values::Leaf parent=record_values::Leaf{.ordinal=0,.tag=0,.record=code.records.records[site] as usize};
+            discard begin_field_assignment(work,binding,site,plan.root_begin,true,result)?;
+            field.path=record_path::begin_project(parent,first.begin,first.end);
+            work.semantic.row=0;
+            return .ok(false);
+        }
         if(plan.indexed && (arrays::binding(names,binding) || slices::binding(names,binding))){
             let lexer::State operand=plan.operand;
             work.replay.token=plan.operation;
@@ -5998,7 +6014,15 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
     if(work.phase==21){
         var lexer::State operation=lexer::empty();
         if(!body_work::advance_token(source,ref mut operation,cursor,meter)?){return .ok(false);}
-        if(operation.kind==91 && names.registers[binding]>=128){
+        if(operation.kind==46 && record_values::binding(names,binding)){
+            let usize site=names.registers[binding]-144;
+            if(site>=code.records.count || !code.records.mutable[site]){return .err(errors::make(3,token.begin));}
+            discard begin_field_assignment(work,binding,site,token.begin,false,result)?;
+            field.path=record_path::begin_path(code.records.records[site] as usize,token.begin);
+            *token=operation;
+            return .ok(false);
+        }
+        if(operation.kind==91 && (arrays::binding(names,binding) || slices::binding(names,binding))){
             discard begin_indexed_assignment(code,work,names,binding,token.begin,false,result)?;
             body_work::start_token(cursor,ref operation);
             work.phase=23;
@@ -6015,8 +6039,10 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
         *token=operation;
         return .ok(false);
     }
-    let bool done=if(work.phase>=23){
-        advance_indexed_assignment(source,signatures,code,work,token,names,flow,cursor,bank,meter,result,deadline,fuel)?
+    let bool done=if(work.phase==30){
+        advance_assignment_field(source,signatures,code,work,token,cursor,bank,field,meter,deadline,fuel)?
+    }else if(work.phase>=23){
+        advance_place_assignment(source,signatures,code,work,token,names,flow,cursor,bank,field,meter,result,deadline,fuel)?
     }else{
         advance_scalar_assignment(source,signatures,code,work,token,names,flow,cursor,bank,meter,59,result,deadline,fuel)?
     };
@@ -6025,6 +6051,46 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
         work.phase=2;
     }
     return .ok(false);
+}
+
+fn Result<usize,errors::Error> begin_field_assignment(ref mut BodyProgress work,usize binding,usize site,usize at,bool grouped,u8 result){
+    if(result==0){return .err(errors::make(3,at));}
+    work.replay.binding=binding;
+    work.semantic.at=at;
+    work.semantic.end=site;
+    work.semantic.kind=2;
+    work.semantic.mutable=grouped;
+    work.phase=30;
+    return .ok(site);
+}
+
+fn Result<bool,errors::Error> advance_assignment_field(ref u8[] source,ref functions::Table signatures,
+    ref ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut body_work::State cursor,
+    ref expression_work::Bank bank,ref mut FieldAssignment scratch,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(!scratch.path.done){
+        // Preserve the metered path/project adapter's visit charge.
+        discard metadata_budget::visit(fuel,deadline,scratch.path.at)?;
+        discard record_path::advance(source,token,code,ref signatures.context,ref mut scratch.path,meter)?;
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,work.semantic.at)?){return .ok(false);}
+    let record_values::Leaf field=record_path::prepared(ref scratch.path)?;
+    var lexer::State operation=*token;
+    if(work.semantic.mutable){
+        let ref syntax_work::GroupedPlace plan=ref bank.syntax.grouped_place;
+        let usize row=work.semantic.row+1;
+        if(row<plan.field_count){
+            let syntax_work::FieldSpan next=syntax_work::grouped_field(plan,row);
+            scratch.path=record_path::begin_project(field,next.begin,next.end);
+            work.semantic.row=row;
+            return .ok(false);
+        }
+        operation=plan.operation;
+    }
+    let usize site=work.semantic.end;
+    let usize at=work.semantic.at;
+    work.destination=destinations::begin(2,site,field.ordinal,field.record,at);
+    return begin_place_rhs(work,token,cursor,operation,field.tag,true);
 }
 
 fn Result<usize,errors::Error> begin_indexed_assignment(ref ir::Program code,ref mut BodyProgress work,
@@ -6042,14 +6108,15 @@ fn Result<usize,errors::Error> begin_indexed_assignment(ref ir::Program code,ref
     return .ok(root);
 }
 
-fn Result<bool,errors::Error> advance_indexed_assignment(ref u8[] source,ref functions::Table signatures,
+fn Result<bool,errors::Error> advance_place_assignment(ref u8[] source,ref functions::Table signatures,
     ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
-    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut FieldAssignment scratch,
     ref mut metadata_budget::State meter,u8 result,usize deadline,ref mut usize fuel){
     let u8 phase=work.phase;
     let usize at=work.semantic.at;
     let usize root=work.semantic.end;
     let bool slice=work.semantic.kind==1;
+    let bool record=work.semantic.kind==2;
     if(phase==24 || phase==28){
         if(!advance_body_operand(source,signatures,code,token,names,flow,ref mut work.semantic.expression,bank,
             meter,result,body_work::current(cursor).depth,deadline,fuel)?){return .ok(false);}
@@ -6076,10 +6143,16 @@ fn Result<bool,errors::Error> advance_indexed_assignment(ref u8[] source,ref fun
         return .ok(false);
     }
     if(phase==27){
+        if(work.destination.request==1){
+            if(!destination_records::advance(code,ref mut scratch.destination,meter)?){return .ok(false);}
+            discard destinations::resume(ref mut work.destination)?;
+            return .ok(false);
+        }
         if(!destinations::advance(code,names,ref mut work.destination,meter)?){return .ok(false);}
         let usize place=destinations::prepared(ref work.destination)?;
         let ScalarStore store=work.replay.store;
         work.replay.old=if(store.operation==0){128}
+            else if(record){record_places::read_prepared(code,place,ref scratch.destination,store.operation_at)?}
             else if(slice){slice_places::read(code,place,root,store.operation_at)?}
             else{ir::place_read(code,place,root,store.operation_at)?};
         work.semantic.expression=expression_work::begin(0,1,store.tag);
@@ -6100,6 +6173,13 @@ fn Result<bool,errors::Error> advance_indexed_assignment(ref u8[] source,ref fun
     if(phase==26){
         let ScalarStore store=work.replay.store;
         if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
+        if(record && store.tag==0){
+            // Whole subrecord replacement keeps its existing lowering child.
+            let record_values::Leaf field=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
+            discard record_value_assignment(source,token,code,names,signatures,root,field,at,result,0,body_work::current(cursor).depth,flow,deadline,fuel)?;
+            return .ok(true);
+        }
+        if(record){scratch.destination=destination_records::begin(2,root,0,work.destination.index,at);}
         work.phase=27;
         return .ok(false);
     }
@@ -6108,7 +6188,8 @@ fn Result<bool,errors::Error> advance_indexed_assignment(ref u8[] source,ref fun
     let usize operand=expression_work::prepared(ref work.semantic.expression)?;
     let usize value=if(store.operation==0){operand}else{ir::emit(code,store.operation,work.replay.old,operand,store.operation_at)?};
     let usize place=destinations::prepared(ref work.destination)?;
-    if(slice){discard slice_places::store(code,place,root,value,store.operation_at)?;}
+    if(record){discard record_places::store_prepared(code,place,ref scratch.destination,value,store.operation_at)?;}
+    else if(slice){discard slice_places::store(code,place,root,value,store.operation_at)?;}
     else{discard ir::place_store(code,place,root,value,store.operation_at)?;}
     discard places::end(code,names,place,store.operation_at)?;
     return .ok(true);
@@ -6120,9 +6201,15 @@ fn Result<bool,errors::Error> begin_indexed_rhs(ref ir::Program code,ref mut Bod
     let usize root=work.semantic.end;
     let usize at=work.semantic.at;
     let u8 tag=if(work.semantic.kind==1){ir::slice_element(code,root,at)?}else{code.arrays.elements[root]};
+    return begin_place_rhs(work,token,cursor,operation,tag,grouped);
+}
+
+fn Result<bool,errors::Error> begin_place_rhs(ref mut BodyProgress work,ref mut lexer::State token,
+    ref mut body_work::State cursor,lexer::State operation,u8 tag,bool check_compound){
+    if(!lexer::assignment(operation.kind)){return .err(errors::make(2,operation.begin));}
     let u8 compound=places::compound(operation.kind);
-    if(grouped && compound!=0 && !types::integer(tag)){return .err(errors::make(3,operation.begin));}
-    work.replay.store=ScalarStore{.slot=root,.at=at,.operation_at=operation.begin,.operation=compound,.tag=tag};
+    if(check_compound && compound!=0 && !types::integer(tag)){return .err(errors::make(3,operation.begin));}
+    work.replay.store=ScalarStore{.slot=work.semantic.end,.at=work.semantic.at,.operation_at=operation.begin,.operation=compound,.tag=tag};
     body_work::start_token(cursor,ref operation);
     *token=operation;
     work.phase=26;

@@ -1705,9 +1705,11 @@ fn u32 bind_inner(ref mut Meta m,usize thread,usize lifetime){
     if(thread==0 || lifetime==0 || m.thread!=0 || m.lifetime!=0){return 7;}
     m.thread=thread;m.lifetime=lifetime;return 0;
 }
-fn u32 begin_inner(ref mut Meta m,usize thread,usize lifetime){
+fn u32 begin_inner(ref mut Meta m,usize thread,usize lifetime,bool admit){
     if(m.thread!=thread || m.lifetime!=lifetime || thread==0 || lifetime==0){return 10;}
-    if(m.active!=0){return 3;}if(m.closed){return failed(m,2);}
+    if(m.active!=0){return 3;}
+    if(!admit){return 0;}
+    if(m.closed){return failed(m,2);}
     if(m.poisoned){return failed(m,14);}if(m.admission==0){return failed(m,8);}
     m.active=m.admission;m.admission=if(m.admission==18446744073709551615){0}else{m.admission+1};return 0;
 }
@@ -1995,12 +1997,12 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
     ref mut body_work::State conditional_control,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<compiler::ConditionalSlot> levels,ref mut usize bytes,usize level_bytes,usize slot_bytes){
+    ref mut vec::Vec<compiler::ConditionalSlot> levels,ref mut usize bytes,usize level_bytes,usize slot_bytes,ref mut compiler::FieldAssignment field){
     if(compiler::needs_conditional_level(progress,conditional,conditional_child,conditional_record,levels)){
         return reserve_compile_conditional(m,levels,bytes,level_bytes,slot_bytes,meter);
     }
     let Result<bool,diagnostics::Error> step=compiler::advance_module_bodies(index,source,references,output,literals,
-        signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,conditional_control,meter,deadline,fuel,levels);
+        signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,conditional_control,meter,deadline,fuel,levels,field);
     return switch(step){case .ok(complete):{if(complete){1}else{0}}case .err(e):{compile_error(m,e)}};
 }
 fn u32 reserve_compile_conditional(ref mut Meta m,ref mut vec::Vec<compiler::ConditionalSlot> levels,
@@ -2559,7 +2561,6 @@ fn u32 detach_compile_job(ref mut CompileWork job){
     return 0;
 }
 fn vec::Vec<CompileWork> reset_compile_work(vec::Vec<CompileWork> work){return vec::empty<CompileWork>();}
-fn vec::Vec<programs::Lowered> reset_compile_candidate(vec::Vec<programs::Lowered> work){return vec::empty<programs::Lowered>();}
 fn entries::Entry pop_entry(ref mut vec::Vec<entries::Entry> v){return switch(vec::pop<entries::Entry>(v)){
     case .some(e):{e}case .none:{assert(false);pop_entry(v)}
 };}
@@ -3783,10 +3784,6 @@ fn vec::Vec<Output> reset_output_storage(vec::Vec<Output> v){assert(vec::len<Out
 fn vec::Vec<policy::Policy> reset_policy_storage(vec::Vec<policy::Policy> owned){return vec::empty<policy::Policy>();}
 // Only the dedicated transport fixture calls this helper-retention root. The
 // marker calls identify typed definitions; they publish nothing or run guests.
-fn u32 control_access_inner(ref Meta m,usize thread,usize lifetime){
-    if(m.thread!=thread || m.lifetime!=lifetime || thread==0 || lifetime==0){return 10;}
-    if(m.active!=0){return 3;}return 0;
-}
 fn usize output_identity(ref Output o){return o.instance;}
 fn Result<modules::Index,u8> layout_index(ref u8[] source){
     var sources::Builder b=switch(sources::builder(4096,4096)){case .ok(v):{v}case .err(_):{return .err(1);}};
@@ -3846,13 +3843,26 @@ fn void retain_compile_body_binding(ref mut Meta m,ref entries::Entry entry,ref 
     var expression_work::Bank conditional_bank=expression_work::empty_bank();
     var record_work::Declaration conditional_record=record_work::declaration(0,0,0);
     var body_work::State conditional_control=body_work::statement(0);
-    var vec::Vec<compiler::ConditionalSlot> levels=vec::empty<compiler::ConditionalSlot>();
-    var usize bytes=0;
     retain_nested_compile_binding(ref mut token,ref mut code,ref signatures,ref mut flow,ref mut progress,
         ref mut conditional,ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter);
-    unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,ref mut signatures,ref mut code,
+    retain_body_advance_binding(m,index,source,literals,ref mut signatures,ref mut code,
         ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut bank,ref mut record,ref mut conditional,
-        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter,0,ref mut fuel,ref mut levels,ref mut bytes,0,0);
+        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter,ref mut fuel);
+}
+// Keep field scratch outside the nested-record witness's live stack frames.
+fn void retain_body_advance_binding(ref mut Meta m,ref modules::Index index,ref source_work::State source,
+    ref literal_work::State literals,ref mut signature_scan::State signatures,ref mut compile_ir::Program code,
+    ref mut compiler::BodyProgress progress,ref mut lexer::State token,ref mut locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
+    ref mut compiler::ConditionalArgument conditional,ref mut semantic_work::State conditional_child,
+    ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
+    ref mut body_work::State conditional_control,ref mut metadata_budget::State meter,ref mut usize fuel){
+    var vec::Vec<compiler::ConditionalSlot> levels=vec::empty<compiler::ConditionalSlot>();
+    var usize bytes=0;
+    var compiler::FieldAssignment field=compiler::empty_field_assignment();
+    unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,signatures,code,
+        progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,
+        conditional_control,meter,0,fuel,ref mut levels,ref mut bytes,0,0,ref mut field);
 }
 fn void retain_nested_compile_binding(ref mut lexer::State token,ref mut compile_ir::Program code,
     ref signature_scan::State signatures,ref mut loops::State flow,ref mut compiler::BodyProgress progress,
@@ -3889,7 +3899,7 @@ pub fn void retain_native_bindings(){
     var vec::Vec<BoundInput> bound=vec::empty<BoundInput>();var vec::Vec<BoundInput> bound_scratch=vec::empty<BoundInput>();
     var vec::Vec<Output> outputs=vec::empty<Output>();var vec::Vec<Output> output_scratch=vec::empty<Output>();
     unsafe{binding_raw(1)};discard bind_inner(ref mut m,1,1);
-    unsafe{binding_raw(2)};discard begin_inner(ref mut m,1,1);
+    unsafe{binding_raw(2)};discard begin_inner(ref mut m,1,1,true);
     var vec::Vec<output_programs::Program> staging=vec::empty<output_programs::Program>();
     {
         var vec::Vec<CompileWork> jobs=vec::empty<CompileWork>();
@@ -3929,7 +3939,6 @@ pub fn void retain_native_bindings(){
     unsafe{binding_raw(24)};discard output_preflight_width(ref mut m,ref mut output_instances,ref outputs,0,1,ref output_program);
     unsafe{binding_raw(16)};discard take_output_inner(ref mut m,ref mut output_instances,ref mut outputs,ref mut output_scratch,0,ref mut outgoing,ref output_program);
     unsafe{binding_raw(17)};let vec::Vec<Output> empty_outputs=reset_output_storage(outputs);
-    unsafe{binding_raw(18)};discard control_access_inner(ref m,1,1);
     let Instance witness=Instance{.id=0,.program=0,.fuel=0,.phase=0,.output_owned=false,.event=pending(),.output_limit=0,.output_allowed=false,.input_bound=false,.input_bytes=0,.output_bytes=0,.host_terminal=host::empty_scalar_event(),.deadline=0};
     unsafe{binding_raw(22)};discard instance_identity(ref witness);
     let Program program_witness=Program{.id=0,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
@@ -3951,7 +3960,6 @@ pub fn void retain_native_bindings(){
     unsafe{binding_raw(45)};discard end_compile_inner(ref mut m,ref mut compile_work,ref mut input,ref mut compile_candidate,ref mut staging,0,false);
     unsafe{binding_raw(43)};let vec::Vec<entries::Entry> no_entry=reset_compile_storage(input);
     unsafe{binding_raw(46)};let vec::Vec<CompileWork> no_work=reset_compile_work(compile_work);
-    unsafe{binding_raw(47)};let vec::Vec<programs::Lowered> no_candidate=reset_compile_candidate(compile_candidate);
 }
 
 fn void retain_host_bindings(ref mut Meta m,ref mut vec::Vec<Program> p,

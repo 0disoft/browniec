@@ -38,7 +38,6 @@
     "runtime_engine::output_instance_inner",
     "runtime_engine::take_output_inner",
     "runtime_engine::reset_output_storage",
-    "runtime_engine::control_access_inner",
     "runtime_engine::compile_preflight_inner",
     "runtime_engine::input_preflight_inner",
     "runtime_engine::output_preflight_width",
@@ -61,11 +60,10 @@
     "runtime_engine::begin_compile_inner",
     "runtime_engine::end_compile_inner",
     "runtime_engine::reset_compile_work",
-    "runtime_engine::reset_compile_candidate",
+    "module_program::dispose_compile_candidate_parts",
     "runtime_engine::advance_compile_literals_inner",
     "runtime_engine::advance_compile_body_inner",
     "module_program::advance_proof_inner",
-    "module_program::open_proof_inner",
     "module_program::begin_retention_inner",
     "module_program::seed_proof",
     "runtime_engine::begin_compile_input_inner",
@@ -78,6 +76,8 @@
     "module_output_program::advance_proof_inner",
     "module_output_program::finish_proof_inner",
     "runtime_engine::seal_host_owner",
+    "module_program::seed_lowered",
+    "compiler::advance_nested_record_inner",
     "value_invocation::drive_inner"
   ]
 }

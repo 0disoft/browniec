@@ -3369,6 +3369,13 @@ fn void indexed_assignment_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn usize pick(ref mut i32[] count){count[0]+=1;return 0;}pub fn i32 chosen(){var count=[0;1];var a=[38,0];let ref mut i32[] view=ref mut a;((view[pick(ref mut count)]))+=(30+7)+(2*1);if(count[0]!=1){return 0;}return view[0];}",55).is_ok);same_heap(before);
 }
 
+fn void record_field_assignment_steps(ref Heap before){
+    let ref u8[] source=b"module app;struct Price{i32 amount;}struct Cart{i32 shipping;Price price;}fn i32 fee(i32 n){return n+1;}pub fn i32 chosen(){var cart=Cart{.shipping=17,.price=Price{.amount=38}};cart.price.amount+=fee(38);if(cart.shipping!=17){return 0;}return cart.price.amount;}";
+    let ref u8[] grouped=b"module app;struct Price{i32 amount;}struct Cart{i32 shipping;Price price;}fn i32 fee(i32 n){return n+1;}pub fn i32 chosen(){var cart=Cart{.shipping=17,.price=Price{.amount=38}};((cart).price.amount)+=fee(38);if(cart.shipping!=17){return 0;}return cart.price.amount;}";
+    assert(pending_body_statement(1,source,55).is_ok);same_heap(before);
+    assert(pending_body_statement(1,grouped,55).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3405,6 +3412,7 @@ pub fn void run(){
     assert(pending_body_operand(1,b"module app;fn i32 same(i32 value){return value;}pub fn i32 chosen(){var i32 n=0;n=38;n+=same((30+7)+(2*1));return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;fn i32 same(i32 value){return value;}pub fn i32 chosen(){var i32 n=38;((/* grouped target */n))+=same((30+7)+(2*1));return n;}").is_ok);same_heap(ref before);
     indexed_assignment_steps(ref before);
+    record_field_assignment_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
