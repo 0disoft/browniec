@@ -3491,6 +3491,10 @@ fn void aggregate_return_steps(ref Heap before){
     let ref u8[] grouped_call=b"module app;fn i32[2] pair(i32 a,i32[2] b){return [a,b[1]];}fn i32[2] pick(i32 n){return ((pair(n+38,[0,39])));}pub fn i32 chosen(){let a=pick(0);return a[0]+a[1];}";
     assert(pending_body_statement(2,call,78).is_ok);same_heap(before);
     assert(pending_body_statement(2,grouped_call,78).is_ok);same_heap(before);
+    let ref u8[] record_call=b"module app;struct Price{i32 amount;}fn Price make(i32 n){return Price{.amount=n};}fn Price pick(i32 n){return make(n+38);}pub fn i32 chosen(){let price=pick(39);return price.amount;}";
+    let ref u8[] projected_call=b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Cart make(i32 n,Price fee){return Cart{.item=Price{.amount=n+fee.amount}};}fn Price pick(i32 n){return ((make(n+38,Price{.amount=39}))).item;}pub fn i32 chosen(){let price=pick(0);return price.amount;}";
+    assert(pending_body_statement(2,record_call,79).is_ok);same_heap(before);
+    assert(pending_body_statement(2,projected_call,79).is_ok);same_heap(before);
 }
 
 pub fn void run(){

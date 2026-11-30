@@ -352,9 +352,10 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         if(array_phase==7 && !candidate->f_4.f_15.f_3.f_10) return 1;
         return array_phase==32 ? 2 : 0;
     }
-    if(phase==78) {
-        /* One scalar Pratt step while the enclosing array-result CALL is live. */
-        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=11 ||
+    if(phase==78 || phase==79) {
+        /* One scalar Pratt step while the enclosing aggregate-result CALL is live. */
+        const uint8_t kind=phase==78 ? 11 : 12;
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=kind ||
            candidate->f_4.f_15.f_13!=74) return 0;
         const uintptr_t used=candidate->f_4.f_15.f_3.f_4;
         if(used!=2) return 0;

@@ -3118,9 +3118,14 @@ fn Result<usize,errors::Error> record_return_value(ref u8[] source,ref mut lexer
     ref mut loops::State loop_state,usize at){
     let usize expected=p.records.records[p.record_results[table.function] as usize-1] as usize;
     let record_expressions::Value value=record_value(source,s,p,table,signatures,false,at,expr_depth,result_type,depth,loop_state)?;
+    return finish_record_return(source,s,p,table.function,expected,ref value,at);
+}
+
+fn Result<usize,errors::Error> finish_record_return(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    usize function,usize expected,ref record_expressions::Value value,usize at){
     if(value.tag!=0 || value.record!=expected){return .err(errors::make(3,at));}
     let usize end=lexer::punctuation(source,s,59)?;
-    return .ok(if(record_expressions::whole(p,ref value)){value.id}else{record_expressions::materialize(p,table.function,ref value,false,at)?});
+    return .ok(if(record_expressions::whole(p,value)){value.id}else{record_expressions::materialize(p,function,value,false,at)?});
 }
 
 fn Result<usize,errors::Error> array_return_value(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
@@ -4310,11 +4315,12 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
             }
             return .ok(false);
         }
-        w.target=expression_work::prepared(ref w.expression)?-128;
+        let usize base=if(w.kind==11){128}else{144};
+        w.target=expression_work::prepared(ref w.expression)?-base;
         w.phase=if(w.phase==74){73}else{78};
         return .ok(false);
     }
-    if(w.kind==11 && w.phase==77 && s.kind==40){
+    if(w.phase==77 && s.kind==40){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize limit=signatures.semantic_depth;
         if(w.depth>limit){return .err(errors::make(4,w.begin));}
@@ -4339,6 +4345,7 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
     }
     if(w.phase==73){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        if(w.kind==12){return advance_record_return_suffix(source,s,p,names,signatures,w,deadline,fuel);}
         if(w.row!=0){
             w.row-=1;
             discard take_slice_token(s,w,41,73)?;
@@ -4357,20 +4364,61 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         return .ok(false);
     }
     if(w.phase==72){
+        if(w.kind==12){return begin_record_return_call(s,p,names,signatures,w,bank,meter);}
         return begin_array_return_call(s,p,names,signatures,w,bank,meter);
     }
-    if(w.kind==11 && w.phase==77 && (s.kind==2 || s.kind==5) && arm_syntax::operand_kind(source,s)==0){
-        bank.aggregate=aggregate_work::begin(*s,7);
+    if(w.phase==77 && (s.kind==2 || s.kind==5) && arm_syntax::operand_kind(source,s)==0){
+        bank.aggregate=aggregate_work::begin(*s,if(w.kind==11){7}else{8});
         w.phase=75;
         return .ok(false);
     }
-    // Legacy children still own names, conditionals and invalid CALL heads.
-    if(w.kind==11 && w.row!=0){*s=w.start;}
+    // Legacy children still own names, constructors, conditionals and invalid CALL heads.
+    if(w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
     w.target=if(w.kind==11){array_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?}
         else{record_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?};
     w.phase=78;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> begin_record_return_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    let usize at=w.begin;
+    let usize name_at=bank.aggregate.query.begin;
+    if(!metadata_budget::admit(meter,4096,name_at)?){return .ok(false);}
+    let usize depth=w.depth+w.row;
+    if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    let usize target=bank.aggregate.target;
+    let usize nominal=signatures.return_records[target] as usize-1;
+    let usize id=record_results::destination(signatures,target,nominal,false,p,names.function,name_at)?;
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    w.expression=expression_work::begin(depth,1,0);
+    expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,144+id,at,0,true);
+    w.phase=74;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_record_return_suffix(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
+    ref mut semantic_work::State w,usize deadline,ref mut usize fuel){
+    let usize at=w.begin;
+    let usize id=w.target;
+    let usize expected=p.records.records[p.record_results[names.function] as usize-1] as usize;
+    if(s.kind==46){
+        // Project the completed owner without evaluating the CALL again.
+        let record_expressions::Value value=finish_record_conditional(source,s,p,signatures,id,at,w.row,w.depth,deadline,fuel)?;
+        w.target=finish_record_return(source,s,p,names.function,expected,ref value,at)?;
+        w.phase=78;
+    }else if(w.row!=0){
+        w.row-=1;
+        discard take_slice_token(s,w,41,73)?;
+    }else{
+        if(p.records.records[id] as usize!=expected){return .err(errors::make(3,at));}
+        discard take_slice_token(s,w,59,78)?;
+    }
     return .ok(false);
 }
 
