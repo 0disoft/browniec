@@ -3391,6 +3391,13 @@ fn void record_replacement_call_steps(ref Heap before){
     assert(pending_body_statement(1,child,57).is_ok);same_heap(before);
 }
 
+fn void record_replacement_literal_steps(ref Heap before){
+    let ref u8[] root=b"module app;struct Price{i32 amount;i32 fee;}pub fn i32 chosen(){var price=Price{.amount=38,.fee=2};price=Price{.amount=price.amount+1,.fee=price.amount};return price.amount+price.fee;}";
+    let ref u8[] child=b"module app;struct Price{i32 amount;i32 tax;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=7,.price=Price{.amount=30,.tax=10}};((cart).price)=((Cart{.fee=99,.price=Price{.amount=cart.price.amount+20,.tax=20}}).price);return cart.fee+cart.price.amount+cart.price.tax;}";
+    assert(pending_body_statement(1,root,58).is_ok);same_heap(before);
+    assert(pending_body_statement(1,child,59).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3430,6 +3437,7 @@ pub fn void run(){
     record_field_assignment_steps(ref before);
     record_replacement_steps(ref before);
     record_replacement_call_steps(ref before);
+    record_replacement_literal_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

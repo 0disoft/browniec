@@ -426,7 +426,7 @@ pub fn Result<bool,errors::Error> start_record_field_literal(ref mut lexer::Stat
     ref mut Bank bank,ref mut State w,usize depth,usize at,usize environment){
     let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
     let lexer::State open=bank.aggregate.saved;
-    bank.record=records::declaration(plan.record,at,depth+plan.groups);
+    bank.record=records::declaration(bank.aggregate.constructor_root,at,depth+plan.groups);
     let usize i=w.used-1;
     w.frames[i]=frame(depth+plan.groups,1,0);
     w.frames[i].environment=environment;

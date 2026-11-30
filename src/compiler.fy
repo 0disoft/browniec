@@ -6216,13 +6216,17 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut FieldAssignment scratch,
     ref mut metadata_budget::State meter,u8 result,usize deadline,ref mut usize fuel){
     let usize at=work.semantic.at;
-    if(work.phase==37){
+    if(work.phase==37 || work.phase==38){
         if(!advance_body_operand(source,signatures,code,token,names,flow,ref mut work.semantic.expression,bank,
             meter,result,body_work::current(cursor).depth,deadline,fuel)?){return .ok(false);}
         let usize value=expression_work::prepared(ref work.semantic.expression)?;
-        if(value!=144+work.semantic.value || token.begin!=work.semantic.target){return .err(errors::make(5,at));}
-        let lexer::State end=work.replay.token;
-        *token=end;
+        if(work.phase==38){
+            discard prepare_replacement_literal(work,token,bank,value)?;
+        }else{
+            if(value!=144+work.semantic.value || token.begin!=work.semantic.target){return .err(errors::make(5,at));}
+            let lexer::State end=work.replay.token;
+            *token=end;
+        }
         body_work::start_token(cursor,token);
         work.phase=34;
         return .ok(false);
@@ -6248,21 +6252,29 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
         return .ok(false);
     }
     if(work.phase==34){
-        if(body_work::advance_token(source,token,cursor,meter)?){work.phase=35;}
+        if(body_work::advance_token(source,token,cursor,meter)?){work.phase=if(work.semantic.value==16){39}else{35};}
+        return .ok(false);
+    }
+    if(work.phase==39){
+        if(advance_replacement_literal_copy(code,work,bank,meter)?){work.phase=35;}
         return .ok(false);
     }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
     let record_values::Leaf target=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
     if(work.phase==33){
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        if(plan.groups>signatures.semantic_depth || plan.suffix!=59 || (plan.kind!=2 && plan.kind!=3)){
+        if(plan.groups>signatures.semantic_depth || plan.suffix!=59 || plan.kind==0){
             work.phase=36;
             return .ok(false);
         }
-        if(plan.kind==3){
-            // Evaluate ill-typed calls in the legacy order before diagnosing their result type.
+        if(plan.kind==1 || plan.kind==3){
+            // An invalid result type must preserve any earlier operand diagnostic.
             if(plan.tag!=0 || plan.record!=target.record){work.phase=36;return .ok(false);}
-            return begin_replacement_call(code,signatures,work,token,names,bank,plan.groups);
+            if(plan.kind==3){return begin_replacement_call(code,signatures,work,token,names,bank,plan.groups);}
+            work.semantic.expression=expression_work::begin(plan.groups,1,0);
+            discard expression_work::start_record_field_literal(token,bank,ref mut work.semantic.expression,0,at,34)?;
+            work.phase=38;
+            return .ok(false);
         }
         if(plan.tag!=0 || plan.record!=target.record){return .err(errors::make(3,at));}
         work.semantic.value=names.registers[bank.aggregate.local]-144;
@@ -6281,10 +6293,44 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
             body_work::current(cursor).depth,flow,deadline,fuel)?;
         return .ok(true);
     }
+    if(work.semantic.value==16){
+        let usize first=clone_work::prepared(ref bank.clone)?;
+        discard aggregate_stores::replace_record(code,names,place,root,target,first,at)?;
+        return .ok(true);
+    }
     let record_expressions::Value value=record_expressions::Value{.id=work.semantic.value,.owned=work.semantic.pending!=0,
         .record=target.record,.ordinal=work.semantic.row,.tag=0,.slots=[0;16],.depth=0};
     discard aggregate_stores::record(code,names,place,root,target,ref value,at,deadline,fuel)?;
     return .ok(true);
+}
+
+fn Result<usize,errors::Error> prepare_replacement_literal(ref mut BodyProgress work,ref lexer::State token,
+    ref mut expression_work::Bank bank,usize value){
+    let usize at=work.semantic.at;
+    let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
+    if(value!=16 || part.tag!=0 || part.record!=work.destination.nominal || token.kind!=59){
+        return .err(errors::make(5,at));
+    }
+    work.semantic.value=value;
+    work.aggregate_leaf=aggregate_leaves::begin(part.record,at);
+    bank.clone=clone_work::begin(6,16,part.record,part.ordinal,0,0,false,false,at,at);
+    return .ok(0);
+}
+
+fn Result<bool,errors::Error> advance_replacement_literal_copy(ref mut ir::Program code,ref mut BodyProgress work,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    if(bank.clone.request==1){
+        if(aggregate_leaves::advance(code,ref mut work.aggregate_leaf,meter)?){
+            let usize count=aggregate_leaves::prepared(ref work.aggregate_leaf)?;
+            let usize ordinal=bank.clone.ordinal;
+            if(ordinal>16 || count>16-ordinal){return .err(errors::make(4,work.semantic.at));}
+            discard clone_work::resume(ref mut bank.clone,count)?;
+        }
+        return .ok(false);
+    }
+    let usize[16] input=bank.record.fields.slots;
+    var usize[1] unused=[0];
+    return clone_work::advance(code,ref input,ref mut unused,ref mut bank.clone,meter);
 }
 
 fn Result<bool,errors::Error> begin_replacement_call(ref mut ir::Program code,ref functions::Table signatures,
