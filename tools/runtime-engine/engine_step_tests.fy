@@ -1073,7 +1073,8 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(statement_visits(ref e,request,stage)==visits+if(stage==0 || stage==30 || stage==31 || stage==33 || stage==34 || stage==35 || stage==37 || stage>=38){1}else{16});
+        let bool byte_scan=(stage>0 && stage<30) || stage==32 || stage==36 || stage==57;
+        assert(statement_visits(ref e,request,stage)==visits+if(byte_scan){16}else{1});
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -3379,10 +3380,15 @@ fn void record_field_assignment_steps(ref Heap before){
 fn void record_replacement_steps(ref Heap before){
     let ref u8[] root=b"module app;struct Price{i32 amount;i32 fee;}pub fn i32 chosen(){var price=Price{.amount=0,.fee=0};let seed=Price{.amount=38,.fee=39};price=((seed));return price.amount+price.fee;}";
     let ref u8[] child=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};let seed=Cart{.fee=0,.price=Price{.amount=38}};((cart).price)=((seed).price);return cart.price.amount+cart.fee;}";
-    let ref u8[] call=b"module app;struct Price{i32 amount;}fn Price make(i32 n){return Price{.amount=n};}pub fn i32 chosen(){var price=Price{.amount=0};((price))=make(77);return price.amount;}";
     assert(pending_body_statement(1,root,56).is_ok);same_heap(before);
     assert(pending_body_statement(1,child,56).is_ok);same_heap(before);
-    assert(pending_body_statement(1,call,56).is_ok);same_heap(before);
+}
+
+fn void record_replacement_call_steps(ref Heap before){
+    let ref u8[] root=b"module app;struct Price{i32 amount;}fn Price make(i32 n){return Price{.amount=n};}pub fn i32 chosen(){var price=Price{.amount=39};((price))=make( /* suspend while reading the argument before using the captured destination */ price.amount+38);return price.amount;}";
+    let ref u8[] child=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}fn Cart make(i32 n){return Cart{.fee=0,.price=Price{.amount=n}};}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};cart.price=((make( /* suspend inside the call whose result supplies the projected subrecord */ (cart.fee-1))).price);return cart.fee+cart.price.amount;}";
+    assert(pending_body_statement(1,root,57).is_ok);same_heap(before);
+    assert(pending_body_statement(1,child,57).is_ok);same_heap(before);
 }
 
 pub fn void run(){
@@ -3423,6 +3429,7 @@ pub fn void run(){
     indexed_assignment_steps(ref before);
     record_field_assignment_steps(ref before);
     record_replacement_steps(ref before);
+    record_replacement_call_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

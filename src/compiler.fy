@@ -6216,6 +6216,17 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut FieldAssignment scratch,
     ref mut metadata_budget::State meter,u8 result,usize deadline,ref mut usize fuel){
     let usize at=work.semantic.at;
+    if(work.phase==37){
+        if(!advance_body_operand(source,signatures,code,token,names,flow,ref mut work.semantic.expression,bank,
+            meter,result,body_work::current(cursor).depth,deadline,fuel)?){return .ok(false);}
+        let usize value=expression_work::prepared(ref work.semantic.expression)?;
+        if(value!=144+work.semantic.value || token.begin!=work.semantic.target){return .err(errors::make(5,at));}
+        let lexer::State end=work.replay.token;
+        *token=end;
+        body_work::start_token(cursor,token);
+        work.phase=34;
+        return .ok(false);
+    }
     discard metadata_budget::visit(fuel,deadline,at)?;
     if(work.phase==31){
         if(work.destination.request==1){
@@ -6244,11 +6255,19 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
     let record_values::Leaf target=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
     if(work.phase==33){
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        if(plan.kind!=2 || plan.groups>signatures.semantic_depth || plan.suffix!=59){
+        if(plan.groups>signatures.semantic_depth || plan.suffix!=59 || (plan.kind!=2 && plan.kind!=3)){
             work.phase=36;
             return .ok(false);
         }
+        if(plan.kind==3){
+            // Evaluate ill-typed calls in the legacy order before diagnosing their result type.
+            if(plan.tag!=0 || plan.record!=target.record){work.phase=36;return .ok(false);}
+            return begin_replacement_call(code,signatures,work,token,names,bank,plan.groups);
+        }
         if(plan.tag!=0 || plan.record!=target.record){return .err(errors::make(3,at));}
+        work.semantic.value=names.registers[bank.aggregate.local]-144;
+        work.semantic.row=bank.aggregate.ordinal;
+        work.semantic.pending=0;
         let lexer::State end=bank.aggregate.look;
         *token=end;
         body_work::start_token(cursor,token);
@@ -6262,11 +6281,30 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
             body_work::current(cursor).depth,flow,deadline,fuel)?;
         return .ok(true);
     }
-    let usize id=names.registers[bank.aggregate.local]-144;
-    let record_expressions::Value value=record_expressions::Value{.id=id,.owned=false,.record=target.record,
-        .ordinal=bank.aggregate.ordinal,.tag=0,.slots=[0;16],.depth=bank.aggregate.groups};
+    let record_expressions::Value value=record_expressions::Value{.id=work.semantic.value,.owned=work.semantic.pending!=0,
+        .record=target.record,.ordinal=work.semantic.row,.tag=0,.slots=[0;16],.depth=0};
     discard aggregate_stores::record(code,names,place,root,target,ref value,at,deadline,fuel)?;
     return .ok(true);
+}
+
+fn Result<bool,errors::Error> begin_replacement_call(ref mut ir::Program code,ref functions::Table signatures,
+    ref mut BodyProgress work,ref mut lexer::State token,ref locals::Table names,ref mut expression_work::Bank bank,usize groups){
+    let usize target=bank.aggregate.target;
+    let usize nominal=signatures.return_records[target] as usize-1;
+    let usize id=record_results::destination(signatures,target,nominal,false,code,names.function,bank.aggregate.call_name)?;
+    // Arguments can reuse the aggregate probe. Pin its suffix and range first.
+    work.semantic.value=id;
+    work.semantic.row=bank.aggregate.ordinal;
+    work.semantic.target=bank.aggregate.atom_end;
+    work.semantic.pending=1;
+    work.replay.token=bank.aggregate.look;
+    let lexer::State open=bank.aggregate.saved;
+    *token=open;
+    let usize at=work.semantic.at;
+    work.semantic.expression=expression_work::begin(groups,1,0);
+    expression_work::captured_declaration(ref mut work.semantic.expression,bank,names,open,target,144+id,at,groups,true);
+    work.phase=37;
+    return .ok(false);
 }
 
 fn Result<bool,errors::Error> begin_indexed_rhs(ref ir::Program code,ref mut BodyProgress work,
