@@ -3113,6 +3113,55 @@ fn Result<bool,errors::Error> reference_return(ref u8[] source,ref mut lexer::St
     while(i>0){i-=1;if(table.registers[i]!=192+value.site){let usize closed=arrays::release_at(table,p,i,at)?;}}
     let usize returned=ir::raw(p,79,0,value.site,0,at)?;return .ok(true);
 }
+fn Result<usize,errors::Error> record_return_value(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    ref mut locals::Table table,ref functions::Table signatures,u8 result_type,usize depth,usize expr_depth,
+    ref mut loops::State loop_state,usize at){
+    let usize expected=p.records.records[p.record_results[table.function] as usize-1] as usize;
+    let record_expressions::Value value=record_value(source,s,p,table,signatures,false,at,expr_depth,result_type,depth,loop_state)?;
+    if(value.tag!=0 || value.record!=expected){return .err(errors::make(3,at));}
+    let usize end=lexer::punctuation(source,s,59)?;
+    return .ok(if(record_expressions::whole(p,ref value)){value.id}else{record_expressions::materialize(p,table.function,ref value,false,at)?});
+}
+
+fn Result<usize,errors::Error> array_return_value(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    ref mut locals::Table table,ref functions::Table signatures,u8 result_type,usize depth,usize expr_depth,
+    ref mut loops::State loop_state,usize at){
+    if(s.kind==40 || arm_syntax::operand_kind(source,s)!=0){
+        let usize shape=(p.array_results[table.function] as usize)-1;
+        let u8 element=p.arrays.elements[shape];let usize length=p.arrays.lengths[shape];
+        let array_expressions::Value value=array_grouped_value(source,s,p,table,signatures,element,length,false,at,expr_depth,result_type,depth,loop_state)?;
+        let usize end=lexer::punctuation(source,s,59)?;
+        return .ok(value.id);
+    }
+    if(s.kind==91) {
+        let usize shape=(p.array_results[table.function] as usize)-1;
+        let u8 element=p.arrays.elements[shape];
+        if(!array_locals::is_repeated(source,s)?){
+            let usize length=p.arrays.lengths[shape];
+            let usize id=array_list_value(source,s,p,table,signatures,element,length,false,at,expr_depth,result_type,depth,loop_state)?;
+            let usize end=lexer::punctuation(source,s,59)?;
+            return .ok(id);
+        }
+        let usize open=lexer::next(source,s)?;
+        let usize value=expression(source,s,p,table,signatures,1,expr_depth,element,result_type,depth,loop_state)?;
+        return array_results::repeated_value(source,s,p,table,value,at);
+    }
+    var lexer::State look=lexer::snapshot(s);
+    let usize next=lexer::next(source,ref mut look)?;
+    if((s.kind==2 || s.kind==5) && look.kind==40) {
+        if(locals::find(source,table,s.begin,s.end)!=64) {return .err(errors::make(3,s.begin));}
+        let usize target=functions::find(source,signatures,s.begin,s.end);
+        let usize shape=(p.array_results[table.function] as usize)-1;
+        let usize id=array_results::destination(signatures,target,p.arrays.elements[shape],p.arrays.lengths[shape],false,p,table.function,s.begin)?;
+        let usize name=lexer::next(source,s)?;
+        let usize called=call_value(source,s,p,table,signatures,target,id,at,expr_depth,result_type,depth,loop_state)?;
+        if(s.kind!=59) {return .err(errors::make(3,s.begin));}
+        let usize end=lexer::next(source,s)?;
+        return .ok(id);
+    }
+    return array_results::named_value(source,s,p,table);
+}
+
 fn Result<bool, errors::Error> control_return(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p, ref mut locals::Table table, ref functions::Table signatures, u8 result_type, usize depth, usize expr_depth, ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
     let usize at = s.begin;
     let usize keyword = lexer::next(source, s)?;
@@ -3128,51 +3177,13 @@ fn Result<bool, errors::Error> control_return(ref u8[] source, ref mut lexer::St
         return slice_origin_return(source,s,p,table,signatures,at,depth,expr_depth,loop_state);
     }
     if(p.record_results[table.function]!=0){
-        let usize expected=p.records.records[p.record_results[table.function] as usize-1] as usize;
-        let record_expressions::Value value=record_value(source,s,p,table,signatures,false,at,expr_depth,result_type,depth,loop_state)?;
-        if(value.tag!=0 || value.record!=expected){return .err(errors::make(3,at));}
-        let usize end=lexer::punctuation(source,s,59)?;
-        let usize id=if(record_expressions::whole(p,ref value)){value.id}else{record_expressions::materialize(p,table.function,ref value,false,at)?};
-        let usize returned=record_results::finish(p,table,id,at)?;return .ok(true);
+        let usize id=record_return_value(source,s,p,table,signatures,result_type,depth,expr_depth,loop_state,at)?;
+        discard record_results::finish(p,table,id,at)?;
+        return .ok(true);
     }
-    if(p.array_results[table.function]!=0) {
-        if(s.kind==40 || arm_syntax::operand_kind(source,s)!=0){
-            let usize shape=(p.array_results[table.function] as usize)-1;
-            let u8 element=p.arrays.elements[shape];let usize length=p.arrays.lengths[shape];
-            let array_expressions::Value value=array_grouped_value(source,s,p,table,signatures,element,length,false,at,expr_depth,result_type,depth,loop_state)?;
-            let usize end=lexer::punctuation(source,s,59)?;
-            let usize returned=array_results::finish(p,table,value.id,at)?;return .ok(true);
-        }
-        if(s.kind==91) {
-            let usize shape=(p.array_results[table.function] as usize)-1;
-            let u8 element=p.arrays.elements[shape];
-            if(!array_locals::is_repeated(source,s)?){
-                let usize length=p.arrays.lengths[shape];
-                let usize id=array_list_value(source,s,p,table,signatures,element,length,false,at,expr_depth,result_type,depth,loop_state)?;
-                let usize end=lexer::punctuation(source,s,59)?;
-                let usize returned=array_results::finish(p,table,id,at)?;
-                return .ok(true);
-            }
-            let usize open=lexer::next(source,s)?;
-            let usize value=expression(source,s,p,table,signatures,1,expr_depth,element,result_type,depth,loop_state)?;
-            let usize returned=array_results::repeated(source,s,p,table,value,at)?;
-            return .ok(true);
-        }
-        var lexer::State look=lexer::snapshot(s);
-        let usize next=lexer::next(source,ref mut look)?;
-        if((s.kind==2 || s.kind==5) && look.kind==40) {
-            if(locals::find(source,table,s.begin,s.end)!=64) {return .err(errors::make(3,s.begin));}
-            let usize target=functions::find(source,signatures,s.begin,s.end);
-            let usize shape=(p.array_results[table.function] as usize)-1;
-            let usize id=array_results::destination(signatures,target,p.arrays.elements[shape],p.arrays.lengths[shape],false,p,table.function,s.begin)?;
-            let usize name=lexer::next(source,s)?;
-            let usize called=call_value(source,s,p,table,signatures,target,id,at,expr_depth,result_type,depth,loop_state)?;
-            if(s.kind!=59) {return .err(errors::make(3,s.begin));}
-            let usize end=lexer::next(source,s)?;
-            let usize returned=array_results::finish(p,table,id,at)?;
-            return .ok(true);
-        }
-        let usize returned=array_results::returned(source,s,p,table,at)?;
+    if(p.array_results[table.function]!=0){
+        let usize id=array_return_value(source,s,p,table,signatures,result_type,depth,expr_depth,loop_state,at)?;
+        discard array_results::finish(p,table,id,at)?;
         return .ok(true);
     }
     let usize value = if(signatures.scalar_host_calls){raw_expression(source,s,p,table,signatures,1,expr_depth,result_type,result_type,depth,loop_state,deadline,fuel)?}
@@ -4202,8 +4213,8 @@ fn Result<usize,errors::Error> start_captured_declaration(ref mut lexer::State s
     return .ok(0);
 }
 
-// Scalar/void returns resume expression, terminator, reverse cleanup and RETURN
-// separately. Special result protocols keep their original explicit child.
+// The synchronous adapter keeps special return protocols in one legacy child.
+// The Engine module driver also stages aggregate and byte-view return cleanup.
 fn Result<bool,errors::Error> return_staged(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
     u8 result_type,usize depth,usize expr_depth,ref mut loops::State flow,usize deadline,ref mut usize fuel){
@@ -4218,6 +4229,8 @@ fn u8 return_work_kind(ref functions::Table signatures,ref ir::Program p,usize f
 }
 fn u8 module_return_work_kind(ref functions::Table signatures,ref ir::Program p,usize function,u8 result_type){
     if(reference_calls::result(signatures,function)){return 10;}
+    if(p.array_results[function]!=0){return 11;}
+    if(p.record_results[function]!=0){return 12;}
     return return_work_kind(signatures,p,function,result_type);
 }
 // Semantic state is needed after Bank initialization, not while Vec::push is
@@ -4238,7 +4251,11 @@ fn Result<bool,errors::Error> advance_return_work(ref u8[] source,ref mut lexer:
     u8 result_type,usize depth,ref mut loops::State flow,ref mut expression_work::Bank bank,
     ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     discard metadata_budget::visit(fuel,deadline,0)?;
-    if(w.kind==10){return advance_reference_return(source,s,p,names,signatures,depth,flow,bank,w,meter,deadline,fuel);}
+    if(w.kind>=10){
+        if(w.phase>=78 && !w.lexing){return advance_special_return_exit(p,names,w,meter);}
+        if(w.kind==10){return advance_reference_return(source,s,p,names,signatures,depth,flow,bank,w,meter,deadline,fuel);}
+        return advance_aggregate_return(source,s,p,names,signatures,result_type,depth,flow,w,meter);
+    }
     discard semantic_work::advance(source,s,p,names,signatures,bank,w,meter)?;
     if(w.request==1){
         discard complete_module_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
@@ -4255,42 +4272,86 @@ fn Result<bool,errors::Error> advance_reference_return(ref u8[] source,ref mut l
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,usize depth,
     ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
-    if(w.phase!=0 && (w.phase<78 || w.lexing)){
+    if(w.phase!=0){
         discard advance_inferred_static(source,s,p,names,signatures,12,depth,flow,bank,w,meter,deadline,fuel)?;
         return .ok(false);
     }
-    let usize at=w.begin;
-    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
-    if(w.phase==0){
-        w.begin=s.begin;
-        w.request=2;
-        bank.reference=reference_inference::begin(*s);
-        bank.static_conversions=0;
-        discard take_slice_token(s,w,0,56)?;
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    w.begin=s.begin;
+    w.request=2;
+    bank.reference=reference_inference::begin(*s);
+    bank.static_conversions=0;
+    discard take_slice_token(s,w,0,56)?;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,u8 result_type,
+    usize depth,ref mut loops::State flow,ref mut semantic_work::State w,ref mut metadata_budget::State meter){
+    if(w.lexing){
+        switch(lexer_work::advance(source,ref mut w.token,meter)){
+            case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
+            case .ok(done):{if(done){*s=lexer_work::prepared(ref w.token)?;w.lexing=false;}}
+        };
         return .ok(false);
     }
+    if(w.phase==0){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        w.begin=s.begin;
+        w.request=2;
+        discard take_slice_token(s,w,0,77)?;
+        return .ok(false);
+    }
+    // The existing aggregate operand evaluator runs as an explicit child.
+    // The selected owner stays private through return cleanup.
+    let usize at=w.begin;
+    let usize expr_depth=w.depth;
+    w.target=if(w.kind==11){array_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?}
+        else{record_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?};
+    w.phase=78;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_special_return_exit(ref mut ir::Program p,
+    ref locals::Table names,ref mut semantic_work::State w,ref mut metadata_budget::State meter){
+    let usize at=w.begin;
+    let usize id=w.target;
+    let u8 kind=w.kind;
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
     if(w.phase==78){
+        if(kind==11){discard array_results::check_return(p,names,id,at)?;}
+        if(kind==12){discard record_results::check_return(p,names,id,at)?;}
         if(names.pending_places>65535){return .err(errors::make(3,at));}
         w.pending=names.pending_places;
-        w.row=16;
-        w.phase=79;
+        w.row=if(w.pending==0){names.count}else{16};
+        w.phase=if(w.pending==0){80}else{79};
         return .ok(false);
     }
     if(w.phase==79){
-        if(w.row==0){w.row=names.count;w.phase=80;return .ok(false);}
-        let usize row=w.row-1;
         let usize one=1;
-        if((w.pending&(one<<row))!=0){discard ir::place_end(p,row,at)?;}
-        w.row=row;
+        var usize row=w.row;
+        while(row>0){
+            row-=1;
+            if((w.pending&(one<<row))!=0){
+                discard ir::place_end(p,row,at)?;
+                w.row=row;
+                return .ok(false);
+            }
+        }
+        w.row=names.count;
+        w.phase=80;
         return .ok(false);
     }
     if(w.phase==80 && w.row!=0){
         let usize row=w.row-1;
-        if(names.registers[row]!=192+w.target){discard arrays::release_at(names,p,row,at)?;}
+        let usize selected=if(kind==11){128+id}else if(kind==12){144+id}else{192+id};
+        if(names.registers[row]!=selected){discard arrays::release_at(names,p,row,at)?;}
         w.row=row;
         return .ok(false);
     }
-    discard ir::raw(p,79,0,w.target,0,at)?;
+    if(kind==11){discard ir::array_return(p,id,at)?;}
+    else if(kind==12){discard ir::record_return(p,id,at)?;}
+    else{discard ir::raw(p,79,0,id,0,at)?;}
     discard semantic_work::resume(w,2,0,true)?;
     return .ok(true);
 }

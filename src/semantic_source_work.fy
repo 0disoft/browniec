@@ -22,7 +22,7 @@ pub struct State { lexer::State start; tokens::State token; annotations::State a
 // 4 Engine statement with inferred-initializer support, 5 conditional scalar assignment,
 // 6 direct array element assignment, 7 grouped array element assignment,
 // 8 direct record field assignment, 9 grouped record field assignment in conditional arms,
-// 10 Engine byte-view return.
+// 10 Engine byte-view return, 11 fixed-array return, 12 record return.
 pub fn State begin(lexer::State token,u8 kind,u8 tag,u8 terminator,usize depth){
     return State{.start=token,.token=tokens::begin(token),.annotation=annotations::begin(token),
         .expression=expressions::begin(depth,1,tag),.depth=depth,.at=token.begin,.begin=0,.end=0,.target=0,

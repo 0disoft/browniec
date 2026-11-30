@@ -101,9 +101,7 @@ pub fn Result<usize,errors::Error> returned(ref u8[] source,ref mut lexer::State
 // cleanup complete. Keep the returned token and drop other mixed bindings.
 pub fn Result<usize,errors::Error> finish(ref mut ir::Program p,
     ref locals::Table names,usize id,usize at) {
-    let usize encoded=p.record_results[names.function] as usize;
-    if(encoded==0 || id>=p.records.count || id>=16 || p.record_functions[id] as usize!=names.function ||
-        p.records.records[id]!=p.records.records[encoded-1]) {return .err(errors::make(3,at));}
+    discard check_return(p,names,id,at)?;
     let usize ended=places::release(names,p,0,at)?;
     var usize i=names.count;
     while(i>0) {
@@ -111,4 +109,11 @@ pub fn Result<usize,errors::Error> finish(ref mut ir::Program p,
         if(names.registers[i]!=144+id){let usize dropped=arrays::release_at(names,p,i,at)?;}
     }
     return ir::record_return(p,id,at);
+}
+
+pub fn Result<usize,errors::Error> check_return(ref ir::Program p,ref locals::Table names,usize id,usize at){
+    let usize encoded=p.record_results[names.function] as usize;
+    if(encoded==0 || id>=p.records.count || id>=16 || p.record_functions[id] as usize!=names.function ||
+        p.records.records[id]!=p.records.records[encoded-1]) {return .err(errors::make(3,at));}
+    return .ok(id);
 }

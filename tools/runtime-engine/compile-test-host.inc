@@ -331,8 +331,9 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         if(semantic==73 && !candidate->f_4.f_15.f_18) return 1;
         return semantic==77 ? 2 : 0;
     }
-    if(phase==71 || phase==72) {
-        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=10) return 0;
+    if(phase>=71 && phase<=74) {
+        const uint8_t kind=phase<=72 ? 10 : phase-62;
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=kind) return 0;
         const uint8_t semantic=candidate->f_4.f_15.f_13;
         if(phase==72) return semantic==66 ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
         const uintptr_t left=candidate->f_4.f_15.f_10;

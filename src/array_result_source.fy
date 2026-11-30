@@ -47,8 +47,8 @@ pub fn Result<usize,errors::Error> destination(ref functions::Table signatures,u
         signatures.return_types[target]!=element) {return .err(errors::make(3,at));}
     return ir::array_in(p,f,element,length,mutable,at);
 }
-pub fn Result<usize,errors::Error> returned(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
-    ref locals::Table names,usize at) {
+pub fn Result<usize,errors::Error> named_value(ref u8[] source,ref mut lexer::State s,ref ir::Program p,
+    ref locals::Table names) {
     let usize encoded=p.array_results[names.function] as usize;
     if(encoded==0 || s.kind!=2) {return .err(errors::make(3,s.begin));}
     let usize index=locals::find(source,names,s.begin,s.end);
@@ -57,7 +57,7 @@ pub fn Result<usize,errors::Error> returned(ref u8[] source,ref mut lexer::State
     let usize next=lexer::next(source,s)?;
     if(s.kind!=59) {return .err(errors::make(3,s.begin));}
     let usize end=lexer::next(source,s)?;
-    return finish(p,names,id,at);
+    return .ok(id);
 }
 // CALL has completed and its captures are released. Preserve the destination's
 // owner/extent, copy once, then release the anonymous result.
@@ -66,7 +66,7 @@ pub fn Result<usize,errors::Error> assigned(ref mut ir::Program p,usize destinat
     return ir::array_drop(p,temporary,at);
 }
 // The filler has already been evaluated once; no result exists on its early exits.
-pub fn Result<usize,errors::Error> repeated(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+pub fn Result<usize,errors::Error> repeated_value(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref locals::Table names,usize value,usize at) {
     let usize encoded=p.array_results[names.function] as usize;
     if(encoded==0 || value>=p.registers) {return .err(errors::make(3,at));}
@@ -80,16 +80,12 @@ pub fn Result<usize,errors::Error> repeated(ref u8[] source,ref mut lexer::State
     let u8 element=p.arrays.elements[shape];
     let usize id=ir::array_in(p,names.function,element,length,false,at)?;
     let usize initialized=ir::array_init(p,id,value,at)?;
-    return finish(p,names,id,at);
+    return .ok(id);
 }
 // Named owners, literals and anonymous call results leave through the same cleanup.
 // Pending call destinations are absent from names until CALL has executed.
 pub fn Result<usize,errors::Error> finish(ref mut ir::Program p,ref locals::Table names,usize id,usize at) {
-    let usize encoded=p.array_results[names.function] as usize;
-    if(encoded==0 || id>=p.arrays.count || id>=16) {return .err(errors::make(3,at));}
-    let usize shape=encoded-1;
-    if(p.array_functions[id] as usize!=names.function || p.arrays.elements[id]!=p.arrays.elements[shape] ||
-        p.arrays.lengths[id]!=p.arrays.lengths[shape]) {return .err(errors::make(3,at));}
+    discard check_return(p,names,id,at)?;
     let usize ended=places::release(names,p,0,at)?;
     var usize i=names.count;
     while(i>0) {
@@ -97,4 +93,13 @@ pub fn Result<usize,errors::Error> finish(ref mut ir::Program p,ref locals::Tabl
         if(names.registers[i]!=128+id){let usize dropped=arrays::release_at(names,p,i,at)?;}
     }
     return ir::array_return(p,id,at);
+}
+
+pub fn Result<usize,errors::Error> check_return(ref ir::Program p,ref locals::Table names,usize id,usize at){
+    let usize encoded=p.array_results[names.function] as usize;
+    if(encoded==0 || id>=p.arrays.count || id>=16) {return .err(errors::make(3,at));}
+    let usize shape=encoded-1;
+    if(p.array_functions[id] as usize!=names.function || p.arrays.elements[id]!=p.arrays.elements[shape] ||
+        p.arrays.lengths[id]!=p.arrays.lengths[shape]) {return .err(errors::make(3,at));}
+    return .ok(id);
 }
