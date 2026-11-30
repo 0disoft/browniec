@@ -385,6 +385,22 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         }
         return 0;
     }
+    if(phase==85 || phase==86) {
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=12) return 0;
+        const uint8_t semantic=candidate->f_4.f_15.f_13;
+        if(phase==85 && semantic==64 && candidate->f_14.f_15.f_0.f_11<=5) {
+            /* One constructor field store, still before the result site exists. */
+            const uint8_t field=candidate->f_14.f_15.f_0.f_10;
+            return field==5 ? 1 : field==6 ? 2 : 0;
+        }
+        if(phase==86 && semantic==69 && !candidate->f_4.f_15.f_18 &&
+           candidate->f_14.f_13.f_16==2 && candidate->f_14.f_13.f_17==2) {
+            /* Materialization reads just one staged scalar slot per batch. */
+            const uintptr_t row=candidate->f_14.f_13.f_8;
+            return row<=1 ? row+1 : 0;
+        }
+        return 0;
+    }
     if(phase==58) {
         const uint8_t field_phase=candidate->f_14.f_15.f_0.f_10;
         return candidate->f_4.f_2==38 && candidate->f_14.f_15.f_0.f_6 != 0 &&

@@ -1574,6 +1574,12 @@ fn Result<usize,errors::Error> complete_expression_operand(ref u8[] source,ref m
     let expression_work::Frame f=expression_work::current(w);
     let usize nested_structure=structure+w.record_structure;
     if(w.request==4){
+        if(f.kind==123 && f.environment==34){
+            let usize value=stage_record_declaration_child(source,s,p,names,signatures,result_type,nested_structure,
+                flow,ref mut bank.record.fields,deadline,fuel)?;
+            w.waiting=false;w.request=0;
+            return .ok(value);
+        }
         let usize i=w.used-1;
         var locals::Table active=locals::empty();
         discard expression_work::names_into(bank,i,ref mut active)?;
@@ -4308,11 +4314,19 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         discard take_slice_token(s,w,0,77)?;
         return .ok(false);
     }
-    if(w.phase==76 || w.phase==74){
+    if(w.phase==76 || w.phase==74 || w.phase==64){
         if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
             if(w.expression.waiting){
                 discard complete_module_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
             }
+            return .ok(false);
+        }
+        if(w.phase==64){
+            w.target=16;
+            w.end=bank.record.fields.root;
+            w.value=0;
+            w.tag=0;
+            w.phase=67;
             return .ok(false);
         }
         let usize base=if(w.kind==11){128}else{144};
@@ -4360,7 +4374,18 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
     if(w.phase==75){
         if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        w.phase=if(plan.kind==8){72}else if(w.kind==12 && plan.kind==2){66}else{71};
+        w.phase=if(plan.kind==8){72}else if(w.kind==12 && plan.kind==2){66}
+            else if(w.kind==12 && plan.kind==7 && bank.step_conditionals){65}else{71};
+        return .ok(false);
+    }
+    if(w.phase==65){
+        if(!metadata_budget::admit(meter,4096,w.begin)?){return .ok(false);}
+        let usize expr_depth=w.depth+w.row;
+        if(expr_depth>signatures.semantic_depth){return .err(errors::make(4,w.begin));}
+        let usize at=w.begin;
+        w.expression=expression_work::begin(expr_depth,1,0);
+        discard expression_work::start_record_return_literal(s,bank,ref mut w.expression,expr_depth,at)?;
+        w.phase=64;
         return .ok(false);
     }
     if(w.phase==66){
@@ -4386,7 +4411,7 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         w.phase=75;
         return .ok(false);
     }
-    // Legacy children still own array names, constructors, nested return joins and invalid CALL heads.
+    // Legacy children still own array names, nested joins/constructors and invalid heads.
     if(w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
@@ -7101,7 +7126,10 @@ fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut 
     let usize at=work.begin;
     discard metadata_budget::visit(fuel,deadline,at)?;
     if(work.phase==69){
-        if(record_work::advance_projection(code,record,ref mut bank.clone,meter)?){
+        let bool done=if(work.target==16){
+            advance_literal_copy(code,ref mut record.layout,bank,meter)?
+        }else{record_work::advance_projection(code,record,ref mut bank.clone,meter)?};
+        if(done){
             work.target=clone_work::prepared(ref bank.clone)?;
             work.phase=78;
         }
@@ -7118,7 +7146,7 @@ fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut 
         return .ok(false);
     }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
-    let usize root=code.records.records[work.target] as usize;
+    let usize root=if(work.target==16){bank.record.fields.root}else{code.records.records[work.target] as usize};
     if(work.phase==73){work.end=root;work.value=0;work.tag=0;}
     if(work.tag==0 && token.kind==46){
         *path=record_path::begin_path(work.end,at);
@@ -7132,13 +7160,14 @@ fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut 
     }
     let usize expected=code.records.records[code.record_results[names.function] as usize-1] as usize;
     if(work.tag!=0 || work.end!=expected){return .err(errors::make(3,at));}
-    if(root==expected && work.value==0){
+    if(work.target!=16 && root==expected && work.value==0){
         discard take_slice_token(token,work,59,78)?;
         return .ok(false);
     }
     discard take_slice_token(token,work,59,69)?;
     // Local owners are released by the existing lexical exit, after the copy.
-    bank.clone=clone_work::begin(7,work.target,expected,work.value,0,names.function,false,work.pending==0,at,at);
+    let u8 mode=if(work.target==16){2}else{7};
+    bank.clone=clone_work::begin(mode,work.target,expected,work.value,0,names.function,false,mode==7 && work.pending==0,at,at);
     record_work::begin_projection(record,expected,at);
     return .ok(false);
 }
@@ -7279,11 +7308,16 @@ fn Result<usize,errors::Error> prepare_replacement_literal(ref mut BodyProgress 
 
 fn Result<bool,errors::Error> advance_replacement_literal_copy(ref mut ir::Program code,ref mut BodyProgress work,
     ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    return advance_literal_copy(code,ref mut work.aggregate_leaf,bank,meter);
+}
+
+fn Result<bool,errors::Error> advance_literal_copy(ref mut ir::Program code,ref mut aggregate_leaves::State leaves,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
     if(bank.clone.request==1){
-        if(aggregate_leaves::advance(code,ref mut work.aggregate_leaf,meter)?){
-            let usize count=aggregate_leaves::prepared(ref work.aggregate_leaf)?;
+        if(aggregate_leaves::advance(code,leaves,meter)?){
+            let usize count=aggregate_leaves::prepared(leaves)?;
             let usize ordinal=bank.clone.ordinal;
-            if(ordinal>16 || count>16-ordinal){return .err(errors::make(4,work.semantic.at));}
+            if(ordinal>16 || count>16-ordinal){return .err(errors::make(4,bank.clone.at));}
             discard clone_work::resume(ref mut bank.clone,count)?;
         }
         return .ok(false);

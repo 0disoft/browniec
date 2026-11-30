@@ -3293,13 +3293,13 @@ fn void record_projection_steps(ref Heap before){
 }
 
 fn void record_call_projection_steps(ref Heap before){
-    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.amount=n,.fee=39}};}pub fn i32 chosen(){var p=make( /* keep the argument scan pending while the returned record projection is pinned */ (20+17)).item;p.amount+=1;return p.amount+p.fee as i32;}",36).is_ok);same_heap(before);
-    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.amount=n,.fee=39}};}pub fn i32 chosen(){let p=((make(38)).item);return p.amount+p.fee as i32;}",35).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}pub fn i32 chosen(){var p=make( /* keep the argument scan pending while the returned record projection is pinned */ (20+17)).item;p.amount+=1;return p.amount+p.fee as i32;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.amount=n,.fee=39}};}",36).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}pub fn i32 chosen(){let p=((make(38)).item);return p.amount+p.fee as i32;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.amount=n,.fee=39}};}",35).is_ok);same_heap(before);
 }
 
 fn void named_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let Option<i32> o=.none;let result=use(((a)),switch(o){case .some(v):{v}case .none:{a[0]=0;39}});return result[0]+result[1];}",37).is_ok);same_heap(before);
-    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Cart use(Price p,i32 fee){return Cart{.item=Price{.amount=p.amount+fee}};}pub fn i32 chosen(){var Price p=Price{.amount=38};let Option<i32> o=.none;let result=use(p,switch(o){case .some(v):{v}case .none:{p.amount=0;39}}).item;return result.amount;}",37).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Cart{Price item;}pub fn i32 chosen(){var Price p=Price{.amount=38};let Option<i32> o=.none;let result=use(p,switch(o){case .some(v):{v}case .none:{p.amount=0;39}}).item;return result.amount;}fn Cart use(Price p,i32 fee){return Cart{.item=Price{.amount=p.amount+fee}};}",37).is_ok);same_heap(before);
 }
 
 fn void array_literal_argument_steps(ref Heap before){
@@ -3499,6 +3499,13 @@ fn void aggregate_return_steps(ref Heap before){
     assert(pending_body_statement(2,projected_call,82).is_ok);same_heap(before);
 }
 
+fn void constructor_return_steps(ref Heap before){
+    let ref u8[] literal=b"module app;struct Price{i32 amount;u8 fee;}fn Price pick(i32 n){return Price{.amount=n+38,.fee=39};}pub fn i32 chosen(){let p=pick(0);return p.amount+p.fee as i32;}";
+    let ref u8[] projected=b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 pad;Price item;}fn Price pick(i32 n){return ((Cart{.pad=5,.item=Price{.amount=n+38,.fee=39}}).item);}pub fn i32 chosen(){let p=pick(0);return p.amount+p.fee as i32;}";
+    assert(pending_body_statement(2,literal,85).is_ok);same_heap(before);
+    assert(pending_body_statement(2,projected,86).is_ok);same_heap(before);
+}
+
 fn void conditional_return_steps(ref Heap before){
     let ref u8[] array=b"module app;fn i32[2] pair(i32 n){return [n,39];}fn i32[2] pick(bool yes){let spare=[0,0];return ((if(yes){pair(38)}else{spare}));}pub fn i32 chosen(){let a=pick(true);let b=pick(false);return a[0]+a[1]+b[0];}";
     let ref u8[] record=b"module app;struct Price{i32 amount;u8 fee;}struct Cart{Price item;}fn Price pick(bool yes){let spare=Cart{.item=Price{.amount=0,.fee=0}};return ((if(yes){Cart{.item=Price{.amount=38,.fee=39}}}else{spare})).item;}pub fn i32 chosen(){let a=pick(true);let b=pick(false);return a.amount+a.fee as i32+b.amount;}";
@@ -3556,6 +3563,7 @@ pub fn void run(){
     inferred_text_conversion_steps(ref before);
     byte_view_return_steps(ref before);
     aggregate_return_steps(ref before);
+    constructor_return_steps(ref before);
     conditional_return_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);

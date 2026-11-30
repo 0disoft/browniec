@@ -449,6 +449,14 @@ pub fn Result<bool,errors::Error> start_record_field_literal(ref mut lexer::Stat
     return take(w,s,123,75);
 }
 
+// Return lowering owns the suffix and consumes it after all fields are ready.
+pub fn Result<bool,errors::Error> start_record_return_literal(ref mut lexer::State s,
+    ref mut Bank bank,ref mut State w,usize depth,usize at){
+    discard start_record_field_literal(s,bank,w,depth,at,34)?;
+    w.frames[0].count=1;
+    return .ok(false);
+}
+
 // A field operand can reenter the record cursor. Preserve the parent's
 // initializer and staging slots until the operand returns.
 fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut lexer::State s,
@@ -540,6 +548,12 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     if(phase==77){
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
         if(literal){
+            if(w.frames[caller].count!=0){
+                w.value=16;
+                w.used=0;
+                w.done=true;
+                return .ok(true);
+            }
             bank.aggregate=aggregates::child_projection(*s,bank.record.fields.root,bank.record.fields.at,w.frames[caller].jump);
             w.frames[caller].phase=95;
             return .ok(false);
