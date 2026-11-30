@@ -1055,7 +1055,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
-        let bool output=stage==45 || stage==46 || stage==62 || stage==63;
+        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=66);
         let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
             else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
@@ -3435,6 +3435,16 @@ fn void inferred_returned_slice_initializer_steps(ref Heap before){
     assert(pending_body_statement(1,direct,63).is_ok);same_heap(before);
 }
 
+fn void inferred_static_initializer_steps(ref Heap before){
+    let ref u8[] literal=b"module app;pub fn i32 chosen(){let bytes=(((ref b\"M\")));let alias=(bytes);return alias[0] as i32;}";
+    let ref u8[] text=b"module app;pub fn i32 chosen(){let message=\"M\";let alias=(((message)));let bytes=text::bytes(alias);return bytes[0] as i32;}";
+    let ref u8[] called=b"module app;fn ref u8[] same(ref u8[] a){return ref a;}pub fn i32 chosen(){let alias=((ref same(ref [77,0])));return alias[0] as i32;}";
+    assert(pending_body_statement(1,literal,64).is_ok);same_heap(before);
+    assert(pending_body_statement(1,text,64).is_ok);same_heap(before);
+    assert(pending_body_statement(1,called,65).is_ok);same_heap(before);
+    assert(pending_body_statement(1,called,66).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3479,6 +3489,7 @@ pub fn void run(){
     conditional_initializer_steps(ref before);
     inferred_slice_initializer_steps(ref before);
     inferred_returned_slice_initializer_steps(ref before);
+    inferred_static_initializer_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

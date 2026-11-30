@@ -584,6 +584,7 @@ fn Result<bool,errors::Error> advance_byte_view_argument(ref lexer::State s,ref 
             ref mut bank.slice.bytes,meter)?){return .ok(false);}
         w.value=byte_results::prepared(ref bank.slice.bytes)?;
         w.used-=1;
+        w.done=w.used==0;
         return .ok(false);
     }
     if(phase==88){

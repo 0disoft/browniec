@@ -73,6 +73,7 @@ import program_image as program_images;
 import reference_call_source as reference_calls;
 import static_call_ir as reference_ir;
 import reference_result_source as reference_results;
+import reference_result_work as byte_results;
 import source_features as source_features;
 import source_context as source_context;
 import source_context_work as collecting;
@@ -3259,7 +3260,9 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        if(w.phase>=40 && w.phase<=55){
+        if(w.phase>=56 && w.phase<=62){
+            discard advance_inferred_static(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
+        }else if(w.phase>=40 && w.phase<=55){
             discard advance_inferred_slice(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
         }else if(w.phase==31 || w.phase==33){
             discard advance_clone_declaration(source,s,p,names,w,bank,meter)?;
@@ -3326,6 +3329,15 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         if(!reference_inference::advance(source,p,names,signatures,ref mut bank.reference,meter)?){return .ok(0);}
         let reference_inference::Shape view=reference_inference::prepared(ref bank.reference)?;
         if(view.kind!=0){
+            if(view.kind<=2 && !bank.reference.has_range && !bank.reference.text_conversion){
+                if(w.mutable || terminator!=59 || result_type==0 || view.exclusive || !signatures.literals.enabled){
+                    return .err(errors::make(3,name.begin));
+                }
+                w.tag=view.kind;
+                w.row=0;
+                w.phase=56;
+                return .ok(0);
+            }
             if(view.kind==3 && (bank.reference.local!=64 || !word_is(source,s,b"ref"))){
                 if(w.mutable || terminator!=59 || result_type==0){return .err(errors::make(3,name.begin));}
                 w.tag=view.element;
@@ -3517,6 +3529,90 @@ fn Result<usize,errors::Error> take_slice_token(ref lexer::State s,ref mut seman
 fn Result<usize,errors::Error> inferred_slice_length(ref mut ir::Program p,usize parent,usize root,usize at){
     if(parent<16){return ir::slice_length(p,parent,at);}
     return arrays::length_value(p,root,at);
+}
+
+// Group and prefix scans consume one token per stage. A captured CALL returns
+// here before closing groups or publishing the declaration's retained owners.
+fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=w.phase;
+    if(w.lexing){
+        switch(lexer_work::advance(source,ref mut w.token,meter)){
+            case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
+            case .ok(done):{if(done){*s=lexer_work::prepared(ref w.token)?;w.lexing=false;}}
+        };
+        return .ok(0);
+    }
+    if(phase==60){
+        if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
+            if(w.expression.waiting){
+                discard complete_module_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
+            }
+            return .ok(0);
+        }
+        let usize value=expression_work::prepared(ref w.expression)?;
+        if(static_source::kind(value)!=1){return .err(errors::make(3,w.at));}
+        w.target=static_source::site(value);
+        w.pending=1;
+        w.phase=58;
+        return .ok(0);
+    }
+    if(phase==61){
+        if(!byte_results::publish_advance(p,signatures,names,ref mut bank.slice.bytes,meter)?){return .ok(0);}
+        w.phase=62;
+        return .ok(0);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(0);}
+    if(phase==56){
+        if(w.depth+w.row>signatures.semantic_depth){return .err(errors::make(4,s.begin));}
+        w.at=s.begin;
+        if(word_is(source,s,b"ref")){return take_slice_token(s,w,0,57);}
+        w.phase=57;
+        return .ok(0);
+    }
+    if(phase==57){
+        if(s.kind==40){w.row+=1;return take_slice_token(s,w,40,56);}
+        if(reference_calls::result(signatures,bank.reference.call_target)){
+            let usize target=bank.reference.call_target;
+            let lexer::State open=bank.reference.call_open;
+            let usize depth=w.depth+w.row;
+            let usize at=w.at;
+            *s=open;
+            w.expression=expression_work::begin(depth,1,0);
+            expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,240,at,0,true);
+            w.phase=60;
+            return .ok(0);
+        }
+        if(w.depth+w.row>32){return .err(errors::make(4,s.begin));}
+        if(s.kind==3 || s.kind==4){
+            let ref literal_collection::Index index=ref signatures.literals;
+            let usize row=literal_collection::find(index,s.begin,s.end)?;
+            w.target=static_builders::open(p,index.literals[row],index.kinds[row],index.lengths[row],s.begin)?;
+            w.pending=1;
+        }else{
+            let usize local=bank.reference.local;
+            if(s.kind!=2 || !static_source::binding(names,local)){return .err(errors::make(3,s.begin));}
+            w.target=static_source::site(names.registers[local]);
+            w.pending=0;
+        }
+        return take_slice_token(s,w,0,58);
+    }
+    if(phase==58){
+        if(w.row==0){return take_slice_token(s,w,59,59);}
+        w.row-=1;
+        return take_slice_token(s,w,41,58);
+    }
+    if(phase==59 && signatures.reference_returns){
+        bank.slice.bytes=byte_results::publish_begin(w.target,w.begin);
+        w.phase=61;
+        return .ok(0);
+    }
+    let static_source::Header header=static_source::Header{.begin=w.begin,.end=w.end,.kind=w.tag};
+    let static_source::View value=static_source::View{.site=w.target,.kind=w.tag,.owned=w.pending!=0};
+    let usize binding=static_source::bind(p,names,ref header,ref value)?;
+    return semantic_work::resume(w,4,binding,false);
 }
 
 fn Result<usize,errors::Error> start_array_declaration(ref mut semantic_work::State w,

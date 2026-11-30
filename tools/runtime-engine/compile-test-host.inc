@@ -301,6 +301,22 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
             candidate->f_4.f_15.f_3.f_2.data[0].f_15==85;
         return (phase==62 ? finishing : semantic==55) ? 1+candidate->f_14.f_17.f_9.f_21 : 0;
     }
+    if(phase>=64 && phase<=66) {
+        if(candidate->f_4.f_2!=20) return 0;
+        const uint8_t semantic=candidate->f_4.f_15.f_13;
+        if(phase==64) {
+            const uintptr_t groups=candidate->f_4.f_15.f_10;
+            /* Wait for the atom's token scan before observing the first closer. */
+            if(groups==3 && candidate->f_4.f_15.f_18) return 0;
+            return semantic==58 && groups>0 && groups<=3 ? 4-groups : 0;
+        }
+        if(phase==65) {
+            const int finishing=semantic==60 && candidate->f_4.f_15.f_3.f_4==1 &&
+                candidate->f_4.f_15.f_3.f_2.data[0].f_15==87;
+            return finishing ? 1+candidate->f_14.f_17.f_10.f_14 : 0;
+        }
+        return semantic==61 ? 1+candidate->f_14.f_17.f_10.f_0.f_6 : 0;
+    }
     if(phase==58) {
         const uint8_t field_phase=candidate->f_14.f_15.f_0.f_10;
         return candidate->f_4.f_2==38 && candidate->f_14.f_15.f_0.f_6 != 0 &&
