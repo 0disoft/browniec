@@ -1,7 +1,10 @@
 module record_evaluation_work;
 import record_initializer_source_work as members;
 import record_leaf_source_work as leaves;
-import argument_name_work as names;
+import argument_name_work as lookup;
+import value_arm_syntax as arms;
+import lexer_work as tokens;
+import locals as locals;
 import aggregate_copy_source_work as copies;
 import struct_value_source as records;
 import ir as ir;
@@ -18,10 +21,10 @@ pub fn State begin(usize root,usize at,usize depth){return State{.initializer=re
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
 // One inferred record declaration is active in the heap compile candidate.
 pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags;
-    names::State child_name; u8 child_phase; bool child_owned; }
+    lookup::State child_name; u8 child_phase; bool child_owned; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),
-        .projection_tags=[0;16],.child_name=names::begin(0,0,64),.child_phase=0,.child_owned=false};
+        .projection_tags=[0;16],.child_name=lookup::begin(0,0,64),.child_phase=0,.child_owned=false};
 }
 // A projection reads validated scalar leaves in the cursor's layout order.
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
@@ -81,6 +84,81 @@ pub fn Result<bool,errors::Error> finish_child(ref u8[] source,ref mut lexer::St
 }
 pub fn void begin_child_separator(ref mut Declaration record){
     record.member=members::begin_advance();
+}
+
+// Classify an aggregate field and resolve a local owner. Return 16 while
+// scanning or when the selected child is a computed operand.
+pub fn Result<usize,errors::Error> advance_child_name(ref u8[] source,ref lexer::State s,
+    ref ir::Program p,ref locals::Table names,ref mut Declaration record,ref mut budget::State meter){
+    let usize at=record.fields.at;
+    if(record.child_phase==0){
+        if(!budget::admit(meter,4096,at)?){return .ok(16);}
+        if(s.kind==2 || s.kind==5){
+            record.member.scan=tokens::begin(*s);
+            record.child_phase=1;
+        }else{record.child_phase=6;}
+        return .ok(16);
+    }
+    if(record.child_phase==1){
+        if(tokens::advance(source,ref mut record.member.scan,meter)?){
+            let lexer::State next=tokens::prepared(ref record.member.scan)?;
+            if(next.kind==123 || arms::operand_kind(source,s)!=0){record.child_phase=6;}
+            else if(next.kind==40){record.child_phase=7;}
+            else if(s.kind!=2){record.child_phase=6;}
+            else{
+                record.child_name=lookup::begin(s.begin,s.end,64);
+                record.child_phase=2;
+            }
+        }
+        return .ok(16);
+    }
+    if(record.child_phase==2){
+        if(lookup::advance(source,ref names.begins,ref names.ends,names.count,ref mut record.child_name,meter)?){
+            let usize index=record.child_name.result;
+            if(!records::binding(names,index)){return .err(errors::make(3,s.begin));}
+            let usize id=names.registers[index]-144;
+            if(id>=p.records.count){return .err(errors::make(3,s.begin));}
+            record.child_phase=3;
+            return .ok(id);
+        }
+        return .ok(16);
+    }
+    return .err(errors::make(5,at));
+}
+
+pub fn Result<copies::State,errors::Error> start_child_copy(ref lexer::State s,ref ir::Program p,
+    ref mut Declaration record,usize id,records::Leaf part){
+    let usize at=record.fields.at;
+    let usize nominal=records::check_child_part(s,p,ref record.fields.initializer,id,part,at)?;
+    let usize first=record.fields.row;
+    begin_projection(record,nominal,at);
+    record.child_phase=4;
+    return .ok(copies::begin(1,id,nominal,part.ordinal,first,0,false,false,at,at));
+}
+
+pub fn Result<usize,errors::Error> advance_child_slots(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Declaration record,
+    ref mut copies::State copy,ref mut budget::State meter){
+    let usize at=record.fields.at;
+    if(record.child_phase==4){
+        if(advance_child_copy(p,record,copy,meter)?){
+            begin_child_separator(record);
+            record.child_phase=5;
+        }
+        return .ok(0);
+    }
+    if(record.child_phase==5){
+        if(!finish_child(source,s,p,signatures,record,meter)?){return .ok(0);}
+        if(record.child_owned){
+            if(!budget::admit(meter,4096,at)?){return .ok(0);}
+            discard ir::record_drop(p,copy.source,at)?;
+            record.child_owned=false;
+        }
+        let usize count=copies::prepared(copy)?;
+        record.child_phase=0;
+        return resume(ref mut record.fields,3,count);
+    }
+    return .err(errors::make(5,at));
 }
 
 // Park only between a scalar field request and its completed value. The

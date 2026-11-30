@@ -12,6 +12,7 @@ import aggregate_probe_work as aggregates;
 import reference_inference as references;
 import aggregate_copy_source_work as copies;
 import record_evaluation_work as records;
+import struct_value_source as record_values;
 import array_operand_work as array_values;
 import slice_argument_work as slice_args;
 import argument_source_work as endpoints;
@@ -323,8 +324,48 @@ fn Result<bool,errors::Error> advance_aggregate_argument(ref u8[] source,ref mut
     return .ok(false);
 }
 
-// Only the scalar child can reenter the record cursor. Its parent's bounded
-// initializer and staging slots are parked until that child returns.
+pub fn Result<record_values::Leaf,errors::Error> child_projection(ref aggregates::State probe){
+    let aggregates::Plan plan=aggregates::prepared(probe)?;
+    return .ok(record_values::Leaf{.ordinal=probe.ordinal,.tag=plan.tag,.record=plan.record});
+}
+
+fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,usize caller,ref mut budget::State meter){
+    let u8 phase=bank.record.child_phase;
+    let usize at=bank.record.fields.at;
+    if(phase==4 || phase==5){
+        var copies::State copy=bank.clone;
+        let usize result=records::advance_child_slots(source,s,p,signatures,ref mut bank.record,ref mut copy,meter)?;
+        bank.clone=copy;
+        return .ok(result);
+    }
+    if(phase==3 && bank.aggregate.done){
+        if(!budget::admit(meter,4096,at)?){return .ok(0);}
+        let usize id=bank.clone.source;
+        let record_values::Leaf part=child_projection(ref bank.aggregate)?;
+        let lexer::State end=bank.aggregate.look;
+        *s=end;
+        let copies::State started=records::start_child_copy(s,p,ref mut bank.record,id,part)?;
+        bank.clone=started;
+        return .ok(0);
+    }
+    var locals::Table active=locals::empty();
+    discard names_into(bank,caller,ref mut active)?;
+    if(phase==3){
+        discard aggregates::advance(source,p,ref active,signatures,ref mut bank.aggregate,meter)?;
+        return .ok(0);
+    }
+    let usize id=records::advance_child_name(source,s,p,ref active,ref mut bank.record,meter)?;
+    if(id<16){
+        let lexer::State next=tokens::prepared(ref bank.record.member.scan)?;
+        bank.clone.source=id;
+        bank.aggregate=aggregates::child_projection(next,p.records.records[id] as usize,at);
+    }
+    return .ok(0);
+}
+
+// The scalar child can reenter the record cursor. Its parent's initializer
+// and staging slots are parked until that child returns.
 fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,
     ref mut budget::State meter){
@@ -339,6 +380,15 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
         return .ok(false);
     }
     if(phase==75){
+        if(bank.record.fields.request==3){
+            discard advance_record_argument_field(source,s,p,signatures,bank,caller,meter)?;
+            if(bank.record.child_phase>=6){
+                bank.record.child_phase=0;
+                w.waiting=true;
+                w.request=4;
+            }
+            return .ok(false);
+        }
         if(records::advance_fields(source,s,p,signatures,ref mut bank.record,meter)?){
             w.frames[caller].phase=77;
         }else if(bank.record.fields.request==2){
@@ -353,9 +403,6 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
             w.frames[caller].phase=76;
             w.record_nesting+=1;
             w.used+=1;
-        }else if(bank.record.fields.request==3){
-            w.waiting=true;
-            w.request=4;
         }
         return .ok(false);
     }

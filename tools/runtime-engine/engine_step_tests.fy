@@ -3262,6 +3262,8 @@ fn void array_literal_argument_steps(ref Heap before){
 fn void record_constructor_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;i32 fee;}fn i32 first(Price p){return p.amount;}fn i32[2] use(Price p){return [p.amount,p.fee];}pub fn i32 chosen(){let fee=39;let result=use(((Price{.amount=first(Price{.amount=38,.fee=0}),.fee})));return result[0]+result[1];}",40).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 amount;Fee fee;}fn i32[2] use(Price p){return [p.amount,p.fee.value];}pub fn i32 chosen(){let result=use(Price{.amount=38,.fee=Fee{.value=39}});return result[0]+result[1];}",41).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.amount,c.item.fee as i32];}pub fn i32 chosen(){let seed=Cart{.count=99,.item=Price{.amount=18,.fee=20}};let result=use(Cart{.count=39,.item=seed.item});return result[0]+result[1];}",51).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.amount,c.item.fee as i32];}pub fn i32 chosen(){let item=Price{.amount=18,.fee=20};let result=use(Cart{.count=39,.item});return result[0]+result[1];}",51).is_ok);same_heap(before);
 }
 
 fn void named_slice_argument_steps(ref Heap before){
