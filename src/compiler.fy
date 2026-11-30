@@ -4360,7 +4360,21 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
     if(w.phase==75){
         if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        w.phase=if(plan.kind==8){72}else{71};
+        w.phase=if(plan.kind==8){72}else if(w.kind==12 && plan.kind==2){66}else{71};
+        return .ok(false);
+    }
+    if(w.phase==66){
+        if(!metadata_budget::admit(meter,4096,w.begin)?){return .ok(false);}
+        if(w.depth>signatures.semantic_depth){return .err(errors::make(4,w.begin));}
+        let usize id=names.registers[bank.aggregate.local]-144;
+        if(id>=p.records.count || p.record_functions[id] as usize!=names.function){
+            return .err(errors::make(3,w.begin));
+        }
+        let lexer::State after_name=bank.aggregate.look;
+        *s=after_name;
+        w.target=id;
+        w.pending=1;
+        w.phase=73;
         return .ok(false);
     }
     if(w.phase==72){
@@ -4368,11 +4382,11 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         return begin_array_return_call(s,p,names,signatures,w,bank,meter);
     }
     if(w.phase==77 && (s.kind==2 || s.kind==5) && arm_syntax::operand_kind(source,s)==0){
-        bank.aggregate=aggregate_work::begin(*s,if(w.kind==11){7}else{8});
+        bank.aggregate=aggregate_work::begin(*s,if(w.kind==11){7}else{12});
         w.phase=75;
         return .ok(false);
     }
-    // Legacy children still own names, constructors, nested return joins and invalid CALL heads.
+    // Legacy children still own array names, constructors, nested return joins and invalid CALL heads.
     if(w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
@@ -4409,7 +4423,8 @@ fn Result<bool,errors::Error> advance_record_return_suffix(ref u8[] source,ref m
     let usize expected=p.records.records[p.record_results[names.function] as usize-1] as usize;
     if(s.kind==46){
         // Project the completed owner without evaluating the CALL again.
-        let record_expressions::Value value=finish_record_conditional(source,s,p,signatures,id,at,w.row,w.depth,deadline,fuel)?;
+        var record_expressions::Value value=finish_record_conditional(source,s,p,signatures,id,at,w.row,w.depth,deadline,fuel)?;
+        value.owned=w.pending==0;
         w.target=finish_record_return(source,s,p,names.function,expected,ref value,at)?;
         w.phase=78;
     }else if(w.row!=0){
@@ -7097,15 +7112,15 @@ fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut 
             let record_values::Leaf leaf=record_path::prepared(path)?;
             work.value+=leaf.ordinal;
             work.end=leaf.record;
-            work.pending=leaf.tag as usize;
+            work.tag=leaf.tag;
             work.phase=67;
         }
         return .ok(false);
     }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
     let usize root=code.records.records[work.target] as usize;
-    if(work.phase==73){work.end=root;work.value=0;work.pending=0;}
-    if(work.pending==0 && token.kind==46){
+    if(work.phase==73){work.end=root;work.value=0;work.tag=0;}
+    if(work.tag==0 && token.kind==46){
         *path=record_path::begin_path(work.end,at);
         work.phase=68;
         return .ok(false);
@@ -7116,13 +7131,14 @@ fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut 
         return .ok(false);
     }
     let usize expected=code.records.records[code.record_results[names.function] as usize-1] as usize;
-    if(work.pending!=0 || work.end!=expected){return .err(errors::make(3,at));}
+    if(work.tag!=0 || work.end!=expected){return .err(errors::make(3,at));}
     if(root==expected && work.value==0){
         discard take_slice_token(token,work,59,78)?;
         return .ok(false);
     }
     discard take_slice_token(token,work,59,69)?;
-    bank.clone=clone_work::begin(7,work.target,expected,work.value,0,names.function,false,true,at,at);
+    // Local owners are released by the existing lexical exit, after the copy.
+    bank.clone=clone_work::begin(7,work.target,expected,work.value,0,names.function,false,work.pending==0,at,at);
     record_work::begin_projection(record,expected,at);
     return .ok(false);
 }
@@ -7159,7 +7175,7 @@ fn Result<bool,errors::Error> advance_return_join(ref u8[] source,ref mut lexer:
     let usize value=joins::finish(code,ref pending.join,at)?;
     work.target=value-if(array){128}else{144};
     // Conditional arrays use the punctuation diagnostic for their terminator.
-    work.pending=1;
+    work.pending=if(array){1}else{0};
     work.phase=73;
     pending.active=false;
     return .ok(false);

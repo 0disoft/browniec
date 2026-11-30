@@ -371,15 +371,15 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         return root==4 && candidate->f_16.f_0.f_6==1 ? 1 :
                root==5 && candidate->f_16.f_0.f_6==2 ? 2 : 0;
     }
-    if(phase==82 || phase==83) {
+    if(phase>=82 && phase<=84) {
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=12) return 0;
         const uint8_t semantic=candidate->f_4.f_15.f_13;
         if(phase==82 && semantic==68 && candidate->f_22.f_0.f_14==0) {
             /* The path cursor starts scanning the first selector. */
             return candidate->f_22.f_0.f_16 ? 2 : 1;
         }
-        if(phase==83 && semantic==69 && candidate->f_14.f_13.f_17==31 &&
-           candidate->f_14.f_13.f_8==0) {
+        if(phase>=83 && semantic==69 && candidate->f_14.f_13.f_17==31 &&
+           candidate->f_14.f_13.f_8==0 && candidate->f_14.f_13.f_20==(phase==83)) {
             /* The first typed leaf read completes before the copy advances. */
             return candidate->f_14.f_13.f_18==2 ? 1 : 2;
         }

@@ -16,6 +16,7 @@ import metadata_budget as budget;
 // Mode 9 resolves a completed record CALL suffix. No guest evaluation.
 // Mode 10 resolves the suffix of an authenticated constructor field value.
 // Mode 11 classifies grouped local, CALL, and literal constructor operands.
+// Mode 12 classifies record return heads, leaving the local suffix unread.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
     tokens::State scan; names::State name; locations::State location; states::State state;
@@ -45,7 +46,7 @@ pub fn State grouped_child(lexer::State token,usize depth){
     w.depth=depth;
     return w;
 }
-fn bool argument_head(u8 mode){return mode==7 || mode==8 || mode==11;}
+fn bool argument_head(u8 mode){return mode==7 || mode==8 || mode==11 || mode==12;}
 pub fn Result<Plan,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.original.begin));}return .ok(w.result);}
 fn Result<bool,errors::Error> finish(ref mut State w,bool valid){if(valid){w.result=Plan{.groups=w.groups,.record=w.record,.kind=w.kind,.tag=w.tag,.suffix=w.look.kind};}
     w.done=true;return .ok(true);}
@@ -115,10 +116,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
                 w.mode!=7 && signatures.return_records[w.target]==0){return finish(w,false);}
             w.kind=8;w.saved=s;return finish(w,true);
         }
-        if((w.mode==8 || w.mode==11) && s.kind==123){
+        if((w.mode==8 || w.mode==11 || w.mode==12) && s.kind==123){
             w.kind=7;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);
         }
-        if(w.mode==11){
+        if(w.mode==11 || w.mode==12){
             if(s.kind==40 || !record_binding(table,w.local)){return finish(w,false);}
             w.kind=2;return finish(w,true);
         }

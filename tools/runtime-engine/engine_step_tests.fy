@@ -3476,9 +3476,10 @@ fn void byte_view_return_steps(ref Heap before){
 
 fn void aggregate_return_steps(ref Heap before){
     let ref u8[] array=b"module app;fn i32[2] pick(i32[2] a){let scratch=[0,0];return a;}pub fn i32 chosen(){let a=pick([77,0]);return a[0];}";
-    let ref u8[] record=b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Price pick(Cart cart){let scratch=[0,0];return cart.item;}pub fn i32 chosen(){let price=pick(Cart{.item=Price{.amount=77}});return price.amount;}";
+    let ref u8[] record=b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 pad;Price item;}fn Price pick(Cart cart){let scratch=[0,0];return ((cart).item);}pub fn i32 chosen(){let price=pick(Cart{.pad=1,.item=Price{.amount=38,.fee=39}});return price.amount+price.fee as i32;}";
     assert(pending_body_statement(2,array,73).is_ok);same_heap(before);
     assert(pending_body_statement(2,record,74).is_ok);same_heap(before);
+    assert(pending_body_statement(2,record,84).is_ok);same_heap(before);
     let ref u8[] list=b"module app;fn i32 add(i32 a,i32 b){return a+b;}fn i32[2] pick(i32 n){return [add(n,38),39];}pub fn i32 chosen(){let a=pick(0);return a[0]+a[1];}";
     let ref u8[] repeat=b"module app;fn i32 twice(i32 n){return n+n;}fn i32[2] pick(i32 n){return [twice(n);2];}pub fn i32 chosen(){let a=pick(19);return a[0]+a[1]+1;}";
     assert(pending_body_statement(2,list,75).is_ok);same_heap(before);
