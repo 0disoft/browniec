@@ -3662,7 +3662,7 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
             bank.static_kind=index.kinds[row];
             w.pending=1;
         }else{
-            if(bank.reference.text_conversion){
+            if(w.kind==10 || bank.reference.text_conversion){
                 if(phase==57 && word_is(source,s,b"ref")){
                     return take_slice_token(s,w,0,76);
                 }
@@ -3681,7 +3681,7 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
     }
     if(phase==58){
         if(s.kind==91){
-            if(bank.static_conversions!=0){
+            if(w.kind==10 || bank.static_conversions!=0){
                 bank.reference=reference_inference::range_begin(*s);
                 bank.reference.text_conversion=true;
                 w.phase=75;
@@ -3718,7 +3718,13 @@ fn Result<usize,errors::Error> start_static_initializer_call(ref mut lexer::Stat
 }
 fn Result<usize,errors::Error> close_static_initializer_frame(ref lexer::State s,
     ref mut expression_work::Bank bank,ref mut semantic_work::State w){
-    if(w.row==0){return take_slice_token(s,w,59,59);}
+    if(w.row==0){
+        if(w.kind==10){
+            if(bank.static_kind!=1){return .err(errors::make(3,w.begin));}
+            return take_slice_token(s,w,59,78);
+        }
+        return take_slice_token(s,w,59,59);
+    }
     let usize row=w.row-1;
     let usize conversion=bank.static_frames[row];
     w.row=row;
@@ -4210,6 +4216,10 @@ fn u8 return_work_kind(ref functions::Table signatures,ref ir::Program p,usize f
         else if(reference_calls::result(signatures,function) || signatures.return_slice_elements[function]!=0 ||
             p.record_results[function]!=0 || p.array_results[function]!=0 || !types::scalar(result_type)){0}else{2};
 }
+fn u8 module_return_work_kind(ref functions::Table signatures,ref ir::Program p,usize function,u8 result_type){
+    if(reference_calls::result(signatures,function)){return 10;}
+    return return_work_kind(signatures,p,function,result_type);
+}
 // Semantic state is needed after Bank initialization, not while Vec::push is
 // constructing its large success/error payloads.
 fn Result<bool,errors::Error> return_in_bank(ref u8[] source,ref mut lexer::State s,
@@ -4228,6 +4238,7 @@ fn Result<bool,errors::Error> advance_return_work(ref u8[] source,ref mut lexer:
     u8 result_type,usize depth,ref mut loops::State flow,ref mut expression_work::Bank bank,
     ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     discard metadata_budget::visit(fuel,deadline,0)?;
+    if(w.kind==10){return advance_reference_return(source,s,p,names,signatures,depth,flow,bank,w,meter,deadline,fuel);}
     discard semantic_work::advance(source,s,p,names,signatures,bank,w,meter)?;
     if(w.request==1){
         discard complete_module_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
@@ -4238,6 +4249,50 @@ fn Result<bool,errors::Error> advance_return_work(ref u8[] source,ref mut lexer:
         discard semantic_work::resume(w,2,0,stopped)?;
     }
     return .ok(w.done);
+}
+
+fn Result<bool,errors::Error> advance_reference_return(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,usize depth,
+    ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(w.phase!=0 && (w.phase<78 || w.lexing)){
+        discard advance_inferred_static(source,s,p,names,signatures,12,depth,flow,bank,w,meter,deadline,fuel)?;
+        return .ok(false);
+    }
+    let usize at=w.begin;
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    if(w.phase==0){
+        w.begin=s.begin;
+        w.request=2;
+        bank.reference=reference_inference::begin(*s);
+        bank.static_conversions=0;
+        discard take_slice_token(s,w,0,56)?;
+        return .ok(false);
+    }
+    if(w.phase==78){
+        if(names.pending_places>65535){return .err(errors::make(3,at));}
+        w.pending=names.pending_places;
+        w.row=16;
+        w.phase=79;
+        return .ok(false);
+    }
+    if(w.phase==79){
+        if(w.row==0){w.row=names.count;w.phase=80;return .ok(false);}
+        let usize row=w.row-1;
+        let usize one=1;
+        if((w.pending&(one<<row))!=0){discard ir::place_end(p,row,at)?;}
+        w.row=row;
+        return .ok(false);
+    }
+    if(w.phase==80 && w.row!=0){
+        let usize row=w.row-1;
+        if(names.registers[row]!=192+w.target){discard arrays::release_at(names,p,row,at)?;}
+        w.row=row;
+        return .ok(false);
+    }
+    discard ir::raw(p,79,0,w.target,0,at)?;
+    discard semantic_work::resume(w,2,0,true)?;
+    return .ok(true);
 }
 
 // Complete one explicit semantic child outside the control-stage allowance.
@@ -5061,7 +5116,7 @@ fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref m
             return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,ref mut child.expression,scalar_bank,meter,deadline,fuel);
         }
         let u8 kind=if(pending.semantic_active){child.kind}
-            else if(word_is(source,s,b"return")){return_work_kind(signatures,p,cursor.names.function,cursor.result_type)}
+            else if(word_is(source,s,b"return")){module_return_work_kind(signatures,p,cursor.names.function,cursor.result_type)}
             else if(word_is(source,s,b"let") || word_is(source,s,b"var")){4}
             else if(s.kind==40){conditional_grouped_assignment_kind(source,ref pending.cursor)}
             else if(scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
@@ -5377,7 +5432,7 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
     let bool done=if(kind==4){
         advance_module_statement_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,
             child,record,record_widths,meter,deadline,fuel)?
-    }else if(kind>=5){
+    }else if(kind>=5 && kind<=9){
         advance_conditional_assignment(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel)?
     }else{
         advance_return_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
@@ -7036,7 +7091,7 @@ fn Result<bool,errors::Error> advance_module_semantic(ref u8[] source,ref functi
         else if(reference_calls::result(signatures,f)){12}else{record_results::context(code,f)};
     let usize depth=body_work::current(cursor).depth;
     if(work.phase!=20){
-        let u8 kind=if(request==2){return_work_kind(signatures,code,f,result)}else if(signatures.scalar_host_calls){1}else{4};
+        let u8 kind=if(request==2){module_return_work_kind(signatures,code,f,result)}else if(signatures.scalar_host_calls){1}else{4};
         let u8 expected=if(request==2){result}else{0};
         work.semantic=semantic_work::begin(*token,kind,expected,59,0);
         work.phase=20;
