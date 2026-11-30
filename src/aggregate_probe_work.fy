@@ -15,7 +15,7 @@ import metadata_budget as budget;
 // Modes 7/8 recognize whole array/record CALL arguments, locals, and literals.
 // Mode 9 resolves a completed record CALL suffix. No guest evaluation.
 // Mode 10 resolves the suffix of an authenticated constructor field value.
-// Mode 11 classifies grouped local and CALL operands for a constructor field.
+// Mode 11 classifies grouped local, CALL, and literal constructor operands.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
     tokens::State scan; names::State name; locations::State location; states::State state;
@@ -67,7 +67,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(done){w.target=if(w.name.result<signatures.count){w.name.result}else{16};
             if(w.mode==6 || argument_head(w.mode)){w.phase=6;}else{next(w,6,false);}}return .ok(false);}
     if(w.phase==7 || w.phase==18){let bool done=locations::advance(source,ref signatures.context,ref mut w.location,meter)?;
-        if(done){if(w.phase==7){let usize root=w.location.record;w.record=root;w.constructor_root=root;if(w.mode==6){return finish(w,true);}w.phase=10;}
+        if(done){if(w.phase==7){let usize root=w.location.record;w.record=root;w.constructor_root=root;if(w.mode==6 || w.mode==11){return finish(w,true);}w.phase=10;}
             else{w.phase=23;}}return .ok(false);}
     if(w.phase==24){let bool done=states::advance(source,ref signatures.context,ref mut w.state,meter)?;
         if(done){w.field=states::prepared(ref w.state)?;next(w,25,true);}return .ok(false);}
@@ -115,11 +115,11 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
                 w.mode!=7 && signatures.return_records[w.target]==0){return finish(w,false);}
             w.kind=8;w.saved=s;return finish(w,true);
         }
-        if(w.mode==8 && s.kind==123){
+        if((w.mode==8 || w.mode==11) && s.kind==123){
             w.kind=7;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);
         }
         if(w.mode==11){
-            if(s.kind==123 || s.kind==40 || !record_binding(table,w.local)){return finish(w,false);}
+            if(s.kind==40 || !record_binding(table,w.local)){return finish(w,false);}
             w.kind=2;return finish(w,true);
         }
         w.kind=if(array_binding(table,w.local)){4}else if(record_binding(table,w.local)){2}else{0};

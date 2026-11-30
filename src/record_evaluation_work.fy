@@ -21,10 +21,10 @@ pub fn State begin(usize root,usize at,usize depth){return State{.initializer=re
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
 // One inferred record declaration is active in the heap compile candidate.
 pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags;
-    lookup::State child_name; u8 child_phase; bool child_owned; usize child_groups; }
+    lookup::State child_name; u8 child_phase; bool child_owned; usize child_groups; usize[16] child_slots; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),
-        .projection_tags=[0;16],.child_name=lookup::begin(0,0,64),.child_phase=0,.child_owned=false,.child_groups=0};
+        .projection_tags=[0;16],.child_name=lookup::begin(0,0,64),.child_phase=0,.child_owned=false,.child_groups=0,.child_slots=[0;16]};
 }
 // A projection reads validated scalar leaves in the cursor's layout order.
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
@@ -72,7 +72,7 @@ pub fn Result<bool,errors::Error> advance_child_copy(ref mut ir::Program p,
         discard advance_projection_request(p,record,copy,meter)?;
         return .ok(false);
     }
-    let usize[1] input=[0];
+    let usize[16] input=record.child_slots;
     return copies::advance(p,ref input,ref mut record.fields.slots,copy,meter);
 }
 pub fn Result<bool,errors::Error> finish_child(ref u8[] source,ref mut lexer::State s,
@@ -136,6 +136,17 @@ pub fn Result<copies::State,errors::Error> start_child_copy(ref lexer::State s,r
     begin_projection(record,nominal,at);
     record.child_phase=4;
     return .ok(copies::begin(1,id,nominal,part.ordinal,first,0,false,false,at,at));
+}
+pub fn Result<copies::State,errors::Error> start_literal_copy(ref lexer::State s,ref ir::Program p,
+    ref mut Declaration record,records::Leaf part,usize[16] input){
+    let usize at=record.fields.at;
+    let usize nominal=records::check_child_shape(s,p,ref record.fields.initializer,part,at)?;
+    let usize first=record.fields.row;
+    begin_projection(record,nominal,at);
+    record.child_slots=input;
+    record.child_phase=4;
+    record.child_owned=false;
+    return .ok(copies::begin(3,16,nominal,part.ordinal,first,0,false,false,at,at));
 }
 
 pub fn Result<usize,errors::Error> advance_child_slots(ref u8[] source,ref mut lexer::State s,

@@ -2711,6 +2711,7 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] constructor_child=b"module app;struct Price{i32 base;i32 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee];}pub fn i32 chosen(){let seed=Cart{.count=0,.item=Price{.base=18,.fee=20}};let item=Price{.base=19,.fee=20};let result=use(if(true){Cart{.count=39,.item=seed.item}}else{Cart{.count=0,.item}});return result[0]+result[1];}";
     let ref u8[] constructor_call=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn Price price(i32 n){return Price{.base=n,.fee=20};}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.base=n,.fee=20}};}fn i32 same(i32 n){return n;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}fn i32 score(bool project){let result=use(if(project){Cart{.count=0,.item=make(same(17+2)).item}}else{Cart{.count=0,.item=price(same(16+2))}});return result[0]+result[1];}pub fn i32 chosen(){return score(true)+score(false);}";
     let ref u8[] constructor_grouped=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.base=n,.fee=20}};}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}pub fn i32 chosen(){let seed=Cart{.count=0,.item=Price{.base=18,.fee=20}};let result=use(if(true){Cart{.count=39,.item=((make(9+9)).item)}}else{Cart{.count=39,.item=((seed).item)}});return result[0]+result[1];}";
+    let ref u8[] constructor_literal=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}pub fn i32 chosen(){let u8 fee=20;let result=use(if(true){Cart{.count=39,.item=((Cart{.count=99,.item=Price{.base=18,.fee}}).item)}}else{Cart{.count=0,.item=(Price{.base=0,.fee})}});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2746,6 +2747,7 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(constructor_call,mode,27).is_ok);same_heap(before);
         assert(conditional_argument_steps(constructor_call,mode,28).is_ok);same_heap(before);
         assert(conditional_argument_steps(constructor_grouped,mode,28).is_ok);same_heap(before);
+        assert(conditional_argument_steps(constructor_literal,mode,29).is_ok);same_heap(before);
         mode+=1;
     }
 }
@@ -3272,6 +3274,8 @@ fn void record_constructor_argument_steps(ref Heap before){
     let ref u8[] grouped=b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn Price price(i32 n){return Price{.amount=n,.fee=20};}fn Cart make(Cart c){return c;}fn i32[2] use(Cart c){return [c.count+c.item.amount,c.item.fee as i32];}pub fn i32 chosen(){let result=use(Cart{.count=39,.item=((make(Cart{.count=0,.item=((price(9+9)))})).item)});return result[0]+result[1];}";
     assert(pending_body_statement(1,grouped,52).is_ok);same_heap(before);
     assert(pending_body_statement(1,grouped,53).is_ok);same_heap(before);
+    let ref u8[] literal=b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.amount,c.item.fee as i32];}pub fn i32 chosen(){let amount=18;let result=use(Cart{.count=39,.item=((Cart{.count=99,.item=(Price{.amount,.fee=20})}).item)});return result[0]+result[1];}";
+    assert(pending_body_statement(1,literal,54).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.amount,c.item.fee as i32];}pub fn i32 chosen(){let seed=Cart{.count=99,.item=Price{.amount=18,.fee=20}};let result=use(Cart{.count=39,.item=((seed).item)});return result[0]+result[1];}",51).is_ok);same_heap(before);
 }
 

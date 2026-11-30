@@ -3518,6 +3518,12 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
             bank.clone.source=id;
             bank.aggregate=aggregate_work::child_projection(next,p.records.records[id] as usize,at,plan.groups);
             record.child_phase=3;
+        }else if(plan.kind==7){
+            let usize depth=record.fields.depth+1;
+            let expression_work::State started=expression_work::begin(depth+plan.groups,1,0);
+            *operand=started;
+            discard expression_work::start_record_field_literal(s,bank,operand,depth,at,34)?;
+            record.child_phase=11;
         }else{record.child_phase=if(plan.kind==8){7}else{6};}
         return .ok(0);
     }
@@ -3556,6 +3562,17 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
             record.child_owned=true;
             record.child_phase=3;
         }
+        return .ok(0);
+    }
+    if(record.child_phase==11){
+        if(!operand.done){
+            discard advance_body_operand(source,signatures,p,s,names,flow,operand,bank,meter,result_type,structure,deadline,fuel)?;
+            return .ok(0);
+        }
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
+        let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
+        let usize[16] input=bank.record.fields.slots;
+        bank.clone=record_work::start_literal_copy(s,p,record,part,input)?;
         return .ok(0);
     }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}

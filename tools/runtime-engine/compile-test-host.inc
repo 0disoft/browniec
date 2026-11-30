@@ -64,6 +64,11 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         return candidate->f_19.f_5==4 && candidate->f_19.f_6 &&
             candidate->f_18.f_13.f_16==1 && candidate->f_18.f_13.f_8==1 && candidate->f_18.f_13.f_7==2;
     }
+    if(expression_kind==28){
+        return candidate->f_16.f_4 && candidate->f_17.f_13==1 &&
+            candidate->f_19.f_5==4 && candidate->f_18.f_13.f_16==3 &&
+            candidate->f_18.f_13.f_8!=0;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;
@@ -250,6 +255,13 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==54) {
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
+           candidate->f_4.f_15.f_3.f_4!=1 || candidate->f_4.f_15.f_3.f_2.data[0].f_15!=75 ||
+           candidate->f_14.f_15.f_5!=4) return 0;
+        return candidate->f_14.f_13.f_16==3 && candidate->f_14.f_13.f_8!=0
+            ? candidate->f_14.f_13.f_14 : 0;
+    }
     if(phase==51 || phase==52 || phase==53) {
         const uintptr_t used=phase==53 ? 2 : 1;
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||

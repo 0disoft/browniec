@@ -330,7 +330,8 @@ pub fn Result<record_values::Leaf,errors::Error> child_projection(ref aggregates
 }
 
 fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,usize caller,ref mut budget::State meter){
+    ref mut ir::Program p,ref functions::Table signatures,ref locals::Table names,ref mut Bank bank,
+    usize environment,ref mut budget::State meter){
     let u8 phase=bank.record.child_phase;
     let usize at=bank.record.fields.at;
     if(phase==4 || phase==5){
@@ -350,7 +351,8 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
         return .ok(0);
     }
     var locals::Table active=locals::empty();
-    discard names_into(bank,caller,ref mut active)?;
+    if(environment==34){active=locals::snapshot(names);}
+    else{discard names_into(bank,environment,ref mut active)?;}
     if(phase==9 && bank.aggregate.done){
         if(!budget::admit(meter,4096,at)?){return .ok(0);}
         let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
@@ -361,7 +363,7 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
             bank.clone.source=id;
             bank.aggregate=aggregates::child_projection(after_name,p.records.records[id] as usize,at,plan.groups);
             bank.record.child_phase=3;
-        }else{bank.record.child_phase=if(plan.kind==8){7}else{6};}
+        }else{bank.record.child_phase=if(plan.kind==8){7}else if(plan.kind==7){10}else{6};}
         return .ok(0);
     }
     if(phase==3 || phase==7 || phase==9){
@@ -383,7 +385,8 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
 }
 
 fn Result<bool,errors::Error> start_record_argument_field_call(ref mut lexer::State s,ref mut ir::Program p,
-    ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    ref functions::Table signatures,ref locals::Table names,ref mut Bank bank,ref mut State w,
+    usize environment,ref mut budget::State meter){
     let usize at=bank.record.fields.at;
     if(!budget::admit(meter,4096,at)?){return .ok(false);}
     let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
@@ -393,7 +396,8 @@ fn Result<bool,errors::Error> start_record_argument_field_call(ref mut lexer::St
     let usize target=bank.aggregate.target;
     let usize nominal=signatures.return_records[target] as usize-1;
     var locals::Table active=locals::empty();
-    discard names_into(bank,caller,ref mut active)?;
+    if(environment==34){active=locals::snapshot(names);}
+    else{discard names_into(bank,environment,ref mut active)?;}
     let usize name_at=bank.aggregate.query.begin;
     let usize destination=record_results::destination(signatures,target,nominal,false,p,active.function,name_at)?;
     let lexer::State open=bank.aggregate.saved;
@@ -414,19 +418,53 @@ fn Result<bool,errors::Error> start_record_argument_field_call(ref mut lexer::St
     return .ok(false);
 }
 
+// A literal publishes its staged slots to the parent only after its suffix is complete.
+pub fn Result<bool,errors::Error> start_record_field_literal(ref mut lexer::State s,
+    ref mut Bank bank,ref mut State w,usize depth,usize at,usize environment){
+    let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
+    let lexer::State open=bank.aggregate.saved;
+    bank.record=records::declaration(plan.record,at,depth+plan.groups);
+    let usize i=w.used-1;
+    w.frames[i]=frame(depth+plan.groups,1,0);
+    w.frames[i].environment=environment;
+    w.frames[i].kind=123;
+    w.frames[i].jump=plan.groups;
+    *s=open;
+    return take(w,s,123,75);
+}
+
 // A field operand can reenter the record cursor. Preserve the parent's
 // initializer and staging slots until the operand returns.
 fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,
+    ref mut ir::Program p,ref functions::Table signatures,ref locals::Table names,ref mut Bank bank,ref mut State w,
     ref mut budget::State meter){
     let usize caller=w.used-1;
     let u8 phase=w.frames[caller].phase;
+    let bool literal=w.frames[caller].kind==123;
+    let usize environment=if(literal){w.frames[caller].environment}else{caller};
+    if(phase==95){
+        if(!projection(source,p,names,signatures,bank,environment,meter)?){return .ok(false);}
+        let lexer::State end=bank.aggregate.look;
+        *s=end;
+        w.value=16;
+        w.used-=1;w.done=w.used==0;
+        return .ok(w.done);
+    }
     if(phase==76){
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
         w.record_nesting-=1;
         let usize groups=bank.parked_records.frames[w.record_nesting].groups as usize;
         if(groups==0){w.record_structure-=1;}
         let records::State restored=records::unpark(ref bank.parked_records,w.record_nesting,w.value);
+        if(restored.request==3 && w.value==16){
+            let usize[16] input=bank.record.fields.slots;
+            let record_values::Leaf part=child_projection(ref bank.aggregate)?;
+            bank.record.fields=restored;
+            let copies::State started=records::start_literal_copy(s,p,ref mut bank.record,part,input)?;
+            bank.clone=started;
+            w.frames[caller].phase=75;
+            return .ok(false);
+        }
         if(restored.request==3){
             let usize id=w.value-144;
             bank.clone.source=id;
@@ -441,9 +479,20 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     if(phase==75){
         if(bank.record.fields.request==3){
             if(bank.record.child_phase==7 && bank.aggregate.done){
-                return start_record_argument_field_call(s,p,signatures,bank,w,meter);
+                return start_record_argument_field_call(s,p,signatures,names,bank,w,environment,meter);
             }
-            discard advance_record_argument_field(source,s,p,signatures,bank,caller,meter)?;
+            if(bank.record.child_phase==10){
+                let usize at=bank.record.fields.at;
+                if(!budget::admit(meter,4096,at)?){return .ok(false);}
+                if(w.used>=34){return .err(errors::make(4,at));}
+                let records::State fields=bank.record.fields;
+                let usize groups=bank.aggregate.result.groups;
+                discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting,groups)?;
+                w.frames[caller].phase=76;
+                w.record_nesting+=1;w.used+=1;
+                return start_record_field_literal(s,bank,w,fields.depth+1,at,environment);
+            }
+            discard advance_record_argument_field(source,s,p,signatures,names,bank,environment,meter)?;
             if(bank.record.child_phase==6){
                 bank.record.child_phase=0;
                 w.waiting=true;
@@ -461,7 +510,7 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
             let u8 tag=bank.record.fields.tag;
             let usize next=w.used;
             w.frames[next]=frame(depth,1,tag);
-            w.frames[next].environment=caller;
+            w.frames[next].environment=environment;
             w.frames[caller].phase=76;
             w.record_nesting+=1;
             w.record_structure+=1;
@@ -471,6 +520,11 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     }
     if(phase==77){
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        if(literal){
+            bank.aggregate=aggregates::child_projection(*s,bank.record.fields.root,bank.record.fields.at,w.frames[caller].jump);
+            w.frames[caller].phase=95;
+            return .ok(false);
+        }
         if(w.frames[caller].jump!=0){
             w.frames[caller].jump-=1;
             return take(w,s,41,77);
@@ -753,11 +807,19 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         case .err(e):{*s=tokens::observed(ref w.token);return .err(e);}
         case .ok(done):{if(done){*s=tokens::prepared(ref w.token)?;w.lexing=false;}return .ok(false);}};}
     let usize caller=w.used-1;
-    if(phase>=75 && phase<=78){return advance_record_argument(source,s,p,signatures,bank,w,meter);}
+    if((phase>=75 && phase<=78) || phase==95){return advance_record_argument(source,s,p,signatures,names,bank,w,meter);}
     if(phase>=79 && phase<=86){return advance_slice_argument(source,s,p,signatures,bank,w,meter);}
     if(phase>=87 && phase<=89){return advance_byte_view_argument(s,p,signatures,bank,w,meter);}
     if(phase==90){return finish_aggregate_argument_call(s,p,bank,w,meter);}
     if(phase==91 || phase==92){return advance_projected_argument(source,s,p,signatures,bank,w,meter);}
+    return advance_operand(source,s,p,names,signatures,bank,w,meter,caller);
+}
+
+// Record frames can be advanced from another constructor's lowering step.
+// Keep the Pratt and captured CALL temporaries off that native stack.
+fn Result<bool,errors::Error> advance_operand(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter,
+    usize caller){
     if(w.frames[caller].phase==60){let bool done=probes::advance(source,ref mut bank.probe,meter)?;
         if(done){w.frames[caller].context=probes::prepared(ref bank.probe)?;let usize depth=w.frames[caller].depth;bank.route=routes::begin(*s,depth);w.frames[caller].phase=61;}return .ok(false);}
     if(w.frames[caller].phase==61){let usize environment=w.frames[caller].environment;var bool done=false;
