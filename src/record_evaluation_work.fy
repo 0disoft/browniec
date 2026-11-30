@@ -21,10 +21,10 @@ pub fn State begin(usize root,usize at,usize depth){return State{.initializer=re
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
 // One inferred record declaration is active in the heap compile candidate.
 pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags;
-    lookup::State child_name; u8 child_phase; bool child_owned; }
+    lookup::State child_name; u8 child_phase; bool child_owned; usize child_groups; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),
-        .projection_tags=[0;16],.child_name=lookup::begin(0,0,64),.child_phase=0,.child_owned=false};
+        .projection_tags=[0;16],.child_name=lookup::begin(0,0,64),.child_phase=0,.child_owned=false,.child_groups=0};
 }
 // A projection reads validated scalar leaves in the cursor's layout order.
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
@@ -93,7 +93,9 @@ pub fn Result<usize,errors::Error> advance_child_name(ref u8[] source,ref lexer:
     let usize at=record.fields.at;
     if(record.child_phase==0){
         if(!budget::admit(meter,4096,at)?){return .ok(16);}
-        if(s.kind==2 || s.kind==5){
+        record.child_groups=0;
+        if(s.kind==40){record.child_phase=9;}
+        else if(s.kind==2 || s.kind==5){
             record.member.scan=tokens::begin(*s);
             record.child_phase=1;
         }else{record.child_phase=6;}
@@ -163,26 +165,27 @@ pub fn Result<usize,errors::Error> advance_child_slots(ref u8[] source,ref mut l
 
 // Park only at the boundary of a scalar field or a direct record CALL.
 // The member scanner and layout DFS have no pending work at that boundary.
-pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; u8 phase; }
+pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; u8 phase; u8 groups; }
 // Each nested constructor's field operand adds at least two semantic depths.
 // Seventeen rows include the child request at the depth-32 boundary.
 pub struct Parked { ParkedFrame[17] frames; u8[272] records; u8[272] fields; u8[272] slots; }
 pub fn Parked empty_parked(){
-    return Parked{.frames=[ParkedFrame{.at=0,.depth=0,.visits=0,.levels=0,.leaves=0,.row=0,.tag=0,.phase=0};17],
+    return Parked{.frames=[ParkedFrame{.at=0,.depth=0,.visits=0,.levels=0,.leaves=0,.row=0,.tag=0,.phase=0,.groups=0};17],
         .records=[0;272],.fields=[0;272],.slots=[0;272]};
 }
 fn Result<u8,errors::Error> narrow(usize value,usize at){
     let i64 wide=switch(num::i64_from_usize(value)){case .ok(v):{v}case .err(_):{return .err(errors::make(5,at));}};
     return switch(num::u8_from_i64(wide)){case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,at))}};
 }
-pub fn Result<usize,errors::Error> park(ref State w,ref mut Parked saved,usize index){
+pub fn Result<usize,errors::Error> park(ref State w,ref mut Parked saved,usize index,usize groups){
     let bool scalar=w.phase==4 && w.request==2;
     let bool record=w.phase==7 && w.request==3;
     if(index>=17 || (!scalar && !record) || w.initializer.is_shorthand){return .err(errors::make(5,w.at));}
     let u8 levels=narrow(w.initializer.depth,w.at)?;
     let u8 leaves=narrow(w.leaves,w.at)?;
     let u8 row=narrow(w.row,w.at)?;
-    saved.frames[index]=ParkedFrame{.at=w.at,.depth=w.depth,.visits=w.visits,.levels=levels,.leaves=leaves,.row=row,.tag=w.tag,.phase=w.phase};
+    let u8 saved_groups=narrow(groups,w.at)?;
+    saved.frames[index]=ParkedFrame{.at=w.at,.depth=w.depth,.visits=w.visits,.levels=levels,.leaves=leaves,.row=row,.tag=w.tag,.phase=w.phase,.groups=saved_groups};
     let usize start=index*16;
     var usize i=0;
     while(i<16){

@@ -1567,7 +1567,7 @@ fn Result<usize,errors::Error> complete_expression_operand(ref u8[] source,ref m
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result_type,
     usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut expression_work::State w,usize deadline,ref mut usize fuel){
     let expression_work::Frame f=expression_work::current(w);
-    let usize nested_structure=structure+w.record_nesting;
+    let usize nested_structure=structure+w.record_structure;
     if(w.request==4){
         let usize i=w.used-1;
         var locals::Table active=locals::empty();
@@ -1584,7 +1584,7 @@ fn Result<usize,errors::Error> complete_module_operand(ref u8[] source,ref mut l
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result_type,
     usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut expression_work::State w,usize deadline,ref mut usize fuel){
     if(expression_work::conditional_pending(w)){
-        let usize nested_structure=structure+w.record_nesting;
+        let usize nested_structure=structure+w.record_structure;
         expression_work::set_conditional_context(w,nested_structure,result_type);
         return .ok(0);
     }
@@ -3494,8 +3494,31 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
         if(id<16){
             let lexer::State next=lexer_work::prepared(ref record.member.scan)?;
             bank.clone.source=id;
-            bank.aggregate=aggregate_work::child_projection(next,p.records.records[id] as usize,at);
+            bank.aggregate=aggregate_work::child_projection(next,p.records.records[id] as usize,at,0);
         }else if(record.child_phase==7){bank.aggregate=aggregate_work::begin(*s,8);}
+        else if(record.child_phase==9){
+            let usize depth=record.fields.depth+1;
+            if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+            bank.aggregate=aggregate_work::grouped_child(*s,depth);
+        }
+        return .ok(0);
+    }
+    if(record.child_phase==9){
+        if(!bank.aggregate.done){
+            discard aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?;
+            return .ok(0);
+        }
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        record.child_groups=plan.groups;
+        if(plan.kind==2){
+            let usize id=names.registers[bank.aggregate.local]-144;
+            if(id>=p.records.count || p.record_functions[id] as usize!=names.function){return .err(errors::make(3,at));}
+            let lexer::State next=bank.aggregate.look;
+            bank.clone.source=id;
+            bank.aggregate=aggregate_work::child_projection(next,p.records.records[id] as usize,at,plan.groups);
+            record.child_phase=3;
+        }else{record.child_phase=if(plan.kind==8){7}else{6};}
         return .ok(0);
     }
     if(record.child_phase==3){
@@ -3525,10 +3548,11 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
         return .ok(0);
     }
     if(record.child_phase==8){
-        if(advance_body_operand(source,signatures,p,s,names,flow,operand,bank,meter,result_type,structure+1,deadline,fuel)?){
+        let usize child_structure=structure+if(record.child_groups==0){1}else{0};
+        if(advance_body_operand(source,signatures,p,s,names,flow,operand,bank,meter,result_type,child_structure,deadline,fuel)?){
             let usize id=expression_work::prepared(operand)?-144;
             bank.clone.source=id;
-            bank.aggregate=aggregate_work::child_projection(*s,p.records.records[id] as usize,at);
+            bank.aggregate=aggregate_work::child_projection(*s,p.records.records[id] as usize,at,record.child_groups);
             record.child_owned=true;
             record.child_phase=3;
         }
@@ -3547,10 +3571,11 @@ fn Result<usize,errors::Error> start_record_child_call(ref mut lexer::State s,re
     let usize target=bank.aggregate.target;
     let usize at=fields.at;
     let usize nominal=signatures.return_records[target] as usize-1;
-    let usize destination=record_results::destination(signatures,target,nominal,false,p,names.function,s.begin)?;
+    let usize name_at=bank.aggregate.query.begin;
+    let usize destination=record_results::destination(signatures,target,nominal,false,p,names.function,name_at)?;
     let lexer::State open=bank.aggregate.saved;
     *s=open;
-    let usize depth=fields.depth+2;
+    let usize depth=fields.depth+1+if(plan.groups==0){1}else{plan.groups};
     if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
     let expression_work::State started=expression_work::begin(depth,1,0);
     *operand=started;

@@ -44,11 +44,11 @@ pub struct Frame { usize environment; usize target; usize arity; usize count; us
 pub struct Bank { calls::Frame[34] calls; usize[64] begins; usize[64] ends; usize[64] registers; bool[64] mutability; tails::State tail; probes::State probe; routes::State route; syntax::State syntax; aggregates::State aggregate; array_values::Frame[34] arrays; u8[1024] cells; references::State reference; copies::State clone; copies::State argument_copy; records::Declaration record; records::Parked parked_records; slice_args::State slice; slice_args::Parked[34] parked_slices; bool step_conditionals; }
 pub fn Bank empty_bank(){return Bank{.calls=[calls::empty_frame();34],.begins=[0;64],.ends=[0;64],.registers=[0;64],.mutability=[false;64],.tail=tails::begin(lexer::empty(),0,0,false),.probe=probes::begin(lexer::empty(),0,false),.route=routes::begin(lexer::empty(),0),.syntax=syntax::begin(lexer::empty(),1),.aggregate=aggregates::begin(lexer::empty(),1),.arrays=[array_values::begin(0,0,0,0,false,64,0);34],.cells=[0;1024],.reference=references::begin(lexer::empty()),.clone=copies::begin(5,0,0,0,0,0,false,false,0,0),.argument_copy=copies::begin(5,0,0,0,0,0,false,false,0,0),.record=records::declaration(0,0,0),.parked_records=records::empty_parked(),.slice=slice_args::begin(lexer::empty(),0),.parked_slices=[slice_args::empty_parked();34],.step_conditionals=false};}
 pub struct State { usize[272] arguments; u8[272] parameters; Frame[34] frames; tokens::State token; usize used; usize value; usize cell_used;
-    usize visits; u8 request; bool waiting; bool lexing; bool done; usize record_nesting; }
+    usize visits; u8 request; bool waiting; bool lexing; bool done; usize record_nesting; usize record_structure; }
 fn Frame frame(usize depth,u8 minimum,u8 expected){return Frame{.environment=34,.target=0,.arity=0,.count=0,.operand_at=0,.depth=depth,.left=0,.slot=0,.jump=0,.at=0,
     .context=expected,.minimum=minimum,.expected=expected,.kind=0,.operation=0,.phase=0};}
 pub fn State begin(usize depth,u8 minimum,u8 expected){var State w=State{.arguments=[0;272],.parameters=[0;272],.frames=[frame(0,1,0);34],
-    .token=tokens::begin(lexer::empty()),.used=1,.value=0,.cell_used=0,.visits=0,.record_nesting=0,.request=0,.waiting=false,.lexing=false,.done=false};
+    .token=tokens::begin(lexer::empty()),.used=1,.value=0,.cell_used=0,.visits=0,.record_nesting=0,.record_structure=0,.request=0,.waiting=false,.lexing=false,.done=false};
     w.frames[0]=frame(depth,minimum,expected);return w;}
 pub fn Frame current(ref State w){let ref Frame[] frames=ref w.frames;return frames[w.used-1];}
 pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,0));}return .ok(w.value);}
@@ -351,7 +351,20 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
     }
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
-    if(phase==3 || phase==7){
+    if(phase==9 && bank.aggregate.done){
+        if(!budget::admit(meter,4096,at)?){return .ok(0);}
+        let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
+        if(plan.kind==2){
+            let usize id=active.registers[bank.aggregate.local]-144;
+            if(id>=p.records.count || p.record_functions[id] as usize!=active.function){return .err(errors::make(3,at));}
+            let lexer::State after_name=bank.aggregate.look;
+            bank.clone.source=id;
+            bank.aggregate=aggregates::child_projection(after_name,p.records.records[id] as usize,at,plan.groups);
+            bank.record.child_phase=3;
+        }else{bank.record.child_phase=if(plan.kind==8){7}else{6};}
+        return .ok(0);
+    }
+    if(phase==3 || phase==7 || phase==9){
         discard aggregates::advance(source,p,ref active,signatures,ref mut bank.aggregate,meter)?;
         return .ok(0);
     }
@@ -359,8 +372,13 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
     if(id<16){
         let lexer::State next=tokens::prepared(ref bank.record.member.scan)?;
         bank.clone.source=id;
-        bank.aggregate=aggregates::child_projection(next,p.records.records[id] as usize,at);
+        bank.aggregate=aggregates::child_projection(next,p.records.records[id] as usize,at,0);
     }else if(bank.record.child_phase==7){bank.aggregate=aggregates::begin(*s,8);}
+    else if(bank.record.child_phase==9){
+        let usize depth=bank.record.fields.depth+1;
+        if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+        bank.aggregate=aggregates::grouped_child(*s,depth);
+    }
     return .ok(0);
 }
 
@@ -376,19 +394,22 @@ fn Result<bool,errors::Error> start_record_argument_field_call(ref mut lexer::St
     let usize nominal=signatures.return_records[target] as usize-1;
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
-    let usize destination=record_results::destination(signatures,target,nominal,false,p,active.function,s.begin)?;
+    let usize name_at=bank.aggregate.query.begin;
+    let usize destination=record_results::destination(signatures,target,nominal,false,p,active.function,name_at)?;
     let lexer::State open=bank.aggregate.saved;
     *s=open;
-    let usize depth=bank.record.fields.depth+2;
+    let usize groups=plan.groups;
+    let usize depth=bank.record.fields.depth+1+if(groups==0){1}else{groups};
     if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
     let records::State fields=bank.record.fields;
-    discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting)?;
+    discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting,groups)?;
     let usize next=w.used;
     let calls::State child=calls::begin(ref active,open,target,at,depth);
     save_call(w,bank,next,ref child);
     w.frames[next]=frame(depth,1,0);
     w.frames[next].slot=145+destination;w.frames[next].kind=46;w.frames[next].phase=30;
     w.frames[caller].phase=76;
+    if(groups==0){w.record_structure+=1;}
     w.record_nesting+=1;w.used+=1;
     return .ok(false);
 }
@@ -403,11 +424,13 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
     if(phase==76){
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
         w.record_nesting-=1;
+        let usize groups=bank.parked_records.frames[w.record_nesting].groups as usize;
+        if(groups==0){w.record_structure-=1;}
         let records::State restored=records::unpark(ref bank.parked_records,w.record_nesting,w.value);
         if(restored.request==3){
             let usize id=w.value-144;
             bank.clone.source=id;
-            bank.aggregate=aggregates::child_projection(*s,p.records.records[id] as usize,restored.at);
+            bank.aggregate=aggregates::child_projection(*s,p.records.records[id] as usize,restored.at,groups);
             bank.record.child_phase=3;
             bank.record.child_owned=true;
         }
@@ -433,7 +456,7 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
         }else if(bank.record.fields.request==2){
             if(w.used>=34){return .err(errors::make(4,s.begin));}
             let records::State fields=bank.record.fields;
-            discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting)?;
+            discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting,0)?;
             let usize depth=bank.record.fields.depth+2;
             let u8 tag=bank.record.fields.tag;
             let usize next=w.used;
@@ -441,6 +464,7 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
             w.frames[next].environment=caller;
             w.frames[caller].phase=76;
             w.record_nesting+=1;
+            w.record_structure+=1;
             w.used+=1;
         }
         return .ok(false);
