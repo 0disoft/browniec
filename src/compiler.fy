@@ -4372,7 +4372,7 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         w.phase=75;
         return .ok(false);
     }
-    // Legacy children still own names, constructors, conditionals and invalid CALL heads.
+    // Legacy children still own names, constructors, nested return joins and invalid CALL heads.
     if(w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
@@ -6280,6 +6280,11 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_replacement_join(source,token,ref mut code.body,ref scan.result,names,flow,progress,cursor,bank,
             conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
+    }else if(progress.phase==20 && progress.semantic.kind>=11 && !progress.semantic.lexing &&
+        (progress.semantic.phase==70 || progress.semantic.phase==77 && arm_syntax::operand_kind(source,token)!=0)){
+        let usize[32] record_widths=progress.records.layout.plan.bytes;
+        advance_return_join(source,token,ref mut code.body,ref scan.result,names,flow,ref mut progress.semantic,cursor,
+            conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline,fuel)
     }else if(progress.phase==20 && progress.semantic.request==4 && progress.semantic.phase>=37 && progress.semantic.phase<=39){
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_conditional_initializer(source,token,ref mut code.body,ref scan.result,names,flow,progress,cursor,
@@ -7069,6 +7074,44 @@ fn void seed_root_join(ref locals::Table names,ref mut ConditionalArgument pendi
     pending.cursor=value_work::begin(names,depth,structure,result);
     pending.join=joins::empty(0,mutable);
     pending.active=true;
+}
+
+fn Result<bool,errors::Error> advance_return_join(ref u8[] source,ref mut lexer::State token,
+    ref mut ir::Program code,ref functions::Table signatures,ref locals::Table names,ref mut loops::State flow,
+    ref mut semantic_work::State work,ref body_work::State body,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
+    ref mut body_work::State control,ref usize[] record_widths,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let usize at=work.begin;
+    discard metadata_budget::visit(fuel,deadline,at)?;
+    if(work.phase==70 && !pending.cursor.done){
+        // The return driver owns the visit charge for the whole dispatch.
+        var usize child_fuel=metadata_budget::unlimited();
+        return advance_conditional_children(source,token,code,signatures,flow,pending,child,bank,record,
+            control,record_widths,meter,deadline,ref mut child_fuel);
+    }
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    let bool array=work.kind==11;
+    if(work.phase==77){
+        let usize depth=work.depth+work.row;
+        if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+        seed_root_join(names,pending,depth,body_work::current(body).depth,work.tag,false);
+        if(array){
+            let usize shape=code.array_results[names.function] as usize-1;
+            pending.join=joins::array(code.arrays.elements[shape],code.arrays.lengths[shape],false);
+        }
+        work.phase=70;
+        return .ok(false);
+    }
+    if(value_work::prepared(ref pending.cursor)? || pending.join.kind!=if(array){2}else{3}){
+        return .err(errors::make(3,at));
+    }
+    let usize value=joins::finish(code,ref pending.join,at)?;
+    work.target=value-if(array){128}else{144};
+    // Conditional arrays use the punctuation diagnostic for their terminator.
+    work.pending=1;
+    work.phase=73;
+    pending.active=false;
+    return .ok(false);
 }
 
 fn Result<bool,errors::Error> advance_conditional_initializer(ref u8[] source,ref mut lexer::State token,

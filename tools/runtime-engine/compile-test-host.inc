@@ -362,6 +362,15 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         const uint8_t operand=candidate->f_4.f_15.f_3.f_2.data[1].f_15;
         return operand==1 || operand==2 ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
     }
+    if(phase==80 || phase==81) {
+        /* The conditional head emits its branch before either arm is lowered. */
+        const uint8_t kind=phase==80 ? 11 : 12;
+        if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=kind ||
+           candidate->f_4.f_15.f_13!=70 || candidate->f_16.f_0.f_18) return 0;
+        const uint8_t root=candidate->f_16.f_0.f_0.data[0].f_13;
+        return root==4 && candidate->f_16.f_0.f_6==1 ? 1 :
+               root==5 && candidate->f_16.f_0.f_6==2 ? 2 : 0;
+    }
     if(phase==58) {
         const uint8_t field_phase=candidate->f_14.f_15.f_0.f_10;
         return candidate->f_4.f_2==38 && candidate->f_14.f_15.f_0.f_6 != 0 &&

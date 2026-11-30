@@ -3497,6 +3497,13 @@ fn void aggregate_return_steps(ref Heap before){
     assert(pending_body_statement(2,projected_call,79).is_ok);same_heap(before);
 }
 
+fn void conditional_return_steps(ref Heap before){
+    let ref u8[] array=b"module app;fn i32[2] pair(i32 n){return [n,39];}fn i32[2] pick(bool yes){let spare=[0,0];return ((if(yes){pair(38)}else{spare}));}pub fn i32 chosen(){let a=pick(true);let b=pick(false);return a[0]+a[1]+b[0];}";
+    let ref u8[] record=b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Price pick(bool yes){let spare=Cart{.item=Price{.amount=0}};return ((if(yes){Cart{.item=Price{.amount=77}}}else{spare})).item;}pub fn i32 chosen(){let a=pick(true);let b=pick(false);return a.amount+b.amount;}";
+    assert(pending_body_statement(2,array,80).is_ok);same_heap(before);
+    assert(pending_body_statement(2,record,81).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3546,6 +3553,7 @@ pub fn void run(){
     inferred_text_conversion_steps(ref before);
     byte_view_return_steps(ref before);
     aggregate_return_steps(ref before);
+    conditional_return_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
