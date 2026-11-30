@@ -3420,6 +3420,13 @@ fn void conditional_initializer_steps(ref Heap before){
     }
 }
 
+fn void inferred_slice_initializer_steps(ref Heap before){
+    let ref u8[] root=b"module app;fn usize edge(usize n){return n+1;}pub fn i32 chosen(){let a=[0,38,39,0];let p=ref a[edge(0)..edge(2)];let q=p;return q[0]+q[1];}";
+    let ref u8[] reborrow=b"module app;fn usize edge(usize n){return n+1;}pub fn i32 chosen(){var a=[38,0,0];{let p=ref mut a;{let q=ref mut p[..edge(1)];q[1]=39;}}return a[0]+a[1];}";
+    assert(pending_body_statement(1,root,60).is_ok);same_heap(before);
+    assert(pending_body_statement(1,reborrow,61).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3462,6 +3469,7 @@ pub fn void run(){
     record_replacement_literal_steps(ref before);
     record_replacement_conditional_steps(ref before);
     conditional_initializer_steps(ref before);
+    inferred_slice_initializer_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

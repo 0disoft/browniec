@@ -26,11 +26,16 @@ pub fn Result<usize, errors::Error> root_argument(ref u8[] source, ref mut lexer
     ref ir::Program p, ref locals::Table names, u8 element) {
     if (s.kind != 2 || !types::scalar(element)) { return .err(errors::make(3, s.begin)); }
     let usize index = locals::find(source,names,s.begin,s.end);
-    if (!arrays::binding(names,index)) { return .err(errors::make(3, s.begin)); }
+    let usize root = root_binding(s,p,names,index,element)?;
+    let usize name = lexer::next(source,s)?;
+    return .ok(root);
+}
+pub fn Result<usize,errors::Error> root_binding(ref lexer::State s,ref ir::Program p,
+    ref locals::Table names,usize index,u8 element){
+    if(s.kind!=2 || !types::scalar(element) || !arrays::binding(names,index)){return .err(errors::make(3,s.begin));}
     let usize root = names.registers[index]-128;
     if (root >= 16 || root >= p.arrays.count || p.arrays.elements[root] != element ||
         p.array_functions[root] as usize != names.function) { return .err(errors::make(3, s.begin)); }
-    let usize name = lexer::next(source,s)?;
     return .ok(root);
 }
 // let ref [mut] Tag[] name = ref [mut] root; both access modes must agree.

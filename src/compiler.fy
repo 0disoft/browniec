@@ -1878,6 +1878,10 @@ fn Result<usize, errors::Error> slice_initializer(ref u8[] source, ref mut lexer
             else { arrays::length_value(p,root,header.begin)? };
     }
     let usize end = lexer::punctuation(source,s,59)?;
+    return bind_slice(p,table,header,root,parent,lo,hi);
+}
+fn Result<usize,errors::Error> bind_slice(ref mut ir::Program p,ref mut locals::Table table,
+    slices::Header header,usize root,usize parent,usize lo,usize hi){
     let usize site = if (parent < 16 && header.exclusive) { reborrow::derived(p,parent,header.begin)? }
     else if (parent < 16 && p.slice_origins[parent] != 0) {
         slice_builders::derived(p,parent,table.function,header.begin)?
@@ -3254,7 +3258,9 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        if(w.phase==31 || w.phase==33){
+        if(w.phase>=40 && w.phase<=52){
+            discard advance_inferred_slice(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
+        }else if(w.phase==31 || w.phase==33){
             discard advance_clone_declaration(source,s,p,names,w,bank,meter)?;
         }else if(w.phase==30 || w.phase==32 || w.phase==36){
             discard advance_aggregate_declaration(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
@@ -3319,6 +3325,14 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         if(!reference_inference::advance(source,p,names,signatures,ref mut bank.reference,meter)?){return .ok(0);}
         let reference_inference::Shape view=reference_inference::prepared(ref bank.reference)?;
         if(view.kind!=0){
+            if(view.kind==3 && bank.reference.local!=64){
+                if(w.mutable || terminator!=59 || result_type==0){return .err(errors::make(3,name.begin));}
+                w.tag=view.element;
+                w.mutable=view.exclusive;
+                w.target=bank.reference.local;
+                w.phase=40;
+                return .ok(0);
+            }
             let usize value=inferred_reference(source,s,p,names,signatures,name,view,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
             return semantic_work::resume(w,4,value,false);
         }
@@ -3366,6 +3380,103 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
     let usize special=lower_named_aggregate(source,s,p,names,signatures,name,shape,w.mutable,terminator,result_type,expr_depth,depth,flow)?;
     if(special!=64){return semantic_work::resume(w,4,special,false);}
     return semantic_work::start_inferred(w,p.count);
+}
+
+// Inferred native loans share publication with the synchronous initializer.
+// Until the semicolon is consumed, only the endpoint operands emit IR.
+fn Result<usize,errors::Error> advance_inferred_slice(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=w.phase;
+    let usize at=w.begin;
+    if(w.lexing){
+        switch(lexer_work::advance(source,ref mut w.token,meter)){
+            case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
+            case .ok(done):{if(done){*s=lexer_work::prepared(ref w.token)?;w.lexing=false;}}
+        };
+        return .ok(0);
+    }
+    if(phase==45 || phase==49){
+        if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
+            if(w.expression.waiting){
+                discard complete_module_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
+            }
+            return .ok(0);
+        }
+        let usize value=expression_work::prepared(ref w.expression)?;
+        if(p.types[value]!=12){return .err(errors::make(3,at));}
+        if(phase==45){w.value=value;}else{w.row=value;}
+        w.phase=phase+1;
+        return .ok(0);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(0);}
+    if(phase==40){
+        if(word_is(source,s,b"ref")){return take_slice_token(s,w,0,41);}
+        w.phase=41;
+        return .ok(0);
+    }
+    if(phase==41){
+        if(w.mutable){
+            if(!word_is(source,s,b"mut")){return .err(errors::make(2,s.begin));}
+            return take_slice_token(s,w,0,42);
+        }
+        w.phase=42;
+        return .ok(0);
+    }
+    if(phase==42){
+        let usize index=w.target;
+        let usize parent=if(slices::binding(names,index)){names.registers[index]-160}else{16};
+        w.target=parent;
+        if(parent<16){
+            if(w.mutable!=ir::exclusive(p,parent)){return .err(errors::make(3,at));}
+            w.pending=if(p.slice_roots[parent]==0){0}else{(p.slice_roots[parent] as usize)-1};
+        }else{
+            w.pending=slices::root_binding(s,p,names,index,w.tag)?;
+            w.row=index;
+        }
+        return take_slice_token(s,w,0,43);
+    }
+    if(phase==43){
+        if(w.target<16){
+            if(s.kind!=91 && s.kind!=59){return .err(errors::make(3,at));}
+            if(ir::slice_element(p,w.target,at)?!=w.tag){return .err(errors::make(3,at));}
+        }else if(w.mutable && (!p.arrays.mutable[w.pending] || !names.mutable[w.row])){
+            return .err(errors::make(3,at));
+        }
+        if(s.kind==91){return take_slice_token(s,w,91,44);}
+        w.value=ir::integer(p,0,12,at)?;
+        w.row=inferred_slice_length(p,w.target,w.pending,at)?;
+        w.phase=51;
+        return .ok(0);
+    }
+    if(phase==44 || phase==48){
+        if(phase==44 && s.kind==46){w.value=ir::integer(p,0,12,at)?;w.phase=46;return .ok(0);}
+        if(phase==48 && s.kind==93){w.row=inferred_slice_length(p,w.target,w.pending,at)?;w.phase=50;return .ok(0);}
+        let usize depth=w.depth+1;
+        w.expression=expression_work::begin(depth,1,12);
+        w.phase=phase+1;
+        return .ok(0);
+    }
+    if(phase==46 || phase==47){return take_slice_token(s,w,46,phase+1);}
+    if(phase==50){return take_slice_token(s,w,93,51);}
+    if(phase==51){return take_slice_token(s,w,59,52);}
+    let slices::Header header=slices::Header{.begin=at,.end=w.end,.element=w.tag,.exclusive=w.mutable};
+    let usize binding=bind_slice(p,names,header,w.pending,w.target,w.value,w.row)?;
+    return semantic_work::resume(w,4,binding,false);
+}
+
+fn Result<usize,errors::Error> take_slice_token(ref lexer::State s,ref mut semantic_work::State w,u8 expected,u8 next){
+    if(expected!=0 && s.kind!=expected){return .err(errors::make(2,s.begin));}
+    w.token=lexer_work::begin(*s);
+    w.lexing=true;
+    w.phase=next;
+    return .ok(0);
+}
+
+fn Result<usize,errors::Error> inferred_slice_length(ref mut ir::Program p,usize parent,usize root,usize at){
+    if(parent<16){return ir::slice_length(p,parent,at);}
+    return arrays::length_value(p,root,at);
 }
 
 fn Result<usize,errors::Error> start_array_declaration(ref mut semantic_work::State w,
