@@ -1995,23 +1995,28 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
     ref mut body_work::State conditional_control,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<compiler::ConditionalLevel> levels,ref mut usize bytes,usize level_bytes){
-    if(compiler::reserve_conditional_levels(progress,conditional,conditional_child,conditional_record,levels)){
-        return reserve_compile_conditionals(m,levels,bytes,level_bytes,meter);
+    ref mut vec::Vec<compiler::ConditionalSlot> levels,ref mut usize bytes,usize level_bytes,usize slot_bytes){
+    if(compiler::needs_conditional_level(progress,conditional,conditional_child,conditional_record,levels)){
+        return reserve_compile_conditional(m,levels,bytes,level_bytes,slot_bytes,meter);
     }
     let Result<bool,diagnostics::Error> step=compiler::advance_module_bodies(index,source,references,output,literals,
         signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,conditional_control,meter,deadline,fuel,levels);
     return switch(step){case .ok(complete):{if(complete){1}else{0}}case .err(e):{compile_error(m,e)}};
 }
-fn u32 reserve_compile_conditionals(ref mut Meta m,ref mut vec::Vec<compiler::ConditionalLevel> levels,
-    ref mut usize bytes,usize level_bytes,ref mut metadata_budget::State meter){
+fn u32 reserve_compile_conditional(ref mut Meta m,ref mut vec::Vec<compiler::ConditionalSlot> levels,
+    ref mut usize bytes,usize level_bytes,usize slot_bytes,ref mut metadata_budget::State meter){
     let usize count=compiler::conditional_level_capacity();
-    let usize charge=count*level_bytes;
+    let bool needs_table=vec::capacity<compiler::ConditionalSlot>(levels)==0;
+    let usize charge=level_bytes+if(needs_table){count*slot_bytes}else{0};
     var memory::Budget admitted=m.programs;
     if(!memory::hold_compile_candidate(ref mut admitted,charge).is_ok){return failed(m,8);}
     if(!metadata_budget::admit(meter,4096,0).is_ok){return failed(m,7);}
-    if(!vec::reserve<compiler::ConditionalLevel>(levels,count).is_ok){return failed(m,6);}
-    assert(vec::capacity<compiler::ConditionalLevel>(levels)==count);
+    let compiler::ConditionalSlot slot=switch(compiler::reserve_conditional_level()){
+        case .ok(v):{v}case .err(_):{return failed(m,6);}
+    };
+    if(needs_table && !vec::reserve<compiler::ConditionalSlot>(levels,count).is_ok){return failed(m,6);}
+    assert(vec::capacity<compiler::ConditionalSlot>(levels)==count);
+    assert(vec::push<compiler::ConditionalSlot>(levels,slot).is_ok);
     m.programs=admitted;
     *bytes+=charge;
     return 0;
@@ -3841,13 +3846,13 @@ fn void retain_compile_body_binding(ref mut Meta m,ref entries::Entry entry,ref 
     var expression_work::Bank conditional_bank=expression_work::empty_bank();
     var record_work::Declaration conditional_record=record_work::declaration(0,0,0);
     var body_work::State conditional_control=body_work::statement(0);
-    var vec::Vec<compiler::ConditionalLevel> levels=vec::empty<compiler::ConditionalLevel>();
+    var vec::Vec<compiler::ConditionalSlot> levels=vec::empty<compiler::ConditionalSlot>();
     var usize bytes=0;
     retain_nested_compile_binding(ref mut token,ref mut code,ref signatures,ref mut flow,ref mut progress,
         ref mut conditional,ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter);
     unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,ref mut signatures,ref mut code,
         ref mut progress,ref mut token,ref mut names,ref mut flow,ref mut cursor,ref mut bank,ref mut record,ref mut conditional,
-        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter,0,ref mut fuel,ref mut levels,ref mut bytes,0);
+        ref mut conditional_child,ref mut conditional_bank,ref mut conditional_record,ref mut conditional_control,ref mut meter,0,ref mut fuel,ref mut levels,ref mut bytes,0,0);
 }
 fn void retain_nested_compile_binding(ref mut lexer::State token,ref mut compile_ir::Program code,
     ref signature_scan::State signatures,ref mut loops::State flow,ref mut compiler::BodyProgress progress,

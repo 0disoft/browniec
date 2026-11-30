@@ -60,23 +60,23 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
  bc_compile_candidate *work=candidate;
  return B49(meta,selected,&job->f_9,work->f_2,job->f_12!=0,&job->f_10,&work->f_3,&work->f_0,&work->f_4,&work->f_5,
      &work->f_6,&work->f_7,&work->f_8,&work->f_14,&work->f_15,&work->f_16,&work->f_17,&work->f_18,&work->f_19,
-     &work->f_20,meter,deadline,&job->f_13,&work->f_21,&job->f_8,sizeof(bc_compile_conditional_level));
+     &work->f_20,meter,deadline,&job->f_13,&work->f_21,&job->f_8,
+     sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot));
 }
 uint32_t bc_runtime_engine_advance_nested_record(const uint8_t *source,uintptr_t length,void *s,void *p,
     const void *signatures,void *flow,void *progress,void *raw,void *meter,uintptr_t deadline,void *failure){
- bc_compile_conditional_level *level=raw;
+ bc_compile_conditional_slot *slot=raw;
+ bc_compile_conditional_level *level=slot->f_0.f_0;
  return B66((fy_byte_slice){source,length},s,p,signatures,flow,progress,&level->f_0,&level->f_1,&level->f_2,
      &level->f_3,&level->f_4,meter,deadline,failure);
 }
-uint32_t bc_runtime_engine_append_conditional_level(void *raw){
- bc_compile_conditional_vector *levels=raw;
- const size_t size=sizeof(bc_compile_conditional_level);
- if(!levels->f_0 || levels->f_4!=size || levels->f_5!=_Alignof(bc_compile_conditional_level) ||
-     levels->f_1%size || levels->f_3>=levels->f_1/size)return 1;
- bc_compile_conditional_level *slots=levels->f_0;
- memset(&slots[levels->f_3],0,size);
- ++levels->f_3;
- return 0;
+void bc_runtime_engine_seed_conditional_slot(void *raw,const void *cursor,const void *join){
+ bc_compile_conditional_slot *slot=raw;
+ bc_compile_conditional_level *level=slot->f_0.f_0;
+ memset(level,0,sizeof(*level));
+ memcpy(&level->f_0.f_0,cursor,sizeof(level->f_0.f_0));
+ memcpy(&level->f_0.f_1,join,sizeof(level->f_0.f_1));
+ level->f_0.f_2=1;
 }
 /* Reserve a single SDK-owned slot before Fairy initializes its value. */
 struct fy_std_system_heap_block_v0 {
@@ -91,6 +91,16 @@ static uint32_t reserve_compile_slot(void **data,uintptr_t *bytes,uintptr_t *ali
  *data=block.data;
  *bytes=block.size;
  *alignment=block.alignment;
+ return 0;
+}
+uint32_t bc_runtime_engine_reserve_conditional_level(void *raw){
+ bc_compile_conditional_vector *level=raw;
+ const size_t size=sizeof(bc_compile_conditional_level),align=_Alignof(bc_compile_conditional_level);
+ if(level->f_0 || level->f_1 || level->f_2 || level->f_3 || level->f_4!=size || level->f_5!=align)return 1;
+ const uint32_t status=reserve_compile_slot(&level->f_0,&level->f_1,&level->f_2,size,align);
+ if(status)return status;
+ memset(level->f_0,0,size);
+ level->f_3=1;
  return 0;
 }
 uintptr_t bc_runtime_engine_compile_proof_storage(const void *raw){
@@ -343,7 +353,7 @@ uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,u
  BC_INIT_CANDIDATE_VEC(f_11,bc_compile_output_proof);
  BC_INIT_CANDIDATE_VEC(f_12,bc_input_program);
  BC_INIT_CANDIDATE_VEC(f_13,bc_ordinary_program);
- BC_INIT_CANDIDATE_VEC(f_21,bc_compile_conditional_level);
+ BC_INIT_CANDIDATE_VEC(f_21,bc_compile_conditional_slot);
  #undef BC_INIT_CANDIDATE_VEC
  work->f_2=references!=0;
  /* The expression driver initializes each scratch member before reading it. */

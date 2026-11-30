@@ -103,8 +103,10 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(49,17)==field_type(c['compileCandidateType'],18)==arg(49,13)
     assert arg(49,18)==field_type(c['compileCandidateType'],19)==arg(49,14)
     assert arg(49,19)==field_type(c['compileCandidateType'],20)==arg(49,12)
-    c['compileConditionalVectorType']=field_type(c['compileCandidateType'],21)
-    assert arg(49,23)==c['compileConditionalVectorType']
+    c['compileConditionalTableType']=field_type(c['compileCandidateType'],21)
+    assert arg(49,23)==c['compileConditionalTableType']
+    c['compileConditionalSlotType']=vector_element(c['compileConditionalTableType'])
+    c['compileConditionalVectorType']=field_type(c['compileConditionalSlotType'],0)
     c['compileConditionalLevelType']=vector_element(c['compileConditionalVectorType'])
     for field, param in enumerate(range(15,20)):
         assert field_type(c['compileConditionalLevelType'],field)==arg(49,param)==arg(66,field+6)
@@ -234,9 +236,9 @@ def project_layouts(t, c, *, host_compile=True):
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
-    for key in ['compileConditionalVectorType','compileConditionalLevelType']:
+    for key in ['compileConditionalTableType','compileConditionalSlotType','compileConditionalVectorType','compileConditionalLevelType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+r';$',t,re.M).group()
-    assert len(c['reviewedLayouts'])==76+host_compile
+    assert len(c['reviewedLayouts'])==78+host_compile
 
 
 def bindings_header(contract):
@@ -267,6 +269,7 @@ def bindings_header(contract):
     bindings += f'typedef {contract["compileCandidateType"]} bc_compile_candidate;\n'
     bindings += f'typedef {contract["compileConditionalLevelType"]} bc_compile_conditional_level;\n'
     bindings += f'typedef {contract["compileConditionalVectorType"]} bc_compile_conditional_vector;\n'
+    bindings += f'typedef {contract["compileConditionalSlotType"]} bc_compile_conditional_slot;\n'
     bindings += f'typedef {contract["compileProofType"]} bc_compile_proof;\n'
     bindings += f'typedef {contract["compileOutputProofType"]} bc_compile_output_proof;\n'
     bindings += f'typedef {contract["compileCandidateVectorType"]} bc_compile_candidates;\n'

@@ -5383,17 +5383,32 @@ pub struct ConditionalLevel {
     ConditionalArgument condition; semantic_work::State child; expression_work::Bank bank;
     record_work::Declaration record; body_work::State control;
 }
+pub resource ConditionalSlot { vec::Vec<ConditionalLevel> level; cleanup { } }
 pub fn usize conditional_level_capacity(){return 32;}
-@link_name("bc_runtime_engine_append_conditional_level")
-unsafe extern C fn u32 append_conditional_level_raw(ptr mut void levels);
+@link_name("bc_runtime_engine_reserve_conditional_level")
+unsafe extern C fn u32 reserve_conditional_level_raw(ptr mut void level);
+@link_name("bc_runtime_engine_seed_conditional_slot")
+unsafe extern C fn void seed_conditional_slot_raw(ptr mut void slot,ptr void cursor,ptr void join);
+
+pub fn Result<ConditionalSlot,u8> reserve_conditional_level(){
+    var vec::Vec<ConditionalLevel> level=vec::empty<ConditionalLevel>();
+    if(unsafe{reserve_conditional_level_raw(ref mut level as ptr mut void)}!=0){return .err(6);}
+    return .ok(ConditionalSlot{.level=level});
+}
 fn bool nested_record_requested(ref ConditionalArgument parent,ref semantic_work::State child,
     ref record_work::Declaration record){
     return parent.active && (record.child_phase==12 || expression_work::record_conditional_pending(ref child.expression));
 }
-pub fn bool reserve_conditional_levels(ref BodyProgress progress,ref ConditionalArgument parent,
-    ref semantic_work::State child,ref record_work::Declaration record,ref vec::Vec<ConditionalLevel> levels){
-    return vec::capacity<ConditionalLevel>(levels)==0 && progress.conditional_depth==0 &&
-        nested_record_requested(parent,child,record);
+pub fn bool needs_conditional_level(ref BodyProgress progress,ref ConditionalArgument parent,
+    ref semantic_work::State child,ref record_work::Declaration record,ref vec::Vec<ConditionalSlot> levels){
+    let usize depth=progress.conditional_depth;
+    if(progress.conditional_result!=16 || depth>=conditional_level_capacity() || depth<vec::len<ConditionalSlot>(levels)){
+        return false;
+    }
+    if(depth==0){return nested_record_requested(parent,child,record);}
+    let ref ConditionalSlot slot=vec::at<ConditionalSlot>(levels,depth-1);
+    let ref ConditionalLevel level=vec::at<ConditionalLevel>(ref slot.level,0);
+    return !level.condition.cursor.done && nested_record_requested(ref level.condition,ref level.child,ref level.record);
 }
 struct RecordConditionHead { locals::Table names; usize depth; usize structure; u8 result; lexer::State token; }
 fn Result<RecordConditionHead,errors::Error> nested_record_head(ref ConditionalArgument parent,
@@ -5413,17 +5428,14 @@ fn Result<RecordConditionHead,errors::Error> nested_record_head(ref ConditionalA
         .structure=parent.cursor.child_structure,.result=parent.cursor.result_type,.token=token});
 }
 fn Result<bool,errors::Error> start_nested_record(ref mut lexer::State s,ref mut BodyProgress progress,
-    ref mut vec::Vec<ConditionalLevel> levels,ref RecordConditionHead head){
+    ref mut vec::Vec<ConditionalSlot> levels,ref RecordConditionHead head){
     let usize index=progress.conditional_depth;
-    if(index>=vec::capacity<ConditionalLevel>(levels)){return .err(errors::make(4,head.token.begin));}
-    if(index==vec::len<ConditionalLevel>(levels)){
-        if(unsafe{append_conditional_level_raw(levels as ptr mut void)}!=0){return .err(errors::make(5,head.token.begin));}
-    }
-    let ref mut ConditionalLevel level=vec::at_mut<ConditionalLevel>(levels,index);
-    level.condition.cursor=value_work::begin(ref head.names,head.depth,head.structure,head.result);
-    level.condition.join=joins::empty(0,false);
-    level.condition.active=true;
-    level.bank.step_record_conditionals=true;
+    if(index>=conditional_level_capacity()){return .err(errors::make(4,head.token.begin));}
+    if(index>=vec::len<ConditionalSlot>(levels)){return .err(errors::make(5,head.token.begin));}
+    let ref mut ConditionalSlot slot=vec::at_mut<ConditionalSlot>(levels,index);
+    let value_work::State cursor=value_work::begin(ref head.names,head.depth,head.structure,head.result);
+    let joins::Join join=joins::empty(0,false);
+    unsafe{seed_conditional_slot_raw(slot as ptr mut void,ref cursor as ptr void,ref join as ptr void)};
     *s=head.token;
     progress.conditional_depth=index+1;
     return .ok(false);
@@ -5455,9 +5467,10 @@ unsafe extern C fn u32 advance_nested_record_raw(ptr u8 source,usize length,ptr 
     ptr void signatures,ptr mut void flow,ptr mut void progress,ptr mut void level,ptr mut void meter,usize deadline,ptr mut void failure);
 fn Result<bool,errors::Error> advance_nested_record(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut BodyProgress progress,
-    ref mut vec::Vec<ConditionalLevel> levels,ref mut metadata_budget::State meter,usize deadline){
+    ref mut vec::Vec<ConditionalSlot> levels,ref mut metadata_budget::State meter,usize deadline){
     let usize index=progress.conditional_depth-1;
-    let ref mut ConditionalLevel level=vec::at_mut<ConditionalLevel>(levels,index);
+    let ref ConditionalSlot slot=vec::at<ConditionalSlot>(levels,index);
+    let ref ConditionalLevel level=vec::at<ConditionalLevel>(ref slot.level,0);
     let bool resuming=progress.conditional_result!=16;
     if(!resuming && level.condition.cursor.done){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
@@ -5465,7 +5478,6 @@ fn Result<bool,errors::Error> advance_nested_record(ref u8[] source,ref mut lexe
         if(value_work::prepared(ref level.condition.cursor)? || level.condition.join.kind!=3){return .err(errors::make(3,at));}
         progress.conditional_result=joins::finish(p,ref level.condition.join,at)?-144;
         progress.conditional_depth=index;
-        level.condition.active=false;
         return .ok(false);
     }
     if(!resuming && nested_record_requested(ref level.condition,ref level.child,ref level.record)){
@@ -5474,8 +5486,9 @@ fn Result<bool,errors::Error> advance_nested_record(ref u8[] source,ref mut lexe
         return start_nested_record(s,progress,levels,ref head);
     }
     var errors::Error failure=errors::absent(5,0);
+    let ref mut ConditionalSlot active=vec::at_mut<ConditionalSlot>(levels,index);
     let u32 status=unsafe{advance_nested_record_raw(source as ptr u8,source.len,s as ptr mut void,p as ptr mut void,
-        signatures as ptr void,flow as ptr mut void,progress as ptr mut void,level as ptr mut void,
+        signatures as ptr void,flow as ptr mut void,progress as ptr mut void,active as ptr mut void,
         meter as ptr mut void,deadline,ref mut failure as ptr mut void)};
     return if(status==0){.ok(false)}else{.err(failure)};
 }
@@ -5488,6 +5501,7 @@ pub fn u32 advance_nested_record_inner(ref u8[] source,ref mut lexer::State s,re
     ref mut metadata_budget::State meter,usize deadline,ref mut errors::Error failure){
     var usize fuel=metadata_budget::unlimited();
     let usize[32] widths=progress.records.layout.plan.bytes;
+    bank.step_record_conditionals=true;
     let Result<bool,errors::Error> step=if(progress.conditional_result==16){
         advance_conditional_children(source,s,p,signatures,flow,condition,child,bank,record,control,ref widths,meter,deadline,ref mut fuel)
     }else{
@@ -5502,7 +5516,7 @@ fn Result<bool,errors::Error> resume_nested_record_metered(ref lexer::State s,re
     return resume_nested_record(s,p,progress,child,bank,record);
 }
 fn Result<bool,errors::Error> advance_root_nested_record(ref mut lexer::State s,ref ir::Program p,
-    ref mut BodyProgress progress,ref mut vec::Vec<ConditionalLevel> levels,ref ConditionalArgument parent,
+    ref mut BodyProgress progress,ref mut vec::Vec<ConditionalSlot> levels,ref ConditionalArgument parent,
     ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
     ref mut metadata_budget::State meter){
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
@@ -5519,7 +5533,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     ref mut ConditionalArgument conditional,ref mut semantic_work::State conditional_child,
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
     ref mut body_work::State conditional_control,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<ConditionalLevel> levels){
+    ref mut vec::Vec<ConditionalSlot> levels){
     if(!work.done || !scan.done || (references && !collection.done)){
         return .err(source_errors::absent(errors::absent(5,0)));
     }

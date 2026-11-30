@@ -586,6 +586,8 @@ def main():
         layout_types['compileOutputProofType']=contract['compileOutputProofType']
         layout_types['compileOutputProofVectorType']=contract['compileOutputProofVectorType']
         layout_types['compileCandidateVectorType']=contract['compileCandidateVectorType']
+        layout_types['compileConditionalTableType']=contract['compileConditionalTableType']
+        layout_types['compileConditionalSlotType']=contract['compileConditionalSlotType']
         layout_types['compileConditionalVectorType']=contract['compileConditionalVectorType']
         layout_types['compileConditionalLevelType']=contract['compileConditionalLevelType']
         need(set(layout_types) == set(contract['reviewedLayouts']), 'Reviewed layout set changed')
