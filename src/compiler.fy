@@ -5568,8 +5568,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(bounded && (cursor.request==1 || cursor.request==6) &&
-        (progress.phase==21 || progress.phase>=14 && progress.phase<=16 ||
-         progress.phase==2 && scalar_assignment_binding(source,token,names)!=64)){
+        (progress.phase==21 || progress.phase>=14 && progress.phase<=18 ||
+         progress.phase==2 && (grouped_scalar_candidate(source,token) || scalar_assignment_binding(source,token,names)!=64))){
         advance_module_scalar_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(bounded && (cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
         (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var")))){
@@ -5780,7 +5780,7 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase==9){return advance_post_rewind(code,work,token,cursor,meter);}
     if(work.phase>=17){
-        if(!advance_grouped_post(source,code,work,names,cursor,meter)?){
+        if(!advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){
             let usize depth=body_work::current(cursor).depth;
             work.post=prepare_post_paid(source,token,code,names,signatures,0,depth,flow,deadline,fuel)?;
             work.phase=9;
@@ -5815,23 +5815,36 @@ fn usize scalar_assignment_binding(ref u8[] source,ref lexer::State token,ref lo
     return if(binding<64 && names.registers[binding]<128){binding}else{64};
 }
 
+fn bool grouped_scalar_candidate(ref u8[] source,ref lexer::State token){
+    return token.kind==40 && source.len<=4096;
+}
+
+fn void begin_grouped_scalar_target(ref mut BodyProgress work,ref mut body_work::State cursor,ref lexer::State token){
+    work.replay.token=*token;
+    work.replay.groups=1;
+    body_work::start_token(cursor,token);
+    work.phase=17;
+}
+
 fn bool begin_post_assignment(ref u8[] source,ref mut BodyProgress work,ref mut body_work::State cursor,
     lexer::State token,ref locals::Table names,usize deadline,usize fuel){
     if(deadline==0 && fuel==metadata_budget::unlimited()){return false;}
-    let bool grouped=token.kind==40 && source.len<=4096;
-    let usize binding=if(grouped){64}else{scalar_assignment_binding(source,ref token,names)};
-    if(!grouped && binding==64){return false;}
+    if(grouped_scalar_candidate(source,ref token)){
+        begin_grouped_scalar_target(work,cursor,ref token);
+        return true;
+    }
+    let usize binding=scalar_assignment_binding(source,ref token,names);
+    if(binding==64){return false;}
     work.replay.binding=binding;
     work.replay.token=token;
-    work.replay.groups=if(grouped){1}else{0};
     body_work::start_token(cursor,ref token);
-    work.phase=if(grouped){17}else{13};
+    work.phase=13;
     return true;
 }
 
 // A selector-free group can use the scalar cursor directly. Other forms
 // restart the ordinary grouped parser at the original opening token.
-fn Result<bool,errors::Error> advance_grouped_post(ref u8[] source,ref ir::Program code,ref mut BodyProgress work,
+fn Result<bool,errors::Error> advance_grouped_scalar_target(ref u8[] source,ref ir::Program code,ref mut BodyProgress work,
     ref locals::Table names,ref mut body_work::State cursor,ref mut metadata_budget::State meter){
     var lexer::State token=lexer::empty();
     if(!body_work::advance_token(source,ref mut token,cursor,meter)?){return .ok(true);}
@@ -5880,7 +5893,7 @@ fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref fun
     ref mut ir::Program code,ref mut BodyProgress work,ref mut locals::Table names,ref mut loops::State flow,
     ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase>=17){
-        if(advance_grouped_post(source,code,work,names,cursor,meter)?){return .ok(false);}
+        if(advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){return .ok(false);}
         let lexer::State original=work.replay.token;
         return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,original,deadline,fuel);
     }
@@ -5933,9 +5946,24 @@ fn Result<bool,errors::Error> advance_module_scalar_assignment(ref u8[] source,r
     if(work.phase==2){
         // Pay the statement visit once. Probing the next token can span batches.
         discard metadata_budget::visit(fuel,deadline,0)?;
+        if(grouped_scalar_candidate(source,token)){
+            begin_grouped_scalar_target(work,cursor,token);
+            return .ok(false);
+        }
         work.replay.binding=scalar_assignment_binding(source,token,names);
         body_work::start_token(cursor,token);
         work.phase=21;
+        return .ok(false);
+    }
+    if(work.phase==17 || work.phase==18){
+        if(advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){
+            if(work.phase==14){*token=work.replay.token;}
+            return .ok(false);
+        }
+        let usize depth=body_work::current(cursor).depth;
+        let usize value=grouped_assignment(source,token,code,names,signatures,59,result,0,depth,flow,deadline,fuel)?;
+        discard body_work::resume(cursor,request,value,false)?;
+        work.phase=2;
         return .ok(false);
     }
     let usize binding=work.replay.binding;
