@@ -58,6 +58,12 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
             candidate->f_19.f_0.f_11==3 && candidate->f_18.f_13.f_16==1 &&
             candidate->f_18.f_13.f_8==1 && candidate->f_18.f_13.f_7==2;
     }
+    if(expression_kind==26 || expression_kind==27){
+        if(!candidate->f_16.f_4 || candidate->f_17.f_13!=1 || candidate->f_19.f_0.f_11!=3)return 0;
+        if(expression_kind==26)return candidate->f_19.f_5==8 && candidate->f_17.f_3.f_4>1;
+        return candidate->f_19.f_5==4 && candidate->f_19.f_6 &&
+            candidate->f_18.f_13.f_16==1 && candidate->f_18.f_13.f_8==1 && candidate->f_18.f_13.f_7==2;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;

@@ -3470,7 +3470,7 @@ fn Result<usize,errors::Error> advance_record_fields(ref u8[] source,ref mut lex
         return record_work::resume(ref mut record.fields,2,value);
     }
     if(request==3){
-        return advance_record_child(source,s,p,names,signatures,result_type,structure,flow,bank,record,meter,deadline,fuel);
+        return advance_record_child(source,s,p,names,signatures,result_type,structure,flow,bank,operand,record,meter,deadline,fuel);
     }
     discard record_work::advance_fields(source,s,p,signatures,record,meter)?;
     if(record.fields.request==2){
@@ -3481,16 +3481,17 @@ fn Result<usize,errors::Error> advance_record_fields(ref u8[] source,ref mut lex
     return .ok(0);
 }
 
-// Copy a local record or a dotted child before evaluating the next field.
-// Grouped values, constructors, and returned records use the existing evaluator.
+// Snapshot the selected leaves before the next field. A direct CALL owns its
+// anonymous result through the separator, then drops it before siblings run.
 fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
     u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
-    ref mut record_work::Declaration record,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    ref mut expression_work::State operand,ref mut record_work::Declaration record,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let usize at=record.fields.at;
     if(record.child_phase==0){
         if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
-        if(s.kind==2){
+        if(s.kind==2 || s.kind==5){
             record.member.scan=lexer_work::begin(*s);
             record.child_phase=1;
         }else{record.child_phase=6;}
@@ -3499,7 +3500,9 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
     if(record.child_phase==1){
         if(lexer_work::advance(source,ref mut record.member.scan,meter)?){
             let lexer::State next=lexer_work::prepared(ref record.member.scan)?;
-            if(next.kind==40 || next.kind==123 || arm_syntax::operand_kind(source,s)!=0){record.child_phase=6;}
+            if(next.kind==123 || arm_syntax::operand_kind(source,s)!=0){record.child_phase=6;}
+            else if(next.kind==40){bank.aggregate=aggregate_work::begin(*s,8);record.child_phase=7;}
+            else if(s.kind!=2){record.child_phase=6;}
             else{
                 record.child_name=argument_names::begin(s.begin,s.end,64);
                 record.child_phase=2;
@@ -3547,13 +3550,57 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
     }
     if(record.child_phase==5){
         if(!record_work::finish_child(source,s,p,signatures,record,meter)?){return .ok(0);}
+        if(record.child_owned){
+            if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
+            discard ir::record_drop(p,bank.clone.source,at)?;
+            record.child_owned=false;
+        }
         let usize count=clone_work::prepared(ref bank.clone)?;
         record.child_phase=0;
         return record_work::resume(ref mut record.fields,3,count);
     }
+    if(record.child_phase==7){
+        if(!bank.aggregate.done){
+            discard aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?;
+            return .ok(0);
+        }
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
+        discard start_record_child_call(s,p,names,signatures,bank,operand,ref record.fields)?;
+        record.child_phase=8;
+        return .ok(0);
+    }
+    if(record.child_phase==8){
+        if(advance_body_operand(source,signatures,p,s,names,flow,operand,bank,meter,result_type,structure+1,deadline,fuel)?){
+            let usize id=expression_work::prepared(operand)?-144;
+            bank.clone.source=id;
+            bank.aggregate=aggregate_work::child_projection(*s,p.records.records[id] as usize,at);
+            record.child_owned=true;
+            record.child_phase=3;
+        }
+        return .ok(0);
+    }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
     record.child_phase=0;
     return stage_record_declaration_child(source,s,p,names,signatures,result_type,structure,flow,ref mut record.fields,deadline,fuel);
+}
+
+fn Result<usize,errors::Error> start_record_child_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut expression_work::Bank bank,
+    ref mut expression_work::State operand,ref record_work::State fields){
+    let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+    if(plan.kind!=8){return .err(errors::make(3,s.begin));}
+    let usize target=bank.aggregate.target;
+    let usize at=fields.at;
+    let usize nominal=signatures.return_records[target] as usize-1;
+    let usize destination=record_results::destination(signatures,target,nominal,false,p,names.function,s.begin)?;
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    let usize depth=fields.depth+2;
+    if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    let expression_work::State started=expression_work::begin(depth,1,0);
+    *operand=started;
+    expression_work::captured_declaration(operand,bank,names,open,target,144+destination,at,0,true);
+    return .ok(destination);
 }
 
 fn Result<usize,errors::Error> stage_record_declaration_child(ref u8[] source,ref mut lexer::State s,

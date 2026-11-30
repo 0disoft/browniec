@@ -18,10 +18,10 @@ pub fn State begin(usize root,usize at,usize depth){return State{.initializer=re
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
 // One inferred record declaration is active in the heap compile candidate.
 pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags;
-    names::State child_name; u8 child_phase; }
+    names::State child_name; u8 child_phase; bool child_owned; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
     return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),
-        .projection_tags=[0;16],.child_name=names::begin(0,0,64),.child_phase=0};
+        .projection_tags=[0;16],.child_name=names::begin(0,0,64),.child_phase=0,.child_owned=false};
 }
 // A projection reads validated scalar leaves in the cursor's layout order.
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
