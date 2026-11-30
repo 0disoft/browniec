@@ -126,6 +126,25 @@ pub fn State begin(lexer::State s){
 pub fn Result<Shape,errors::Error> prepared(ref State w){
     if(!w.done){return .err(errors::make(5,w.look.begin));}return .ok(w.shape);
 }
+// Probe a suffix inside a text conversion, whose argument the outer
+// classifier skipped. Stop at the first top-level '..', before lowering it.
+pub fn State range_begin(lexer::State s){
+    var State w=begin(s);
+    w.phase=20;
+    return w;
+}
+pub fn Result<bool,errors::Error> range_advance(ref u8[] source,ref mut State w,ref mut budget::State meter){
+    if(w.phase==24 || w.done){return .ok(true);}
+    if(w.waiting){
+        if(tokens::advance(source,ref mut w.scan,meter)?){
+            w.look=tokens::prepared(ref w.scan)?;w.phase=w.resume;w.waiting=false;
+        }
+        return .ok(false);
+    }
+    if(!budget::admit(meter,4096,w.look.begin)?){return .ok(false);}
+    let lexer::State s=w.look;
+    return advance_suffix(ref s,w);
+}
 fn Result<bool,errors::Error> finish(ref mut State w,bool valid){
     if(!valid){w.shape=none();}w.done=true;return .ok(true);
 }
