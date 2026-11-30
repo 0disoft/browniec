@@ -3376,6 +3376,15 @@ fn void record_field_assignment_steps(ref Heap before){
     assert(pending_body_statement(1,grouped,55).is_ok);same_heap(before);
 }
 
+fn void record_replacement_steps(ref Heap before){
+    let ref u8[] root=b"module app;struct Price{i32 amount;i32 fee;}pub fn i32 chosen(){var price=Price{.amount=0,.fee=0};let seed=Price{.amount=38,.fee=39};price=((seed));return price.amount+price.fee;}";
+    let ref u8[] child=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};let seed=Cart{.fee=0,.price=Price{.amount=38}};((cart).price)=((seed).price);return cart.price.amount+cart.fee;}";
+    let ref u8[] call=b"module app;struct Price{i32 amount;}fn Price make(i32 n){return Price{.amount=n};}pub fn i32 chosen(){var price=Price{.amount=0};((price))=make(77);return price.amount;}";
+    assert(pending_body_statement(1,root,56).is_ok);same_heap(before);
+    assert(pending_body_statement(1,child,56).is_ok);same_heap(before);
+    assert(pending_body_statement(1,call,56).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3413,6 +3422,7 @@ pub fn void run(){
     assert(pending_body_operand(1,b"module app;fn i32 same(i32 value){return value;}pub fn i32 chosen(){var i32 n=38;((/* grouped target */n))+=same((30+7)+(2*1));return n;}").is_ok);same_heap(ref before);
     indexed_assignment_steps(ref before);
     record_field_assignment_steps(ref before);
+    record_replacement_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

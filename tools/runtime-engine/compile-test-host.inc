@@ -289,6 +289,9 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==56) {
+        return candidate->f_4.f_2==31 ? 1+candidate->f_4.f_18.f_6 : 0;
+    }
     if(phase==55) {
         return candidate->f_4.f_2==28 ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
     }

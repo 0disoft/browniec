@@ -2257,11 +2257,16 @@ fn Result<usize,errors::Error> record_value_assignment(ref u8[] source,ref mut l
     usize id,record_values::Leaf target,usize at,u8 result_type,usize depth,usize structure,ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
     var locals::Table names=locals::snapshot(table);
     let usize place=places::record_value(p,ref mut names,id,target.record,target.ordinal,at)?;
-    let record_expressions::Value value=record_value_into(source,s,p,ref names,signatures,false,at,depth,result_type,structure,loop_state,16,deadline,fuel)?;
+    return record_assignment_rhs(source,s,p,ref mut names,signatures,place,id,target,at,result_type,depth,structure,loop_state,deadline,fuel);
+}
+fn Result<usize,errors::Error> record_assignment_rhs(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,usize place,
+    usize id,record_values::Leaf target,usize at,u8 result_type,usize depth,usize structure,ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
+    let record_expressions::Value value=record_value_into(source,s,p,names,signatures,false,at,depth,result_type,structure,loop_state,16,deadline,fuel)?;
     if(value.tag!=0 || value.record!=target.record){return .err(errors::make(3,at));}
     let usize end=lexer::punctuation(source,s,59)?;
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    return aggregate_stores::record(p,ref mut names,place,id,target,ref value,at,deadline,fuel);
+    return aggregate_stores::record(p,names,place,id,target,ref value,at,deadline,fuel);
 }
 fn Result<usize, errors::Error> record_write_statement(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p,
     ref locals::Table table, ref functions::Table signatures, usize index, usize at, u8 terminator,
@@ -5977,11 +5982,15 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
         let ref syntax_work::GroupedPlace plan=ref bank.syntax.grouped_place;
         let usize binding=locals::find(source,names,plan.root_begin,plan.root_end);
         if(binding==64 || !names.mutable[binding]){return .err(errors::make(3,plan.root_begin));}
-        if(plan.field_count!=0 && record_values::binding(names,binding)){
+        if(!plan.indexed && record_values::binding(names,binding)){
             let usize site=names.registers[binding]-144;
+            discard begin_field_assignment(work,binding,site,plan.root_begin,true,result)?;
+            if(plan.field_count==0){
+                work.destination=destinations::begin(4,site,0,code.records.records[site] as usize,plan.root_begin);
+                return begin_place_rhs(work,token,cursor,plan.operation,0,true);
+            }
             let syntax_work::FieldSpan first=syntax_work::grouped_field(plan,0);
             let record_values::Leaf parent=record_values::Leaf{.ordinal=0,.tag=0,.record=code.records.records[site] as usize};
-            discard begin_field_assignment(work,binding,site,plan.root_begin,true,result)?;
             field.path=record_path::begin_project(parent,first.begin,first.end);
             work.semantic.row=0;
             return .ok(false);
@@ -6014,11 +6023,16 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
     if(work.phase==21){
         var lexer::State operation=lexer::empty();
         if(!body_work::advance_token(source,ref mut operation,cursor,meter)?){return .ok(false);}
-        if(operation.kind==46 && record_values::binding(names,binding)){
+        if((operation.kind==46 || operation.kind==61) && record_values::binding(names,binding)){
             let usize site=names.registers[binding]-144;
             if(site>=code.records.count || !code.records.mutable[site]){return .err(errors::make(3,token.begin));}
             discard begin_field_assignment(work,binding,site,token.begin,false,result)?;
-            field.path=record_path::begin_path(code.records.records[site] as usize,token.begin);
+            let usize nominal=code.records.records[site] as usize;
+            if(operation.kind==61){
+                work.destination=destinations::begin(4,site,0,nominal,token.begin);
+                return begin_place_rhs(work,token,cursor,operation,0,true);
+            }
+            field.path=record_path::begin_path(nominal,token.begin);
             *token=operation;
             return .ok(false);
         }
@@ -6041,6 +6055,8 @@ fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref func
     }
     let bool done=if(work.phase==30){
         advance_assignment_field(source,signatures,code,work,token,cursor,bank,field,meter,deadline,fuel)?
+    }else if(work.phase>=31){
+        advance_record_replacement(source,signatures,code,work,token,names,flow,cursor,bank,field,meter,result,deadline,fuel)?
     }else if(work.phase>=23){
         advance_place_assignment(source,signatures,code,work,token,names,flow,cursor,bank,field,meter,result,deadline,fuel)?
     }else{
@@ -6089,7 +6105,7 @@ fn Result<bool,errors::Error> advance_assignment_field(ref u8[] source,ref funct
     }
     let usize site=work.semantic.end;
     let usize at=work.semantic.at;
-    work.destination=destinations::begin(2,site,field.ordinal,field.record,at);
+    work.destination=destinations::begin(if(field.tag==0){4}else{2},site,field.ordinal,field.record,at);
     return begin_place_rhs(work,token,cursor,operation,field.tag,true);
 }
 
@@ -6174,10 +6190,9 @@ fn Result<bool,errors::Error> advance_place_assignment(ref u8[] source,ref funct
         let ScalarStore store=work.replay.store;
         if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
         if(record && store.tag==0){
-            // Whole subrecord replacement keeps its existing lowering child.
-            let record_values::Leaf field=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
-            discard record_value_assignment(source,token,code,names,signatures,root,field,at,result,0,body_work::current(cursor).depth,flow,deadline,fuel)?;
-            return .ok(true);
+            scratch.destination=destination_records::begin(4,root,work.destination.nominal,work.destination.index,at);
+            work.phase=31;
+            return .ok(false);
         }
         if(record){scratch.destination=destination_records::begin(2,root,0,work.destination.index,at);}
         work.phase=27;
@@ -6192,6 +6207,65 @@ fn Result<bool,errors::Error> advance_place_assignment(ref u8[] source,ref funct
     else if(slice){discard slice_places::store(code,place,root,value,store.operation_at)?;}
     else{discard ir::place_store(code,place,root,value,store.operation_at)?;}
     discard places::end(code,names,place,store.operation_at)?;
+    return .ok(true);
+}
+
+// Keep SELECT live over the RHS and consume the terminator before emitting STORE.
+fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut FieldAssignment scratch,
+    ref mut metadata_budget::State meter,u8 result,usize deadline,ref mut usize fuel){
+    let usize at=work.semantic.at;
+    discard metadata_budget::visit(fuel,deadline,at)?;
+    if(work.phase==31){
+        if(work.destination.request==1){
+            if(destination_records::advance(code,ref mut scratch.destination,meter)?){
+                discard destinations::resume(ref mut work.destination)?;
+            }
+            return .ok(false);
+        }
+        if(!destinations::advance(code,names,ref mut work.destination,meter)?){return .ok(false);}
+        bank.aggregate=aggregate_work::begin(*token,1);
+        work.phase=32;
+        return .ok(false);
+    }
+    if(work.phase==32){
+        switch(aggregate_work::advance(source,code,names,signatures,ref mut bank.aggregate,meter)){
+            case .ok(done):{if(done){work.phase=33;}}
+            case .err(_):{work.phase=36;}
+        };
+        return .ok(false);
+    }
+    if(work.phase==34){
+        if(body_work::advance_token(source,token,cursor,meter)?){work.phase=35;}
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    let record_values::Leaf target=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
+    if(work.phase==33){
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        if(plan.kind!=2 || plan.groups>signatures.semantic_depth || plan.suffix!=59){
+            work.phase=36;
+            return .ok(false);
+        }
+        if(plan.tag!=0 || plan.record!=target.record){return .err(errors::make(3,at));}
+        let lexer::State end=bank.aggregate.look;
+        *token=end;
+        body_work::start_token(cursor,token);
+        work.phase=34;
+        return .ok(false);
+    }
+    let usize place=destinations::prepared(ref work.destination)?;
+    let usize root=work.destination.root;
+    if(work.phase==36){
+        discard record_assignment_rhs(source,token,code,names,signatures,place,root,target,at,result,0,
+            body_work::current(cursor).depth,flow,deadline,fuel)?;
+        return .ok(true);
+    }
+    let usize id=names.registers[bank.aggregate.local]-144;
+    let record_expressions::Value value=record_expressions::Value{.id=id,.owned=false,.record=target.record,
+        .ordinal=bank.aggregate.ordinal,.tag=0,.slots=[0;16],.depth=bank.aggregate.groups};
+    discard aggregate_stores::record(code,names,place,root,target,ref value,at,deadline,fuel)?;
     return .ok(true);
 }
 
