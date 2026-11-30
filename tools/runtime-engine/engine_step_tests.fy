@@ -2707,6 +2707,7 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] array_call_tail=b"module app;fn i32[2] use(i32[2] a){return a;}fn i32[2] make(i32 n){return [n,0];}fn i32 same(i32 n){return n;}fn i32 score(bool use_call){let seed=[17,21];let result=use(if(!use_call){((seed))}else{((make(same(19+20))))});return result[0]+result[1];}pub fn i32 chosen(){return score(false)+score(true);}";
     let ref u8[] record_projections=b"module app;struct Price{i32 base;i32 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Price p){return [p.base,p.fee];}fn i32 same(i32 n){return n;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.base=n,.fee=20}};}fn i32 score(bool call){let seed=Cart{.count=0,.item=Price{.base=17,.fee=21}};let result=use(if(!call){((seed).item)}else{((make(same(18+1)).item))});return result[0]+result[1];}pub fn i32 chosen(){return score(false)+score(true);}";
     let ref u8[] record_call_tail=b"module app;struct Price{i32 amount;}fn i32[2] use(Price p){return [p.amount,39];}fn Price make(i32 n){return Price{.amount=n};}pub fn i32 chosen(){let seed=Price{.amount=0};let result=use(if(false){seed}else{(make(20+18))});return result[0]+result[1];}";
+    let ref u8[] constructor_tail=b"module app;struct Price{i32 base;i32 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Price p){return [p.base,p.fee];}fn i32 same(i32 n){return n;}fn i32 score(bool project){let result=use(if(!project){Price{.base=17,.fee=21}}else{((Cart{.count=0,.item=Price{.base=same(18+1),.fee=20}}).item)});return result[0]+result[1];}pub fn i32 chosen(){return score(false)+score(true);}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
@@ -2736,6 +2737,8 @@ fn void conditional_argument_cases(ref Heap before){
         assert(conditional_argument_steps(record_projections,mode,21).is_ok);same_heap(before);
         assert(conditional_argument_steps(record_projections,mode,22).is_ok);same_heap(before);
         assert(conditional_argument_steps(record_call_tail,mode,23).is_ok);same_heap(before);
+        assert(conditional_argument_steps(constructor_tail,mode,24).is_ok);same_heap(before);
+        assert(conditional_argument_steps(constructor_tail,mode,25).is_ok);same_heap(before);
         mode+=1;
     }
 }

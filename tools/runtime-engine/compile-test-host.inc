@@ -43,6 +43,15 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         return candidate->f_16.f_3 && candidate->f_17.f_3.f_2.data[0].f_15==30 &&
             slot>=145 && candidate->f_16.f_1.f_3==slot-1 && (phase==6 || phase==7 || phase==8);
     }
+    if(expression_kind==23){
+        return candidate->f_16.f_4 && candidate->f_17.f_13==1 &&
+            candidate->f_19.f_0.f_11==2 && candidate->f_17.f_3.f_4>1;
+    }
+    if(expression_kind==24){
+        return candidate->f_16.f_4 && candidate->f_17.f_13==2 &&
+            candidate->f_18.f_13.f_0==16 && candidate->f_18.f_13.f_2==1 &&
+            candidate->f_18.f_13.f_16==8 && candidate->f_18.f_13.f_17==2;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;

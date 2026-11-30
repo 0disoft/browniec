@@ -21,13 +21,13 @@ pub struct State { Plan result; lexer::State original; lexer::State look; lexer:
     usize spelling; usize width; usize local; usize target; usize record; usize path_depth; usize selected;
     usize prior; usize ordinal; usize leaves; usize leaf_depth; usize leaf_visits; usize visits;
     u8 mode; u8 phase; u8 kind; u8 tag; u8 open; u8 close; u8 resume; u8 lookup;
-    bool waiting; bool field_scan; bool scalar; bool done; usize call_name; usize call_end; }
+    bool waiting; bool field_scan; bool scalar; bool done; usize call_name; usize atom_end; usize constructor_root; }
 fn Plan none(){return Plan{.groups=0,.record=0,.kind=0,.tag=0,.suffix=0};}
 pub fn State begin(lexer::State s,u8 mode){return State{.result=none(),.original=s,.look=s,.query=s,.field=s,.saved=s,
     .scan=tokens::begin(s),.name=names::begin(0,0,false),.location=locations::begin(0,0,32),.state=states::begin(0),
     .records=[0;16],.fields=[0;16],.groups=0,.left=0,.depth=0,.row=0,.compared=0,.spelling=0,.width=0,
     .local=64,.target=16,.record=32,.path_depth=0,.selected=0,.prior=0,.ordinal=0,.leaves=0,.leaf_depth=0,.leaf_visits=0,.visits=0,
-    .mode=mode,.phase=0,.kind=0,.tag=0,.open=0,.close=0,.resume=0,.lookup=0,.waiting=false,.field_scan=false,.scalar=false,.done=false,.call_name=0,.call_end=0};}
+    .mode=mode,.phase=0,.kind=0,.tag=0,.open=0,.close=0,.resume=0,.lookup=0,.waiting=false,.field_scan=false,.scalar=false,.done=false,.call_name=0,.atom_end=0,.constructor_root=32};}
 pub fn State argument_projection(lexer::State dot,usize record,usize groups){
     var State w=begin(dot,9);
     w.record=record;w.left=groups;w.kind=3;w.phase=15;
@@ -54,7 +54,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(done){w.target=if(w.name.result<signatures.count){w.name.result}else{16};
             if(w.mode==6 || w.mode==7 || w.mode==8){w.phase=6;}else{next(w,6,false);}}return .ok(false);}
     if(w.phase==7 || w.phase==18){let bool done=locations::advance(source,ref signatures.context,ref mut w.location,meter)?;
-        if(done){if(w.phase==7){w.record=w.location.record;if(w.mode==6){return finish(w,true);}w.phase=10;}
+        if(done){if(w.phase==7){let usize root=w.location.record;w.record=root;w.constructor_root=root;if(w.mode==6){return finish(w,true);}w.phase=10;}
             else{w.phase=23;}}return .ok(false);}
     if(w.phase==24){let bool done=states::advance(source,ref signatures.context,ref mut w.state,meter)?;
         if(done){w.field=states::prepared(ref w.state)?;next(w,25,true);}return .ok(false);}
@@ -139,7 +139,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
     if(w.phase==11){if(s.kind==0){return .err(errors::make(2,s.begin));}if(s.kind==w.open){w.depth+=1;}else if(s.kind==w.close){w.depth-=1;}
         next(w,12,false);return .ok(false);}
     if(w.phase==12){
-        if(w.depth==0 && w.mode==1 && w.kind==3){w.call_end=s.begin;}
+        if(w.depth==0 && w.mode==1 && (w.kind==1 || w.kind==3)){w.atom_end=s.begin;}
         w.phase=if(w.depth==0){15}else{11};return .ok(false);
     }
     if(w.phase==15){if((w.mode==1 || w.mode==9 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}

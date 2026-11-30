@@ -3448,36 +3448,37 @@ fn Result<usize,errors::Error> advance_record_declaration(ref u8[] source,ref mu
         return .ok(0);
     }
     if(!record.fields.done){
-        let u8 request=record.fields.request;
-        if(request==2){
-            return advance_record_field_expression(source,s,p,names,signatures,result_type,structure,flow,bank,w,ref mut record.fields,meter,deadline,fuel);
-        }
-        if(request==3){
-            return stage_record_declaration_child(source,s,p,names,signatures,result_type,structure,flow,ref mut record.fields,deadline,fuel);
-        }
-        discard record_work::advance_fields(source,s,p,signatures,record,meter)?;
-        if(record.fields.request==2){
-            let usize depth=record.fields.depth+2;let u8 tag=record.fields.tag;
-            w.expression=expression_work::begin(depth,1,tag);
-        }
-        return .ok(0);
+        return advance_record_fields(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,record,meter,deadline,fuel);
     }
     return finish_record_declaration(s,p,names,bank,w,ref record.fields,meter);
 }
 
-fn Result<usize,errors::Error> advance_record_field_expression(ref u8[] source,ref mut lexer::State s,
+fn Result<usize,errors::Error> advance_record_fields(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
     u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
-    ref mut semantic_work::State w,ref mut record_work::State fields,
+    ref mut expression_work::State operand,ref mut record_work::Declaration record,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
-    if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
-        if(w.expression.waiting){
-            discard complete_module_operand(source,s,p,names,signatures,result_type,structure+1,flow,bank,ref mut w.expression,deadline,fuel)?;
+    let u8 request=record.fields.request;
+    if(request==2){
+        if(!expression_work::advance(source,s,p,names,signatures,bank,operand,meter)?){
+            if(operand.waiting){
+                discard complete_module_operand(source,s,p,names,signatures,result_type,structure+1,flow,bank,operand,deadline,fuel)?;
+            }
+            return .ok(0);
         }
-        return .ok(0);
+        let usize value=expression_work::prepared(operand)?;
+        return record_work::resume(ref mut record.fields,2,value);
     }
-    let usize value=expression_work::prepared(ref w.expression)?;
-    return record_work::resume(fields,2,value);
+    if(request==3){
+        return stage_record_declaration_child(source,s,p,names,signatures,result_type,structure,flow,ref mut record.fields,deadline,fuel);
+    }
+    discard record_work::advance_fields(source,s,p,signatures,record,meter)?;
+    if(record.fields.request==2){
+        let usize depth=record.fields.depth+2;let u8 tag=record.fields.tag;
+        let expression_work::State started=expression_work::begin(depth,1,tag);
+        *operand=started;
+    }
+    return .ok(0);
 }
 
 // Owner-valued fields still use their existing child protocol. Inline nested
@@ -3598,7 +3599,7 @@ fn Result<usize,errors::Error> start_record_call(ref mut lexer::State s,ref mut 
         // Argument continuations can reuse the probe bank. Pin the verified
         // source offsets and copy range before starting the call.
         bank.clone=clone_work::begin(7,id,plan.record,bank.aggregate.ordinal,0,names.function,w.mutable,true,at,at);
-        w.target=bank.aggregate.call_end;
+        w.target=bank.aggregate.atom_end;
         w.token=lexer_work::begin(bank.aggregate.look);
         w.pending=0;
     }
@@ -4446,6 +4447,9 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         if(pending.cursor.aggregate.mode==2){
             return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
         }
+        if(pending.cursor.aggregate.result.kind==1){
+            return advance_conditional_constructor_tail(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,meter,deadline,ref mut fuel);
+        }
         if(pending.cursor.aggregate.result.kind>=2){
             return advance_conditional_record_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,
                 child_record,meter,deadline,ref mut fuel);
@@ -4535,6 +4539,66 @@ fn Result<usize,errors::Error> begin_conditional_array_call(ref mut lexer::State
     return .ok(site);
 }
 
+fn Result<bool,errors::Error> advance_conditional_constructor_tail(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let usize at=pending.cursor.aggregate.original.begin;
+    if(!pending.semantic_active){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        let usize root=pending.cursor.aggregate.constructor_root;
+        let usize depth=pending.cursor.child_depth+pending.cursor.aggregate.result.groups;
+        let record_work::Declaration started=record_work::declaration(root,at,depth);
+        *record=started;
+        child.token=lexer_work::begin(pending.cursor.aggregate.saved);
+        child.phase=0;
+        pending.semantic_active=true;
+        return .ok(false);
+    }
+    if(child.phase==0){
+        if(lexer_work::advance(source,ref mut child.token,meter)?){
+            *s=lexer_work::prepared(ref child.token)?;
+            child.phase=1;
+        }
+        return .ok(false);
+    }
+    if(child.phase==1){
+        if(!record.fields.done){
+            discard advance_record_fields(source,s,p,ref pending.cursor.names,signatures,pending.cursor.result_type,
+                pending.cursor.child_structure,flow,bank,ref mut child.expression,record,meter,deadline,fuel)?;
+            return .ok(false);
+        }
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        if(s.begin!=pending.cursor.aggregate.atom_end){return .err(errors::make(5,at));}
+        let usize nominal=pending.cursor.aggregate.result.record;
+        let usize ordinal=pending.cursor.aggregate.ordinal;
+        let usize function=pending.cursor.names.function;
+        let record_expressions::Value value=record_expressions::Value{.id=16,.owned=false,.record=nominal,
+            .ordinal=ordinal,.tag=0,.slots=[0;16],.depth=0};
+        let usize site=joins::record_site(p,ref mut pending.join,function,ref value,at)?;
+        bank.clone=clone_work::join_into(16,nominal,ordinal,site,false,at);
+        record_work::begin_projection(record,nominal,at);
+        let lexer::State end=pending.cursor.aggregate.look;
+        *s=end;
+        child.phase=2;
+        return .ok(false);
+    }
+    if(bank.clone.request==1){
+        if(aggregate_leaves::advance(p,ref mut record.layout,meter)?){
+            let usize count=aggregate_leaves::prepared(ref record.layout)?;
+            discard clone_work::resume(ref mut bank.clone,count)?;
+        }
+        return .ok(false);
+    }
+    let usize[16] input=record.fields.slots;
+    var usize[1] unused=[0];
+    if(clone_work::advance(p,ref input,ref mut unused,ref mut bank.clone,meter)?){
+        discard value_work::resume(ref mut pending.cursor,3,0,false)?;
+        pending.semantic_active=false;
+    }
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> advance_conditional_record_tail(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
     ref mut expression_work::State operand,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
@@ -4551,7 +4615,7 @@ fn Result<bool,errors::Error> advance_conditional_record_tail(ref u8[] source,re
     if(pending.scalar_active){
         if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,operand,bank,meter,
             pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
-        if(s.begin!=pending.cursor.aggregate.call_end){return .err(errors::make(5,at));}
+        if(s.begin!=pending.cursor.aggregate.atom_end){return .err(errors::make(5,at));}
         pending.scalar_active=false;
     }else{
         if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
@@ -4577,7 +4641,7 @@ fn Result<bool,errors::Error> advance_conditional_record_tail(ref u8[] source,re
         discard value_work::resume(ref mut pending.cursor,3,0,false)?;
     }else{
         let usize site=joins::record_site(p,ref mut pending.join,function,ref value,at)?;
-        bank.clone=clone_work::join_projection(register-144,nominal,ordinal,site,owned,at);
+        bank.clone=clone_work::join_into(register-144,nominal,ordinal,site,owned,at);
         record_work::begin_projection(record,nominal,at);
         pending.semantic_active=true;
     }

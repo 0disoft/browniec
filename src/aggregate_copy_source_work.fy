@@ -4,7 +4,7 @@ import errors as errors;
 import metadata_budget as budget;
 // 1 stage owner leaves; 2 materialize slots/subrecord; 3 transfer staging slots;
 // 4 clone record; 5 clone array; 6 load constructor registers; 7 extract owner;
-// 8 initialize a reserved conditional join from a projected owner.
+// 8 initialize a reserved conditional join from owner or constructor leaves.
 // Requests 1 (source leaf count) and 2 (authenticated record read) are explicit
 // children. Their scanning work is never charged as a single copy transition.
 pub struct State { usize source; usize record; usize ordinal; usize first; usize function;
@@ -15,7 +15,7 @@ pub fn State begin(u8 mode,usize source,usize record,usize ordinal,usize first,u
     bool mutable,bool consume,usize offset,usize at){return State{.source=source,.record=record,.ordinal=ordinal,.first=first,
     .function=function,.offset=offset,.at=at,.count=0,.row=0,.value=0,.start=0,.destination=16,.slot=0,.length=0,.visits=0,
     .element=0,.mode=mode,.phase=if(mode==4 || mode==5){20}else{0},.request=0,.mutable=mutable,.consume=consume,.done=false};}
-pub fn State join_projection(usize source,usize record,usize ordinal,usize destination,bool owned,usize at){
+pub fn State join_into(usize source,usize record,usize ordinal,usize destination,bool owned,usize at){
     var State w=begin(8,source,record,ordinal,0,0,false,owned,at,at);
     w.destination=destination;
     return w;
@@ -29,6 +29,7 @@ pub fn Result<bool,errors::Error> advance(ref mut ir::Program p,ref usize[] inpu
     if(!budget::admit(meter,4096,w.at)?){return .ok(false);}w.visits+=1;
     if(w.phase==0){w.request=1;w.phase=1;return .ok(false);}
     if(w.phase==1){if((w.mode==1 || w.mode==3) && (w.first>slots.len || w.count>slots.len-w.first)){return .err(errors::make(4,w.at));}
+        if(w.mode==8 && w.source==16 && (w.ordinal>input.len || w.count>input.len-w.ordinal)){return .err(errors::make(4,w.at));}
         if(w.mode==3 && (w.ordinal>16 || w.count>16-w.ordinal)){return .err(errors::make(4,w.at));}
         w.start=p.registers;w.phase=2;return .ok(false);}
     if(w.phase==2){if(w.row==w.count){w.phase=5;return .ok(false);}
