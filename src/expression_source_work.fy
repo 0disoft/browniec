@@ -121,8 +121,8 @@ pub fn void array_declaration(ref mut State w,ref mut Bank bank,usize at,usize d
     bank.arrays[0]=array_values::declaration(at,depth,groups,repeated,mutable);
     w.frames[0].phase=70;
 }
-pub fn void array_return_literal(ref mut State w,ref mut Bank bank,usize at,usize depth,u8 element,usize length){
-    bank.arrays[0]=array_values::return_literal(at,depth,element,length);
+pub fn void array_return_literal(ref mut State w,ref mut Bank bank,usize at,usize depth,usize groups,u8 element,usize length){
+    bank.arrays[0]=array_values::return_literal(at,depth,groups,element,length);
     w.frames[0].phase=70;
 }
 pub fn void array_conditional_tail(ref mut State w,ref mut Bank bank,usize at,usize depth,usize groups,

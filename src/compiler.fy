@@ -4314,6 +4314,16 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         w.phase=78;
         return .ok(false);
     }
+    if(w.kind==11 && s.kind==40){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let usize limit=signatures.semantic_depth;
+        if(w.depth>limit){return .err(errors::make(4,w.begin));}
+        if(w.row>=limit-w.depth){return .err(errors::make(4,s.begin));}
+        if(w.row==0){w.start=*s;}
+        w.row+=1;
+        discard take_slice_token(s,w,40,77)?;
+        return .ok(false);
+    }
     if(w.kind==11 && s.kind==91){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize shape=p.array_results[names.function] as usize-1;
@@ -4321,12 +4331,14 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         let usize length=p.arrays.lengths[shape];
         let usize expr_depth=w.depth;
         let usize at=w.begin;
+        let usize groups=w.row;
         w.expression=expression_work::begin(expr_depth,1,element);
-        expression_work::array_return_literal(ref mut w.expression,bank,at,expr_depth,element,length);
+        expression_work::array_return_literal(ref mut w.expression,bank,at,expr_depth,groups,element,length);
         w.phase=76;
         return .ok(false);
     }
-    // Other aggregate operands still run as explicit legacy children.
+    // Legacy children still own grouped names, calls and conditionals.
+    if(w.kind==11 && w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
     w.target=if(w.kind==11){array_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?}
@@ -6317,6 +6329,38 @@ fn Result<bool,errors::Error> advance_record_formals(ref functions::Table signat
     return .ok(false);
 }
 
+// Keep the body-entry construction temporaries off semantic child frames.
+fn Result<bool,errors::Error> advance_module_entry(ref u8[] source,
+    ref mut functions::Table signatures,ref mut ir::Program body,ref mut BodyProgress progress,
+    ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
+    ref mut body_work::State cursor,ref mut metadata_budget::State meter){
+    let usize f=progress.function;
+    if(progress.phase==1){
+        let usize active=locate_body(source,signatures,f,ref mut progress.active)?;
+        *names=locals::empty();
+        let usize arity=begin_body_bindings(signatures,f,body,names)?;
+        if(arity!=0){progress.phase=10;return .ok(false);}
+    }
+    if(progress.phase==1 || progress.phase==10){
+        let usize parameter=names.count;
+        if(parameter<signatures.arities[f]){
+            if(!metadata_budget::admit(meter,4096,signatures.param_begins[f*8+parameter])?){return .ok(false);}
+            // Every successful formal creates one lexical binding. Reuse that
+            // count as the cursor until the first body token is ready.
+            discard bind_body_parameter(signatures,f*8+parameter,body,names)?;
+            return .ok(false);
+        }
+        let lexer::State first=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
+        *token=first;
+        *flow=loops::empty();
+        *cursor=body_work::begin(0,false);
+        body_work::start_token(cursor,token);
+        progress.phase=8;
+        return .ok(false);
+    }
+    return .err(errors::make(5,token.begin));
+}
+
 // Semantic child calls return before another control advance.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
@@ -6328,28 +6372,8 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
         return advance_module_preparation(source,references,literals,signatures,ref mut code.body,progress,meter,deadline);
     }
     if(f==signatures.count){return advance_module_finalization(signatures,code,references,progress,meter);}
-    if(progress.phase==1){
-        let usize active=locate_body(source,signatures,f,ref mut progress.active)?;
-        *names=locals::empty();
-        let usize arity=begin_body_bindings(signatures,f,ref mut code.body,names)?;
-        if(arity!=0){progress.phase=10;return .ok(false);}
-    }
     if(progress.phase==1 || progress.phase==10){
-        let usize parameter=names.count;
-        if(parameter<signatures.arities[f]){
-            if(!metadata_budget::admit(meter,4096,signatures.param_begins[f*8+parameter])?){return .ok(false);}
-            // Every successful formal creates one lexical binding. Reuse that
-            // count as the cursor until the first body token is ready.
-            discard bind_body_parameter(signatures,f*8+parameter,ref mut code.body,names)?;
-            return .ok(false);
-        }
-        let lexer::State first=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
-        *token=first;
-        *flow=loops::empty();
-        *cursor=body_work::begin(0,false);
-        body_work::start_token(cursor,token);
-        progress.phase=8;
-        return .ok(false);
+        return advance_module_entry(source,signatures,ref mut code.body,progress,token,names,flow,cursor,meter);
     }
     if(progress.phase==8){
         // The setup step already paid for the first token and its lookahead.

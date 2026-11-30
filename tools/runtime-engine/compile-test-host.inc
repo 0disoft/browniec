@@ -339,11 +339,16 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         const uintptr_t left=candidate->f_4.f_15.f_10;
         return semantic==80 && left<=64 ? 65-left : 0;
     }
-    if(phase==75 || phase==76) {
+    if(phase>=75 && phase<=77) {
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_12!=11 ||
            candidate->f_4.f_15.f_13!=76) return 0;
         const uint8_t array_phase=candidate->f_14.f_10.data[0].f_16;
         if(phase==75) return array_phase==14 ? 1+candidate->f_14.f_10.data[0].f_9 : 0;
+        if(phase==77) {
+            const uintptr_t groups=candidate->f_14.f_10.data[0].f_2;
+            const uintptr_t left=candidate->f_14.f_10.data[0].f_3;
+            return array_phase==22 && groups==2 ? 1+groups-left : 0;
+        }
         if(array_phase==7 && !candidate->f_4.f_15.f_3.f_10) return 1;
         return array_phase==32 ? 2 : 0;
     }

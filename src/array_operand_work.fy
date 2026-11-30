@@ -28,11 +28,13 @@ pub fn Frame declaration(usize at,usize depth,usize groups,bool repeated,bool mu
     if(groups==0){f.repeated=repeated;f.phase=2;}
     return f;
 }
-pub fn Frame return_literal(usize at,usize depth,u8 element,usize length){
-    var Frame f=begin(at,depth,0,element,true,64,0);
+// Opening groups have already been consumed by the return driver.
+pub fn Frame return_literal(usize at,usize depth,usize groups,u8 element,usize length){
+    var Frame f=begin(at,depth,groups,element,true,64,0);
     f.terminated=true;
     f.argument_length=length;
-    f.child_depth=depth;
+    f.child_depth=depth+groups;
+    f.left=groups;
     f.phase=1;
     return f;
 }
