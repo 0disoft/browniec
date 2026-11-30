@@ -114,11 +114,13 @@ pub struct State {
     lexer::State look; Shape shape; usize depth; usize prefixes;
     usize brackets; usize groups; usize opener; usize local;
     u8 phase; u8 resume; bool waiting; bool reference; bool exclusive; bool done;
+    lexer::State call_open; usize call_target;
 }
 pub fn State begin(lexer::State s){
     return State{.scan=tokens::begin(s),.name=lookup::begin(0,0,64),.qualified=scoped::begin(0,0,false),
         .look=s,.shape=none(),.depth=0,.prefixes=0,.brackets=0,.groups=0,.opener=0,.local=64,
-        .phase=0,.resume=0,.waiting=false,.reference=false,.exclusive=false,.done=false};
+        .phase=0,.resume=0,.waiting=false,.reference=false,.exclusive=false,.done=false,
+        .call_open=lexer::empty(),.call_target=16};
 }
 pub fn Result<Shape,errors::Error> prepared(ref State w){
     if(!w.done){return .err(errors::make(5,w.look.begin));}return .ok(w.shape);
@@ -140,6 +142,8 @@ fn Result<bool,errors::Error> function_shape(ref mut State w,ref functions::Tabl
     if(target>=signatures.count){return finish(w,false);}
     let u8 element=signatures.return_slice_elements[target];
     if(element==0 || (w.reference && element!=10)){return finish(w,false);}
+    w.call_open=w.look;
+    w.call_target=target;
     let Shape shape=Shape{.kind=if(element==10 && signatures.reference_returns){1}else{3},
         .element=element&127,.exclusive=w.exclusive || (element&128)!=0};
     return call(w,shape);

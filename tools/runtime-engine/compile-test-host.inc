@@ -294,6 +294,13 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
         return candidate->f_4.f_2==20 && candidate->f_4.f_15.f_13==endpoint
             ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
     }
+    if(phase==62 || phase==63) {
+        if(candidate->f_4.f_2!=20) return 0;
+        const uint8_t semantic=candidate->f_4.f_15.f_13;
+        const int finishing=semantic==54 && candidate->f_4.f_15.f_3.f_4==1 &&
+            candidate->f_4.f_15.f_3.f_2.data[0].f_15==85;
+        return (phase==62 ? finishing : semantic==55) ? 1+candidate->f_14.f_17.f_9.f_21 : 0;
+    }
     if(phase==58) {
         const uint8_t field_phase=candidate->f_14.f_15.f_0.f_10;
         return candidate->f_4.f_2==38 && candidate->f_14.f_15.f_0.f_6 != 0 &&

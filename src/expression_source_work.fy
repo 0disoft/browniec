@@ -142,6 +142,11 @@ pub fn void captured_declaration(ref mut State w,ref mut Bank bank,ref locals::T
     // A projected result returns at the first suffix token after CALL cleanup.
     w.frames[0].kind=if(projected){46}else{0};
 }
+pub fn void slice_declaration_call(ref mut State w,ref mut Bank bank,ref locals::Table names,
+    lexer::State open,usize target,usize at,usize zero){
+    captured_declaration(w,bank,names,open,target,176,at,0,true);
+    w.frames[0].jump=zero;
+}
 pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,ref mut locals::Table names){
     let Frame f=current(w);return names_into(bank,f.environment,names);
 }
@@ -658,6 +663,7 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
             ref mut bank.slice.dependency,meter)?){return .ok(false);}
         w.value=dependencies::prepared(ref bank.slice.dependency)?;
         w.used-=1;
+        w.done=w.used==0;
         return .ok(false);
     }
     if(phase==86){
