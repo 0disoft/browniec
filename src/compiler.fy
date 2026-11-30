@@ -5184,8 +5184,7 @@ pub struct BodyProgress {
     usize conditional_depth; usize conditional_result;
     destinations::State destination;
 }
-// This scratch belongs to the heap-backed Engine candidate. The synchronous
-// body driver does not use it.
+// Field paths for Engine assignments and returns share the heap-backed scratch.
 pub struct FieldAssignment { record_path::State path; destination_records::State destination; }
 pub fn FieldAssignment empty_field_assignment(){
     return FieldAssignment{.path=record_path::begin_path(0,0),.destination=destination_records::begin(2,0,0,0,0)};
@@ -6280,6 +6279,10 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_replacement_join(source,token,ref mut code.body,ref scan.result,names,flow,progress,cursor,bank,
             conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
+    }else if(progress.phase==20 && progress.semantic.kind==12 && !progress.semantic.lexing &&
+        (progress.semantic.phase>=67 && progress.semantic.phase<=69 || progress.semantic.phase==73 && token.kind==46)){
+        advance_return_projection(source,token,ref mut code.body,ref scan.result,names,ref mut progress.semantic,
+            bank,record,ref mut field.path,meter,deadline,fuel)
     }else if(progress.phase==20 && progress.semantic.kind>=11 && !progress.semantic.lexing &&
         (progress.semantic.phase==70 || progress.semantic.phase==77 && arm_syntax::operand_kind(source,token)!=0)){
         let usize[32] record_widths=progress.records.layout.plan.bytes;
@@ -7074,6 +7077,54 @@ fn void seed_root_join(ref locals::Table names,ref mut ConditionalArgument pendi
     pending.cursor=value_work::begin(names,depth,structure,result);
     pending.join=joins::empty(0,mutable);
     pending.active=true;
+}
+
+fn Result<bool,errors::Error> advance_return_projection(ref u8[] source,ref mut lexer::State token,
+    ref mut ir::Program code,ref functions::Table signatures,ref locals::Table names,
+    ref mut semantic_work::State work,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
+    ref mut record_path::State path,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let usize at=work.begin;
+    discard metadata_budget::visit(fuel,deadline,at)?;
+    if(work.phase==69){
+        if(record_work::advance_projection(code,record,ref mut bank.clone,meter)?){
+            work.target=clone_work::prepared(ref bank.clone)?;
+            work.phase=78;
+        }
+        return .ok(false);
+    }
+    if(work.phase==68){
+        if(record_path::advance(source,token,code,ref signatures.context,path,meter)?){
+            let record_values::Leaf leaf=record_path::prepared(path)?;
+            work.value+=leaf.ordinal;
+            work.end=leaf.record;
+            work.pending=leaf.tag as usize;
+            work.phase=67;
+        }
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    let usize root=code.records.records[work.target] as usize;
+    if(work.phase==73){work.end=root;work.value=0;work.pending=0;}
+    if(work.pending==0 && token.kind==46){
+        *path=record_path::begin_path(work.end,at);
+        work.phase=68;
+        return .ok(false);
+    }
+    if(work.row!=0){
+        work.row-=1;
+        discard take_slice_token(token,work,41,67)?;
+        return .ok(false);
+    }
+    let usize expected=code.records.records[code.record_results[names.function] as usize-1] as usize;
+    if(work.pending!=0 || work.end!=expected){return .err(errors::make(3,at));}
+    if(root==expected && work.value==0){
+        discard take_slice_token(token,work,59,78)?;
+        return .ok(false);
+    }
+    discard take_slice_token(token,work,59,69)?;
+    bank.clone=clone_work::begin(7,work.target,expected,work.value,0,names.function,false,true,at,at);
+    record_work::begin_projection(record,expected,at);
+    return .ok(false);
 }
 
 fn Result<bool,errors::Error> advance_return_join(ref u8[] source,ref mut lexer::State token,
