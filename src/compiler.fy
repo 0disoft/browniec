@@ -74,6 +74,7 @@ import reference_call_source as reference_calls;
 import static_call_ir as reference_ir;
 import reference_result_source as reference_results;
 import reference_result_work as byte_results;
+import reference_owner_work as byte_owners;
 import source_features as source_features;
 import source_context as source_context;
 import source_context_work as collecting;
@@ -3260,7 +3261,7 @@ fn Result<bool,errors::Error> advance_statement_work(ref u8[] source,ref mut lex
         let inference::Header header=inference::header(source,s,names)?;
         discard semantic_work::resume_header(w,header.begin,end)?;
     }else if(w.request==4){
-        if(w.phase>=56 && w.phase<=62){
+        if(w.phase>=56 && w.phase<=68){
             discard advance_inferred_static(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
         }else if(w.phase>=40 && w.phase<=55){
             discard advance_inferred_slice(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel)?;
@@ -3329,7 +3330,7 @@ fn Result<usize,errors::Error> advance_inferred_work(ref u8[] source,ref mut lex
         if(!reference_inference::advance(source,p,names,signatures,ref mut bank.reference,meter)?){return .ok(0);}
         let reference_inference::Shape view=reference_inference::prepared(ref bank.reference)?;
         if(view.kind!=0){
-            if(view.kind<=2 && !bank.reference.has_range && !bank.reference.text_conversion){
+            if(view.kind<=2 && !bank.reference.text_conversion){
                 if(w.mutable || terminator!=59 || result_type==0 || view.exclusive || !signatures.literals.enabled){
                     return .err(errors::make(3,name.begin));
                 }
@@ -3538,6 +3539,9 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
     u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
     ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let u8 phase=w.phase;
+    if(phase>=63){
+        return advance_static_initializer_range(source,s,p,names,signatures,result_type,structure,flow,bank,w,meter,deadline,fuel);
+    }
     if(w.lexing){
         switch(lexer_work::advance(source,ref mut w.token,meter)){
             case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
@@ -3600,6 +3604,18 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
         return take_slice_token(s,w,0,58);
     }
     if(phase==58){
+        if(s.kind==91){
+            if(w.tag!=1){return .err(errors::make(3,s.begin));}
+            let usize at=s.begin;
+            bank.static_range=argument_work::begin(*s,4,12,0,names.function,at);
+            bank.static_range.parent=w.target;
+            bank.static_range_outer=names.count;
+            if(w.pending!=0 && signatures.reference_returns){
+                bank.slice.bytes=byte_results::publish_begin(w.target,at);
+                w.phase=63;
+            }else{w.phase=64;}
+            return .ok(0);
+        }
         if(w.row==0){return take_slice_token(s,w,59,59);}
         w.row-=1;
         return take_slice_token(s,w,41,58);
@@ -3613,6 +3629,75 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
     let static_source::View value=static_source::View{.site=w.target,.kind=w.tag,.owned=w.pending!=0};
     let usize binding=static_source::bind(p,names,ref header,ref value)?;
     return semantic_work::resume(w,4,binding,false);
+}
+
+// Like the synchronous range path, the endpoints see a temporary lexical
+// suffix. The final binding gets its own owner publication after the semicolon.
+fn Result<usize,errors::Error> advance_static_initializer_range(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,
+    u8 result_type,usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=w.phase;
+    let usize at=bank.static_range.at;
+    let usize outer=bank.static_range_outer;
+    if(phase==63){
+        if(byte_results::publish_advance(p,signatures,names,ref mut bank.slice.bytes,meter)?){w.phase=64;}
+        return .ok(0);
+    }
+    if(phase==64){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(0);}
+        if(w.pending!=0){discard locals::declare(names,at,at,192+w.target,false)?;}
+        w.phase=65;
+        return .ok(0);
+    }
+    if(phase==66){
+        if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
+            if(w.expression.waiting){
+                discard complete_module_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
+            }
+            return .ok(0);
+        }
+        let usize value=expression_work::prepared(ref w.expression)?;
+        discard argument_work::resume(ref mut bank.static_range,1,value)?;
+        w.phase=65;
+        return .ok(0);
+    }
+    if(phase==67){
+        if(!byte_owners::advance(p,signatures,ref mut bank.slice.bytes.owner,meter)?){return .ok(0);}
+        let usize keep=byte_owners::prepared(ref bank.slice.bytes.owner)?;
+        bank.slice.bytes=byte_results::release_begin(outer,names.count,keep,at);
+        w.phase=68;
+        return .ok(0);
+    }
+    if(phase==68){
+        let bool done=byte_results::release_advance(p,names,ref mut bank.slice.bytes,meter)?;
+        if(bank.slice.bytes.request==1){
+            let usize released=arrays::release_at(names,p,bank.slice.bytes.index,at)?;
+            discard byte_results::resume(ref mut bank.slice.bytes,released)?;
+        }
+        if(done){names.count=outer;w.phase=58;}
+        return .ok(0);
+    }
+    discard argument_work::advance(source,s,p,ref mut bank.static_range,meter)?;
+    if(bank.static_range.request==1){
+        let usize depth=w.depth+w.row+1;
+        w.expression=expression_work::begin(depth,1,12);
+        w.phase=66;
+    }else if(bank.static_range.request==2){
+        w.target=static_builders::range(p,w.target,bank.static_range.lo,bank.static_range.hi,at)?;
+        w.phase=58;
+        if(w.pending!=0){
+            if(signatures.reference_returns){
+                bank.slice.bytes.owner=byte_owners::begin(192+w.target,0,at);
+                w.phase=67;
+            }else{
+                bank.slice.bytes=byte_results::release_begin(outer,names.count,0,at);
+                w.phase=68;
+            }
+        }
+        w.pending=1;
+    }
+    return .ok(0);
 }
 
 fn Result<usize,errors::Error> start_array_declaration(ref mut semantic_work::State w,

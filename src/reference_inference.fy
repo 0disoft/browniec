@@ -115,13 +115,13 @@ pub struct State {
     usize brackets; usize groups; usize opener; usize local;
     u8 phase; u8 resume; bool waiting; bool reference; bool exclusive; bool done;
     lexer::State call_open; usize call_target;
-    bool has_range; bool text_conversion;
+    bool text_conversion;
 }
 pub fn State begin(lexer::State s){
     return State{.scan=tokens::begin(s),.name=lookup::begin(0,0,64),.qualified=scoped::begin(0,0,false),
         .look=s,.shape=none(),.depth=0,.prefixes=0,.brackets=0,.groups=0,.opener=0,.local=64,
         .phase=0,.resume=0,.waiting=false,.reference=false,.exclusive=false,.done=false,
-        .call_open=lexer::empty(),.call_target=16,.has_range=false,.text_conversion=false};
+        .call_open=lexer::empty(),.call_target=16,.text_conversion=false};
 }
 pub fn Result<Shape,errors::Error> prepared(ref State w){
     if(!w.done){return .err(errors::make(5,w.look.begin));}return .ok(w.shape);
@@ -254,7 +254,7 @@ fn Result<bool,errors::Error> advance_suffix(ref lexer::State s,ref mut State w)
         if(w.brackets==0){return finish(w,false);}next(w,21);return .ok(false);
     }
     if(w.phase==22){
-        if(s.kind==46){w.has_range=true;next(w,24);}else{next(w,21);}
+        next(w,if(s.kind==46){24}else{21});
         return .ok(false);
     }
     if(w.phase==23){return finish(w,false);}
