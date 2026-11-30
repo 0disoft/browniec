@@ -1,6 +1,7 @@
 module record_evaluation_work;
 import record_initializer_source_work as members;
 import record_leaf_source_work as leaves;
+import argument_name_work as names;
 import aggregate_copy_source_work as copies;
 import struct_value_source as records;
 import ir as ir;
@@ -16,15 +17,17 @@ pub struct State { records::Initializer initializer; usize[16] slots; usize root
 pub fn State begin(usize root,usize at,usize depth){return State{.initializer=records::initializer(root),.slots=[0;16],.root=root,.at=at,
     .depth=depth,.leaves=0,.row=0,.value=0,.visits=0,.tag=0,.phase=0,.request=0,.done=false};}
 // One inferred record declaration is active in the heap compile candidate.
-pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags; }
+pub struct Declaration { State fields; members::State member; leaves::State layout; u8[16] projection_tags;
+    names::State child_name; u8 child_phase; }
 pub fn Declaration declaration(usize root,usize at,usize depth){
-    return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),.projection_tags=[0;16]};
+    return Declaration{.fields=begin(root,at,depth),.member=members::begin_next(at),.layout=leaves::begin(root,at),
+        .projection_tags=[0;16],.child_name=names::begin(0,0,64),.child_phase=0};
 }
 // A projection reads validated scalar leaves in the cursor's layout order.
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
     record.layout=leaves::begin(nominal,at);
 }
-pub fn Result<bool,errors::Error> advance_projection(ref mut ir::Program p,
+fn Result<usize,errors::Error> advance_projection_request(ref mut ir::Program p,
     ref mut Declaration record,ref mut copies::State copy,ref mut budget::State meter){
     let usize at=copy.at;
     if(copy.request==1){
@@ -36,10 +39,10 @@ pub fn Result<bool,errors::Error> advance_projection(ref mut ir::Program p,
             let usize count=leaves::prepared(ref record.layout)?;
             discard copies::resume(copy,count)?;
         }
-        return .ok(false);
+        return .ok(0);
     }
     if(copy.request==2){
-        if(!budget::admit(meter,4096,at)?){return .ok(false);}
+        if(!budget::admit(meter,4096,at)?){return .ok(0);}
         let usize row=copy.row;
         let usize id=copy.source;
         let usize leaf=copy.ordinal+row;
@@ -48,9 +51,36 @@ pub fn Result<bool,errors::Error> advance_projection(ref mut ir::Program p,
         let usize value=ir::emit(p,43,id,leaf,at)?;
         p.types[value]=tag;
         discard copies::resume(copy,value)?;
+        return .ok(0);
+    }
+    return .err(errors::make(5,at));
+}
+pub fn Result<bool,errors::Error> advance_projection(ref mut ir::Program p,
+    ref mut Declaration record,ref mut copies::State copy,ref mut budget::State meter){
+    if(copy.request!=0){
+        discard advance_projection_request(p,record,copy,meter)?;
         return .ok(false);
     }
     return copies::advance_clone(p,copy,meter);
+}
+pub fn Result<bool,errors::Error> advance_child_copy(ref mut ir::Program p,
+    ref mut Declaration record,ref mut copies::State copy,ref mut budget::State meter){
+    if(copy.request!=0){
+        discard advance_projection_request(p,record,copy,meter)?;
+        return .ok(false);
+    }
+    let usize[1] input=[0];
+    return copies::advance(p,ref input,ref mut record.fields.slots,copy,meter);
+}
+pub fn Result<bool,errors::Error> finish_child(ref u8[] source,ref mut lexer::State s,
+    ref ir::Program p,ref functions::Table signatures,ref mut Declaration record,ref mut budget::State meter){
+    var records::Initializer init=record.fields.initializer;
+    let bool done=members::advance(source,s,p,ref mut init,ref signatures.context,ref mut record.member,meter)?;
+    record.fields.initializer=init;
+    return .ok(done);
+}
+pub fn void begin_child_separator(ref mut Declaration record){
+    record.member=members::begin_advance();
 }
 
 // Park only between a scalar field request and its completed value. The

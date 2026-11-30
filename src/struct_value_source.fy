@@ -460,13 +460,18 @@ pub fn Result<usize,errors::Error> extract_part(ref mut ir::Program p,usize func
 }
 pub fn Result<usize,errors::Error> stage_part(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
     ref mut Initializer state,ref mut usize[] slots,usize first,usize id,Leaf part,usize at){
+    let usize child=check_child_part(s,p,state,id,part,at)?;
+    var copies::State w=copies::begin(1,id,child,part.ordinal,first,0,false,false,at,at);
+    let usize[1] input=[0];let usize count=copy_work(p,ref input,slots,ref mut w)?;
+    let usize finished=advance(source,s,p,state)?;return .ok(count);
+}
+pub fn Result<usize,errors::Error> check_child_part(ref lexer::State s,ref ir::Program p,
+    ref Initializer state,usize id,Leaf part,usize at){
     if(state.depth==0 || id>=p.records.count){return .err(errors::make(3,at));}
     let usize level=state.depth-1;let usize child=p.records.layouts.types[state.records[level]*16+state.fields[level]] as usize;
     if(part.tag!=0 || part.record!=child){return .err(errors::make(3,at));}
     if(s.kind!=44 && s.kind!=125){return .err(errors::make(2,s.begin));}
-    var copies::State w=copies::begin(1,id,child,part.ordinal,first,0,false,false,at,at);
-    let usize[1] input=[0];let usize count=copy_work(p,ref input,slots,ref mut w)?;
-    let usize finished=advance(source,s,p,state)?;return .ok(count);
+    return .ok(child);
 }
 
 // The raw loops remain independent parity oracles; owning metadata adapters

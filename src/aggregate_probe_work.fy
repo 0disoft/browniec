@@ -14,6 +14,7 @@ import metadata_budget as budget;
 // Named initializer plans use kinds 4/5 for an array local/return respectively.
 // Modes 7/8 recognize whole array/record CALL arguments, locals, and literals.
 // Mode 9 resolves a completed record CALL suffix. No guest evaluation.
+// Mode 10 resolves a constructor field's already authenticated local record.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
     tokens::State scan; names::State name; locations::State location; states::State state;
@@ -31,6 +32,11 @@ pub fn State begin(lexer::State s,u8 mode){return State{.result=none(),.original
 pub fn State argument_projection(lexer::State dot,usize record,usize groups){
     var State w=begin(dot,9);
     w.record=record;w.left=groups;w.kind=3;w.phase=15;
+    return w;
+}
+pub fn State child_projection(lexer::State token,usize record,usize at){
+    var State w=begin(token,10);
+    w.original.begin=at;w.record=record;w.kind=2;w.phase=15;
     return w;
 }
 pub fn Result<Plan,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.original.begin));}return .ok(w.result);}
@@ -142,7 +148,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(w.depth==0 && w.mode==1 && (w.kind==1 || w.kind==3)){w.atom_end=s.begin;}
         w.phase=if(w.depth==0){15}else{11};return .ok(false);
     }
-    if(w.phase==15){if((w.mode==1 || w.mode==9 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
+    if(w.phase==15){if((w.mode==1 || w.mode==9 || w.mode==10 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
     if(w.phase==22 && (w.mode==7 || w.mode==8 || w.mode==9) && w.left==0){return finish(w,s.kind==44 || s.kind==41);}
     if(w.phase==22 && w.mode==6){let bool valid=s.kind==59 && w.tag==0;return finish(w,valid);}
     if(w.phase==22){if(w.left==0){return finish(w,true);}if(s.kind!=41){return finish(w,false);}w.left-=1;next(w,15,false);return .ok(false);}

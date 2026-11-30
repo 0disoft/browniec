@@ -52,6 +52,12 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
             candidate->f_18.f_13.f_0==16 && candidate->f_18.f_13.f_2==1 &&
             candidate->f_18.f_13.f_16==8 && candidate->f_18.f_13.f_17==2;
     }
+    if(expression_kind==25){
+        /* The constructor has staged one projected leaf and has more to copy. */
+        return candidate->f_16.f_4 && candidate->f_17.f_13==1 &&
+            candidate->f_19.f_0.f_11==3 && candidate->f_18.f_13.f_16==1 &&
+            candidate->f_18.f_13.f_8==1 && candidate->f_18.f_13.f_7==2;
+    }
     if(expression_kind==5){
         return candidate->f_16.f_4 && candidate->f_17.f_12==5 &&
             candidate->f_17.f_13==6 && candidate->f_17.f_10>=2;
