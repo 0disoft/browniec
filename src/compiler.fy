@@ -5565,6 +5565,10 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_nested_record(source,token,ref mut code.body,ref scan.result,flow,progress,levels,meter,deadline)
     }else if(progress.conditional_result!=16 || nested_record_requested(conditional,conditional_child,conditional_record)){
         advance_root_nested_record(token,ref code.body,progress,levels,conditional,conditional_child,conditional_bank,conditional_record,meter)
+    }else if(progress.phase==43){
+        let usize[32] record_widths=progress.records.layout.plan.bytes;
+        advance_replacement_join(source,token,ref mut code.body,ref scan.result,names,flow,progress,cursor,bank,
+            conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
     }else if(expression_work::conditional_pending(ref progress.semantic.expression)){
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_conditional_argument(source,token,ref mut code.body,ref scan.result,flow,bank,ref mut progress.semantic,
@@ -6259,11 +6263,38 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
         if(advance_replacement_literal_copy(code,work,bank,meter)?){work.phase=35;}
         return .ok(false);
     }
+    if(work.phase==42){
+        switch(aggregate_work::advance(source,code,names,signatures,ref mut bank.aggregate,meter)){
+            case .ok(done):{if(done){
+                let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+                work.phase=if(plan.kind==9){43}else{36};
+            }}
+            case .err(_):{work.phase=36;}
+        };
+        return .ok(false);
+    }
+    if(work.phase==44){
+        if(!aggregate_work::advance(source,code,names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
+        let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
+        if(part.tag!=0 || part.record!=work.destination.nominal){return .err(errors::make(3,at));}
+        let lexer::State end=bank.aggregate.look;
+        if(end.kind!=59){return .err(errors::make(2,end.begin));}
+        work.semantic.row=part.ordinal;
+        *token=end;
+        body_work::start_token(cursor,token);
+        work.phase=34;
+        return .ok(false);
+    }
     if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
     let record_values::Leaf target=record_values::Leaf{.ordinal=work.destination.index,.tag=0,.record=work.destination.nominal};
     if(work.phase==33){
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        if(plan.groups>signatures.semantic_depth || plan.suffix!=59 || plan.kind==0){
+        if(plan.kind==0){
+            bank.aggregate=aggregate_work::grouped_child(*token,0);
+            work.phase=42;
+            return .ok(false);
+        }
+        if(plan.groups>signatures.semantic_depth || plan.suffix!=59){
             work.phase=36;
             return .ok(false);
         }
@@ -6302,6 +6333,40 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
         .record=target.record,.ordinal=work.semantic.row,.tag=0,.slots=[0;16],.depth=0};
     discard aggregate_stores::record(code,names,place,root,target,ref value,at,deadline,fuel)?;
     return .ok(true);
+}
+
+fn Result<bool,errors::Error> advance_replacement_join(ref u8[] source,ref mut lexer::State token,
+    ref mut ir::Program code,ref functions::Table signatures,ref locals::Table names,ref mut loops::State flow,
+    ref mut BodyProgress work,ref body_work::State body,ref mut expression_work::Bank bank,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child,ref mut expression_work::Bank child_bank,
+    ref mut record_work::Declaration record,ref mut body_work::State control,ref usize[] record_widths,
+    ref mut metadata_budget::State meter,usize deadline){
+    let usize at=work.semantic.at;
+    let usize groups=bank.aggregate.result.groups;
+    if(!pending.active){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        let u8 result=if(reference_calls::result(signatures,names.function)){12}else{record_results::context(code,names.function)};
+        pending.cursor=value_work::begin(names,groups,body_work::current(body).depth,result);
+        pending.join=joins::empty(0,false);
+        let lexer::State head=bank.aggregate.look;
+        *token=head;
+        pending.active=true;
+        return .ok(false);
+    }
+    if(!pending.cursor.done){
+        var usize fuel=metadata_budget::unlimited();
+        return advance_conditional_children(source,token,code,signatures,flow,pending,child,child_bank,record,
+            control,record_widths,meter,deadline,ref mut fuel);
+    }
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    if(value_work::prepared(ref pending.cursor)? || pending.join.kind!=3){return .err(errors::make(3,at));}
+    let usize id=joins::finish(code,ref pending.join,at)?-144;
+    work.semantic.value=id;
+    work.semantic.pending=1;
+    bank.aggregate=aggregate_work::child_projection(*token,code.records.records[id] as usize,at,groups);
+    pending.active=false;
+    work.phase=44;
+    return .ok(false);
 }
 
 fn Result<usize,errors::Error> prepare_replacement_literal(ref mut BodyProgress work,ref lexer::State token,
