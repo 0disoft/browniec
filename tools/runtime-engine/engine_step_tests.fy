@@ -3487,6 +3487,10 @@ fn void aggregate_return_steps(ref Heap before){
     let ref u8[] grouped_repeat=b"module app;fn i32 twice(i32 n){return n+n;}fn i32[2] pick(i32 n){return (([twice(n);2]));}pub fn i32 chosen(){let a=pick(19);return a[0]+a[1]+1;}";
     assert(pending_body_statement(2,grouped_list,75).is_ok);same_heap(before);
     assert(pending_body_statement(2,grouped_repeat,77).is_ok);same_heap(before);
+    let ref u8[] call=b"module app;fn i32[2] pair(i32 a,i32 b){return [a,b];}fn i32[2] pick(i32 n){return pair(n+38,39);}pub fn i32 chosen(){let a=pick(0);return a[0]+a[1];}";
+    let ref u8[] grouped_call=b"module app;fn i32[2] pair(i32 a,i32[2] b){return [a,b[1]];}fn i32[2] pick(i32 n){return ((pair(n+38,[0,39])));}pub fn i32 chosen(){let a=pick(0);return a[0]+a[1];}";
+    assert(pending_body_statement(2,call,78).is_ok);same_heap(before);
+    assert(pending_body_statement(2,grouped_call,78).is_ok);same_heap(before);
 }
 
 pub fn void run(){

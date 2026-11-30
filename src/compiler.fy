@@ -4303,7 +4303,7 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         discard take_slice_token(s,w,0,77)?;
         return .ok(false);
     }
-    if(w.phase==76){
+    if(w.phase==76 || w.phase==74){
         if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
             if(w.expression.waiting){
                 discard complete_module_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
@@ -4311,10 +4311,10 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
             return .ok(false);
         }
         w.target=expression_work::prepared(ref w.expression)?-128;
-        w.phase=78;
+        w.phase=if(w.phase==74){73}else{78};
         return .ok(false);
     }
-    if(w.kind==11 && s.kind==40){
+    if(w.kind==11 && w.phase==77 && s.kind==40){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize limit=signatures.semantic_depth;
         if(w.depth>limit){return .err(errors::make(4,w.begin));}
@@ -4324,7 +4324,7 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         discard take_slice_token(s,w,40,77)?;
         return .ok(false);
     }
-    if(w.kind==11 && s.kind==91){
+    if(w.kind==11 && w.phase==77 && s.kind==91){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let usize shape=p.array_results[names.function] as usize-1;
         let u8 element=p.arrays.elements[shape];
@@ -4337,13 +4337,66 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         w.phase=76;
         return .ok(false);
     }
-    // Legacy children still own grouped names, calls and conditionals.
+    if(w.phase==73){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        if(w.row!=0){
+            w.row-=1;
+            discard take_slice_token(s,w,41,73)?;
+        }else{
+            // Bare CALL returns historically report a type error at a missing
+            // semicolon; grouped returns use the punctuation diagnostic.
+            if(w.pending==0 && s.kind!=59){return .err(errors::make(3,s.begin));}
+            discard take_slice_token(s,w,59,78)?;
+        }
+        return .ok(false);
+    }
+    if(w.phase==75){
+        if(!aggregate_work::advance(source,p,names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
+        let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
+        w.phase=if(plan.kind==8){72}else{71};
+        return .ok(false);
+    }
+    if(w.phase==72){
+        return begin_array_return_call(s,p,names,signatures,w,bank,meter);
+    }
+    if(w.kind==11 && w.phase==77 && (s.kind==2 || s.kind==5) && arm_syntax::operand_kind(source,s)==0){
+        bank.aggregate=aggregate_work::begin(*s,7);
+        w.phase=75;
+        return .ok(false);
+    }
+    // Legacy children still own names, conditionals and invalid CALL heads.
     if(w.kind==11 && w.row!=0){*s=w.start;}
     let usize at=w.begin;
     let usize expr_depth=w.depth;
     w.target=if(w.kind==11){array_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?}
         else{record_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?};
     w.phase=78;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> begin_array_return_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref functions::Table signatures,ref mut semantic_work::State w,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    let usize at=w.begin;
+    let usize name_at=bank.aggregate.query.begin;
+    if(!metadata_budget::admit(meter,4096,name_at)?){return .ok(false);}
+    let usize target=bank.aggregate.target;
+    let usize shape=p.array_results[names.function] as usize-1;
+    let u8 element=p.arrays.elements[shape];
+    let usize length=p.arrays.lengths[shape];
+    let bool grouped=w.row!=0;
+    if(grouped && (signatures.return_lengths[target]!=length || signatures.return_types[target]!=element)){
+        return .err(errors::make(3,at));
+    }
+    let usize id=array_results::destination(signatures,target,element,length,false,p,names.function,name_at)?;
+    let usize call_depth=w.depth+w.row;
+    if(call_depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    w.pending=w.row;
+    w.expression=expression_work::begin(call_depth,1,0);
+    expression_work::captured_declaration(ref mut w.expression,bank,names,open,target,id,at,0,true);
+    w.phase=74;
     return .ok(false);
 }
 
