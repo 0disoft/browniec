@@ -268,7 +268,7 @@ uintptr_t bc_runtime_engine_test_body_operand_visits(const void *raw,uint8_t req
     assert(job->f_1==6);
     const uint8_t phase=candidate->f_4.f_2;
     const int evaluating_statement=phase==20 && candidate->f_4.f_15.f_20;
-    return (phase==15 || phase==19 || evaluating_statement) && candidate->f_8.f_6==request
+    return (phase==15 || phase==19 || phase==24 || evaluating_statement) && candidate->f_8.f_6==request
         ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
 }
 
@@ -289,6 +289,9 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==55) {
+        return candidate->f_4.f_2==28 ? 1+candidate->f_4.f_15.f_3.f_7 : 0;
+    }
     if(phase==54) {
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
            candidate->f_4.f_15.f_3.f_4!=1 || candidate->f_4.f_15.f_3.f_2.data[0].f_15!=75 ||

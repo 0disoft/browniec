@@ -3364,6 +3364,11 @@ fn void record_declaration_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;struct Fee{i32 value;}struct Price{i32 subtotal;Fee fee;}pub fn i32 chosen(){let price=((Price{.subtotal=39,.fee=Fee{.value=38},}));return price.subtotal+price.fee.value;}",34).is_ok);same_heap(before);
 }
 
+fn void indexed_assignment_steps(ref Heap before){
+    assert(pending_body_operand(1,b"module app;fn usize pick(ref mut i32[] count){count[0]+=1;return 0;}pub fn i32 chosen(){var count=[0;1];var a=[38,0];a[pick(ref mut count)]+=(30+7)+(2*1);if(count[0]!=1){return 0;}return a[0];}").is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn usize pick(ref mut i32[] count){count[0]+=1;return 0;}pub fn i32 chosen(){var count=[0;1];var a=[38,0];let ref mut i32[] view=ref mut a;((view[pick(ref mut count)]))+=(30+7)+(2*1);if(count[0]!=1){return 0;}return view[0];}",55).is_ok);same_heap(before);
+}
+
 pub fn void run(){
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
@@ -3399,6 +3404,7 @@ pub fn void run(){
     assert(pending_body_operand(2,b"module app;pub fn i32 chosen(){return (40+30)+(2*3)+1;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;fn i32 same(i32 value){return value;}pub fn i32 chosen(){var i32 n=0;n=38;n+=same((30+7)+(2*1));return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;fn i32 same(i32 value){return value;}pub fn i32 chosen(){var i32 n=38;((/* grouped target */n))+=same((30+7)+(2*1));return n;}").is_ok);same_heap(ref before);
+    indexed_assignment_steps(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let i32 n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(6,b"module app;pub fn i32 chosen(){for(var i32 i=(30+7)+(2*1);i<40;i+=1){return i+38;}return 0;}").is_ok);same_heap(ref before);
     assert(pending_body_operand(1,b"module app;pub fn i32 chosen(){let n=(40+30)+(2*3)+1;return n;}").is_ok);same_heap(ref before);

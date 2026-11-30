@@ -37,6 +37,7 @@ import propagation as propagation;
 import casts as casts;
 import array_source as arrays;
 import place_source as places;
+import destination_place_work as destinations;
 import aggregate_place_source as aggregate_stores;
 import place_syntax as place_syntax;
 import slice_place_ir as slice_places;
@@ -4472,6 +4473,7 @@ pub struct BodyProgress {
     bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
     PostRewind post; PostAssignment replay; semantic_work::State semantic;
     usize conditional_depth; usize conditional_result;
+    destinations::State destination;
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
@@ -4480,7 +4482,8 @@ pub fn BodyProgress begin_module_bodies(){
         .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
         .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
             .binding=0,.old=0,.token=lexer::empty(),.root_at=0,.groups=0},
-        .semantic=semantic_work::begin(lexer::empty(),0,0,59,0),.conditional_depth=0,.conditional_result=16};
+        .semantic=semantic_work::begin(lexer::empty(),0,0,59,0),.conditional_depth=0,.conditional_result=16,
+        .destination=destinations::begin(0,0,0,0,0)};
 }
 pub fn bool body_step_prepaid(ref BodyProgress progress,ref body_work::State cursor){
     return progress.phase>=4 || (progress.phase==0 && progress.preparing) ||
@@ -5568,9 +5571,9 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(bounded && (cursor.request==1 || cursor.request==6) &&
-        (progress.phase==21 || progress.phase>=14 && progress.phase<=18 ||
-         progress.phase==2 && (grouped_scalar_candidate(source,token) || scalar_assignment_binding(source,token,names)!=64))){
-        advance_module_scalar_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
+        (progress.phase>=21 || progress.phase>=14 && progress.phase<=16 ||
+         progress.phase==2 && (grouped_scalar_candidate(source,token) || module_assignment_binding(source,token,names)!=64))){
+        advance_module_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(bounded && (cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
         (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var")))){
         advance_module_semantic(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,record,meter,deadline,fuel)
@@ -5935,7 +5938,12 @@ fn Result<bool,errors::Error> advance_post_assignment(ref u8[] source,ref functi
     return .ok(done);
 }
 
-fn Result<bool,errors::Error> advance_module_scalar_assignment(ref u8[] source,ref functions::Table signatures,
+fn usize module_assignment_binding(ref u8[] source,ref lexer::State token,ref locals::Table names){
+    let usize binding=mutable_assignment_binding(source,token,names);
+    return if(binding<64 && (names.registers[binding]<144 || slices::binding(names,binding))){binding}else{64};
+}
+
+fn Result<bool,errors::Error> advance_module_assignment(ref u8[] source,ref functions::Table signatures,
     ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
@@ -5947,17 +5955,37 @@ fn Result<bool,errors::Error> advance_module_scalar_assignment(ref u8[] source,r
         // Pay the statement visit once. Probing the next token can span batches.
         discard metadata_budget::visit(fuel,deadline,0)?;
         if(grouped_scalar_candidate(source,token)){
-            begin_grouped_scalar_target(work,cursor,token);
+            bank.syntax=syntax_work::begin(*token,8);
+            work.phase=22;
             return .ok(false);
         }
-        work.replay.binding=scalar_assignment_binding(source,token,names);
+        work.replay.binding=module_assignment_binding(source,token,names);
         body_work::start_token(cursor,token);
         work.phase=21;
         return .ok(false);
     }
-    if(work.phase==17 || work.phase==18){
-        if(advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){
-            if(work.phase==14){*token=work.replay.token;}
+    if(work.phase==22){
+        if(!syntax_work::advance(source,ref mut bank.syntax,meter)?){return .ok(false);}
+        if(!syntax_work::prepared(ref bank.syntax)?){return .err(errors::make(2,token.begin));}
+        let ref syntax_work::GroupedPlace plan=ref bank.syntax.grouped_place;
+        let usize binding=locals::find(source,names,plan.root_begin,plan.root_end);
+        if(binding==64 || !names.mutable[binding]){return .err(errors::make(3,plan.root_begin));}
+        if(plan.indexed && (arrays::binding(names,binding) || slices::binding(names,binding))){
+            let lexer::State operand=plan.operand;
+            work.replay.token=plan.operation;
+            work.replay.groups=plan.close;
+            discard begin_indexed_assignment(code,work,names,binding,plan.root_begin,true,result)?;
+            work.semantic.begin=operand.begin;
+            work.semantic.expression=expression_work::begin(1,1,12);
+            *token=operand;
+            work.phase=24;
+            return .ok(false);
+        }
+        if(plan.operation.kind!=0 && !plan.indexed && plan.field_count==0 && names.registers[binding]<128){
+            let lexer::State operation=plan.operation;
+            work.replay.binding=binding;
+            discard prepare_post_operand(code,work,cursor,operation,names.registers[binding],plan.root_begin)?;
+            *token=operation;
             return .ok(false);
         }
         let usize depth=body_work::current(cursor).depth;
@@ -5970,10 +5998,15 @@ fn Result<bool,errors::Error> advance_module_scalar_assignment(ref u8[] source,r
     if(work.phase==21){
         var lexer::State operation=lexer::empty();
         if(!body_work::advance_token(source,ref mut operation,cursor,meter)?){return .ok(false);}
-        if(operation.kind==40){
-            // A function can share the spelling of a local. Keep CALL dispatch.
+        if(operation.kind==91 && names.registers[binding]>=128){
+            discard begin_indexed_assignment(code,work,names,binding,token.begin,false,result)?;
+            body_work::start_token(cursor,ref operation);
+            work.phase=23;
+            return .ok(false);
+        }
+        if(operation.kind==40 || names.registers[binding]>=128){
             let usize depth=body_work::current(cursor).depth;
-            let usize value=void_call_statement(source,token,code,names,signatures,59,result,0,depth,flow)?;
+            let usize value=statement(source,token,code,names,signatures,59,result,0,depth,flow,deadline,fuel)?;
             discard body_work::resume(cursor,request,value,false)?;
             work.phase=2;
             return .ok(false);
@@ -5982,10 +6015,117 @@ fn Result<bool,errors::Error> advance_module_scalar_assignment(ref u8[] source,r
         *token=operation;
         return .ok(false);
     }
-    if(advance_scalar_assignment(source,signatures,code,work,token,names,flow,cursor,bank,meter,59,result,deadline,fuel)?){
+    let bool done=if(work.phase>=23){
+        advance_indexed_assignment(source,signatures,code,work,token,names,flow,cursor,bank,meter,result,deadline,fuel)?
+    }else{
+        advance_scalar_assignment(source,signatures,code,work,token,names,flow,cursor,bank,meter,59,result,deadline,fuel)?
+    };
+    if(done){
         discard body_work::resume(cursor,request,binding,false)?;
         work.phase=2;
     }
+    return .ok(false);
+}
+
+fn Result<usize,errors::Error> begin_indexed_assignment(ref ir::Program code,ref mut BodyProgress work,
+    ref locals::Table names,usize binding,usize at,bool grouped,u8 result){
+    let bool slice=slices::binding(names,binding);
+    let usize root=names.registers[binding]-if(slice){160}else{128};
+    if(result==0 || (slice && !ir::exclusive(code,root)) || (!slice && slices::borrowed(names,code,root))){
+        return .err(errors::make(3,at));
+    }
+    work.replay.binding=binding;
+    work.semantic.at=at;
+    work.semantic.end=root;
+    work.semantic.kind=if(slice){1}else{0};
+    work.semantic.mutable=grouped;
+    return .ok(root);
+}
+
+fn Result<bool,errors::Error> advance_indexed_assignment(ref u8[] source,ref functions::Table signatures,
+    ref mut ir::Program code,ref mut BodyProgress work,ref mut lexer::State token,ref mut locals::Table names,
+    ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
+    ref mut metadata_budget::State meter,u8 result,usize deadline,ref mut usize fuel){
+    let u8 phase=work.phase;
+    let usize at=work.semantic.at;
+    let usize root=work.semantic.end;
+    let bool slice=work.semantic.kind==1;
+    if(phase==24 || phase==28){
+        if(!advance_body_operand(source,signatures,code,token,names,flow,ref mut work.semantic.expression,bank,
+            meter,result,body_work::current(cursor).depth,deadline,fuel)?){return .ok(false);}
+        let usize value=expression_work::prepared(ref work.semantic.expression)?;
+        if(phase==28){
+            if(code.types[value]!=work.replay.store.tag){return .err(errors::make(3,at));}
+            if(token.kind!=59){return .err(errors::make(2,token.begin));}
+            body_work::start_token(cursor,token);
+            work.phase=29;
+            return .ok(false);
+        }
+        if(code.types[value]!=12){return .err(errors::make(3,at));}
+        if(token.kind!=93 || (work.semantic.mutable && token.begin!=work.replay.groups)){
+            return .err(errors::make(2,token.begin));
+        }
+        let usize select_at=if(slice){at}else{work.semantic.begin};
+        work.destination=destinations::begin(work.semantic.kind,root,value,0,select_at);
+        if(work.semantic.mutable){
+            let lexer::State operation=work.replay.token;
+            return begin_indexed_rhs(code,work,token,cursor,operation,true);
+        }
+        body_work::start_token(cursor,token);
+        work.phase=25;
+        return .ok(false);
+    }
+    if(phase==27){
+        if(!destinations::advance(code,names,ref mut work.destination,meter)?){return .ok(false);}
+        let usize place=destinations::prepared(ref work.destination)?;
+        let ScalarStore store=work.replay.store;
+        work.replay.old=if(store.operation==0){128}
+            else if(slice){slice_places::read(code,place,root,store.operation_at)?}
+            else{ir::place_read(code,place,root,store.operation_at)?};
+        work.semantic.expression=expression_work::begin(0,1,store.tag);
+        work.phase=28;
+        return .ok(false);
+    }
+    if(!body_work::advance_token(source,token,cursor,meter)?){return .ok(false);}
+    if(phase==23){
+        work.semantic.begin=token.begin;
+        work.semantic.expression=expression_work::begin(1,1,12);
+        work.phase=24;
+        return .ok(false);
+    }
+    if(phase==25){
+        let lexer::State operation=*token;
+        return begin_indexed_rhs(code,work,token,cursor,operation,false);
+    }
+    if(phase==26){
+        let ScalarStore store=work.replay.store;
+        if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
+        work.phase=27;
+        return .ok(false);
+    }
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let ScalarStore store=work.replay.store;
+    let usize operand=expression_work::prepared(ref work.semantic.expression)?;
+    let usize value=if(store.operation==0){operand}else{ir::emit(code,store.operation,work.replay.old,operand,store.operation_at)?};
+    let usize place=destinations::prepared(ref work.destination)?;
+    if(slice){discard slice_places::store(code,place,root,value,store.operation_at)?;}
+    else{discard ir::place_store(code,place,root,value,store.operation_at)?;}
+    discard places::end(code,names,place,store.operation_at)?;
+    return .ok(true);
+}
+
+fn Result<bool,errors::Error> begin_indexed_rhs(ref ir::Program code,ref mut BodyProgress work,
+    ref mut lexer::State token,ref mut body_work::State cursor,lexer::State operation,bool grouped){
+    if(!lexer::assignment(operation.kind)){return .err(errors::make(2,operation.begin));}
+    let usize root=work.semantic.end;
+    let usize at=work.semantic.at;
+    let u8 tag=if(work.semantic.kind==1){ir::slice_element(code,root,at)?}else{code.arrays.elements[root]};
+    let u8 compound=places::compound(operation.kind);
+    if(grouped && compound!=0 && !types::integer(tag)){return .err(errors::make(3,operation.begin));}
+    work.replay.store=ScalarStore{.slot=root,.at=at,.operation_at=operation.begin,.operation=compound,.tag=tag};
+    body_work::start_token(cursor,ref operation);
+    *token=operation;
+    work.phase=26;
     return .ok(false);
 }
 
