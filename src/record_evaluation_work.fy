@@ -161,14 +161,14 @@ pub fn Result<usize,errors::Error> advance_child_slots(ref u8[] source,ref mut l
     return .err(errors::make(5,at));
 }
 
-// Park only between a scalar field request and its completed value. The
-// member scanner and layout DFS have no pending work at that boundary.
-pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; }
-// Each nested constructor's scalar child adds at least two semantic depths.
+// Park only at the boundary of a scalar field or a direct record CALL.
+// The member scanner and layout DFS have no pending work at that boundary.
+pub struct ParkedFrame { usize at; usize depth; usize visits; u8 levels; u8 leaves; u8 row; u8 tag; u8 phase; }
+// Each nested constructor's field operand adds at least two semantic depths.
 // Seventeen rows include the child request at the depth-32 boundary.
 pub struct Parked { ParkedFrame[17] frames; u8[272] records; u8[272] fields; u8[272] slots; }
 pub fn Parked empty_parked(){
-    return Parked{.frames=[ParkedFrame{.at=0,.depth=0,.visits=0,.levels=0,.leaves=0,.row=0,.tag=0};17],
+    return Parked{.frames=[ParkedFrame{.at=0,.depth=0,.visits=0,.levels=0,.leaves=0,.row=0,.tag=0,.phase=0};17],
         .records=[0;272],.fields=[0;272],.slots=[0;272]};
 }
 fn Result<u8,errors::Error> narrow(usize value,usize at){
@@ -176,11 +176,13 @@ fn Result<u8,errors::Error> narrow(usize value,usize at){
     return switch(num::u8_from_i64(wide)){case .ok(v):{.ok(v)}case .err(_):{.err(errors::make(5,at))}};
 }
 pub fn Result<usize,errors::Error> park(ref State w,ref mut Parked saved,usize index){
-    if(index>=17 || w.phase!=4 || w.request!=2 || w.initializer.is_shorthand){return .err(errors::make(5,w.at));}
+    let bool scalar=w.phase==4 && w.request==2;
+    let bool record=w.phase==7 && w.request==3;
+    if(index>=17 || (!scalar && !record) || w.initializer.is_shorthand){return .err(errors::make(5,w.at));}
     let u8 levels=narrow(w.initializer.depth,w.at)?;
     let u8 leaves=narrow(w.leaves,w.at)?;
     let u8 row=narrow(w.row,w.at)?;
-    saved.frames[index]=ParkedFrame{.at=w.at,.depth=w.depth,.visits=w.visits,.levels=levels,.leaves=leaves,.row=row,.tag=w.tag};
+    saved.frames[index]=ParkedFrame{.at=w.at,.depth=w.depth,.visits=w.visits,.levels=levels,.leaves=leaves,.row=row,.tag=w.tag,.phase=w.phase};
     let usize start=index*16;
     var usize i=0;
     while(i<16){
@@ -197,7 +199,8 @@ pub fn State unpark(ref Parked saved,usize index,usize value){
     var State w=begin(saved.records[start] as usize,header.at,header.depth);
     w.initializer.depth=header.levels as usize;
     w.leaves=header.leaves as usize;w.row=header.row as usize;w.tag=header.tag;
-    w.visits=header.visits;w.phase=4;w.value=value;
+    w.visits=header.visits;w.phase=header.phase;
+    if(header.phase==7){w.request=3;}else{w.value=value;}
     var usize i=0;
     while(i<16){
         w.initializer.records[i]=saved.records[start+i] as usize;

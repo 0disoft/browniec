@@ -250,10 +250,12 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
-    if(phase==51) {
+    if(phase==51 || phase==52 || phase==53) {
+        const uintptr_t used=phase==53 ? 2 : 1;
         if(candidate->f_4.f_2!=20 || candidate->f_4.f_15.f_13!=32 ||
-           candidate->f_4.f_15.f_3.f_4!=1 || candidate->f_4.f_15.f_3.f_2.data[0].f_15!=75 ||
-           candidate->f_14.f_15.f_5!=4) return 0;
+           candidate->f_4.f_15.f_3.f_4!=used || candidate->f_4.f_15.f_3.f_2.data[used-1].f_15!=75 ||
+           candidate->f_14.f_15.f_5!=4 || candidate->f_14.f_15.f_6!=(phase!=51)) return 0;
+        if(phase==53 && candidate->f_4.f_15.f_3.f_2.data[0].f_15!=76) return 0;
         /* One leaf is staged; the slot allocation and store for the next leaf are separate. */
         const uint8_t copy_phase=candidate->f_14.f_13.f_17;
         return candidate->f_14.f_13.f_16==1 && candidate->f_14.f_13.f_8==1 &&

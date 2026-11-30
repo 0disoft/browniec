@@ -351,7 +351,7 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
     }
     var locals::Table active=locals::empty();
     discard names_into(bank,caller,ref mut active)?;
-    if(phase==3){
+    if(phase==3 || phase==7){
         discard aggregates::advance(source,p,ref active,signatures,ref mut bank.aggregate,meter)?;
         return .ok(0);
     }
@@ -360,12 +360,41 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
         let lexer::State next=tokens::prepared(ref bank.record.member.scan)?;
         bank.clone.source=id;
         bank.aggregate=aggregates::child_projection(next,p.records.records[id] as usize,at);
-    }
+    }else if(bank.record.child_phase==7){bank.aggregate=aggregates::begin(*s,8);}
     return .ok(0);
 }
 
-// The scalar child can reenter the record cursor. Its parent's initializer
-// and staging slots are parked until that child returns.
+fn Result<bool,errors::Error> start_record_argument_field_call(ref mut lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    let usize at=bank.record.fields.at;
+    if(!budget::admit(meter,4096,at)?){return .ok(false);}
+    let aggregates::Plan plan=aggregates::prepared(ref bank.aggregate)?;
+    if(plan.kind!=8){return .err(errors::make(3,s.begin));}
+    let usize caller=w.used-1;
+    if(w.used>=34){return .err(errors::make(4,at));}
+    let usize target=bank.aggregate.target;
+    let usize nominal=signatures.return_records[target] as usize-1;
+    var locals::Table active=locals::empty();
+    discard names_into(bank,caller,ref mut active)?;
+    let usize destination=record_results::destination(signatures,target,nominal,false,p,active.function,s.begin)?;
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    let usize depth=bank.record.fields.depth+2;
+    if(depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+    let records::State fields=bank.record.fields;
+    discard records::park(ref fields,ref mut bank.parked_records,w.record_nesting)?;
+    let usize next=w.used;
+    let calls::State child=calls::begin(ref active,open,target,at,depth);
+    save_call(w,bank,next,ref child);
+    w.frames[next]=frame(depth,1,0);
+    w.frames[next].slot=145+destination;w.frames[next].kind=46;w.frames[next].phase=30;
+    w.frames[caller].phase=76;
+    w.record_nesting+=1;w.used+=1;
+    return .ok(false);
+}
+
+// A field operand can reenter the record cursor. Preserve the parent's
+// initializer and staging slots until the operand returns.
 fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,
     ref mut budget::State meter){
@@ -375,14 +404,24 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
         if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
         w.record_nesting-=1;
         let records::State restored=records::unpark(ref bank.parked_records,w.record_nesting,w.value);
+        if(restored.request==3){
+            let usize id=w.value-144;
+            bank.clone.source=id;
+            bank.aggregate=aggregates::child_projection(*s,p.records.records[id] as usize,restored.at);
+            bank.record.child_phase=3;
+            bank.record.child_owned=true;
+        }
         bank.record.fields=restored;
         w.frames[caller].phase=75;
         return .ok(false);
     }
     if(phase==75){
         if(bank.record.fields.request==3){
+            if(bank.record.child_phase==7 && bank.aggregate.done){
+                return start_record_argument_field_call(s,p,signatures,bank,w,meter);
+            }
             discard advance_record_argument_field(source,s,p,signatures,bank,caller,meter)?;
-            if(bank.record.child_phase>=6){
+            if(bank.record.child_phase==6){
                 bank.record.child_phase=0;
                 w.waiting=true;
                 w.request=4;
