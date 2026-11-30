@@ -2713,9 +2713,11 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] constructor_grouped=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn Cart make(i32 n){return Cart{.count=0,.item=Price{.base=n,.fee=20}};}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}pub fn i32 chosen(){let seed=Cart{.count=0,.item=Price{.base=18,.fee=20}};let result=use(if(true){Cart{.count=39,.item=((make(9+9)).item)}}else{Cart{.count=39,.item=((seed).item)}});return result[0]+result[1];}";
     let ref u8[] constructor_literal=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}pub fn i32 chosen(){let u8 fee=20;let result=use(if(true){Cart{.count=39,.item=((Cart{.count=99,.item=Price{.base=18,.fee}}).item)}}else{Cart{.count=0,.item=(Price{.base=0,.fee})}});return result[0]+result[1];}";
     let ref u8[] declaration_fields=b"module app;struct Price{i32 base;i32 fee;}struct Cart{Price item;}fn i32 score(bool project){let seed=Cart{.item=Price{.base=17,.fee=21}};let direct=Cart{.item=if(!project){seed.item}else{Price{.base=0,.fee=0}}};let grouped=Cart{.item=((if(project){Cart{.item=Price{.base=19,.fee=20}}}else{seed})).item};return if(project){grouped.item.base+grouped.item.fee}else{direct.item.base+direct.item.fee};}pub fn i32 chosen(){return score(false)+score(true);}";
+    let ref u8[] argument_fields=b"module app;struct Price{i32 base;i32 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee];}pub fn i32 chosen(){let seed=Price{.base=18,.fee=20};let result=use(Cart{.count=39,.item=((Cart{.count=0,.item=if(false){Price{.base=0,.fee=0}}else{seed}}).item)});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(declaration_fields,mode,30).is_ok);same_heap(before);
+        assert(conditional_argument_steps(argument_fields,mode,31).is_ok);same_heap(before);
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
         assert(conditional_argument_steps(record,mode,0).is_ok);same_heap(before);
         assert(conditional_argument_steps(array,mode,1).is_ok);same_heap(before);

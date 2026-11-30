@@ -146,6 +146,7 @@ pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,re
     let Frame f=current(w);return names_into(bank,f.environment,names);
 }
 pub fn bool conditional_pending(ref State w){return w.waiting && w.request==3 && current(w).phase==93;}
+pub fn bool record_conditional_pending(ref State w){return w.waiting && w.request==5;}
 pub fn void set_conditional_context(ref mut State w,usize structure,u8 result_type){
     let usize i=w.used-1;w.frames[i].at=structure;w.frames[i].operation=result_type;
 }
@@ -363,6 +364,8 @@ fn Result<usize,errors::Error> advance_record_argument_field(ref u8[] source,ref
             bank.clone.source=id;
             bank.aggregate=aggregates::child_projection(after_name,p.records.records[id] as usize,at,plan.groups);
             bank.record.child_phase=3;
+        }else if(plan.kind==9 && bank.step_conditionals && !signatures.scalar_host_calls){
+            bank.record.child_phase=12;
         }else{bank.record.child_phase=if(plan.kind==8){7}else if(plan.kind==7){10}else{6};}
         return .ok(0);
     }
@@ -497,6 +500,9 @@ fn Result<bool,errors::Error> advance_record_argument(ref u8[] source,ref mut le
                 bank.record.child_phase=0;
                 w.waiting=true;
                 w.request=4;
+            }else if(bank.record.child_phase==12){
+                w.waiting=true;
+                w.request=5;
             }
             return .ok(false);
         }
