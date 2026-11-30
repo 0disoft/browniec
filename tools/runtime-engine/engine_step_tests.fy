@@ -2647,10 +2647,16 @@ fn Result<usize,u8> conditional_argument_steps(ref u8[] source,usize mode,u32 ch
     if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
     let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
     var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+    // The setup helpers already bound source and metadata preparation. Bound
+    // this lowering probe by its own dispatches, including uncharged dispatches.
+    var usize steps=0;
     while(unsafe{if(checkpoint!=0){bc_runtime_engine_test_conditional_in_expression(ref e as ptr void,checkpoint-1)}
         else{bc_runtime_engine_test_conditional_between_arms(ref e as ptr void)}}==0){
+        let usize prior=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<4096);
+        steps+=1;
+        assert(compile_state(progress.state)==6 && progress.program==0 && steps<4096);
+        assert(progress.batches>=prior && progress.batches<=prior+1);
     }
     let Heap held=heap();
     let usize attempts=unsafe{probe_attempts()};
@@ -3473,6 +3479,10 @@ fn void aggregate_return_steps(ref Heap before){
     let ref u8[] record=b"module app;struct Price{i32 amount;}struct Cart{Price item;}fn Price pick(Cart cart){let scratch=[0,0];return cart.item;}pub fn i32 chosen(){let price=pick(Cart{.item=Price{.amount=77}});return price.amount;}";
     assert(pending_body_statement(2,array,73).is_ok);same_heap(before);
     assert(pending_body_statement(2,record,74).is_ok);same_heap(before);
+    let ref u8[] list=b"module app;fn i32 add(i32 a,i32 b){return a+b;}fn i32[2] pick(i32 n){return [add(n,38),39];}pub fn i32 chosen(){let a=pick(0);return a[0]+a[1];}";
+    let ref u8[] repeat=b"module app;fn i32 twice(i32 n){return n+n;}fn i32[2] pick(i32 n){return [twice(n);2];}pub fn i32 chosen(){let a=pick(19);return a[0]+a[1]+1;}";
+    assert(pending_body_statement(2,list,75).is_ok);same_heap(before);
+    assert(pending_body_statement(2,repeat,76).is_ok);same_heap(before);
 }
 
 pub fn void run(){

@@ -121,6 +121,10 @@ pub fn void array_declaration(ref mut State w,ref mut Bank bank,usize at,usize d
     bank.arrays[0]=array_values::declaration(at,depth,groups,repeated,mutable);
     w.frames[0].phase=70;
 }
+pub fn void array_return_literal(ref mut State w,ref mut Bank bank,usize at,usize depth,u8 element,usize length){
+    bank.arrays[0]=array_values::return_literal(at,depth,element,length);
+    w.frames[0].phase=70;
+}
 pub fn void array_conditional_tail(ref mut State w,ref mut Bank bank,usize at,usize depth,usize groups,
     u8 element,usize length,bool mutable,usize destination){
     bank.arrays[0]=array_values::conditional_tail(at,depth,groups,element,length,mutable,destination);
@@ -865,12 +869,12 @@ fn Result<bool,errors::Error> advance_operand(ref u8[] source,ref mut lexer::Sta
         if(done){let bool repeated=bank.aggregate.result.kind!=0;bank.arrays[caller].repeated=repeated;w.frames[caller].phase=70;}return .ok(false);}
     if(w.frames[caller].phase==72){let usize value=w.value;bank.arrays[caller].value=value;bank.arrays[caller].request=0;w.frames[caller].phase=70;return .ok(false);}
     if(w.frames[caller].phase==70){var array_values::Frame a=bank.arrays[caller];
-        let usize environment=if(!a.tail && (a.argument_length!=0 || a.borrowed)){caller}else{w.frames[caller].environment};
+        let usize environment=if(!a.tail && !a.terminated && (a.argument_length!=0 || a.borrowed)){caller}else{w.frames[caller].environment};
         var locals::Table active=locals::empty();
         if(environment==34){active=locals::snapshot(names);}else{let usize copied=names_into(bank,environment,ref mut active)?;}
         let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
         if(done){
-            if(a.declaration || a.tail){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
+            if(a.terminated || a.tail){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
             if(a.borrowed){
                 discard locals::declare(ref mut active,a.at,a.at,a.value,a.mutable)?;
                 save_environment(bank,caller,ref active);

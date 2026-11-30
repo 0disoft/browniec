@@ -4254,7 +4254,7 @@ fn Result<bool,errors::Error> advance_return_work(ref u8[] source,ref mut lexer:
     if(w.kind>=10){
         if(w.phase>=78 && !w.lexing){return advance_special_return_exit(p,names,w,meter);}
         if(w.kind==10){return advance_reference_return(source,s,p,names,signatures,depth,flow,bank,w,meter,deadline,fuel);}
-        return advance_aggregate_return(source,s,p,names,signatures,result_type,depth,flow,w,meter);
+        return advance_aggregate_return(source,s,p,names,signatures,result_type,depth,flow,bank,w,meter,deadline,fuel);
     }
     discard semantic_work::advance(source,s,p,names,signatures,bank,w,meter)?;
     if(w.request==1){
@@ -4287,7 +4287,8 @@ fn Result<bool,errors::Error> advance_reference_return(ref u8[] source,ref mut l
 
 fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,u8 result_type,
-    usize depth,ref mut loops::State flow,ref mut semantic_work::State w,ref mut metadata_budget::State meter){
+    usize depth,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(w.lexing){
         switch(lexer_work::advance(source,ref mut w.token,meter)){
             case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
@@ -4302,8 +4303,30 @@ fn Result<bool,errors::Error> advance_aggregate_return(ref u8[] source,ref mut l
         discard take_slice_token(s,w,0,77)?;
         return .ok(false);
     }
-    // The existing aggregate operand evaluator runs as an explicit child.
-    // The selected owner stays private through return cleanup.
+    if(w.phase==76){
+        if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
+            if(w.expression.waiting){
+                discard complete_module_operand(source,s,p,names,signatures,result_type,depth,flow,bank,ref mut w.expression,deadline,fuel)?;
+            }
+            return .ok(false);
+        }
+        w.target=expression_work::prepared(ref w.expression)?-128;
+        w.phase=78;
+        return .ok(false);
+    }
+    if(w.kind==11 && s.kind==91){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        let usize shape=p.array_results[names.function] as usize-1;
+        let u8 element=p.arrays.elements[shape];
+        let usize length=p.arrays.lengths[shape];
+        let usize expr_depth=w.depth;
+        let usize at=w.begin;
+        w.expression=expression_work::begin(expr_depth,1,element);
+        expression_work::array_return_literal(ref mut w.expression,bank,at,expr_depth,element,length);
+        w.phase=76;
+        return .ok(false);
+    }
+    // Other aggregate operands still run as explicit legacy children.
     let usize at=w.begin;
     let usize expr_depth=w.depth;
     w.target=if(w.kind==11){array_return_value(source,s,p,names,signatures,result_type,depth,expr_depth,flow,at)?}
