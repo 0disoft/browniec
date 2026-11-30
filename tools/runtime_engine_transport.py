@@ -103,6 +103,11 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(49,17)==field_type(c['compileCandidateType'],18)==arg(49,13)
     assert arg(49,18)==field_type(c['compileCandidateType'],19)==arg(49,14)
     assert arg(49,19)==field_type(c['compileCandidateType'],20)==arg(49,12)
+    c['compileConditionalVectorType']=field_type(c['compileCandidateType'],21)
+    assert arg(49,23)==c['compileConditionalVectorType']
+    c['compileConditionalLevelType']=vector_element(c['compileConditionalVectorType'])
+    for field, param in enumerate(range(15,20)):
+        assert field_type(c['compileConditionalLevelType'],field)==arg(49,param)==arg(66,field+6)
     c['compileProofVectorType']=field_type(c['compileCandidateType'],9)
     c['compileProofType']=arg(50,2)
     assert arg(53,0)==c['compileProofType']
@@ -224,12 +229,14 @@ def project_layouts(t, c, *, host_compile=True):
         if key in c:types[key]=c[key]
     types.update({k:c[k] for k in ['valueProgramType','valueSnapshotVectorType','valueInvocationVectorType','valueInvocationType','valueInvocationCursorType']})
     c['reviewedLayouts']={k:re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(v)+';$',t,re.M).group() for k,v in types.items()}
-    assert len(c['bindings'])==64 and len(c['reviewedLayouts'])==57+host_compile
+    assert len(c['bindings'])==65 and len(c['reviewedLayouts'])==57+host_compile
     for key in ['lifecycleType','setupWorkType','preparationWorkType','cleanupWorkType','runtimeMetadataType','cleanupRuntimeType','inputWindowsType','storageBufferType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileWorkType','compileWorkVectorType','compileCandidateType','compileCandidateVectorType','compileProofType','compileProofVectorType','compileProofImageType','compileOutputProofType','compileOutputProofVectorType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
-    assert len(c['reviewedLayouts'])==74+host_compile
+    for key in ['compileConditionalVectorType','compileConditionalLevelType']:
+     c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+r';$',t,re.M).group()
+    assert len(c['reviewedLayouts'])==76+host_compile
 
 
 def bindings_header(contract):
@@ -258,6 +265,8 @@ def bindings_header(contract):
     bindings += f'typedef {contract["sourceIndexStoredType"]} bc_source_index_stored;\n'
     bindings += f'typedef {contract["compileWorkType"]} bc_compile_work;\n'
     bindings += f'typedef {contract["compileCandidateType"]} bc_compile_candidate;\n'
+    bindings += f'typedef {contract["compileConditionalLevelType"]} bc_compile_conditional_level;\n'
+    bindings += f'typedef {contract["compileConditionalVectorType"]} bc_compile_conditional_vector;\n'
     bindings += f'typedef {contract["compileProofType"]} bc_compile_proof;\n'
     bindings += f'typedef {contract["compileOutputProofType"]} bc_compile_output_proof;\n'
     bindings += f'typedef {contract["compileCandidateVectorType"]} bc_compile_candidates;\n'

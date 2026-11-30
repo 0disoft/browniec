@@ -24,6 +24,12 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
             candidate->f_16.f_0.f_6==1 &&
             candidate->f_16.f_0.f_0.data[0].f_13==6;
     }
+    if(expression_kind==31){
+        if(candidate->f_4.f_16!=2 || candidate->f_21.f_3<2)return 0;
+        const bc_compile_conditional_level *levels=candidate->f_21.f_0;
+        return levels[1].f_0.f_2 && levels[1].f_0.f_0.f_6==1 &&
+            levels[1].f_0.f_0.f_0.data[0].f_13==6;
+    }
     if(!candidate->f_16.f_2)return 0;
     if(expression_kind==16){
         const uintptr_t used=candidate->f_20.f_3;

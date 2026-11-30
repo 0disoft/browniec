@@ -2654,6 +2654,7 @@ fn Result<usize,u8> conditional_argument_steps(ref u8[] source,usize mode,u32 ch
     let Heap held=heap();
     let usize attempts=unsafe{probe_attempts()};
     let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+    if(checkpoint==32){assert(held.bytes==idle.bytes+retained(ref e).compile_source_bytes);}
     let usize batches=progress.batches;
     progress=compile_status(engine::step_compile(ref mut e,job))?;
     assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==batches+1);
@@ -2714,8 +2715,10 @@ fn void conditional_argument_cases(ref Heap before){
     let ref u8[] constructor_literal=b"module app;struct Price{i32 base;u8 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee as i32];}pub fn i32 chosen(){let u8 fee=20;let result=use(if(true){Cart{.count=39,.item=((Cart{.count=99,.item=Price{.base=18,.fee}}).item)}}else{Cart{.count=0,.item=(Price{.base=0,.fee})}});return result[0]+result[1];}";
     let ref u8[] declaration_fields=b"module app;struct Price{i32 base;i32 fee;}struct Cart{Price item;}fn i32 score(bool project){let seed=Cart{.item=Price{.base=17,.fee=21}};let direct=Cart{.item=if(!project){seed.item}else{Price{.base=0,.fee=0}}};let grouped=Cart{.item=((if(project){Cart{.item=Price{.base=19,.fee=20}}}else{seed})).item};return if(project){grouped.item.base+grouped.item.fee}else{direct.item.base+direct.item.fee};}pub fn i32 chosen(){return score(false)+score(true);}";
     let ref u8[] argument_fields=b"module app;struct Price{i32 base;i32 fee;}struct Cart{i32 count;Price item;}fn i32[2] use(Cart c){return [c.count+c.item.base,c.item.fee];}pub fn i32 chosen(){let seed=Price{.base=18,.fee=20};let result=use(Cart{.count=39,.item=((Cart{.count=0,.item=if(false){Price{.base=0,.fee=0}}else{seed}}).item)});return result[0]+result[1];}";
+    let ref u8[] nested_fields=b"module app;struct Price{i32 base;i32 fee;}struct Cart{Price item;}struct Shop{Cart cart;}fn i32[2] use(Shop s){return [s.cart.item.base,s.cart.item.fee];}pub fn i32 chosen(){let seed=Price{.base=38,.fee=39};let result=use(if(true){Shop{.cart=(if(true){Cart{.item=if(false){Price{.base=0,.fee=0}}else{seed}}}else{Cart{.item=seed}})}}else{Shop{.cart=Cart{.item=seed}}});return result[0]+result[1];}";
     var usize mode=0;
     while(mode<3){
+        assert(conditional_argument_steps(nested_fields,mode,32).is_ok);same_heap(before);
         assert(conditional_argument_steps(declaration_fields,mode,30).is_ok);same_heap(before);
         assert(conditional_argument_steps(argument_fields,mode,31).is_ok);same_heap(before);
         assert(conditional_argument_steps(array,mode,0).is_ok);same_heap(before);
