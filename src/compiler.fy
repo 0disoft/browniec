@@ -3524,6 +3524,8 @@ fn Result<usize,errors::Error> advance_record_child(ref u8[] source,ref mut lexe
             *operand=started;
             discard expression_work::start_record_field_literal(s,bank,operand,depth,at,34)?;
             record.child_phase=11;
+        }else if(plan.kind==9 && bank.step_conditionals && !signatures.scalar_host_calls){
+            record.child_phase=12;
         }else{record.child_phase=if(plan.kind==8){7}else{6};}
         return .ok(0);
     }
@@ -4557,24 +4559,34 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
         return .ok(false);
     }
+    return advance_conditional_children(source,s,p,signatures,flow,pending,child,scalar_bank,
+        child_record,control_cursor,record_widths,meter,deadline,ref mut fuel);
+}
+
+fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child,
+    ref mut expression_work::Bank scalar_bank,ref mut record_work::Declaration child_record,
+    ref mut body_work::State control_cursor,ref usize[] record_widths,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(pending.cursor.request==1 || pending.cursor.request==4){
-        return advance_conditional_scalar(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
+        return advance_conditional_scalar(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,fuel);
     }
     if(pending.cursor.request==3 && pending.cursor.child_depth+pending.cursor.aggregate.result.groups<=signatures.semantic_depth){
         if(pending.cursor.aggregate.mode==2){
-            return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
+            return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,fuel);
         }
         if(pending.cursor.aggregate.result.kind==1){
-            return advance_conditional_constructor_tail(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,meter,deadline,ref mut fuel);
+            return advance_conditional_constructor_tail(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,meter,deadline,fuel);
         }
         if(pending.cursor.aggregate.result.kind>=2){
             return advance_conditional_record_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,
-                child_record,meter,deadline,ref mut fuel);
+                child_record,meter,deadline,fuel);
         }
     }
     if(pending.cursor.request==2){
         if(pending.control_active || (!pending.semantic_active && conditional_control_statement(source,s))){
-            return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,ref mut child.expression,scalar_bank,meter,deadline,ref mut fuel);
+            return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,ref mut child.expression,scalar_bank,meter,deadline,fuel);
         }
         let u8 kind=if(pending.semantic_active){child.kind}
             else if(word_is(source,s,b"return")){return_work_kind(signatures,p,pending.cursor.names.function,pending.cursor.result_type)}
@@ -4583,13 +4595,13 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
             else if(scalar_assignment_binding(source,s,ref pending.cursor.names)!=64){5}
             else{conditional_named_assignment_kind(source,s,ref pending.cursor.names)};
         if(kind!=0){
-            return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,ref mut fuel);
+            return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,fuel);
         }
     }
     var joins::Join join=pending.join;
     if(pending.cursor.request!=0){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        discard complete_conditional_argument_child(source,s,p,signatures,flow,ref mut pending.cursor,ref mut join,deadline,ref mut fuel)?;
+        discard complete_conditional_argument_child(source,s,p,signatures,flow,ref mut pending.cursor,ref mut join,deadline,fuel)?;
     }else{
         discard value_work::advance(source,s,p,signatures,ref mut join,ref mut pending.cursor,meter)?;
     }
@@ -5300,6 +5312,44 @@ fn Result<usize,errors::Error> finish_conditional_argument(ref u8[] source,ref m
     return expression_work::captured_argument(expression,bank,ref active,encoded,false);
 }
 
+// The declaration retains its field cursor while the shared conditional driver
+// lowers the join. Its owned result then follows the ordinary field-copy path.
+fn Result<bool,errors::Error> advance_record_child_join(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,ref mut loops::State flow,
+    ref body_work::State body,ref mut expression_work::Bank bank,ref mut record_work::Declaration record,
+    ref mut ConditionalArgument pending,ref mut semantic_work::State child,ref mut expression_work::Bank scalar_bank,
+    ref mut record_work::Declaration child_record,ref mut body_work::State control_cursor,ref usize[] record_widths,
+    ref mut metadata_budget::State meter,usize deadline){
+    let usize at=record.fields.at;
+    if(!pending.active){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        let usize depth=record.fields.depth+1+record.child_groups;
+        let usize structure=body_work::current(body).depth;
+        let u8 result=if(body.request==6){0}
+            else if(reference_calls::result(signatures,names.function)){12}
+            else{record_results::context(p,names.function)};
+        pending.cursor=value_work::begin(names,depth,structure,result);
+        pending.join=joins::empty(0,false);
+        *s=bank.aggregate.look;
+        pending.active=true;
+        return .ok(false);
+    }
+    if(pending.cursor.done){
+        if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+        if(value_work::prepared(ref pending.cursor)? || pending.join.kind!=3){return .err(errors::make(3,at));}
+        let usize id=joins::finish(p,ref pending.join,at)?-144;
+        bank.clone.source=id;
+        bank.aggregate=aggregate_work::child_projection(*s,p.records.records[id] as usize,at,record.child_groups);
+        record.child_owned=true;
+        record.child_phase=3;
+        pending.active=false;
+        return .ok(false);
+    }
+    var usize fuel=metadata_budget::unlimited();
+    return advance_conditional_children(source,s,p,signatures,flow,pending,child,scalar_bank,
+        child_record,control_cursor,record_widths,meter,deadline,ref mut fuel);
+}
+
 pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index::Index index,
     ref module_source::State work,bool references,bool output,ref literal_work::State collection,ref mut signature_scan::State scan,
     ref mut reference_ir::Program code,ref mut BodyProgress progress,
@@ -5321,6 +5371,10 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     return switch(if(expression_work::conditional_pending(ref progress.semantic.expression)){
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_conditional_argument(source,token,ref mut code.body,ref scan.result,flow,bank,ref mut progress.semantic,
+            conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
+    }else if(record.child_phase==12){
+        let usize[32] record_widths=progress.records.layout.plan.bytes;
+        advance_record_child_join(source,token,ref mut code.body,names,ref scan.result,flow,cursor,bank,record,
             conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
     }else if(cursor.request==8){
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)

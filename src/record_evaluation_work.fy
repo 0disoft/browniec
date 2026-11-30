@@ -94,7 +94,7 @@ pub fn Result<usize,errors::Error> advance_child_name(ref u8[] source,ref lexer:
     if(record.child_phase==0){
         if(!budget::admit(meter,4096,at)?){return .ok(16);}
         record.child_groups=0;
-        if(s.kind==40){record.child_phase=9;}
+        if(s.kind==40 || arms::operand_kind(source,s)!=0){record.child_phase=9;}
         else if(s.kind==2 || s.kind==5){
             record.member.scan=tokens::begin(*s);
             record.child_phase=1;
@@ -104,7 +104,7 @@ pub fn Result<usize,errors::Error> advance_child_name(ref u8[] source,ref lexer:
     if(record.child_phase==1){
         if(tokens::advance(source,ref mut record.member.scan,meter)?){
             let lexer::State next=tokens::prepared(ref record.member.scan)?;
-            if(next.kind==123 || arms::operand_kind(source,s)!=0){record.child_phase=6;}
+            if(next.kind==123){record.child_phase=6;}
             else if(next.kind==40){record.child_phase=7;}
             else if(s.kind!=2){record.child_phase=6;}
             else{

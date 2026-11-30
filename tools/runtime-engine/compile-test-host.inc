@@ -11,6 +11,13 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(expression_kind==29){
+        /* An owned field join has emitted its first arm and can still stop. */
+        return candidate->f_4.f_2==20 && candidate->f_4.f_15.f_13==34 &&
+            candidate->f_15.f_5==12 && candidate->f_16.f_2 &&
+            candidate->f_16.f_0.f_6==1 &&
+            candidate->f_16.f_0.f_0.data[0].f_13==6;
+    }
     if(!candidate->f_16.f_2)return 0;
     if(expression_kind==16){
         const uintptr_t used=candidate->f_20.f_3;

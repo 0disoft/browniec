@@ -85,7 +85,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
             w.groups+=1;next(w,0,false);return .ok(false);}
         w.left=w.groups;if(w.mode==2 && s.kind==91){w.kind=1;w.open=91;w.close=93;w.phase=10;return .ok(false);}
         if(w.mode==7 && s.kind==91){w.kind=6;return finish(w,true);}
-        if((w.mode==7 || w.mode==8) && (word(source,ref s,b"if") || word(source,ref s,b"switch"))){
+        if(argument_head(w.mode) && (word(source,ref s,b"if") || word(source,ref s,b"switch"))){
             w.kind=9;return finish(w,true);
         }
         if(s.kind!=2 && s.kind!=5){return finish(w,false);}w.query=s;lookup(w,0);return .ok(false);}
