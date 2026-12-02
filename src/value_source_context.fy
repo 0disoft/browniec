@@ -221,6 +221,15 @@ pub fn Result<bool,errors::Error> assignment_ahead_with_budget(ref u8[] source,r
     if(s.kind!=2 || word(source,s,b"_")){return .ok(false);}
     var lexer::State look=lexer::snapshot(s);
     discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    if(look.kind==91){
+        var usize depth=1;
+        while(depth!=0){
+            discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+            if(look.kind==0){return .ok(false);}
+            if(look.kind==91){depth+=1;}else if(look.kind==93){depth-=1;}
+        }
+        discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    }
     return .ok(look.kind==61 || (look.kind>=136 && look.kind<=145));
 }
 

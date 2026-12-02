@@ -35,6 +35,8 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
                     if(look.kind==44){
                         discard lexer::next(source,ref mut look)?;
                         if(typed_child(source,ref look)){return .ok(true);}
+                        discard lexer::next(source,ref mut look)?;
+                        if(look.kind==91){return .ok(true);}
                     }
                 }
             }

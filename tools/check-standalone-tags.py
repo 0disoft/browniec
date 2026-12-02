@@ -64,6 +64,12 @@ def main():
                            b'switch(v){case .some(a):{return a[1];}case .none:{return 0;}}}')
         invoke('run', ['--fuel', '16000000'], 5, typed, error='bounds')
 
+        accepted('fn Result<i32[2],bool> pass(Result<i32[2],bool> r){return r;}'
+                 'fn i32 main(){let Result<i32[2],bool> r=.ok([10,20]);switch(pass(r)){'
+                 'case .ok(a):{var b=a;b[0]+=12;return b[0]+a[1];}case .err(_):{return 0;}}}')
+        accepted('fn Result<bool,i32[2]> make(){return .err([21;2]);}'
+                 'fn i32 main(){switch(make()){case .ok(_):{return 0;}case .err(a):{'
+                 'var b=a;b[0]=0;return a[0]+a[1];}}}')
         for program, error in [
             ('let Option<i64> o=.some(true);', 'type'),
             ('let Option<i32[2]> o=.some([1]);', 'type'),

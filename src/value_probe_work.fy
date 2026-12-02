@@ -25,7 +25,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
         w.phase=0;return .ok(false);}
     if(w.phase==2){if(word(source,ref s,b"else")){w.body=false;w.phase=0;return .ok(false);}
         return finish(w,k==125 || k==41 || k==44 || k==93 || k==46 || k==63 || word(source,ref s,b"as") || binary(k));}
-    if(w.phase==3){return finish(w,k==61 || (k>=136 && k<=145));}
+    if(w.phase==3 && k==91){w.parens=1;return next(w,5);}
+    if(w.phase==5){
+        if(k==0){return finish(w,false);}
+        if(k==91){w.parens+=1;}else if(k==93){w.parens-=1;}
+        let u8 phase=if(w.parens==0){6}else{5};return next(w,phase);
+    }
+    if(w.phase==3 || w.phase==6){return finish(w,k==61 || (k>=136 && k<=145));}
     if(w.mode==3){if(k!=2 || word(source,ref s,b"_")){return finish(w,false);}return next(w,3);}
     if(k==0){if(w.mode==4){return .err(errors::make(2,s.begin));}return finish(w,false);}
     if(w.mode==4){

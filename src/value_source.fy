@@ -785,6 +785,26 @@ fn Result<usize,errors::Error> assignment(ref mut branches::Meter compile_budget
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let u8 token=s.kind;
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    if(token==91 && state.bindings[index]!=0){
+        let usize id=(state.bindings[index] as usize)-1;
+        let properties::Node n=context::catalog_node(unit,values::type_id(unit,id));
+        if(n.kind!=2){return .err(wrong(at));}
+        let usize idx_type=context::intern_with_budget(unit,1,12,0,at,deadline,ref mut compile_budget.fuel)?;
+        let context::Value sub=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,idx_type,1,0,staged)?;
+        let usize idx=context::as_scalar_with_budget(unit,state,sub,at,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
+        let u8 assign=s.kind;let u8 op=context::compound(assign);
+        if(assign!=61 && (op==0 || !types::integer(n.first))){return .err(wrong(at));}
+        let usize original=ops::array_read(unit,state,id,idx,n.first,at,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+        let usize scalar=context::intern_with_budget(unit,1,n.first,0,at,deadline,ref mut compile_budget.fuel)?;
+        let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,0,staged)?;
+        discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut compile_budget.fuel)?;
+        if(rhs.bottom){return .ok(256);}
+        let usize value=context::as_scalar_with_budget(unit,state,rhs,at,deadline,ref mut compile_budget.fuel)?;
+        let usize result=if(assign==61){value}else{ir::emit(ref mut unit.body,op,original,value,at)?};
+        return ops::array_store(unit,state,id,idx,result,at,deadline,ref mut compile_budget.fuel);
+    }
     if(state.views.names[index]!=0){
         if(token!=61){return .err(wrong(at));}
         let context::Value rhs=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,view_source::type_id(),1,0,staged)?;
