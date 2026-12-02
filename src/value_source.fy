@@ -1570,7 +1570,7 @@ fn Result<usize,errors::Error> compile_checkpoint(usize deadline){
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> lower(ref mut branches::Meter compile_budget,ref u8[] source,ref mut values::Program unit,bool staged,bool input){
+fn Result<usize,errors::Error> lower(ref mut branches::Meter compile_budget,ref u8[] source,ref mut values::Program unit,bool staged,bool input,bool allocation_errors){
     discard compile_checkpoint(compile_budget.deadline)?;
     if(!staged || source.len>4096){
         let usize lowered=lower_raw(compile_budget,source,unit,false,input)?;
@@ -1578,6 +1578,7 @@ fn Result<usize,errors::Error> lower(ref mut branches::Meter compile_budget,ref 
         return .ok(lowered);
     }
     var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,compile_budget.deadline,compile_budget.depth,ref mut compile_budget.fuel)?;
+    if(allocation_errors){discard context::intern_with_budget(unit,7,0,0,0,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     table.reference_returns=true;
     discard compile_checkpoint(compile_budget.deadline)?;
     let usize inferred=reference_origins::infer_metered(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1638,9 +1639,16 @@ pub fn Result<values::Program,errors::Error> compile_entry_observed(ref u8[] sou
     usize depth,usize working,ref mut usize peak,ref mut usize fuel){
     var values::Program unit=empty_candidate();
     var branches::Meter compile_budget=branches::meter(deadline,depth,working,*fuel);
-    let Result<usize,errors::Error> lowered=lower(ref mut compile_budget,source,ref mut unit,true,input);
+    let Result<usize,errors::Error> lowered=lower(ref mut compile_budget,source,ref mut unit,true,input,false);
     *fuel=compile_budget.fuel;
     *peak=working-compile_budget.low;
+    return publish_candidate(ref unit,lowered);
+}
+pub fn Result<values::Program,errors::Error> compile_buffers(ref u8[] source){
+    if(source.len>4096){return .err(errors::make(4,4096));}
+    var values::Program unit=empty_candidate();
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,false,true);
     return publish_candidate(ref unit,lowered);
 }
 // Construction scratch must return before recursive control/type lowering.
@@ -1664,7 +1672,7 @@ pub fn Result<values::Program,errors::Error> compile_raw(ref u8[] source){
 // Mutated candidates are observable only to private regression checks.
 pub fn Result<usize,errors::Error> lower_candidate(ref u8[] source,ref mut values::Program unit,bool staged){
     var branches::Meter compile_budget=branches::meter(0,0,budget::unlimited(),budget::unlimited());
-    return lower(ref mut compile_budget,source,unit,staged,false);
+    return lower(ref mut compile_budget,source,unit,staged,false,false);
 }
 
 fn Result<context::Value,errors::Error> expression(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,

@@ -96,6 +96,8 @@ fn Result<usize,errors::Error> type_node(ref u8[] source,ref mut lexer::State s,
         let usize closed=close(source,s)?;
         let u8 a=byte(first,at)?;let u8 b=byte(second,at)?;
         id=intern(catalog,if(option){5}else{6},a,b,0,at)?;
+    }else if(s.kind==2 && lexer::equal(source[s.begin..s.end],b"AllocError")){
+        discard lexer::next(source,s)?;id=intern(catalog,7,0,0,0,at)?;
     }else{
         let u8 tag=if(s.kind==2){scalar(source[s.begin..s.end])}else{0};
         if(tag!=0){

@@ -8,7 +8,8 @@ import struct_layout as records;
 // by the compiler is trusted. A node never encodes the active runtime variant.
 // 1 scalar(first=tag), 2 scalar array(first=tag,extent=length),
 // 3 plain record(first=nominal ID), 4 Buffer, 5 Option(first=child),
-// 6 Result(first=ok child,second=err child). All other fields are reserved zero.
+// 6 Result(first=ok child,second=err child); 7 opaque AllocError (byte 1).
+// All other fields are reserved zero.
 pub struct Node { u8 kind; u8 first; u8 second; usize extent; }
 pub struct Catalog { usize count; Node[64] nodes; records::Catalog records; }
 pub struct Property {
@@ -70,7 +71,7 @@ fn Result<usize,Error> inspect_properties_into(ref Catalog catalog,
         if(i>=catalog.count){
             if(node.kind!=0 || node.first!=0 || node.second!=0 || node.extent!=0){return .err(.Metadata);}
         }else{
-            if(node.kind<1 || node.kind>6 || (node.kind!=2 && node.extent!=0) ||
+            if(node.kind<1 || node.kind>7 || (node.kind!=2 && node.extent!=0) ||
                 (node.kind!=6 && node.second!=0)){return .err(.Metadata);}
             if(node.kind==1){
                 if(!scalar::scalar(node.first)){return .err(.Type);}
@@ -80,6 +81,8 @@ fn Result<usize,Error> inspect_properties_into(ref Catalog catalog,
                 let usize id=node.first as usize;
                 if(id>=record_plan.count){return .err(.Type);}
                 result.properties[i]=plain(record_plan.bytes[id],record_plan.alignments[id]);
+            }else if(node.kind==7){
+                if(node.first!=0){return .err(.Metadata);}result.properties[i]=plain(1,1);
             }else if(node.kind==4){
                 if(node.first!=0){return .err(.Metadata);}
                 var Property owned=plain(8,8);owned.copyable=false;owned.contains_buffer=true;

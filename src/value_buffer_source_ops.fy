@@ -127,7 +127,7 @@ pub fn Result<usize,errors::Error> grow_with_budget(ref mut values::Program unit
     if(result.kind!=6){return .err(invalid(at));}
     let properties::Node success=unit.catalog.nodes[result.first as usize];
     let properties::Node failure=unit.catalog.nodes[result.second as usize];
-    if(success.kind!=1 || success.first!=12 || failure.kind!=1 || failure.first!=10){return .err(invalid(at));}
+    if(success.kind!=1 || success.first!=12 || (failure.kind!=7 && (failure.kind!=1 || failure.first!=10))){return .err(invalid(at));}
     if(op==104){
         if(buffer==argument){return .err(invalid(at));}
         let usize source=live_buffer(unit,state,argument,at)?;

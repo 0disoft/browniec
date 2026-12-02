@@ -60,6 +60,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref properties
         if(option || result){
             if(max_depth!=0 && d+1>=max_depth){return .err(error(errors::compile_depth_kind(),f.at));}
             if(d>=4){return .err(error(4,f.at));}f.kind=if(option){5}else{6};w.frames[d]=f;next(w,11,false);return .ok(false);}
+        if(word(source,token,b"AllocError")){f.kind=7;f.tag=0;w.frames[d]=f;next(w,20,false);return .ok(false);}
         let u8 tag=if(token.kind==2){scalar(source[token.begin..token.end])}else{0};
         if(tag!=0){f.kind=1;f.tag=tag;w.frames[d]=f;next(w,20,false);return .ok(false);}
         w.qualified=token.kind==5;w.look_end=token.end;w.full=false;
@@ -72,6 +73,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref properties
         else{if(w.token.kind!=62){return .err(error(2,w.token.begin));}next(w,14,false);}return .ok(false);}
     if(w.phase==14){f.tag=byte(f.first,f.at)?;w.frames[d]=f;intern(w);return .ok(false);}
     if(w.phase==20){if(w.token.kind==91){
+        if(f.kind!=1){return .err(error(3,w.token.begin));}
         if(max_depth!=0 && d+1>=max_depth){return .err(error(errors::compile_depth_kind(),w.token.begin));}
         f.kind=2;w.frames[d]=f;next(w,21,false);}else{intern(w);}return .ok(false);}
     if(w.phase==21){if(w.token.kind!=1 || w.token.value<1 || w.token.value>4096){return .err(error(3,w.token.begin));}

@@ -30,7 +30,7 @@ fn Result<context::Value,errors::Error> copy_raw(ref mut values::Program unit,
     ref mut bindings::State state,ref mut vec::Vec<bindings::Snapshot> paths,
     ref mut looping::State flow,usize source,bool view,bool temporary,usize exact,usize at,usize deadline,usize working,ref mut branches::Meter meter){
     let usize buffer=context::intern_with_budget(unit,4,0,0,at,deadline,ref mut meter.fuel)?;
-    let usize error=context::intern_with_budget(unit,1,10,0,at,deadline,ref mut meter.fuel)?;
+    let usize error=context::allocation_error(unit,at,deadline,ref mut meter.fuel)?;
     let usize result=context::intern_with_budget(unit,6,context::byte(buffer),context::byte(error),at,deadline,ref mut meter.fuel)?;
     let context::Value expected=context::expected(context::owned(result,0),exact,at)?;
     let usize size=context::intern_with_budget(unit,1,12,0,at,deadline,ref mut meter.fuel)?;
@@ -89,7 +89,7 @@ pub fn Result<bool,errors::Error> service_with_budget(ref mut values::Program un
     if(phase==0){if(w.needs_loan && w.loan.writing){return .err(errors::make(3,w.at));}w.phase=1;w.request=0;return .ok(false);}
     if(phase==1){if(w.needs_loan){let usize ended=borrows::end(state,w.loan,w.at)?;}w.phase=2;w.request=0;return .ok(false);}
     if(phase==2){w.buffer=context::intern_with_budget(unit,4,0,0,w.at,deadline,ref mut meter.fuel)?;w.phase=3;w.request=0;return .ok(false);}
-    if(phase==3){w.error=context::intern_with_budget(unit,1,10,0,w.at,deadline,ref mut meter.fuel)?;w.phase=4;w.request=0;return .ok(false);}
+    if(phase==3){w.error=context::allocation_error(unit,w.at,deadline,ref mut meter.fuel)?;w.phase=4;w.request=0;return .ok(false);}
     if(phase==4){w.result=context::intern_with_budget(unit,6,context::byte(w.buffer),context::byte(w.error),w.at,deadline,ref mut meter.fuel)?;w.phase=5;w.request=0;return .ok(false);}
     if(phase==5){let context::Value expected=context::expected(context::owned(w.result,0),w.exact,w.at)?;w.phase=6;w.request=0;return .ok(false);}
     if(phase==6){w.size=context::intern_with_budget(unit,1,12,0,w.at,deadline,ref mut meter.fuel)?;w.phase=7;w.request=0;return .ok(false);}

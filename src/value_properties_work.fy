@@ -64,11 +64,12 @@ pub fn Result<bool,raw::Error> advance(ref raw::Catalog catalog,ref mut State w,
         switch(records::begin(ref mut w.records,4096)){case .ok(_):{}case .err(_):{return .err(.Type);}};w.phase=1;return .ok(false);}
     if(w.phase==2){if(w.row==64){w.done=true;return .ok(true);}let usize i=w.row;let raw::Node node=catalog.nodes[i];w.visits+=1;
         if(i>=catalog.count){if(node.kind!=0 || node.first!=0 || node.second!=0 || node.extent!=0){return .err(.Metadata);}}
-        else{if(node.kind<1 || node.kind>6 || (node.kind!=2 && node.extent!=0) || (node.kind!=6 && node.second!=0)){return .err(.Metadata);}
+        else{if(node.kind<1 || node.kind>7 || (node.kind!=2 && node.extent!=0) || (node.kind!=6 && node.second!=0)){return .err(.Metadata);}
             if(node.kind==1){if(!scalar::scalar(node.first)){return .err(.Type);}let raw::Property p=raw::array(node.first,1)?;w.result.properties[i]=p;}
             else if(node.kind==2){let raw::Property p=raw::array(node.first,node.extent)?;w.result.properties[i]=p;}
             else if(node.kind==3){let usize id=node.first as usize;if(id>=w.records.plan.count){return .err(.Type);}
                 let raw::Property p=plain(w.records.plan.bytes[id],w.records.plan.alignments[id]);w.result.properties[i]=p;}
+            else if(node.kind==7){if(node.first!=0){return .err(.Metadata);}w.result.properties[i]=plain(1,1);}
             else if(node.kind==4){if(node.first!=0){return .err(.Metadata);}var raw::Property p=plain(8,8);p.copyable=false;p.contains_buffer=true;w.result.properties[i]=p;}
             else{let usize a=node.first as usize;let usize b=node.second as usize;if(a>=i || (node.kind==6 && b>=i)){return .err(.Type);}
                 let raw::Property first=w.result.properties[a];let raw::Property second=if(node.kind==6){w.result.properties[b]}else{plain(0,1)};

@@ -34,6 +34,13 @@ pub fn Result<usize,errors::Error> terminal_property(ref u8[] source,ref lexer::
 }
 
 pub fn u8 byte(usize value){var u8 b=0;var usize i=0;while(i<value){b+=1;i+=1;}return b;}
+// The public Buffer compiler seeds AllocError before body lowering. Legacy
+// native callers keep their u8 contract unless they explicitly name the type.
+pub fn Result<usize,errors::Error> allocation_error(ref mut values::Program unit,usize at,usize deadline,ref mut usize fuel){
+    var usize i=0;while(i<unit.catalog.count){discard budget::visit(fuel,deadline,at)?;
+        if(unit.catalog.nodes[i].kind==7){return .ok(i);}i+=1;}
+    return intern_with_budget(unit,1,10,0,at,deadline,fuel);
+}
 pub fn Result<usize,errors::Error> intern(ref mut values::Program unit,u8 kind,u8 first,u8 second,usize at){
     var usize fuel=budget::unlimited();
     return intern_with_budget(unit,kind,first,second,at,0,ref mut fuel);

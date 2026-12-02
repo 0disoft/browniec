@@ -28,7 +28,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref mut proper
         let properties::Node node=w.candidate.nodes[id];var raw::Type result=raw::Type{.tag=0,.length=0,.record=0};
         if(node.kind==1){result.tag=node.first;}else if(node.kind==2){result.tag=node.first;result.length=node.extent;}
         else if(node.kind==3){result.record=byte((node.first as usize)+1,w.at)?;}
-        else if(node.kind>=4 && node.kind<=6){result.tag=byte(128+id,w.at)?;}else{return .err(errors::make(5,w.at));}
+        else if(node.kind>=4 && node.kind<=7){result.tag=byte(128+id,w.at)?;}else{return .err(errors::make(5,w.at));}
         w.result=result;*catalog=w.candidate;w.done=true;return .ok(true);}
     return .err(errors::make(5,w.at));
 }

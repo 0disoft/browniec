@@ -6,7 +6,23 @@ verified in the focused Windows native profiles below. Public Buffer source
 admission and CLI capability gates remain closed. These calls do
 not introduce general references, native views/slices or a public AllocError.
 
-## Call contract
+## Standalone CLI contract
+
+Single-file `check`, `inspect` and `run` support owned Buffer values. The
+standalone compiler gives allocation failure the distinct type `AllocError`.
+A guest can match the error arm, forward the error, or explicitly discard it.
+An integer is not an AllocError constructor. Buffer growth returns
+`Result<usize, AllocError>` and copying returns `Result<Buffer, AllocError>`.
+Quota exhaustion, out-of-bounds access and insufficient Fuel remain run errors.
+The standalone limits are 65,536 bytes per Buffer and 1 MiB of accounted
+value storage per invocation. Use `--fuel 16000000` for the tagged VM.
+
+`tools/verify-standalone-alloc-error.py` builds a verifier-only native image
+with the pinned SDK allocator. Control runs reserve space and copy a Buffer.
+Each injected run denies one backing allocation and checks the error arm,
+original length and original byte in the same guest program. The production CLI has no injection hook.
+
+## Private call contract
 
 Both `bytes::` and `brownie::bytes::` select the same private operations. The
 leading namespace must not resolve to an active local binding. In the table,

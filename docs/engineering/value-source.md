@@ -93,7 +93,7 @@ local or function signature declares a nested Option/Result or a wrapper with
 a wide scalar argument (i64, u8, u32 or usize). Nesting is limited to four
 wrapper levels. Both Result arms retain their full scalar
 range. This path uses the typed verifier and VM, requires each Result to be
-handled, and admits scalar and tagged values. Files containing only the
+handled, and admits scalar, array, record, Buffer and tagged values. Files containing only the
 existing single-level i32/bool wrappers keep their previous entry and Fuel schedule.
 Run with `--fuel 16000000` for the typed frame setup. The standalone
 value-frame budget is 1 MiB and applies to each fresh invocation.

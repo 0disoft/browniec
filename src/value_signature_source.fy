@@ -26,14 +26,14 @@ pub fn Result<Type,errors::Error> parse_raw(ref u8[] source,ref mut lexer::State
     if(node.kind==1){return .ok(Type{.tag=node.first,.length=0,.record=0});}
     if(node.kind==2){return .ok(Type{.tag=node.first,.length=node.extent,.record=0});}
     if(node.kind==3){return .ok(Type{.tag=0,.length=0,.record=byte((node.first as usize)+1,at)?});}
-    if(node.kind>=4 && node.kind<=6){return .ok(Type{.tag=byte(128+id,at)?,.length=0,.record=0});}
+    if(node.kind>=4 && node.kind<=7){return .ok(Type{.tag=byte(128+id,at)?,.length=0,.record=0});}
     return .err(errors::make(5,at));
 }
 pub fn bool typed(u8 tag){return tag>=128 && tag<192;}
 pub fn Result<usize,errors::Error> type_id(u8 tag,ref properties::Catalog catalog,usize at){
     if(!typed(tag)){return .err(errors::make(3,at));}
     let usize id=(tag as usize)-128;
-    if(id>=catalog.count || id>=64 || catalog.nodes[id].kind<4 || catalog.nodes[id].kind>6){return .err(errors::make(5,at));}
+    if(id>=catalog.count || id>=64 || catalog.nodes[id].kind<4 || catalog.nodes[id].kind>7){return .err(errors::make(5,at));}
     return .ok(id);
 }
 

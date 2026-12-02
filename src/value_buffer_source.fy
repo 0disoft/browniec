@@ -117,7 +117,7 @@ pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program u
     }else if(op==101){let usize emitted=ops::write_with_budget(unit,state,first.slot,index,value,at,deadline,fuel)?;}
     else{
         let usize success=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;
-        let usize failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;
+        let usize failure=context::allocation_error(unit,at,deadline,fuel)?;
         let usize type=context::intern_with_budget(unit,6,context::byte(success),context::byte(failure),at,deadline,fuel)?;
         let context::Value expected=context::expected(context::owned(type,0),exact,at)?;
         let usize id=ops::grow_with_budget(unit,state,op,type,first.slot,if(op==104){second.slot}else{value},at,deadline,fuel)?;
@@ -151,7 +151,7 @@ fn Result<bool,errors::Error> service_finish_with_budget(ref mut values::Program
         else if(w.op==101){let usize emitted=ops::write_with_budget(unit,state,w.first.slot,w.index,w.value,at,deadline,fuel)?;w.phase=8;}
         else{w.success=context::intern_with_budget(unit,1,12,0,at,deadline,fuel)?;w.phase=5;}w.request=0;return .ok(false);}
     if(phase==4){let usize reg=ops::scalar_with_budget(unit,state,w.op,w.first.slot,w.index,at,deadline,fuel)?;w.result=context::scalar(w.type,reg);w.phase=8;w.request=0;return .ok(false);}
-    if(phase==5){w.failure=context::intern_with_budget(unit,1,10,0,at,deadline,fuel)?;w.phase=6;w.request=0;return .ok(false);}
+    if(phase==5){w.failure=context::allocation_error(unit,at,deadline,fuel)?;w.phase=6;w.request=0;return .ok(false);}
     if(phase==6){w.type=context::intern_with_budget(unit,6,context::byte(w.success),context::byte(w.failure),at,deadline,fuel)?;w.phase=7;w.request=0;return .ok(false);}
     if(phase==7){let context::Value checked=context::expected(context::owned(w.type,0),w.exact,at)?;w.phase=11;w.request=0;return .ok(false);}
     if(phase==10){let usize id=construction::empty_buffer_with_budget(unit,state,w.type,at,deadline,fuel)?;w.result=context::owned(w.type,id);w.done=true;w.request=0;return .ok(true);}

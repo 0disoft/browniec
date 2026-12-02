@@ -27,6 +27,8 @@ import metadata_budget as budget;
 // 115 DROP_IF_LIVE Buffer-dst,0,0: retire a physically present owner only.
 // 127 VIEW_UTF8 bool-dst,view-a,0: validate the exact borrowed byte window.
 // 128 VIEW_EQUAL bool-dst,left-view,right-view: compare exact readonly byte windows.
+// 130..132 fill/write/read frame-owned scalar arrays. 133 initializes a plain
+// record; 134 inserts a field; 135 projects a field into a fresh typed slot.
 // Buffer mutations retain owners; results are exact Result<usize,u8>.
 // TAG_TEST only inspects a live wrapper; it never defines/consumes a value slot.
 // Except CASE/VIEW_BEGIN/VIEW_RANGE byte4, bytes4..7 are zero.
@@ -77,7 +79,7 @@ fn bool buffer_result(ref Program unit,usize id,usize f){
     if(node.kind!=6){return false;}
     let properties::Node ok=unit.catalog.nodes[node.first as usize];
     let properties::Node err=unit.catalog.nodes[node.second as usize];
-    return ok.kind==1 && ok.first==12 && err.kind==1 && err.first==10;
+    return ok.kind==1 && ok.first==12 && ((err.kind==1 && err.first==10) || err.kind==7);
 }
 pub fn Result<Prepared,errors::Error> prepare(ref Program unit){
     return prepare_entry(unit,false);

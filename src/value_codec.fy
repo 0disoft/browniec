@@ -117,6 +117,7 @@ pub fn Result<Active,Error> inspect(ref Layout layout,usize id,ref u8[] data){
                     while(at<p.bytes){if(selected[at]>1){return .err(.Value);}at+=1;}
                 }
             }else if(n.kind==3){let usize checked=record(layout,n.first as usize,selected)?;}
+            else if(n.kind==7){if(selected.len!=1 || selected[0]!=1){return .err(.Value);}}
             else if(n.kind==4){
                 let i64 cell=switch(scalar::decode(12,selected)){case .ok(v):{v}case .err(_):{return .err(.Value);}};
                 let usize serial=switch(cells::unpack(cell,0)){case .ok(v):{v}case .err(_):{return .err(.Value);}};

@@ -41,7 +41,7 @@ pub fn Result<usize,frames::Error> destination(ref layouts::Plan plan,ref frames
     let properties::Node failure=switch(codec::node(layouts::layout(plan),n.second as usize)){
         case .ok(v):{v}case .err(_):{return .err(.Type);}
     };
-    if(success.kind!=1 || success.first!=12 || failure.kind!=1 || failure.first!=10){return .err(.Type);}
+    if(success.kind!=1 || success.first!=12 || (failure.kind!=7 && (failure.kind!=1 || failure.first!=10))){return .err(.Type);}
     return .ok(dst.width);
 }
 pub fn Result<usize,frames::Error> instruction(u8 op,usize dst,usize a,usize b,frames::Token current,

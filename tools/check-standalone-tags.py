@@ -14,6 +14,7 @@ def main():
     version = json.loads(subprocess.check_output([str(exe), '--version', '--json']))
     assert version['standalone_wide_scalar_tags'] is True
     assert version['standalone_nested_scalar_tags'] is True
+    assert all(version[key] for key in ['standalone_array_record_tags', 'standalone_owned_buffer', 'standalone_alloc_error'])
     with TemporaryDirectory() as directory:
         source = Path(directory) / 'main.brc'
 
@@ -84,7 +85,7 @@ def main():
             ('let Option<i32[2]> o=.some([1,2,3]);', 'type'),
             ('let Option<i32[2]> o=.some([1,true]);', 'type'),
             ('let Result<i64,bool> r=.ok(12);', 'must_use_result'),
-            ('let Option<i64> o=.none;let Buffer b=bytes::empty();', 'type'),
+            ('let Result<Buffer,AllocError> r=.err(1);_ = r;', 'type'),
             ('let Option<Option<Option<Option<Option<i32>>>>> o=.none;', 'compile_limit'),
         ]:
             source.write_bytes(('module main;fn i32 main(){' + program + 'return 42;}').encode())
@@ -103,6 +104,20 @@ def main():
         accepted('struct P{i32 x;}fn i32 main(){var Result<P,bool> r=.ok(P{.x=42});'
                  '_ = r;r=.err(false);if(r.is_ok){return 0;}return 42;}')
 
+        accepted('fn Result<Buffer,AllocError> duplicate(Buffer src){return bytes::copy(ref src);}'
+                 'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
+                 'switch(duplicate(b)){case .ok(c):{return bytes::read(ref c,0) as i32;}case .err(_):{return 0;}}}')
+        accepted('fn Result<Buffer,AllocError> pass(Buffer b){return .ok(b);}'
+                 'fn i32 main(){var Buffer b=bytes::empty();_ = b.push(42);'
+                 'switch(pass(b)){case .ok(c):{return c.read(0) as i32;}case .err(_):{return 0;}}}')
+        source.write_bytes(b'module main;fn i32 main(){var Buffer b=bytes::empty();'
+                           b'let Result<usize,u8> r=bytes::reserve(ref mut b,64);_ = r;return 42;}')
+        invoke('check', [], 3, error='type')
+        source.write_bytes(b'module main;fn i32 main(){var Buffer b=bytes::empty();'
+                           b'let Result<usize,AllocError> r=bytes::reserve(ref mut b,65537);_ = r;return 42;}')
+        invoke('run', ['--fuel', '16000000'], 5, typed, error='array_limit')
+        source.write_bytes(b'module main;fn void take(Buffer b){}fn i32 main(){let Buffer b=bytes::empty();take(b);take(b);return 42;}')
+        invoke('check', [], 3, error='type')
         source.write_bytes(b'module main;/* fn Option<i64> f */fn i32 main(){'
                            b'let Result<i32,i32> unused=.err(0);return 42;}')
         invoke('run', [], 0, 'brownie.m1-scalar/1', 42)

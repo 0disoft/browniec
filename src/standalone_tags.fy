@@ -14,7 +14,20 @@ fn bool typed_child(ref u8[] source,ref lexer::State s){
     return word(source,s,b"i64") || word(source,s,b"usize") ||
         word(source,s,b"u8") || word(source,s,b"u32") ||
         word(source,s,b"Option") || word(source,s,b"Result") ||
-        (s.kind==2 && !word(source,s,b"i32") && !word(source,s,b"bool") && !word(source,s,b"Buffer"));
+        (s.kind==2 && !word(source,s,b"i32") && !word(source,s,b"bool"));
+}
+fn Result<bool,errors::Error> buffer_token(ref u8[] source,ref lexer::State s){
+    let bool named=word(source,s,b"Buffer") || word(source,s,b"AllocError");
+    if(!named && !word(source,s,b"bytes")){return .ok(false);}
+    var lexer::State look=lexer::snapshot(s);discard lexer::next(source,ref mut look)?;
+    if(!named){return .ok(look.kind==58);}
+    return .ok(look.kind==2 || look.kind==62 || look.kind==135 || look.kind==44);
+}
+fn Result<bool,errors::Error> uses_buffer(ref u8[] source){
+    var lexer::State s=lexer::empty();
+    while(true){discard lexer::next(source,ref mut s)?;
+        if(s.kind==0){return .ok(false);}if(buffer_token(source,ref s)?){return .ok(true);}}
+    return .ok(false);
 }
 // Only type positions in a declaration select this execution path. Narrow
 // tags retain their existing representation, diagnostics and Fuel schedule.
@@ -24,6 +37,7 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
     while(true){
         discard lexer::next(source,ref mut s)?;
         if(s.kind==0){return .ok(false);}
+        if((word(source,ref s,b"bytes") || type_position) && buffer_token(source,ref s)?){return .ok(true);}
         if(type_position && (word(source,ref s,b"Option") || word(source,ref s,b"Result"))){
             var lexer::State look=s;
             discard lexer::next(source,ref mut look)?;
@@ -51,18 +65,12 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
 }
 
 pub fn Result<programs::Program,errors::Error> compile(ref u8[] source){
-    let values::Program unit=source_compiler::compile(source)?;
-    var usize i=0;
-    while(i<unit.catalog.count){
-        let u8 kind=unit.catalog.nodes[i].kind;
-        if(kind!=1 && kind!=2 && kind!=3 && kind!=5 && kind!=6){return .err(errors::absent(3,0));}
-        i+=1;
-    }
+    let values::Program unit=if(uses_buffer(source)?){source_compiler::compile_buffers(source)?}else{source_compiler::compile(source)?};
     return switch(programs::retain(ref unit)){
         case .ok(p):{.ok(p)}case .err(e):{.err(e.code)}
     };
 }
 
 pub fn Result<i64,errors::Error> run(ref programs::Program p,usize fuel){
-    return vm::run_retained_values(p,fuel,0,growth::Limits{.object=0,.instance=1048576,.engine=1048576});
+    return vm::run_retained_values(p,fuel,0,growth::Limits{.object=65536,.instance=1048576,.engine=1048576});
 }
