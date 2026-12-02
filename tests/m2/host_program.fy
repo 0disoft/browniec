@@ -114,7 +114,7 @@ fn host::ScalarEvent step(ref mut host::Exchange e,usize now,bool cancel){
     };
 }
 fn host::ScalarEvent reply(ref mut host::Exchange e,usize run,u8 kind,ref u8[] payload,usize now){
-    return switch(host::reply_scalar(e,run,1,kind,payload,now,false)){
+    return switch(host::receive_scalar_reply(e,run,1,kind,payload.len,0,payload,now)){
         case .ok(v):{v}case .err(_):{assert(false);return host::ScalarEvent{.phase=255,.host=host::observe(e),.value=0,.failure=0,.host_error=0};}
     };
 }
@@ -142,16 +142,16 @@ fn Result<usize,u8> scalar_round_trip(){
     assert(request_is(ref first,request));
     let host::ScalarEvent other=step(ref mut second,2,false);
     assert(other.phase==1 && other.host.run==32 && other.host.request==1);
-    assert(!host::reply_scalar(ref mut first,32,1,0,answer,3,false).is_ok);
-    assert(!host::reply_scalar(ref mut first,31,2,0,answer,3,false).is_ok);
-    assert(!host::reply_scalar(ref mut first,31,1,0,b"\x03",3,false).is_ok);
+    assert(!host::receive_scalar_reply(ref mut first,32,1,0,answer.len,0,answer,3).is_ok);
+    assert(!host::receive_scalar_reply(ref mut first,31,2,0,answer.len,0,answer,3).is_ok);
+    assert(!host::receive_scalar_reply(ref mut first,31,1,0,1,0,b"\x03",3).is_ok);
     assert(!host::reply(ref mut first,31,1,0,answer,0,3,false).is_ok);
     let host::ScalarEvent still=step(ref mut first,4,false);
     assert(still.phase==1 && still.host.request==1 && still.host.fuel==9999984 && still.host.calls==1);
     assert(request_is(ref first,request));
     let host::ScalarEvent accepted=reply(ref mut first,31,0,answer,5);
     assert(accepted.phase==2 && accepted.host.replies==12 && accepted.host.fuel==9999972);
-    assert(!host::reply_scalar(ref mut first,31,1,0,answer,5,false).is_ok);
+    assert(!host::receive_scalar_reply(ref mut first,31,1,0,answer.len,0,answer,5).is_ok);
     assert(!host::take_reply(ref mut first,5,false).is_ok);
     let host::ScalarEvent installed=step(ref mut first,6,false);
     assert(installed.phase==0 && installed.host.fuel==9999972);

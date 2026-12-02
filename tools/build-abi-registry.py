@@ -13,7 +13,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = '13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab'
+COMPILER = '3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01'
 REVISION = '801c5d8caa64d19aab8925763d6bf07f65f26418'
 TRANSPORT = 'baa2bc3fdf42d3be54665bb0b6febcab1436ebb33547946cd5f25407f1f068ef'
 KERNEL = '26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755'

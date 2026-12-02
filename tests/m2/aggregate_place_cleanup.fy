@@ -57,7 +57,8 @@ fn ir::Program store(u8 mode){
         if(mode==4){let usize a=built(ir::slot(ref mut p,1,0));let usize b=built(ir::slot(ref mut p,1,0));
             let usize sa=built(ir::raw(ref mut p,18,a,x,0,0));let usize sb=built(ir::raw(ref mut p,18,b,y,0,0));rhs.slots[0]=a;rhs.slots[1]=b;}
         let records::Leaf target=records::Leaf{.ordinal=0,.tag=0,.record=0};
-        let usize stored=built(stores::record(ref mut p,ref mut names,selected,root,target,ref rhs,77));
+        var usize fuel=1000000;
+        let usize stored=built(stores::record(ref mut p,ref mut names,selected,root,target,ref rhs,77,0,ref mut fuel));
         assert(p.code[(stored+1)*8]==86 && names.pending_places==1);
         if(mode==3){assert(p.code[(stored+2)*8]==45);}else{assert(p.code[(stored-1)*8]==17 && p.code[(stored-2)*8]==17);}
         let usize ended=built(places::end(ref mut p,ref mut names,outer,0));

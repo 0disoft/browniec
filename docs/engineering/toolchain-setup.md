@@ -18,10 +18,15 @@ also use the partitioner in development and release and link their declared nati
 sources and libraries with the generated objects. The default stack and SDK
 remain unchanged. Diagnostic tests and Linux retain their existing build routes.
 
+The patch also backports Fairy C changes d4c39a51 and bb399ec2 to generic
+syntax accounting. Written declarations, generated specializations and test
+declarations each have a bounded node budget. This lets the complete Brownie
+test package reach discovery without exhausting the specialization budget.
+
 Current Windows compiler SHA-256:
-`13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab`.
+`3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01`.
 Current patch SHA-256:
-`ee51dc597165cde6d3b360716f604b58a4bae28c21d1bf2d9c7f3017fa5b164b`.
+`9f98c01caa7e16fc4b1b8b4f21297c05f8a92dc9d719f8b93f4a4ba882d21998`.
 
 ### Private Windows application bindings
 

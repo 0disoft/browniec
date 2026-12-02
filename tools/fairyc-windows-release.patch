@@ -286,3 +286,109 @@ index 0024083661ac912bf03e5c58df40bdd310072473..c1c37b939f0cd5d503ea597a0c7122f5
  	for _, group := range []struct {
  		values    []string
  		max       int
+diff --git a/internal/compiler/generic_packages.go b/internal/compiler/generic_packages.go
+index eae95836..4f79ac0f 100644
+--- a/internal/compiler/generic_packages.go
++++ b/internal/compiler/generic_packages.go
+@@ -72,7 +72,7 @@ func prepareGenericPackageGraphContext(ctx context.Context, input semantic.Packa
+ 		if file.Module == nil {
+ 			return semantic.PackageInput{}, genericsource.PackageExpansion{}, fmt.Errorf("generic source module is nil")
+ 		}
+-		modules[i] = genericsource.PackageModule{Module: file.Module, Owner: owners[file.Package], Imports: bindings[file.Package]}
++		modules[i] = genericsource.PackageModule{Module: file.Module, Owner: owners[file.Package], Imports: bindings[file.Package], Test: file.Test}
+ 	}
+ 	sourcePolicy := admission.Policy[genericplan.PackageID]{Capabilities: policy.Capabilities, ScalarAggregates: policy.ScalarAggregates}
+ 	if policy.StorageOwners != nil {
+diff --git a/internal/genericsource/expand.go b/internal/genericsource/expand.go
+--- a/internal/genericsource/expand.go
++++ b/internal/genericsource/expand.go
+@@ -80,6 +80,7 @@
+ }
+ 
+ type expander struct {
++	testSource            bool
+ 	ctx                   context.Context
+ 	module                *ast.Module
+ 	owner                 genericplan.PackageID
+diff --git a/internal/genericsource/packages.go b/internal/genericsource/packages.go
+--- a/internal/genericsource/packages.go
++++ b/internal/genericsource/packages.go
+@@ -14,6 +14,7 @@
+ // PackageModule supplies resolved ownership and exact import providers. Imports
+ // maps source module paths to package owners, never aliases or search prefixes.
+ type PackageModule struct {
++	Test    bool
+ 	Module  *ast.Module
+ 	Owner   genericplan.PackageID
+ 	Imports map[string]genericplan.PackageID
+@@ -126,6 +127,7 @@
+ 		}
+ 		allowStorage := storageOwners == nil || storageOwners[input.Owner]
+ 		x := &expander{ctx: ctx, module: input.Module, owner: input.Owner, templates: map[string]ast.Function{}, names: map[string]bool{}, imports: map[string]*expander{}, allowPublic: true, allowStorage: capabilities.AllowsStorageQueries() && allowStorage, allowNominal: capabilities.AllowsNominalArguments(), packageNominal: capabilities.AllowsNominalArguments(), allowStorageTransfers: capabilities.AllowsStorageTransfers() && allowStorage}
++		x.testSource = input.Test
+ 		x.scalarTemplatesOnly = capabilities.SDKTemplates() && !allowStorage
+ 		x.scalarAggregates = policy.ScalarAggregates && x.scalarTemplatesOnly
+ 		modules[key], ordered[i] = x, x
+diff --git a/internal/genericsource/materialization.go b/internal/genericsource/materialization.go
+--- a/internal/genericsource/materialization.go
++++ b/internal/genericsource/materialization.go
+@@ -8,16 +8,16 @@
+ 	"github.com/0disoft/fairyc/internal/genericplan"
+ )
+ 
+-// The parser admits at most one million syntax nodes in one source file. Keep
+-// one source-sized materialization allowance while bounding repeated deep
+-// copies before emit allocates their bodies, types and closures.
++// Use one parser-sized allowance for each workspace-wide category: production
++// source, test-overlay source, and specializations from either source.
+ const defaultMaterializedASTNodeBudget uint64 = 1 << 20
+ 
+ type materializationTask struct {
+-	module *expander
+-	span   diagnostic.Span
+-	nodes  uint64
+-	copies uint64
++	module      *expander
++	span        diagnostic.Span
++	nodes       uint64
++	copies      uint64
++	specialized bool
+ }
+ 
+ func checkMaterializationBudget(modules []*expander, plan genericplan.Plan, budget uint64) error {
+@@ -28,9 +28,15 @@
+ 	if err != nil {
+ 		return err
+ 	}
+-	var total uint64
++	var ordinary, test, specialized uint64
+ 	for _, task := range tasks {
+-		total, err = addMaterializedNodeWork(total, task.nodes, task.copies, budget)
++		total := &ordinary
++		if task.specialized {
++			total = &specialized
++		} else if task.module.testSource {
++			total = &test
++		}
++		*total, err = addMaterializedNodeWork(*total, task.nodes, task.copies, budget)
+ 		if err != nil {
+ 			return task.module.at(task.span, FailureExpansion, err)
+ 		}
+@@ -76,7 +82,7 @@
+ 			if err != nil {
+ 				return nil, module.at(function.Span, FailureExpansion, err)
+ 			}
+-			tasks = append(tasks, materializationTask{module: module, span: function.Span, nodes: nodes, copies: copies})
++			tasks = append(tasks, materializationTask{module: module, span: function.Span, nodes: nodes, copies: copies, specialized: len(function.TypeParameters) != 0})
+ 		}
+ 		for _, aggregate := range module.sourceAggregates() {
+ 			shape := aggregate.shape()
+@@ -91,7 +97,7 @@
+ 			if err != nil {
+ 				return nil, module.at(shape.Span, FailureExpansion, err)
+ 			}
+-			tasks = append(tasks, materializationTask{module: module, span: shape.Span, nodes: nodes, copies: copies})
++			tasks = append(tasks, materializationTask{module: module, span: shape.Span, nodes: nodes, copies: copies, specialized: len(shape.TypeParameters) != 0})
+ 		}
+ 	}
+ 	return tasks, nil
