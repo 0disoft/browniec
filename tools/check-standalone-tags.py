@@ -57,7 +57,15 @@ def main():
         accepted('fn i32 read(ref i32[2] a){return a[1];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,42]);switch(o){'
                  'case .some(a):{return read(ref a);}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}fn i32 read(ref P p){return p.x;}'
+                 'fn i32 main(){let Option<P> o=.some(P{.x=40});switch(o){'
+                 'case .some(p):{var P a=p;let i32 n=read(ref a);a.x=2;return n+a.x;}case .none:{return 0;}}}')
+        accepted('fn i32 read(ref i32[2] a,ref i32[2] b){return a[0]+b[1];}'
+                 'fn i32 main(){let Option<i32[2]> o=.some([40,2]);switch(o){'
+                 'case .some(p):{var i32[2] a=p;return read(ref a,ref a);}case .none:{return 0;}}}')
         for program, error in [
+            ('fn i32 read(ref P a,i32 b){return a.x+b;}fn i32 main(){let Option<P> o=.none;'
+             'var P a=P{.x=1};return read(ref a,if(true){a.x=42;0}else{0});}', 'type'),
             ('fn i32 read(ref P p){p.x=0;return p.x;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),
             ('fn ref P leak(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return ref p;}case .none:{return ref P{.x=0};}}}fn i32 main(){return 0;}', 'type'),
             ('fn i32 read(ref P p){return p.x;}fn i32 main(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return read(p);}case .none:{return 0;}}}', 'syntax'),

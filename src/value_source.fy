@@ -211,10 +211,12 @@ fn Result<context::Value,errors::Error> constructor_raw(ref mut branches::Meter 
     return .ok(context::owned(wrapper,built));
 }
 
-fn Result<usize,errors::Error> check_shared_argument(ref signatures::Table table,usize p,
+fn Result<usize,errors::Error> check_shared_argument(ref mut branches::Meter meter,ref signatures::Table table,usize p,
     ref bindings::State state,context::Value value,usize at){
-    if(signatures::shared_aggregate(table,p) && (value.binding>=state.names.count || state.names.mutable[value.binding])){
-        return .err(wrong(at));
+    if(signatures::shared_aggregate(table,p)){
+        if(value.binding>=state.names.count){return .err(wrong(at));}
+        let usize one=1;
+        meter.shared_arguments|=one<<value.binding;
     }
     return .ok(0);
 }
@@ -246,7 +248,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             compile_budget.working=parent;
             return .ok(value);
         }
-        discard check_shared_argument(table,target*8+i,state,value,at)?;
+        discard check_shared_argument(compile_budget,table,target*8+i,state,value,at)?;
         let usize id=capture_call_argument(compile_budget,unit,state,value,exact,at)?;
         if(exact==65){arguments[i]=224+id;captures[i]=17+id;extended=true;}
         else if(unit.catalog.nodes[exact].kind==1){arguments[i]=id;}
@@ -523,7 +525,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
         let context::Value value=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
-        if(!value.bottom){discard check_shared_argument(table,target*8+row-1,ref candidate_state,value,at)?;discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
+        if(!value.bottom){discard check_shared_argument(compile_budget,table,target*8+row-1,ref candidate_state,value,at)?;discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
         if(row<arity){
             discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
             if(value.bottom){discard branches::select_with_budget(candidate,ref mut candidate_state,ref entry,0,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -935,7 +937,8 @@ fn Result<usize,errors::Error> assignment(ref mut branches::Meter compile_budget
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,u8 terminator,bool staged){
     let usize at=s.begin;let usize deadline=compile_budget.deadline;
     let usize index=name_work::local_metered(source,ref state.names,s.begin,s.end,deadline,ref mut compile_budget.fuel)?;
-    if(index==64 || !state.names.mutable[index]){return .err(wrong(at));}
+    let usize one=1;
+    if(index==64 || !state.names.mutable[index] || (compile_budget.shared_arguments&(one<<index))!=0){return .err(wrong(at));}
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let u8 token=s.kind;
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
@@ -1876,9 +1879,11 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut branches::Meter c
 
 fn Result<context::Value,errors::Error> call(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
+    let usize outer=compile_budget.shared_arguments;
     let context::Value value=if(!staged || source.len>4096){
         call_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,false)?
     }else{call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,true)?};
+    compile_budget.shared_arguments=outer;
     if(!value.bottom){return .ok(value);}
     let usize result=plan.results[target];
     if(result!=0 && result<=unit.catalog.count){
@@ -1898,7 +1903,7 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 if(w.row+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
                 value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
-                discard check_shared_argument(table,target*8+w.row,state,value,at)?;
+                discard check_shared_argument(compile_budget,table,target*8+w.row,state,value,at)?;
                 number=capture_call_argument(compile_budget,unit,state,value,w.exact,at)?;
                 discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             }else if(request==4){
