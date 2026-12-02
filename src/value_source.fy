@@ -1,4 +1,5 @@
 module value_source;
+import cells as cells;
 
 import value_ir as values;
 import value_properties as properties;
@@ -637,6 +638,40 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut branches::Meter c
     let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
     return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at,deadline,ref mut compile_budget.fuel);
 }
+fn Result<context::Value,errors::Error> array_literal(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
+    let usize at=s.begin;let usize deadline=compile_budget.deadline;
+    if(exact>=context::catalog_count(unit)){return .err(wrong(at));}
+    let properties::Node n=context::catalog_node(unit,exact);
+    if(n.kind!=2){return .err(wrong(at));}
+    let usize scalar=context::intern_with_budget(unit,1,n.first,0,at,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    var usize count=0;var usize array=16;
+    while(count<n.extent){
+        let context::Value item=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,scalar,1,depth+1,staged)?;
+        if(item.exact!=scalar){return .err(wrong(at));}
+        let usize reg=context::as_scalar_with_budget(unit,state,item,at,deadline,ref mut compile_budget.fuel)?;
+        if(count==0){array=ops::array_fill(unit,state,exact,reg,at,deadline,ref mut compile_budget.fuel)?;}
+        else{
+            let usize index=ir::integer(ref mut unit.body,cells::pack(count,at)?,12,at)?;
+            discard ops::array_store(unit,state,array,index,reg,at,deadline,ref mut compile_budget.fuel)?;
+        }
+        count+=1;
+        if(count==1 && s.kind==59){
+            discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+            if(s.kind!=1 || s.value!=cells::pack(n.extent,at)?){return .err(wrong(at));}
+            discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+            count=n.extent;break;
+        }
+        if(s.kind!=44){break;}
+        if(count==n.extent){return .err(wrong(at));}
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    }
+    if(count!=n.extent){return .err(wrong(at));}
+    discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
+    return .ok(context::owned(exact,array));
+}
 fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
     let usize deadline=compile_budget.deadline;
@@ -646,6 +681,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut branches::Meter
         let context::Value input=atom(compile_budget,source,s,unit,state,table,plan,paths,flow,65,depth+1,staged)?;
         return context::expected(if(input.bottom){context::bottom()}else{input},exact,at);
     }
+    if(s.kind==91){return array_literal(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(word(source,s,b"if")){return if_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(word(source,s,b"switch")){return switch_value(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     if(s.kind==46){return constructor(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
@@ -1985,6 +2021,20 @@ fn Result<context::Value,errors::Error> view_index(ref mut branches::Meter compi
         discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,receiver_entry,depth+1,staged,12,true)?;
         discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
         return .ok(context::bottom());
+    }
+    if(input.exact<context::catalog_count(unit) && context::catalog_node(unit,input.exact).kind==2){
+        let usize at=s.begin;let properties::Node n=context::catalog_node(unit,input.exact);
+        let usize array=context::as_value_with_budget(unit,state,input,at,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+        let usize index_type=context::intern_with_budget(unit,1,12,0,at,deadline,ref mut compile_budget.fuel)?;
+        let context::Value sub=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,index_type,1,depth+1,staged)?;
+        discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
+        if(sub.bottom){return .ok(sub);}
+        let usize index=context::as_scalar_with_budget(unit,state,sub,at,deadline,ref mut compile_budget.fuel)?;
+        let usize result=ops::array_read(unit,state,array,index,n.first,at,deadline,ref mut compile_budget.fuel)?;
+        discard bindings::drop_with_budget(unit,state,array,at,deadline,ref mut compile_budget.fuel)?;
+        let usize scalar=context::intern_with_budget(unit,1,n.first,0,at,deadline,ref mut compile_budget.fuel)?;
+        return .ok(context::scalar(scalar,result));
     }
     if(!staged || source.len>4096){return view_index_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,input,depth,false);}
     return view_index_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,input,depth);

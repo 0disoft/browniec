@@ -54,10 +54,21 @@ def main():
                  'case .some(n):{if(n==9000000000){return 42;}return 2;}}}}}')
         accepted('fn i32 main(){let Option<Option<Option<Option<i32>>>> v=.none;'
                  'switch(v){case .none:{return 42;}case .some(_):{return 1;}}}')
+        accepted('fn Option<i32[2]> make(){return .some([10,20]);}'
+                 'fn i32 main(){switch(make()){case .none:{return 0;}case .some(a):{return a[1];}}}', 20)
+        accepted('fn Option<bool[3]> make(){return .some([true;3]);}'
+                 'fn i32 main(){switch(make()){case .none:{return 0;}case .some(a):{if(a[2]){return 42;}return 0;}}}')
+        accepted('fn i32 main(){let Option<i32[2]> a=.none;switch(a){case .some(_):{return 1;}case .none:{return 42;}}}')
         invoke('run', ['--fuel', '1'], 5, typed, error='fuel')
+        source.write_bytes(b'module main;fn i32 main(){let Option<i32[1]> v=.some([9]);'
+                           b'switch(v){case .some(a):{return a[1];}case .none:{return 0;}}}')
+        invoke('run', ['--fuel', '16000000'], 5, typed, error='bounds')
 
         for program, error in [
             ('let Option<i64> o=.some(true);', 'type'),
+            ('let Option<i32[2]> o=.some([1]);', 'type'),
+            ('let Option<i32[2]> o=.some([1,2,3]);', 'type'),
+            ('let Option<i32[2]> o=.some([1,true]);', 'type'),
             ('let Result<i64,bool> r=.ok(12);', 'must_use_result'),
             ('let Option<i64> o=.none;let Buffer b=bytes::empty();', 'type'),
             ('let Option<Option<Option<Option<Option<i32>>>>> o=.none;', 'compile_limit'),

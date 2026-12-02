@@ -164,6 +164,26 @@ pub fn Result<i64,Error> scalar_read(ref layouts::Plan plan,ref State state,
         case .ok(v):{.ok(v)}case .err(_):{.err(.Value)}
     };
 }
+// FILL initializes a fresh array slot. Indexed stores and reads require a live
+// slot. Admission and Fuel prepayment precede the first byte mutation.
+pub fn Result<i64,Error> array_element(ref layouts::Plan plan,ref mut State state,
+    ref mut vec::Vec<bytes::Buffer> frames,Address location,u8 op,i64 index,i64 value,ref mut usize fuel){
+    let Slot slot=address(plan,state,frames,location,op!=130)?;
+    let properties::Node n=switch(codec::node(layouts::layout(plan),slot.type_id)){case .ok(v):{v}case .err(_):{return .err(.Type);}};
+    if(n.kind!=2 || n.extent==0 || op<130 || op>132){return .err(.Type);}
+    let usize element=switch(cells::unpack(index,0)){case .ok(v):{v}case .err(_):{return .err(.Bounds);}};
+    if(element>=n.extent){return .err(.Bounds);}
+    let usize width=slot.width/n.extent;let usize start=slot.offset+element*width;
+    discard paid(operation(if(op==130){slot.width}else{width})?,fuel)?;
+    let ref mut u8[] data=bytes::view_mut(vec::at_mut<bytes::Buffer>(frames,location.frame));
+    if(op==132){return switch(scalar::decode(n.first,data[start..start+width])){case .ok(v):{.ok(v)}case .err(_):{.err(.Value)}};}
+    var u8[8] encoded=[0;8];let ref mut u8[] scratch=ref mut encoded;
+    switch(scalar::encode(n.first,value,scratch[..width])){case .ok(_):{}case .err(_):{return .err(.Value);}};
+    let usize end=if(op==130){slot.offset+slot.width}else{start+width};
+    var usize pos=start;while(pos<end){copy(scratch[..width],data[pos..pos+width]);pos+=width;}
+    if(op==130){publish(state,location);}
+    return .ok(0);
+}
 pub fn Result<usize,Error> buffer_value(ref layouts::Plan plan,ref mut State state,
     ref mut vec::Vec<bytes::Buffer> frames,Address destination,ref u8[] input,
     ref mut owners::State root_state,ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch,

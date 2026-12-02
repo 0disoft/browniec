@@ -31,6 +31,7 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
                 if(typed_child(source,ref look)){return .ok(true);}
                 if(word(source,ref look,b"i32") || word(source,ref look,b"bool")){
                     discard lexer::next(source,ref mut look)?;
+                    if(look.kind==91){return .ok(true);}
                     if(look.kind==44){
                         discard lexer::next(source,ref mut look)?;
                         if(typed_child(source,ref look)){return .ok(true);}
@@ -51,7 +52,7 @@ pub fn Result<programs::Program,errors::Error> compile(ref u8[] source){
     var usize i=0;
     while(i<unit.catalog.count){
         let u8 kind=unit.catalog.nodes[i].kind;
-        if(kind!=1 && kind!=5 && kind!=6){return .err(errors::absent(3,0));}
+        if(kind!=1 && kind!=2 && kind!=5 && kind!=6){return .err(errors::absent(3,0));}
         i+=1;
     }
     return switch(programs::retain(ref unit)){

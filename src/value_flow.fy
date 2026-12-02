@@ -98,8 +98,9 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
             if(bits.definite!=bit(a) || bits.possible!=bit(a)){return .err(invalid(pc));}pc+=1;continue;
         }else if(op==113){
             if(bits.possible!=0){return .err(invalid(pc));}pc+=1;continue;
-        }else if(op==95 || op==97){bits=publish(bits,dst,pc)?;}
-        else if(op==96 || op==98 || op==99 || op==100 || op==105){if(!live(bits.definite,a)){return .err(invalid(pc));}}
+        }else if(op==95 || op==97 || op==130){bits=publish(bits,dst,pc)?;}
+        else if(op==131){if(!live(bits.definite,dst)){return .err(invalid(pc));}}
+        else if(op==132 || op==96 || op==98 || op==99 || op==100 || op==105){if(!live(bits.definite,a)){return .err(invalid(pc));}}
         else if(op==101){if(!live(bits.definite,dst)){return .err(invalid(pc));}}
         else if((op>=102 && op<=104) || op==112){
             if(!live(bits.definite,a) || (op==104 && (a==b || !live(bits.definite,b)))){return .err(invalid(pc));}

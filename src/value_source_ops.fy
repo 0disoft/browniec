@@ -48,6 +48,29 @@ fn void append(ref mut values::Program unit,u8 op,usize dst,usize a,u8 b,usize a
     unit.body.code[start+6]=0;unit.body.code[start+7]=0;
     unit.body.offsets[pc]=at;unit.body.count=pc+1;
 }
+pub fn Result<usize,errors::Error> array_fill(ref mut values::Program unit,ref mut bindings::State state,
+    usize exact,usize reg,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard destination(ref plan,state,exact,at)?;
+    discard budget::charge(fuel,2,at)?;
+    let usize dst=bindings::define_admitted(unit,state,exact);
+    append(unit,130,dst,reg,0,at);return .ok(dst);
+}
+pub fn Result<usize,errors::Error> array_read(ref mut values::Program unit,ref bindings::State state,
+    usize array,usize index,u8 element,usize at,usize deadline,ref mut usize fuel){
+    discard live(unit,state,array,at)?;
+    if(unit.body.count>=256 || unit.body.registers>=128){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    let usize dst=unit.body.registers;unit.body.types[dst]=element;unit.body.registers+=1;
+    append(unit,132,dst,array,byte(index),at);return .ok(dst);
+}
+pub fn Result<usize,errors::Error> array_store(ref mut values::Program unit,ref bindings::State state,
+    usize array,usize index,usize reg,usize at,usize deadline,ref mut usize fuel){
+    discard live(unit,state,array,at)?;
+    if(unit.body.count>=256){return .err(errors::make(4,at));}
+    discard budget::visit(fuel,deadline,at)?;
+    append(unit,131,array,index,byte(reg),at);return .ok(array);
+}
 pub fn Result<usize,errors::Error> empty_buffer(ref mut values::Program unit,ref mut bindings::State state,usize exact_type,usize at){
     var usize fuel=budget::unlimited();
     return empty_buffer_with_budget(unit,state,exact_type,at,0,ref mut fuel);

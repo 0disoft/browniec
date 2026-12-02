@@ -178,6 +178,16 @@ pub fn Result<Step,errors::Error> instruction_views_metered(ref programs::Progra
     let ref mut frames::State state=vec::at_mut<frames::State>(states,0);
     let ref mut owners::State owned=vec::at_mut<owners::State>(owner_states,0);
     let ref layouts::Plan plan=programs::layout(program);
+    if(op>=130 && op<=132){
+        let usize slot=if(op==132){a}else{dst};
+        let i64 index=if(op==130){0}else if(op==131){registers[a]}else{registers[b as usize]};
+        let i64 input=if(op==130){registers[a]}else if(op==131){registers[b as usize]}else{0};
+        let i64 result=switch(frames::array_element(plan,state,data,at(current,slot),op,index,input,remaining)){
+            case .ok(v):{v}case .err(e):{return .err(failure(e,offset));}
+        };
+        if(op==132){registers[dst]=result;}
+        return .ok(Step{.pc=pc+1,.remaining=*remaining});
+    }
     if(op==129){
         if(dst>=16 || a>=16 || dst==a || b!=0){return .err(errors::make(5,offset));}
         var usize i=4;while(i<8){if(body.code[code+i]!=0){return .err(errors::make(5,offset));}i+=1;}

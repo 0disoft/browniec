@@ -247,6 +247,11 @@ fn Result<usize, errors::Error> function(ref ir::Program p, usize f, ref records
                     p.record_parameters[dst]!=0 || p.slice_parameters[dst]!=0 ||
                     registers::contains(ref written,dst)){return .err(errors::instruction(pc));}
                 registers::insert(ref mut defined,dst);registers::insert(ref mut written,dst);
+            }else if(op==130 || op==131){
+                if(!readable(p,ref defined,a,start,end) || (op==131 && !readable(p,ref defined,b,start,end))){return .err(errors::instruction(pc));}
+            }else if(op==132){
+                if(!readable(p,ref defined,b,start,end) || dst<start || dst>=end || registers::contains(ref written,dst)){return .err(errors::instruction(pc));}
+                registers::insert(ref mut defined,dst);registers::insert(ref mut written,dst);
             }else if(op==96){
                 if(dst<start || dst>=end || p.slots[dst] || registers::contains(ref written,dst) ||
                     a>=16 || value_sites.scalar_tags[a]==0 || p.types[dst]!=value_sites.scalar_tags[a]){return .err(errors::instruction(pc));}
