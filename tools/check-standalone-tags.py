@@ -91,6 +91,18 @@ def main():
             invoke('check', [], 3, error=error)
             invoke('run', ['--fuel', '16000000'], 3, error=error)
 
+        for declarations, body in [
+            ('', 'let Result<i32[2],bool> r=.ok([1,2]);return 42;'),
+            ('', 'var Result<i32[2],bool> r=.ok([1,2]);r=.err(true);_ = r;return 42;'),
+            ('struct P{i32 x;}', 'let Result<bool,P> r=.err(P{.x=42});if(true){return 1;}_ = r;return 42;'),
+            ('struct P{i32 x;}fn void unused(Result<P,bool> r){}', 'return 42;'),
+        ]:
+            source.write_bytes(('module main;' + declarations + 'fn i32 main(){' + body + '}').encode())
+            invoke('check', [], 3, error='must_use_result')
+            invoke('run', ['--fuel', '16000000'], 3, error='must_use_result')
+        accepted('struct P{i32 x;}fn i32 main(){var Result<P,bool> r=.ok(P{.x=42});'
+                 '_ = r;r=.err(false);if(r.is_ok){return 0;}return 42;}')
+
         source.write_bytes(b'module main;/* fn Option<i64> f */fn i32 main(){'
                            b'let Result<i32,i32> unused=.err(0);return 42;}')
         invoke('run', [], 0, 'brownie.m1-scalar/1', 42)
