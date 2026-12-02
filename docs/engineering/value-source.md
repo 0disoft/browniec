@@ -82,6 +82,10 @@ admission remains mandatory before any native execution.
 
 Standalone tagged source accepts context-typed array lists and repeated values in Option constructors. Indexing an unpacked array reads its canonical scalar bytes. The value verifier checks the live slot, scalar types, register definitions and array extent. Fresh-slot fill prepays work for the complete byte extent. Each indexed operation checks bounds before accessing frame backing.
 
+## Nominal record payloads
+
+Record constructors require each declared field once. The value verifier checks the nominal record ID and field index for insertion and projection. The frame copies the exact member window using the retained record layout. These copies preserve nested record identity and canonical padding.
+
 ## Public Result inspection and discard
 
 Single-file `check`, `run` and `inspect` select `brownie.m2-tagged/1` when a

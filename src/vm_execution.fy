@@ -243,7 +243,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             }
             continue;
         }
-        if((op>=88 && op<=112 && op!=93 && op!=94) || op==115 || (op>=129 && op<=132)){
+        if((op>=88 && op<=112 && op!=93 && op!=94) || op==115 || (op>=129 && op<=135)){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}let usize base=frame*128;
             let values::Step step=values::instruction_views_metered(admitted,pc,frame,
                 value_states,owner_states,value_data,value_scratch,value_buffers,root_scratch,view_pools,

@@ -48,6 +48,19 @@ fn void append(ref mut values::Program unit,u8 op,usize dst,usize a,u8 b,usize a
     unit.body.code[start+6]=0;unit.body.code[start+7]=0;
     unit.body.offsets[pc]=at;unit.body.count=pc+1;
 }
+pub fn Result<usize,errors::Error> record_op(ref mut values::Program unit,ref mut bindings::State state,
+    u8 op,usize exact,usize rec,usize child,u8 field,usize at,usize deadline,ref mut usize fuel){
+    let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;
+    discard budget::visit(fuel,deadline,at)?;
+    if(op==133 || op==135){
+        discard destination(ref plan,state,exact,at)?;
+        if(op==135){discard live(unit,state,rec,at)?;}
+        let usize dst=bindings::define_admitted(unit,state,exact);
+        append(unit,op,dst,if(op==133){0}else{rec},field,at);return .ok(dst);
+    }
+    discard live(unit,state,rec,at)?;discard live(unit,state,child,at)?;
+    append(unit,134,rec,child,field,at);return .ok(rec);
+}
 pub fn Result<usize,errors::Error> array_fill(ref mut values::Program unit,ref mut bindings::State state,
     usize exact,usize reg,usize at,usize deadline,ref mut usize fuel){
     let properties::Plan plan=preflight_with_budget(unit,state,at,deadline,fuel)?;

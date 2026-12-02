@@ -70,6 +70,14 @@ def main():
         accepted('fn Result<bool,i32[2]> make(){return .err([21;2]);}'
                  'fn i32 main(){switch(make()){case .ok(_):{return 0;}case .err(a):{'
                  'var b=a;b[0]=0;return a[0]+a[1];}}}')
+        accepted('struct P{i32 x;i32 y;}fn Option<P> make(){return .some(P{.y=2,.x=40});}'
+                 'fn i32 main(){switch(make()){case .none:{return 0;}case .some(a):{return a.x+a.y;}}}')
+        accepted('struct Inner{i32 x;}struct Outer{Inner inner;bool flag;}'
+                 'fn Result<bool,Outer> make(Outer p){return .err(p);}'
+                 'fn i32 main(){let Outer o=Outer{.flag=true,.inner=Inner{.x=42}};'
+                 'switch(make(o)){case .err(value):{return value.inner.x;}case .ok(_):{return 1;}}}')
+        source.write_bytes(b'module main;struct P{i32 x;}struct Q{i32 x;}fn Option<P> make(){return .some(Q{.x=42});}fn i32 main(){return 42;}')
+        invoke('check', [], 3, error='type')
         for program, error in [
             ('let Option<i64> o=.some(true);', 'type'),
             ('let Option<i32[2]> o=.some([1]);', 'type'),

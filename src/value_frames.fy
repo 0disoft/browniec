@@ -184,6 +184,29 @@ pub fn Result<i64,Error> array_element(ref layouts::Plan plan,ref mut State stat
     if(op==130){publish(state,location);}
     return .ok(0);
 }
+pub fn Result<usize,Error> record_op(ref layouts::Plan plan,ref mut State state,
+    ref mut vec::Vec<bytes::Buffer> frames,Address record,Address child,usize field,u8 op,ref mut usize fuel){
+    let Slot rec=address(plan,state,frames,record,op!=133)?;
+    if(op==133){
+        let properties::Node n=switch(codec::node(layouts::layout(plan),rec.type_id)){case .ok(v):{v}case .err(_):{return .err(.Type);}};
+        if(n.kind!=3){return .err(.Type);}
+        discard paid(operation(rec.width)?,fuel)?;erase(frames,record,rec);publish(state,record);return .ok(rec.width);
+    }
+    if((op!=134 && op!=135) || record.frame!=child.frame || record.slot==child.slot){return .err(.State);}
+    let Slot part=address(plan,state,frames,child,op==134)?;
+    let usize offset=switch(codec::member_offset(layouts::layout(plan),rec.type_id,field,part.type_id)){
+        case .ok(v):{v}case .err(_):{return .err(.Type);}
+    };
+    if(offset>rec.width || part.width>rec.width-offset){return .err(.Bounds);}
+    discard paid(operation(part.width)?,fuel)?;
+    let usize field_start=rec.offset+offset;
+    let ref mut u8[] data=bytes::view_mut(vec::at_mut<bytes::Buffer>(frames,record.frame));
+    let usize from=if(op==134){part.offset}else{field_start};
+    let usize to=if(op==134){field_start}else{part.offset};
+    var usize i=0;while(i<part.width){let u8 v=data[from+i];data[to+i]=v;i+=1;}
+    if(op==135){publish(state,child);}
+    return .ok(part.width);
+}
 pub fn Result<usize,Error> buffer_value(ref layouts::Plan plan,ref mut State state,
     ref mut vec::Vec<bytes::Buffer> frames,Address destination,ref u8[] input,
     ref mut owners::State root_state,ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch,

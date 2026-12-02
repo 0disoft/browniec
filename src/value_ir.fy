@@ -44,7 +44,7 @@ pub struct Program {
 pub struct Sites { bool enabled; u8[128] parameters; u8[16] results; u8[16] scalar_tags; }
 pub struct Prepared { properties::Plan properties; usize[64] classes; Sites sites; }
 pub fn Sites empty(){return Sites{.enabled=false,.parameters=[0;128],.results=[0;16],.scalar_tags=[0;16]};}
-pub fn bool operation(u8 op){return (op>=88 && op<=115) || (op>=127 && op<=132);}
+pub fn bool operation(u8 op){return (op>=88 && op<=115) || (op>=127 && op<=135);}
 pub fn bool view_operation(u8 op){return (op>=105 && op<=114) || op==127 || op==128;}
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 pub fn bool slot(ref Program unit,usize id,usize f){
@@ -211,7 +211,21 @@ pub fn Result<usize,errors::Error> instruction(ref Program unit,ref Prepared pro
     let ref ir::Program p=ref unit.body;let usize at=pc*8;let u8 op=p.code[at];
     let usize dst=p.code[at+1] as usize;let usize a=p.code[at+2] as usize;let usize b=p.code[at+3] as usize;
     if(!operation(op) || (op!=92 && op!=105 && op!=106 && p.code[at+4]!=0) || p.code[at+5]!=0 || p.code[at+6]!=0 || p.code[at+7]!=0){return .err(invalid(pc));}
-    if(op>=130){
+    if(op>=133){
+        let usize rec=if(op==135){a}else{dst};
+        if(!slot(unit,rec,f)){return .err(invalid(pc));}
+        let properties::Node n=unit.catalog.nodes[type_id(unit,rec)];
+        if(n.kind!=3){return .err(invalid(pc));}
+        if(op==133){if(a!=0 || b!=0){return .err(invalid(pc));}}
+        else{
+            let usize child=if(op==135){dst}else{a};
+            if(child==rec || !slot(unit,child,f) || b>=unit.catalog.records.fields[n.first as usize] as usize){return .err(invalid(pc));}
+            let usize field=(n.first as usize)*16+b;
+            let properties::Node member=unit.catalog.nodes[type_id(unit,child)];
+            if(member.kind!=if(unit.catalog.records.kinds[field]==0){1}else{3} ||
+                member.first!=unit.catalog.records.types[field]){return .err(invalid(pc));}
+        }
+    }else if(op>=130){
         // FILL array,scalar; STORE array,index,value; READ scalar,array,index.
         let usize array=if(op==132){a}else{dst};
         if(!slot(unit,array,f)){return .err(invalid(pc));}

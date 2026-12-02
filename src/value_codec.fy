@@ -127,6 +127,14 @@ pub fn Result<Active,Error> inspect(ref Layout layout,usize id,ref u8[] data){
         }
     }return .err(.Layout);
 }
+pub fn Result<usize,Error> member_offset(ref Layout layout,usize record,usize field,usize child){
+    let properties::Node parent=node(layout,record)?;let properties::Node member=node(layout,child)?;
+    if(parent.kind!=3 || field>=layout.catalog.records.fields[parent.first as usize] as usize){return .err(.Type);}
+    let usize row=(parent.first as usize)*16+field;
+    if(member.kind!=if(layout.catalog.records.kinds[row]==0){1}else{3} ||
+        member.first!=layout.catalog.records.types[row]){return .err(.Type);}
+    return .ok(layout.records.offsets[row]);
+}
 pub fn Result<i64,Error> read_scalar(ref Layout layout,usize id,ref u8[] data){
     let properties::Node n=node(layout,id)?;if(n.kind!=1){return .err(.Type);}
     return switch(scalar::decode(n.first,data)){case .ok(v):{.ok(v)}case .err(_):{.err(.Value)}};

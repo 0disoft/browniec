@@ -1,5 +1,6 @@
 module value_source;
 import cells as cells;
+import struct_locate_work as record_names;
 
 import value_ir as values;
 import value_properties as properties;
@@ -638,6 +639,81 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut branches::Meter c
     let usize close=lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
     return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at,deadline,ref mut compile_budget.fuel);
 }
+fn Result<record_names::Location,errors::Error> locate_record(ref mut branches::Meter compile_budget,
+    ref u8[] source,usize begin,usize end,usize selected){
+    var record_names::State w=record_names::begin(begin,end,selected);var budget::State meter=budget::empty();
+    while(!w.done){discard reset_lowering(compile_budget,ref mut meter,begin)?;
+        discard record_names::advance(source,ref mut w,ref mut meter)?;}
+    return record_names::prepared(ref w);
+}
+fn Result<usize,errors::Error> record_field(ref mut branches::Meter compile_budget,ref u8[] source,
+    ref lexer::State name,usize body,usize count){
+    var lexer::State field=lexer::empty();field.cursor=body;
+    let usize deadline=compile_budget.deadline;
+    discard lexer::next_with_budget(source,ref mut field,deadline,ref mut compile_budget.fuel)?;
+    var usize i=0;while(i<count){
+        discard lexer::next_with_budget(source,ref mut field,deadline,ref mut compile_budget.fuel)?;
+        if(name.kind==2 && lexer::equal(source[name.begin..name.end],source[field.begin..field.end])){return .ok(i);}
+        discard lexer::next_with_budget(source,ref mut field,deadline,ref mut compile_budget.fuel)?;
+        discard lexer::punctuation_with_budget(source,ref mut field,59,deadline,ref mut compile_budget.fuel)?;
+        i+=1;
+    }return .err(wrong(name.begin));
+}
+fn Result<usize,errors::Error> field_type(ref mut branches::Meter compile_budget,ref mut values::Program unit,usize row,usize at){
+    let u8 kind=if(unit.catalog.records.kinds[row]==0){1}else{3};
+    let u8 first=unit.catalog.records.types[row];
+    return context::intern_with_budget(unit,kind,first,0,at,compile_budget.deadline,ref mut compile_budget.fuel);
+}
+fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize begin,usize end,usize depth,bool staged){
+    let usize deadline=compile_budget.deadline;
+    let record_names::Location loc=locate_record(compile_budget,source,begin,end,32)?;
+    if(loc.record>=unit.catalog.records.count){return .err(wrong(begin));}
+    let usize exact=context::intern_with_budget(unit,3,context::byte(loc.record),0,begin,deadline,ref mut compile_budget.fuel)?;
+    let usize rec=ops::record_op(unit,state,133,exact,0,0,0,begin,deadline,ref mut compile_budget.fuel)?;
+    discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
+    let usize count=unit.catalog.records.fields[loc.record] as usize;var usize seen=0;var usize assigned=0;
+    while(s.kind!=125){
+        discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
+        let usize at=s.begin;let usize field=record_field(compile_budget,source,s,loc.body,count)?;
+        let usize mask=1;let usize bit=mask<<field;
+        if((seen&bit)!=0){return .err(wrong(at));}seen|=bit;
+        let usize child_type=field_type(compile_budget,unit,loc.record*16+field,at)?;
+        var lexer::State look=lexer::snapshot(s);
+        discard lexer::next_with_budget(source,ref mut look,deadline,ref mut compile_budget.fuel)?;
+        if(look.kind==61){*s=look;discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
+        let context::Value v=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,child_type,1,depth+1,staged)?;
+        if(v.exact!=child_type){return .err(wrong(at));}
+        let usize child=context::as_value_with_budget(unit,state,v,at,deadline,ref mut compile_budget.fuel)?;
+        discard ops::record_op(unit,state,134,exact,rec,child,context::byte(field),at,deadline,ref mut compile_budget.fuel)?;
+        discard bindings::drop_with_budget(unit,state,child,at,deadline,ref mut compile_budget.fuel)?;
+        assigned+=1;
+        if(s.kind!=44){break;}discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    }
+    if(assigned!=count){return .err(wrong(begin));}
+    discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
+    return .ok(context::owned(exact,rec));
+}
+fn Result<context::Value,errors::Error> record_projection(ref mut branches::Meter compile_budget,ref u8[] source,
+    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,context::Value input){
+    let usize deadline=compile_budget.deadline;let usize at=s.begin;
+    let usize nominal=context::catalog_node(unit,input.exact).first as usize;
+    discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
+    let record_names::Location loc=locate_record(compile_budget,source,s.begin,s.end,nominal)?;
+    let usize count=unit.catalog.records.fields[nominal] as usize;
+    let usize field=record_field(compile_budget,source,s,loc.body,count)?;
+    discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    let usize exact=field_type(compile_budget,unit,nominal*16+field,at)?;
+    let usize rec=context::as_value_with_budget(unit,state,input,at,deadline,ref mut compile_budget.fuel)?;
+    let usize dst=ops::record_op(unit,state,135,exact,rec,0,context::byte(field),at,deadline,ref mut compile_budget.fuel)?;
+    discard bindings::drop_with_budget(unit,state,rec,at,deadline,ref mut compile_budget.fuel)?;
+    if(context::catalog_node(unit,exact).kind==1){
+        let usize reg=ops::scalar_read_with_budget(unit,state,dst,true,at,deadline,ref mut compile_budget.fuel)?;
+        return .ok(context::scalar(exact,reg));
+    }
+    return .ok(context::owned(exact,dst));
+}
 fn Result<context::Value,errors::Error> array_literal(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
@@ -720,6 +796,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut branches::Meter
     var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next_with_budget(source,ref mut look,deadline,ref mut compile_budget.fuel)?;
     if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     let usize begin=s.begin;let usize end=s.end;*s=look;
+    if(s.kind==123){return record_literal(compile_budget,source,s,unit,state,table,plan,paths,flow,begin,end,depth,staged);}
     if(s.kind==40){let usize target=name_work::target_metered(source,table,begin,end,deadline,ref mut compile_budget.fuel)?;
         return call(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,staged);
     }
@@ -1829,6 +1906,9 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref mut branches::Meter 
     if(view_source::reference(w.left)){
         return view_source::length_with_budget(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
     }
+    if(w.left.exact<context::catalog_count(unit) && context::catalog_node(unit,w.left.exact).kind==3){
+        return record_projection(compile_budget,source,s,unit,state,w.left);
+    }
     return context::predicate(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
 }
 fn Result<usize,errors::Error> evaluation_ownership(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -1961,6 +2041,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut branches::Met
             value=context::bottom_with_type(exact);
             continue;
         }
+        if(s.kind==46 && value.exact<context::catalog_count(unit) && context::catalog_node(unit,value.exact).kind==3){value=record_projection(compile_budget,source,s,unit,state,value)?;continue;}
         if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?}
             else{context::predicate(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?};}
         else{
