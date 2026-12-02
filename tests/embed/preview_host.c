@@ -742,6 +742,37 @@ static void revision_two_named_entry(bc_handle engine){
     puts("PASS: named shared-byte entry owns its names and rejects private and mismatched entries");
 }
 
+static void revision_two_tagged_input(bc_handle engine){
+    const uint8_t text[]="module calc;pub fn i32 read(ref u8[] input){"
+        "let Result<i32[1],bool> result=.ok([input[0] as i32]);"
+        "switch(result){case .ok(a):{return a[0];}case .err(_):{return -1;}}}";
+    const bc_slice module={(const uint8_t *)"calc",4},function={(const uint8_t *)"read",4};
+    const bc_source source={module,{text,sizeof(text)-1}};
+    bc_diagnostic diagnostic={.struct_size=sizeof(diagnostic)};
+    bc_handle program=0,instance=0,cancelled=0,denied=0;
+    assert(bc_preview_compile_entry(engine,&source,1,(bc_slice){0},module,function,&program,&diagnostic)==BC_OK);
+    bc_entry_info info={.struct_size=sizeof(info)};
+    assert(bc_program_entry_info(engine,program,module,function,&info,&diagnostic)==BC_OK);
+    assert(info.abi_revision==2 && info.input_kind==BC_INPUT_BYTES);
+    uint8_t config[1024],data[]={255};
+    const bc_slice input={data,sizeof(data)};
+    const bc_slice run=named_run("run.json",config,sizeof(config),"calc","read");
+    assert(bc_instance_create(engine,program,input,run,&instance,&diagnostic)==BC_OK);
+    assert(bc_instance_create(engine,program,input,run,&cancelled,&diagnostic)==BC_OK);
+    data[0]=0;
+    uint8_t *fuel=(uint8_t *)strstr((const char *)config,"10000000");
+    assert(fuel);
+    memcpy(fuel,"       1",8);
+    assert(bc_instance_create(engine,program,input,run,&denied,&diagnostic)==BC_RESOURCE_LIMIT && !denied);
+    assert(bc_cancel(cancelled)==BC_OK);
+    const bc_event done=finish_revision_two(instance,1),stopped=finish_revision_two(cancelled,1);
+    assert(done.kind==BC_DONE && done.return_i32==255 && done.payload.len==0 && done.fuel_used>0);
+    assert(stopped.kind==BC_FAILED && stopped.diagnostic.code==33);
+    assert(bc_instance_destroy(instance)==BC_OK && bc_instance_destroy(cancelled)==BC_OK);
+    assert(bc_program_release(engine,program)==BC_OK);
+    puts("PASS: revision 2 named tagged byte entry, fuel and cancellation");
+}
+
 static void revision_two_programs(bc_handle engine,bc_slice policy){
     static const uint8_t module[]="main";
     static const uint8_t invalid[]="module main; pub fn bool main(){return true;}";
@@ -955,6 +986,7 @@ static void revision_two_engines(void){
     revision_two_modules(handle,(bc_slice){policy,length});
     revision_two_module_trap(handle);
     revision_two_named_entry(handle);
+    revision_two_tagged_input(handle);
     revision_two_byte_inputs(handle);
     revision_two_shared_descriptors(handle);
     revision_two_slot_limits(handle);

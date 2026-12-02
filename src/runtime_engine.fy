@@ -478,6 +478,8 @@ pub fn Result<usize,Error> compile_preview_output(ref mut Engine e,sources::Snap
     let usize symbol=switch(modules::bind_preview_entry(ref mut index,module_name,function_name,deadline)){
         case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
     };
+    let candidate=try_project_values(e,ref index,symbol,2,deadline)?;
+    if(candidate!=0){return .ok(candidate);}
     if(input_entries::has_i32_input_symbol(ref index,symbol)){
         let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,symbol)){
             case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
@@ -1516,6 +1518,10 @@ pub fn Result<ref u8[],Error> preview_output(ref Engine e,usize instance){
     let ref Instance item=vec::at<Instance>(ref e.instances,ii);
     if(item.phase!=2 || item.event.kind!=1){return .err(error(11));}
     if(item.host_terminal.phase==3 && !item.output_allowed){return .ok(b"");}
+    if(!item.output_owned){
+        let usize pi=switch(program_index(ref e.programs,item.program,false)){case .ok(v):{v}case .err(s):{return .err(error(s));}};
+        if(value_programs::present(ref vec::at<Program>(ref e.programs,pi).values)){return .ok(b"");}
+    }
     let usize oi=switch(output_index(ref e.outputs,instance)){
         case .ok(v):{v}case .err(_):{return .err(error(7));}
     };
@@ -4029,7 +4035,8 @@ pub fn void retain_native_bindings(){
     unsafe{binding_raw(37)};let vec::Vec<policy::Policy> cleared=reset_policy_storage(owned);
     let vec::Vec<host_program::Program> host_incoming=vec::empty<host_program::Program>();
     let value_programs::Program values_empty=value_programs::absent();
-    unsafe{binding_raw(38)};discard publish_adopted_inner(ref mut m,ref mut output_program,host_incoming,0,0,0,values_empty,0,empty_entry());
+    let EntryBinding binding=empty_entry();
+    unsafe{binding_raw(38)};discard publish_adopted_inner(ref mut m,ref mut output_program,host_incoming,0,0,0,values_empty,0,binding);
     var vec::Vec<Output> host_outputs=vec::empty<Output>();
     retain_host_bindings(ref mut m,ref mut output_program,ref mut output_instances,ref mut host_outputs,ref mut output_scratch);
     retain_output_bindings(ref mut m,ref snapshot);retain_input_binding();
