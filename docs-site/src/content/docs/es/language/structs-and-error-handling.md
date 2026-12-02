@@ -51,7 +51,7 @@ Aunque no existen declaraciones `enum` personalizadas en Brownie C, los envoltor
 - **`Option<T>`**: `.some(value)` o `.none`
 - **`Result<T, E>`**: `.ok(value)` o `.err(error)`
 
-Cuando el tipo de retorno o de variable esperado ya se conoce, omite el prefijo y escribe `.some(77)` o `.err(false)`. (En la CLI pública actual, los parámetros de tipo de `Option<T>` y `Result<T, E>` admiten `i32` y `bool`.)
+Cuando el tipo de retorno o de variable esperado ya se conoce, omite el prefijo y escribe `.some(77)` o `.err(false)`. En un archivo individual, `check` y `run` también admiten `i64`, `u8`, `u32` y `usize` como tipos de valor y de error. Para ejecutarlo, usa `--fuel 16000000`.
 
 ## 3. Propagación limpia de errores con `?`
 

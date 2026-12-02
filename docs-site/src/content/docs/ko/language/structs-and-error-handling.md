@@ -52,7 +52,7 @@ fn Answer make_answer(i32 v) {
 - **`Option<T>`**: 값이 있으면 `.some(값)`, 없으면 `.none`
 - **`Result<T, E>`**: 성공하면 `.ok(값)`, 실패하면 `.err(오류값)`
 
-함수 반환 타입으로 `Option<i32>`나 `Result<i32, bool>`을 적으면, `return .some(77);`나 `return .err(false);`처럼 앞의 타입 이름을 생략하고 짧게 쓸 수 있습니다. (현재 공개 CLI에서는 `Option<T>`와 `Result<T, E>`의 payload·오류 타입으로 `i32`와 `bool`만 지원합니다.)
+함수 반환 타입으로 `Option<i32>`나 `Result<i32, bool>`을 적으면, `return .some(77);`나 `return .err(false);`처럼 앞의 타입 이름을 생략하고 짧게 쓸 수 있습니다. 단일 파일의 `check`와 `run`에서는 값과 오류 타입으로 `i64`, `u8`, `u32`, `usize`도 쓸 수 있습니다. 이 타입을 사용한 프로그램은 `--fuel 16000000`으로 실행하세요.
 
 ## 3. `?` 연산자로 깔끔하게 에러 전파하기
 

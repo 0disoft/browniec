@@ -80,6 +80,19 @@ admission remains mandatory before any native execution.
 
 ## Public Result inspection and discard
 
+Single-file `check`, `run` and `inspect` select `brownie.m2-tagged/1` when a
+local or function signature declares an Option or Result with a wide scalar
+argument (i64, u8, u32 or usize). Both Result arms retain their full scalar
+range. This path uses the typed verifier and VM, requires each Result to be
+handled, and admits scalar and tagged values. Files containing only the
+existing i32/bool wrappers keep their previous entry and Fuel schedule.
+Run with `--fuel 16000000` for the typed frame setup. The standalone
+value-frame budget is 1 MiB and applies to each fresh invocation.
+
+`python -B tools/check-standalone-tags.py --exe build/browniec.exe` checks
+tagged CALLs, returns, integer boundaries, discarded or unhandled results,
+inspection, and Fuel exhaustion.
+
 The existing compiler accepts `.is_ok` on its admitted Result values, including
 locals, mutable snapshots, direct CALLs and grouped/conditional/switch values.
 It evaluates the receiver once, yields bool and preserves ordinary propagation,

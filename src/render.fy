@@ -128,7 +128,9 @@ fn Result<bytes::Buffer, bytes::BufferError> encode(Format format,bool run,bool 
     let usize prefix=bytes::append(ref mut output,if(v2(format)){
         b"{\"schema\":\"browniec.result/v2\",\"profile\":"
     }else{b"{\"schema\":\"browniec.result/v1\",\"profile\":"})?;
-    let usize header = bytes::append(ref mut output, if (arrays == 8) {
+    let usize header = bytes::append(ref mut output, if (arrays == 9) {
+        b"\"brownie.m2-tagged/1\",\"command\":"
+    } else if (arrays == 8) {
         b"\"brownie.m2-reference/1\",\"command\":"
     } else if (arrays == 7) {
         b"\"brownie.m2-struct-nested/1\",\"command\":"

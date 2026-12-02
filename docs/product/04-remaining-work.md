@@ -730,7 +730,7 @@ below cover prose obligations beyond this feature list as well.
 | single_parameter_borrow_returns | Retained shared-byte results and standalone file check/run/inspect for array-backed mutable or non-byte scalar slice returns. Wider project, image and host composition remains open. | B01-B04 |
 | array_views | Narrow scalar views | B02-B05 |
 | half_open_slices | Narrow scalar ranges | B04, B05 |
-| option_result | Public i32/bool payloads at depth one; private nested/wide/Buffer wrappers execute. General source/public composition remains | L05 |
+| option_result | Standalone files admit wide scalar wrappers through the typed verifier and VM. The legacy profile keeps i32/bool tags. General aggregate, Buffer, nested and project composition remains. | L05 |
 | result_propagation | Public narrow Result and accepted M1 Option extension; private nested/wide/Buffer success and failure paths preserve typed cleanup. General/public composition remains | L05, L06 |
 | exhaustive_shallow_switch | Narrow | L05, V01 |
 | result_is_ok | True for existing public scalar/tagged Result | L06 |

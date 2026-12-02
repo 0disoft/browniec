@@ -1,0 +1,66 @@
+"""Exercise standalone tagged values and legacy routing through a built CLI."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', type=Path, required=True)
+    exe = parser.parse_args().exe.resolve(strict=True)
+    typed = 'brownie.m2-tagged/1'
+    version = json.loads(subprocess.check_output([str(exe), '--version', '--json']))
+    assert version['standalone_wide_scalar_tags'] is True
+    with TemporaryDirectory() as directory:
+        source = Path(directory) / 'main.brc'
+
+        def invoke(command, flags, code, profile=None, value=None, error=None):
+            args = [str(exe), command, str(source), *flags, '--json']
+            result = subprocess.run(args, capture_output=True, timeout=30)
+            assert result.returncode == code and not result.stderr, (args, result)
+            report = json.loads(result.stdout)
+            if profile is not None:
+                assert report['profile'] == profile, report
+            if value is not None:
+                assert report['return_i32'] == value, report
+            assert (report['error']['kind'] if report['error'] else None) == error, report
+
+        def accepted(program, value=42):
+            source.write_bytes(('module main;' + program).encode())
+            invoke('check', [], 0, typed)
+            invoke('run', ['--fuel', '16000000'], 0, typed, value)
+            invoke('inspect', ['--limits'], 0, typed)
+
+        for scalar, literal in [('i64', '-9223372036854775808'), ('i64', '9223372036854775807'),
+                                ('usize', '18446744073709551615'), ('u32', '4294967295'), ('u8', '255')]:
+            accepted(f'fn Option<{scalar}> wrap({scalar} n){{return .some(n);}}'
+                     f'fn i32 main(){{let o=wrap({literal});switch(o){{case .some(n):{{'
+                     f'if(n=={literal}){{return 42;}}return 0;}}case .none:{{return 1;}}}}}}')
+        accepted('fn Result<i64,bool> pass(Result<i64,bool> r){return r;}'
+                 'fn i32 main(){let Result<i64,bool> r=.ok(9000000000);switch(pass(r)){'
+                 'case .ok(n):{if(n==9000000000){return 42;}return 1;}case .err(_):{return 0;}}}')
+        accepted('fn i32 main(){let Result<bool,u32> r=.err(4294967295);switch(r){'
+                 'case .err(n):{if(n==4294967295){return 42;}return 1;}case .ok(_):{return 0;}}}')
+        accepted('fn i32 unwrap(Option<i64> o){switch(o){case .none:{return 42;}case .some(_):{return 0;}}}'
+                 'fn i32 main(){return unwrap(.none);}')
+        invoke('run', ['--fuel', '1'], 5, typed, error='fuel')
+
+        for program, error in [
+            ('let Option<i64> o=.some(true);', 'type'),
+            ('let Result<i64,bool> r=.ok(12);', 'must_use_result'),
+            ('let Option<i64> o=.none;let Buffer b=bytes::empty();', 'type'),
+        ]:
+            source.write_bytes(('module main;fn i32 main(){' + program + 'return 42;}').encode())
+            invoke('check', [], 3, error=error)
+            invoke('run', ['--fuel', '16000000'], 3, error=error)
+
+        source.write_bytes(b'module main;/* fn Option<i64> f */fn i32 main(){'
+                           b'let Result<i32,i32> unused=.err(0);return 42;}')
+        invoke('run', [], 0, 'brownie.m1-scalar/1', 42)
+    print('PASS: standalone tagged CLI contracts')
+
+
+if __name__ == '__main__':
+    main()

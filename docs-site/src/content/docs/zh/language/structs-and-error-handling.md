@@ -51,7 +51,7 @@ fn Answer make_answer(i32 v) {
 - <strong>`Option<T>`</strong>：`.some(value)` 或 `.none`
 - <strong>`Result<T, E>`</strong>：`.ok(value)` 或 `.err(error)`
 
-当预期的返回类型或变量类型已知时，可以省略类型前缀，直接写 `.some(77)` 或 `.err(false)`。（在当前公开 CLI 中，`Option<T>` 和 `Result<T, E>` 的类型参数支持 `i32` 与 `bool`。）
+当预期的返回类型或变量类型已知时，可以省略类型前缀，直接写 `.some(77)` 或 `.err(false)`。单文件的 `check` 和 `run` 也支持将 `i64`、`u8`、`u32` 和 `usize` 用作值或错误类型。运行这类程序时可使用 `--fuel 16000000`。
 
 ## 3. 使用 `?` 简洁传播错误
 

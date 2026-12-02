@@ -7,6 +7,8 @@ import program_image as programs;
 import static_call_ir as calls;
 import static_image as images;
 import source_features as features;
+import standalone_tags as wide_tags;
+import value_program as values;
 import cli_input as input;
 import lexer as lexer;
 import errors as errors;
@@ -27,6 +29,7 @@ fn Result<usize,Error> number(ref mut bytes::Buffer out,usize value){
     return switch(bytes::append_usize(out,value)){case .ok(n):{.ok(n)}case .err(_):{.err(.Allocation)}};
 }
 fn ref u8[] profile(u8 kind){
+    if(kind==9){return b"brownie.m2-tagged/1";}
     if(kind==8){return b"brownie.m2-reference/1";}if(kind==7){return b"brownie.m2-struct-nested/1";}
     if(kind==6){return b"brownie.m2-struct-copy/1";}if(kind==5){return b"brownie.m2-struct-write/1";}
     if(kind==4){return b"brownie.m2-struct-read/1";}if(kind==3){return b"brownie.m2-array-copy/1";}
@@ -176,6 +179,11 @@ pub fn i32 cli(){
     if(!ir_seen && !(limits && json)){return failure(json,limits,errors::make(10,0));}
     let input::Source source=switch(input::read_source(2)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
     let ref u8[] all=ref source.data;let ref u8[] selected=all[..source.length];
+    let bool tagged=switch(wide_tags::selected(selected)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
+    if(tagged){
+        let program=switch(wide_tags::compile(selected)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
+        return show(ref values::code(ref program).body,9,0,selected.len,json,limits);
+    }
     let bool image=switch(features::retained(selected)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
     if(!image){return legacy(selected,json,limits);}
     let bool array_result=switch(features::array_return(selected)){

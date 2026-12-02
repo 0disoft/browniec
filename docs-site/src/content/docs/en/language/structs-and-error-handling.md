@@ -51,7 +51,7 @@ While custom `enum` declarations are not in Brownie C, the built-in tagged wrapp
 - **`Option<T>`**: `.some(value)` or `.none`
 - **`Result<T, E>`**: `.ok(value)` or `.err(error)`
 
-When the expected return or variable type is known, omit the prefix and write `.some(77)` or `.err(false)`. (In the current public CLI, `Option<T>` and `Result<T, E>` type parameters support `i32` and `bool`.)
+When the expected return or variable type is known, omit the prefix and write `.some(77)` or `.err(false)`. Single-file `check` and `run` also support `i64`, `u8`, `u32` and `usize` payloads and error values. Use `--fuel 16000000` when running a wide tagged value.
 
 ## 3. Clean Error Propagation with `?`
 
