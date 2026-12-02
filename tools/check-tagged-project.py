@@ -58,6 +58,15 @@ def main():
         app.write_bytes(b'module app;pub fn i32 start(){var Buffer b=bytes::empty();'
                         b'_ = brownie::bytes::push(ref mut b,42);return bytes::read(ref b,0) as i32;}')
         assert invoke('run', 0, '--fuel', '16000000')['return_i32'] == 42
+        app.write_bytes(b'module app;import points as m;pub fn i32 start(ref u8[] data){'
+                        b'switch(m::choose(ref data)){case .ok(a):{return a[0];}case .err(_):{return 77;}}}')
+        helper.write_bytes(b'module points;pub fn Result<i32[1],bool> choose(ref u8[] b){'
+                           b'if(b.len==0){return .err(true);}return .ok([b[0] as i32]);}')
+        invoke('check', 0, '--entry-input')
+        data = root / 'input.bin'
+        for raw, expected in [(b'', 77), (b'\xff', 255)]:
+            data.write_bytes(raw)
+            assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
         print('PASS: qualified Result, nominal identity, private export and member diagnostics')
 
 

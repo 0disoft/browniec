@@ -3,7 +3,7 @@ import cells as cells;
 import struct_locate_work as record_names;
 import struct_source as structs;
 import source_context as scopes;
-import module_entry as entries;
+import module_index as modules;
 
 import value_ir as values;
 import value_properties as properties;
@@ -1737,12 +1737,13 @@ pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] sourc
     let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,input,true);
     return publish_candidate(ref unit,lowered);
 }
-pub fn Result<values::Program,errors::Error> compile_project(ref scopes::Input input,ref entries::Entry entry,bool allocation_errors){
+pub fn Result<values::Program,errors::Error> compile_project(ref scopes::Input input,ref modules::Index index,usize selected,bool has_input,bool allocation_errors){
     let ref u8[] source=ref input.data[..input.used];
     var values::Program unit=empty_candidate();
     {let structs::Table records=structs::scan_scoped(source,ref input.context)?;unit.catalog.records=records.layouts;}
-    var signatures::Table table=signatures::scan_index_types(source,ref input.context,entries::index(entry),
-        entries::selected(entry),true,true,ref mut unit.catalog)?;
+    var signatures::Table table=signatures::scan_index_types(source,ref input.context,index,
+        selected,true,true,ref mut unit.catalog)?;
+    table.value_input=has_input;
     var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
     let Result<usize,errors::Error> result=lower_table(ref mut meter,source,ref mut unit,ref mut table,allocation_errors,true);
     return publish_candidate(ref unit,result);

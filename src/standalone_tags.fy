@@ -91,10 +91,9 @@ pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,boo
 }
 
 pub fn Result<bool,diagnostics::Error> selected_project(ref entries::Entry entry){
-    return project_feature(entry,false);
+    return project_feature(entries::index(entry),false);
 }
-fn Result<bool,diagnostics::Error> project_feature(ref entries::Entry entry,bool buffer_only){
-    let ref modules::Index index=entries::index(entry);
+pub fn Result<bool,diagnostics::Error> project_feature(ref modules::Index index,bool buffer_only){
     let ref sources::Snapshot snapshot=modules::snapshot(index);
     var bool[16] bytes_import=[false;16];var bool[16] brownie_import=[false;16];var usize row=0;
     while(row<modules::import_count(index)){
@@ -120,15 +119,17 @@ fn Result<bool,diagnostics::Error> project_feature(ref entries::Entry entry,bool
     return .ok(false);
 }
 pub fn Result<programs::Program,diagnostics::Error> compile_project(ref entries::Entry entry){
-    let ref modules::Index index=entries::index(entry);
+    return compile_index(entries::index(entry),entries::selected(entry),false);
+}
+pub fn Result<programs::Program,diagnostics::Error> compile_index(ref modules::Index index,usize selected,bool has_input){
     let scopes::Input combined=switch(scopes::collect(index)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}
     };
-    let bool buffers=project_feature(entry,true)?;
-    let values::Program unit=switch(source_compiler::compile_project(ref combined,entry,buffers)){
+    let bool buffers=project_feature(index,true)?;
+    let values::Program unit=switch(source_compiler::compile_project(ref combined,index,selected,has_input,buffers)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
     };
-    return switch(programs::retain(ref unit)){
+    return switch(programs::retain_entry(ref unit,has_input)){
         case .ok(p):{.ok(p)}case .err(e):{.err(diagnostics::map(modules::snapshot(index),e.code,16))}
     };
 }

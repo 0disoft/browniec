@@ -159,6 +159,27 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
     let input_entries::InputEntry entry=switch(binding::select_input(ref project.metadata,sources::duplicate(snapshot))){
         case .ok(v):{v}case .err(e):{return binding_failure(format,run,snapshot,e);}
     };
+    let ref modules::Index index=input_entries::index(ref entry);
+    let bool tagged=switch(tags::project_feature(index,false)){
+        case .ok(v):{v}case .err(e):{return render::project_failure(format,run,e.code,snapshot,e.at,0);}
+    };
+    if(tagged){
+        let program=switch(tags::compile_index(index,input_entries::selected(ref entry),true)){
+            case .ok(v):{v}case .err(e):{return render::project_failure(format,run,e.code,snapshot,e.at,0);}
+        };
+        if(show_sources){return source_manifest::publish(ref project.metadata,snapshot);}
+        if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),9);}
+        let input::Snapshot payload=switch(binary::read(selection)){
+            case .ok(v):{v}case .err(e):{return failure(format,true,e,9);}
+        };
+        return switch(tags::run_input(ref program,input::view(ref payload),fuel)){
+            case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
+            case .err(e):{
+                let at=if(e.location==0){diagnostics::map(snapshot,e,16).at}else{sources::no_source()};
+                render::project_failure(format,true,e,snapshot,at,9)
+            }
+        };
+    }
     let input_programs::Program program=switch(input_programs::compile(entry,images::metadata_charge()+images::byte_limit())){
         case .ok(v):{v}case .err(e):{return render::project_failure(format,run,e.code,snapshot,e.at,0);}
     };
