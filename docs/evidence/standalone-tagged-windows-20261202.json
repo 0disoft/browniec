@@ -1,0 +1,58 @@
+{
+  "implementationCommit": "ab225f74720166b85dd11c1575296f0baf39decf",
+  "platform": "windows/amd64",
+  "compilerSha256": "13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab",
+  "profiles": {
+    "development": {
+      "cliSha256": "7f205a6c0e538502c4c9666ee192f2152cfd1772e318ad268b96699fc2b35774",
+      "taggedCommands": {
+        "check": 35,
+        "run": 36,
+        "inspect": 21
+      },
+      "taggedSourceCount": 38,
+      "referenceCommands": 102,
+      "referenceSourceCount": 45
+    },
+    "release": {
+      "cliSha256": "02f5e9b4af807fd1a821737876ca67cfecfb19954c1c0cebb3cb7248af434fd9",
+      "taggedCommands": {
+        "check": 35,
+        "run": 36,
+        "inspect": 21
+      },
+      "taggedSourceCount": 38,
+      "referenceCommands": 102,
+      "referenceSourceCount": 45
+    }
+  },
+  "taggedOutcomes": {
+    "success": 64,
+    "fuel": 1,
+    "bounds": 1,
+    "type": 13,
+    "must_use_result": 10,
+    "compile_limit": 2,
+    "array_limit": 1
+  },
+  "taggedChecksDigest": "0bee74bad44258a736b73ec7dfcfeb7f52d1b62d4cc27c44f6f55dbba6f0030b",
+  "allocationProbe": {
+    "profiles": [
+      "/Od",
+      "/O2"
+    ],
+    "operations": [
+      "reserve",
+      "copy"
+    ],
+    "controlReturn": 77,
+    "allocationFailureReturn": 42,
+    "injectedFailuresPerOperation": 1
+  },
+  "originalPackage": {
+    "sha256": "9786d2d2a0d0cd9048a47d17f6fd5c4574cdbcaeec00d17570602fa541b7dc5e",
+    "knownCaseCount": 32,
+    "directlyMatched": 0,
+    "unverified": 32
+  }
+}

@@ -1,5 +1,6 @@
 """Exercise standalone tagged values and legacy routing through a built CLI."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import subprocess
@@ -9,7 +10,10 @@ from tempfile import TemporaryDirectory
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
-    exe = parser.parse_args().exe.resolve(strict=True)
+    parser.add_argument('--receipt', type=Path, help='Write observed checks and guest source hashes as JSON')
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
+    checks = []
     typed = 'brownie.m2-tagged/1'
     version = json.loads(subprocess.check_output([str(exe), '--version', '--json']))
     assert version['standalone_wide_scalar_tags'] is True
@@ -28,6 +32,8 @@ def main():
             if value is not None:
                 assert report['return_i32'] == value, report
             assert (report['error']['kind'] if report['error'] else None) == error, report
+            checks.append(dict(sourceSha256=sha256(source.read_bytes()).hexdigest(), command=command,
+                               flags=flags, exit=code, profile=report['profile'], value=value, error=error))
 
         def accepted(program, value=42):
             source.write_bytes(('module main;' + program).encode())
@@ -121,7 +127,12 @@ def main():
         source.write_bytes(b'module main;/* fn Option<i64> f */fn i32 main(){'
                            b'let Result<i32,i32> unused=.err(0);return 42;}')
         invoke('run', [], 0, 'brownie.m1-scalar/1', 42)
-    print('PASS: standalone tagged CLI contracts')
+    if args.receipt:
+        args.receipt.parent.mkdir(parents=True, exist_ok=True)
+        args.receipt.write_text(json.dumps(dict(exeSha256=sha256(exe.read_bytes()).hexdigest(),
+                                                checks=checks), indent=2) + '\n', encoding='utf-8')
+    distinct = len({row['sourceSha256'] for row in checks})
+    print(f'PASS: {len(checks)} standalone tagged CLI checks on {distinct} sources')
 
 
 if __name__ == '__main__':

@@ -1,0 +1,34 @@
+# Standalone tagged-value conformance, 2026-12-02
+
+Windows development and release each passed 92 tagged CLI checks on 38
+source programs. Each build also passed the 102 reference CLI checks on
+45 sources. The tagged suite produced identical normalized outcomes in
+both builds. [Recorded executable identities and outcomes](../evidence/standalone-tagged-windows-20261202.json).
+
+| Design obligation | Executed case | Result |
+| --- | --- | --- |
+| Fixed scalar arrays in Option | Return `.some([10,20])`, extract the payload and read element 1; also run `.none` and a repeated bool initializer. Check length, type and index errors. | Returned 20; invalid constructors failed at check time and an out-of-range read failed at run time. |
+| Arrays in either Result arm | Pass an array success through a function and return an array error from another. Modify a mutable copy after unpacking. | Both arms executed; the source retained its elements. |
+| Plain and nested nominal records | Construct a record with reordered fields, pass a nested record through a Result error and read its child field. Supply a same-shape record with a different name. | Both field projections returned the expected values; the nominal mismatch was rejected. |
+| Result handling | Leave an array result unhandled, overwrite it, exit early with a pending record result, or ignore a parameter in a helper. Handle a value before replacement. Run the legacy scalar control. | New-profile cases reported `must_use_result` on the unhandled paths. The handled and legacy controls ran successfully. |
+| Buffer ownership and errors | Move a Buffer through a Result, copy it, attempt a second move, supply a numeric error, or exceed the per-object limit. | Valid returned data survived; the compiler rejected the second move and numeric error. The quota breach remained a run error. |
+| Allocator failure and rollback | In a native test image, deny one real SDK allocation during reserve and one during copy, with successful controls. | Both /Od and /O2 took the guest AllocError arm and read back the original length and byte. |
+
+The [CLI suite](../../tools/check-standalone-tags.py) records source hashes,
+command flags and observed exits with `--receipt FILE`. The
+[allocation fixture](../../tools/verify-standalone-alloc-error.py) exercises
+the same standalone compiler and execution path with a test-only allocator.
+
+## Status of the 32 original cases
+
+The [design baseline](../design-baseline.md#source-provenance) identifies the
+v0.3.0 archive by SHA-256 and records 32 acceptance cases and 29 examples.
+The original case inputs, expected outcomes and policy/entry envelopes were
+unavailable for this audit. The retained ABI, catalog and policy extracts
+cover individual contracts. They do not supply the original 32-case corpus.
+
+**Directly matched: 0. Unverified against the originals: 32.** The executed
+cases above establish the listed standalone behaviors. They cannot establish
+which numbered original cases pass, fail or require further implementation.
+V01 remains open. Project, isolated-worker and embedding admission are
+outside this standalone test matrix.
