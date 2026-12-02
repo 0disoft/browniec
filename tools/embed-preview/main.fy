@@ -4,6 +4,7 @@ import abi_bootstrap as abi;
 import module_entry as entries;
 import module_index as modules;
 import runtime_engine as engine;
+import standalone_tags as tags;
 import source_snapshot as sources;
 import source_error as diagnostics;
 import errors as errors;
@@ -100,6 +101,16 @@ fn Result<Compiled,engine::Error> compile(ref mut engine::Engine owner,ptr void 
         let entries::Entry selected=switch(entries::select_i32(index,module_name,function_name)){
             case .ok(v):{v}case .err(e):{return .err(binding_failure(e));}
         };
+        let bool tagged=switch(tags::selected_project(ref selected)){
+            case .ok(v):{v}case .err(e):{return .err(engine::Error{.status=4,.diagnostic=e});}
+        };
+        if(tagged){
+            let proved=switch(tags::compile_project(ref selected)){
+                case .ok(v):{v}case .err(e):{return .err(engine::Error{.status=if(e.code.kind==15){6}else{4},.diagnostic=e});}
+            };
+            let usize id=engine::retain_values(owner,proved)?;
+            return .ok(Compiled{.program=id,.accepts_input=false,.emits=false});
+        }
         engine::compile_output(owner,selected,image_limit)?
     };
     let engine::PreviewEntry profile=switch(engine::preview_entry(owner,program)){
@@ -114,8 +125,10 @@ fn Result<Compiled,engine::Error> compile(ref mut engine::Engine owner,ptr void 
 }
 
 fn Result<usize,engine::Error> instance(ref mut engine::Engine owner,usize program,usize fuel){
-    let usize run=engine::create_output_instance(owner,program,fuel,0,false)?;
-    return switch(engine::prepare_instance(owner,run)){
+    let bool typed=engine::has_value_program(owner,program)?;
+    let usize run=if(typed){engine::create_instance(owner,program,fuel)?}else{engine::create_output_instance(owner,program,fuel,0,false)?};
+    let prepared=if(typed){engine::prepare_value_instance(owner,run,1048576)}else{engine::prepare_instance(owner,run)};
+    return switch(prepared){
         case .ok(_):{.ok(run)}
         case .err(e):{
             let usize removed=engine::destroy_instance(owner,run)?;

@@ -1394,6 +1394,21 @@ static void revision_two_large_host_reply(void){
     assert(bc_engine_destroy(engine)==BC_OK);
 }
 
+static void tagged_record_entry(bc_handle engine){
+    const uint8_t source[]="module main;struct P{i32 x;}pub fn i32 main(){"
+        "let Result<P,bool> r=.ok(P{.x=42});switch(r){case .ok(p):{return p.x;}case .err(_):{return 0;}}}";
+    bc_handle program=0,instance=0;
+    assert(bc_preview_compile(engine,(bc_slice){source,sizeof(source)-1},&program)==BC_OK);
+    assert(bc_preview_instance_create(engine,program,4000000,&instance)==BC_OK);
+    bc_preview_event returned=finish(instance,1);
+    assert(returned.kind==BC_PREVIEW_DONE && returned.return_i32==42 && returned.fuel_used>0);
+    assert(bc_preview_instance_destroy(instance)==BC_OK);
+    assert(bc_preview_instance_create(engine,program,returned.fuel_used-1,&instance)==BC_OK);
+    bc_preview_event trap=finish(instance,64);
+    assert(trap.kind==BC_PREVIEW_TRAP && trap.diagnostic_code==8);
+    assert(bc_preview_instance_destroy(instance)==BC_OK);
+    assert(bc_preview_program_release(engine,program)==BC_OK);
+}
 int main(void){
     uint8_t text[]="module main; fn i32 inc(i32 n){return n+1;} "
         "pub fn i32 main(){var i32 n=70;while(n<77){n=inc(n);}return n;}";
@@ -1403,6 +1418,7 @@ int main(void){
     assert(bc_preview_engine_create(0,&unchanged)==BC_ABI_MISMATCH && unchanged==UINT64_MAX);
     assert(bc_preview_engine_create(BC_PREVIEW_REVISION,&engine)==BC_OK);
     assert(bc_preview_engine_create(BC_PREVIEW_REVISION,&other)==BC_OK);
+    tagged_record_entry(engine);
     assert(bc_preview_compile(engine,(bc_slice){invalid,sizeof(invalid)-1},&unchanged)==BC_COMPILE_ERROR);
     assert(unchanged==UINT64_MAX);
     assert(bc_preview_compile(engine,(bc_slice){text,sizeof(text)-1},&program)==BC_OK);

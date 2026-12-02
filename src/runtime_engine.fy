@@ -979,6 +979,14 @@ pub fn Result<bool,Error> host_program_emits(ref Engine e,usize id){
 // Trusted embedding can reuse the output Machine for its resumable dispatcher.
 // The embedding profile advertises the retained proof's capabilities.
 pub struct PreviewEntry { bool accepts_input; bool emits; }
+pub fn Result<bool,Error> has_value_program(ref Engine e,usize id){
+    let u32 status=unsafe{control_access_raw(e as ptr void)};
+    if(status!=0){return .err(error(status));}
+    let usize pi=switch(program_index(ref e.programs,id,true)){
+        case .ok(v):{v}case .err(s):{return .err(error(s));}
+    };
+    return .ok(value_programs::present(ref vec::at<Program>(ref e.programs,pi).values));
+}
 pub fn Result<PreviewEntry,Error> preview_entry(ref Engine e,usize id){
     let u32 status=unsafe{control_access_raw(e as ptr void)};
     if(status!=0){return .err(error(status));}
