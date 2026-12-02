@@ -825,6 +825,12 @@ reference, runtime, host, isolation and delivery inventory below.
 | L06 | Public scalar/tagged Result supports `.is_ok` and `_ = EXPR;`; their flags are true. Private [non-consuming predicates](../engineering/value-predicates.md) and [typed propagation](../engineering/value-propagation.md) now support wide/resource wrappers, exact Result errors, nested success payloads and early anonymous/lexical cleanup. Preserve the accepted M1 Option propagation extension. The private [Result obligation successor](../engineering/value-must-use.md) now diagnoses unused bindings/parameters, overwrite and early exits independently of copyability. Finish public typed composition and complete L06 validation before `must_use_result` becomes true. Full L06 remains open. |
 | L07 | Implemented at `5bb055b`: leading BOM, LF/CRLF, rejection of lone CR/raw NUL, nested block comments and raw byte spans. Five focused interpreter groups and 36 native CLI cases passed. See [lexical compatibility](../engineering/lexical-compatibility.md). |
 
+The [tagged entry-point checks](../engineering/standalone-tagged-conformance.md#tagged-entry-points-and-execution)
+cover record field writes, read-only calls with unpacked records and fixed arrays,
+single-file byte input, ordinary projects, Windows managed workers and the trusted
+C preview entry. General mutable aggregate references, references returned from
+these new parameters and typed admission through configured project policies remain open.
+
 ## Borrowed results and general references
 
 | ID | Work and completion condition |

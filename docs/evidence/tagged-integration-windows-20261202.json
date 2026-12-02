@@ -1,0 +1,65 @@
+{
+  "platform": "windows/amd64",
+  "implementationCommit": "14a282779006be093076bb1d3ac2c8e7f2b4d439",
+  "compilerSha256": "13f32b5ffc77b38b34d91eacee465e95dbfe569d9eff3344351d3148fd1e87ab",
+  "profiles": {
+    "development": {
+      "cliSha256": "78d3c9217b37528908b67372758ca07567c7cf0fd36a92dce97dfd819dbf1fca",
+      "taggedChecks": 117,
+      "taggedSources": 49,
+      "normalizedCheckSha256": "aea59cdb2ba4d6e4035d40ecb3ff7d1a5bfadbb5b6631fceb85989c1230fa5ef",
+      "referenceChecks": 102,
+      "referenceSources": 45,
+      "projectChecks": "passed including managed worker",
+      "previewDllSha256": "dbd0a448101ac03af817d8e6fe706fb410accebe6aa48ec1080434a8391c8fa0",
+      "nativePreviewHost": "passed"
+    },
+    "release": {
+      "cliSha256": "d84c1ca0c971633be1f0a0bbb7b79d7d80d9fe99dcd65b3f93dffcdc62d4f5d5",
+      "taggedChecks": 117,
+      "taggedSources": 49,
+      "normalizedCheckSha256": "aea59cdb2ba4d6e4035d40ecb3ff7d1a5bfadbb5b6631fceb85989c1230fa5ef",
+      "referenceChecks": 102,
+      "referenceSources": 45,
+      "projectChecks": "passed including managed worker",
+      "previewDllSha256": "a5ed7aae84ade0e3f0e7c12037c5a4286c976cbd16193be2e5d1c373f15280f4",
+      "nativePreviewHost": "passed"
+    }
+  },
+  "commands": [
+    "python tools/check-standalone-tags.py --exe EXE --isolated --receipt TAGS.json",
+    "python tools/check-reference-cli.py --exe EXE --output DIRECTORY",
+    "python tools/check-tagged-project.py --exe EXE --isolated",
+    "python tools/verify-standalone-alloc-error.py --engine",
+    "python tools/verify-standalone-alloc-error.py",
+    "python tools/verify-restricted-worker.py",
+    "python tools/build-embed-preview.py --profile all"
+  ],
+  "engineFixture": {
+    "commit": "9e09cc08",
+    "profiles": [
+      "/Od",
+      "/O2"
+    ],
+    "success": 77,
+    "onSdkAllocationFailure": 42,
+    "fuelDiagnostic": 8,
+    "cancelled": true,
+    "liveSdkAllocationsAfterDestroy": 0
+  },
+  "workerBroker": {
+    "profiles": [
+      "/Od",
+      "/O2"
+    ],
+    "headerMutationsRejectedPerProfile": 48,
+    "ordinaryBrokerSessionsPerProfile": 6,
+    "publicationGate": "passed"
+  },
+  "scope": [
+    "The trusted C entry exercised here is bc_preview_compile. Configured revision-2 tagged admission remains open.",
+    "Two earlier managed worker checks hit their session deadline. Subsequent public runs passed with the same limits.",
+    "Repository-wide Fairy test discovery encountered E4503 in tests/m2/slice_result_execution.fy. Both worker_scalar_result tests passed in a source mirror with the selected fixture.",
+    "Original v0.3.0 acceptance corpus unavailable."
+  ]
+}

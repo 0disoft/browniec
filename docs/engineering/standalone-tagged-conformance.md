@@ -1,6 +1,6 @@
 # Standalone tagged-value conformance, 2026-12-02
 
-Windows development and release each passed 92 tagged CLI checks on 38
+The initial Windows development and release builds each passed 92 tagged CLI checks on 38
 source programs. Each build also passed the 102 reference CLI checks on
 45 sources. The tagged suite produced identical normalized outcomes in
 both builds. [Recorded executable identities and outcomes](../evidence/standalone-tagged-windows-20261202.json).
@@ -19,6 +19,29 @@ command flags and observed exits with `--receipt FILE`. The
 [allocation fixture](../../tools/verify-standalone-alloc-error.py) exercises
 the same standalone compiler and execution path with a test-only allocator.
 
+## Tagged entry points and execution
+
+| Entry point | Contract and verification |
+| --- | --- |
+| Single-file records | An unpacked plain record can be copied to a `var`. Field assignment supports scalar fields and nested paths. Integer compound assignment reads the old field before evaluating the right-hand side. Writes to the copy preserve the original. |
+| Shared aggregate parameters | `fn i32 read(ref P p)` and `fn i32 read(ref i32[2] a)` accept immutable named payloads with matching nominal identity or exact array shape. The call captures the plain value for its duration. The formal is read-only. Returning a reference to a local payload is rejected. |
+| Single-file input | `check SOURCE --entry-input` verifies the byte-input entry signature. `run SOURCE --input FILE` and `run SOURCE --stdin` bind bytes to `main(ref u8[] p)`. Empty and nonempty payloads exercise opposite arms of the same Result. |
+| Projects | A public zero-argument i32 entry can consume an imported `Result<Point,AllocError>`. The module index resolves aliases, private declarations and nominal record types. Source diagnostics identify the original member and byte offset. A module imported as `bytes` keeps its ordinary function namespace. |
+| Engine lifecycle | The allocator fixture runs five Instances from one retained Program. It checks successful reserve, Fuel exhaustion, cancellation after backing allocation, a denied SDK allocation handled in the guest, and successful reuse. Each terminal path releases the Instance charge. SDK live allocations reach zero after destruction. |
+| Windows worker | Ordinary single-file programs and projects with empty requirements can select the tagged profile inside the managed AppContainer. The broker transports profile 9 with the result. The worker and ordinary CLI agree on successful values, Fuel failure and compile diagnostics for the exercised sources. |
+| Trusted C preview | `bc_preview_compile` admits a tagged public `main` through the module index. The C host creates and steps an Instance, observes result 42, then checks a Fuel trap from a second Instance of the same Program. Configured revision-2 admission has its own compiler and policy checks. |
+
+The [tagged CLI checks](../../tools/check-standalone-tags.py) accept
+`--isolated` to include single-file workers. The
+[project checks](../../tools/check-tagged-project.py) exercise imports, visibility,
+source locations and managed project execution. Use
+`python tools/verify-standalone-alloc-error.py --engine` for the Engine
+lifecycle fixture and `python tools/build-embed-preview.py --profile all`
+for both DLL builds and their native C hosts. The
+[Windows integration receipt](../evidence/tagged-integration-windows-20261202.json)
+records the final CLI and DLL identities and the scope of each check.
+
+
 ## Status of the 32 original cases
 
 The [design baseline](../design-baseline.md#source-provenance) identifies the
@@ -30,5 +53,4 @@ cover individual contracts. They do not supply the original 32-case corpus.
 **Directly matched: 0. Unverified against the originals: 32.** The executed
 cases above establish the listed standalone behaviors. They cannot establish
 which numbered original cases pass, fail or require further implementation.
-V01 remains open. Project, isolated-worker and embedding admission are
-outside this standalone test matrix.
+V01 remains open.

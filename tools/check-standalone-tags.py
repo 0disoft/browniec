@@ -23,9 +23,9 @@ def main():
     with TemporaryDirectory() as directory:
         source = Path(directory) / 'main.brc'
 
-        def invoke(command, flags, code, profile=None, value=None, error=None):
+        def invoke(command, flags, code, profile=None, value=None, error=None, stdin=None):
             args = [str(exe), command, str(source), *flags, '--json']
-            result = subprocess.run(args, capture_output=True, timeout=30)
+            result = subprocess.run(args, input=stdin, capture_output=True, timeout=30)
             assert result.returncode == code and not result.stderr, (args, result)
             report = json.loads(result.stdout)
             if profile is not None:
@@ -33,8 +33,17 @@ def main():
             if value is not None:
                 assert report['return_i32'] == value, report
             assert (report['error']['kind'] if report['error'] else None) == error, report
-            checks.append(dict(sourceSha256=sha256(source.read_bytes()).hexdigest(), command=command,
-                               flags=flags, exit=code, profile=report['profile'], value=value, error=error))
+            recorded_flags = list(flags)
+            data = stdin
+            if '--input' in flags:
+                i = flags.index('--input') + 1
+                data = Path(flags[i]).read_bytes()
+                recorded_flags[i] = 'input.bin'
+            row = dict(sourceSha256=sha256(source.read_bytes()).hexdigest(), command=command,
+                       flags=recorded_flags, exit=code, profile=report['profile'], value=value, error=error)
+            if data is not None:
+                row['inputSha256'] = sha256(data).hexdigest()
+            checks.append(row)
 
         def accepted(program, value=42):
             source.write_bytes(('module main;' + program).encode())
@@ -48,14 +57,13 @@ def main():
         accepted('fn i32 read(ref i32[2] a){return a[1];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,42]);switch(o){'
                  'case .some(a):{return read(ref a);}case .none:{return 0;}}}')
-        for program in [
-            'fn i32 read(ref P p){p.x=0;return p.x;}fn i32 main(){let Option<P> o=.none;return 0;}',
-            'fn ref P leak(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return ref p;}case .none:{return ref P{.x=0};}}}fn i32 main(){return 0;}',
-            'fn i32 read(ref P p){return p.x;}fn i32 main(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return read(p);}case .none:{return 0;}}}',
+        for program, error in [
+            ('fn i32 read(ref P p){p.x=0;return p.x;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),
+            ('fn ref P leak(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return ref p;}case .none:{return ref P{.x=0};}}}fn i32 main(){return 0;}', 'type'),
+            ('fn i32 read(ref P p){return p.x;}fn i32 main(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return read(p);}case .none:{return 0;}}}', 'syntax'),
         ]:
             source.write_bytes(('module main;struct P{i32 x;}' + program).encode())
-            result = subprocess.run([exe, 'check', source, '--json'], capture_output=True, timeout=30)
-            assert result.returncode == 3 and json.loads(result.stdout)['error']['kind'] in ('type', 'syntax'), result
+            invoke('check', [], 3, error=error)
         source.write_bytes(b'module main;fn Result<i32[1],bool> choose(ref u8[] p){'
                            b'if(p.len==0){return .err(true);}return .ok([p[0] as i32]);}'
                            b'fn i32 main(ref u8[] p){switch(choose(ref p)){case .ok(a):{return a[0];}case .err(_):{return 77;}}}')
@@ -64,6 +72,7 @@ def main():
         for data, expected in [(b'', 77), (b'*', 42)]:
             payload.write_bytes(data)
             invoke('run', ['--input', str(payload), '--fuel', '16000000'], 0, typed, expected)
+        invoke('run', ['--stdin', '--fuel', '16000000'], 0, typed, 255, stdin=b'\xff')
         invoke('run', ['--input', str(payload), '--fuel', '1'], 5, typed, error='fuel')
         if args.isolated:
             source.write_bytes(b'module main;struct P{i32 x;}fn i32 main(){let Option<P> o=.some(P{.x=42});'
