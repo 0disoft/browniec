@@ -51,6 +51,11 @@ The entry point still returns i32. The version field for this file-based
 path is `standalone_array_slice_results`. Project, input, isolated and
 embedding paths have their own admission rules.
 
+The file CLI regression runs all six scalar element types with both
+access modes. Each case checks the returned window, then accesses the
+original array after the loan ends. Windows development and release each
+passed the 102 checks in `tools/check-reference-cli.py` on 45 sources.
+
 The result profile `brownie.m2-reference/1` identifies the retained execution
 path. Version JSON adds `reference_profile`, `byte_literals`, `text_literals`,
 `immutable_byte_views`, `shared_byte_parameters` and `shared_byte_results`.

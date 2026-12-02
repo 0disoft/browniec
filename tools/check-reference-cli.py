@@ -174,6 +174,20 @@ def main():
     rejected('escalated-result',
              'module main;fn ref mut i32[] bad(ref i32[] p){return ref mut p;}fn i32 main(){return 0;}',
              lifetime)
+    for element in ['bool', 'u8', 'i32', 'i64', 'u32', 'usize']:
+        initial, changed = ('false', 'true') if element == 'bool' else ('0', '42')
+        for mutable in [False, True]:
+            borrow = 'ref mut' if mutable else 'ref'
+            view = f'{borrow} {element}[]'
+            action = f'part[0]={changed};' if mutable else ''
+            expected = changed if mutable else initial
+            successful(f'array-return-{element}-{mutable}',
+                       f'module main;fn {view} tail({view} p){{return {borrow} p[1..];}}'
+                       f'fn i32 main(){{var {element}[3] a=[{initial};3];'
+                       f'{{let {view} part=tail({borrow} a);{action}'
+                       f'if(part.len!=2 || part[0]!={expected}){{return 1;}}}}'
+                       f'if(a[0]=={initial} && a[1]=={expected}){{return 42;}}return 0;}}',
+                       REFERENCE_PROFILE)
     for flag in ['--ir', '--limits']:
         command = [str(exe), 'inspect', str(sources['non-byte']['path']), flag, '--json']
         checked = subprocess.run(command, cwd=empty, env=env, capture_output=True, timeout=15)
@@ -225,8 +239,8 @@ def main():
     assert isolated_result['error']['kind'] == 'unavailable', isolated_result
     rows.append(dict(command=isolated_cmd, exit=isolated.returncode, result=isolated_result))
 
-    assert len(sources) == 33, len(sources)
-    assert len(rows) == 78, len(rows)
+    assert len(sources) == 45, len(sources)
+    assert len(rows) == 102, len(rows)
     receipt.write_text(json.dumps(dict(
         schema='browniec.public-program-cli/v1', status='passed',
         exeSha256=hashlib.sha256(exe.read_bytes()).hexdigest(),
