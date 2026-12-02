@@ -140,10 +140,14 @@ pub fn Result<raw::Table,errors::Error> scan_scoped(ref u8[] source,ref context:
 
 // Keep the candidate table private through layout validation and the final clock check.
 pub fn Result<raw::Table,errors::Error> scan_scoped_until(ref u8[] source,ref context::Table scope,usize deadline,usize max_depth){
+    var usize fuel=budget::unlimited();
+    return scan_scoped_metered(source,scope,deadline,max_depth,ref mut fuel);
+}
+pub fn Result<raw::Table,errors::Error> scan_scoped_metered(ref u8[] source,ref context::Table scope,usize deadline,usize max_depth,ref mut usize fuel){
     var State w=scoped();w.max_depth=max_depth;var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        let usize allowance=budget::reset(ref mut meter,0)?;
+        let usize allowance=budget::reset_metered(ref mut meter,fuel,0)?;
         let bool done=advance_scoped(source,scope,ref mut w,ref mut meter)?;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}

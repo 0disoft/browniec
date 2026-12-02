@@ -55,6 +55,7 @@ import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
 import value_ir as value_ir;
 import module_source_work as source_work;
+import standalone_tags as tagged;
 import literal_collection_work as literal_work;
 import function_scan_work as signature_scan;
 import static_call_ir as compile_ir;
@@ -131,7 +132,7 @@ unsafe extern C fn u32 prepare_policy_value_raw(ptr mut void owner,usize program
 @link_name("bc_runtime_engine_drive_host") unsafe extern C fn u32 drive_host_raw(ptr mut void owner,u32 mode,usize argument,usize run,usize request,u8 kind,ptr u8 data,usize length,ptr mut void transition,usize offset);
 @link_name("bc_runtime_engine_seal_host") unsafe extern C fn u32 seal_host_raw(ptr mut void owner);
 @link_name("bc_runtime_engine_retain_values")
-unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty,usize deadline);
+unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty,usize deadline,ptr void binding);
 @link_name("bc_runtime_engine_retain_host") unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline,ptr void values_empty);
 @link_name("bc_runtime_engine_program_layout") unsafe extern C fn usize program_width_raw(u32 kind);
 @link_name("bc_runtime_engine_bind") unsafe extern C fn u32 bind_raw(ptr mut void owner);
@@ -826,9 +827,10 @@ fn Result<usize,Error> check_value_entry(ref Engine e,ref u8[] source,bool input
     if(deadline!=0 && clock::expired(deadline)){return .err(compile_timeout());}
     return .ok(unit.body.count);
 }
+fn usize value_working(ref Engine e){return memory::working_available(ref e.meta.programs);}
 fn Result<value_ir::Program,errors::Error> lower_value_entry(ref Engine e,ref u8[] source,bool input,usize deadline,ref mut usize peak,ref mut usize fuel){
     let usize depth=if(e.meta.configured){policy::compile_limits(vec::at<policy::Policy>(ref e.policy,0)).depth}else{0};
-    let usize working=memory::working_available(ref e.meta.programs);
+    let usize working=value_working(e);
     return value_source::compile_entry_observed(source,input,deadline,depth,working,peak,fuel);
 }
 fn Error value_source_error(errors::Error e){
@@ -863,12 +865,15 @@ fn Result<usize,Error> compile_value_entry(ref mut Engine e,ref u8[] source,bool
         }
     };
     discard record_value_peak(e,peak)?;
-    discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
+    return retain_value_candidate(e,ref unit,input,deadline,ref mut fuel,empty_entry());
+}
+fn Result<usize,Error> retain_value_candidate(ref mut Engine e,ref value_ir::Program unit,bool input,usize deadline,ref mut usize fuel,EntryBinding binding){
+    discard check_value_image(e,unit,deadline,fuel)?;
     let usize publication_work=preflight_value_publication(e,deadline)?;
-    let value_programs::Program retained=switch(value_programs::retain_entry_metered(ref unit,input,deadline,publication_work,ref mut fuel)){
+    let value_programs::Program retained=switch(value_programs::retain_entry_metered(unit,input,deadline,publication_work,fuel)){
         case .ok(v):{v}case .err(e):{return .err(value_source_error(e.code));}
     };
-    return publish_values(e,retained,deadline);
+    return publish_values(e,retained,deadline,binding);
 }
 
 fn Result<usize,Error> record_value_peak(ref mut Engine e,usize peak){
@@ -895,14 +900,14 @@ fn Result<usize,Error> preflight_value_publication(ref Engine e,usize deadline){
 // the other executable variants. The default Engine does not infer authority
 // for any configured run from this native caller-owned Program.
 pub fn Result<usize,Error> retain_values(ref mut Engine e,value_programs::Program program){
-    return publish_values(e,program,0);
+    return publish_values(e,program,0,empty_entry());
 }
-fn Result<usize,Error> publish_values(ref mut Engine e,value_programs::Program program,usize deadline){
+fn Result<usize,Error> publish_values(ref mut Engine e,value_programs::Program program,usize deadline,EntryBinding binding){
     if(!value_programs::present(ref program)){return .err(error(1));}
     var value_programs::Program incoming=program;
     let value_programs::Program empty=value_programs::absent();
     let vec::Vec<host_program::Program> host_empty=vec::empty<host_program::Program>();
-    let u32 status=unsafe{retain_values_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,ref host_empty as ptr void,deadline)};
+    let u32 status=unsafe{retain_values_raw(e as ptr mut void,ref mut incoming as ptr mut void,ref empty as ptr void,ref host_empty as ptr void,deadline,ref binding as ptr void)};
     return result(e,status);
 }
 // Trusted internal IR admission. The Engine retains the resulting verified owner.
@@ -978,7 +983,7 @@ pub fn Result<bool,Error> host_program_emits(ref Engine e,usize id){
 
 // Trusted embedding can reuse the output Machine for its resumable dispatcher.
 // The embedding profile advertises the retained proof's capabilities.
-pub struct PreviewEntry { bool accepts_input; bool emits; }
+pub struct PreviewEntry { bool accepts_input; bool emits; bool tagged; }
 pub fn Result<bool,Error> has_value_program(ref Engine e,usize id){
     let u32 status=unsafe{control_access_raw(e as ptr void)};
     if(status!=0){return .err(error(status));}
@@ -994,9 +999,12 @@ pub fn Result<PreviewEntry,Error> preview_entry(ref Engine e,usize id){
         case .ok(v):{v}case .err(s):{return .err(error(s));}
     };
     let ref Program retained=vec::at<Program>(ref e.programs,pi);
+    if(value_programs::present(ref retained.values)){
+        return .ok(PreviewEntry{.accepts_input=value_programs::accepts_input(ref retained.values),.emits=false,.tagged=true});
+    }
     if(vec::len<output_programs::Program>(ref retained.output)!=1){return .err(error(1));}
     let ref output_programs::Program code=vec::at<output_programs::Program>(ref retained.output,0);
-    return .ok(PreviewEntry{.accepts_input=output_programs::accepts_input(code),.emits=output_programs::requires_emit(code)});
+    return .ok(PreviewEntry{.tagged=false,.accepts_input=output_programs::accepts_input(code),.emits=output_programs::requires_emit(code)});
 }
 
 fn Result<ref host_program::Program,Error> preview_host_program(ref Engine e,usize id){
@@ -1189,8 +1197,51 @@ pub fn Result<usize,Error> compile_anchored_project_output(ref mut Engine e,ref 
     if(projects::count(metadata)>limits.modules){return .err(error(8));}
     let usize deadline=compile_deadline(e,0)?;
     let sources::Snapshot snapshot=project_snapshot(project_loader::load_from_until(metadata,root,source_byte_limit(e),deadline))?;
-    let input_entries::InputEntry selected=configured_project_input(metadata,snapshot,limits,deadline)?;
+    var usize symbol=0;
+    let modules::Index index=switch(project_binding::index_limited(metadata,snapshot,false,
+        limits.tokens,limits.functions,limits.types,limits.depth,limits.fuel,deadline,ref mut symbol)){
+        case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
+    };
+    let candidate=try_project_values(e,ref index,symbol,mode,deadline)?;
+    if(candidate!=0){return .ok(candidate);}
+    let selected=switch(input_entries::select_i32_input_symbol(index,symbol)){
+        case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
+    };
     return retain_input_entry(e,selected,image_limit,mode,deadline);
+}
+
+fn Result<usize,Error> try_project_values(ref mut Engine e,ref modules::Index index,usize symbol,u32 mode,usize deadline){
+    let ref sources::Snapshot snapshot=modules::snapshot(index);
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    let tagged_source=switch(tagged::project_feature(index,false)){
+        case .ok(v):{v}case .err(d):{return .err(Error{.status=4,.diagnostic=d});}
+    };
+    if(!tagged_source){return .ok(0);}
+    if(mode==3){return .err(error(5));}
+    let bool input=input_entries::has_i32_input_symbol(index,symbol);
+    if(!input){switch(entries::signature(index,symbol)){case .ok(_):{}case .err(e):{return .err(preview_binding_error(e));}};}
+    let binding=switch(bind_symbol(index,symbol)){case .ok(v):{v}case .err(s):{return .err(error(s));}};
+    var usize fuel=modules::compile_fuel(index);
+    let usize length=sources::snapshot_bytes(snapshot);
+    switch(metadata_budget::charge(ref mut fuel,length*2,0)){case .ok(_):{}case .err(e):{return .err(value_source_error(e));}};
+    let buffers=switch(tagged::project_feature(index,true)){case .ok(v):{v}case .err(d):{return .err(Error{.status=4,.diagnostic=d});}};
+    var source_work::State work=source_work::begin(false);
+    switch(source_work::finish_metered(index,ref mut work,deadline,ref mut fuel)){
+        case .ok(_):{}case .err(d):{return .err(Error{.status=4,.diagnostic=d});}
+    };
+    let limits=configured_compile_limits(e)?;
+    let usize working=value_working(e);
+    var usize peak=0;
+    let unit=switch(value_source::compile_project_observed(ref work.context.result,index,symbol,input,buffers,
+        deadline,limits.depth,working,ref mut peak,ref mut fuel)){
+        case .ok(v):{v}case .err(reason):{
+            discard record_value_peak(e,peak)?;
+            let failure=value_source_error(reason);
+            return .err(Error{.status=failure.status,.diagnostic=if(reason.location==0){diagnostics::map(snapshot,failure.diagnostic.code,16)}else{failure.diagnostic}});
+        }
+    };
+    discard record_value_peak(e,peak)?;
+    return retain_value_candidate(e,ref unit,input,deadline,ref mut fuel,binding);
 }
 
 fn Result<input_entries::InputEntry,Error> configured_project_input(ref projects::Project metadata,
@@ -2686,8 +2737,10 @@ fn EntryBinding empty_entry(){
 }
 fn Result<EntryBinding,u32> bind_entry(bool configured,ref input_entries::InputEntry selected){
     if(!configured){return .ok(empty_entry());}
-    let ref modules::Index index=input_entries::index(selected);
-    let modules::Symbol symbol=switch(modules::symbol(index,input_entries::selected(selected))){
+    return bind_symbol(input_entries::index(selected),input_entries::selected(selected));
+}
+fn Result<EntryBinding,u32> bind_symbol(ref modules::Index index,usize id){
+    let modules::Symbol symbol=switch(modules::symbol(index,id)){
         case .ok(v):{v}case .err(_):{return .err(7);}
     };
     let ref u8[] scope=switch(modules::module_name(index,symbol.owner)){
@@ -2733,7 +2786,7 @@ fn u32 publish_output_program_storage(ref mut Meta m,ref mut vec::Vec<Program> v
         .input=vec::empty<input_programs::Program>(),.output=retained,.bytes=bytes,.execution_scratch=scratch,.entry=entry,.host=vec::empty<host_program::Program>(),.values=value_programs::absent()}).is_ok){return failed(m,6);}
     assert(memory::publish(ref mut m.programs,bytes).is_ok);advance(m);return success(m,id);
 }
-fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_programs::Program owned,usize bytes){
+fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_programs::Program owned,usize bytes,EntryBinding binding){
     if(!value_programs::present(ref owned) || bytes==0){return failed(m,1);}
     if(m.next==0 || vec::len<Program>(v)>=m.limits.programs){return failed(m,8);}
     if(vec::len<Program>(v)>=vec::capacity<Program>(v)){return failed(m,7);}
@@ -2741,16 +2794,16 @@ fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_pro
     let usize id=m.next;
     assert(vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
         .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,
-        .execution_scratch=0,.entry=empty_entry(),.host=vec::empty<host_program::Program>(),.values=owned}).is_ok);
+        .execution_scratch=0,.entry=binding,.host=vec::empty<host_program::Program>(),.values=owned}).is_ok);
     advance(m);return success(m,id);
 }
 fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec<host_program::Program> incoming,
-    usize program_stride,usize ir_stride,usize deadline,value_programs::Program values,usize value_bytes){
+    usize program_stride,usize ir_stride,usize deadline,value_programs::Program values,usize value_bytes,EntryBinding binding){
     if(value_programs::present(ref values)){
         if(vec::len<host_program::Program>(ref incoming)!=0){return failed(m,7);}
         if(m.configured && deadline==0){return failed(m,1);}
         if(deadline!=0 && clock::expired(deadline)){return compile_timed_out(m);}
-        return publish_values_inner(m,v,values,value_bytes);
+        return publish_values_inner(m,v,values,value_bytes,binding);
     }
     if(clock::expired(deadline)){return compile_timed_out(m);}
     if(!m.configured || vec::len<host_program::Program>(ref incoming)!=1){return failed(m,5);}
@@ -3478,13 +3531,15 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
 fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
     ref mut vec::Vec<Output> owners,ref policy::Policy ceiling,ref run_config::RunConfig run,
     usize code,usize selected,ref u8[] input){
-    if(!run_config::narrowed_to(run,ceiling) || !bytes::equal(run_config::module_name(run),b"main") ||
-        !bytes::equal(run_config::function_name(run),b"main") ||
-        run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
+    if(!run_config::narrowed_to(run,ceiling) || run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
     if(selected>1 || (selected==0 && input.len!=0)){return failed(m,1);}
     let usize pi=switch(program_index(programs,code,true)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let ref Program program=vec::at<Program>(programs,pi);
     if(program_variants(program)!=1){return contain_execution_fault(m,programs,instances,owners);}
+    let ref EntryBinding binding=ref program.entry;
+    let ref u8[] scope=if(binding.scope_len==0){b"main"}else{ref binding.scope[..binding.scope_len]};
+    let ref u8[] function=if(binding.function_len==0){b"main"}else{ref binding.function[..binding.function_len]};
+    if(!bytes::equal(scope,run_config::module_name(run)) || !bytes::equal(function,run_config::function_name(run))){return failed(m,5);}
     let bool has_input=selected==1;
     if(!value_programs::present(ref program.values) ||
         value_programs::accepts_input(ref program.values)!=has_input){return failed(m,1);}
@@ -3957,7 +4012,7 @@ pub fn void retain_native_bindings(){
     unsafe{binding_raw(37)};let vec::Vec<policy::Policy> cleared=reset_policy_storage(owned);
     let vec::Vec<host_program::Program> host_incoming=vec::empty<host_program::Program>();
     let value_programs::Program values_empty=value_programs::absent();
-    unsafe{binding_raw(38)};discard publish_adopted_inner(ref mut m,ref mut output_program,host_incoming,0,0,0,values_empty,0);
+    unsafe{binding_raw(38)};discard publish_adopted_inner(ref mut m,ref mut output_program,host_incoming,0,0,0,values_empty,0,empty_entry());
     var vec::Vec<Output> host_outputs=vec::empty<Output>();
     retain_host_bindings(ref mut m,ref mut output_program,ref mut output_instances,ref mut host_outputs,ref mut output_scratch);
     retain_output_bindings(ref mut m,ref snapshot);retain_input_binding();

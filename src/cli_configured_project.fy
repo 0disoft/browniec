@@ -39,27 +39,35 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         case .ok(v):{v}
         case .err(e):{return project_failure(format,execute_guest,project,root,engine_error(e,true,0),e.diagnostic.at,0);}
     };
+    let entry=switch(engine::preview_entry(ref owner,program)){case .ok(v):{v}case .err(e):{return failure(format,execute_guest,engine_error(e,false,0),0);}};
+    let u8 profile=if(entry.tagged){9}else{8};
     if(!execute_guest){
         if(!engine::release_program(ref mut owner,program).is_ok || !engine::destroy(ref mut owner).is_ok){
-            return failure(format,false,errors::absent(5,0),8);
+            return failure(format,false,errors::absent(5,0),profile);
         }
         if(effective_config){return effective::publish(ref run,input_ceiling(runs::run_limits(ref run)));}
-        return render::selected_outcome(format,false,false,0,errors::absent(0,0),8);
+        return render::selected_outcome(format,false,false,0,errors::absent(0,0),profile);
     }
     if(selected.output_file!=0 && !runs::grants(ref run,b"brownie.output.emit")){
-        return failure(format,true,errors::absent(19,0),8);
+        return failure(format,true,errors::absent(19,0),profile);
     }
     let limits::RunLimits bounds=runs::run_limits(ref run);
     let usize limit=input_ceiling(bounds);
-    if(unsafe{bc_cli_enable_cancel()}==0){return failure(format,true,errors::absent(5,0),8);}
+    if(unsafe{bc_cli_enable_cancel()}==0){return failure(format,true,errors::absent(5,0),profile);}
     let input::Snapshot payload=switch(binary::read_with_limit(selection,limit,bounds.deadline_ms)){
-        case .ok(v):{v}case .err(e):{return failure(format,true,e,8);}
+        case .ok(v):{v}case .err(e):{return failure(format,true,e,profile);}
     };
+    if(entry.tagged){
+        let usize instance=switch(engine::prepare_policy_value_instance(ref mut owner,program,ref run,selection.argument!=0 || selection.stdin,input::view(ref payload))){
+            case .ok(v):{v}case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
+        };
+        return complete(format,ref mut owner,program,instance,selected,project,root,profile);
+    }
     let usize instance=switch(engine::prepare_granted_instance(ref mut owner,program,ref run,payload)){
         case .ok(v):{v}
-        case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,8),e.diagnostic.at,8);}
+        case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
     };
-    return complete(format,ref mut owner,program,instance,selected,project,root);
+    return complete(format,ref mut owner,program,instance,selected,project,root,profile);
 }
 
 fn usize input_ceiling(limits::RunLimits bounds){
@@ -70,7 +78,7 @@ fn usize input_ceiling(limits::RunLimits bounds){
 
 @effects(console,filesystem)
 fn i32 complete(render::Format format,ref mut engine::Engine owner,usize program,usize instance,Selection selected,
-    ref manifest::Project project,ref anchored::Root root){
+    ref manifest::Project project,ref anchored::Root root,u8 profile){
     var i64 value=0;
     while(true){
         let Result<engine::Event,engine::Error> action=if(unsafe{bc_cli_cancel_requested()}!=0){
@@ -80,26 +88,30 @@ fn i32 complete(render::Format format,ref mut engine::Engine owner,usize program
         };
         let engine::Event event=switch(action){
             case .ok(v):{v}
-            case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,8),e.diagnostic.at,8);}
+            case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
         };
-        if(event.kind==4){continue;}
+        if(event.kind==4 || event.kind==0){continue;}
         if(event.kind==3){
-            if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),8);}
-            return failure(format,true,errors::absent(errors::cancelled_kind(),0),8);
+            if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),profile);}
+            return failure(format,true,errors::absent(errors::cancelled_kind(),0),profile);
         }
         if(event.kind!=1){
             let diagnostics::Error diagnostic=event.diagnostic;
             let errors::Error problem=if(diagnostic.code.kind==0){errors::absent(5,0)}else{diagnostic.code};
-            return project_failure(format,true,project,root,problem,diagnostic.at,8);
+            return project_failure(format,true,project,root,problem,diagnostic.at,profile);
         }
         value=event.value;
         break;
     }
+    if(profile==9){
+        if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),profile);}
+        return render::selected_outcome(format,true,false,value,errors::absent(0,0),profile);
+    }
     let engine::Output output=switch(engine::take_output(owner,instance)){
-        case .ok(v):{v}case .err(e):{return failure(format,true,engine_error(e,false,8),8);}
+        case .ok(v):{v}case .err(e):{return failure(format,true,engine_error(e,false,profile),profile);}
     };
-    if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),8);}
-    return publish(format,value,ref output,selected,8);
+    if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),profile);}
+    return publish(format,value,ref output,selected,profile);
 }
 
 @effects(console,filesystem)

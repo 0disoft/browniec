@@ -44,13 +44,20 @@ fn Result<bool,errors::Error> child(ref u8[] source,ref mut State w,ref mut budg
     if(w.parsing){var signatures::State frame=w.signature;
         let Result<bool,errors::Error> result=signatures::advance(source,ref mut w.result,ref mut frame,meter);w.signature=frame;
         w.token=signatures::observed(ref w.signature);let bool done=result?;
-        if(done){if(w.mode!=1){w.phase=4;}else{
-                let usize f=signatures::prepared(ref w.signature)?;let ref context::Table scope=ref w.result.context;
-                if(f>=scope.function_count || w.result.begins[f]!=context::begin(scope.functions[f]) || w.result.ends[f]!=context::end(scope.functions[f])){
-                    return .err(errors::make(5,w.active));}
-                if(w.row==w.selected){w.result.entry=f;}w.row+=1;w.phase=10;
-            }w.parsing=false;}return .ok(false);}
+        if(done){discard finish_signature(w)?;}return .ok(false);}
     return .err(errors::make(5,0));
+}
+fn Result<usize,errors::Error> finish_signature(ref mut State w){
+    if(w.mode!=1){w.phase=4;}
+    else{
+        let usize f=signatures::prepared(ref w.signature)?;
+        let ref context::Table scope=ref w.result.context;
+        if(f>=scope.function_count || w.result.begins[f]!=context::begin(scope.functions[f]) ||
+            w.result.ends[f]!=context::end(scope.functions[f])){return .err(errors::make(5,w.active));}
+        if(w.row==w.selected){w.result.entry=f;}
+        w.row+=1;w.phase=10;
+    }
+    w.parsing=false;return .ok(0);
 }
 pub fn Result<bool,errors::Error> advance_single(ref u8[] source,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
@@ -165,4 +172,23 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref mut value_p
         let Result<bool,errors::Error> result=signatures::advance_values(source,ref mut w.result,catalog,value,ref mut frame,max_depth,meter);w.signature=frame;
         w.token=signatures::observed(ref w.signature);let bool done=result?;if(done){w.parsing=false;w.phase=4;}return .ok(false);}
     return advance_single(source,w,meter);
+}
+
+pub fn Result<raw::Table,errors::Error> scan_index_values(ref u8[] source,ref context::Table scope,
+    ref modules::Index index,usize selected,bool input,ref mut value_properties::Catalog catalog,
+    usize deadline,usize depth,ref mut usize fuel){
+    var State w=indexed(selected,true);w.result.value_input=input;
+    var value_signatures::State value=value_signatures::begin(lexer::empty());
+    var budget::State meter=budget::empty();
+    while(!w.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset_metered(ref mut meter,fuel,0)?;
+        if(w.parsing){
+            var signatures::State frame=w.signature;
+            let bool done=signatures::advance_values(source,ref mut w.result,catalog,ref mut value,ref mut frame,depth,ref mut meter)?;
+            w.signature=frame;w.token=signatures::observed(ref w.signature);
+            if(done){discard finish_signature(ref mut w)?;}
+        }else{discard advance_indexed(source,scope,index,ref mut w,ref mut meter)?;}
+    }
+    return prepared(ref w);
 }

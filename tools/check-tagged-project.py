@@ -67,7 +67,50 @@ def main():
         for raw, expected in [(b'', 77), (b'\xff', 255)]:
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
-        print('PASS: qualified Result, nominal identity, private export and member diagnostics')
+        check_policy(root, data, invoke)
+        print('PASS: qualified Result, named byte entry, both variants and configured limits')
+
+
+def check_policy(root, data, invoke):
+    repo = Path(__file__).resolve().parents[1]
+    policy = json.loads((repo / 'tools/runtime-policy/reference/policy.pure.json').read_text())
+    run = json.loads((repo / 'examples/projects/configured-output/run.json').read_text())
+    run.update(entry={'module': 'app', 'function': 'start'}, requires=[], grants=[])
+    policy['compile']['fuel'] = 100000000
+    policy_file, run_file = root / 'policy.json', root / 'run.json'
+    flags = ('--policy', policy_file, '--run', run_file)
+
+    def save():
+        policy_file.write_text(json.dumps(policy))
+        run_file.write_text(json.dumps(run))
+
+    save()
+    checked = invoke('check', 0, *flags)
+    assert checked['profile'] == 'brownie.m2-tagged/1', checked
+    for raw, expected in [(b'', 77), (bytes([255]), 255)]:
+        data.write_bytes(raw)
+        report = invoke('run', 0, *flags, '--input', data)
+        assert report['return_i32'] == expected and report['profile'] == checked['profile'], report
+    for limits, key, cap, command, code, kind in [
+        (policy['compile'], 'fuel', 1, 'check', 3, 'compile_limit'),
+        (policy['compile'], 'working_bytes', 512, 'check', 5, 'memory_limit'),
+        (run['limits'], 'fuel', 1, 'run', 5, 'fuel'),
+        (run['limits'], 'memory_bytes', 65536, 'run', 5, 'memory_limit'),
+    ]:
+        original = limits[key]
+        limits[key] = cap
+        if key == 'working_bytes':
+            policy['compile']['source_bytes'] = cap
+        if key == 'memory_bytes':
+            for field in ('object_bytes', 'input_bytes', 'output_bytes', 'host_request_bytes', 'host_response_bytes'):
+                run['limits'][field] = cap
+        save()
+        report = invoke(command, code, *flags, *(('--input', data) if command == 'run' else ()))
+        assert report['error']['kind'] == kind, report
+        limits[key] = original
+        if key == 'working_bytes':
+            policy['compile']['source_bytes'] = 262144
+
 
 
 if __name__ == '__main__':

@@ -22,7 +22,7 @@ fn Result<usize,modules::Error> word(ref u8[] source,usize id,ref mut lexer::Sta
 fn Result<usize,modules::Error> punctuation(ref u8[] source,usize id,ref mut lexer::State s,u8 expected){
     if(s.kind!=expected){return .err(error(.Kind,token(id,s)));}return next(source,id,s);
 }
-fn Result<sources::Span,modules::Error> signature(ref modules::Index index,usize selected){
+pub fn Result<sources::Span,modules::Error> signature(ref modules::Index index,usize selected){
     let modules::Symbol declaration=modules::symbol(index,selected)?;
     let ref sources::Snapshot snapshot=modules::snapshot(index);
     let sources::Span whole=switch(sources::whole(snapshot,declaration.owner)){

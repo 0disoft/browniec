@@ -98,7 +98,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table sco
 pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Table scope,
     ref mut value_properties::Catalog catalog,ref mut value_signatures::State value,ref mut State w,usize max_depth,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
-    if(w.phase==0 && !word(source,ref w.token,b"ref") && !(w.allow_void && word(source,ref w.token,b"void"))){
+    if(!w.waiting && w.phase==0 && !word(source,ref w.token,b"ref") && !(w.allow_void && word(source,ref w.token,b"void"))){
         if(!budget::admit(meter,4096,w.at)?){return .ok(false);}let lexer::State token=w.token;*value=value_signatures::begin(token);w.phase=15;return .ok(false);}
     if(!w.waiting && !w.allow_void && w.result.slice && !w.exclusive){
         // Preserve the exact type cursor while the existing slice parser checks [].
