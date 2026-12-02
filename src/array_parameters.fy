@@ -70,8 +70,8 @@ fn Result<usize,errors::Error> arguments_domains(ref ir::Program p,usize target,
             let usize encoded = p.array_parameters[parameter] as usize;
             if(values.len==128 && values[parameter]!=0){
                 let usize formal=values[parameter] as usize;
-                if(formal>32 || source<if(formal<=16){208}else{224} ||
-                    source>=if(formal<=16){224}else{240}){return .err(errors::make(5,pc));}
+                if(formal>32 || (formal<=16 && (source<208 || (source>=224 && source<240))) ||
+                    (formal>16 && (source<224 || source>=240))){return .err(errors::make(5,pc));}
                 arg+=1;continue;
             }
             if(statics.len==128 && statics[parameter]!=0){

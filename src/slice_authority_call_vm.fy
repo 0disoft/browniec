@@ -80,7 +80,7 @@ pub fn Result<Call,errors::Error> info(ref ir::Program p,usize pc,usize offset){
                 !types::scalar(ir::borrow_element(p,encoded-1)) || (seen&(one<<(encoded-1)))!=0 || source<160 || source>=176){return .err(errors::make(5,offset));}
             seen|=one<<(encoded-1);if(ir::exclusive(p,encoded-1)){count+=1;}else{readers+=1;}
         }else if((p.code[pc*8]==93 || p.code[pc*8]==114) && p.types[r]==0){
-            if(source<208 || source>=240){return .err(errors::make(5,offset));}
+            if(source<208){return .err(errors::make(5,offset));}
         }else if(!types::valid(p.types[r]) || source>=p.registers || source<p.register_starts[caller] || source>=p.register_ends[caller] ||
             p.types[source]!=p.types[r] || p.slots[source] || p.array_parameters[source]!=0 || p.record_parameters[source]!=0 || p.slice_parameters[source]!=0){return .err(errors::make(5,offset));}
         i+=1;

@@ -90,7 +90,7 @@ fn Result<usize,errors::Error> function(ref values::Program unit,ref values::Pre
             // owning move cannot bypass a pin by preceding its view actual.
             i=0;while(i<p.call_arities[b] as usize){let usize actual=p.call_args[b*8+i] as usize;
                 if(actual>=224 && actual<240){if(origins[actual-224]==0){return .err(invalid(pc));}}
-                else if(actual>=208 && actual<224){let usize checked=unpinned(ref origins,actual-208,pc)?;}i+=1;
+                else if(values::argument_slot(actual)<16){let usize checked=unpinned(ref origins,values::argument_slot(actual),pc)?;}i+=1;
             }
             if(op==114){
                 if(origins[dst]!=0){return .err(invalid(pc));}
@@ -153,7 +153,8 @@ pub fn Result<usize,errors::Error> inspect_metered(ref values::Program unit,ref 
             if(values::view_operation(op)){needed=true;break;}
             if(op==9 || op==93){let usize map=unit.body.code[at+3] as usize;arg=0;
                 while(arg<unit.body.call_arities[map] as usize){
-                    if(unit.body.call_args[map*8+arg]>=224){needed=true;}arg+=1;
+                    let usize actual=unit.body.call_args[map*8+arg] as usize;
+                    if(actual>=224 && actual<240){needed=true;}arg+=1;
                 }
             }pc+=1;
         }

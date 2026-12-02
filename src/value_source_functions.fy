@@ -37,11 +37,11 @@ fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functi
     return exact(catalog,signatures.return_types[f],signatures.return_lengths[f],signatures.return_records[f],true,at,deadline,fuel);
 }
 fn Result<usize,errors::Error> parameter(ref properties::Catalog catalog,ref functions::Table signatures,usize p,usize deadline,ref mut usize fuel){
-    if(signatures.param_slices[p] && !functions::shared_aggregate(signatures,p)){
+    if(signatures.param_slices[p] && !functions::aggregate_borrow(signatures,p)){
         return reference(signatures.param_slice_elements[p],signatures.param_types[p],signatures.param_lengths[p],
             signatures.param_records[p],signatures.param_begins[p]);
     }
-    if(signatures.param_slice_elements[p]!=0){return .err(invalid(signatures.param_begins[p]));}
+    if(signatures.param_slice_elements[p]!=0 && !functions::mutable_aggregate(signatures,p)){return .err(invalid(signatures.param_begins[p]));}
     return exact(catalog,signatures.param_types[p],signatures.param_lengths[p],signatures.param_records[p],false,signatures.param_begins[p],deadline,fuel);
 }
 fn Result<usize,errors::Error> inspected(ref properties::Catalog catalog,usize at){
@@ -160,7 +160,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
         }else{
             let usize slot=bindings::allocate_with_budget(unit,state,id,signatures.param_begins[p],deadline,fuel)?;
             discard bindings::initialize_with_budget(unit,state,slot,signatures.param_begins[p],deadline,fuel)?;
-            let usize index=bindings::declare_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id,false,deadline,fuel)?;
+            let usize index=bindings::declare_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],slot,id,functions::mutable_aggregate(signatures,p),deadline,fuel)?;
             unit.body.types[r]=0;unit.body.slots[r]=false;unit.parameters[r]=byte(slot+1);
         }i+=1;
     }

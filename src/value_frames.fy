@@ -128,6 +128,23 @@ fn void dead(ref mut State state,Address at){
 fn void copy(ref u8[] source,ref mut u8[] destination){
     assert(source.len==destination.len);var usize i=0;while(i<source.len){destination[i]=source[i];i+=1;}
 }
+// Both addresses stay live across a mutable aggregate call. Only plain data
+// crosses frames and the original initialization order remains intact.
+pub fn Result<usize,Error> replace_aggregate(ref layouts::Plan plan,ref State state,ref mut vec::Vec<bytes::Buffer> frames,
+    ref mut vec::Vec<bytes::Buffer> scratch,Address from,Address to,ref mut usize fuel){
+    let Slot src=address(plan,state,frames,from,true)?;let Slot dst=address(plan,state,frames,to,true)?;
+    if(from.frame!=to.frame+1 || !src.copyable || src.width!=dst.width){return .err(.Type);}
+    if(!switch(codec::same(layouts::layout(plan),src.type_id,dst.type_id)){case .ok(v):{v}case .err(_):{false}}){return .err(.Type);}
+    if(src.width>scratch_ready(plan,scratch)?){return .err(.State);}
+    discard paid(operation(src.width)?,fuel)?;
+    {let ref u8[] bytes_in=bytes::view(vec::at<bytes::Buffer>(frames,from.frame));
+        let ref mut u8[] temp=bytes::view_mut(vec::at_mut<bytes::Buffer>(scratch,0));
+        copy(bytes_in[src.offset..src.offset+src.width],temp[..src.width]);}
+    {let ref u8[] temp=bytes::view(vec::at<bytes::Buffer>(scratch,0));
+        let ref mut u8[] bytes_out=bytes::view_mut(vec::at_mut<bytes::Buffer>(frames,to.frame));
+        copy(temp[..src.width],bytes_out[dst.offset..dst.offset+dst.width]);}
+    return .ok(src.width);
+}
 fn void erase(ref mut vec::Vec<bytes::Buffer> frames,Address at,Slot slot){
     let ref mut u8[] data=bytes::view_mut(vec::at_mut<bytes::Buffer>(frames,at.frame));
     var usize i=slot.offset;while(i<slot.offset+slot.width){data[i]=0;i+=1;}

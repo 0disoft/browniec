@@ -321,7 +321,7 @@ fn Result<usize,errors::Error> audit(ref values::Program unit,ref Origins row,us
     if(op==9 || op==93 || op==114){
         if(b>=p.call_count || p.call_arities[b]>8){return .err(invalid(at));}var usize i=0;
         while(i<p.call_arities[b] as usize){let usize actual=p.call_args[b*8+i] as usize;
-            if(actual>=208 && actual<224){let usize checked=unpinned(row,actual-208,at)?;}
+            if(values::argument_slot(actual)<16){let usize checked=unpinned(row,values::argument_slot(actual),at)?;}
             else if(actual>=224 && actual<240 && row.roots[actual-224]==0){return .err(invalid(at));}i+=1;
         }
     }

@@ -77,9 +77,9 @@ fn Result<Prepared,errors::Error> metadata(ref value_ir::Program unit,ref layout
                 batch.view_count=n+1;batch.total=add(batch.total,512,at)?;
             }
             else{
-                if(encoded>16 || actual<208 || actual>=224 || body.types[reg]!=0 || body.slots[reg] ||
+                if(encoded>16 || value_ir::argument_slot(actual)>=16 || body.types[reg]!=0 || body.slots[reg] ||
                     body.array_parameters[reg]!=0 || body.record_parameters[reg]!=0 || body.slice_parameters[reg]!=0){return .err(invalid(at));}
-                let usize dst=encoded-1;let usize src=actual-208;
+                let usize dst=encoded-1;let usize src=value_ir::argument_slot(actual);
                 let usize src_id=declared(unit,plan,src,caller,at)?;let usize dst_id=declared(unit,plan,dst,target,at)?;
                 let usize equal=same(plan,src_id,dst_id,at)?;
                 if((formals&(one<<dst))!=0){return .err(invalid(at));}formals|=one<<dst;

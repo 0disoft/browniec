@@ -47,9 +47,9 @@ pub fn Result<bool,errors::Error> advance(ref properties::Catalog catalog,ref fu
     if(w.phase==3){if(w.parameter==8){w.function+=1;w.phase=2;return .ok(false);}let usize p=f*8+w.parameter;
         if(f>=table.count || w.parameter>=table.arities[f]){if(table.param_types[p]!=0 || table.param_lengths[p]!=0 || table.param_records[p]!=0 || table.param_slices[p] || table.param_slice_elements[p]!=0){return .err(wrong(0));}
             w.parameter+=1;return .ok(false);}
-        let usize at=table.param_begins[p];if(table.param_slices[p] && !functions::shared_aggregate(table,p)){let usize id=reference(table.param_slice_elements[p],table.param_types[p],table.param_lengths[p],table.param_records[p],at)?;
+        let usize at=table.param_begins[p];if(table.param_slices[p] && !functions::aggregate_borrow(table,p)){let usize id=reference(table.param_slice_elements[p],table.param_types[p],table.param_lengths[p],table.param_records[p],at)?;
             w.returning=false;publish(w,id);return .ok(false);}
-        if(table.param_slice_elements[p]!=0){return .err(wrong(at));}
+        if(table.param_slice_elements[p]!=0 && !functions::mutable_aggregate(table,p)){return .err(wrong(at));}
         return exact(catalog,w,table.param_types[p],table.param_lengths[p],table.param_records[p],false,at);
     }
     if(w.phase==4){if(w.row==catalog.count){return .err(wrong(w.at));}let usize i=w.row;let properties::Node node=catalog.nodes[i];w.visits+=1;

@@ -29,9 +29,9 @@ fn Result<State,errors::Error> arguments(ref values::Program unit,ref values::Pr
     var State next=bits;var usize i=0;while(i<8){let usize actual=p.call_args[map*8+i] as usize;
         if(i<p.arities[target]){let usize formal=unit.parameters[p.register_starts[target]+i] as usize;
             if(formal!=0 && formal<=16){
-                if(actual<208 || actual>=224 || !values::slot(unit,actual-208,f) ||
-                    !values::same(unit,proof,actual-208,formal-1) || !live(next.definite,actual-208)){return .err(invalid(pc));}
-                if(!values::copyable(unit,proof,actual-208)){next=consume(next,actual-208,pc)?;}
+                let usize id=values::argument_slot(actual);
+                if(!values::slot(unit,id,f) || !values::same(unit,proof,id,formal-1) || !live(next.definite,id)){return .err(invalid(pc));}
+                if(!values::copyable(unit,proof,id)){next=consume(next,id,pc)?;}
             }else if(formal>=17){
                 // The separate view CFG authenticates shared actuals.
                 if(actual<224 || actual>=240){return .err(invalid(pc));}

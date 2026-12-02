@@ -63,7 +63,17 @@ def main():
         accepted('fn i32 read(ref i32[2] a,ref i32[2] b){return a[0]+b[1];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([40,2]);switch(o){'
                  'case .some(p):{var i32[2] a=p;return read(ref a,ref a);}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}fn void add(ref mut P p){p.x+=2;}'
+                 'fn void forward(ref mut P p){add(ref mut p);}'
+                 'fn i32 main(){let Option<P> o=.some(P{.x=40});switch(o){'
+                 'case .some(p):{var P a=p;forward(ref mut a);return a.x;}case .none:{return 0;}}}')
+        accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
+                 'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
+                 'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
         for program, error in [
+            ('fn void edit(ref mut P p){p.x=1;}fn i32 main(){let Option<P> o=.none;let P p=P{.x=0};edit(ref mut p);return 0;}', 'type'),
+            ('fn void edit(ref mut P p,ref P q){p.x=q.x;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};edit(ref mut p,ref p);return 0;}', 'type'),
+            ('fn void edit(ref P p,ref mut P q){q.x=p.x;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};edit(ref p,ref mut p);return 0;}', 'type'),
             ('fn i32 read(ref P a,i32 b){return a.x+b;}fn i32 main(){let Option<P> o=.none;'
              'var P a=P{.x=1};return read(ref a,if(true){a.x=42;0}else{0});}', 'type'),
             ('fn i32 read(ref P p){p.x=0;return p.x;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),

@@ -289,6 +289,27 @@ pub fn void publish_call(ref programs::Program program,ref calls::Prepared batch
     calls::publish(programs::layout(program),batch,vec::at_mut<frames::State>(states,0),data,scratch,
         vec::at_mut<owners::State>(owner_states,0),roots,root_scratch);
 }
+pub fn Result<usize,errors::Error> write_back(ref programs::Program program,usize frame,usize next_pc,usize slot,usize offset,
+    ref vec::Vec<frames::State> states,ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> scratch,ref mut usize fuel){
+    let ref value_ir::Program unit=programs::code(program);let ref ir::Program body=ref unit.body;
+    if(frame==0 || next_pc==0 || next_pc>body.count){return .err(errors::make(5,offset));}
+    let usize call=(next_pc-1)*8;
+    let usize f=body.code[call+2] as usize;let usize map=body.code[call+3] as usize;
+    if(f>=body.function_count || map>=body.call_count){return .err(errors::make(5,offset));}
+    var usize row=0;
+    while(row<body.arities[f]){
+        let usize actual=body.call_args[map*8+row] as usize;
+        if(actual>=240 && unit.parameters[body.register_starts[f]+row] as usize==slot+1){
+            let caller=token(states,frame-1,offset)?;let callee=token(states,frame,offset)?;
+            return switch(frames::replace_aggregate(programs::layout(program),vec::at<frames::State>(states,0),data,scratch,
+                at(callee,slot),at(caller,actual-240),fuel)){
+                case .ok(v):{.ok(v)}case .err(e):{.err(failure(e,offset))}
+            };
+        }
+        row+=1;
+    }
+    return .ok(0);
+}
 pub fn Result<usize,errors::Error> leave(ref programs::Program program,usize frame,usize offset,
     ref mut vec::Vec<frames::State> states,ref mut vec::Vec<owners::State> owner_states,
     ref mut vec::Vec<bytes::Buffer> data,ref mut vec::Vec<bytes::Buffer> roots,ref mut vec::Vec<bytes::Buffer> root_scratch){

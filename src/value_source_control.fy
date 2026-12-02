@@ -13,9 +13,9 @@ import value_view_bindings as views;
 // Keep large snapshots off recursive parser frames. Scoped indices identify
 // compiler-only entries in one invocation-local owning vector, never VM handles.
 // One invocation-local balance for typed lowering.
-pub struct Meter { usize deadline; usize depth; usize working; usize fuel; usize low; usize shared_arguments; }
+pub struct Meter { usize deadline; usize depth; usize working; usize fuel; usize low; usize shared_arguments; usize exclusive_arguments; }
 pub fn Meter meter(usize deadline,usize depth,usize working,usize fuel){
-    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0};
+    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0,.exclusive_arguments=0};
 }
 pub struct Exit { usize path; bool terminal; usize jump; }
 // One binding State per Snapshot on the reviewed x64 compiler.

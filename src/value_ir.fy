@@ -34,7 +34,7 @@ import metadata_budget as budget;
 // Except CASE/VIEW_BEGIN/VIEW_RANGE byte4, bytes4..7 are zero.
 // Variant1 means some/ok, variant0 none/err, matching existing IR (not a new
 // serialized tag layout). CASE none uses dst0; TAG_BUILD none uses a0.
-// CALL actuals: 208+owning ID, 224+view ID; ordinary encodings remain.
+// CALL actuals: 208+value slot, 224+view ID, 240+mutable aggregate slot.
 // parameters: 0 ordinary, 1..16 owning ID+1, 17..32 shared u8 view ID+17.
 // results: 0 ordinary, 1..16 owning anchor+1, 17..24 selected view arg ordinal+17.
 pub struct Program {
@@ -183,6 +183,11 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
     discard visit(deadline,fuel,1)?;
     return .ok(proof);
 }
+pub fn usize argument_slot(usize actual){
+    if(actual>=240 && actual<256){return actual-240;}
+    if(actual>=208 && actual<224){return actual-208;}
+    return 16;
+}
 // Structural CALL proof also runs before CFG traversal, including dead sites.
 // Only the independent owner/view planes can establish actual liveness.
 pub fn Result<usize,errors::Error> call(ref Program unit,ref Prepared proof,usize pc,usize f){
@@ -192,12 +197,20 @@ pub fn Result<usize,errors::Error> call(ref Program unit,ref Prepared proof,usiz
         map>=p.call_count || p.call_arities[map] as usize!=p.arities[target] ||
         p.code[at+4]!=0 || p.code[at+5]!=0 || p.code[at+6]!=0 || p.code[at+7]!=0){return .err(invalid(pc));}
     let usize result=unit.results[target] as usize;var bool extended=result!=0;
+    var usize readers=0;var usize writers=0;let usize one=1;
     var usize i=0;while(i<8){let usize actual=p.call_args[map*8+i] as usize;
         if(i<p.arities[target]){let usize formal=unit.parameters[p.register_starts[target]+i] as usize;
             if(formal!=0){extended=true;
                 if(formal<=16){
-                    if(actual<208 || actual>=224 || !slot(unit,actual-208,f) ||
-                        !same(unit,proof,actual-208,formal-1)){return .err(invalid(pc));}
+                    let usize id=argument_slot(actual);
+                    if(!slot(unit,id,f) || !same(unit,proof,id,formal-1)){return .err(invalid(pc));}
+                    let usize mask=one<<id;
+                    if((writers&mask)!=0){return .err(invalid(pc));}
+                    if(actual>=240){
+                        let u8 kind=unit.catalog.nodes[type_id(unit,id)].kind;
+                        if((kind!=2 && kind!=3) || !copyable(unit,proof,id) || (readers&mask)!=0){return .err(invalid(pc));}
+                        writers|=mask;
+                    }else{readers|=mask;}
                 }else if(actual<224 || actual>=240){return .err(invalid(pc));}
             }else if(actual>=208 || (actual<128 && unit.parameters[actual]!=0)){return .err(invalid(pc));}
         }else if(actual!=0){return .err(invalid(pc));}i+=1;

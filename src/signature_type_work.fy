@@ -100,13 +100,13 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(!w.waiting && w.phase==0 && !word(source,ref w.token,b"ref") && !(w.allow_void && word(source,ref w.token,b"void"))){
         if(!budget::admit(meter,4096,w.at)?){return .ok(false);}let lexer::State token=w.token;*value=value_signatures::begin(token);w.phase=15;return .ok(false);}
-    if(!w.waiting && !w.allow_void && w.result.slice && !w.exclusive){
+    if(!w.waiting && !w.allow_void && w.result.slice){
         // Preserve the exact type cursor while the existing slice parser checks [].
         if(w.phase==2){
             let lexer::State token=w.token;*value=value_signatures::begin(token);
-            if(token.kind==2 && !locals::reserved(source[token.begin..token.end])){w.phase=15;}
+            if((token.kind==2 || token.kind==5) && !locals::reserved(source[token.begin..token.end])){w.result.element=if(w.exclusive){128}else{0};w.phase=15;}
         }else if(w.phase==10 && w.token.kind==1){
-            w.result.element=0;w.phase=15;
+            w.result.element=if(w.exclusive){128}else{0};w.phase=15;
         }
     }
     if(w.phase==15){let Result<bool,errors::Error> result=value_signatures::advance_limited(source,catalog,value,max_depth,meter);w.token=value_signatures::observed(value);

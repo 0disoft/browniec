@@ -57,7 +57,7 @@ fn Result<Prepared,errors::Error> prepare(ref ir::Program p,usize pc,usize paren
             // The independently verified value CALL preflight owns this slot.
             // Opaque value IDs never index the ordinary register frame.
             if((p.code[pc*8]==93 || p.code[pc*8]==114) && p.types[formal]==0){
-                if(p.slots[formal] || source<208 || source>=240){return .err(errors::make(5,offset));}
+                if(p.slots[formal] || source<208){return .err(errors::make(5,offset));}
             }else{
                 if(source<p.register_starts[caller] || source>=p.register_ends[caller] ||
                     p.types[source]!=p.types[formal] || p.slots[source] || p.array_parameters[source]!=0 ||

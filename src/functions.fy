@@ -72,8 +72,12 @@ pub fn Table empty() {
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
 // Exact-shape shared formals have no dynamic slice element or returned loan.
-pub fn bool shared_aggregate(ref Table table,usize p){
-    return table.param_slices[p] && table.param_slice_elements[p]==0 &&
+pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
+pub fn bool mutable_aggregate(ref Table table,usize p){
+    return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;
+}
+pub fn bool aggregate_borrow(ref Table table,usize p){
+    return table.param_slices[p] && (table.param_slice_elements[p]==0 || table.param_slice_elements[p]==128) &&
         (table.param_records[p]!=0 || table.param_lengths[p]!=0);
 }
 pub fn usize find(ref u8[] source, ref Table t, usize begin, usize end) {
@@ -168,12 +172,13 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
             let usize reference = lexer::next(source, s)?;
             let bool exclusive = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"mut");
             if (exclusive) { let usize access = lexer::next(source, s)?; }
-            if(values && !exclusive && s.kind==2){
+            if(values && (s.kind==2 || s.kind==5)){
                 var lexer::State look=lexer::snapshot(s);
                 discard lexer::next(source,ref mut look)?;
                 if(look.kind==91){discard lexer::next(source,ref mut look)?;fixed_borrow=look.kind==1;}
                 else{fixed_borrow=!locals::reserved(source[s.begin..s.end]);}
             }
+            if(fixed_borrow && exclusive){slice_element=128;}
             if(!fixed_borrow){
                 slice_element=types::parse(source,s)?;
                 if(!types::scalar(slice_element)){return .err(errors::make(3,s.begin));}
