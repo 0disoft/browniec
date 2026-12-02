@@ -10,9 +10,10 @@ import vm as vm;
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] expected){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],expected);
 }
-fn bool wide(ref u8[] source,ref lexer::State s){
+fn bool typed_child(ref u8[] source,ref lexer::State s){
     return word(source,s,b"i64") || word(source,s,b"usize") ||
-        word(source,s,b"u8") || word(source,s,b"u32");
+        word(source,s,b"u8") || word(source,s,b"u32") ||
+        word(source,s,b"Option") || word(source,s,b"Result");
 }
 // Only type positions in a declaration select this execution path. Narrow
 // tags retain their existing representation, diagnostics and Fuel schedule.
@@ -27,12 +28,12 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
             discard lexer::next(source,ref mut look)?;
             if(look.kind==60){
                 discard lexer::next(source,ref mut look)?;
-                if(wide(source,ref look)){return .ok(true);}
+                if(typed_child(source,ref look)){return .ok(true);}
                 if(word(source,ref look,b"i32") || word(source,ref look,b"bool")){
                     discard lexer::next(source,ref mut look)?;
                     if(look.kind==44){
                         discard lexer::next(source,ref mut look)?;
-                        if(wide(source,ref look)){return .ok(true);}
+                        if(typed_child(source,ref look)){return .ok(true);}
                     }
                 }
             }

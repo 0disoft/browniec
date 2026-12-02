@@ -332,6 +332,11 @@ The initial storage and value types are:
 - Option and Result with scalar, array, struct, Buffer, or shallow tagged payloads;
 - move-only brownie::bytes::Buffer and staged output bytes.
 
+In standalone files the typed CLI profile now admits scalar Option/Result
+payloads, including four levels of nested wrappers. It uses the full
+scalar representation for values such as `Option<i64>` and
+`Result<bool,usize>`. See the [typed entry and Fuel contract](../engineering/value-source.md#public-result-inspection-and-discard).
+
 The current lexer accepts a leading UTF-8 BOM, LF/CRLF and nested block comments,
 and rejects a misplaced BOM, lone CR or raw NUL with original byte positions.
 See [lexical compatibility](../engineering/lexical-compatibility.md).
