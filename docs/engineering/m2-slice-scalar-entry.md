@@ -77,3 +77,12 @@ hashes and standalone CLI checks. Release was not run in this increment. Public 
 destinations, retained Held bindings, argument/projection use, Static backing and
 full B04 admission/execution remain open. Engine/Instance, Linux, restricted
 delivery, DLL/ABI, allocator and performance checks are outside this increment.
+## Standalone scalar entry with array-backed returns
+
+`vm::run_slice_main` selects the compiled zero-argument i32 entry and owns
+the backing store and loan state for one execution. The focused fixture
+compares a shared and a mutable i32 range result against the caller-owned
+VM entry, charges the 65,537 Fuel backing setup, checks the exact and
+one-short budgets, and starts a fresh invocation after the failed run.
+Windows development and release passed with the pinned compiler using
+`python -B tools/verify-value-bottom-smoke.py --selection slice-main`.

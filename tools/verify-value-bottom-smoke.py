@@ -344,10 +344,15 @@ def verify_profile(profile, run, frozen, env):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
-    parser.add_argument('--selection', choices=['bottom', 'invocation', 'fresh-loop-owners'], default='bottom')
+    parser.add_argument('--selection', choices=['bottom', 'invocation', 'fresh-loop-owners', 'slice-main'], default='bottom')
     args = parser.parse_args()
     global TEST, MODULE, IDENTITY, CHECKS
-    if args.selection == 'invocation':
+    if args.selection == 'slice-main':
+        TEST = 'tests/m2/slice_main.fy'
+        MODULE = 'tests::m2::slice_main'
+        IDENTITY = MODULE + '::' + DRIVER
+        CHECKS = ('fresh_main_runs_shared_and_exclusive_returns_with_exact_fuel',)
+    elif args.selection == 'invocation':
         TEST = 'tools/runtime-engine/value_invocation_tests.fy'
         MODULE = 'tests::m2::value_invocation'
         IDENTITY = MODULE + '::' + DRIVER

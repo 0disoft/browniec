@@ -19,6 +19,7 @@ import slice_result_ir as result_ir;
 import slice_result_runtime as result_runtime;
 import slice_result_execution as result_execution;
 import array_owners as owners;
+import array_slices as slice_tickets;
 import value_ir as value_ir;
 import value_program as value_program;
 import value_runtime as value_runtime;
@@ -46,6 +47,32 @@ pub fn Result<result_execution::Scalar,errors::Error> run_slice_scalar(ref resul
     usize function,ref result_runtime::Capture[] captures,ref i64[] values,ref owners::Token[] inputs,
     ref mut result_runtime::State state,ref mut u8[] data,usize fuel){
     return result_execution::execute_scalar(p,function,captures,values,inputs,state,data,fuel);
+}
+
+// Own all invocation state when main calls helpers returning borrowed slices.
+// The entry result is a scalar. No borrowed handle outlives the backing store.
+pub fn Result<i64,errors::Error> run_slice_main(ref result_ir::Program p,usize fuel){
+    let ref ir::Program body=ref p.body;
+    if(body.entry>=body.function_count || body.entry>=16 || body.arities[body.entry]!=0 ||
+        body.return_types[body.entry]!=1 || p.elements[body.entry]!=0 ||
+        body.array_results[body.entry]!=0 || body.record_results[body.entry]!=0){
+        return .err(errors::make(5,0));
+    }
+    let usize capacity=if(body.arrays.count!=0 || body.records.count!=0){65536}else{0};
+    let usize preparation=if(capacity==0){0}else{1+capacity};
+    let list_values::Requirement list_plan=list_values::requirement(body)?;
+    let places::Requirement place_plan=places::requirement(body)?;
+    if(fuel<preparation+result_runtime::cost()+list_plan.cost+place_plan.cost){
+        return .err(errors::make(8,0));
+    }
+    var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{array_vm::prepare(capacity)?};
+    var result_runtime::State state=result_runtime::empty(capacity);
+    let result_runtime::Capture[1] captures=[result_runtime::capture(slice_tickets::Ticket{.slot=16,.generation=0},false,false)];
+    let i64[1] values=[0];
+    let owners::Token[1] inputs=[owners::Token{.slot=0,.generation=0}];
+    let result_execution::Scalar result=run_slice_scalar(p,body.entry,ref captures[..0],
+        ref values[..0],ref inputs[..0],ref mut state,bytes::view_mut(ref mut payload),fuel-preparation)?;
+    return .ok(result.value);
 }
 
 // Guest calls use bounded VM frames, never native recursion. Register reads are
