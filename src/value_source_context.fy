@@ -228,6 +228,11 @@ pub fn Result<bool,errors::Error> assignment_ahead_with_budget(ref u8[] source,r
     if(s.kind!=2 || word(source,s,b"_")){return .ok(false);}
     var lexer::State look=lexer::snapshot(s);
     discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    while(look.kind==46){
+        discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+        if(look.kind!=2){return .ok(false);}
+        discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    }
     if(look.kind==91){
         var usize depth=1;
         while(depth!=0){

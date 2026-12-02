@@ -83,6 +83,13 @@ def main():
                  'fn Result<bool,Outer> make(Outer p){return .err(p);}'
                  'fn i32 main(){let Outer o=Outer{.flag=true,.inner=Inner{.x=42}};'
                  'switch(make(o)){case .err(value):{return value.inner.x;}case .ok(_):{return 1;}}}')
+        accepted('struct P{i32 x;}fn i32 main(){let Option<P> o=.some(P{.x=10});'
+                 'switch(o){case .some(p):{var q=p;q.x=20;q.x+=12;return p.x+q.x;}case .none:{return 0;}}}')
+        accepted('struct I{i32 x;}struct O{I i;}fn Result<O,bool> make(){return .ok(O{.i=I{.x=20}});}'
+                 'fn i32 main(){switch(make()){case .ok(p):{var q=p;q.i.x+=22;return q.i.x;}case .err(_):{return 0;}}}')
+        source.write_bytes(b'module main;struct P{i32 x;}fn i32 main(){let Option<P> o=.some(P{.x=1});'
+                           b'switch(o){case .some(p):{p.x=3;return p.x;}case .none:{return 0;}}}')
+        invoke('check', [], 3, error='type')
         source.write_bytes(b'module main;struct P{i32 x;}struct Q{i32 x;}fn Option<P> make(){return .some(Q{.x=42});}fn i32 main(){return 42;}')
         invoke('check', [], 3, error='type')
         for program, error in [

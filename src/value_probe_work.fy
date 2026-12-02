@@ -25,6 +25,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
         w.phase=0;return .ok(false);}
     if(w.phase==2){if(word(source,ref s,b"else")){w.body=false;w.phase=0;return .ok(false);}
         return finish(w,k==125 || k==41 || k==44 || k==93 || k==46 || k==63 || word(source,ref s,b"as") || binary(k));}
+    if(w.phase==3 && k==46){return next(w,7);}
+    if(w.phase==7){if(k!=2){return finish(w,false);}return next(w,3);}
     if(w.phase==3 && k==91){w.parens=1;return next(w,5);}
     if(w.phase==5){
         if(k==0){return finish(w,false);}

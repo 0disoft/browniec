@@ -852,6 +852,65 @@ fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budge
     return locals::declare(ref mut state.names,begin,end,reg,false);
 }
 
+// Store a projected child back through each enclosing value copy, deepest first.
+fn Result<usize,errors::Error> assign_record(ref mut branches::Meter meter,ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize root,u8 terminator,bool staged){
+    let usize deadline=meter.deadline;let usize at=s.begin;
+    var u8[16] parents=[0;16];var u8[16] fields=[0;16];var u8[16] children=[0;16];var usize depth=0;
+    var usize rec=root;var usize exact=values::type_id(unit,root);
+    while(true){
+        let properties::Node node=context::catalog_node(unit,exact);
+        if(node.kind!=3){return .err(wrong(s.begin));}
+        if(depth==16){return .err(errors::make(4,s.begin));}
+        let usize nominal=node.first as usize;
+        let record_names::Location loc=locate_record(meter,source,s.begin,s.end,nominal)?;
+        let usize field=record_field(meter,source,s,loc.body,unit.catalog.records.fields[nominal] as usize)?;
+        fields[depth]=context::byte(field);
+        exact=field_type(meter,unit,nominal*16+field,s.begin)?;
+        children[depth]=context::byte(exact);depth+=1;
+        discard lexer::next_with_budget(source,s,deadline,ref mut meter.fuel)?;
+        if(s.kind!=46){break;}
+        discard lexer::next_with_budget(source,s,deadline,ref mut meter.fuel)?;
+    }
+    let u8 token=s.kind;let u8 op=context::compound(token);var usize old=0;
+    if(token!=61){
+        let properties::Node leaf=context::catalog_node(unit,exact);
+        if(op==0 || leaf.kind!=1 || !types::integer(leaf.first)){return .err(wrong(s.begin));}
+        var usize i=0;
+        while(i<depth){
+            let usize part=ops::record_op(unit,state,135,children[i] as usize,rec,0,fields[i],at,deadline,ref mut meter.fuel)?;
+            if(i!=0){discard bindings::drop_with_budget(unit,state,rec,at,deadline,ref mut meter.fuel)?;}
+            rec=part;i+=1;
+        }
+        old=ops::scalar_read_with_budget(unit,state,rec,true,at,deadline,ref mut meter.fuel)?;
+    }
+    discard lexer::next_with_budget(source,s,deadline,ref mut meter.fuel)?;
+    let context::Value rhs=expression(meter,source,s,unit,state,table,plan,paths,flow,exact,1,0,staged)?;
+    discard lexer::punctuation_with_budget(source,s,terminator,deadline,ref mut meter.fuel)?;
+    if(rhs.bottom){return .ok(256);}
+    var usize child=0;
+    if(token==61){child=context::as_value_with_budget(unit,state,rhs,at,deadline,ref mut meter.fuel)?;}
+    else{
+        let usize right=context::as_scalar_with_budget(unit,state,rhs,at,deadline,ref mut meter.fuel)?;
+        let usize sum=ir::emit(ref mut unit.body,op,old,right,at)?;
+        child=ops::scalar_value_with_budget(unit,state,sum,exact,at,deadline,ref mut meter.fuel)?;
+    }
+    // The RHS may modify siblings. Re-read enclosing records before writing back.
+    rec=root;parents[0]=context::byte(root);var usize i=0;
+    while(i+1<depth){
+        rec=ops::record_op(unit,state,135,children[i] as usize,rec,0,fields[i],at,deadline,ref mut meter.fuel)?;
+        i+=1;parents[i]=context::byte(rec);
+    }
+    while(depth!=0){
+        depth-=1;rec=parents[depth] as usize;
+        let usize parent_type=values::type_id(unit,rec);
+        discard ops::record_op(unit,state,134,parent_type,rec,child,fields[depth],at,deadline,ref mut meter.fuel)?;
+        discard bindings::drop_with_budget(unit,state,child,at,deadline,ref mut meter.fuel)?;
+        child=rec;
+    }
+    return .ok(root);
+}
 // Assignment result 256 is terminal parser control, beyond every instruction
 // index. The RHS terminal edge has already performed cleanup.
 fn Result<usize,errors::Error> assignment(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -862,6 +921,10 @@ fn Result<usize,errors::Error> assignment(ref mut branches::Meter compile_budget
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let u8 token=s.kind;
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
+    if(token==46 && state.bindings[index]!=0){
+        let usize root=(state.bindings[index] as usize)-1;
+        return assign_record(compile_budget,source,s,unit,state,table,plan,paths,flow,root,terminator,staged);
+    }
     if(token==91 && state.bindings[index]!=0){
         let usize id=(state.bindings[index] as usize)-1;
         let properties::Node n=context::catalog_node(unit,values::type_id(unit,id));
