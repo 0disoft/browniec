@@ -1,4 +1,6 @@
 """Inject a real SDK allocation failure during a tagged Buffer run on Windows."""
+import argparse
+from runtime_engine_transport import bindings_header, project_layouts
 from hashlib import sha256
 from importlib import import_module
 import json
@@ -52,20 +54,29 @@ fn i32 main(){
 ALLOCATOR = '''
 #include <stdint.h>
 #include <stdlib.h>
-static size_t denied, armed;
+static size_t denied, armed, watched, seen, live;
+void bc_probe_watch(uintptr_t size) { watched = size; seen = 0; }
+uintptr_t bc_probe_seen(void) { return seen; }
+uintptr_t bc_probe_live(void) { return live; }
 void bc_probe_arm(uintptr_t size) { denied = 0; armed = size; }
 uintptr_t bc_probe_count(void) { return denied; }
 static void *probe_malloc(size_t n) {
     if (armed && n == armed) { armed = 0; ++denied; return NULL; }
-    return malloc(n);
+    void *p = malloc(n);
+    if (p) { ++live; if (n == watched) ++seen; }
+    return p;
 }
 #define FY_STD_SYSTEM_HEAP_MALLOC_V0(size) probe_malloc(size)
-#define FY_STD_SYSTEM_HEAP_FREE_V0(ptr) free(ptr)
+static void probe_free(void *p) { if (p) --live; free(p); }
+#define FY_STD_SYSTEM_HEAP_FREE_V0(ptr) probe_free(ptr)
 #define FY_STD_SYSTEM_HEAP_MAX_ALIGNMENT_V0 ((size_t)16)
 '''
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--engine', action='store_true', help='Exercise Engine stepping, cancellation and teardown')
+    args = parser.parse_args()
     config = json.loads((ROOT / 'toolchain.json').read_bytes())
     compiler = ROOT / 'build/toolchain/fairyc.exe'
     if sha256(compiler.read_bytes()).hexdigest() != config['platforms']['windows/amd64']['sha256']:
@@ -81,13 +92,15 @@ def main():
         if row['path'].endswith('stage0_scalar.c'):
             source = source.replace('@TRAP_EXIT_BASE@', '192').replace('@TRAP_RECEIPT_INCLUDE@', '').replace('@TRAP_RECEIPT_WRITE@', '')
         runtime.append(source)
-    runtime.append((ROOT / 'native/runtime-engine/clock.inc').read_text())
+    if not args.engine:
+        runtime.append((ROOT / 'native/runtime-engine/clock.inc').read_text())
     cl, env, _ = import_module('verify-runtime-store-probe').native_environment(subprocess.check_output)
     with TemporaryDirectory(dir=ROOT / 'build', prefix='tagged-alloc-') as temp:
         project = Path(temp)
         shutil.copyfile(ROOT / 'fairy.toml', project / 'fairy.toml')
         shutil.copytree(ROOT / 'src', project / 'src')
-        fixture = DRIVER.replace('RESERVE_GUEST', ' '.join(RESERVE.split()))
+        driver = (ROOT / 'tools/windows-engine-build/tagged-lifecycle.fy').read_text() if args.engine else DRIVER
+        fixture = driver.replace('RESERVE_GUEST', ' '.join(RESERVE.split()))
         fixture = fixture.replace('COPY_GUEST', ' '.join(COPY.split()))
         (project / 'src/main.fy').write_text(fixture, encoding='utf-8', newline='\n')
         subprocess.run([compiler, 'check'], cwd=project, check=True)
@@ -95,10 +108,26 @@ def main():
                                              'x86_64-windows-msvc', '--locked'], cwd=project)
         (project / 'guest.c').write_bytes(generated)
         (project / 'runtime.c').write_text('\n'.join(runtime), encoding='utf-8', newline='\n')
+        sources = ['guest.c', 'runtime.c']
+        flags = []
+        if args.engine:
+            project_layouts(generated.decode(), contract)
+            (project / 'bindings.h').write_text(bindings_header(contract))
+            (project / 'engine.c').write_text(
+                '#include "guest.c"\n#include "abi_thread_identity.h"\n#include "bindings.h"\n'
+                '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+                '#include "windows-value-invocation.c"\nvoid bc_runtime_engine_binding(uint32_t n) {(void)n;}\n')
+            sources = ['engine.c', 'runtime.c', *[ROOT / 'native' / path for path in [
+                'abi_thread_identity.c', 'windows-project-cli.c', 'runtime_input_reader.c', 'host_adapter_process.c']]]
+            flags = ['/I' + str(ROOT), '/I' + str(ROOT / 'native'), '/I' + str(ROOT / 'native/runtime-engine'),
+                     '/I' + str(ROOT / 'include')]
         for profile in ['/Od', '/O2']:
-            subprocess.run([cl, '/nologo', '/std:c11', '/MT', '/Gy', profile, 'guest.c', 'runtime.c',
-                            '/Feprobe.exe', '/link', '/OPT:REF'], cwd=project, env=env, check=True)
+            subprocess.run([cl, '/nologo', '/std:c11', '/MT', '/Gy', profile, *flags, *sources,
+                            '/Feprobe.exe', '/link', '/OPT:REF', 'bcrypt.lib', 'ntdll.lib'], cwd=project, env=env, check=True)
             subprocess.run([project / 'probe.exe'], cwd=project, check=True, timeout=60)
+            if args.engine:
+                print(f'PASS {profile}: Engine Fuel, cancellation, allocation failure, recovery and zero live allocations', flush=True)
+                continue
             print(f'PASS {profile}: reserve and copy each returned AllocError on injected failure; source contents preserved', flush=True)
 
 
