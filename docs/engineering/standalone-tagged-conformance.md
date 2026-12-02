@@ -41,8 +41,25 @@ source locations and managed project execution. Use
 lifecycle fixture and `python tools/build-embed-preview.py --profile all`
 for both DLL builds and their native C hosts. The
 [Windows integration receipt](../evidence/tagged-integration-windows-20261202.json)
-records the final CLI and DLL identities and the scope of each check.
+records the CLI and DLL identities for the December 2 integration run.
 
+
+## December 3 integration checks
+
+On Windows x64, the development CLI at `4ae8d1cd` passed 147 tagged
+checks on 65 sources with `--isolated` and 102 reference CLI checks on 45
+sources. Its SHA-256 was
+`9de154b822320c2df32a3ddd1743046df6d0956adcb0b92bf9e96d2c4984f52f`.
+The project checks also compared complete local and AppContainer reports
+for a policy-bound imported record inside a Result and a borrowed record
+returned across a module boundary. Both programs returned 42.
+
+The development and optimized DLLs passed the revision 2 native host checks.
+The pinned Fairy compiler listed 2,856 tests with `test --list --locked`.
+The focused native run of `tests/m2/worker_scalar_result.fy` executed both
+tests successfully. The private Engine harness (`python tools/verify-runtime-engine.py
+--profile all`) passed on development and release builds, with zero live heap
+allocations after teardown in both.
 
 ## Status of the 32 original cases
 
