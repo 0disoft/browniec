@@ -4,6 +4,7 @@ import value_source_functions as functions;
 import value_source_context as context;
 import functions as signatures;
 import lexer as lexer;
+import source_context as scopes;
 import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
@@ -48,7 +49,7 @@ pub fn Result<bool,errors::Error> advance_program(ref u8[] source,ref mut values
         let usize result=plan.results[f];let u8 tag=if(result==0){13}else if(result==66){0}else if(unit.catalog.nodes[result-1].kind==1){unit.catalog.nodes[result-1].first}else{0};
         if(result==66){unit.results[f]=context::byte(16+table.return_slice_inputs[f] as usize);}unit.body.return_types[f]=tag;w.row+=1;return .ok(false);}
     if(w.phase==2){if(f==table.count){w.done=true;return .ok(true);}w.request=2;w.phase=3;return .ok(false);}
-    if(w.phase==3){*cursor=lexer::empty();cursor.cursor=table.bodies[f];w.token=tokens::begin(*cursor);w.lexing=true;w.phase=4;return .ok(false);}
+    if(w.phase==3){*cursor=scopes::state(source,ref table.context,table.bodies[f])?;w.token=tokens::begin(*cursor);w.lexing=true;w.phase=4;return .ok(false);}
     if(w.phase==4){w.request=3;w.phase=5;return .ok(false);}
     if(w.phase==5){if(cursor.begin!=table.body_ends[f]){return .err(errors::make(2,cursor.begin));}
         if(!w.terminal){if(plan.results[f]!=0){return .err(errors::make(2,cursor.begin));}w.request=4;}w.phase=6;return .ok(false);}

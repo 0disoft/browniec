@@ -1,6 +1,9 @@
 module value_source;
 import cells as cells;
 import struct_locate_work as record_names;
+import struct_source as structs;
+import source_context as scopes;
+import module_entry as entries;
 
 import value_ir as values;
 import value_properties as properties;
@@ -648,15 +651,19 @@ fn Result<context::Value,errors::Error> view_index_raw(ref mut branches::Meter c
     return view_source::indexed_raw(unit,state,receiver,lo,hi,range,at,deadline,ref mut compile_budget.fuel);
 }
 fn Result<record_names::Location,errors::Error> locate_record(ref mut branches::Meter compile_budget,
-    ref u8[] source,usize begin,usize end,usize selected){
+    ref u8[] source,ref scopes::Table scope,usize begin,usize end,usize selected){
+    if(scope.modules!=0){
+        let structs::Location found=structs::locate_scoped(source,scope,begin,end,selected)?;
+        return .ok(record_names::Location{.record=found.record,.body=found.body});
+    }
     var record_names::State w=record_names::begin(begin,end,selected);var budget::State meter=budget::empty();
     while(!w.done){discard reset_lowering(compile_budget,ref mut meter,begin)?;
         discard record_names::advance(source,ref mut w,ref mut meter)?;}
     return record_names::prepared(ref w);
 }
 fn Result<usize,errors::Error> record_field(ref mut branches::Meter compile_budget,ref u8[] source,
-    ref lexer::State name,usize body,usize count){
-    var lexer::State field=lexer::empty();field.cursor=body;
+    ref scopes::Table scope,ref lexer::State name,usize body,usize count){
+    var lexer::State field=scopes::state(source,scope,body)?;
     let usize deadline=compile_budget.deadline;
     discard lexer::next_with_budget(source,ref mut field,deadline,ref mut compile_budget.fuel)?;
     var usize i=0;while(i<count){
@@ -676,7 +683,7 @@ fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter c
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize begin,usize end,usize depth,bool staged){
     let usize deadline=compile_budget.deadline;
-    let record_names::Location loc=locate_record(compile_budget,source,begin,end,32)?;
+    let record_names::Location loc=locate_record(compile_budget,source,ref table.context,begin,end,32)?;
     if(loc.record>=unit.catalog.records.count){return .err(wrong(begin));}
     let usize exact=context::intern_with_budget(unit,3,context::byte(loc.record),0,begin,deadline,ref mut compile_budget.fuel)?;
     let usize rec=ops::record_op(unit,state,133,exact,0,0,0,begin,deadline,ref mut compile_budget.fuel)?;
@@ -684,7 +691,7 @@ fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter c
     let usize count=unit.catalog.records.fields[loc.record] as usize;var usize seen=0;var usize assigned=0;
     while(s.kind!=125){
         discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
-        let usize at=s.begin;let usize field=record_field(compile_budget,source,s,loc.body,count)?;
+        let usize at=s.begin;let usize field=record_field(compile_budget,source,ref table.context,s,loc.body,count)?;
         let usize mask=1;let usize bit=mask<<field;
         if((seen&bit)!=0){return .err(wrong(at));}seen|=bit;
         let usize child_type=field_type(compile_budget,unit,loc.record*16+field,at)?;
@@ -704,13 +711,13 @@ fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter c
     return .ok(context::owned(exact,rec));
 }
 fn Result<context::Value,errors::Error> record_projection(ref mut branches::Meter compile_budget,ref u8[] source,
-    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,context::Value input){
+    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,context::Value input){
     let usize deadline=compile_budget.deadline;let usize at=s.begin;
     let usize nominal=context::catalog_node(unit,input.exact).first as usize;
     discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
-    let record_names::Location loc=locate_record(compile_budget,source,s.begin,s.end,nominal)?;
+    let record_names::Location loc=locate_record(compile_budget,source,ref table.context,s.begin,s.end,nominal)?;
     let usize count=unit.catalog.records.fields[nominal] as usize;
-    let usize field=record_field(compile_budget,source,s,loc.body,count)?;
+    let usize field=record_field(compile_budget,source,ref table.context,s,loc.body,count)?;
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let usize exact=field_type(compile_budget,unit,nominal*16+field,at)?;
     let usize rec=context::as_value_with_budget(unit,state,input,at,deadline,ref mut compile_budget.fuel)?;
@@ -800,7 +807,7 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut branches::Meter
         let usize reg=if(boolean){ir::boolean(ref mut unit.body,word(source,s,b"true"),at)?}else{ir::integer(ref mut unit.body,s.value,tag,at)?};
         let usize next=lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;return .ok(context::scalar(type,reg));
     }
-    if(s.kind!=2){return .err(errors::make(2,at));}
+    if(s.kind!=2 && s.kind!=5){return .err(errors::make(2,at));}
     var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next_with_budget(source,ref mut look,deadline,ref mut compile_budget.fuel)?;
     if((word(source,s,b"bytes") || word(source,s,b"brownie")) && look.kind==58){return buffer_call(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth,staged);}
     let usize begin=s.begin;let usize end=s.end;*s=look;
@@ -834,7 +841,8 @@ fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budge
             let usize annotation_at=s.begin;
             type=view_source::annotation(source,s,deadline,ref mut compile_budget.fuel)?;
             if(max_depth==1){return .err(errors::make(errors::compile_depth_kind(),annotation_at));}
-        }else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
+        }else if(table.context.modules!=0){type=annotations::parse_scoped(source,s,ref mut unit.catalog,ref table.context)?;}
+        else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
         else{type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;}
     }
     if(s.kind!=2 || !lexer::simple_with_budget(source,s.begin,s.end,deadline,ref mut compile_budget.fuel)? || locals::reserved(source[s.begin..s.end])){return .err(errors::make(2,s.begin));}
@@ -872,8 +880,8 @@ fn Result<usize,errors::Error> assign_record(ref mut branches::Meter meter,ref u
         if(node.kind!=3){return .err(wrong(s.begin));}
         if(depth==16){return .err(errors::make(4,s.begin));}
         let usize nominal=node.first as usize;
-        let record_names::Location loc=locate_record(meter,source,s.begin,s.end,nominal)?;
-        let usize field=record_field(meter,source,s,loc.body,unit.catalog.records.fields[nominal] as usize)?;
+        let record_names::Location loc=locate_record(meter,source,ref table.context,s.begin,s.end,nominal)?;
+        let usize field=record_field(meter,source,ref table.context,s,loc.body,unit.catalog.records.fields[nominal] as usize)?;
         fields[depth]=context::byte(field);
         exact=field_type(meter,unit,nominal*16+field,s.begin)?;
         children[depth]=context::byte(exact);depth+=1;
@@ -1649,28 +1657,32 @@ fn Result<usize,errors::Error> lower(ref mut branches::Meter compile_budget,ref 
         return .ok(lowered);
     }
     var signatures::Table table=signatures::scan_values_metered(source,ref mut unit.catalog,input,compile_budget.deadline,compile_budget.depth,ref mut compile_budget.fuel)?;
+    return lower_table(compile_budget,source,unit,ref mut table,allocation_errors,staged);
+}
+fn Result<usize,errors::Error> lower_table(ref mut branches::Meter compile_budget,ref u8[] source,
+    ref mut values::Program unit,ref mut signatures::Table table,bool allocation_errors,bool staged){
     if(allocation_errors){discard context::intern_with_budget(unit,7,0,0,0,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     table.reference_returns=true;
     discard compile_checkpoint(compile_budget.deadline)?;
-    let usize inferred=reference_origins::infer_metered(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    let usize inferred=reference_origins::infer_metered(source,table,compile_budget.deadline,ref mut compile_budget.fuel)?;
     discard compile_checkpoint(compile_budget.deadline)?;
-    let functions::Plan plan=functions::prepare_metered(ref unit.catalog,ref table,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    let functions::Plan plan=functions::prepare_metered(ref unit.catalog,table,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State state=bindings::empty();var vec::Vec<bindings::Snapshot> paths=vec::empty<bindings::Snapshot>();
     var looping::State flow=looping::empty();var lexer::State cursor=lexer::empty();
     var walk::Program w=walk::program();var budget::State meter=budget::empty();
     while(!w.done){
         discard reset_lowering(compile_budget,ref mut meter,cursor.begin)?;
-        let bool done=walk::advance_program(source,unit,ref table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
+        let bool done=walk::advance_program(source,unit,table,ref plan,ref mut cursor,ref mut w,ref mut meter)?;
         if(w.request==1){
             discard bindings::enable_results_with_budget(unit,ref mut state,0,compile_budget.deadline,ref mut compile_budget.fuel)?;
             discard walk::resume_program(ref mut w,1,false)?;
         }
         else if(w.request==2){
-            discard functions::begin_with_budget(unit,ref mut state,source,ref table,ref plan,w.row,
+            discard functions::begin_with_budget(unit,ref mut state,source,table,ref plan,w.row,
                 compile_budget.deadline,ref mut compile_budget.fuel)?;
             discard walk::resume_program(ref mut w,2,false)?;
         }
-        else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,ref table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
+        else if(w.request==3){let bool terminal=block(compile_budget,source,ref mut cursor,unit,ref mut state,table,ref plan,ref mut paths,ref mut flow,w.row,0,staged)?;
             let usize resumed=walk::resume_program(ref mut w,3,terminal)?;}
         else if(w.request==4){
             discard propagation::finish_function_with_budget(unit,ref mut state,16,cursor.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
@@ -1724,6 +1736,16 @@ pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] sourc
     var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
     let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,input,true);
     return publish_candidate(ref unit,lowered);
+}
+pub fn Result<values::Program,errors::Error> compile_project(ref scopes::Input input,ref entries::Entry entry,bool allocation_errors){
+    let ref u8[] source=ref input.data[..input.used];
+    var values::Program unit=empty_candidate();
+    {let structs::Table records=structs::scan_scoped(source,ref input.context)?;unit.catalog.records=records.layouts;}
+    var signatures::Table table=signatures::scan_index_types(source,ref input.context,entries::index(entry),
+        entries::selected(entry),true,true,ref mut unit.catalog)?;
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    let Result<usize,errors::Error> result=lower_table(ref mut meter,source,ref mut unit,ref mut table,allocation_errors,true);
+    return publish_candidate(ref unit,result);
 }
 // Construction scratch must return before recursive control/type lowering.
 fn values::Program empty_candidate(){
@@ -1990,7 +2012,7 @@ fn Result<context::Value,errors::Error> evaluation_leaf(ref mut branches::Meter 
         return view_source::length_with_budget(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
     }
     if(w.left.exact<context::catalog_count(unit) && context::catalog_node(unit,w.left.exact).kind==3){
-        return record_projection(compile_budget,source,s,unit,state,w.left);
+        return record_projection(compile_budget,source,s,unit,state,table,w.left);
     }
     return context::predicate(source,s,unit,state,w.left,deadline,ref mut compile_budget.fuel);
 }
@@ -2124,7 +2146,7 @@ fn Result<context::Value,errors::Error> raw_postfix_suffix(ref mut branches::Met
             value=context::bottom_with_type(exact);
             continue;
         }
-        if(s.kind==46 && value.exact<context::catalog_count(unit) && context::catalog_node(unit,value.exact).kind==3){value=record_projection(compile_budget,source,s,unit,state,value)?;continue;}
+        if(s.kind==46 && value.exact<context::catalog_count(unit) && context::catalog_node(unit,value.exact).kind==3){value=record_projection(compile_budget,source,s,unit,state,table,value)?;continue;}
         if(s.kind==46){value=if(view_source::reference(value)){view_source::length_raw(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?}
             else{context::predicate(source,s,unit,state,value,deadline,ref mut compile_budget.fuel)?};}
         else{

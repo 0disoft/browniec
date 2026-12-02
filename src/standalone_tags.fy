@@ -7,6 +7,10 @@ import value_program as programs;
 import buffer_growth as growth;
 import vm as vm;
 import value_invocation as invocations;
+import module_entry as entries;
+import module_index as modules;
+import source_context as scopes;
+import source_error as diagnostics;
 
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] expected){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],expected);
@@ -75,6 +79,21 @@ pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,boo
     };
 }
 
+pub fn Result<programs::Program,diagnostics::Error> compile_project(ref entries::Entry entry){
+    let ref modules::Index index=entries::index(entry);
+    let scopes::Input combined=switch(scopes::collect(index)){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}
+    };
+    let bool buffers=switch(uses_buffer(ref combined.data[..combined.used])){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
+    };
+    let values::Program unit=switch(source_compiler::compile_project(ref combined,entry,buffers)){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
+    };
+    return switch(programs::retain(ref unit)){
+        case .ok(p):{.ok(p)}case .err(e):{.err(diagnostics::map(modules::snapshot(index),e.code,16))}
+    };
+}
 pub fn Result<i64,errors::Error> run(ref programs::Program p,usize fuel){
     return vm::run_retained_values(p,fuel,0,growth::Limits{.object=65536,.instance=1048576,.engine=1048576});
 }

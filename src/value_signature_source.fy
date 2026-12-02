@@ -2,6 +2,7 @@ module value_signature_source;
 import value_type_source as syntax;
 import value_properties as properties;
 import lexer as lexer;
+import source_context as scopes;
 import errors as errors;
 import std::num as num;
 import value_signature_work as staged;
@@ -20,7 +21,11 @@ fn Result<u8,errors::Error> byte(usize value,usize at){
 }
 pub fn Result<Type,errors::Error> parse_raw(ref u8[] source,ref mut lexer::State cursor,
     ref mut properties::Catalog catalog){
-    let usize at=cursor.begin;let usize id=syntax::parse_raw(source,cursor,catalog)?;
+    let scopes::Table scope=scopes::empty();return parse_scoped(source,cursor,catalog,ref scope);
+}
+pub fn Result<Type,errors::Error> parse_scoped(ref u8[] source,ref mut lexer::State cursor,
+    ref mut properties::Catalog catalog,ref scopes::Table scope){
+    let usize at=cursor.begin;let usize id=syntax::parse_scoped(source,cursor,catalog,scope)?;
     if(id>=catalog.count || id>=64){return .err(errors::make(5,at));}
     let properties::Node node=catalog.nodes[id];
     if(node.kind==1){return .ok(Type{.tag=node.first,.length=0,.record=0});}

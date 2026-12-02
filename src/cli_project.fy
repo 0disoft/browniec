@@ -7,6 +7,7 @@ import project_manifest as manifest;
 import project_sources as binding;
 import module_entry as entries;
 import module_program as programs;
+import standalone_tags as tags;
 import module_index as modules;
 import module_input_program as input_programs;
 import module_input_entry as input_entries;
@@ -109,11 +110,39 @@ fn i32 execute_project(ref ProjectInput project,render::Format format,bool run,u
         case .ok(v):{v}
         case .err(e):{return binding_failure(format,run,snapshot,e);}
     };
+    var usize id=0;
+    while(id<sources::count(snapshot)){
+        let sources::Span span=switch(sources::whole(snapshot,id)){case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(5,0),0);}};
+        let ref u8[] member=switch(sources::view(snapshot,span)){case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(5,0),0);}};
+        let bool tagged=switch(tags::selected(member)){
+            case .ok(v):{v}case .err(e):{
+                let sources::Span at=sources::Span{.source=id,.start=e.offset,.end=e.offset};
+                return render::project_failure(format,run,e,snapshot,at,0);
+            }
+        };
+        if(tagged){return execute_tagged(ref entry,project,format,run,fuel,show_sources);}
+        id+=1;
+    }
     return execute_entry(entry,project,format,run,fuel,show_sources);
 }
 @effects(console)
 fn i32 failure(render::Format format,bool run,errors::Error error,u8 profile){
     return render::selected_outcome(format,run,true,0,error,profile);
+}
+@effects(console)
+fn i32 execute_tagged(ref entries::Entry entry,ref ProjectInput project,render::Format format,bool run,usize fuel,bool show_sources){
+    let program=switch(tags::compile_project(entry)){
+        case .ok(v):{v}case .err(e):{return render::project_failure(format,run,e.code,ref project.snapshot,e.at,0);}
+    };
+    if(show_sources){return source_manifest::publish(ref project.metadata,ref project.snapshot);}
+    if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),9);}
+    return switch(tags::run(ref program,fuel)){
+        case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
+        case .err(e):{
+            let diagnostics::Error mapped=if(e.location==0){diagnostics::map(ref project.snapshot,e,16)}else{diagnostics::absent(e)};
+            render::project_failure(format,true,e,ref project.snapshot,mapped.at,9)
+        }
+    };
 }
 @effects(console)
 fn i32 execute_entry(entries::Entry entry,ref ProjectInput project,render::Format format,bool run,usize fuel,bool show_sources){

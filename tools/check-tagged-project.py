@@ -1,0 +1,55 @@
+"""Exercise qualified tagged values and original source spans through the CLI."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--exe', type=Path, required=True)
+    exe = parser.parse_args().exe.resolve(strict=True)
+    with TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / 'build') as directory:
+        root = Path(directory)
+        app = root / 'app.brc'
+        helper = root / 'points.brc'
+        manifest = root / 'project.json'
+        manifest.write_text(json.dumps({
+            'schema': 'brownie.project/0.3', 'name': 'points',
+            'entry': {'module': 'app', 'function': 'start'}, 'requires': [],
+            'sources': [{'module': 'app', 'path': app.name}, {'module': 'points', 'path': helper.name}],
+        }))
+        caller = ('module app;import points as m;struct Point{bool x;}pub fn i32 start(){'
+                  'let Result<m::Point,AllocError> r=m::make();switch(r){'
+                  'case .ok(p):{return p.x;}case .err(_):{return 0;}}}')
+        library = 'module points;pub struct Point{i32 x;}pub fn Result<Point,AllocError> make(){return .ok(Point{.x=42});}'
+        app.write_bytes(caller.encode())
+        helper.write_bytes(library.encode())
+
+        def invoke(command, code, *flags):
+            result = subprocess.run([exe, command, '--project', manifest, *flags, '--json-v2'],
+                                    capture_output=True, timeout=30)
+            assert result.returncode == code and not result.stderr, result
+            return json.loads(result.stdout)
+
+        invoke('check', 0)
+        assert invoke('run', 0, '--fuel', '16000000')['return_i32'] == 42
+        for original, changed, path, expected_path, offset in [
+            (caller, caller.replace('Result<m::Point', 'Result<Point'), app, app.name, 110),
+            (library, library.replace('.x=42', '.x=true'), helper, helper.name, 101),
+            (library, library.replace('pub fn Result', 'fn Result'), helper, app.name, caller.index('m::make')),
+        ]:
+            path.write_bytes(changed.encode())
+            report = invoke('check', 3)
+            assert report['error']['kind'] == 'type', report
+            location = report['error']['location']
+            assert (location['path'], location['offset']) == (expected_path, offset), report
+            path.write_bytes(original.encode())
+        print('PASS: qualified Result, nominal identity, private export and member diagnostics')
+
+
+if __name__ == '__main__':
+    if not __debug__:
+        raise SystemExit('Run without -O to check assertions.')
+    main()

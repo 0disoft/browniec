@@ -4,6 +4,7 @@ import lexer as lexer;
 import errors as errors;
 import value_properties as properties;
 import struct_source as structs;
+import source_context as scopes;
 import std::num as num;
 import value_type_work as staged;
 import metadata_budget as budget;
@@ -79,7 +80,7 @@ fn Result<bool,errors::Error> qualified_buffer(ref u8[] source,ref mut lexer::St
     let usize next=lexer::next(source,s)?;return .ok(true);
 }
 fn Result<usize,errors::Error> type_node(ref u8[] source,ref mut lexer::State s,
-    ref mut properties::Catalog catalog,usize depth){
+    ref mut properties::Catalog catalog,usize depth,ref scopes::Table scope){
     let usize at=s.begin;
     if(s.kind!=2 && s.kind!=5){return .err(errors::make(2,at));}
     let bool option=s.kind==2 && lexer::equal(source[s.begin..s.end],b"Option");
@@ -89,10 +90,10 @@ fn Result<usize,errors::Error> type_node(ref u8[] source,ref mut lexer::State s,
         if(depth>=4){return .err(errors::make(4,at));}
         let usize name=lexer::next(source,s)?;
         let usize open=lexer::punctuation(source,s,60)?;
-        let usize first=type_node(source,s,catalog,depth+1)?;
+        let usize first=type_node(source,s,catalog,depth+1,scope)?;
         var usize second=0;
         if(result){let usize comma=lexer::punctuation(source,s,44)?;
-            second=type_node(source,s,catalog,depth+1)?;}
+            second=type_node(source,s,catalog,depth+1,scope)?;}
         let usize closed=close(source,s)?;
         let u8 a=byte(first,at)?;let u8 b=byte(second,at)?;
         id=intern(catalog,if(option){5}else{6},a,b,0,at)?;
@@ -114,10 +115,16 @@ fn Result<usize,errors::Error> type_node(ref u8[] source,ref mut lexer::State s,
             }else{id=intern(catalog,1,tag,0,0,at)?;}
         }else{
             let usize begin=s.begin;let usize end=s.end;
-            if(qualified_buffer(source,s)?){id=intern(catalog,4,0,0,0,at)?;}
+            var bool imported=false;
+            if(s.kind==5 && scope.modules!=0){
+                var lexer::State head=lexer::empty();head.cursor=begin;
+                discard lexer::next(source[..end],ref mut head)?;
+                imported=scopes::imported(source,scope,begin,source[head.begin..head.end]);
+            }
+            if(!imported && qualified_buffer(source,s)?){id=intern(catalog,4,0,0,0,at)?;}
             else{
-                if(s.kind!=2 || catalog.records.count==0){return .err(errors::make(3,at));}
-                let structs::Location found=structs::locate(source,begin,end,32)?;
+                if((s.kind!=2 && s.kind!=5) || catalog.records.count==0){return .err(errors::make(3,at));}
+                let structs::Location found=structs::locate_scoped(source,scope,begin,end,32)?;
                 if(found.record>=catalog.records.count){return .err(errors::make(3,at));}
                 let u8 nominal=byte(found.record,at)?;
                 let usize next=lexer::next(source,s)?;
@@ -133,9 +140,14 @@ fn Result<usize,errors::Error> type_node(ref u8[] source,ref mut lexer::State s,
 // into catalog.records. locate preserves the existing whole-module ID convention.
 pub fn Result<usize,errors::Error> parse_raw(ref u8[] source,ref mut lexer::State cursor,
     ref mut properties::Catalog catalog){
+    let scopes::Table scope=scopes::empty();
+    return parse_scoped(source,cursor,catalog,ref scope);
+}
+pub fn Result<usize,errors::Error> parse_scoped(ref u8[] source,ref mut lexer::State cursor,
+    ref mut properties::Catalog catalog,ref scopes::Table scope){
     let usize at=cursor.begin;let usize valid=inspect(catalog,at)?;
     var lexer::State look=lexer::snapshot(cursor);var properties::Catalog working=*catalog;
-    let usize id=type_node(source,ref mut look,ref mut working,0)?;
+    let usize id=type_node(source,ref mut look,ref mut working,0,scope)?;
     *catalog=working;*cursor=look;return .ok(id);
 }
 

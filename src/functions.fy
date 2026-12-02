@@ -103,7 +103,7 @@ fn Result<value_types::Type,errors::Error> annotation(ref u8[] source,ref mut le
     ref Table table,bool values,ref mut value_properties::Catalog catalog,bool slice,bool nothing){
     if(slice){return .ok(value_types::Type{.tag=0,.length=0,.record=0});}
     if(nothing){let usize keyword=lexer::next(source,s)?;return .ok(value_types::Type{.tag=13,.length=0,.record=0});}
-    if(values){return value_types::parse_raw(source,s,catalog);}
+    if(values){return value_types::parse_scoped(source,s,catalog,ref table.context);}
     let u8 record=record_type(source,s,ref table.context)?;
     let u8 tag=if(record==0){types::parse(source,s)?}else{let usize name=lexer::next(source,s)?;0};
     if(record!=0 && s.kind==60){return .err(errors::make(3,s.begin));}
@@ -287,9 +287,13 @@ pub fn Result<Table,errors::Error> scan_input_scoped(ref u8[] source,ref context
     return scan_index(source,scope,input_entries::index(selected),input_entries::selected(selected),true);
 }
 fn Result<Table,errors::Error> scan_index_raw(ref u8[] source,ref context::Table scope,ref modules::Index index,usize selected,bool returns){
+    var value_properties::Catalog unused=value_properties::empty();
+    return scan_index_types(source,scope,index,selected,returns,false,ref mut unused);
+}
+pub fn Result<Table,errors::Error> scan_index_types(ref u8[] source,ref context::Table scope,ref modules::Index index,
+    usize selected,bool returns,bool values,ref mut value_properties::Catalog catalog){
     if(!context::valid(source,scope)){return .err(errors::make(5,0));}
     var Table t=empty();t.context=*scope;t.reference_returns=returns;
-    var value_properties::Catalog unused=value_properties::empty();
     var usize i=0;
     while(i<modules::symbol_count(index)){
         let modules::Symbol item=switch(modules::symbol(index,i)){
@@ -301,7 +305,7 @@ fn Result<Table,errors::Error> scan_index_raw(ref u8[] source,ref context::Table
             var lexer::State s=context::state(source,scope,begin)?;
             let usize first=lexer::next(source,ref mut s)?;
             if(s.kind==2 && lexer::equal(source[s.begin..s.end],b"pub")){let usize public=lexer::next(source,ref mut s)?;}
-            let usize f=signature(source,ref mut s,ref mut t,false,ref mut unused)?;
+            let usize f=signature(source,ref mut s,ref mut t,values,catalog)?;
             if(f>=scope.function_count || t.begins[f]!=context::begin(scope.functions[f]) || t.ends[f]!=context::end(scope.functions[f])){
                 return .err(errors::make(5,begin));
             }
