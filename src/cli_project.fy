@@ -110,19 +110,10 @@ fn i32 execute_project(ref ProjectInput project,render::Format format,bool run,u
         case .ok(v):{v}
         case .err(e):{return binding_failure(format,run,snapshot,e);}
     };
-    var usize id=0;
-    while(id<sources::count(snapshot)){
-        let sources::Span span=switch(sources::whole(snapshot,id)){case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(5,0),0);}};
-        let ref u8[] member=switch(sources::view(snapshot,span)){case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(5,0),0);}};
-        let bool tagged=switch(tags::selected(member)){
-            case .ok(v):{v}case .err(e):{
-                let sources::Span at=sources::Span{.source=id,.start=e.offset,.end=e.offset};
-                return render::project_failure(format,run,e,snapshot,at,0);
-            }
-        };
-        if(tagged){return execute_tagged(ref entry,project,format,run,fuel,show_sources);}
-        id+=1;
-    }
+    let bool tagged=switch(tags::selected_project(ref entry)){
+        case .ok(v):{v}case .err(e):{return render::project_failure(format,run,e.code,snapshot,e.at,0);}
+    };
+    if(tagged){return execute_tagged(ref entry,project,format,run,fuel,show_sources);}
     return execute_entry(entry,project,format,run,fuel,show_sources);
 }
 @effects(console)

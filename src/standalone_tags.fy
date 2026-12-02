@@ -11,6 +11,7 @@ import module_entry as entries;
 import module_index as modules;
 import source_context as scopes;
 import source_error as diagnostics;
+import source_snapshot as sources;
 
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] expected){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],expected);
@@ -79,6 +80,22 @@ pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,boo
     };
 }
 
+pub fn Result<bool,diagnostics::Error> selected_project(ref entries::Entry entry){
+    let ref sources::Snapshot snapshot=modules::snapshot(entries::index(entry));var usize id=0;
+    while(id<sources::count(snapshot)){
+        let sources::Span span=switch(sources::whole(snapshot,id)){
+            case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}
+        };
+        let ref u8[] member=switch(sources::view(snapshot,span)){
+            case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}
+        };
+        let bool tagged=switch(selected(member)){
+            case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=e,.at=sources::Span{.source=id,.start=e.offset,.end=e.offset}});}
+        };
+        if(tagged){return .ok(true);}id+=1;
+    }
+    return .ok(false);
+}
 pub fn Result<programs::Program,diagnostics::Error> compile_project(ref entries::Entry entry){
     let ref modules::Index index=entries::index(entry);
     let scopes::Input combined=switch(scopes::collect(index)){

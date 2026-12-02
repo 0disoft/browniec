@@ -11,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--receipt', type=Path, help='Write observed checks and guest source hashes as JSON')
+    parser.add_argument('--isolated', action='store_true', help='Also run a Windows AppContainer worker')
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     checks = []
@@ -64,6 +65,14 @@ def main():
             payload.write_bytes(data)
             invoke('run', ['--input', str(payload), '--fuel', '16000000'], 0, typed, expected)
         invoke('run', ['--input', str(payload), '--fuel', '1'], 5, typed, error='fuel')
+        if args.isolated:
+            source.write_bytes(b'module main;struct P{i32 x;}fn i32 main(){let Option<P> o=.some(P{.x=42});'
+                               b'switch(o){case .some(p):{return p.x;}case .none:{return 0;}}}')
+            invoke('check', ['--isolated'], 0, typed)
+            invoke('run', ['--isolated', '--fuel', '16000000'], 0, typed, 42)
+            invoke('run', ['--isolated', '--fuel', '1'], 5, typed, error='fuel')
+            source.write_bytes(b'module main;fn i32 main(){let Result<i64,bool> r=.err(true);return 0;}')
+            invoke('check', ['--isolated'], 3, error='must_use_result')
         for scalar, literal in [('i64', '-9223372036854775808'), ('i64', '9223372036854775807'),
                                 ('usize', '18446744073709551615'), ('u32', '4294967295'), ('u8', '255')]:
             accepted(f'fn Option<{scalar}> wrap({scalar} n){{return .some(n);}}'

@@ -152,7 +152,7 @@ pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Proje
 
 // Prefix: public profile, source index (16 means absent), little-endian span end.
 pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] lengths,bool allow_output){
-    if(wire.len<=4 || wire.len>result_limit() || wire[0]>8 || wire[1]>16 ||
+    if(wire.len<=4 || wire.len>result_limit() || wire[0]>9 || (wire[0]==9 && allow_output) || wire[1]>16 ||
        lengths.len==0 || lengths.len>32 || lengths.len%2!=0){return .err(.Shape);}
     let usize source=wire[1] as usize;
     let bool located=source!=16;

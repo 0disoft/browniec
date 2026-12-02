@@ -9,7 +9,9 @@ from tempfile import TemporaryDirectory
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
-    exe = parser.parse_args().exe.resolve(strict=True)
+    parser.add_argument('--isolated', action='store_true')
+    args = parser.parse_args()
+    exe = args.exe.resolve(strict=True)
     with TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / 'build') as directory:
         root = Path(directory)
         app = root / 'app.brc'
@@ -33,6 +35,9 @@ def main():
             assert result.returncode == code and not result.stderr, result
             return json.loads(result.stdout)
 
+        if args.isolated:
+            invoke('check', 0, '--isolated')
+            assert invoke('run', 0, '--isolated', '--fuel', '16000000')['return_i32'] == 42
         invoke('check', 0)
         assert invoke('run', 0, '--fuel', '16000000')['return_i32'] == 42
         for original, changed, path, expected_path, offset in [

@@ -4,6 +4,7 @@ import array_source as arrays;
 import compiler as compiler;
 import errors as errors;
 import source_features as features;
+import standalone_tags as tags;
 import fuel as meter;
 import scalar_codec as scalar;
 import ir as ir;
@@ -50,6 +51,10 @@ fn result::Profiled uncompiled(errors::Error error){
 }
 
 fn result::Profiled compute(ref u8[] source,bool run,usize fuel){
+    let bool tagged=switch(tags::selected(source)){
+        case .ok(v):{v}case .err(e):{return uncompiled(e);}
+    };
+    if(tagged){return compute_tagged(source,run,fuel);}
     let bool retained=switch(features::retained(source)){
         case .ok(v):{v}case .err(e):{return uncompiled(e);}
     };
@@ -57,6 +62,17 @@ fn result::Profiled compute(ref u8[] source,bool run,usize fuel){
     return compute_ordinary(source,run,fuel);
 }
 
+fn result::Profiled compute_tagged(ref u8[] source,bool run,usize fuel){
+    let program=switch(tags::compile(source)){
+        case .ok(v):{v}case .err(e):{return uncompiled(e);}
+    };
+    let result::Outcome outcome=if(run){
+        switch(tags::run(ref program,fuel)){
+            case .ok(v):{result::completed(v)}case .err(e):{result::failed(e)}
+        }
+    }else{result::checked()};
+    return result::Profiled{.outcome=outcome,.profile=9};
+}
 // Keep the owning image and the ordinary compiler's IR in separate call frames.
 fn result::Profiled compute_retained(ref u8[] source,bool run,usize fuel){
     let programs::ReferenceReturnProgram program=switch(compiler::compile_reference_returns(

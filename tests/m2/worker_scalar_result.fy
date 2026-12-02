@@ -53,7 +53,7 @@ fn void strict_scalar_result_contract(){
     assert(!accepts(ref oversized,check_case));
     assert(!worker::parse_profiled(ref oversized,check_case).is_ok);
     assert(!worker::parse_profiled(b"\x07",check_case).is_ok);
-    assert(!worker::parse_profiled(b"\x09{\"schema\":\"browniec.worker-result/v1\",\"status\":\"checked\"}",check_case).is_ok);
+    assert(!worker::parse_profiled(b"\x0a{\"schema\":\"browniec.worker-result/v1\",\"status\":\"checked\"}",check_case).is_ok);
     let worker::Profiled retained=worker::Profiled{.outcome=worker::checked(),.profile=8};
     let bytes::Buffer framed=switch(worker::encode_profiled(retained,check_case)){
         case .ok(buffer):{buffer}case .err(_):{assert(false);bytes::empty()}
@@ -62,6 +62,11 @@ fn void strict_scalar_result_contract(){
         case .ok(value):{value}case .err(_):{assert(false);retained}
     };
     assert(parsed.profile==8);
+    let tagged=worker::Profiled{.outcome=worker::checked(),.profile=9};
+    let bytes::Buffer tagged_frame=switch(worker::encode_profiled(tagged,check_case)){
+        case .ok(buffer):{buffer}case .err(_):{assert(false);return;}
+    };
+    assert(worker::parse_profiled(bytes::view(ref tagged_frame),check_case).is_ok);
     assert(!worker::parse_profiled(bytes::view(ref framed),run_case).is_ok);
 }
 

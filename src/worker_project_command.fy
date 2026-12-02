@@ -2,6 +2,9 @@ module worker_project_command;
 
 import errors as errors;
 import module_program as programs;
+import module_entry as entries;
+import module_index as modules;
+import standalone_tags as tags;
 import project_manifest as manifest;
 import project_sources as binding;
 import runtime_engine as engine;
@@ -233,10 +236,14 @@ fn wire::Outcome engine_failure(engine::Error error,bool compiling){
 
 fn wire::Outcome compute(ref manifest::Project project,sources::Snapshot snapshot,wire::Header header){
     unsafe{bc_project_worker_compile_begin();}
-    let Result<programs::Program,diagnostics::Error> compiled=switch(binding::select(project,snapshot)){
-        case .ok(entry):{programs::compile(entry,images::metadata_charge()+images::byte_limit())}
-        case .err(e):{.err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at})}
+    let entries::Entry entry=switch(binding::select(project,snapshot)){
+        case .ok(v):{v}case .err(e):{unsafe{bc_project_worker_compile_end();}return failed(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at},0);}
     };
+    let bool tagged=switch(tags::selected_project(ref entry)){
+        case .ok(v):{v}case .err(e):{unsafe{bc_project_worker_compile_end();}return failed(e,0);}
+    };
+    if(tagged){return compute_tagged(ref entry,header);}
+    let Result<programs::Program,diagnostics::Error> compiled=programs::compile(entry,images::metadata_charge()+images::byte_limit());
     unsafe{bc_project_worker_compile_end();}
     let programs::Program program=switch(compiled){
         case .ok(v):{v}case .err(e):{return failed(e,0);}
@@ -248,6 +255,19 @@ fn wire::Outcome compute(ref manifest::Project project,sources::Snapshot snapsho
     };
 }
 
+fn wire::Outcome compute_tagged(ref entries::Entry entry,wire::Header header){
+    let compiled=tags::compile_project(entry);
+    unsafe{bc_project_worker_compile_end();}
+    let program=switch(compiled){case .ok(v):{v}case .err(e):{return failed(e,0);}};
+    if(!header.run){return success(scalar::checked(),9);}
+    return switch(tags::run(ref program,header.fuel)){
+        case .ok(v):{success(scalar::completed(v),9)}
+        case .err(e):{
+            let mapped=if(e.location==0){diagnostics::map(modules::snapshot(entries::index(entry)),e,16)}else{diagnostics::absent(e)};
+            failed(mapped,9)
+        }
+    };
+}
 fn wire::Outcome success(scalar::Outcome value,u8 profile){
     return wire::Outcome{.value=value,.profile=profile,.span=sources::no_source()};
 }
