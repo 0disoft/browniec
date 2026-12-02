@@ -6,6 +6,7 @@ import value_ir as values;
 import value_program as programs;
 import buffer_growth as growth;
 import vm as vm;
+import value_invocation as invocations;
 
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] expected){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],expected);
@@ -65,12 +66,30 @@ pub fn Result<bool,errors::Error> selected(ref u8[] source){
 }
 
 pub fn Result<programs::Program,errors::Error> compile(ref u8[] source){
-    let values::Program unit=if(uses_buffer(source)?){source_compiler::compile_buffers(source)?}else{source_compiler::compile(source)?};
-    return switch(programs::retain(ref unit)){
+    return compile_entry(source,false);
+}
+pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,bool input){
+    let values::Program unit=if(uses_buffer(source)?){source_compiler::compile_buffer_entry(source,input)?}else{source_compiler::compile_entry(source,input)?};
+    return switch(programs::retain_entry(ref unit,input)){
         case .ok(p):{.ok(p)}case .err(e):{.err(e.code)}
     };
 }
 
 pub fn Result<i64,errors::Error> run(ref programs::Program p,usize fuel){
     return vm::run_retained_values(p,fuel,0,growth::Limits{.object=65536,.instance=1048576,.engine=1048576});
+}
+
+pub fn Result<i64,errors::Error> run_input(ref programs::Program program,ref u8[] input,usize fuel){
+    let growth::Limits limits=growth::Limits{.object=65536,.instance=1048576,.engine=1048576};
+    var invocations::Preparation plan=invocations::plan_entry(program,fuel,0,limits,.some(input.len))?;
+    discard invocations::admit_entry(program,ref mut plan)?;
+    var bool cleanup_failed=false;
+    var invocations::Invocation current=invocations::prepare_entry(program,plan,input,0,ref mut cleanup_failed)?;
+    while(true){
+        let invocations::Outcome outcome=invocations::advance(ref mut current,program,4096,4096);
+        if(outcome.cleanup_failed){return .err(errors::absent(5,0));}
+        if(outcome.phase==1){return .ok(outcome.value);}
+        if(outcome.phase!=0){return .err(outcome.error);}
+    }
+    return .err(errors::absent(5,0));
 }

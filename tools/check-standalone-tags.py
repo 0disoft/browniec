@@ -55,6 +55,15 @@ def main():
             source.write_bytes(('module main;struct P{i32 x;}' + program).encode())
             result = subprocess.run([exe, 'check', source, '--json'], capture_output=True, timeout=30)
             assert result.returncode == 3 and json.loads(result.stdout)['error']['kind'] in ('type', 'syntax'), result
+        source.write_bytes(b'module main;fn Result<i32[1],bool> choose(ref u8[] p){'
+                           b'if(p.len==0){return .err(true);}return .ok([p[0] as i32]);}'
+                           b'fn i32 main(ref u8[] p){switch(choose(ref p)){case .ok(a):{return a[0];}case .err(_):{return 77;}}}')
+        invoke('check', ['--entry-input'], 0, typed)
+        payload = Path(directory) / 'input.bin'
+        for data, expected in [(b'', 77), (b'*', 42)]:
+            payload.write_bytes(data)
+            invoke('run', ['--input', str(payload), '--fuel', '16000000'], 0, typed, expected)
+        invoke('run', ['--input', str(payload), '--fuel', '1'], 5, typed, error='fuel')
         for scalar, literal in [('i64', '-9223372036854775808'), ('i64', '9223372036854775807'),
                                 ('usize', '18446744073709551615'), ('u32', '4294967295'), ('u8', '255')]:
             accepted(f'fn Option<{scalar}> wrap({scalar} n){{return .some(n);}}'

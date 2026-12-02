@@ -119,6 +119,7 @@ pub fn u8 precedence(u8 kind){
         else if(kind==42 || kind==47 || kind==37){10}else{0};
 }
 pub fn Result<bool,errors::Error> postfix_receiver_raw(ref u8[] source,ref lexer::State cursor){
+    if(cursor.kind==91){return .ok(false);}
     var lexer::State look=lexer::snapshot(cursor);var usize parens=0;var usize braces=0;var bool started=false;var bool control=false;
     while(look.kind!=0){
         if(parens==0 && braces==0){

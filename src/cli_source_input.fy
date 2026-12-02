@@ -2,6 +2,7 @@ module cli_source_input;
 
 import cli_project_input as binary;
 import errors as errors;
+import standalone_tags as tags;
 import module_index as modules;
 import module_input_entry as entries;
 import module_input_program as programs;
@@ -12,19 +13,37 @@ import source_snapshot as sources;
 import static_image as images;
 
 @effects(console,filesystem)
-pub fn i32 run(ref u8[] source,render::Format format,usize fuel,binary::Selection selection){
+pub fn i32 execute(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection,bool tagged){
+    if(tagged){return execute_tagged(source,format,run,fuel,selection);}
+
     let entries::InputEntry entry=switch(select(source)){
-        case .ok(v):{v}case .err(e):{return failure(format,e,0);}
+        case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source);}
     };
     let programs::Program program=switch(programs::compile(entry,images::metadata_charge()+images::byte_limit())){
-        case .ok(v):{v}case .err(e):{return failure(format,e.code,0);}
+        case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e.code,source);}
     };
+    if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),8);}
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,e,8);}
     };
     return switch(programs::run(ref program,ref payload,fuel)){
         case .ok(v):{render::selected_outcome(format,true,false,v.value,errors::absent(0,0),8)}
         case .err(e):{failure(format,e.code,8)}
+    };
+}
+
+@effects(console,filesystem)
+fn i32 execute_tagged(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection){
+    let program=switch(tags::compile_entry(source,true)){
+        case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source);}
+    };
+    if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),9);}
+    let input::Snapshot payload=switch(binary::read(selection)){
+        case .ok(v):{v}case .err(e):{return failure(format,e,9);}
+    };
+    return switch(tags::run_input(ref program,input::view(ref payload),fuel)){
+        case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
+        case .err(e):{failure(format,e,9)}
     };
 }
 

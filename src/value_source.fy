@@ -884,7 +884,7 @@ fn Result<usize,errors::Error> assign_record(ref mut branches::Meter meter,ref u
     let u8 token=s.kind;let u8 op=context::compound(token);var usize old=0;
     if(token!=61){
         let properties::Node leaf=context::catalog_node(unit,exact);
-        if(op==0 || leaf.kind!=1 || !types::integer(leaf.first)){return .err(wrong(s.begin));}
+        if(token<136 || token>145 || leaf.kind!=1 || !types::integer(leaf.first)){return .err(wrong(s.begin));}
         var usize i=0;
         while(i<depth){
             let usize part=ops::record_op(unit,state,135,children[i] as usize,rec,0,fields[i],at,deadline,ref mut meter.fuel)?;
@@ -942,7 +942,7 @@ fn Result<usize,errors::Error> assignment(ref mut branches::Meter compile_budget
         let usize idx=context::as_scalar_with_budget(unit,state,sub,at,deadline,ref mut compile_budget.fuel)?;
         discard lexer::punctuation_with_budget(source,s,93,deadline,ref mut compile_budget.fuel)?;
         let u8 assign=s.kind;let u8 op=context::compound(assign);
-        if(assign!=61 && (op==0 || !types::integer(n.first))){return .err(wrong(at));}
+        if(assign!=61 && (assign<136 || assign>145 || !types::integer(n.first))){return .err(wrong(at));}
         let usize original=ops::array_read(unit,state,id,idx,n.first,at,deadline,ref mut compile_budget.fuel)?;
         discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
         let usize scalar=context::intern_with_budget(unit,1,n.first,0,at,deadline,ref mut compile_budget.fuel)?;
@@ -1716,10 +1716,13 @@ pub fn Result<values::Program,errors::Error> compile_entry_observed(ref u8[] sou
     return publish_candidate(ref unit,lowered);
 }
 pub fn Result<values::Program,errors::Error> compile_buffers(ref u8[] source){
+    return compile_buffer_entry(source,false);
+}
+pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] source,bool input){
     if(source.len>4096){return .err(errors::make(4,4096));}
     var values::Program unit=empty_candidate();
     var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
-    let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,false,true);
+    let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,input,true);
     return publish_candidate(ref unit,lowered);
 }
 // Construction scratch must return before recursive control/type lowering.

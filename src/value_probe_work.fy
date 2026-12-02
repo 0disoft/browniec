@@ -51,6 +51,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
         return next(w,0);
     }
     if(w.mode==0 && w.parens==0 && w.braces==0){
+        if(k==91 && !w.started){return finish(w,false);}
         if(word(source,ref s,b"if") || word(source,ref s,b"switch")){w.control=true;}
         if(k==63){return finish(w,true);}if(k==46 && w.started){return next(w,1);}if(k==91 && w.started){return finish(w,true);}
         if(k==59 || k==44 || k==41 || k==125 || k==93 || (k==123 && !w.control)){return finish(w,false);}
