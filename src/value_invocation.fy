@@ -173,6 +173,42 @@ fn Result<usize,errors::Error> check_prepare_deadline(usize deadline){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(0);
 }
+// Construct each fixed table on its own stack frame before entering the VM.
+fn Result<vec::Vec<arrays::State>,errors::Error> prepare_array_state(usize arena){
+    var vec::Vec<arrays::State> array_state=vec::empty<arrays::State>();
+    if(!vec::push<arrays::State>(ref mut array_state,arrays::empty(arena)).is_ok){return .err(errors::make(15,0));}
+    return .ok(array_state);
+}
+fn Result<vec::Vec<slices::State>,errors::Error> prepare_loans(){
+    var vec::Vec<slices::State> loans=vec::empty<slices::State>();
+    if(!vec::push<slices::State>(ref mut loans,slices::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(loans);
+}
+fn Result<vec::Vec<borrowed::Frames>,errors::Error> prepare_borrows(){
+    var vec::Vec<borrowed::Frames> borrows=vec::empty<borrowed::Frames>();
+    if(!vec::push<borrowed::Frames>(ref mut borrows,borrowed::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(borrows);
+}
+fn Result<vec::Vec<authority::State>,errors::Error> prepare_auth(){
+    var vec::Vec<authority::State> auth=vec::empty<authority::State>();
+    if(!vec::push<authority::State>(ref mut auth,authority::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(auth);
+}
+fn Result<vec::Vec<calls::Bindings>,errors::Error> prepare_call_sites(){
+    var vec::Vec<calls::Bindings> call_sites=vec::empty<calls::Bindings>();
+    if(!vec::push<calls::Bindings>(ref mut call_sites,calls::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(call_sites);
+}
+fn Result<vec::Vec<children::Bindings>,errors::Error> prepare_child_sites(){
+    var vec::Vec<children::Bindings> child_sites=vec::empty<children::Bindings>();
+    if(!vec::push<children::Bindings>(ref mut child_sites,children::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(child_sites);
+}
+fn Result<vec::Vec<records::State>,errors::Error> prepare_record_state(){
+    var vec::Vec<records::State> record_state=vec::empty<records::State>();
+    if(!vec::push<records::State>(ref mut record_state,records::empty()).is_ok){return .err(errors::make(15,0));}
+    return .ok(record_state);
+}
 pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     Preparation plan,ref u8[] input,usize deadline,ref mut bool cleanup_failed){
     if(!plan.admitted || !matches(program,ref plan)){return .err(errors::make(5,0));}
@@ -187,20 +223,13 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let ref lists::Requirement list=ref scratch.list;
     let ref places::Requirement place=ref scratch.place;
     let bytes::Buffer payload=if(preparation!=0){arrays::prepare(arena)?}else{bytes::empty()};
-    var vec::Vec<arrays::State> array_state=vec::empty<arrays::State>();
-    if(!vec::push<arrays::State>(ref mut array_state,arrays::empty(arena)).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<slices::State> loans=vec::empty<slices::State>();
-    if(!vec::push<slices::State>(ref mut loans,slices::empty()).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<borrowed::Frames> borrows=vec::empty<borrowed::Frames>();
-    if(!vec::push<borrowed::Frames>(ref mut borrows,borrowed::empty()).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<authority::State> auth=vec::empty<authority::State>();
-    if(!vec::push<authority::State>(ref mut auth,authority::empty()).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<calls::Bindings> call_sites=vec::empty<calls::Bindings>();
-    if(!vec::push<calls::Bindings>(ref mut call_sites,calls::empty()).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<children::Bindings> child_sites=vec::empty<children::Bindings>();
-    if(!vec::push<children::Bindings>(ref mut child_sites,children::empty()).is_ok){return .err(errors::make(15,0));}
-    var vec::Vec<records::State> record_state=vec::empty<records::State>();
-    if(!vec::push<records::State>(ref mut record_state,records::empty()).is_ok){return .err(errors::make(15,0));}
+    let vec::Vec<arrays::State> array_state=prepare_array_state(arena)?;
+    let vec::Vec<slices::State> loans=prepare_loans()?;
+    let vec::Vec<borrowed::Frames> borrows=prepare_borrows()?;
+    let vec::Vec<authority::State> auth=prepare_auth()?;
+    let vec::Vec<calls::Bindings> call_sites=prepare_call_sites()?;
+    let vec::Vec<children::Bindings> child_sites=prepare_child_sites()?;
+    let vec::Vec<records::State> record_state=prepare_record_state()?;
     discard check_prepare_deadline(deadline)?;
     let lists::Requirement bank=lists::Requirement{.length=4096,.bytes=32768,.cost=0};
     let vec::Vec<i64> registers=lists::prepare_values(ref bank)?;

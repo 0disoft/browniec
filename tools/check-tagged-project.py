@@ -67,11 +67,11 @@ def main():
         for raw, expected in [(b'', 77), (b'\xff', 255)]:
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
-        check_policy(root, data, invoke)
+        check_policy(root, data, invoke, args.isolated)
         print('PASS: qualified Result, named byte entry, both variants and configured limits')
 
 
-def check_policy(root, data, invoke):
+def check_policy(root, data, invoke, isolated):
     repo = Path(__file__).resolve().parents[1]
     policy = json.loads((repo / 'tools/runtime-policy/reference/policy.pure.json').read_text())
     run = json.loads((repo / 'examples/projects/configured-output/run.json').read_text())
@@ -85,11 +85,18 @@ def check_policy(root, data, invoke):
         run_file.write_text(json.dumps(run))
 
     save()
-    checked = invoke('check', 0, *flags)
+    def compare(command, code, *extra):
+        report = invoke(command, code, *flags, *extra)
+        if isolated:
+            worker = invoke(command, code, *flags, *extra, '--isolated')
+            assert worker == report, (worker, report)
+        return report
+
+    checked = compare('check', 0)
     assert checked['profile'] == 'brownie.m2-tagged/1', checked
     for raw, expected in [(b'', 77), (bytes([255]), 255)]:
         data.write_bytes(raw)
-        report = invoke('run', 0, *flags, '--input', data)
+        report = compare('run', 0, '--input', data)
         assert report['return_i32'] == expected and report['profile'] == checked['profile'], report
     for limits, key, cap, command, code, kind in [
         (policy['compile'], 'fuel', 1, 'check', 3, 'compile_limit'),
@@ -105,7 +112,7 @@ def check_policy(root, data, invoke):
             for field in ('object_bytes', 'input_bytes', 'output_bytes', 'host_request_bytes', 'host_response_bytes'):
                 run['limits'][field] = cap
         save()
-        report = invoke(command, code, *flags, *(('--input', data) if command == 'run' else ()))
+        report = compare(command, code, *(('--input', data) if command == 'run' else ()))
         assert report['error']['kind'] == kind, report
         limits[key] = original
         if key == 'working_bytes':

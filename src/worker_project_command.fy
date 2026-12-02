@@ -109,7 +109,7 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
             if(profile.emits!=output){wire::encode_result(denied(),header.run,output)}
             else if(header.run){
                 let Result<usize,engine::Error> prepared=engine::prepare_project_snapshot_host(owner,program,run,header.has_input,input);
-                finish_instance(owner,prepared,output,true)
+                finish_instance(owner,prepared,output,true,8)
             }else{wire::encode_result(success(scalar::checked(),8),false,output)}
         }
         case .err(e):{wire::encode_result(engine_failure(e,true),header.run,output)}
@@ -128,15 +128,15 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
         images::metadata_charge()+images::byte_limit());
     unsafe{bc_project_worker_compile_end();}
     let usize program=switch(compiled){
-        case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,true),header.run,output);}
+        case .ok(v):{v}case .err(e):{return wire::encode_result(with_profile(engine_failure(e,true),0),header.run,output);}
     };
     let engine::PreviewEntry profile=switch(engine::preview_entry(owner,program)){
         case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,true),header.run,output);}
     };
     let Result<bytes::Buffer,wire::Error> encoded=if(profile.emits!=output){
         wire::encode_result(denied(),header.run,false)
-    }else if(header.run){run_instance(owner,program,run,header,input,output)}
-    else{wire::encode_result(success(scalar::checked(),8),false,output)};
+    }else if(header.run){run_instance(owner,program,run,header,input,output,if(profile.tagged){9}else{8})}
+    else{wire::encode_result(success(scalar::checked(),if(profile.tagged){9}else{8}),false,output)};
     let bytes::Buffer result=encoded?;
     if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
         return wire::encode_result(denied(),header.run,false);
@@ -145,17 +145,17 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
 }
 
 fn Result<bytes::Buffer,wire::Error> run_instance(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,
-    wire::Header header,ref u8[] input,bool output){
+    wire::Header header,ref u8[] input,bool output,u8 profile){
     let Result<usize,engine::Error> prepared=engine::prepare_project_snapshot_instance(owner,program,run,header.fuel,header.has_input,input);
-    return finish_instance(owner,prepared,output,false);
+    return finish_instance(owner,prepared,output,false,profile);
 }
 
 fn Result<bytes::Buffer,wire::Error> finish_instance(ref mut engine::Engine owner,
-    Result<usize,engine::Error> prepared,bool output,bool host){
+    Result<usize,engine::Error> prepared,bool output,bool host,u8 profile){
     let usize instance=switch(prepared){
-        case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,false),true,output);}
+        case .ok(v):{v}case .err(e):{return wire::encode_result(with_profile(engine_failure(e,false),profile),true,output);}
     };
-    let wire::Outcome outcome=step_instance(owner,instance,host);
+    let wire::Outcome outcome=with_profile(step_instance(owner,instance,host),profile);
     let Result<bytes::Buffer,wire::Error> encoded=if(output && scalar::is_completed(outcome.value)){
         switch(engine::preview_output(owner,instance)){
             case .ok(payload):{wire::encode_output(outcome,payload)}
@@ -225,6 +225,9 @@ fn engine::Error transport_error(){
     return engine::Error{.status=5,.diagnostic=diagnostics::absent(errors::absent(errors::host_failure_kind(),0))};
 }
 
+fn wire::Outcome with_profile(wire::Outcome outcome,u8 profile){
+    return wire::Outcome{.value=outcome.value,.profile=profile,.span=outcome.span};
+}
 fn wire::Outcome denied(){return success(scalar::failed(errors::absent(11,0)),0);}
 fn wire::Outcome engine_failure(engine::Error error,bool compiling){
     if(error.diagnostic.code.kind!=0){return failed(error.diagnostic,8);}

@@ -509,6 +509,8 @@ pub fn Result<usize,Error> compile_project_snapshot_output(ref mut Engine e,ref 
         limits.tokens,limits.functions,limits.types,limits.depth,limits.fuel,deadline,ref mut symbol)){
         case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
     };
+    let candidate=try_project_values(e,ref index,symbol,authority,deadline)?;
+    if(candidate!=0){return .ok(candidate);}
     if(input_entries::has_i32_input_symbol(ref index,symbol)){
         let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,symbol)){
             case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
@@ -1387,6 +1389,11 @@ fn Result<ScalarPreparation,Error> prepare_scalar_policy(ref mut Engine e,usize 
         (profile.emits && (!run_config::declares(run,b"brownie.output.emit") ||
         !run_config::grants(run,b"brownie.output.emit")))){return .err(error(5));}
     let policy_limits::RunLimits limits=run_config::run_limits(run);
+    if(profile.tagged){
+        if(budget!=limits.fuel){return .err(error(8));}
+        let usize id=prepare_policy_value_instance(e,program,run,profile.accepts_input,input)?;
+        return prepared_value(e,id,limits);
+    }
     let usize output_limit=if(profile.emits){limits.output_bytes}else{0};
     let u32 authority=if(profile.emits){3}else{2};
     let pending_cursors::Limits selected=select_run_vm_limits(limits);
@@ -1418,6 +1425,11 @@ fn Result<ScalarPreparation,Error> prepare_scalar_policy(ref mut Engine e,usize 
         .start=deadline-limits.deadline_ms*10000});
 }
 
+fn Result<ScalarPreparation,Error> prepared_value(ref Engine e,usize id,policy_limits::RunLimits limits){
+    let usize i=switch(instance_index(ref e.instances,id)){case .ok(v):{v}case .err(s):{return .err(error(s));}};
+    let ref Instance item=vec::at<Instance>(ref e.instances,i);
+    return .ok(ScalarPreparation{.instance=id,.fuel=limits.fuel,.peak=item.output_bytes,.start=item.deadline-limits.deadline_ms*10000});
+}
 // Policy admits durations in 1..60000 ms; Windows interrupt time uses 100 ns ticks.
 fn Result<usize,Error> deadline_after(usize milliseconds){
     let usize duration=milliseconds*10000;
@@ -2825,6 +2837,11 @@ fn u32 prepare_host_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec
     if(stride==0){
         return prepare_policy_value_inner(m,p,v,outputs,vec::at<policy::Policy>(policies,0),run,code,selected,input);
     }
+    return prepare_exchange_inner(m,p,v,outputs,policies,run,code,stride,input,selected);
+}
+fn u32 prepare_exchange_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
+    ref mut vec::Vec<Output> outputs,ref vec::Vec<policy::Policy> policies,ref run_config::RunConfig run,
+    usize code,usize stride,ref u8[] input,usize selected){
     let usize pi=switch(program_index(p,code,true)){case .ok(x):{x}case .err(status):{return failed(m,status);}};
     let ref Program program=vec::at<Program>(p,pi);
     if(program_variants(program)!=1){return contain_execution_fault(m,p,v,outputs);}
@@ -3591,7 +3608,7 @@ fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output>
         case .ok(v):{v}case .err(s):{return .err(failed(m,s));}
     };
     switch(value_invocations::admit_entry(program,ref mut setup)){
-        case .ok(_):{}case .err(e):{m.error=Error{.status=4,.diagnostic=diagnostics::absent(e)};return .err(4);}
+        case .ok(_):{}case .err(e):{m.error=Error{.status=4,.diagnostic=diagnostics::absent(errors::absent(e.kind,0))};return .err(4);}
     };
     if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
