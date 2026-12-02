@@ -20,7 +20,7 @@ pub fn Result<context::Value,errors::Error> finish_raw(ref mut values::Program u
     ref signatures::Table table,ref functions::Plan plan,usize target,ref usize[] arguments,
     ref usize[] captures,usize count,bool has_values,usize at){
     let usize i=count;var bool extended=has_values;
-    let usize result=plan.results[target];var context::Value returned=context::nothing();
+    let usize result=if(table.aggregate_results[target]!=0){0}else{plan.results[target]};var context::Value returned=context::nothing();
     if(result==66){extended=true;
         let usize input=table.return_slice_inputs[target] as usize;
         if(input==0 || input>count){return .err(wrong(at));}let usize selected=input-1;
@@ -59,7 +59,7 @@ fn Result<Reserved,errors::Error> reserve_result(ref mut values::Program unit,re
     ref signatures::Table table,ref functions::Plan plan,usize target,ref usize[] arguments,
     usize count,bool has_values,usize at,usize deadline,ref mut usize fuel){
     let usize i=count;var bool extended=has_values;
-    let usize result=plan.results[target];var context::Value returned=context::nothing();
+    let usize result=if(table.aggregate_results[target]!=0){0}else{plan.results[target]};var context::Value returned=context::nothing();
     if(result==66){extended=true;
         let usize input=table.return_slice_inputs[target] as usize;
         if(input==0 || input>count){return .err(wrong(at));}let usize selected=input-1;

@@ -30,6 +30,9 @@ pub struct Table {
     bool output;
     bool scalar_host_calls;
     bool value_input;
+    // Fixed aggregate references have one caller-owned origin (low seven bits).
+    // The high bit denotes exclusive access.
+    u8[16] aggregate_results;
     usize[16] begins;
     usize[16] ends;
     usize[16] bodies;
@@ -65,13 +68,56 @@ pub struct Table {
     usize semantic_depth;
 }
 pub fn Table empty() {
-    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false, .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
+    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false,.aggregate_results=[0;16], .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
         .body_ends = [0; 16], .arities = [0; 16], .return_lengths = [0; 16], .return_records = [0; 16],
         .return_slice_elements = [0; 16], .return_slice_inputs = [0; 16], .return_slice_candidates = [0; 16], .param_begins = [0; 128],
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
-// Exact-shape shared formals have no dynamic slice element or returned loan.
+// Resolve a fixed aggregate return to a formal before lowering calls, including forward calls.
+pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mut Table t,usize deadline,ref mut usize fuel){
+    var usize f=0;var usize results=0;
+    while(f<t.count){
+        if(t.aggregate_results[f]!=0){
+            results+=1;
+            let bool writing=t.aggregate_results[f]>=128;
+            var usize eligible=0;var usize found=8;var usize count=0;var usize row=0;let usize one=1;
+            while(row<t.arities[f]){
+                discard budget::visit(fuel,deadline,t.begins[f])?;
+                let usize p=f*8+row;
+                if(aggregate_borrow(t,p) && (!writing || mutable_aggregate(t,p)) &&
+                    t.return_types[f]==t.param_types[p] && t.return_lengths[f]==t.param_lengths[p] && t.return_records[f]==t.param_records[p]){
+                    eligible|=one<<row;found=row;count+=1;
+                }
+                row+=1;
+            }
+            if(count==0){return .err(errors::make(3,t.begins[f]));}
+            if(count>1){
+                // Use a direct returned formal to resolve an otherwise ambiguous signature.
+                // Every return is checked independently during body lowering.
+                found=8;var lexer::State token=lexer::empty();token.cursor=t.bodies[f];
+                while(token.cursor<t.body_ends[f] && found==8){
+                    discard lexer::next_metered(source,ref mut token,deadline,fuel)?;
+                    if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"return")){
+                        discard lexer::next_metered(source,ref mut token,deadline,fuel)?;
+                        if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"ref")){discard lexer::next_metered(source,ref mut token,deadline,fuel)?;}
+                        if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"mut")){discard lexer::next_metered(source,ref mut token,deadline,fuel)?;}
+                        row=0;while(row<t.arities[f]){
+                            let usize p=f*8+row;
+                            if((eligible&(one<<row))!=0 && lexer::equal(source[token.begin..token.end],source[t.param_begins[p]..t.param_ends[p]])){found=row;}
+                            row+=1;
+                        }
+                    }
+                }
+                if(found==8){return .err(errors::make(3,t.begins[f]));}
+            }
+            var u8 ordinal=if(writing){129}else{1};
+            while(found!=0){ordinal+=1;found-=1;}t.aggregate_results[f]=ordinal;
+        }
+        f+=1;
+    }
+    return .ok(results);
+}
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){
     return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;
@@ -124,24 +170,37 @@ fn Result<Table,errors::Error> scan_values_raw_mode(ref u8[] source,ref mut valu
     let Table table=scan_mode(source,false,true,input,ref mut prepared)?;
     *catalog=prepared;return .ok(table);
 }
+pub fn Result<bool,errors::Error> fixed_type(ref u8[] source,ref lexer::State token,usize deadline,ref mut usize fuel){
+    if(token.kind!=2 && token.kind!=5){return .ok(false);}
+    if(!locals::reserved(source[token.begin..token.end])){return .ok(true);}
+    var lexer::State look=lexer::snapshot(token);
+    discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    if(look.kind!=91){return .ok(false);}
+    discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
+    return .ok(look.kind==1);
+}
 fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State s, ref mut Table t,
     bool values,ref mut value_properties::Catalog catalog) {
     if (t.count >= 16) { return .err(errors::make(4, s.begin)); }
     let usize fn_word = lexer::word(source, s, b"fn")?;
     let bool result_void=s.kind==2 && lexer::equal(source[s.begin..s.end],b"void");
     let bool result_slice = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"ref");
-    var u8 result_element = 0;
+    var u8 result_element = 0;var u8 aggregate_result=0;
     if (result_slice) {
         let usize reference = lexer::next(source, s)?;
         let bool exclusive = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"mut");
         if (exclusive) { let usize access = lexer::next(source, s)?; }
+        var usize fuel=budget::unlimited();
+        if(values && fixed_type(source,s,0,ref mut fuel)?){aggregate_result=if(exclusive){129}else{1};}
+        else{
         result_element = types::parse(source, s)?;
         if (!types::scalar(result_element)) { return .err(errors::make(3, s.begin)); }
         if (exclusive) { result_element |= 128; }
         let usize open_slice = lexer::punctuation(source, s, 91)?;
         let usize close_slice = lexer::punctuation(source, s, 93)?;
+        }
     }
-    let value_types::Type result=annotation(source,s,t,values,catalog,result_slice,result_void)?;
+    let value_types::Type result=annotation(source,s,t,values,catalog,result_slice && aggregate_result==0,result_void)?;
     let u8 result_record=result.record;let u8 result_type=result.tag;
     var usize result_length=result.length;
     if (s.kind == 91) {
@@ -155,7 +214,7 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
     t.return_types[f] = result_type;
     t.return_lengths[f] = result_length;
     t.return_records[f] = result_record;
-    t.return_slice_elements[f] = result_element;
+    t.return_slice_elements[f] = result_element;t.aggregate_results[f]=aggregate_result;
     t.begins[f] = s.begin;
     t.ends[f] = s.end;
     let bool main = t.context.modules==0 && lexer::equal(source[s.begin..s.end], b"main");
@@ -172,12 +231,8 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
             let usize reference = lexer::next(source, s)?;
             let bool exclusive = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"mut");
             if (exclusive) { let usize access = lexer::next(source, s)?; }
-            if(values && (s.kind==2 || s.kind==5)){
-                var lexer::State look=lexer::snapshot(s);
-                discard lexer::next(source,ref mut look)?;
-                if(look.kind==91){discard lexer::next(source,ref mut look)?;fixed_borrow=look.kind==1;}
-                else{fixed_borrow=!locals::reserved(source[s.begin..s.end]);}
-            }
+            var usize fuel=budget::unlimited();
+            fixed_borrow=values && fixed_type(source,s,0,ref mut fuel)?;
             if(fixed_borrow && exclusive){slice_element=128;}
             if(!fixed_borrow){
                 slice_element=types::parse(source,s)?;
@@ -209,7 +264,7 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         t.param_records[at] = parameter_record;
         t.param_slices[at] = parameter_slice;
         t.param_slice_elements[at] = slice_element;
-        if (result_slice && parameter_slice && slice_element == result_element) {
+        if (result_slice && aggregate_result==0 && parameter_slice && slice_element == result_element) {
             let usize one = 1;
             let i64 candidate = cells::pack(one << arity, begin)?;
             let u8 bit = switch (num::u8_from_i64(candidate)) {
@@ -223,7 +278,7 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         let usize comma = lexer::punctuation(source, s, 44)?;
         if (s.kind == 41) { return .err(errors::make(2, s.begin)); }
     }
-    if (result_slice && t.return_slice_candidates[f] == 0 && !(t.reference_returns && result_element==10)) { return .err(errors::make(3, t.begins[f])); }
+    if (result_slice && aggregate_result==0 && t.return_slice_candidates[f] == 0 && !(t.reference_returns && result_element==10)) { return .err(errors::make(3, t.begins[f])); }
     t.arities[f] = arity;
     if(main){
         discard verify_main(t,f)?;

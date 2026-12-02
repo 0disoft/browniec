@@ -14,14 +14,14 @@ import metadata_budget as budget;
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}
 fn errors::Error wrong(usize at){return errors::make(3,at);}
 
-pub struct Value { usize exact; usize value; bool typed; bool nothing; bool bottom; usize binding; }
-pub fn Value scalar(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=false,.nothing=false,.bottom=false,.binding=64};}
-pub fn Value owned(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=true,.nothing=false,.bottom=false,.binding=64};}
+pub struct Value { usize exact; usize value; bool typed; bool nothing; bool bottom; usize binding; usize access; }
+pub fn Value scalar(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=false,.nothing=false,.bottom=false,.binding=64,.access=0};}
+pub fn Value owned(usize exact,usize value){return Value{.exact=exact,.value=value,.typed=true,.nothing=false,.bottom=false,.binding=64,.access=0};}
 // Bottom has no value, binding, owner or destination. It is not a void call.
 pub fn Value bottom(){return bottom_with_type(64);}
 // An established type is available for diagnostics only.
-pub fn Value bottom_with_type(usize exact){return Value{.exact=exact,.value=256,.typed=false,.nothing=false,.bottom=true,.binding=64};}
-pub fn Value nothing(){return Value{.exact=64,.value=256,.typed=false,.nothing=true,.bottom=false,.binding=64};}
+pub fn Value bottom_with_type(usize exact){return Value{.exact=exact,.value=256,.typed=false,.nothing=false,.bottom=true,.binding=64,.access=0};}
+pub fn Value nothing(){return Value{.exact=64,.value=256,.typed=false,.nothing=true,.bottom=false,.binding=64,.access=0};}
 
 // A bottom receiver supplies no type or value. Admit only a plain property
 // already supported by the value compiler.
@@ -180,7 +180,7 @@ pub fn Result<bool,errors::Error> tail_expression_raw(ref u8[] source,ref lexer:
     }return .ok(false);
 }
 
-pub struct Join { usize exact; usize destination; bool have; }
+pub struct Join { usize exact; usize destination; bool have; usize access; usize root; }
 
 pub fn u8 opcode(u8 kind){
     return if(kind==134){31}else if(kind==135){32}else if(kind==38){28}else if(kind==94){29}else if(kind==124){30}
@@ -260,11 +260,18 @@ pub fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer:
     return .ok(false);
 }
 
-pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false};}
+pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false,.access=0,.root=64};}
 
 pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut bindings::State state,
     ref mut Join output,Value value,usize at,usize deadline,ref mut usize fuel){
     if(value.bottom){return .err(wrong(at));}
+    if(value.access!=0 || output.access!=0){
+        if(value.access==0 || (output.exact!=64 && output.exact!=value.exact) ||
+            (output.have && (output.access!=value.access || output.root!=value.binding || output.destination!=value.value))){return .err(wrong(at));}
+        output.have=true;output.exact=value.exact;output.access=value.access;
+        output.root=value.binding;output.destination=value.value;
+        return .ok(value.value);
+    }
     if(!value.nothing && value.exact==65 && (output.exact==64 || output.exact==65)){
         if(!output.have){output.destination=views::reserve_with_budget(unit,ref mut state.views,at,deadline,fuel)?;
             output.exact=65;output.have=true;}
@@ -291,10 +298,15 @@ pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut 
 pub fn Result<Value,errors::Error> joined(ref mut values::Program unit,ref mut bindings::State state,
     ref Join output,usize at,usize deadline,ref mut usize fuel){
     if(!output.have){return .err(wrong(at));}
+    if(output.access!=0){
+        if(output.root>=state.names.count || (output.access-1)%64>=state.names.count ||
+            state.bindings[output.root] as usize!=output.destination+1){return .err(wrong(at));}
+        return .ok(Value{.exact=output.exact,.value=output.destination,.typed=true,.nothing=false,.bottom=false,.binding=output.root,.access=output.access});
+    }
     if(output.exact==65){
         let usize roots=views::roots(ref state.views,output.destination,at)?;
         let usize released=views::unreserve_with_budget(ref mut state.views,output.destination,at,deadline,fuel)?;
-        return .ok(Value{.exact=65,.value=output.destination,.typed=false,.nothing=false,.bottom=false,.binding=64});
+        return .ok(Value{.exact=65,.value=output.destination,.typed=false,.nothing=false,.bottom=false,.binding=64,.access=0});
     }
     if(unit.catalog.nodes[output.exact].kind==1){
         let usize reg=ir::emit(ref mut unit.body,17,output.destination,0,at)?;

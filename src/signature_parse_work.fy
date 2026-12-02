@@ -79,7 +79,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         else{w.row=0;w.phase=20;}return .ok(false);}
     if(w.phase==5){let usize f=w.function;
         table.return_types[f]=w.result.tag;table.return_lengths[f]=w.result.length;table.return_records[f]=w.result.record;
-        table.return_slice_elements[f]=w.result.element;table.begins[f]=w.token.begin;table.ends[f]=w.token.end;
+        if(w.result.slice && (w.result.record!=0 || w.result.length!=0)){
+            table.aggregate_results[f]=if(w.result.element==128){129}else{1};
+        }else{table.return_slice_elements[f]=w.result.element;}table.begins[f]=w.token.begin;table.ends[f]=w.token.end;
         w.main=table.context.modules==0 && lexer::equal(source[w.token.begin..w.token.end],b"main");next(w,6);return .ok(false);}
     if(w.phase==6){if(w.token.kind!=40){return .err(errors::make(2,w.token.begin));}next(w,7);return .ok(false);}
     if(w.phase==7){if(w.token.kind==41){w.phase=16;return .ok(false);}
@@ -101,14 +103,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         table.param_begins[slot]=w.token.begin;table.param_ends[slot]=w.token.end;
         table.param_types[slot]=w.parameter.tag;table.param_lengths[slot]=w.parameter.length;table.param_records[slot]=w.parameter.record;
         table.param_slices[slot]=w.parameter.slice;table.param_slice_elements[slot]=w.parameter.element;
-        if(w.result.slice && w.parameter.slice && w.result.element==w.parameter.element){
+        if(w.result.slice && table.aggregate_results[f]==0 && w.parameter.slice && w.result.element==w.parameter.element){
             var u8 bit=1;var usize n=0;while(n<w.arity){bit<<=1;n+=1;}table.return_slice_candidates[f]|=bit;}
         w.arity+=1;next(w,13);return .ok(false);}
     if(w.phase==13){if(w.token.kind==41){w.phase=16;return .ok(false);}
         if(w.token.kind!=44){return .err(errors::make(2,w.token.begin));}next(w,14);return .ok(false);}
     if(w.phase==14){if(w.token.kind==41){return .err(errors::make(2,w.token.begin));}w.phase=7;return .ok(false);}
     if(w.phase==16){let usize f=w.function;
-        if(w.result.slice && table.return_slice_candidates[f]==0 && !(table.reference_returns && w.result.element==10)){
+        if(w.result.slice && table.aggregate_results[f]==0 && table.return_slice_candidates[f]==0 && !(table.reference_returns && w.result.element==10)){
             return .err(errors::make(3,table.begins[f]));}
         table.arities[f]=w.arity;
         if(w.main){discard functions::verify_main(table,f)?;table.entry=f;}

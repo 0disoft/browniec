@@ -70,7 +70,23 @@ def main():
         accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
                  'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}fn ref P pick(ref P left,ref P right){return ref right;}'
+                 'fn ref P forward(ref P p){return pick(ref p,ref p);}'
+                 'fn i32 main(){var P a=P{.x=42};'
+                 'let ref P r=forward(ref a);return r.x;}')
+        accepted('fn ref mut i32[2] edit(ref mut i32[2] p){return ref mut p;}'
+                 'fn i32 main(){let Option<i32[2]> o=.none;var i32[2] a=[0,2];'
+                 'if(true){let ref mut i32[2] r=edit(ref mut a);r[0]=40;}return a[0]+a[1];}')
+        accepted('struct P{i32 x;}fn ref P id(ref P p){return ref p;}'
+                 'fn i32 main(){let Option<P> o=.none;var P p=P{.x=42};'
+                 'let ref P r=if(true){id(ref p)}else{id(ref p)};return r.x;}')
         for program, error in [
+            ('fn ref P id(ref P p){return ref p;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=42};'
+             'let r=if(true){let P local=P{.x=0};id(ref local)}else{id(ref p)};return r.x;}', 'type'),
+            ('fn ref P leak(ref P p){let P local=P{.x=0};return ref local;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),
+            ('fn ref P pick(ref P a,ref P b){if(a.x==0){return ref a;}return ref b;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),
+            ('fn ref P id(ref P p){return ref p;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};let ref P r=id(ref p);p.x=42;return r.x;}', 'type'),
+            ('fn ref mut P id(ref mut P p){return ref mut p;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};let ref mut P r=id(ref mut p);return p.x;}', 'type'),
             ('fn void edit(ref mut P p){p.x=1;}fn i32 main(){let Option<P> o=.none;let P p=P{.x=0};edit(ref mut p);return 0;}', 'type'),
             ('fn void edit(ref mut P p,ref P q){p.x=q.x;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};edit(ref mut p,ref p);return 0;}', 'type'),
             ('fn void edit(ref P p,ref mut P q){q.x=p.x;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=0};edit(ref p,ref mut p);return 0;}', 'type'),

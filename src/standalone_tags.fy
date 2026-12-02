@@ -1,5 +1,7 @@
 module standalone_tags;
 import lexer as lexer;
+import functions as signatures;
+import metadata_budget as budget;
 import errors as errors;
 import value_source as source_compiler;
 import value_ir as values;
@@ -52,6 +54,13 @@ fn Result<bool,errors::Error> select_source(ref u8[] source,bool bytes_import,bo
                 }
             }
             if((type_position || buffer_only) && !word(source,ref s,b"bytes") && buffer_token(source,ref s)?){return .ok(true);}
+        }
+        if(!buffer_only && type_position && word(source,ref s,b"ref")){
+            var lexer::State look=lexer::snapshot(ref s);
+            discard lexer::next(source,ref mut look)?;
+            if(word(source,ref look,b"mut")){discard lexer::next(source,ref mut look)?;}
+            var usize fuel=budget::unlimited();
+            if(!word(source,ref look,b"str") && signatures::fixed_type(source,ref look,0,ref mut fuel)?){return .ok(true);}
         }
         previous=s.kind;
         if(!buffer_only && type_position && (word(source,ref s,b"Option") || word(source,ref s,b"Result"))){

@@ -42,7 +42,7 @@ pub fn Result<bool,errors::Error> advance_index(ref u8[] source,ref mut lexer::S
 // Modes: .len suffix and index/range result.
 pub struct Effect { tokens::State token; context::Value input; context::Value result; usize at; usize lo; usize hi; usize id; usize reg; usize type; u8 mode; u8 phase; u8 request; bool range; bool lexing; bool done; }
 pub fn Effect effect(u8 mode,context::Value input,usize lo,usize hi,bool range,usize at){return Effect{.token=tokens::begin(lexer::empty()),.input=input,.result=context::nothing(),.at=at,.lo=lo,.hi=hi,.id=16,.reg=0,.type=64,.mode=mode,.phase=0,.request=0,.range=range,.lexing=false,.done=false};}
-fn context::Value view(usize id){return context::Value{.exact=65,.value=id,.typed=false,.nothing=false,.bottom=false,.binding=64};}
+fn context::Value view(usize id){return context::Value{.exact=65,.value=id,.typed=false,.nothing=false,.bottom=false,.binding=64,.access=0};}
 pub fn Result<context::Value,errors::Error> effect_result(ref Effect w){if(!w.done){return .err(errors::make(5,w.at));}return .ok(w.result);}
 pub fn Result<bool,errors::Error> advance_effect(ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref mut Effect w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0 || w.request!=0){return .ok(false);}

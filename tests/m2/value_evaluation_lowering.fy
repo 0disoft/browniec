@@ -66,7 +66,7 @@ fn void result(Result<usize,errors::Error> x,Result<usize,errors::Error> y){swit
     var usize scenario=0;while(scenario<4){var u8 mode=0;while(mode<4){var values::Program a=base();var bindings::State x=bindings::empty();
         let usize type=if(scenario==1){1}else{0};a.types[0]=if(scenario==1){2}else{1};x.next=1;x.live=if(scenario==2){0}else{1};x.names.count=1;x.bindings[0]=1;x.names.registers[0]=208;
         if(scenario==3){a.body.count=256;}
-        var values::Program b=a;var bindings::State y=x;let context::Value v=context::Value{.exact=type,.value=0,.typed=true,.nothing=false,.bottom=false,.binding=0};
+        var values::Program b=a;var bindings::State y=x;let context::Value v=context::Value{.exact=type,.value=0,.typed=true,.nothing=false,.bottom=false,.binding=0,.access=0};
         result(raw(ref mut a,ref mut x,v,mode),staged(ref mut b,ref mut y,v,mode));same(ref a,ref b);
         assert(x.next==y.next && x.live==y.live && x.maybe==y.maybe && x.pending==y.pending && x.required==y.required && x.generated==y.generated && x.kills==y.kills && x.names.count==y.names.count);
         mode+=1;}scenario+=1;}
