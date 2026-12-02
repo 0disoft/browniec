@@ -162,12 +162,25 @@ def main():
     rejected('write',
              'module main;fn ref u8[] same(ref u8[] p){return ref p;}fn i32 main(){var u8[1] a=[42;1];let ref u8[] p=same(ref a);a[0]=0;return p[0] as i32;}',
              lifetime)
-    rejected('exclusive',
-             'module main;fn ref mut u8[] exclusive(ref mut u8[] p){return ref mut p;}fn i32 main(){return 0;}',
+    successful('exclusive',
+               'module main;fn ref mut u8[] tail(ref mut u8[] p){return ref mut p[1..];}fn i32 main(){let ref mut u8[] a=tail(ref mut [0;2]);a[0]=42;return a[0] as i32;}',
+               REFERENCE_PROFILE)
+    successful('non-byte',
+               'module main;fn ref i32[] tail(ref i32[] p){return ref p[1..];}fn i32 main(){let ref i32[] a=tail(ref [42;2]);return a[0];}',
+               REFERENCE_PROFILE)
+    rejected('non-byte-escape',
+             'module main;fn ref i32[] leak(){let i32[2] a=[0;2];return ref a;}fn i32 main(){return 0;}',
              lifetime)
-    rejected('non-byte',
-             'module main;fn ref i32[] wrong(ref i32[] p){return ref p;}fn i32 main(){return 0;}',
+    rejected('escalated-result',
+             'module main;fn ref mut i32[] bad(ref i32[] p){return ref mut p;}fn i32 main(){return 0;}',
              lifetime)
+    for flag in ['--ir', '--limits']:
+        command = [str(exe), 'inspect', str(sources['non-byte']['path']), flag, '--json']
+        checked = subprocess.run(command, cwd=empty, env=env, capture_output=True, timeout=15)
+        inspected = json.loads(checked.stdout)
+        assert checked.returncode == 0 and not checked.stderr, (command, checked)
+        assert inspected['status'] == 'inspected' and inspected['profile'] == REFERENCE_PROFILE
+        rows.append(dict(command=command, exit=checked.returncode, result=inspected))
     rejected('missing-argument',
              'module main;fn i32 main(){if(text::equal(b"a")){return 42;}return 0;}',
              {'syntax'})
@@ -197,7 +210,7 @@ def main():
     assert version['schema'] == 'browniec.version/v1'
     assert version['reference_profile'] == REFERENCE_PROFILE
     for key in ['byte_literals', 'text_literals', 'immutable_byte_views',
-                'shared_byte_parameters', 'shared_byte_results']:
+                'shared_byte_parameters', 'shared_byte_results', 'standalone_array_slice_results']:
         assert version[key] is True, (key, version)
     assert not version.get('array_slice_results', False)
     assert version['restricted'] is False and version['embed'] is False
@@ -212,8 +225,8 @@ def main():
     assert isolated_result['error']['kind'] == 'unavailable', isolated_result
     rows.append(dict(command=isolated_cmd, exit=isolated.returncode, result=isolated_result))
 
-    assert len(sources) == 31, len(sources)
-    assert len(rows) == 72, len(rows)
+    assert len(sources) == 33, len(sources)
+    assert len(rows) == 78, len(rows)
     receipt.write_text(json.dumps(dict(
         schema='browniec.public-program-cli/v1', status='passed',
         exeSha256=hashlib.sha256(exe.read_bytes()).hexdigest(),

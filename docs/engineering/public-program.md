@@ -42,6 +42,15 @@ code/image. Existing lower-level compiler and bare-IR gates remain separate.
 
 ## Public language and discovery
 
+Standalone file `check`, `run` and `inspect` also recognize functions
+returning mutable scalar slices or shared non-byte scalar slices. A file
+with one of those declarations uses array-backed result lowering and
+independent origin verification. For example, a helper may return
+`ref mut p[1..]` and its caller may write through that result.
+The entry point still returns i32. The version field for this file-based
+path is `standalone_array_slice_results`. Project, input, isolated and
+embedding paths have their own admission rules.
+
 The result profile `brownie.m2-reference/1` identifies the retained execution
 path. Version JSON adds `reference_profile`, `byte_literals`, `text_literals`,
 `immutable_byte_views`, `shared_byte_parameters` and `shared_byte_results`.

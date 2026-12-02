@@ -19,6 +19,25 @@ pub fn Result<bool,errors::Error> retained(ref u8[] source){
     }return .ok(false);
 }
 
+// Image-backed shared u8 results keep their existing compiler. Array-backed
+// mutable and non-byte slice results use the separate origin/loan proof.
+pub fn Result<bool,errors::Error> array_return(ref u8[] source){
+    if(source.len>4096){return .err(errors::make(4,4096));}
+    var lexer::State s=lexer::empty();
+    var bool after_fn=false;var bool after_ref=false;
+    while(true){
+        discard lexer::next(source,ref mut s)?;
+        if(s.kind==0){return .ok(false);}
+        let ref u8[] word=source[s.begin..s.end];
+        if(after_ref && s.kind==2 && (lexer::equal(word,b"mut") || lexer::equal(word,b"i32") ||
+            lexer::equal(word,b"i64") || lexer::equal(word,b"u32") ||
+            lexer::equal(word,b"usize") || lexer::equal(word,b"bool"))){return .ok(true);}
+        after_ref=after_fn && s.kind==2 && lexer::equal(word,b"ref");
+        after_fn=s.kind==2 && lexer::equal(word,b"fn");
+    }
+    return .ok(false);
+}
+
 // The caller pins the exact source and scope for the life of this cursor.
 pub struct State {
     states::State context; tokens::State token; usize file;

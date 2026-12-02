@@ -727,7 +727,7 @@ below cover prose obligations beyond this feature list as well.
 | plain_structs | Narrow scalar/nested records | L03, L05, V01 |
 | shared_borrows | Public scalar slices; private Buffer-backed byte views, aliases, ranges, selected-input CALL/RETURN and origin-set joins. General references and public Buffer admission remain | B05, D02 |
 | mutable_borrows | Scalar slices and lexical children | B05 |
-| single_parameter_borrow_returns | Public retained shared-byte image/runtime results; general mutable/non-byte results remain gated | B01-B04 |
+| single_parameter_borrow_returns | Retained shared-byte results and standalone file check/run/inspect for array-backed mutable or non-byte scalar slice returns. Wider project, image and host composition remains open. | B01-B04 |
 | array_views | Narrow scalar views | B02-B05 |
 | half_open_slices | Narrow scalar ranges | B04, B05 |
 | option_result | Public i32/bool payloads at depth one; private nested/wide/Buffer wrappers execute. General source/public composition remains | L05 |

@@ -152,6 +152,13 @@ fn i32 retained(ref u8[] source,bool json,bool limits){
     let ref calls::Program code=programs::reference_return_code(ref p);
     return show(ref code.body,8,images::payload_bytes(programs::reference_return_literals(ref p)),source.len,json,limits);
 }
+@effects(console)
+fn i32 inspect_array_return(ref u8[] source,bool json,bool limits){
+    let program=switch(compiler::inspect_slice_result_ir(source)){
+        case .ok(v):{v}case .err(e):{return failure(json,limits,e);}
+    };
+    return show(ref program.body,8,0,source.len,json,limits);
+}
 @effects(console,filesystem)
 pub fn i32 cli(){
     let usize argc=process::arg_count();var bool json=false;var bool ir_seen=false;var bool limits=false;var usize at=3;
@@ -170,5 +177,9 @@ pub fn i32 cli(){
     let input::Source source=switch(input::read_source(2)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
     let ref u8[] all=ref source.data;let ref u8[] selected=all[..source.length];
     let bool image=switch(features::retained(selected)){case .ok(v):{v}case .err(e):{return failure(json,limits,e);}};
-    return if(image){retained(selected,json,limits)}else{legacy(selected,json,limits)};
+    if(!image){return legacy(selected,json,limits);}
+    let bool array_result=switch(features::array_return(selected)){
+        case .ok(v):{v}case .err(e):{return failure(json,limits,e);}
+    };
+    return if(array_result){inspect_array_return(selected,json,limits)}else{retained(selected,json,limits)};
 }
