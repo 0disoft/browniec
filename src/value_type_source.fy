@@ -5,6 +5,7 @@ import errors as errors;
 import value_properties as properties;
 import struct_source as structs;
 import source_context as scopes;
+import source_name_work as names;
 import std::num as num;
 import value_type_work as staged;
 import metadata_budget as budget;
@@ -149,6 +150,20 @@ pub fn Result<usize,errors::Error> parse_scoped(ref u8[] source,ref mut lexer::S
     var lexer::State look=lexer::snapshot(cursor);var properties::Catalog working=*catalog;
     let usize id=type_node(source,ref mut look,ref mut working,0,scope)?;
     *catalog=working;*cursor=look;return .ok(id);
+}
+
+pub fn Result<usize,errors::Error> parse_scoped_metered(ref u8[] source,ref mut lexer::State cursor,
+    ref mut properties::Catalog catalog,ref scopes::Table scope,usize depth,usize deadline,ref mut usize fuel){
+    var properties::Catalog candidate=properties::empty();var staged::State w=staged::begin(*cursor);
+    var budget::State meter=budget::empty();var names::State name=names::begin(0,0,true);
+    while(!w.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset_metered(ref mut meter,fuel,cursor.begin)?;
+        if(!staged::advance_record_name(source,scope,ref mut w,ref mut name,catalog.records.count,ref mut meter)?){
+            discard staged::advance_limited(source,catalog,ref mut candidate,ref mut w,depth,ref mut meter)?;
+        }
+    }
+    let usize id=staged::prepared(ref w)?;*cursor=staged::observed(ref w);*catalog=candidate;return .ok(id);
 }
 
 // Synchronous compatibility adapter; originals publish only after all children.

@@ -1,5 +1,6 @@
 module signature_type_work;
 import value_signature_work as value_signatures;
+import value_type_work as parsing;
 import value_signature_source as value_types;
 import value_properties as value_properties;
 import lexer as lexer;
@@ -109,6 +110,8 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
             w.result.element=if(w.exclusive){128}else{0};w.phase=15;
         }
     }
+    if(w.phase==15 && value.phase==0 && scope.modules!=0 &&
+        parsing::advance_record_name(source,scope,ref mut value.parser,ref mut w.name,catalog.records.count,meter)?){return .ok(false);}
     if(w.phase==15){let Result<bool,errors::Error> result=value_signatures::advance_limited(source,catalog,value,max_depth,meter);w.token=value_signatures::observed(value);
         let bool done=result?;if(done){let value_types::Type type=value_signatures::prepared(value)?;
             if(w.result.slice && type.record==0 && type.length==0){return .err(errors::make(3,w.at));}

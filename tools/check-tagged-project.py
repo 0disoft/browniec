@@ -67,11 +67,11 @@ def main():
         for raw, expected in [(b'', 77), (b'\xff', 255)]:
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
-        check_policy(root, data, invoke, args.isolated)
+        check_policy(root, data, invoke, args.isolated, caller, library)
         print('PASS: qualified Result, named byte entry, both variants and configured limits')
 
 
-def check_policy(root, data, invoke, isolated):
+def check_policy(root, data, invoke, isolated, caller, library):
     repo = Path(__file__).resolve().parents[1]
     policy = json.loads((repo / 'tools/runtime-policy/reference/policy.pure.json').read_text())
     run = json.loads((repo / 'examples/projects/configured-output/run.json').read_text())
@@ -104,7 +104,7 @@ def check_policy(root, data, invoke, isolated):
         (run['limits'], 'fuel', 1, 'run', 5, 'fuel'),
         (run['limits'], 'memory_bytes', 65536, 'run', 5, 'memory_limit'),
     ]:
-        original = limits[key]
+        original = limits.copy()
         limits[key] = cap
         if key == 'working_bytes':
             policy['compile']['source_bytes'] = cap
@@ -114,10 +114,19 @@ def check_policy(root, data, invoke, isolated):
         save()
         report = compare(command, code, *(('--input', data) if command == 'run' else ()))
         assert report['error']['kind'] == kind, report
-        limits[key] = original
-        if key == 'working_bytes':
-            policy['compile']['source_bytes'] = 262144
+        limits.update(original)
 
+    (root / 'app.brc').write_bytes(caller.encode())
+    (root / 'points.brc').write_bytes(library.encode())
+    save()
+    assert compare('run', 0)['return_i32'] == 42
+
+    (root / 'points.brc').write_bytes(
+        b'module points;pub struct Point{i32 x;}pub fn ref Point same(ref Point p){return ref p;}')
+    (root / 'app.brc').write_bytes(
+        b'module app;import points as m;pub fn i32 start(){var m::Point p=m::Point{.x=42};'
+        b'let ref m::Point alias=m::same(ref p);return alias.x;}')
+    assert compare('run', 0)['return_i32'] == 42
 
 
 if __name__ == '__main__':

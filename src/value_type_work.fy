@@ -2,6 +2,8 @@ module value_type_work;
 import value_properties as properties;
 import value_properties_work as checking;
 import struct_locate_work as discovery;
+import source_name_work as names;
+import source_context as scopes;
 import lexer as lexer;
 import lexer_work as tokens;
 import errors as errors;
@@ -31,6 +33,26 @@ pub fn Result<usize,errors::Error> prepared(ref State w){if(!w.done){return .err
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref properties::Catalog original,ref mut properties::Catalog candidate,
     ref mut State w,ref mut budget::State meter){
     return advance_limited(source,original,candidate,w,0,meter);
+}
+// Resolve nominal children against the module index across bounded parser steps.
+pub fn Result<bool,errors::Error> advance_record_name(ref u8[] source,ref scopes::Table scope,ref mut State w,
+    ref mut names::State name,usize count,ref mut budget::State meter){
+    if(w.waiting || scope.modules==0){return .ok(false);}
+    if(w.phase==46){
+        if(names::advance(source,scope,name,meter)?){discard resolve_scoped_record(w,name.result,count)?;}
+        return .ok(true);
+    }
+    let lexer::State token=w.token;let lexer::State head=w.look;
+    if(w.phase!=38 && !(w.phase==30 && w.qualified &&
+        scopes::imported(source,scope,token.begin,source[head.begin..head.end]))){return .ok(false);}
+    if(budget::admit(meter,4096,token.begin)?){*name=names::begin(token.begin,token.end,true);w.phase=46;}
+    return .ok(true);
+}
+fn Result<bool,errors::Error> resolve_scoped_record(ref mut State w,usize id,usize count){
+    if(id>=count || id>=32){return .err(error(3,w.token.begin));}
+    let usize d=w.depth;let u8 nominal=byte(id,w.token.begin)?;
+    w.frames[d].kind=3;w.frames[d].tag=nominal;w.row=0;next(w,40,false);
+    return .ok(false);
 }
 pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref properties::Catalog original,ref mut properties::Catalog candidate,
     ref mut State w,usize max_depth,ref mut budget::State meter){

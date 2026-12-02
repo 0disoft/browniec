@@ -913,7 +913,9 @@ fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budge
             }else{type=view_source::annotation(source,s,deadline,ref mut compile_budget.fuel)?;}
             if(max_depth==1){return .err(errors::make(errors::compile_depth_kind(),annotation_at));}
         }
-        if(type==64){if(table.context.modules!=0){type=annotations::parse_scoped(source,s,ref mut unit.catalog,ref table.context)?;}
+        if(type==64){if(table.context.modules!=0){
+            type=annotations::parse_scoped_metered(source,s,ref mut unit.catalog,ref table.context,max_depth,deadline,ref mut compile_budget.fuel)?;
+        }
         else if(source.len>4096){type=annotations::parse_raw(source,s,ref mut unit.catalog)?;}
         else{type=annotations::parse_metered(source,s,ref mut unit.catalog,max_depth,deadline,ref mut compile_budget.fuel)?;}}
     }
@@ -1974,6 +1976,7 @@ fn Result<context::Value,errors::Error> evaluate_inner(ref mut branches::Meter c
 
 fn Result<context::Value,errors::Error> call(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
+    if(target>=table.count){return .err(wrong(at));}
     let usize outer=compile_budget.shared_arguments;let usize writers=compile_budget.exclusive_arguments;
     let context::Value value=if(!staged || source.len>4096){
         call_raw(compile_budget,source,s,unit,state,table,plan,paths,flow,target,at,depth,false)?
