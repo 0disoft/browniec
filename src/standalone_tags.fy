@@ -29,22 +29,32 @@ fn Result<bool,errors::Error> buffer_token(ref u8[] source,ref lexer::State s){
     if(!named){return .ok(look.kind==58);}
     return .ok(look.kind==2 || look.kind==62 || look.kind==135 || look.kind==44);
 }
-fn Result<bool,errors::Error> uses_buffer(ref u8[] source){
-    var lexer::State s=lexer::empty();
-    while(true){discard lexer::next(source,ref mut s)?;
-        if(s.kind==0){return .ok(false);}if(buffer_token(source,ref s)?){return .ok(true);}}
-    return .ok(false);
-}
 // Only type positions in a declaration select this execution path. Narrow
 // tags retain their existing representation, diagnostics and Fuel schedule.
 pub fn Result<bool,errors::Error> selected(ref u8[] source){
+    return select_source(source,false,false,false);
+}
+fn Result<bool,errors::Error> select_source(ref u8[] source,bool bytes_import,bool brownie_import,bool buffer_only){
     if(source.len>4096){return .err(errors::make(4,4096));}
-    var lexer::State s=lexer::empty();var bool signature=false;var bool type_position=false;
+    var lexer::State s=lexer::empty();var bool signature=false;var bool type_position=false;var u8 previous=0;
     while(true){
         discard lexer::next(source,ref mut s)?;
         if(s.kind==0){return .ok(false);}
-        if((word(source,ref s,b"bytes") || type_position) && buffer_token(source,ref s)?){return .ok(true);}
-        if(type_position && (word(source,ref s,b"Option") || word(source,ref s,b"Result"))){
+        if(previous!=58){
+            if(!bytes_import && word(source,ref s,b"bytes") && buffer_token(source,ref s)?){return .ok(true);}
+            if(!brownie_import && word(source,ref s,b"brownie")){
+                var lexer::State full=lexer::snapshot(ref s);
+                discard lexer::next(source,ref mut full)?;
+                if(full.kind==58){discard lexer::next(source,ref mut full)?;
+                    if(full.kind==58){discard lexer::next(source,ref mut full)?;
+                        if(word(source,ref full,b"bytes") && buffer_token(source,ref full)?){return .ok(true);}
+                    }
+                }
+            }
+            if((type_position || buffer_only) && !word(source,ref s,b"bytes") && buffer_token(source,ref s)?){return .ok(true);}
+        }
+        previous=s.kind;
+        if(!buffer_only && type_position && (word(source,ref s,b"Option") || word(source,ref s,b"Result"))){
             var lexer::State look=s;
             discard lexer::next(source,ref mut look)?;
             if(look.kind==60){
@@ -74,14 +84,27 @@ pub fn Result<programs::Program,errors::Error> compile(ref u8[] source){
     return compile_entry(source,false);
 }
 pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,bool input){
-    let values::Program unit=if(uses_buffer(source)?){source_compiler::compile_buffer_entry(source,input)?}else{source_compiler::compile_entry(source,input)?};
+    let values::Program unit=if(select_source(source,false,false,true)?){source_compiler::compile_buffer_entry(source,input)?}else{source_compiler::compile_entry(source,input)?};
     return switch(programs::retain_entry(ref unit,input)){
         case .ok(p):{.ok(p)}case .err(e):{.err(e.code)}
     };
 }
 
 pub fn Result<bool,diagnostics::Error> selected_project(ref entries::Entry entry){
-    let ref sources::Snapshot snapshot=modules::snapshot(entries::index(entry));var usize id=0;
+    return project_feature(entry,false);
+}
+fn Result<bool,diagnostics::Error> project_feature(ref entries::Entry entry,bool buffer_only){
+    let ref modules::Index index=entries::index(entry);
+    let ref sources::Snapshot snapshot=modules::snapshot(index);
+    var bool[16] bytes_import=[false;16];var bool[16] brownie_import=[false;16];var usize row=0;
+    while(row<modules::import_count(index)){
+        let item=switch(modules::import_at(index,row)){case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}};
+        let ref u8[] alias=switch(sources::view(snapshot,item.alias)){case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}};
+        if(lexer::equal(alias,b"bytes")){bytes_import[item.owner]=true;}
+        if(lexer::equal(alias,b"brownie")){brownie_import[item.owner]=true;}
+        row+=1;
+    }
+    var usize id=0;
     while(id<sources::count(snapshot)){
         let sources::Span span=switch(sources::whole(snapshot,id)){
             case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}
@@ -89,7 +112,7 @@ pub fn Result<bool,diagnostics::Error> selected_project(ref entries::Entry entry
         let ref u8[] member=switch(sources::view(snapshot,span)){
             case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}
         };
-        let bool tagged=switch(selected(member)){
+        let bool tagged=switch(select_source(member,bytes_import[id],brownie_import[id],buffer_only)){
             case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=e,.at=sources::Span{.source=id,.start=e.offset,.end=e.offset}});}
         };
         if(tagged){return .ok(true);}id+=1;
@@ -101,9 +124,7 @@ pub fn Result<programs::Program,diagnostics::Error> compile_project(ref entries:
     let scopes::Input combined=switch(scopes::collect(index)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}
     };
-    let bool buffers=switch(uses_buffer(ref combined.data[..combined.used])){
-        case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
-    };
+    let bool buffers=project_feature(entry,true)?;
     let values::Program unit=switch(source_compiler::compile_project(ref combined,entry,buffers)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
     };

@@ -1984,9 +1984,37 @@ fn Result<context::Value,errors::Error> text_predicate_raw(ref mut branches::Met
 
 // Keep non-recursive ownership/CFG service temporaries off every live operand
 // frame. The raw fast paths above likewise never enter the stateful driver.
+fn Result<u8,errors::Error> scoped_buffer_operation(ref u8[] source,ref lexer::State qualified,
+    ref signatures::Table table,ref bindings::State state){
+    var lexer::State name=lexer::empty();name.cursor=qualified.begin;
+    let ref u8[] prefix=source[..qualified.end];
+    discard lexer::next(prefix,ref mut name)?;
+    let bool full=word(source,ref name,b"brownie");
+    if(!full && !word(source,ref name,b"bytes")){return .ok(0);}
+    if(scopes::imported(source,ref table.context,name.begin,source[name.begin..name.end])){return .ok(0);}
+    if(locals::find(source,ref state.names,name.begin,name.end)!=64){return .err(wrong(name.begin));}
+    discard lexer::next(prefix,ref mut name)?;
+    discard lexer::punctuation(prefix,ref mut name,58)?;
+    discard lexer::punctuation(prefix,ref mut name,58)?;
+    if(full){
+        discard lexer::word(prefix,ref mut name,b"bytes")?;
+        discard lexer::punctuation(prefix,ref mut name,58)?;
+        discard lexer::punctuation(prefix,ref mut name,58)?;
+    }
+    let u8 op=buffers::call_operation(prefix,ref name);
+    if(op==0 || name.end!=qualified.end){return .err(wrong(name.begin));}
+    return .ok(op);
+}
 fn Result<context::Value,errors::Error> evaluation_leaf(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,ref evaluation::State w,ref mut evaluation::Scratch scratch,ref vec::Vec<bindings::Snapshot> receiver_entry){
     if(w.request==5){
+        if(s.kind==5){
+            let usize at=s.begin;let u8 op=scoped_buffer_operation(source,s,table,state)?;
+            if(op!=0){
+                discard lexer::next_with_budget(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?;
+                return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),op,at);
+            }
+        }
         if(s.kind==2 && (word(source,s,b"bytes") || word(source,s,b"brownie"))){var lexer::State look=lexer::snapshot(s);let usize peek=lexer::next_with_budget(source,ref mut look,compile_budget.deadline,ref mut compile_budget.fuel)?;
             if(look.kind==58){let usize at=s.begin;return buffer_call_staged(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,w.depth,scratch,context::nothing(),0,at);}}
         if(word(source,s,b"text")){
@@ -2175,7 +2203,9 @@ fn Result<context::Value,errors::Error> buffer_call(ref mut branches::Meter comp
 fn Result<context::Value,errors::Error> buffer_call_staged(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,ref mut evaluation::Scratch scratch,context::Value receiver,u8 method,usize at){
-    var buffer_work::State w=if(method==0){buffer_work::begin(exact,depth,at)}else{buffer_work::begin_method(receiver,method,depth,at)};
+    var buffer_work::State w=if(method==0){buffer_work::begin(exact,depth,at)}
+        else if(receiver.nothing){buffer_work::begin_qualified(exact,depth,at,method)}
+        else{buffer_work::begin_method(receiver,method,depth,at)};
     var budget::State meter=budget::empty();
     let usize parent=compile_budget.working;
     var vec::Vec<bindings::Snapshot> operand_entry=vec::empty<bindings::Snapshot>();

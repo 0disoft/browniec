@@ -51,6 +51,13 @@ def main():
             location = report['error']['location']
             assert (location['path'], location['offset']) == (expected_path, offset), report
             path.write_bytes(original.encode())
+        app.write_bytes(b'module app;import points as bytes;pub fn i32 start(){return bytes::answer();}')
+        helper.write_bytes(b'module points;pub fn i32 answer(){return 42;}')
+        report = invoke('run', 0, '--fuel', '16000000')
+        assert report['return_i32'] == 42 and report['profile'] == 'brownie.m1-scalar/1', report
+        app.write_bytes(b'module app;pub fn i32 start(){var Buffer b=bytes::empty();'
+                        b'_ = brownie::bytes::push(ref mut b,42);return bytes::read(ref b,0) as i32;}')
+        assert invoke('run', 0, '--fuel', '16000000')['return_i32'] == 42
         print('PASS: qualified Result, nominal identity, private export and member diagnostics')
 
 

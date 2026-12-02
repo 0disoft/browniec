@@ -14,6 +14,9 @@ pub struct State { tokens::State token; context::Value child; buffers::Reference
     u8 phase; u8 request; u8 op; u8 kind; u8 tag; bool writing; bool lexing; bool done; }
 pub fn State begin(usize exact,usize depth,usize at){return State{.token=tokens::begin(lexer::empty()),.child=context::nothing(),.first=buffers::none(),.second=buffers::none(),
     .at=at,.prefix_at=at,.exact=exact,.depth=depth,.type=64,.expected=64,.number=0,.index=0,.value=0,.phase=0,.request=0,.op=0,.kind=0,.tag=0,.writing=false,.lexing=false,.done=false};}
+pub fn State begin_qualified(usize exact,usize depth,usize at,u8 op){
+    var State w=begin(exact,depth,at);w.op=op;w.phase=9;return w;
+}
 pub fn State begin_method(context::Value receiver,u8 op,usize depth,usize at){
     var State w=begin(64,depth,at);
     w.child=receiver;w.op=op;w.type=receiver.exact;w.writing=buffers::writes_receiver(op);
