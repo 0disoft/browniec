@@ -100,8 +100,18 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==0 && !word(source,ref w.token,b"ref") && !(w.allow_void && word(source,ref w.token,b"void"))){
         if(!budget::admit(meter,4096,w.at)?){return .ok(false);}let lexer::State token=w.token;*value=value_signatures::begin(token);w.phase=15;return .ok(false);}
+    if(!w.waiting && !w.allow_void && w.result.slice && !w.exclusive){
+        // Preserve the exact type cursor while the existing slice parser checks [].
+        if(w.phase==2){
+            let lexer::State token=w.token;*value=value_signatures::begin(token);
+            if(token.kind==2 && !locals::reserved(source[token.begin..token.end])){w.phase=15;}
+        }else if(w.phase==10 && w.token.kind==1){
+            w.result.element=0;w.phase=15;
+        }
+    }
     if(w.phase==15){let Result<bool,errors::Error> result=value_signatures::advance_limited(source,catalog,value,max_depth,meter);w.token=value_signatures::observed(value);
         let bool done=result?;if(done){let value_types::Type type=value_signatures::prepared(value)?;
+            if(w.result.slice && type.record==0 && type.length==0){return .err(errors::make(3,w.at));}
             w.result.tag=type.tag;w.result.length=type.length;w.result.record=type.record;w.done=true;return .ok(true);}return .ok(false);}
     if(w.phase==9 && max_depth==1 && w.token.kind==91){return .err(errors::make(errors::compile_depth_kind(),w.at));}
     return advance(source,scope,w,meter);

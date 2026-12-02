@@ -206,6 +206,13 @@ fn Result<context::Value,errors::Error> constructor_raw(ref mut branches::Meter 
     return .ok(context::owned(wrapper,built));
 }
 
+fn Result<usize,errors::Error> check_shared_argument(ref signatures::Table table,usize p,
+    ref bindings::State state,context::Value value,usize at){
+    if(signatures::shared_aggregate(table,p) && (value.binding>=state.names.count || state.names.mutable[value.binding])){
+        return .err(wrong(at));
+    }
+    return .ok(0);
+}
 fn Result<usize,errors::Error> capture_call_argument(ref mut branches::Meter compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     context::Value value,usize exact,usize at){
     if(exact==65){return view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);}
@@ -223,7 +230,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
     while(i<table.arities[target]){
         if(i!=0){let usize comma=lexer::punctuation(source,s,44)?;}
         let usize exact=plan.parameters[target*8+i]-1;
-        if(exact==65){let usize prefix=lexer::word(source,s,b"ref")?;
+        if(table.param_slices[target*8+i]){let usize prefix=lexer::word(source,s,b"ref")?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}}
         if(i+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
         let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?;
@@ -234,6 +241,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             compile_budget.working=parent;
             return .ok(value);
         }
+        discard check_shared_argument(table,target*8+i,state,value,at)?;
         let usize id=capture_call_argument(compile_budget,unit,state,value,exact,at)?;
         if(exact==65){arguments[i]=224+id;captures[i]=17+id;extended=true;}
         else if(unit.catalog.nodes[exact].kind==1){arguments[i]=id;}
@@ -502,7 +510,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
     let usize arity=table.arities[target];
     while(row<arity){
         let usize exact=plan.parameters[target*8+row]-1;
-        if(exact==65){
+        if(table.param_slices[target*8+row]){
             discard lexer::word_with_budget(source,s,b"ref",deadline,ref mut compile_budget.fuel)?;
             if(word(source,s,b"mut")){return .err(wrong(s.begin));}
         }
@@ -510,7 +518,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
         let context::Value value=expression(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
-        if(!value.bottom){discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
+        if(!value.bottom){discard check_shared_argument(table,target*8+row-1,ref candidate_state,value,at)?;discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
         if(row<arity){
             discard lexer::punctuation_with_budget(source,s,44,deadline,ref mut compile_budget.fuel)?;
             if(value.bottom){discard branches::select_with_budget(candidate,ref mut candidate_state,ref entry,0,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -1851,6 +1859,7 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 if(w.row+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
                 value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
+                discard check_shared_argument(table,target*8+w.row,state,value,at)?;
                 number=capture_call_argument(compile_budget,unit,state,value,w.exact,at)?;
                 discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             }else if(request==4){

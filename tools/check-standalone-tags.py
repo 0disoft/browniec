@@ -41,6 +41,20 @@ def main():
             invoke('run', ['--fuel', '16000000'], 0, typed, value)
             invoke('inspect', ['--limits'], 0, typed)
 
+        accepted('struct P{i32 x;}fn i32 read(ref P p){return p.x;}'
+                 'fn i32 main(){let Option<P> o=.some(P{.x=42});switch(o){'
+                 'case .some(p):{return read(ref p);}case .none:{return 0;}}}')
+        accepted('fn i32 read(ref i32[2] a){return a[1];}'
+                 'fn i32 main(){let Option<i32[2]> o=.some([0,42]);switch(o){'
+                 'case .some(a):{return read(ref a);}case .none:{return 0;}}}')
+        for program in [
+            'fn i32 read(ref P p){p.x=0;return p.x;}fn i32 main(){let Option<P> o=.none;return 0;}',
+            'fn ref P leak(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return ref p;}case .none:{return ref P{.x=0};}}}fn i32 main(){return 0;}',
+            'fn i32 read(ref P p){return p.x;}fn i32 main(){let Option<P> o=.some(P{.x=1});switch(o){case .some(p):{return read(p);}case .none:{return 0;}}}',
+        ]:
+            source.write_bytes(('module main;struct P{i32 x;}' + program).encode())
+            result = subprocess.run([exe, 'check', source, '--json'], capture_output=True, timeout=30)
+            assert result.returncode == 3 and json.loads(result.stdout)['error']['kind'] in ('type', 'syntax'), result
         for scalar, literal in [('i64', '-9223372036854775808'), ('i64', '9223372036854775807'),
                                 ('usize', '18446744073709551615'), ('u32', '4294967295'), ('u8', '255')]:
             accepted(f'fn Option<{scalar}> wrap({scalar} n){{return .some(n);}}'

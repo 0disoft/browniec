@@ -71,6 +71,11 @@ pub fn Table empty() {
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
+// Exact-shape shared formals have no dynamic slice element or returned loan.
+pub fn bool shared_aggregate(ref Table table,usize p){
+    return table.param_slices[p] && table.param_slice_elements[p]==0 &&
+        (table.param_records[p]!=0 || table.param_lengths[p]!=0);
+}
 pub fn usize find(ref u8[] source, ref Table t, usize begin, usize end) {
     if(t.count>16 || begin>end || end>source.len){return 16;}
     if(t.context.modules!=0){let usize id=context::lookup(source,ref t.context,begin,end,false);return if(id<t.count){id}else{16};}
@@ -158,17 +163,27 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         if (arity >= 8) { return .err(errors::make(4, s.begin)); }
         let bool parameter_slice = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"ref");
         var u8 slice_element = 0;
+        var bool fixed_borrow=false;
         if (parameter_slice) {
             let usize reference = lexer::next(source, s)?;
             let bool exclusive = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"mut");
             if (exclusive) { let usize access = lexer::next(source, s)?; }
-            slice_element = types::parse(source, s)?;
-            if (!types::scalar(slice_element)) { return .err(errors::make(3, s.begin)); }
-            if (exclusive) { slice_element |= 128; }
-            let usize open_slice = lexer::punctuation(source, s, 91)?;
-            let usize close_slice = lexer::punctuation(source, s, 93)?;
+            if(values && !exclusive && s.kind==2){
+                var lexer::State look=lexer::snapshot(s);
+                discard lexer::next(source,ref mut look)?;
+                if(look.kind==91){discard lexer::next(source,ref mut look)?;fixed_borrow=look.kind==1;}
+                else{fixed_borrow=!locals::reserved(source[s.begin..s.end]);}
+            }
+            if(!fixed_borrow){
+                slice_element=types::parse(source,s)?;
+                if(!types::scalar(slice_element)){return .err(errors::make(3,s.begin));}
+                if(exclusive){slice_element|=128;}
+                discard lexer::punctuation(source,s,91)?;
+                discard lexer::punctuation(source,s,93)?;
+            }
         }
-        let value_types::Type parameter_type_info=annotation(source,s,t,values,catalog,parameter_slice,false)?;
+        let value_types::Type parameter_type_info=annotation(source,s,t,values,catalog,parameter_slice && !fixed_borrow,false)?;
+        if(fixed_borrow && parameter_type_info.record==0 && parameter_type_info.length==0){return .err(errors::make(3,s.begin));}
         let u8 parameter_record=parameter_type_info.record;let u8 parameter_type=parameter_type_info.tag;
         var usize parameter_length=parameter_type_info.length;
         if (s.kind == 91) {

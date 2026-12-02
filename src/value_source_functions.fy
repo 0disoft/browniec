@@ -37,7 +37,7 @@ fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functi
     return exact(catalog,signatures.return_types[f],signatures.return_lengths[f],signatures.return_records[f],true,at,deadline,fuel);
 }
 fn Result<usize,errors::Error> parameter(ref properties::Catalog catalog,ref functions::Table signatures,usize p,usize deadline,ref mut usize fuel){
-    if(signatures.param_slices[p]){
+    if(signatures.param_slices[p] && !functions::shared_aggregate(signatures,p)){
         return reference(signatures.param_slice_elements[p],signatures.param_types[p],signatures.param_lengths[p],
             signatures.param_records[p],signatures.param_begins[p]);
     }

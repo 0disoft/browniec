@@ -22,7 +22,7 @@ pub fn Result<bool,errors::Error> advance_arguments(ref u8[] source,ref mut lexe
     if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}let usize target=w.target;let usize row=w.row;
     if(w.phase==0){if(target>=table.count){return .err(errors::make(3,w.at));}return arg_take(s,w,40,1);}
     if(w.phase==1){if(row==table.arities[target]){return arg_take(s,w,41,8);}if(row!=0){return arg_take(s,w,44,2);}w.phase=2;return .ok(false);}
-    if(w.phase==2){w.exact=plan.parameters[target*8+row]-1;if(w.exact==65){if(!word(source,s,b"ref")){return .err(errors::make(2,s.begin));}return arg_take(s,w,0,3);}w.phase=4;return .ok(false);}
+    if(w.phase==2){w.exact=plan.parameters[target*8+row]-1;if(table.param_slices[target*8+row]){if(!word(source,s,b"ref")){return .err(errors::make(2,s.begin));}return arg_take(s,w,0,3);}w.phase=4;return .ok(false);}
     if(w.phase==3){if(word(source,s,b"mut")){return .err(errors::make(3,s.begin));}w.phase=4;return .ok(false);}
     if(w.phase==4){w.request=1;w.phase=5;return .ok(false);}
     if(w.phase==5){
