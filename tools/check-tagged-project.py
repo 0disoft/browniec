@@ -128,6 +128,19 @@ def check_policy(root, data, invoke, isolated, caller, library):
         b'let ref m::Point alias=m::same(ref p);return alias.x;}')
     assert compare('run', 0)['return_i32'] == 42
 
+    # Match the revision-2 C host's element loan and root-conflict controls.
+    app = root / 'app.brc'
+    app.write_bytes(
+        b'module app;fn void set(ref mut i32 v,i32 n){v=n;}fn i32 read(ref i32 v){return v;}'
+        b'pub fn i32 start(ref u8[] input){var i32[1] a=[0];set(ref mut a[0],input[0] as i32);'
+        b'return read(ref a[0]);}')
+    data.write_bytes(bytes([255]))
+    assert invoke('run', 0, '--input', data, '--fuel', '16000000')['return_i32'] == 255
+    assert compare('run', 0, '--input', data)['return_i32'] == 255
+    app.write_bytes(app.read_bytes().replace(b'input[0] as i32', b'a[0]'))
+    normal = invoke('check', 3, '--entry-input')['error']
+    assert normal['kind'] == 'type' and compare('check', 3)['error'] == normal
+
 
 if __name__ == '__main__':
     if not __debug__:

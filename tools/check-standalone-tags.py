@@ -78,6 +78,10 @@ def main():
         invoke('run', ['--fuel', '16000000'], 5, error='bounds')
         accepted('fn void edit(ref mut i32 v){v=40;}fn i32 read(ref i32 v){return v;}'
                  'fn i32 main(){var i32[2] a=[0,2];edit(ref mut a[0]);return read(ref a[0])+a[1];}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref P id(ref P p){return ref p;}'
+                 'fn i32 main(){var Pair pair=Pair{.left=P{.x=40},.right=P{.x=0}};'
+                 'if(true){let ref P r=id(ref pair.left);}'
+                 'pair.right.x=42;return pair.right.x;}')
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn void edit(ref mut P p){p.x=40;}'
                  'fn i32 main(){var Pair pair=Pair{.left=P{.x=0},.right=P{.x=2}};'
                  'edit(ref mut pair.left);return pair.left.x+pair.right.x;}')

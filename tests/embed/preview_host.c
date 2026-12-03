@@ -770,6 +770,30 @@ static void revision_two_tagged_input(bc_handle engine){
     assert(stopped.kind==BC_FAILED && stopped.diagnostic.code==33);
     assert(bc_instance_destroy(instance)==BC_OK && bc_instance_destroy(cancelled)==BC_OK);
     assert(bc_program_release(engine,program)==BC_OK);
+    uint8_t policy[2048]={0};
+    size_t length=read_fixture("policy.json",policy,sizeof(policy));
+    char *budget=strstr((char *)policy," 10000000");
+    assert(budget);
+    memcpy(budget,"100000000",9);
+    bc_handle element_engine=0;
+    assert(bc_engine_create(2,(bc_slice){policy,length},&element_engine,&diagnostic)==BC_OK);
+    const uint8_t elements[]="module calc;fn void set(ref mut i32 v,i32 n){v=n;}fn i32 get(ref i32 v){return v;}"
+        "pub fn i32 read(ref u8[] input){var i32[1] a=[0];set(ref mut a[0],input[0] as i32);return get(ref a[0]);}";
+    const bc_source good={module,{elements,sizeof(elements)-1}};
+    assert(bc_preview_compile_entry(element_engine,&good,1,(bc_slice){0},module,function,&program,&diagnostic)==BC_OK);
+    const bc_slice element_run=named_run("run.json",config,sizeof(config),"calc","read");
+    data[0]=255;
+    assert(bc_instance_create(element_engine,program,input,element_run,&instance,&diagnostic)==BC_OK);
+    const bc_event value=finish_revision_two(instance,1);
+    assert(value.kind==BC_DONE && value.return_i32==255);
+    assert(bc_instance_destroy(instance)==BC_OK && bc_program_release(element_engine,program)==BC_OK);
+    const uint8_t conflict[]="module calc;fn void set(ref mut i32 v,i32 n){v=n;}"
+        "pub fn i32 read(ref u8[] input){var i32[1] a=[0];set(ref mut a[0],a[0]);return 0;}";
+    const bc_source bad={module,{conflict,sizeof(conflict)-1}};
+    assert(bc_preview_compile_entry(element_engine,&bad,1,(bc_slice){0},module,function,&program,&diagnostic)==BC_COMPILE_ERROR);
+    assert(!program && diagnostic.code==BC_COMPILE_ERROR && diagnostic.source_index==0);
+    assert(diagnostic.byte_start==(uint32_t)(strstr((const char *)conflict,",a[0]")-(const char *)conflict+1));
+    assert(bc_engine_destroy(element_engine)==BC_OK);
     puts("PASS: revision 2 named tagged byte entry, fuel and cancellation");
 }
 

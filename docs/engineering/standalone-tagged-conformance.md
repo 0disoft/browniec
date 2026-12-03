@@ -61,6 +61,31 @@ tests successfully. The private Engine harness (`python tools/verify-runtime-eng
 --profile all`) passed on development and release builds, with zero live heap
 allocations after teardown in both.
 
+## Projected field and element loans
+
+For a whole aggregate return, body analysis follows calls, local reference aliases
+and reachable branches to a single input. A choice between distinct input roots
+is a type error. The CLI suite includes forward declarations and both `if` and
+`switch` returns.
+
+A plain record field can be passed to a shared parameter and returned through
+that parameter. The caller keeps the enclosing record borrowed until the alias
+leaves scope. An exclusive field argument writes the updated field back after
+the call. A fixed scalar array can supply `ref a[index]` or `ref mut a[index]`.
+The generated call checks the index before dispatch and reuses its register for
+writeback. The same root cannot be read by another argument during an exclusive
+loan. The CLI checks cover sibling conflicts, forwarding a writable scalar
+formal, a side-effecting index and an out-of-bounds index.
+
+The project and revision 2 C host checks exercise a named byte-input function
+that writes the input byte through a mutable array-element argument and reads
+it back through a shared argument. Both also compile a conflicting access to
+the same array. These comparison fixtures use 100,000,000 compile Fuel.
+The CLI reports a type error and the C API reports
+`BC_COMPILE_ERROR` at the conflicting read. On Windows x64, the development CLI passed 179
+tagged checks on 79 sources with `--isolated` and 102 reference checks on
+45 sources. Both development and optimized preview DLLs passed the C host.
+
 ## Status of the 32 original cases
 
 The [design baseline](../design-baseline.md#source-provenance) identifies the
