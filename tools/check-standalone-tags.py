@@ -119,6 +119,25 @@ def main():
                  'fn ref mut i32 choose(ref mut Pair p,bool left){if(left){return ref mut p.left.x;}return ref mut p.right.x;}'
                  'fn i32 main(){var Pair p=Pair{.left=P{.x=39},.right=P{.x=7}};'
                  'if(true){let ref mut i32 r=choose(ref mut p,true);r+=3;}return p.left.x;}')
+        record = 'struct P{i32 x;}struct Pair{P left;P right;}'
+        fields = 'Pair{.left=P{.x=7},.right=P{.x=35}}'
+        provider = 'fn ref i32 right(ref Pair p){return ref p.right.x;}'
+        for left, expected in [('true', 7), ('false', 35)]:
+            accepted(record + 'fn ref i32 pick(ref Pair p,bool left){'
+                     'if(left){return ref p.left.x;}return right(ref p);}' + provider +
+                     'fn i32 main(){let Pair p=' + fields + ';'
+                     'return pick(ref p,' + left + ');}', expected)
+        accepted(record + 'fn ref mut i32 right(ref mut Pair p){return ref mut p.right.x;}'
+                 'fn ref mut i32 pick(ref mut Pair p,bool left){'
+                 'if(left){return ref mut p.left.x;}return right(ref mut p);}'
+                 'fn i32 main(){var Pair p=' + fields + ';'
+                 'if(true){let ref mut i32 r=pick(ref mut p,false);r+=7;}return p.right.x;}')
+        for formal, escape in [(',ref Pair q', ''), ('', 'let Pair q=' + fields + ';')]:
+            source.write_bytes(('module main;' + record + provider +
+                                'fn ref i32 pick(ref Pair p' + formal + ',bool left){'
+                                'if(left){return ref p.left.x;}' + escape +
+                                'return right(ref q);}fn i32 main(){return 0;}').encode())
+            invoke('check', [], 3, error='type')
         accepted('struct Pair{i32 left;i32 right;}fn i32 main(){var Pair p=Pair{.left=39,.right=7};'
                  'if(true){let ref mut i32 r=if(p.right==7){ref mut p.left}else{ref mut p.right};r+=3;}'
                  'return if(p.right==7){p.left}else{0};}')

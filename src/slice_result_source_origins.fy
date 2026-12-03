@@ -89,20 +89,21 @@ fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref function
     let bool writing=t.aggregate_results[f]>=128;
     let bool scalar=types::scalar(t.return_types[f]) && t.return_lengths[f]==0 && t.return_records[f]==0;
     var Projected selected=Projected{.origin=0,.path=0};
+    var bool indirect=false;
     var lexer::State s=lexer::empty();s.cursor=t.bodies[f];
     while(s.cursor<t.body_ends[f]){
         discard lexer::next_metered(source,ref mut s,deadline,fuel)?;
         if(word(source,ref s,b"return")){
             var lexer::State probe=lexer::snapshot(ref s);
             discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
-            if(!word(source,ref probe,b"ref")){continue;}
+            if(!word(source,ref probe,b"ref")){indirect=true;continue;}
             discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
             if(writing && word(source,ref probe,b"mut")){discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;}
             while(probe.kind==40){discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;}
-            if(probe.kind!=2){continue;}
+            if(probe.kind!=2){indirect=true;continue;}
             let usize begin=probe.begin;let usize end=probe.end;
             discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
-            var usize row=0;
+            var bool direct=false;var usize row=0;
             while(row<t.arities[f]){
                 let usize p=f*8+row;
                 discard budget::visit(fuel,deadline,begin)?;
@@ -112,6 +113,7 @@ fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref function
                         functions::index_projection()
                     }else if(probe.kind==46 && t.param_records[p]!=0){probe.begin+1}else{0};
                     if(path!=0){
+                        direct=true;
                         let u8 origin=byte_input(row);
                         if(selected.origin==0){selected=Projected{.origin=origin,.path=path};}
                         else if(selected.origin==origin && selected.path>functions::field_selection() &&
@@ -123,8 +125,12 @@ fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref function
                 }
                 row+=1;
             }
+            indirect=indirect || !direct;
         }
     }
+    // A call or a named reborrow can select a different field of the same
+    // formal. Keep the formal from the seed and let lowering prove each return.
+    if(indirect && selected.path>functions::field_selection()){selected.path=functions::field_selection();}
     return .ok(selected);
 }
 // Resolve ambiguous aggregate origins using the same bounded body walk as slices.
