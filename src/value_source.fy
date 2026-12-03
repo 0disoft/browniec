@@ -1162,7 +1162,7 @@ fn Result<usize,errors::Error> selected_record_field(ref mut branches::Meter met
 }
 
 fn Result<usize,errors::Error> field_selector(ref mut branches::Meter meter,ref u8[] source,
-    ref mut values::Program unit,ref signatures::Table table,branches::Projection place,usize exact,bool nested,usize at){
+    ref mut values::Program unit,ref signatures::Table table,branches::Projection place,usize exact,usize at){
     if(place.field==signatures::field_selection()){return .ok(place.index);}
     if(place.field==0){return .err(wrong(at));}
     var record_layout_work::State layout=record_layout_work::empty();
@@ -1182,7 +1182,6 @@ fn Result<usize,errors::Error> field_selector(ref mut branches::Meter meter,ref 
         let usize row=nominal*16+field;
         offset+=offsets.offsets[row];current=field_type(meter,unit,row,at)?;
         discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
-        if(!nested && cursor.kind==46){return .err(wrong(at));}
     }
     if(current!=exact){return .err(wrong(at));}
     let i64 immediate=switch(num::i64_from_usize(offset)){case .ok(v):{v}case .err(_):{return .err(wrong(at));}};
@@ -1399,7 +1398,7 @@ fn Result<usize,errors::Error> publish_loan_arm(ref mut branches::Meter meter,re
     }
     if(output.selector<128){
         let usize selected=if(kind==signatures::index_projection()){place.index}
-            else{field_selector(meter,source,unit,table,place,value.exact,true,at)?};
+            else{field_selector(meter,source,unit,table,place,value.exact,at)?};
         discard ir::raw(ref mut unit.body,18,output.selector,selected,0,at)?;
     }
     if(value.binding==64){discard bindings::drop_with_budget(unit,state,value.value,at,meter.deadline,ref mut meter.fuel)?;}
@@ -2140,7 +2139,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
                     if(place.field!=0){return .err(wrong(at));}
                     value=context::scalar(64,place.index);
                 }else if(projection==signatures::field_selection()){
-                    let usize chosen=field_selector(compile_budget,source,unit,table,place,result-1,false,at)?;
+                    let usize chosen=field_selector(compile_budget,source,unit,table,place,result-1,at)?;
                     value=context::scalar(64,chosen);
                 }else{
                     if(!signatures::same_field_path(source,ref table.context,place.field,projection,deadline,ref mut compile_budget.fuel)?){
