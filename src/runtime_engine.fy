@@ -104,7 +104,7 @@ struct Meta {
 // Exactly one executable vector has one element; the others are empty. Input code is
 // never relabelled as a zero-argument Program or an array/image input lease.
 struct EntryBinding {
-    u8[128] scope; u8[64] function; usize scope_len; usize function_len; bool emits; bool requires_output;
+    u8[128] scope; u8[64] function; usize scope_len; usize function_len; bool emits; bool requires_output; host_program::SourceMap source_map;
 }
 resource Program {
     usize id; usize pins; bool released; vec::Vec<programs::Program> code;
@@ -2751,7 +2751,7 @@ fn u32 compile_input_output_inner(ref mut Meta m,ref mut vec::Vec<Program> v,ref
     };
 }
 fn EntryBinding empty_entry(){
-    return EntryBinding{.scope=[0;128],.function=[0;64],.scope_len=0,.function_len=0,.emits=false,.requires_output=false};
+    return EntryBinding{.scope=[0;128],.function=[0;64],.scope_len=0,.function_len=0,.emits=false,.requires_output=false,.source_map=host_program::unknown_sources()};
 }
 fn Result<EntryBinding,u32> bind_entry(bool configured,ref input_entries::InputEntry selected){
     if(!configured){return .ok(empty_entry());}
@@ -2777,7 +2777,7 @@ fn Result<EntryBinding,u32> bind_symbol(ref modules::Index index,usize id){
     i=0;
     while(i<function.len){function_bytes[i]=function[i];i+=1;}
     return .ok(EntryBinding{.scope=scope_bytes,.function=function_bytes,
-        .scope_len=scope.len,.function_len=function.len,.emits=false,.requires_output=false});
+        .scope_len=scope.len,.function_len=function.len,.emits=false,.requires_output=false,.source_map=host_program::source_set(modules::snapshot(index))});
 }
 fn Result<EntryBinding,u32> bind_output_authority(ref output_programs::Program code,EntryBinding selected,u32 mode){
     var EntryBinding entry=selected;
@@ -3666,7 +3666,11 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
     let u8 kind=if(outcome.phase==0 || (outcome.phase==1 && outcome.stopping)){4}
         else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
     let bool poisoned=outcome.cleanup_failed || outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
-    let diagnostics::Error diagnostic=if(outcome.phase==2 && outcome.error.kind!=5){diagnostics::absent(outcome.error)}
+    let diagnostics::Error diagnostic=if(outcome.phase==2 && outcome.error.kind!=5){
+        let sources::Span span=if(outcome.error.location==0){host_program::offset_span(ref program.entry.source_map,outcome.error.offset)}
+            else{sources::no_source()};
+        diagnostics::Error{.code=outcome.error,.at=span}
+    }
         else if(kind==2 && poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
         else{absent()};
     let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};

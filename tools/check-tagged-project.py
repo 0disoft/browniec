@@ -141,6 +141,19 @@ def check_policy(root, data, invoke, isolated, caller, library):
     normal = invoke('check', 3, '--entry-input')['error']
     assert normal['kind'] == 'type' and compare('check', 3)['error'] == normal
 
+    app.write_bytes(
+        b'module app;fn ref mut i32 nth(ref mut i32[2] a,usize i){return ref mut a[i];}'
+        b'pub fn i32 start(ref u8[] input){var i32[2] a=[0,0];'
+        b'if(true){let ref mut i32 r=nth(ref mut a,input[0] as usize);r=42;}return a[1];}')
+    data.write_bytes(bytes([1]))
+    assert invoke('run', 0, '--input', data, '--fuel', '16000000')['return_i32'] == 42
+    assert compare('run', 0, '--input', data)['return_i32'] == 42
+    data.write_bytes(bytes([2]))
+    control = invoke('run', 5, '--input', data, '--fuel', '16000000')['error']
+    assert control['kind'] == 'bounds', control
+    configured = compare('run', 5, '--input', data)['error']
+    assert (configured['kind'], configured['location']['offset']) == ('bounds', control['location']['offset']), (configured, control)
+
 
 if __name__ == '__main__':
     if not __debug__:

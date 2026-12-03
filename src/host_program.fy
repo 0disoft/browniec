@@ -302,10 +302,13 @@ pub fn SourceMap source_set(ref sources::Snapshot snapshot){
 pub fn sources::Span instruction_span(ref Program p,usize pc){
     let ref ir::Program image=code(p);
     if(pc>=image.count){return sources::no_source();}
-    var usize start=image.offsets[pc];
+    return offset_span(ref p.sources,image.offsets[pc]);
+}
+pub fn sources::Span offset_span(ref SourceMap map,usize offset){
+    var usize start=offset;
     var usize i=0;
     while(i<sources::file_limit()){
-        let usize length=p.sources.lengths[i];
+        let usize length=map.lengths[i];
         if(start<length){return sources::Span{.source=i,.start=start,.end=start+1};}
         start-=length;
         i+=1;

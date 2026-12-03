@@ -86,6 +86,28 @@ The CLI reports a type error and the C API reports
 tagged checks on 79 sources with `--isolated` and 102 reference checks on
 45 sources. Both development and optimized preview DLLs passed the C host.
 
+## Lexical projected references
+
+Call arguments can group field and element places with parentheses. Local
+reference declarations can borrow plain record fields and fixed scalar array
+elements. A mutable local loan updates the original on assignment or normal
+return from a reborrowed call. Root conflicts include access through siblings,
+and scope exit releases the lexical loan.
+
+A function can return a shared or exclusive reference to a plain record field
+or an indexed element of a borrowed fixed scalar array. The compiler checks the
+returned place against the selected input. A field result uses a fixed field
+path across returns. An array result carries the index evaluated in the callee
+back to the caller as a checked scalar. The test suite checks return of a field,
+a dynamic index, and rejection of a place rooted in a local.
+
+The final Windows development CLI passed 214 tagged checks on 94 sources,
+including the worker checks, and 102 reference CLI checks. The configured
+project and the managed AppContainer returned identical JSON for the array
+bounds diagnostic. The development and optimized revision 2 hosts both
+returned 42 through the projected reference and checked the trap source
+position for an out-of-range index.
+
 ## Status of the 32 original cases
 
 The [design baseline](../design-baseline.md#source-provenance) identifies the
