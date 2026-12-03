@@ -1,0 +1,32 @@
+module app;
+fn i32 measured(ref Buffer b, usize index) {
+    let usize length = bytes::len(ref b);
+    let u8 selected = brownie::bytes::read(ref b, index);
+    let i32 byte = selected as i32;
+    if (length == 3) { return byte + 3; }
+    return 0;
+}
+pub fn i32 start(ref u8[] input) {
+    let u8 mode = input[0];
+    var Buffer b = bytes::empty();
+    _ = bytes::push(ref mut b, 39);
+    if (mode == 0) {
+        var usize cycle = 0;
+        while (cycle < 1) {
+            let ref u8[] nested = bytes::view(ref b);
+            let u8 saved = nested[0];
+            _ = bytes::push(ref mut b, saved - 1);
+            cycle += 1;
+        }
+    }
+    let ref u8[] outer = bytes::view(ref b);
+    if (mode == 1) {
+        let u8 saved = outer[0];
+        _ = bytes::push(ref mut b, saved);
+        _ = bytes::push(ref mut b, saved - 1);
+    } else {
+        let u8 saved = outer[0];
+        _ = bytes::push(ref mut b, saved);
+    }
+    return measured(ref b, mode as usize);
+}

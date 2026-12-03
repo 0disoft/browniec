@@ -60,11 +60,12 @@ def main():
     headers = out / 'include'
     headers.mkdir()
     fixtures = []
-    for name in ('projected_reference', 'projected_record_reference'):
+    for name in ('projected_reference', 'projected_record_reference',
+                 'borrowed_buffer_views', 'borrowed_buffer_view_conflict'):
         source = (ROOT / 'tests/embed' / (name.replace('_', '-') + '.brc')).read_bytes()
         literals = ', '.join(str(byte) for byte in source)
         fixtures.append(f'static const uint8_t {name}_fixture[] = {{{literals}, 0}};\n')
-    write(out / 'projected_reference_fixture.h', ''.join(fixtures))
+    write(out / 'tagged_input_fixtures.h', ''.join(fixtures))
     header_hashes = {}
     for name in ('brownie.h', 'brownie_preview.h'):
         data = (ROOT / 'include' / name).read_bytes()

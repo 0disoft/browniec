@@ -70,7 +70,7 @@ def main():
         for raw, expected in [(b'', 77), (b'\xff', 255)]:
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
-        check_policy(root, data, invoke, args.isolated, caller, library)
+        check_policy(root, manifest, data, invoke, args.isolated, caller, library)
         if args.startup_metrics:
             check_startup_timing(exe, root, manifest, data)
         if args.deadline_probe:
@@ -78,7 +78,7 @@ def main():
         print('PASS: qualified Result, named byte entry, both variants and configured limits')
 
 
-def check_policy(root, data, invoke, isolated, caller, library):
+def check_policy(root, manifest, data, invoke, isolated, caller, library):
     repo = Path(__file__).resolve().parents[1]
     policy = json.loads((repo / 'tools/runtime-policy/reference/policy.pure.json').read_text())
     run = json.loads((repo / 'examples/projects/configured-output/run.json').read_text())
@@ -168,17 +168,49 @@ def check_policy(root, data, invoke, isolated, caller, library):
     ordinary = invoke('run', 0, '--input', data, '--fuel', '16000000')
     assert ordinary['return_i32'] == 42 and compare('run', 0, '--input', data) == ordinary
 
+    # Load the same single guest module as the revision-2 C host.
+    project = json.loads(manifest.read_bytes())
+    project['sources'] = [source for source in project['sources'] if source['module'] == 'app']
+    manifest.write_text(json.dumps(project))
     source = (repo / 'tests/embed/projected-record-reference.brc').read_bytes()
     app.write_bytes(source)
-    for payload in (b'\x00', b'\x01'):
+    for payload, expected in [(b'\x00', 7), (b'\x01', 42)]:
         data.write_bytes(payload)
         ordinary = invoke('run', 0, '--input', data, '--fuel', '16000000')
-        assert ordinary['return_i32'] == 42 and compare('run', 0, '--input', data) == ordinary
+        assert ordinary['return_i32'] == expected and compare('run', 0, '--input', data) == ordinary
     data.write_bytes(b'')
     ordinary = invoke('run', 5, '--input', data, '--fuel', '16000000')
     error = ordinary['error']
     assert error['kind'] == 'bounds' and error['location']['offset'] == source.index(b'[0]'), error
     assert compare('run', 5, '--input', data) == ordinary
+
+    check_buffer_views(repo, app, data, invoke, compare)
+    app.write_bytes(source)
+
+
+def check_buffer_views(repo, app, data, invoke, compare):
+    source = (repo / 'tests/embed/borrowed-buffer-views.brc').read_bytes()
+    app.write_bytes(source)
+    ordinary = invoke('check', 0, '--entry-input')
+    assert compare('check', 0) == ordinary
+    for mode in (0, 1, 2):
+        data.write_bytes(bytes([mode]))
+        exit_code = 5 if mode == 2 else 0
+        ordinary = invoke('run', exit_code, '--input', data, '--fuel', '16000000')
+        if exit_code:
+            error = ordinary['error']
+            assert error['kind'] == 'bounds' and error['location']['source_index'] == 0, error
+            assert error['location']['offset'] == source.index(b'brownie::bytes::read'), error
+        else:
+            assert ordinary['return_i32'] == 42, ordinary
+        assert compare('run', exit_code, '--input', data) == ordinary
+
+    source = (repo / 'tests/embed/borrowed-buffer-view-conflict.brc').read_bytes()
+    app.write_bytes(source)
+    ordinary = invoke('check', 3, '--entry-input')['error']
+    assert ordinary['kind'] == 'type' and ordinary['location']['source_index'] == 0, ordinary
+    assert ordinary['location']['offset'] == source.index(b'bytes::push(ref mut b, saved)'), ordinary
+    assert compare('check', 3)['error'] == ordinary
 
 
 def worker_startup_metrics(stderr):

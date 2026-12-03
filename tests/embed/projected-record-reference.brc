@@ -1,9 +1,10 @@
 module app;
 struct Point { i32 x; }
 struct Pair { Point left; Point right; }
+fn ref mut i32 right_field(ref mut Pair p) { return ref mut p.right.x; }
 fn ref mut i32 choose(ref mut Pair p, bool left) {
     if (left) { return ref mut p.left.x; }
-    return ref mut p.right.x;
+    return right_field(ref mut p);
 }
 pub fn i32 start(ref u8[] input) {
     let bool left = input[0] == 0;
@@ -12,5 +13,5 @@ pub fn i32 start(ref u8[] input) {
         let ref mut i32 selected = choose(ref mut p, left);
         selected += 35;
     }
-    return if (left) { p.left.x } else { p.right.x };
+    return p.right.x;
 }

@@ -6,7 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "brownie_preview.h"
-#include "projected_reference_fixture.h"
+#include "tagged_input_fixtures.h"
 
 _Static_assert(sizeof(bc_preview_event)==24,"preview event layout");
 
@@ -820,7 +820,7 @@ static void revision_two_tagged_input(bc_handle engine){
         const bc_slice choice={&branch,1};
         assert(bc_instance_create(element_engine,program,choice,projected_run,&instance,&diagnostic)==BC_OK);
         const bc_event selected_record=finish_revision_two(instance,1);
-        assert(selected_record.kind==BC_DONE && selected_record.return_i32==42);
+        assert(selected_record.kind==BC_DONE && selected_record.return_i32==(branch==0 ? 7 : 42));
         assert(bc_instance_destroy(instance)==BC_OK);
     }
     assert(bc_instance_create(element_engine,program,(bc_slice){0},projected_run,&instance,&diagnostic)==BC_OK);
@@ -829,8 +829,29 @@ static void revision_two_tagged_input(bc_handle engine){
     assert(empty_record.kind==BC_TRAP && empty_record.trap_code==14 && empty_record.diagnostic.source_index==0);
     assert(empty_record.diagnostic.byte_start==(uint32_t)(strstr(record_text,"[0]")-record_text));
     assert(bc_instance_destroy(instance)==BC_OK && bc_program_release(element_engine,program)==BC_OK);
+    const bc_source buffer={app_name,{borrowed_buffer_views_fixture,sizeof(borrowed_buffer_views_fixture)-1}};
+    assert(bc_preview_compile_entry(element_engine,&buffer,1,(bc_slice){0},app_name,start_name,&program,&diagnostic)==BC_OK);
+    for(uint8_t mode=0;mode<3;++mode){
+        const bc_slice choice={&mode,1};
+        assert(bc_instance_create(element_engine,program,choice,projected_run,&instance,&diagnostic)==BC_OK);
+        const bc_event result=finish_revision_two(instance,1);
+        if(mode==2){
+            const char *buffer_text=(const char *)borrowed_buffer_views_fixture;
+            assert(result.kind==BC_TRAP && result.trap_code==14 && result.diagnostic.source_index==0);
+            assert(result.diagnostic.byte_start==(uint32_t)(strstr(buffer_text,"brownie::bytes::read")-buffer_text));
+        }else{
+            assert(result.kind==BC_DONE && result.return_i32==42);
+        }
+        assert(bc_instance_destroy(instance)==BC_OK);
+    }
+    assert(bc_program_release(element_engine,program)==BC_OK);
+    const bc_source pinned={app_name,{borrowed_buffer_view_conflict_fixture,sizeof(borrowed_buffer_view_conflict_fixture)-1}};
+    assert(bc_preview_compile_entry(element_engine,&pinned,1,(bc_slice){0},app_name,start_name,&program,&diagnostic)==BC_COMPILE_ERROR);
+    const char *pinned_text=(const char *)borrowed_buffer_view_conflict_fixture;
+    assert(!program && diagnostic.code==BC_COMPILE_ERROR && diagnostic.source_index==0);
+    assert(diagnostic.byte_start==(uint32_t)(strstr(pinned_text,"bytes::push(ref mut b, saved)")-pinned_text));
     assert(bc_engine_destroy(element_engine)==BC_OK);
-    puts("PASS: revision 2 named tagged byte entry, fuel and cancellation");
+    puts("PASS: revision 2 named tagged byte entry, borrowed Buffer views, fuel and cancellation");
 }
 
 static void revision_two_programs(bc_handle engine,bc_slice policy){

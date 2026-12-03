@@ -1,0 +1,11 @@
+module app;
+pub fn i32 start(ref u8[] input) {
+    var Buffer b = bytes::empty();
+    _ = bytes::push(ref mut b, input[0]);
+    let ref u8[] view = bytes::view(ref b);
+    if (input[0] == 0) {
+        let u8 saved = view[0];
+        _ = bytes::push(ref mut b, saved);
+    }
+    return view[0] as i32;
+}
