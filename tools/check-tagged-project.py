@@ -1,6 +1,7 @@
 """Exercise qualified tagged values and original source spans through the CLI."""
 import argparse
 import json
+import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -10,6 +11,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--isolated', action='store_true')
+    parser.add_argument('--deadline-probe', action='store_true', help='Verify opt-in worker deadline diagnostics')
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     with TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / 'build') as directory:
@@ -68,6 +70,8 @@ def main():
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
         check_policy(root, data, invoke, args.isolated, caller, library)
+        if args.deadline_probe:
+            check_deadline_trace(exe, root, manifest, app)
         print('PASS: qualified Result, named byte entry, both variants and configured limits')
 
 
@@ -153,6 +157,26 @@ def check_policy(root, data, invoke, isolated, caller, library):
     assert control['kind'] == 'bounds', control
     configured = compare('run', 5, '--input', data)['error']
     assert (configured['kind'], configured['location']['offset']) == ('bounds', control['location']['offset']), (configured, control)
+
+
+def check_deadline_trace(exe, root, manifest, app):
+    policy_path = root / 'policy.json'
+    policy = json.loads(policy_path.read_bytes())
+    policy['worker']['startup_ms'] = 1
+    policy_path.write_text(json.dumps(policy))
+    app.write_bytes(b'module app;pub fn i32 start(){return 42;}')
+    args = [exe, 'check', '--project', manifest, '--policy', policy_path,
+            '--run', root / 'run.json', '--isolated', '--json-v2']
+    env = os.environ.copy()
+    env.pop('BROWNIE_WORKER_DIAGNOSTICS', None)
+    quiet = subprocess.run(args, capture_output=True, timeout=30, env=env)
+    env['BROWNIE_WORKER_DIAGNOSTICS'] = '1'
+    traced = subprocess.run(args, capture_output=True, timeout=30, env=env)
+    assert quiet.returncode == traced.returncode == 5, (quiet, traced)
+    assert not quiet.stderr and quiet.stdout == traced.stdout, (quiet, traced)
+    assert json.loads(traced.stdout)['error']['kind'] == 'deadline', traced
+    assert traced.stderr.startswith(b'browniec worker deadline stage='), traced
+    print(traced.stderr.decode().strip())
 
 
 if __name__ == '__main__':

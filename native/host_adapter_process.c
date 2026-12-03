@@ -3,6 +3,9 @@
 #include <bcrypt.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+#include <stdio.h>
+#endif
 
 #include "host_adapter_process.h"
 
@@ -200,8 +203,27 @@ static HANDLE active_pipe(const bc_adapter_process *s) {
     return s->phase == SEND ? s->input : s->output;
 }
 
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+static void trace_stop(const bc_adapter_process *session, bc_adapter_state reason) {
+    if (reason == BC_ADAPTER_READY) return;
+    wchar_t enabled[2];
+    if (GetEnvironmentVariableW(L"BROWNIE_ADAPTER_DIAGNOSTICS", enabled, _countof(enabled)) != 1 ||
+        enabled[0] != L'1') return;
+    DWORD exit_code = 0;
+    const BOOL has_exit = session->process && GetExitCodeProcess(session->process, &exit_code);
+    const uint64_t now = now_ticks();
+    fprintf(stderr, "browniec adapter state=%u phase=%u transferred=%zu target=%zu pending=%d deadline_reached=%d child_exit=",
+        (unsigned)reason, (unsigned)session->phase, session->offset, session->target, session->pending, now >= session->deadline);
+    if (has_exit) fprintf(stderr, "%lu\n", (unsigned long)exit_code);
+    else fputs("unknown\n", stderr);
+}
+#endif
+
 static bc_adapter_state stop(bc_adapter_process *s, bc_adapter_state reason) {
     if (!terminal(s)) {
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+        trace_stop(s, reason);
+#endif
         s->state = reason;
         if (s->pending) CancelIoEx(active_pipe(s), &s->io);
         close_handle(&s->job);

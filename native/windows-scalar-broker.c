@@ -12,6 +12,7 @@
 #include "native/restricted_worker_stream.c"
 #include <userenv.h>
 #include <bcrypt.h>
+#include <stdio.h>
 
 extern uint32_t bc_cli_enable_cancel(void);
 extern uint32_t bc_cli_cancel_requested(void);
@@ -150,6 +151,20 @@ typedef struct worker_limits {
 static const worker_limits default_limits = {128 * 1024 * 1024, 2000, 4000, 4000, 500, 10000,
     BC_WORKER_FRAME_BYTES + BC_WORKER_FRAME_PAYLOAD_MAX};
 
+// This opt-in report belongs to the parent CLI. Keep the result protocol intact.
+static void worker_deadline_trace(const char *stage, int phase, uint64_t started,
+    const bc_worker_broker *broker, DWORD error) {
+    wchar_t enabled[2];
+    if (GetEnvironmentVariableW(L"BROWNIE_WORKER_DIAGNOSTICS", enabled, _countof(enabled)) != 1 ||
+        enabled[0] != L'1') return;
+    const uint64_t now = now_ticks();
+    DWORD exit_code = 0;
+    const BOOL has_exit = broker && broker->worker.process && GetExitCodeProcess(broker->worker.process, &exit_code);
+    fprintf(stderr, "browniec worker deadline stage=%s phase=%d elapsed_ms=%llu win32=%lu child_exit=",
+        stage, phase, (unsigned long long)((now-started)/10000), (unsigned long)error);
+    if (has_exit) fprintf(stderr, "%lu\n", (unsigned long)exit_code);
+    else fputs("unknown\n", stderr);
+}
 static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *directory,
     const worker_exchange *exchange, const worker_limits *limits, uint64_t deadline,
     uint8_t *reply, size_t result_capacity, size_t *reply_length) {
@@ -187,6 +202,7 @@ static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *direct
         .expectation_bytes = exchange->expectation_bytes,
         .host = exchange->host, .adapter = exchange->adapter
     };
+    const uint64_t start_ticks = now_ticks();
     const DWORD started = bc_worker_broker_start(&broker, &config);
     size_t length = 0;
     const uint8_t *payload = NULL;
@@ -202,6 +218,7 @@ static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *direct
     }
     const bool expired = started == ERROR_TIMEOUT || broker.gate.status == BC_WORKER_GATE_EXPIRED;
     const bool cancelled = broker.gate.status == BC_WORKER_GATE_CANCELLED;
+    if (expired) worker_deadline_trace(started ? "launch" : "broker", broker.phase, start_ticks, &broker, started);
     while (!bc_worker_broker_close(&broker)) Sleep(1);
     if (expired) return 2;
     if (cancelled) return 3;
@@ -221,7 +238,8 @@ static uint32_t invoke_broker(const uint8_t *profile, size_t profile_length,
     *reply_length = 0;
     wchar_t image[4096], directory[4096];
     if (!self_location(image, directory, _countof(image)) || !bc_cli_enable_cancel()) return 0;
-    uint64_t deadline = now_ticks() + (uint64_t)limits->session_ms * 10000;
+    const uint64_t started = now_ticks();
+    uint64_t deadline = started + (uint64_t)limits->session_ms * 10000;
     if (profile) {
         PSID sid = resolve_profile(profile, profile_length);
         if (!sid) return 0;
@@ -234,7 +252,10 @@ static uint32_t invoke_broker(const uint8_t *profile, size_t profile_length,
     const DWORD stop = setup ? setup : stage_stop(&deadline);
     size_t pending_length = 0;
     uint32_t status = 0;
-    if (stop == ERROR_TIMEOUT) status = 2;
+    if (stop == ERROR_TIMEOUT) {
+        worker_deadline_trace("stage_open", -1, started, NULL, stop);
+        status = 2;
+    }
     else if (stop == ERROR_CANCELLED) status = 3;
     else if (!stop) status = run_broker(stage.profile, stage.image, stage.directory,
         exchange, limits, deadline, reply, capacity, &pending_length);
@@ -243,7 +264,10 @@ static uint32_t invoke_broker(const uint8_t *profile, size_t profile_length,
         return status;
     }
     const DWORD finished = bc_worker_stage_finish(&stage, stage_stop, &deadline);
-    if (finished == ERROR_TIMEOUT) return 2;
+    if (finished == ERROR_TIMEOUT) {
+        worker_deadline_trace("stage_finish", -1, started, NULL, finished);
+        return 2;
+    }
     if (finished == ERROR_CANCELLED) return 3;
     if (finished) return 0;
     *reply_length = pending_length;

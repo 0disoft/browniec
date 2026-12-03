@@ -2073,3 +2073,26 @@ Local receipt: `build/restricted-worker/20261121T152431466055Z/receipt.json`.
 
 Broader Engine policy enforcement, broker phases and aggregate budgets are
 still required for the broader restricted CLI.
+
+### Startup and adapter deadline diagnostics
+
+Set `BROWNIE_WORKER_DIAGNOSTICS=1` for the Windows CLI to record the worker
+stage, broker phase, elapsed milliseconds, Win32 status and available child
+exit status on stderr. The configured-project check's `--deadline-probe`
+option exercises tracing with a 1 ms startup limit on a temporary policy.
+It compares the JSON with and without tracing.
+
+One configured-project run with the normal policy logged `stage=launch`
+after 4,549 ms with Win32 `ERROR_TIMEOUT` (1460). The broker checks its
+startup deadline after AppContainer process preparation and before resuming
+the child. A subsequent run passed with the same policy.
+
+Run `python tools/verify-runtime-engine.py --profile all --adapter-diagnostics`
+to include native host-adapter stop details in the receipt. In a development
+run the 1,000 ms Engine request expired with the adapter in `SEND`. The OS
+still reported the child as active. The adapter had transferred 0 of 78 bytes
+and had no pending I/O. The stop occurred before the first request write.
+The same development executable passed on rerun, and the optimized profile
+passed with the same limits. Local receipts:
+`build/runtime-engine/20261203T043513105650Z/receipt.json` and
+`build/runtime-engine/20261203T043732158101Z/receipt.json`.

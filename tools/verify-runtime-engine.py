@@ -441,6 +441,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
     parser.add_argument('--fairyc-repository', type=Path)
+    parser.add_argument('--adapter-diagnostics', action='store_true', help='Record native adapter cancellation and failure phases in the receipt')
     args = parser.parse_args()
     need(os.name == 'nt', 'Windows native execution required')
     need(not any(k.upper() in {'CL', '_CL_', 'LINK'} for k in os.environ),
@@ -687,6 +688,8 @@ def main():
         empty.mkdir()
         runtime_env = {k: os.environ[k] for k in ['SystemRoot', 'WINDIR', 'TEMP', 'TMP'] if k in os.environ}
         runtime_env['PATH'] = str(empty)
+        if args.adapter_diagnostics:
+            runtime_env['BROWNIE_ADAPTER_DIAGNOSTICS'] = '1'
         for profile in (['development', 'release'] if args.profile == 'all' else [args.profile]):
             folder = output / profile
             folder.mkdir()
@@ -702,6 +705,8 @@ def main():
                 # MSVC can spend several minutes optimizing the generated Engine unit.
                 timeout = 900 if profile == 'release' and name == 'transport' else 180
                 clock = ['/DBC_AS_TEST_ENGINE_CLOCK'] if name == 'anchored' else []
+                if name == 'host_adapter_process' and args.adapter_diagnostics:
+                    clock.append('/DBC_AS_TEST_ADAPTER_DIAGNOSTICS')
                 run([cl, '/nologo', '/TC', '/std:c11', '/MT', '/W3', *clock,
                      '/Od' if profile == 'development' else '/O2', '/c', source,
                      '/Fo' + str(obj)], env=env, timeout=timeout)
@@ -725,8 +730,11 @@ def main():
             write(fixture / 'output.brc', b'module app; fn void send(ref u8[] data){output::emit(ref data);} pub fn i32 chosen(ref u8[] data){send(ref data);if(data.len==2){return 2;}return 1;}')
             write(fixture / 'quiet.brc', b'module app; pub fn i32 chosen(ref u8[] data){return 0;}')
             write(fixture / 'helper.brc', b'module helper; pub fn i32 answer(){return 42;}')
-            need(run([exe], env=runtime_env) == b'' and
-                 receipt['commands'][-1]['stderrSha256'] == sha(b''), 'Expected silent native success')
+            need(run([exe], env=runtime_env) == b'', 'Expected silent native stdout')
+            native_stderr = (output / receipt['commands'][-1]['stderr']).read_bytes()
+            need(native_stderr == b'' or (args.adapter_diagnostics and all(
+                line.startswith(b'browniec adapter ') for line in native_stderr.splitlines()
+            )), 'Unexpected native stderr')
             metrics_raw = (output / 'control-metrics.json').read_bytes()
             metrics = json.loads(metrics_raw)
             fixed = metrics['compileEntryBytes'] + metrics['compileWorkBytes']
