@@ -108,7 +108,7 @@ pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mu
                 discard budget::charge(fuel,t.body_ends[f]-t.bodies[f]+1,t.bodies[f])?;
                 var walk::BodyWork body=walk::empty();
                 discard walk::start(source,t,f,deadline,ref mut body)?;
-                body.names.result=t.aggregate_results[f]&128;
+                body.names.aggregate=true;body.names.result=t.aggregate_results[f]&128;
                 while(!walk::advance(source,t,ref selected,f,ref mut body)?){}
                 let u8 origin=walk::selected(ref body);
                 if(origin>8){return .err(errors::make(3,t.begins[f]));}

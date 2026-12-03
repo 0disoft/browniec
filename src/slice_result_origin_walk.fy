@@ -10,7 +10,7 @@ import source_context as context;
 // Advisory data flow only. The independent verifier must prove every result.
 // 0 pending recursive summary, 1..8 formal, 9 Static, 255 unknown/local/conflict.
 pub struct Value { u8 tag; u8 input; bool live; }
-pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; usize deadline; }
+pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; bool aggregate; usize deadline; }
 // Joins save only the 64 origin bytes.
 struct Origins { u8[64] inputs; }
 fn Value unknown(){return Value{.tag=255,.input=255,.live=true};}
@@ -150,13 +150,14 @@ pub struct StatementTarget { usize begin; usize end; u8 tag; u8 kind; }
 fn StatementTarget empty_target(){return StatementTarget{.begin=0,.end=0,.tag=255,.kind=0};}
 
 fn Result<StatementTarget,errors::Error> declaration_target(ref u8[] source,ref mut lexer::State s,
-    bool reference_returns,usize deadline){
+    bool reference_returns,bool aggregate,usize deadline){
     discard next(source,s,deadline)?;
     var u8 tag=255;
     if(word(source,s,b"ref")){
         discard next(source,s,deadline)?;
         let bool writer=word(source,s,b"mut");
         if(writer){discard next(source,s,deadline)?;}
+        if(aggregate){return .ok(StatementTarget{.begin=s.begin,.end=s.end,.tag=if(writer){128}else{0},.kind=3});}
         let bool text=reference_returns && word(source,s,b"str");
         tag=if(text){discard next(source,s,deadline)?;0}
             else if(deadline==0){types::parse(source,s)?}else{type_parser::parse_until(source,s,deadline)?};
@@ -187,7 +188,7 @@ fn Result<StatementTarget,errors::Error> begin_statement(ref u8[] source,ref mut
         target.kind=2;target.begin=s.begin;
         discard next(source,s,n.deadline)?;
     }else if(word(source,s,b"let") || word(source,s,b"var")){
-        return declaration_target(source,s,t.reference_returns,n.deadline);
+        return declaration_target(source,s,t.reference_returns,n.aggregate,n.deadline);
     }else{
         target.kind=1;
         if(s.kind==2){
@@ -253,7 +254,7 @@ pub struct BodyWork {
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
-        .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.deadline=0},
+        .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.aggregate=false,.deadline=0},
         .tail=unknown(),.done=false,.statements=0,.target=empty_target(),.value=expression_work(),
         .depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
         .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32]};
@@ -263,7 +264,7 @@ pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,
     work.target=empty_target();work.depth=0;work.branches[0].phase=0;
     work.names.count=0;work.names.selected=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
-    work.names.deadline=deadline;
+    work.names.aggregate=false;work.names.deadline=deadline;
     var usize i=0;
     while(i<t.arities[f]){
         let usize at=f*8+i;

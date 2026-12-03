@@ -70,6 +70,13 @@ def main():
         accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
                  'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}fn ref P pick(ref P a,ref P b){let Option<i32> o=.none;'
+                 'switch(o){case .some(_):{return id(ref b);}case .none:{return id(ref b);}}}'
+                 'fn ref P id(ref P p){return ref p;}fn i32 main(){let P a=P{.x=1};'
+                 'let P b=P{.x=42};let ref P r=pick(ref a,ref b);return r.x;}')
+        accepted('struct P{i32 x;}fn ref P pick(ref P a,ref P b){let ref P alias=id(ref b);'
+                 'if(a.x==1){return alias;}return id(ref b);}fn ref P id(ref P p){return ref p;}'
+                 'fn i32 main(){let P a=P{.x=1};let P b=P{.x=42};let ref P r=pick(ref a,ref b);return r.x;}')
         accepted('struct P{i32 x;}fn ref P pick(ref P left,ref P right){return id(ref right);}'
                  'fn ref P id(ref P p){return ref p;}fn i32 main(){let P a=P{.x=1};let P b=P{.x=42};'
                  'let ref P r=pick(ref a,ref b);return r.x;}')
