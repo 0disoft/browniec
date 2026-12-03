@@ -88,6 +88,7 @@ fn bool word(ref u8[] source,ref lexer::State s,ref u8[] token){
 fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut usize fuel){
     let bool writing=t.aggregate_results[f]>=128;
     let bool scalar=types::scalar(t.return_types[f]) && t.return_lengths[f]==0 && t.return_records[f]==0;
+    var Projected selected=Projected{.origin=0,.path=0};
     var lexer::State s=lexer::empty();s.cursor=t.bodies[f];
     while(s.cursor<t.body_ends[f]){
         discard lexer::next_metered(source,ref mut s,deadline,fuel)?;
@@ -107,18 +108,24 @@ fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref function
                 discard budget::visit(fuel,deadline,begin)?;
                 if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p)) &&
                     lexer::equal(source[begin..end],source[t.param_begins[p]..t.param_ends[p]])){
-                    if(scalar && probe.kind==91 && t.param_lengths[p]!=0 && t.param_types[p]==t.return_types[f]){
-                        return .ok(Projected{.origin=byte_input(row),.path=functions::index_projection()});
-                    }
-                    if(probe.kind==46 && t.param_records[p]!=0){
-                        return .ok(Projected{.origin=byte_input(row),.path=probe.begin+1});
+                    let usize path=if(scalar && probe.kind==91 && t.param_lengths[p]!=0 && t.param_types[p]==t.return_types[f]){
+                        functions::index_projection()
+                    }else if(probe.kind==46 && t.param_records[p]!=0){probe.begin+1}else{0};
+                    if(path!=0){
+                        let u8 origin=byte_input(row);
+                        if(selected.origin==0){selected=Projected{.origin=origin,.path=path};}
+                        else if(selected.origin==origin && selected.path>functions::field_selection() &&
+                            path>functions::field_selection() &&
+                            !functions::same_field_path(source,ref t.context,selected.path,path,deadline,fuel)?){
+                            selected.path=functions::field_selection();
+                        }
                     }
                 }
                 row+=1;
             }
         }
     }
-    return .ok(Projected{.origin=0,.path=0});
+    return .ok(selected);
 }
 // Resolve ambiguous aggregate origins using the same bounded body walk as slices.
 // Unique type-compatible inputs are checked independently during body lowering.

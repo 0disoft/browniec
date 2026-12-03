@@ -34,7 +34,7 @@ pub struct Table {
     // Fixed aggregate references have one caller-owned origin (low seven bits).
     // The high bit denotes exclusive access.
     u8[16] aggregate_results;
-    usize[16] aggregate_projections; // Field token offset + 1, or source length + 1 for array index results.
+    usize[16] aggregate_projections; // Static field offset plus one, or a selector kind.
     usize[16] begins;
     usize[16] ends;
     usize[16] bodies;
@@ -77,9 +77,30 @@ pub fn Table empty() {
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
 // Record paths are dot-token byte offsets plus one. A dot after a borrow
-// operand cannot occur at byte zero, so one identifies an array projection.
+// operand cannot occur at the start of a source file.
 pub fn usize index_projection(){return 1;}
+pub fn usize field_selection(){return 2;}
 pub fn bool index_result(ref Table table,usize f){return table.aggregate_projections[f]==index_projection();}
+pub fn bool selector_result(ref Table table,usize f){
+    return index_result(table,f) || table.aggregate_projections[f]==field_selection();
+}
+pub fn Result<bool,errors::Error> same_field_path(ref u8[] source,ref context::Table scope,
+    usize left,usize right,usize deadline,ref mut usize fuel){
+    if(left==right){return .ok(true);}
+    if(left<=field_selection() || right<=field_selection()){return .ok(false);}
+    var lexer::State a=context::state(source,scope,left-1)?;
+    var lexer::State b=context::state(source,scope,right-1)?;
+    discard lexer::next_with_budget(source,ref mut a,deadline,fuel)?;
+    discard lexer::next_with_budget(source,ref mut b,deadline,fuel)?;
+    while(a.kind==46 && b.kind==46){
+        discard lexer::next_with_budget(source,ref mut a,deadline,fuel)?;
+        discard lexer::next_with_budget(source,ref mut b,deadline,fuel)?;
+        if(a.kind!=2 || b.kind!=2 || !lexer::equal(source[a.begin..a.end],source[b.begin..b.end])){return .ok(false);}
+        discard lexer::next_with_budget(source,ref mut a,deadline,fuel)?;
+        discard lexer::next_with_budget(source,ref mut b,deadline,fuel)?;
+    }
+    return .ok(a.kind!=46 && b.kind!=46);
+}
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){
     return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;

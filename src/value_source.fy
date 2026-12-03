@@ -33,6 +33,7 @@ import types as types;
 import casts as casts;
 import errors as errors;
 import std::vec as vec;
+import std::num as num;
 import value_walk_work as walk;
 import value_expression_work as evaluation;
 import value_call_source_work as call_work;
@@ -430,6 +431,8 @@ fn Result<usize,errors::Error> flush_projection(ref mut branches::Meter meter,re
         if(place.field==0){
             let usize reg=ops::scalar_read_with_budget(unit,state,child,false,at,meter.deadline,ref mut meter.fuel)?;
             discard ops::array_store(unit,state,place.parent,place.index,reg,at,meter.deadline,ref mut meter.fuel)?;
+        }else if(place.field==signatures::field_selection()){
+            discard selected_record_field(meter,unit,state,place.parent,child,place.index,true,at)?;
         }else{
             var lexer::State cursor=scopes::state(source,ref table.context,place.field-1)?;
             discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
@@ -508,6 +511,12 @@ fn Result<context::Value,errors::Error> returned_argument(ref mut branches::Mete
         let usize reg=ops::array_read(unit,state,actual.value,returned.value,tag,at,meter.deadline,ref mut meter.fuel)?;
         let usize slot=ops::scalar_value_with_budget(unit,state,reg,exact,at,meter.deadline,ref mut meter.fuel)?;
         meter.projections[slot]=branches::Projection{.parent=actual.value,.field=0,.index=returned.value};
+        alias=context::owned(exact,slot);
+    }else if(path==signatures::field_selection()){
+        if(returned.nothing || returned.typed){return .err(wrong(at));}
+        let usize slot=bindings::allocate_with_budget(unit,state,exact,at,meter.deadline,ref mut meter.fuel)?;
+        discard selected_record_field(meter,unit,state,actual.value,slot,returned.value,false,at)?;
+        meter.projections[slot]=branches::Projection{.parent=actual.value,.field=path,.index=returned.value};
         alias=context::owned(exact,slot);
     }else if(path!=0){
         if(!returned.nothing){return .err(wrong(at));}
@@ -1024,6 +1033,68 @@ fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter c
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     return .ok(context::owned(exact,rec));
 }
+// Every selector is a verified return of a field ordinal on this lender.
+// Each CFG arm still names a statically typed field in the ordinary value IR.
+fn Result<usize,errors::Error> selected_record_field(ref mut branches::Meter meter,
+    ref mut values::Program unit,ref mut bindings::State state,usize record,usize child,
+    usize selector,bool writing,usize at){
+    let usize deadline=meter.deadline;
+    let usize record_type=values::type_id(unit,record);
+    let properties::Node node=context::catalog_node(unit,record_type);
+    if(node.kind!=3){return .err(wrong(at));}
+    let usize nominal=node.first as usize;
+    let usize exact=values::type_id(unit,child);
+    let usize count=unit.catalog.records.fields[nominal] as usize;
+    var usize[16] fields=[0;16];var usize matches=0;var usize field=0;
+    while(field<count){
+        if(field_type(meter,unit,nominal*16+field,at)?==exact){fields[matches]=field;matches+=1;}
+        field+=1;
+    }
+    if(matches==0){return .err(wrong(at));}
+    discard ops::preflight_with_budget(unit,state,at,deadline,ref mut meter.fuel)?;
+    var usize[16] jumps=[0;16];var usize arm=0;
+    while(arm<matches){
+        discard budget::visit(ref mut meter.fuel,deadline,at)?;
+        field=fields[arm];
+        let i64 ordinal=switch(num::i64_from_usize(field)){case .ok(v):{v}case .err(_):{return .err(wrong(at));}};
+        let usize expected=ir::integer(ref mut unit.body,ordinal,12,at)?;
+        let usize equal=ir::emit(ref mut unit.body,11,selector,expected,at)?;
+        let usize skip=ir::raw(ref mut unit.body,20,0,equal,0,at)?;
+        if(writing){discard ops::record_op(unit,state,134,record_type,record,child,context::byte(field),at,deadline,ref mut meter.fuel)?;}
+        else{discard ir::raw(ref mut unit.body,135,child,record,field,at)?;}
+        jumps[arm]=ir::raw(ref mut unit.body,19,0,0,0,at)?;
+        let usize next=position(unit);discard ir::patch(ref mut unit.body,skip,next,at)?;
+        arm+=1;
+    }
+    discard ir::raw(ref mut unit.body,25,0,0,0,at)?;
+    let usize join=position(unit);arm=0;
+    while(arm<matches){
+        discard budget::visit(ref mut meter.fuel,deadline,at)?;
+        discard ir::patch(ref mut unit.body,jumps[arm],join,at)?;
+        arm+=1;
+    }
+    if(!writing){discard bindings::initialize_with_budget(unit,state,child,at,deadline,ref mut meter.fuel)?;}
+    return .ok(child);
+}
+
+fn Result<usize,errors::Error> field_selector(ref mut branches::Meter meter,ref u8[] source,
+    ref mut values::Program unit,ref signatures::Table table,branches::Projection place,usize exact,usize at){
+    if(place.field==signatures::field_selection()){return .ok(place.index);}
+    if(place.field==0){return .err(wrong(at));}
+    let properties::Node record=context::catalog_node(unit,values::type_id(unit,place.parent));
+    if(record.kind!=3){return .err(wrong(at));}
+    let usize nominal=record.first as usize;
+    var lexer::State cursor=scopes::state(source,ref table.context,place.field-1)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    discard lexer::punctuation_with_budget(source,ref mut cursor,46,meter.deadline,ref mut meter.fuel)?;
+    let record_names::Location loc=locate_record(meter,source,ref table.context,cursor.begin,cursor.end,nominal)?;
+    let usize field=record_field(meter,source,ref table.context,ref cursor,loc.body,unit.catalog.records.fields[nominal] as usize)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    if(cursor.kind==46 || field_type(meter,unit,nominal*16+field,at)?!=exact){return .err(wrong(at));}
+    let i64 ordinal=switch(num::i64_from_usize(field)){case .ok(v):{v}case .err(_):{return .err(wrong(at));}};
+    return ir::integer(ref mut unit.body,ordinal,12,at);
+}
+
 fn Result<context::Value,errors::Error> record_projection_place(ref mut branches::Meter compile_budget,ref u8[] source,
     ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
     context::Value input,bool keep_record){
@@ -1854,21 +1925,6 @@ fn Result<usize,errors::Error> diagnose_unreachable_tail(ref mut branches::Meter
     if(s.kind==0){return .err(errors::make(2,s.begin));}
     return .err(errors::make(2,unreachable));
 }
-fn Result<bool,errors::Error> same_fields(ref mut branches::Meter meter,ref u8[] source,
-    ref scopes::Table scope,usize left,usize right){
-    if(left==0 || right==0){return .ok(false);}
-    var lexer::State a=scopes::state(source,scope,left-1)?;var lexer::State b=scopes::state(source,scope,right-1)?;
-    discard lexer::next_with_budget(source,ref mut a,meter.deadline,ref mut meter.fuel)?;
-    discard lexer::next_with_budget(source,ref mut b,meter.deadline,ref mut meter.fuel)?;
-    while(a.kind==46 && b.kind==46){
-        discard lexer::next_with_budget(source,ref mut a,meter.deadline,ref mut meter.fuel)?;
-        discard lexer::next_with_budget(source,ref mut b,meter.deadline,ref mut meter.fuel)?;
-        if(a.kind!=2 || b.kind!=2 || !lexer::equal(source[a.begin..a.end],source[b.begin..b.end])){return .ok(false);}
-        discard lexer::next_with_budget(source,ref mut a,meter.deadline,ref mut meter.fuel)?;
-        discard lexer::next_with_budget(source,ref mut b,meter.deadline,ref mut meter.fuel)?;
-    }
-    return .ok(a.kind!=46 && b.kind!=46);
-}
 fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged,bool diagnose_tail){
     let usize at=s.begin;var bool terminal=false;
@@ -1905,7 +1961,7 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
         }
         discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
         if(!value.bottom){
-            let bool index=signatures::index_result(table,f);
+            let bool selector=signatures::selector_result(table,f);
             if(projection!=0){
                 let usize name=access_name(value);
                 if(name>=state.names.count || loan_root(state,name)!=(origin&127)-1 || !value.typed ||
@@ -1915,18 +1971,23 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
                 let branches::Projection place=compile_budget.projections[value.value];
                 let usize formal=state.bindings[(origin&127)-1] as usize;
                 if(formal==0 || place.parent!=formal-1){return .err(wrong(at));}
-                if(index){
+                if(signatures::index_result(table,f)){
                     if(place.field!=0){return .err(wrong(at));}
                     value=context::scalar(64,place.index);
+                }else if(projection==signatures::field_selection()){
+                    let usize chosen=field_selector(compile_budget,source,unit,table,place,result-1,at)?;
+                    value=context::scalar(64,chosen);
                 }else{
-                    if(!same_fields(compile_budget,source,ref table.context,place.field,projection)?){return .err(wrong(at));}
+                    if(!signatures::same_field_path(source,ref table.context,place.field,projection,deadline,ref mut compile_budget.fuel)?){
+                        return .err(wrong(at));
+                    }
                     value=context::nothing();
                 }
             }else if(origin!=0){
                 if(value.binding!=(origin&127)-1 || (origin>=128 && value.access!=0 && value.access<128)){return .err(wrong(at));}
                 value=context::nothing();
             }
-            let usize abi_result=if(origin==0 || index){result}else{0};
+            let usize abi_result=if(origin==0 || selector){result}else{0};
             if(diagnose_tail && has_statement_tail(s)){
                 discard diagnose_after_return(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,abi_result,value,at)?;
             }
@@ -2077,7 +2138,7 @@ fn Result<usize,errors::Error> lower_raw(ref mut branches::Meter compile_budget,
     let functions::Plan plan=functions::prepare(ref unit.catalog,ref table)?;
     unit.body.function_count=table.count;unit.body.entry=table.entry;
     var usize f=0;while(f<table.count){let usize result=plan.results[f];
-        let u8 tag=if(signatures::index_result(ref table,f)){12}else if(result==0 || table.aggregate_results[f]!=0){13}else if(result==66){0}else if(unit.catalog.nodes[result-1].kind==1){unit.catalog.nodes[result-1].first}else{0};
+        let u8 tag=if(signatures::selector_result(ref table,f)){12}else if(result==0 || table.aggregate_results[f]!=0){13}else if(result==66){0}else if(unit.catalog.nodes[result-1].kind==1){unit.catalog.nodes[result-1].first}else{0};
         if(result==66){unit.results[f]=context::byte(16+table.return_slice_inputs[f] as usize);}
         unit.body.return_types[f]=tag;f+=1;
     }

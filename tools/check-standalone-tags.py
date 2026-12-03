@@ -103,6 +103,13 @@ def main():
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref mut P left(ref mut Pair p){return ref mut p.left;}'
                  'fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=1}};'
                  'if(true){let ref mut P r=left(ref mut p);r.x+=2;}return p.left.x;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}'
+                 'fn ref P pick(ref Pair p,bool right){if(right){return ref p.right;}return ref p.left;}'
+                 'fn i32 main(){let Pair p=Pair{.left=P{.x=42},.right=P{.x=1}};let ref P r=pick(ref p,false);return r.x;}')
+        accepted('struct Pair{i32 left;i32 right;}'
+                 'fn ref mut i32 pick(ref mut Pair p,bool right){if(right){return ref mut p.right;}return ref mut p.left;}'
+                 'fn i32 main(){var Pair p=Pair{.left=7,.right=39};'
+                 'if(true){let ref mut i32 r=pick(ref mut p,true);r+=3;}return if(p.left==7){p.right}else{0};}')
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref P pick(ref Pair p){return last(ref p);}'
                  'fn ref P last(ref Pair p){let ref P alias=ref p.right;return alias;}'
                  'fn i32 main(){let Pair p=Pair{.left=P{.x=1},.right=P{.x=42}};let ref P r=pick(ref p);return r.x;}')

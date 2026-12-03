@@ -46,7 +46,7 @@ pub fn Result<bool,errors::Error> advance_program(ref u8[] source,ref mut values
     let usize f=w.row;
     if(w.phase==0){unit.body.function_count=table.count;unit.body.entry=table.entry;w.phase=1;return .ok(false);}
     if(w.phase==1){if(f==table.count){w.row=0;w.request=1;w.phase=2;return .ok(false);}
-        let usize result=plan.results[f];let u8 tag=if(signatures::index_result(table,f)){12}else if(result==0 || table.aggregate_results[f]!=0){13}else if(result==66){0}else if(unit.catalog.nodes[result-1].kind==1){unit.catalog.nodes[result-1].first}else{0};
+        let usize result=plan.results[f];let u8 tag=if(signatures::selector_result(table,f)){12}else if(result==0 || table.aggregate_results[f]!=0){13}else if(result==66){0}else if(unit.catalog.nodes[result-1].kind==1){unit.catalog.nodes[result-1].first}else{0};
         if(result==66){unit.results[f]=context::byte(16+table.return_slice_inputs[f] as usize);}unit.body.return_types[f]=tag;w.row+=1;return .ok(false);}
     if(w.phase==2){if(f==table.count){w.done=true;return .ok(true);}w.request=2;w.phase=3;return .ok(false);}
     if(w.phase==3){*cursor=scopes::state(source,ref table.context,table.bodies[f])?;w.token=tokens::begin(*cursor);w.lexing=true;w.phase=4;return .ok(false);}
