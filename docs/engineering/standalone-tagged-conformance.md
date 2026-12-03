@@ -96,10 +96,13 @@ and scope exit releases the lexical loan.
 
 A function can return a shared or exclusive reference to a plain record field
 or an indexed element of a borrowed fixed scalar array. The compiler checks the
-returned place against the selected input. A field result uses a fixed field
-path across returns. An array result carries the index evaluated in the callee
-back to the caller as a checked scalar. The test suite checks return of a field,
-a dynamic index, and rejection of a place rooted in a local.
+returned place against the selected input. Direct fields can be scalar, array,
+or record values. Alias declarations and forwarded calls preserve the
+projection. Returns that choose among top-level fields of the same input carry
+a checked ordinal to the caller. A fixed nested path uses its static field
+sequence. An array result carries the index evaluated in the callee as a
+checked scalar. A reference declaration can also select its lender's place in
+an `if` or `switch` expression.
 
 The final Windows development CLI passed 214 tagged checks on 94 sources,
 including the worker checks, and 102 reference CLI checks. The configured
@@ -107,6 +110,14 @@ project and the managed AppContainer returned identical JSON for the array
 bounds diagnostic. The development and optimized revision 2 hosts both
 returned 42 through the projected reference and checked the trap source
 position for an out-of-range index.
+
+The shared [projected-reference fixture](../../tests/embed/projected-reference.brc)
+selects a forwarded element loan or a direct one, updates the selected element,
+and reads the original array after the loan's scope ends. Both paths return 42.
+The configured CLI and managed AppContainer emit the same bounds diagnostic for
+an invalid forwarded index. The revision 2 C hosts check the same source byte
+offset using the same fixture. The Windows CLI passed 250 tagged checks on 108
+sources with `--isolated` and 102 public reference checks on 45 sources.
 
 ## Status of the 32 original cases
 

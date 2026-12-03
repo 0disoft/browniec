@@ -145,18 +145,17 @@ def check_policy(root, data, invoke, isolated, caller, library):
     normal = invoke('check', 3, '--entry-input')['error']
     assert normal['kind'] == 'type' and compare('check', 3)['error'] == normal
 
-    app.write_bytes(
-        b'module app;fn ref mut i32 nth(ref mut i32[2] a,usize i){return ref mut a[i];}'
-        b'pub fn i32 start(ref u8[] input){var i32[2] a=[0,0];'
-        b'if(true){let ref mut i32 r=nth(ref mut a,input[0] as usize);r=42;}return a[1];}')
-    data.write_bytes(bytes([1]))
-    assert invoke('run', 0, '--input', data, '--fuel', '16000000')['return_i32'] == 42
-    assert compare('run', 0, '--input', data)['return_i32'] == 42
-    data.write_bytes(bytes([2]))
+    source = (Path(__file__).resolve().parents[1] / 'tests/embed/projected-reference.brc').read_bytes()
+    app.write_bytes(source)
+    for payload in (b'\x01', b'\x00\x00'):
+        data.write_bytes(payload)
+        assert invoke('run', 0, '--input', data, '--fuel', '16000000')['return_i32'] == 42
+        assert compare('run', 0, '--input', data)['return_i32'] == 42
+    data.write_bytes(b'\x02')
     control = invoke('run', 5, '--input', data, '--fuel', '16000000')['error']
-    assert control['kind'] == 'bounds', control
+    assert control['kind'] == 'bounds' and control['location']['offset'] == source.index(b'a[i]'), control
     configured = compare('run', 5, '--input', data)['error']
-    assert (configured['kind'], configured['location']['offset']) == ('bounds', control['location']['offset']), (configured, control)
+    assert configured == control, (configured, control)
 
 
 def check_deadline_trace(exe, root, manifest, app):

@@ -1,0 +1,15 @@
+module app;
+fn ref mut i32 nth(ref mut i32[2] a, usize i) { return ref mut a[i]; }
+fn ref mut i32 forward(ref mut i32[2] a, usize i) { return nth(ref mut a, i); }
+pub fn i32 start(ref u8[] input) {
+    var i32[2] a = [7, 38];
+    if (true) {
+        let ref mut i32 selected = if (input.len == 1) {
+            forward(ref mut a, input[0] as usize)
+        } else {
+            ref mut a[1]
+        };
+        selected += 4;
+    }
+    return if (a[0] == 7) { a[1] } else { 0 };
+}

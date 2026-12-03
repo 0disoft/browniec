@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "brownie_preview.h"
+#include "projected_reference_fixture.h"
 
 _Static_assert(sizeof(bc_preview_event)==24,"preview event layout");
 
@@ -793,21 +794,25 @@ static void revision_two_tagged_input(bc_handle engine){
     assert(bc_preview_compile_entry(element_engine,&bad,1,(bc_slice){0},module,function,&program,&diagnostic)==BC_COMPILE_ERROR);
     assert(!program && diagnostic.code==BC_COMPILE_ERROR && diagnostic.source_index==0);
     assert(diagnostic.byte_start==(uint32_t)(strstr((const char *)conflict,",a[0]")-(const char *)conflict+1));
-    const uint8_t returned[]="module calc;fn ref mut i32 nth(ref mut i32[2] a,usize i){return ref mut a[i];}"
-        "pub fn i32 read(ref u8[] input){var i32[2] a=[0,0];"
-        "if(true){let ref mut i32 r=nth(ref mut a,input[0] as usize);r=42;}return a[1];}";
-    const bc_source retained={module,{returned,sizeof(returned)-1}};
-    assert(bc_preview_compile_entry(element_engine,&retained,1,(bc_slice){0},module,function,&program,&diagnostic)==BC_OK);
-    data[0]=1;
-    assert(bc_instance_create(element_engine,program,input,element_run,&instance,&diagnostic)==BC_OK);
-    const bc_event projected=finish_revision_two(instance,1);
-    assert(projected.kind==BC_DONE && projected.return_i32==42);
-    assert(bc_instance_destroy(instance)==BC_OK);
+    static const uint8_t app[]="app", start[]="start";
+    const bc_slice app_name={app,sizeof(app)-1}, start_name={start,sizeof(start)-1};
+    const bc_source retained={app_name,{projected_reference_fixture,sizeof(projected_reference_fixture)-1}};
+    assert(bc_preview_compile_entry(element_engine,&retained,1,(bc_slice){0},app_name,start_name,&program,&diagnostic)==BC_OK);
+    const bc_slice projected_run=named_run("run.json",config,sizeof(config),"app","start");
+    const uint8_t selected[]={1}, alternate[]={0,0};
+    const bc_slice inputs[]={{selected,sizeof(selected)},{alternate,sizeof(alternate)}};
+    for(size_t i=0;i<sizeof(inputs)/sizeof(inputs[0]);++i){
+        assert(bc_instance_create(element_engine,program,inputs[i],projected_run,&instance,&diagnostic)==BC_OK);
+        const bc_event projected=finish_revision_two(instance,1);
+        assert(projected.kind==BC_DONE && projected.return_i32==42);
+        assert(bc_instance_destroy(instance)==BC_OK);
+    }
     data[0]=2;
-    assert(bc_instance_create(element_engine,program,input,element_run,&instance,&diagnostic)==BC_OK);
+    assert(bc_instance_create(element_engine,program,input,projected_run,&instance,&diagnostic)==BC_OK);
     const bc_event bounds=finish_revision_two(instance,1);
+    const char *fixture_text=(const char *)projected_reference_fixture;
     assert(bounds.kind==BC_TRAP && bounds.trap_code==14 && bounds.diagnostic.source_index==0);
-    assert(bounds.diagnostic.byte_start==(uint32_t)(strstr((const char *)returned,"a[i]")-(const char *)returned));
+    assert(bounds.diagnostic.byte_start==(uint32_t)(strstr(fixture_text,"a[i]")-fixture_text));
     assert(bc_instance_destroy(instance)==BC_OK && bc_program_release(element_engine,program)==BC_OK);
     assert(bc_engine_destroy(element_engine)==BC_OK);
     puts("PASS: revision 2 named tagged byte entry, fuel and cancellation");

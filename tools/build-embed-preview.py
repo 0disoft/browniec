@@ -59,6 +59,10 @@ def main():
     print(f'Artifacts: {out}', flush=True)
     headers = out / 'include'
     headers.mkdir()
+    reference_fixture = (ROOT / 'tests/embed/projected-reference.brc').read_bytes()
+    fixture_literals = ', '.join(str(byte) for byte in reference_fixture)
+    write(out / 'projected_reference_fixture.h',
+          f'static const uint8_t projected_reference_fixture[] = {{{fixture_literals}, 0}};\n')
     header_hashes = {}
     for name in ('brownie.h', 'brownie_preview.h'):
         data = (ROOT / 'include' / name).read_bytes()
