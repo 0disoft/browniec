@@ -308,8 +308,8 @@ fn Result<usize,errors::Error> check_shared_argument(ref mut branches::Meter met
     return .ok(0);
 }
 // Each writable field argument has a live typed child slot during CALL.
-struct FieldWrites {usize[8] starts;usize[8] slots;usize[8] arrays;usize[8] indices;}
-fn FieldWrites no_writes(){return FieldWrites{.starts=[0;8],.slots=[0;8],.arrays=[0;8],.indices=[0;8]};}
+struct FieldWrites {usize[8] starts;usize[8] slots;usize[8] arrays;usize[8] indices;usize[8] flush;}
+fn FieldWrites no_writes(){return FieldWrites{.starts=[0;8],.slots=[0;8],.arrays=[0;8],.indices=[0;8],.flush=[0;8]};}
 fn Result<context::Value,errors::Error> element_argument(ref mut branches::Meter meter,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
     ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged,
@@ -369,6 +369,7 @@ fn Result<usize,errors::Error> publish_fields(ref mut branches::Meter meter,ref 
             discard write_record_projection(meter,source,unit,state,table,ref mut s,parent,child,at,true)?;
             if(owner!=loan_root(state,name)){discard flush_projection(meter,source,unit,state,table,parent,at)?;}
         }
+        if(writes.flush[row]!=0){discard flush_projection(meter,source,unit,state,table,writes.flush[row]-1,at)?;}
         row+=1;
     }
     return .ok(0);
@@ -400,6 +401,14 @@ fn Result<usize,errors::Error> write_record_projection(ref mut branches::Meter m
     return .ok(parent_slot);
 }
 // Publish through every enclosing projected local after an assignment or reborrow.
+fn bool lexical_projection(ref bindings::State state,usize slot){
+    var usize name=0;
+    while(name<state.names.count){
+        if(state.bindings[name] as usize==slot+1){return loan_parent(state,name)<name;}
+        name+=1;
+    }
+    return false;
+}
 fn Result<usize,errors::Error> flush_projection(ref mut branches::Meter meter,ref u8[] source,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,usize slot,usize at){
     var usize child=slot;
@@ -414,6 +423,7 @@ fn Result<usize,errors::Error> flush_projection(ref mut branches::Meter meter,re
             discard write_record_projection(meter,source,unit,state,table,ref mut cursor,place.parent,child,at,false)?;
         }
         child=place.parent;
+        if(!lexical_projection(state,child)){break;}
     }
     return .ok(slot);
 }
@@ -430,11 +440,42 @@ fn Result<usize,errors::Error> capture_call_argument(ref mut branches::Meter com
     return context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 
+fn Result<usize,errors::Error> remember_field(ref mut branches::Meter meter,ref u8[] source,
+    ref signatures::Table table,ref bindings::State state,ref lexer::State start,usize name,usize child){
+    let usize begin=borrow_start(meter,source,start)?;
+    var lexer::State cursor=scopes::state(source,ref table.context,begin)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    let usize parent=(state.bindings[loan_owner(state,name)] as usize)-1;
+    meter.projections[child]=branches::Projection{.parent=parent,.field=cursor.begin+1,.index=0};
+    return .ok(begin);
+}
+fn Result<context::Value,errors::Error> prepare_call_loan(ref mut branches::Meter meter,ref u8[] source,
+    ref mut values::Program unit,ref mut bindings::State state,
+    ref signatures::Table table,ref lexer::State start,context::Value value,usize projected,usize p,
+    bool selected,ref mut FieldWrites writes,usize row,usize at){
+    if(signatures::mutable_aggregate(table,p)){
+        if(projected<64){
+            if(selected){
+                discard remember_field(meter,source,table,state,start,projected,value.value)?;
+                writes.flush[row]=value.value+1;
+                var context::Value alias=value;alias.access=projected+129;return .ok(alias);
+            }
+            writes.starts[row]=borrow_start(meter,source,start)?+1;writes.slots[row]=value.value;
+        }else if(value.binding<64 && lexical_projection(state,value.value)){
+            writes.flush[row]=value.value+1;
+        }
+        return .ok(value);
+    }
+    if(selected){return retain_argument(meter,unit,state,value,projected,at);}
+    return .ok(value);
+}
 fn Result<context::Value,errors::Error> retain_argument(ref mut branches::Meter meter,ref mut values::Program unit,
     ref mut bindings::State state,context::Value value,usize projected,usize at){
     if(projected==64 && (value.binding!=64 || value.access==0)){return .ok(value);}
     var context::Value result=value;
     result.value=bindings::snapshot_projected(unit,state,value.value,at,meter.deadline,ref mut meter.fuel)?;
+    meter.projections[result.value]=branches::no_projection();
     if(projected<64){result.access=projected+1;}
     return .ok(result);
 }
@@ -471,10 +512,11 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             return .ok(value);
         }
 
-        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i) || (signatures::mutable_aggregate(table,target*8+i) && (table.aggregate_results[target]&127) as usize!=i+1))?;
-            if(projected<64 && signatures::mutable_aggregate(table,target*8+i)){writes.starts[i]=borrow_start(compile_budget,source,ref start)?+1;writes.slots[i]=value.value;}
-            if((origin&127)==i+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
-        discard check_shared_argument(compile_budget,table,target*8+i,state,value,projected,at)?;
+        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i) || signatures::mutable_aggregate(table,target*8+i))?;
+            discard check_shared_argument(compile_budget,table,target*8+i,state,value,projected,at)?;
+            let bool selected=(origin&127)==i+1;
+            let context::Value loan=prepare_call_loan(compile_budget,source,unit,state,table,ref start,value,projected,target*8+i,selected,ref mut writes,i,at)?;
+            if(selected){actual=loan;}
         let bool writer=signatures::mutable_aggregate(table,target*8+i);
         let usize id=if(writer){value.value}else{capture_call_argument(compile_budget,unit,state,value,exact,at)?};
         if(writer){arguments[i]=240+id;extended=true;}
@@ -756,7 +798,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?};
         row+=1;
         if(!value.bottom){
-            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1) || (signatures::mutable_aggregate(table,target*8+row-1) && (table.aggregate_results[target]&127) as usize!=row))?;
+            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1) || signatures::mutable_aggregate(table,target*8+row-1))?;
             discard check_shared_argument(compile_budget,table,target*8+row-1,ref candidate_state,value,projected,at)?;
             if(!signatures::mutable_aggregate(table,target*8+row-1)){discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
         }
@@ -1093,11 +1135,7 @@ fn Result<context::Value,errors::Error> local_borrow(ref mut branches::Meter met
     let usize one=1;let usize bit=one<<root;
     if((meter.exclusive_arguments&bit)!=0 || (writing && (meter.shared_arguments&bit)!=0)){return .err(wrong(at));}
     if(projected<64){
-        var lexer::State cursor=scopes::state(source,ref table.context,borrow_start(meter,source,ref start)?)?;
-        discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
-        discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
-        let usize slot=(state.bindings[loan_owner(state,name)] as usize)-1;
-        meter.projections[value.value]=branches::Projection{.parent=slot,.field=cursor.begin+1,.index=0};
+        discard remember_field(meter,source,table,state,ref start,name,value.value)?;
     }else if(writes.arrays[0]!=0){
         meter.projections[value.value]=branches::Projection{.parent=writes.arrays[0]-1,.field=0,.index=writes.indices[0]};
     }else if(value.binding==64 && !value.typed){
@@ -2250,10 +2288,11 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 else{value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;}
             }else if(request==2){
 
-                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row) || (signatures::mutable_aggregate(table,target*8+w.row) && (table.aggregate_results[target]&127) as usize!=w.row+1))?;
-            if(projected<64 && signatures::mutable_aggregate(table,target*8+w.row)){writes.starts[w.row]=borrow_start(compile_budget,source,ref start)?+1;writes.slots[w.row]=value.value;}
-            if((origin&127)==w.row+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
-                discard check_shared_argument(compile_budget,table,target*8+w.row,state,value,projected,at)?;
+                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row) || signatures::mutable_aggregate(table,target*8+w.row))?;
+            discard check_shared_argument(compile_budget,table,target*8+w.row,state,value,projected,at)?;
+            let bool selected=(origin&127)==w.row+1;
+            let context::Value loan=prepare_call_loan(compile_budget,source,unit,state,table,ref start,value,projected,target*8+w.row,selected,ref mut writes,w.row,at)?;
+            if(selected){actual=loan;}
                 number=if(signatures::mutable_aggregate(table,target*8+w.row)){value.value}else{capture_call_argument(compile_budget,unit,state,value,w.exact,at)?};
                 discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
             }else if(request==4){
