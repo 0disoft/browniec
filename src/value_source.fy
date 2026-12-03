@@ -1909,7 +1909,9 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
             if(projection!=0){
                 let usize name=access_name(value);
                 if(name>=state.names.count || loan_root(state,name)!=(origin&127)-1 || !value.typed ||
-                    value.value>=16 || (origin>=128 && value.access<128)){return .err(wrong(at));}
+                    value.value>=16 || (origin>=128 && (!state.names.mutable[name] || (value.access!=0 && value.access<128)))){
+                    return .err(wrong(at));
+                }
                 let branches::Projection place=compile_budget.projections[value.value];
                 let usize formal=state.bindings[(origin&127)-1] as usize;
                 if(formal==0 || place.parent!=formal-1){return .err(wrong(at));}

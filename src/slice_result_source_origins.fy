@@ -130,20 +130,23 @@ pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mu
             results+=1;
             let bool writing=t.aggregate_results[f]>=128;
             var usize found=8;var usize count=0;var usize row=0;var bool possible_projection=false;
+            var bool alternate_projection=false;
             while(row<t.arities[f]){
                 discard budget::visit(fuel,deadline,t.begins[f])?;
                 let usize p=f*8+row;
                 if(functions::aggregate_borrow(t,p) && (t.param_records[p]!=0 || t.param_lengths[p]!=0)){possible_projection=true;}
-                if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p)) &&
-                    t.return_types[f]==t.param_types[p] && t.return_lengths[f]==t.param_lengths[p] && t.return_records[f]==t.param_records[p]){
-                    found=row;count+=1;
+                if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p))){
+                    if(t.return_types[f]==t.param_types[p] && t.return_lengths[f]==t.param_lengths[p] && t.return_records[f]==t.param_records[p]){
+                        found=row;count+=1;
+                    }else if(t.param_records[p]!=0 || t.param_lengths[p]!=0){alternate_projection=true;}
                 }
                 row+=1;
             }
             let Projected projection=if(possible_projection){projected_return(source,t,f,deadline,fuel)?}else{Projected{.origin=0,.path=0}};
             if(projection.origin!=0){selected[f]=projection.origin;t.aggregate_projections[f]=projection.path;}
-            else if(count==0 || (t.return_lengths[f]==0 && types::scalar(t.return_types[f]))){return .err(errors::make(3,t.begins[f]));}
-            else if(count==1){selected[f]=byte_input(found);}
+            else if(count==1 && !alternate_projection && !(t.return_lengths[f]==0 && types::scalar(t.return_types[f]))){
+                selected[f]=byte_input(found);
+            }else if(count==0 && !possible_projection){return .err(errors::make(3,t.begins[f]));}
             else{pending+=1;}
         }
         f+=1;
@@ -159,7 +162,11 @@ pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mu
                 while(!walk::advance(source,t,ref selected,f,ref mut body)?){}
                 let u8 origin=walk::selected(ref body);
                 if(origin>8){return .err(errors::make(3,t.begins[f]));}
-                if(origin!=0){selected[f]=origin;pending-=1;}
+                if(origin!=0){
+                    let usize path=walk::selected_path(ref body);
+                    if(path==0 && t.return_lengths[f]==0 && types::scalar(t.return_types[f])){return .err(errors::make(3,t.begins[f]));}
+                    selected[f]=origin;t.aggregate_projections[f]=path;pending-=1;
+                }
             }
             f+=1;
         }

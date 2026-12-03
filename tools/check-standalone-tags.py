@@ -103,6 +103,14 @@ def main():
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref mut P left(ref mut Pair p){return ref mut p.left;}'
                  'fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=1}};'
                  'if(true){let ref mut P r=left(ref mut p);r.x+=2;}return p.left.x;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref P pick(ref Pair p){return last(ref p);}'
+                 'fn ref P last(ref Pair p){let ref P alias=ref p.right;return alias;}'
+                 'fn i32 main(){let Pair p=Pair{.left=P{.x=1},.right=P{.x=42}};let ref P r=pick(ref p);return r.x;}')
+        accepted('fn ref mut i32 pick(ref mut i32[2] a,usize i){return nth(ref mut a,i);}'
+                 'fn ref mut i32 nth(ref mut i32[2] a,usize i){let ref mut i32 r=ref mut a[i];return r;}'
+                 'fn i32 main(){var i32[2] a=[0,40];var usize i=0;'
+                 'if(true){let ref mut i32 r=pick(ref mut a,if(true){i+=1;i}else{0});r+=2;}'
+                 'return if(i==1){a[1]}else{0};}')
         source.write_bytes(b'module main;fn ref i32 nth(ref i32[2] a,usize i){return ref a[i];}'
                            b'fn i32 main(){let i32[2] a=[2,42];return nth(ref a,2);}')
         invoke('run', ['--fuel', '16000000'], 5, error='bounds')

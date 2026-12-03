@@ -9,11 +9,11 @@ import source_context as context;
 
 // Advisory data flow only. The independent verifier must prove every result.
 // 0 pending recursive summary, 1..8 formal, 9 Static, 255 unknown/local/conflict.
-pub struct Value { u8 tag; u8 input; bool live; }
-pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize count; u8 result; u8 selected; usize returns; bool aggregate; usize deadline; }
+pub struct Value { u8 tag; u8 input; bool live; usize path; }
+pub struct Names { usize[64] begins; usize[64] ends; u8[64] tags; u8[64] inputs; usize[64] paths; usize count; u8 result; u8 selected; usize path; usize returns; bool aggregate; usize deadline; }
 // Joins save only the 64 origin bytes.
 struct Origins { u8[64] inputs; }
-fn Value unknown(){return Value{.tag=255,.input=255,.live=true};}
+fn Value unknown(){return Value{.tag=255,.input=255,.live=true,.path=0};}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] text){return s.kind==2 && lexer::equal(source[s.begin..s.end],text);}
 // The caller already reserves Fuel for this body. Check time within the
 // same bounded token batches without charging the prepaid work twice.
@@ -31,11 +31,11 @@ fn usize find(ref u8[] source,ref Names n,ref lexer::State s){
 fn u8 merge(u8 a,u8 b){return if(a==b){a}else if(a==0){b}else if(b==0){a}else{255};}
 fn Value joined(Value a,Value b){
     if(!a.live){return b;}if(!b.live){return a;}
-    return Value{.tag=if(a.tag==b.tag){a.tag}else{255},.input=merge(a.input,b.input),.live=true};
+    return Value{.tag=if(a.tag==b.tag){a.tag}else{255},.input=merge(a.input,b.input),.live=true,.path=if(a.input==0){b.path}else{a.path}};
 }
 fn Result<usize,errors::Error> add(ref mut Names n,usize begin,usize end,Value v){
     if(n.count==64){return .err(errors::make(4,begin));}let usize i=n.count;
-    n.begins[i]=begin;n.ends[i]=end;n.tags[i]=v.tag;n.inputs[i]=v.input;n.count+=1;return .ok(i);
+    n.begins[i]=begin;n.ends[i]=end;n.tags[i]=v.tag;n.inputs[i]=v.input;n.paths[i]=v.path;n.count+=1;return .ok(i);
 }
 fn Origins snapshot(ref Names n){return Origins{.inputs=n.inputs};}
 fn void restore(ref mut Names n,ref Origins saved,usize count){n.inputs=saved.inputs;n.count=count;}
@@ -45,6 +45,7 @@ fn void collect(ref Names n,ref mut Origins output,usize count,bool first){
 fn Result<usize,errors::Error> record(ref mut Names n,Value v,usize at,bool active){
     if(!active || !v.live){return .ok(0);}
     if(v.tag!=n.result || v.input==255){return .err(errors::make(3,at));}
+    if(n.selected==0 && v.input!=0){n.path=v.path;}
     let u8 selected=merge(n.selected,v.input);n.returns+=1;n.selected=selected;
     if(n.selected==255){return .err(errors::make(3,at));}return .ok(0);
 }
@@ -66,11 +67,14 @@ fn void accept_atom(ref mut ExpressionWork work,Value atom){
     work.value.tag=255;work.value.input=255;work.phase=1;
 }
 fn Result<bool,errors::Error> advance_expression_syntax(ref u8[] source,ref mut lexer::State s,
-    usize deadline,ref mut ExpressionWork work){
+    usize deadline,bool aggregate,ref mut ExpressionWork work){
     if(work.phase==2){
         if(s.kind==93 || s.kind==0){
             discard punctuation(source,s,93,deadline)?;
-            if(!work.range){work.value.tag=255;work.value.input=255;}
+            if(!work.range){
+                if(aggregate && work.value.path==0){work.value.path=functions::index_projection();}
+                else{work.value.tag=255;work.value.input=255;}
+            }
             work.phase=1;
         }else if(s.kind==46){
             work.range=true;discard next(source,s,deadline)?;
@@ -79,9 +83,12 @@ fn Result<bool,errors::Error> advance_expression_syntax(ref u8[] source,ref mut 
         discard next(source,s,deadline)?;
         work.range=false;work.phase=2;
     }else if(s.kind==46){
+        let usize path=s.begin+1;
         discard next(source,s,deadline)?;
         if(s.kind==2){discard next(source,s,deadline)?;}
-        work.value.tag=255;work.value.input=255;
+        if(aggregate){
+            if(work.value.path==0){work.value.path=path;}
+        }else{work.value.tag=255;work.value.input=255;}
     }else if((s.kind>=128 && s.kind<=145) || s.kind==43 || s.kind==45 || s.kind==42 || s.kind==47 || s.kind==37 || s.kind==60 || s.kind==62 || s.kind==38 || s.kind==124 || s.kind==94 || word(source,s,b"as")){
         discard next(source,s,deadline)?;
         if(s.kind==59 || s.kind==44 || s.kind==41 || s.kind==93 || s.kind==125){return .ok(true);}
@@ -97,7 +104,7 @@ fn void accept_argument(ref functions::Table t,ref u8[] summaries,ref mut CallWo
     work.ordinal+=1;work.live=work.live && actual.live;
     let usize target=work.target;
     if(work.text){
-        work.result=Value{.tag=10,.input=if(actual.tag==0){actual.input}else{255},.live=true};
+        work.result=Value{.tag=10,.input=if(actual.tag==0){actual.input}else{255},.live=true,.path=0};
     }else if(target<t.count && summaries[target] as usize==work.ordinal){
         let usize parameter=target*8+work.ordinal-1;
         if(work.explicit_ref && t.param_slices[parameter] && t.param_slice_elements[parameter]==actual.tag){
@@ -111,6 +118,13 @@ fn Value call_result(ref functions::Table t,ref u8[] summaries,CallWork work){
     if(target<t.count){
         result.tag=if(t.aggregate_results[target]!=0){t.aggregate_results[target]&128}else{t.return_slice_elements[target]};
         if(summaries[target]==0){result.input=0;}
+        else if(t.aggregate_results[target]!=0){
+            let usize path=t.aggregate_projections[target];
+            if(path!=0){
+                if(result.path!=0){result.input=255;}
+                result.path=path;
+            }
+        }
         else if(t.reference_returns && summaries[target]==9){result.input=9;}
     }
     result.live=work.live;
@@ -130,7 +144,7 @@ fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State
         if(s.kind==2){discard next(source,s,n.deadline)?;}
         return .ok(NameAtom{.value=unknown(),.target=16,.call=s.kind==40,.text=bytes});
     }
-    let Value value=if(local<64){Value{.tag=n.tags[local],.input=n.inputs[local],.live=true}}else{unknown()};
+    let Value value=if(local<64){Value{.tag=n.tags[local],.input=n.inputs[local],.live=true,.path=n.paths[local]}}else{unknown()};
     return .ok(NameAtom{.value=value,.target=if(local==64){target}else{16},.call=s.kind==40,.text=false});
 }
 // Pattern payload names shadow earlier bindings only within their arm.
@@ -254,7 +268,7 @@ pub struct BodyWork {
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
-        .inputs=[255;64],.count=0,.result=0,.selected=0,.returns=0,.aggregate=false,.deadline=0},
+        .inputs=[255;64],.paths=[0;64],.count=0,.result=0,.selected=0,.path=0,.returns=0,.aggregate=false,.deadline=0},
         .tail=unknown(),.done=false,.statements=0,.target=empty_target(),.value=expression_work(),
         .depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
         .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32]};
@@ -262,14 +276,14 @@ pub fn BodyWork empty(){
 pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut BodyWork work){
     work.done=false;work.statements=0;work.tail=unknown();
     work.target=empty_target();work.depth=0;work.branches[0].phase=0;
-    work.names.count=0;work.names.selected=0;work.names.returns=0;
+    work.names.count=0;work.names.selected=0;work.names.path=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
     work.names.aggregate=false;work.names.deadline=deadline;
     var usize i=0;
     while(i<t.arities[f]){
         let usize at=f*8+i;
         let u8 input=if(i==0){1}else if(i==1){2}else if(i==2){3}else if(i==3){4}else if(i==4){5}else if(i==5){6}else if(i==6){7}else{8};
-        let Value v=Value{.tag=if(t.param_slices[at]){t.param_slice_elements[at]}else{255},.input=input,.live=true};
+        let Value v=Value{.tag=if(t.param_slices[at]){t.param_slice_elements[at]}else{255},.input=input,.live=true,.path=0};
         discard add(ref mut work.names,t.param_begins[at],t.param_ends[at],v)?;
         i+=1;
     }
@@ -480,7 +494,7 @@ fn Result<usize,errors::Error> begin_operand(ref u8[] source,ref mut lexer::Stat
         operand.kind=2;
     }else{
         let Value value=if(t.reference_returns && (token.kind==3 || token.kind==4)){
-            Value{.tag=if(token.kind==3){10}else{0},.input=9,.live=true}
+            Value{.tag=if(token.kind==3){10}else{0},.input=9,.live=true,.path=0}
         }else{unknown()};
         discard next(source,token,deadline)?;
         operand_ready(work,value);
@@ -507,6 +521,7 @@ fn Result<usize,errors::Error> finish_operand(ref u8[] source,ref mut lexer::Sta
         result=unknown();result.live=value.live;
     }else if(operand.kind==3){
         if(operand.writer && result.tag!=255){result.tag|=128;}
+        if(work.names.aggregate && !operand.writer && result.tag==128){result.tag=0;}
     }else if(operand.kind==1){
         discard punctuation(source,token,41,deadline)?;
     }else if(operand.kind==2){
@@ -570,7 +585,7 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         }
         let u8 kind=work.target.kind;
         let usize deadline=work.names.deadline;
-        if(kind==7 || advance_expression_syntax(source,token,deadline,ref mut value)?){
+        if(kind==7 || advance_expression_syntax(source,token,deadline,work.names.aggregate,ref mut value)?){
             if(kind==6 || kind==7){
                 discard finish_operand(source,token,t,summaries,work,value.value,active)?;
                 return .ok(false);
@@ -612,3 +627,4 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref functions::Table t
     return .ok(done);
 }
 pub fn u8 selected(ref BodyWork work){return work.names.selected;}
+pub fn usize selected_path(ref BodyWork work){return work.names.path;}
