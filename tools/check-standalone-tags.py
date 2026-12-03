@@ -377,6 +377,44 @@ def main():
                                 'if(true){let ref u8[] v=bytes::view(ref b);' + alias +
                                 '_ = bytes::push(ref mut b,1);' + after + '}return 42;}').encode())
             invoke('check', [], 3, error='type')
+        inherited = nested_buffer + 'let ref u8[] v=bytes::view(ref b);'
+        accepted(inherited +
+                 'if(true){let u8 n=v[0];_ = bytes::push(ref mut b,n);}'
+                 'else{let u8 n=v[0];_ = bytes::push(ref mut b,n);}'
+                 'return bytes::read(ref b,1) as i32;}')
+        accepted(inherited +
+                 'if(false){let u8 n=v[0];_ = bytes::push(ref mut b,n);}'
+                 '_ = bytes::push(ref mut b,0);return bytes::read(ref b,0) as i32;}')
+        accepted(inherited +
+                 'if(v.len==1){_ = bytes::push(ref mut b,42);}'
+                 'return bytes::read(ref b,1) as i32;}')
+        accepted(inherited +
+                 'let Option<bool> which=.some(true);switch(which){'
+                 'case .some(_):{let u8 n=v[0];_ = bytes::push(ref mut b,n);}'
+                 'case .none:{_ = bytes::push(ref mut b,0);}}'
+                 'return bytes::read(ref b,1) as i32;}')
+        accepted(inherited +
+                 'if(true){let u8 n=v[0];_ = bytes::push(ref mut b,n);return n as i32;}'
+                 'return v[0] as i32;}')
+        accepted(inherited +
+                 'let u8 n=v[0];if(true){_ = bytes::push(ref mut b,n);return n as i32;}'
+                 'return v[0] as i32;}')
+        accepted(inherited +
+                 'while(v.len==1){if(true){let u8 n=v[0];_ = bytes::push(ref mut b,n);return n as i32;}}'
+                 'return v[0] as i32;}')
+        accepted(nested_buffer +
+                 'var i32 i=0;while(i<2){let ref u8[] v=bytes::view(ref b);'
+                 'if(i==0){let u8 n=v[0];_ = bytes::push(ref mut b,n);}'
+                 'else{let u8 n=v[0];_ = bytes::push(ref mut b,n);}i+=1;}'
+                 'return bytes::read(ref b,2) as i32;}')
+        for remaining in [
+            'if(true){let u8 n=v[0];_ = bytes::push(ref mut b,n);}return v[0] as i32;}',
+            'while(v.len==1){let u8 n=v[0];_ = bytes::push(ref mut b,n);continue;}return 42;}',
+            'var i32 i=0;while(i<2){if(i==0){let u8 n=v[0];_ = bytes::push(ref mut b,n);}i+=1;}return 42;}',
+            'if(true){_ = v;_ = bytes::push(ref mut b,1);return 42;}return v[0] as i32;}',
+        ]:
+            source.write_bytes(('module main;' + inherited + remaining).encode())
+            invoke('check', [], 3, error='type')
         accepted('fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
                  'let ref u8[] v=bytes::view(ref b);let i32 saved=if(true){v[0] as i32}else{0};'
                  'bytes::write(ref mut b,0,9);return if(bytes::read(ref b,0)==9){saved}else{0};}')
