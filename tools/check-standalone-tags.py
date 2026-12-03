@@ -70,6 +70,8 @@ def main():
         accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
                  'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 read(ref P p){return p.x;}'
+                 'fn i32 main(){let Pair pair=Pair{.left=P{.x=42},.right=P{.x=1}};return read(ref pair.left);}')
         accepted('struct P{i32 x;}fn ref P pick(ref P a,ref P b){let Option<i32> o=.none;'
                  'switch(o){case .some(_):{return id(ref b);}case .none:{return id(ref b);}}}'
                  'fn ref P id(ref P p){return ref p;}fn i32 main(){let P a=P{.x=1};'
@@ -91,6 +93,9 @@ def main():
                  'fn i32 main(){let Option<P> o=.none;var P p=P{.x=42};'
                  'let ref P r=if(true){id(ref p)}else{id(ref p)};return r.x;}')
         for program, error in [
+            ('struct Pair{P left;P right;}fn i32 read(ref P p,i32 n){return p.x+n;}'
+             'fn i32 main(){var Pair pair=Pair{.left=P{.x=1},.right=P{.x=2}};'
+             'return read(ref pair.left,if(true){pair.right.x=42;0}else{0});}', 'type'),
             ('fn ref P id(ref P p){return ref p;}fn i32 main(){let Option<P> o=.none;var P p=P{.x=42};'
              'let r=if(true){let P local=P{.x=0};id(ref local)}else{id(ref p)};return r.x;}', 'type'),
             ('fn ref P leak(ref P p){let P local=P{.x=0};return ref local;}fn i32 main(){let Option<P> o=.none;return 0;}', 'type'),
