@@ -18,9 +18,9 @@ import value_view_bindings as views;
 pub struct Projection { usize parent; usize field; usize index; }
 pub fn Projection no_projection(){return Projection{.parent=16,.field=0,.index=0};}
 pub struct Meter { usize deadline; usize depth; usize working; usize fuel; usize low; usize shared_arguments; usize exclusive_arguments; bool aggregate_results; Projection[16] projections;
-    usize view_function; usize[64] view_last_mentions; }
+    usize view_function; usize[64] view_declarations; usize[64] view_last_mentions; }
 pub fn Meter meter(usize deadline,usize depth,usize working,usize fuel){
-    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0,.exclusive_arguments=0,.aggregate_results=false,.projections=[no_projection();16],.view_function=16,.view_last_mentions=[0;64]};
+    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0,.exclusive_arguments=0,.aggregate_results=false,.projections=[no_projection();16],.view_function=16,.view_declarations=[0;64],.view_last_mentions=[0;64]};
 }
 pub struct Exit { usize path; bool terminal; usize jump; }
 // One binding State per Snapshot on the reviewed x64 compiler.

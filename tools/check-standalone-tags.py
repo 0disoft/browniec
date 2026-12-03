@@ -362,6 +362,21 @@ def main():
                  'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
                  'let ref u8[] v=view(ref b);let u8 saved=v[0];'
                  '_ = bytes::push(ref mut b,1);return if(bytes::len(ref b)==2){saved as i32}else{0};}')
+        nested_buffer = 'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
+        accepted(nested_buffer +
+                 'if(true){let ref u8[] v=bytes::view(ref b);let u8 n=v[0];'
+                 '_ = bytes::push(ref mut b,n);}'
+                 'return bytes::read(ref b,1) as i32;}')
+        accepted(nested_buffer +
+                 'if(false){let ref u8[] v=bytes::view(ref b);let u8 n=v[0];'
+                 '_ = bytes::push(ref mut b,n);}else{let ref u8[] v=bytes::view(ref b);'
+                 'let u8 n=v[0];_ = bytes::push(ref mut b,n);}return bytes::read(ref b,1) as i32;}')
+        for after in ['let u8 n=v[0];', 'let u8 n=alias[0];']:
+            alias = 'let ref u8[] alias=v;' if 'alias' in after else ''
+            source.write_bytes(('module main;' + nested_buffer +
+                                'if(true){let ref u8[] v=bytes::view(ref b);' + alias +
+                                '_ = bytes::push(ref mut b,1);' + after + '}return 42;}').encode())
+            invoke('check', [], 3, error='type')
         accepted('fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
                  'let ref u8[] v=bytes::view(ref b);let i32 saved=if(true){v[0] as i32}else{0};'
                  'bytes::write(ref mut b,0,9);return if(bytes::read(ref b,0)==9){saved}else{0};}')
