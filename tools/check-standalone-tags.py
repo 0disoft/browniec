@@ -113,6 +113,14 @@ def main():
         accepted('struct Pair{i32 left;i32 right;}fn i32 main(){var Pair p=Pair{.left=39,.right=7};'
                  'if(true){let ref mut i32 r=if(p.right==7){ref mut p.left}else{ref mut p.right};r+=3;}'
                  'return if(p.right==7){p.left}else{0};}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
+                 'let Pair p=Pair{.left=P{.x=7},.right=P{.x=42}};'
+                 'let ref i32 r=if(p.left.x==42){ref p.left.x}else{ref p.right.x};return r;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
+                 'var Pair p=Pair{.left=P{.x=7},.right=P{.x=40}};let Option<i32> control=.none;'
+                 'if(true){let ref mut i32 r=switch(control){'
+                 'case .some(_):{ref mut p.left.x}case .none:{ref mut p.right.x}};r+=2;}'
+                 'return if(p.left.x==7){p.right.x}else{0};}')
         accepted('fn i32 main(){var i32[2] a=[7,40];let Option<i32> o=.none;'
                  'if(true){let ref mut i32 r=switch(o){case .some(_):{ref mut a[0]}case .none:{ref mut a[1]}};r+=2;}'
                  'return if(a[0]==7){a[1]}else{0};}')
