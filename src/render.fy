@@ -154,7 +154,17 @@ fn Result<bytes::Buffer, bytes::BufferError> encode(Format format,bool run,bool 
     if (failed) {
         let usize a = bytes::append(ref mut output, text::as_bytes(kind(error.kind)))?;
         let usize location=encode_location(ref mut output,format,error,path,span,positions.primary)?;
-        if(v2(format) && error.expected!=0){discard encode_scalar_types(ref mut output,error,positions.related)?;}
+        if(v2(format)){
+            if(errors::has_project_sources_limit(error)){
+                discard bytes::append(ref mut output,b",\"limit\":{\"kind\":\"project_sources\",\"maximum\":")?;
+                discard bytes::append_usize(ref mut output,error.expected as usize)?;
+                discard bytes::append(ref mut output,b",\"actual\":")?;
+                discard bytes::append_usize(ref mut output,error.actual as usize)?;
+                discard bytes::append(ref mut output,b"}")?;
+            }else if(error.kind==3 && error.expected!=0){
+                discard encode_scalar_types(ref mut output,error,positions.related)?;
+            }
+        }
         let usize d = bytes::append(ref mut output, b"}")?;
     } else if (run) {
         let usize a = bytes::append_i64(ref mut output, value)?;
@@ -186,7 +196,7 @@ pub fn i32 source_failure(Format format,bool run,bool eval,errors::Error error,r
     var Positions positions=no_positions();
     if(v2(format) || text_mode(format)){
         let usize related=errors::related_offset(error);
-        if(error.expected!=0 && error.offset<=source.len && related<=source.len){
+        if(error.kind==3 && error.expected!=0 && error.offset<=source.len && related<=source.len){
             positions.primary=sources::prefix_position(source[..error.offset]);
             positions.related=sources::prefix_position(source[..related]);
         }
@@ -220,7 +230,13 @@ fn i32 command_outcome(Format format,bool run,bool eval,bool failed,i64 value,er
         }else{
             ", parameter declared at byte "
         };
-        if(error.expected!=0 &&
+        if(errors::has_project_sources_limit(error) &&
+            (!io::write_stderr(" (project_sources, maximum=").is_ok ||
+             !io::write_stderr_usize(error.expected as usize).is_ok ||
+             !io::write_stderr(", actual=").is_ok ||
+             !io::write_stderr_usize(error.actual as usize).is_ok ||
+             !io::write_stderr(")").is_ok)){return 7;}
+        if(error.kind==3 && error.expected!=0 &&
             (!io::write_stderr(", expected ").is_ok ||
              !io::write_stderr(scalar_type_name(error.expected)).is_ok ||
              !io::write_stderr(", got ").is_ok ||

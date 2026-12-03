@@ -1072,6 +1072,45 @@ def check_project(exe, folder):
     print('PASS: project entry, rooted files, checks without execution, Fuel, and denial paths')
 
 
+def check_project_source_limit(exe, folder):
+    project = folder / 'source-limit.json'
+    config = {
+        'schema': 'brownie.project/0.3', 'name': 'source-limit',
+        'entry': {'module': 'app', 'function': 'chosen'}, 'requires': [],
+    }
+    names = ['app', *(f'm{i}' for i in range(1, 33))]
+    for name in names[:16]:
+        source = f'module {name};'
+        if name == 'app':
+            source += 'pub fn i32 chosen(){return 42;}'
+        (folder / f'{name}.brc').write_text(source, encoding='utf-8')
+
+    def manifest(count, first='app.brc'):
+        config['sources'] = [{'module': name, 'path': f'{name}.brc'} for name in names[:count]]
+        config['sources'][0]['path'] = first
+        project.write_text(json.dumps(config), encoding='utf-8')
+
+    check = ['check', '--project', project]
+    manifest(16)
+    assert check_json(exe, check, 0, version=2) is None
+    assert check_json(exe, ['run', '--project', project], 0, value=42) is None
+    manifest(16, 'absent-first.brc')
+    assert check_json(exe, check, 7, version=2)['kind'] == 'input_io'
+    for count in (17, 32):
+        manifest(count, 'absent-first.brc')
+        assert check_json(exe, check, 3, version=2) == {
+            'kind': 'compile_limit', 'location': {'kind': 'none'},
+            'limit': {'kind': 'project_sources', 'maximum': 16, 'actual': count},
+        }
+        assert check_json(exe, check, 3) == {'kind': 'compile_limit', 'byte_offset': 0}
+        plain = invoke(exe, check, 3)
+        assert not plain.stdout and plain.stderr.strip() == (
+            f'browniec: compile_limit (project_sources, maximum=16, actual={count})'.encode())
+    manifest(33, 'absent-first.brc')
+    assert check_json(exe, check, 2, version=2)['kind'] == 'usage'
+    print('PASS: 16 project sources, detailed loader limit at 17 and 32, and format limit at 33')
+
+
 def check_project_input(exe, folder):
     assert b'[--input FILE|--stdin]' in invoke(exe, ['--help'], 0).stdout
     manifest = folder / 'binary-project.json'
@@ -1429,10 +1468,16 @@ def main():
     parser.add_argument('--stdin-deadline-only', action='store_true',
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
     parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog write comparisons')
+    parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
     adapter = settings.adapter_exe.resolve(strict=True) if settings.adapter_exe else None
     print(f'CLI SHA-256: {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+
+    if settings.project_source_limit_only:
+        with TemporaryDirectory(prefix='browniec-project-limit-') as temp:
+            check_project_source_limit(exe, Path(temp))
+        return
 
     if settings.catalog_diff_only:
         with TemporaryDirectory(prefix='browniec-catalog-') as temp:
@@ -1468,6 +1513,7 @@ def main():
         check_host_project_input(exe, project_host_check, project_host_run)
         check_host_project_output(exe, Path(temp) / 'host-output', adapter)
         check_project(exe, Path(temp))
+        check_project_source_limit(exe, Path(temp))
         check_project_input(exe, Path(temp))
         check_project_input_entry(exe, Path(temp))
         check_source_manifest(exe, Path(temp))

@@ -69,6 +69,9 @@ fn Result<ProjectInput,errors::Error> acquire(ref u8[] path){
     var anchored::Root root=open_manifest(path,ref mut data)?;
     let manifest::Project project=parse_manifest(ref root,bytes::view(ref data))?;
     if(manifest::requirements(ref project)!=0){return .err(errors::absent(11,0));}
+    let usize count=manifest::count(ref project);
+    let usize maximum=loader::maximum_sources();
+    if(count>maximum){return .err(errors::project_sources_limit(maximum,count));}
     let sources::Snapshot snapshot=switch(loader::load_from(ref project,ref mut root,sources::source_limit())){
         case .ok(v):{v}case .err(e):{return .err(errors::absent(acquisition_kind(e),0));}
     };

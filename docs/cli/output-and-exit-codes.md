@@ -212,6 +212,14 @@ requirements are unavailable (4), and failure to open or read the manifest or
 its declared files is an input I/O error (7). Source compilation and runtime
 failures use their existing error classes.
 
+The ordinary local loader accepts up to 16 source files. It rejects 17 through
+32 declared sources before opening any member file. The exit is 3 with
+`compile_limit`. Text includes `project_sources, maximum=16, actual=17` for
+a 17-source manifest, and JSON v2 includes
+`"limit":{"kind":"project_sources","maximum":16,"actual":17}` in the error.
+JSON v1 retains its existing field set. The manifest format still rejects
+33 sources as a configuration error.
+
 Configured checks accept text and both JSON versions. A successful check reports
 `checked` with profile `brownie.m2-reference/1` and no guest output.
 Configured runs accept both JSON versions. A successful publication includes

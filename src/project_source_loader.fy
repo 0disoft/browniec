@@ -8,9 +8,10 @@ import project_program as programs;
 
 pub enum Error { Limit; Acquisition; Binding; Compile; Deadline; }
 struct Members { u8[3840] names; usize[16] ends; usize used; usize count; }
+pub fn usize maximum_sources(){return 16;}
 fn Result<Members,Error> members(ref project::Project metadata,usize source_bytes){
     let usize count=project::count(metadata);
-    if(count==0 || count>16 || source_bytes>4096){return .err(.Limit);}
+    if(count==0 || count>maximum_sources() || source_bytes>4096){return .err(.Limit);}
     var u8[3840] names=[0;3840];var usize[16] ends=[0;16];var usize used=0;var usize i=0;
     while(i<count){
         let ref u8[] path=switch(project::path(metadata,i)){

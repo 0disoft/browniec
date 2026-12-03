@@ -24,6 +24,16 @@ pub fn u8 local_type_declaration(){return 2;}
 pub fn Error make(u8 kind, usize offset) {
     return Error{.kind=kind,.location=0,.expected=0,.actual=0,.related_low=0,.related_high=0,.declaration=parameter_declaration(),.offset=offset};
 }
+pub fn Error project_sources_limit(usize maximum,usize actual){
+    var Error error=absent(4,0);
+    let i64 upper=switch(num::i64_from_usize(maximum)){case .ok(n):{n}case .err(_):{return error;}};
+    let i64 count=switch(num::i64_from_usize(actual)){case .ok(n):{n}case .err(_):{return error;}};
+    let u8 limit=switch(num::u8_from_i64(upper)){case .ok(n):{n}case .err(_):{return error;}};
+    let u8 received=switch(num::u8_from_i64(count)){case .ok(n):{n}case .err(_):{return error;}};
+    error.expected=limit;error.actual=received;
+    return error;
+}
+pub fn bool has_project_sources_limit(Error error){return error.kind==4 && error.expected!=0;}
 pub fn Error argument_type(usize at,u8 expected,u8 actual,usize declaration){
     return scalar_type(at,expected,actual,declaration,parameter_declaration());
 }
