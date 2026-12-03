@@ -76,9 +76,10 @@ pub fn Table empty() {
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
-pub fn bool index_result(ref Table table,usize f){
-    return table.aggregate_projections[f]!=0 && table.return_records[f]==0 && table.return_lengths[f]==0;
-}
+// Record paths are dot-token byte offsets plus one. A dot after a borrow
+// operand cannot occur at byte zero, so one identifies an array projection.
+pub fn usize index_projection(){return 1;}
+pub fn bool index_result(ref Table table,usize f){return table.aggregate_projections[f]==index_projection();}
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){
     return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;

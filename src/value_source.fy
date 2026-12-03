@@ -326,7 +326,19 @@ fn Result<context::Value,errors::Error> element_argument(ref mut branches::Meter
         discard close_borrow_groups(meter,source,s,groups)?;
         named.access=name+1+if(writing){128}else{0};return .ok(named);
     }
-    if(look.kind!=91 || state.bindings[owner]==0 || (writing && !state.names.mutable[name])){return .err(wrong(at));}
+    if(state.bindings[owner]==0 || (writing && !state.names.mutable[name])){return .err(wrong(at));}
+    if(look.kind==46){
+        let usize record=(state.bindings[owner] as usize)-1;
+        var context::Value field=context::owned(values::type_id(unit,record),record);
+        *s=look;
+        field=record_projection_place(meter,source,s,unit,state,table,field,true)?;
+        while(s.kind==46){field=record_projection_place(meter,source,s,unit,state,table,field,false)?;}
+        discard close_borrow_groups(meter,source,s,groups)?;
+        if(field.exact!=exact){return .err(wrong(at));}
+        field.access=name+1+if(writing){128}else{0};
+        return .ok(field);
+    }
+    if(look.kind!=91){return .err(wrong(at));}
     let usize array=(state.bindings[owner] as usize)-1;
     let properties::Node node=context::catalog_node(unit,values::type_id(unit,array));
     if(node.kind!=2 || context::catalog_node(unit,exact).first!=node.first){return .err(wrong(at));}
@@ -502,8 +514,8 @@ fn Result<context::Value,errors::Error> returned_argument(ref mut branches::Mete
         var lexer::State cursor=scopes::state(source,ref table.context,path-1)?;
         discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
         // The returned field's type is derived again from the caller's slot.
-        if(alias.binding==64){alias.value=bindings::snapshot_projected(unit,state,alias.value,at,meter.deadline,ref mut meter.fuel)?;}
-        while(cursor.kind==46){alias=record_projection(meter,source,ref mut cursor,unit,state,table,alias)?;}
+        alias=record_projection_place(meter,source,ref mut cursor,unit,state,table,alias,true)?;
+        while(cursor.kind==46){alias=record_projection_place(meter,source,ref mut cursor,unit,state,table,alias,false)?;}
         if(alias.exact!=exact || !alias.typed){return .err(wrong(at));}
         meter.projections[alias.value]=branches::Projection{.parent=actual.value,.field=path,.index=0};
     }else if(!returned.nothing){return .err(wrong(at));}
@@ -1012,24 +1024,33 @@ fn Result<context::Value,errors::Error> record_literal(ref mut branches::Meter c
     discard lexer::punctuation_with_budget(source,s,125,deadline,ref mut compile_budget.fuel)?;
     return .ok(context::owned(exact,rec));
 }
-fn Result<context::Value,errors::Error> record_projection(ref mut branches::Meter compile_budget,ref u8[] source,
-    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,context::Value input){
+fn Result<context::Value,errors::Error> record_projection_place(ref mut branches::Meter compile_budget,ref u8[] source,
+    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
+    context::Value input,bool keep_record){
     let usize deadline=compile_budget.deadline;let usize at=s.begin;
-    let usize nominal=context::catalog_node(unit,input.exact).first as usize;
+    let properties::Node record=context::catalog_node(unit,input.exact);
+    if(record.kind!=3){return .err(wrong(at));}
+    let usize nominal=record.first as usize;
     discard lexer::punctuation_with_budget(source,s,46,deadline,ref mut compile_budget.fuel)?;
     let record_names::Location loc=locate_record(compile_budget,source,ref table.context,s.begin,s.end,nominal)?;
     let usize count=unit.catalog.records.fields[nominal] as usize;
     let usize field=record_field(compile_budget,source,ref table.context,s,loc.body,count)?;
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     let usize exact=field_type(compile_budget,unit,nominal*16+field,at)?;
-    let usize rec=context::as_value_with_budget(unit,state,input,at,deadline,ref mut compile_budget.fuel)?;
+    let usize rec=if(keep_record){input.value}else{context::as_value_with_budget(unit,state,input,at,deadline,ref mut compile_budget.fuel)?};
     let usize dst=ops::record_op(unit,state,135,exact,rec,0,context::byte(field),at,deadline,ref mut compile_budget.fuel)?;
-    discard bindings::drop_with_budget(unit,state,rec,at,deadline,ref mut compile_budget.fuel)?;
-    if(context::catalog_node(unit,exact).kind==1){
-        let usize reg=ops::scalar_read_with_budget(unit,state,dst,true,at,deadline,ref mut compile_budget.fuel)?;
-        return .ok(context::scalar(exact,reg));
-    }
+    if(!keep_record){discard bindings::drop_with_budget(unit,state,rec,at,deadline,ref mut compile_budget.fuel)?;}
     return .ok(context::owned(exact,dst));
+}
+fn Result<context::Value,errors::Error> record_projection(ref mut branches::Meter meter,ref u8[] source,
+    ref mut lexer::State s,ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,context::Value input){
+    let usize at=s.begin;
+    let context::Value field=record_projection_place(meter,source,s,unit,state,table,input,false)?;
+    if(context::catalog_node(unit,field.exact).kind==1){
+        let usize reg=ops::scalar_read_with_budget(unit,state,field.value,true,at,meter.deadline,ref mut meter.fuel)?;
+        return .ok(context::scalar(field.exact,reg));
+    }
+    return .ok(field);
 }
 fn Result<context::Value,errors::Error> array_literal(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,
     ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,

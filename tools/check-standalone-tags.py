@@ -79,6 +79,17 @@ def main():
                  'return if(n==1){a[1]+1}else{0};}')
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
                  'let Pair pair=Pair{.left=P{.x=42},.right=P{.x=0}};let ref P r=ref pair.left;return r.x;}')
+        accepted('struct P{i32 x;}fn i32 main(){let P p=P{.x=42};'
+                 'let ref i32 r=ref p.x;return r;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn void add(ref mut i32 x){x+=1;}'
+                 'fn i32 main(){var Pair p=Pair{.left=P{.x=39},.right=P{.x=7}};'
+                 'if(true){let ref mut i32 r=ref mut (p.left.x);r+=2;add(ref mut r);}return p.left.x;}')
+        accepted('struct P{i32 x;}fn ref i32 field(ref P p){return ref p.x;}'
+                 'fn i32 main(){let P p=P{.x=42};let ref i32 r=field(ref p);return r;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}'
+                 'fn ref mut i32 field(ref mut Pair p){return ref mut p.left.x;}'
+                 'fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=7}};'
+                 'if(true){let ref mut i32 r=field(ref mut p);r+=2;}return p.left.x;}')
         accepted('fn i32 main(){var i32[2] a=[40,2];'
                  'if(true){let ref mut i32 r=ref mut a[0];r+=2;}return a[0];}')
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
@@ -142,6 +153,7 @@ def main():
         for program, error in [
             ('fn void set(ref mut i32 a,ref i32 b){a=b;}fn i32 main(){'
              'var i32[2] a=[0,42];set(ref mut a[0],ref a[1]);return a[0];}', 'type'),
+            ('struct P{i32 x;}fn i32 main(){var P p=P{.x=42};let ref mut i32 r=ref mut p.x;return p.x;}', 'type'),
             ('struct Pair{P left;P right;}fn ref P left(ref Pair p){if(p.left.x==0){return ref p.left;}'
              'let Pair local=Pair{.left=P{.x=42},.right=P{.x=1}};return ref local.left;}fn i32 main(){return 0;}', 'type'),
             ('struct Pair{P left;P right;}fn ref mut P id(ref mut P p){return ref mut p;}'

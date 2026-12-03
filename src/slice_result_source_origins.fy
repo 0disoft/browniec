@@ -108,9 +108,9 @@ fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref function
                 if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p)) &&
                     lexer::equal(source[begin..end],source[t.param_begins[p]..t.param_ends[p]])){
                     if(scalar && probe.kind==91 && t.param_lengths[p]!=0 && t.param_types[p]==t.return_types[f]){
-                        return .ok(Projected{.origin=byte_input(row),.path=source.len+1});
+                        return .ok(Projected{.origin=byte_input(row),.path=functions::index_projection()});
                     }
-                    if(!scalar && probe.kind==46 && t.param_records[p]!=0){
+                    if(probe.kind==46 && t.param_records[p]!=0){
                         return .ok(Projected{.origin=byte_input(row),.path=probe.begin+1});
                     }
                 }
