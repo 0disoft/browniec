@@ -11,7 +11,7 @@ unsafe extern C fn void bc_cli_adapter_wait();
 unsafe extern C fn u32 bc_cli_adapter_reap();
 unsafe extern C fn u32 bc_cli_cancel_requested();
 
-pub fn Result<adapter::Route,errors::Error> read(usize argument,ref catalog::Catalog imports){
+pub fn Result<adapter::Route,errors::Error> read(usize argument,ref catalog::Catalog imports,u32[8] digest){
     var u8[2] raw=[0;2];
     let usize n=switch(process::arg(argument,ref mut raw)){
         case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
@@ -33,7 +33,7 @@ pub fn Result<adapter::Route,errors::Error> read(usize argument,ref catalog::Cat
     let usize length=switch(process::arg(argument+2,ref mut executable)){
         case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
     };
-    return switch(adapter::register(imports,index,ref revision[..size],ref executable[..length])){
+    return switch(adapter::register_bound(imports,index,ref revision[..size],ref executable[..length],digest)){
         case .ok(v):{.ok(v)}case .err(e):{.err(problem(e.status))}
     };
 }

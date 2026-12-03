@@ -25,13 +25,28 @@ pub fn usize executable_capacity(ref Route route){return bytes::capacity(ref rou
 
 pub fn Result<Route,adapter::Error> register(ref catalog::Catalog imports,usize import_id,
     ref u8[] revision,ref u8[] executable){
+    return register_route(imports,import_id,revision,executable,.none);
+}
+
+// Only the owner of this same immutable parsed Catalog supplies this digest.
+pub fn Result<Route,adapter::Error> register_bound(ref catalog::Catalog imports,usize import_id,
+    ref u8[] revision,ref u8[] executable,u32[8] digest){
+    return register_route(imports,import_id,revision,executable,.some(digest));
+}
+
+fn Result<Route,adapter::Error> register_route(ref catalog::Catalog imports,usize import_id,
+    ref u8[] revision,ref u8[] executable,Option<u32[8]> digest){
     let ref u8[] required=switch(catalog::adapter_revision(imports,import_id)){
         case .ok(v):{v}case .err(_):{return .err(adapter::unavailable());}
     };
     if(!bytes::equal(required,revision) || executable.len==0 || executable.len>4096){
         return .err(adapter::unavailable());
     }
-    let adapter::Route signature=switch(adapter::register(imports,import_id)){
+    let Result<adapter::Route,catalog::Error> registered=switch(digest){
+        case .some(words):{adapter::register_bound(imports,import_id,words)}
+        case .none:{adapter::register(imports,import_id)}
+    };
+    let adapter::Route signature=switch(registered){
         case .ok(v):{v}case .err(_):{return .err(adapter::unavailable());}
     };
     let bytes::Buffer path=switch(bytes::copy(executable)){

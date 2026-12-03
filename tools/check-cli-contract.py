@@ -334,12 +334,23 @@ def make_host_project(folder, *, bounded_transport=False):
 def check_process_adapter(exe, adapter, folder):
     check_args = make_host_check(folder)
     args = ['run', *check_args[1:], '--host-adapter', '0', 'v1', adapter]
-    _, project_run = make_host_project(folder / 'adapter-project')
+    _, project_run = make_host_project(folder / 'adapter-project', bounded_transport=True)
+    project_policy = project_run[project_run.index('--policy') + 1]
+    policy = json.loads(project_policy.read_bytes())
+    # This fixture tests registration. A real cold AppContainer launch took over five seconds.
+    policy['worker']['startup_ms'] = 8000
+    project_policy.write_text(json.dumps(policy), encoding='utf-8')
+    project_args = [*project_run[:-2], *args[-4:]]
+    isolated_args = [*project_args, '--isolated']
     assert b'--host-adapter ID REVISION EXE' in invoke(exe, ['--help'], 0).stdout
     with patch.dict(os.environ, {'BC_ENGINE_ADAPTER_FIXTURE': 'g'}):
         for version in (1, 2):
             assert check_json(exe, args, 0, version=version, value=77) is None
-        assert check_json(exe, [*project_run[:-2], *args[-4:]], 0, version=2, value=77) is None
+        assert check_json(exe, project_args, 0, version=2, value=77) is None
+        assert check_json(exe, isolated_args, 0, version=2, value=77,
+                          profile='brownie.m2-reference/1') is None
+        bad_revision = [*project_args[:-2], 'v2', adapter, '--isolated']
+        assert check_json(exe, bad_revision, 4, version=2)['kind'] == 'unavailable'
         for invalid in ([*args, '--host-replies', folder/'missing.json'], args[:-1],
                         [*check_args, *args[-4:]], [*args[:-3], '-1', 'v1', adapter]):
             invoke(exe, invalid, 2)
@@ -353,11 +364,14 @@ def check_process_adapter(exe, adapter, folder):
         run.write_text(json.dumps(original), encoding='utf-8')
     with patch.dict(os.environ, {'BC_ENGINE_ADAPTER_FIXTURE': 'x'}):
         assert check_json(exe, args, 4, version=2)['kind'] == 'unavailable'
+    with patch.dict(os.environ, {'BC_ENGINE_ADAPTER_FIXTURE': 'b'}):
+        for route in (args, project_args, isolated_args):
+            assert check_json(exe, route, 4, version=2)['kind'] == 'unavailable'
     with patch.dict(os.environ, {'BC_ENGINE_ADAPTER_FIXTURE': 's'}):
         run.write_text(json.dumps(original | {'limits': original['limits'] | {'deadline_ms': 150}}),
                        encoding='utf-8')
         assert check_json(exe, args, 5, version=2)['kind'] == 'deadline'
-    print('PASS: Windows process adapter for source and project, revision and authority, crossed reply and expiry')
+    print('PASS: Windows process adapters for source and both project routes, revision, authority, reply binding and expiry')
 
 
 def check_host_project(exe, check_args, run_args):

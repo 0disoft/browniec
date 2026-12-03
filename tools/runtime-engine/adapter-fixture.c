@@ -38,6 +38,7 @@ int main(void) {
     reply[4] = 1;
     reply[28] = sizeof(answer);
     if (mode[0] == L'x') reply[8] ^= 1;
+    if (mode[0] == L'b') reply[32] ^= 1;
     DWORD first = mode[0] == L's' ? 65 : sizeof(reply);
     DWORD done;
     if (!WriteFile(output, reply, first, &done, NULL) || done != first) return 13;

@@ -48,7 +48,7 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
         }
     }else{.none};
     let Option<adapters::Route> executable=if(adapter_arg!=0){
-        switch(child::read(adapter_arg,ref imports)){
+        switch(child::read(adapter_arg,ref imports,digest)){
             case .ok(v):{.some(v)}case .err(e):{return failure(format,true,e);}
         }
     }else{.none};

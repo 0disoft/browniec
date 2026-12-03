@@ -207,7 +207,7 @@ fn i32 configured_project(ref u8[] path,render::Format format,bool run,binary::S
 
 @effects(console,filesystem)
 fn i32 process_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[] policy_bytes,
-    ref u8[] run_bytes,ref u8[] raw,ref runs::RunConfig run,ref catalog::Catalog imports,HostSelection routes){
+    ref u8[] run_bytes,ref u8[] raw,ref runs::RunConfig run,ref catalog::Catalog imports,u32[8] digest,HostSelection routes){
     let usize count=routes.adapter_count;
     var vec::Vec<procs::Route> registered=vec::empty<procs::Route>();
     let usize slots=switch(vec::reserve<procs::Route>(ref mut registered,count)){
@@ -216,7 +216,7 @@ fn i32 process_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
     var bool[64] used=[false;64];
     var usize i=0;
     while(i<count){
-        let procs::Route route=switch(child::read(routes.adapter_arg+3*i,imports)){
+        let procs::Route route=switch(child::read(routes.adapter_arg+3*i,imports,digest)){
             case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
         };
         let usize id=adapters::route_id(procs::signature(ref route));
@@ -256,12 +256,12 @@ fn i32 catalog_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
         return acquire(path,selected,runs::module_name(ref run),runs::function_name(ref run),
             worker,policy_bytes,run_bytes,raw,.some(ref run),.none,null,0);
     }
-    if(routes.adapter_arg!=0){
-        return process_project(path,selected,worker,policy_bytes,run_bytes,raw,ref run,ref imports,routes);
-    }
     let u32[8] digest=switch(catalog::digest(ref imports)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,configuration::catalog_failure(e));}
     };
+    if(routes.adapter_arg!=0){
+        return process_project(path,selected,worker,policy_bytes,run_bytes,raw,ref run,ref imports,digest,routes);
+    }
     let replies::Replies responses=switch(replies::read(routes.reply_arg,ref imports,digest)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
     };
