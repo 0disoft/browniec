@@ -180,7 +180,10 @@ pub fn Result<bool,errors::Error> tail_expression_raw(ref u8[] source,ref lexer:
     }return .ok(false);
 }
 
-pub struct Join { usize exact; usize destination; bool have; usize access; usize root; }
+pub struct Join {
+    usize exact; usize destination; bool have; usize access; usize root;
+    usize borrow; usize scope; usize parent; usize field; usize selector;
+}
 
 pub fn u8 opcode(u8 kind){
     return if(kind==134){31}else if(kind==135){32}else if(kind==38){28}else if(kind==94){29}else if(kind==124){30}
@@ -260,7 +263,8 @@ pub fn Result<bool,errors::Error> condition_has_block(ref u8[] source,ref lexer:
     return .ok(false);
 }
 
-pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false,.access=0,.root=64};}
+pub fn Join joining(usize exact){return Join{.exact=exact,.destination=128,.have=false,.access=0,.root=64,
+    .borrow=0,.scope=0,.parent=16,.field=0,.selector=128};}
 
 pub fn Result<usize,errors::Error> publish(ref mut values::Program unit,ref mut bindings::State state,
     ref mut Join output,Value value,usize at,usize deadline,ref mut usize fuel){

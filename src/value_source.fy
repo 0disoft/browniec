@@ -321,7 +321,7 @@ fn Result<context::Value,errors::Error> element_argument(ref mut branches::Meter
     discard allow_access(meter.aggregate_results,meter.deadline,state,name,writing,at,ref mut meter.fuel)?;
     let usize owner=loan_owner(state,name);
     var lexer::State look=lexer::snapshot(s);discard lexer::next_with_budget(source,ref mut look,meter.deadline,ref mut meter.fuel)?;
-    if(look.kind==44 || look.kind==41 || look.kind==59){
+    if(look.kind==44 || look.kind==41 || look.kind==59 || look.kind==125){
         if(writing && (!state.names.mutable[name] || state.bindings[owner]==0)){return .err(wrong(at));}
         var context::Value named=expression(meter,source,s,unit,state,table,plan,paths,flow,exact,1,depth,staged)?;
         discard close_borrow_groups(meter,source,s,groups)?;
@@ -505,32 +505,40 @@ fn Result<context::Value,errors::Error> returned_argument(ref mut branches::Mete
     let usize path=table.aggregate_projections[target];
     let usize exact=plan.results[target]-1;
     var context::Value alias=actual;
-    if(signatures::index_result(table,target)){
-        if(returned.nothing || returned.typed){return .err(wrong(at));}
-        let u8 tag=context::catalog_node(unit,exact).first;
-        let usize reg=ops::array_read(unit,state,actual.value,returned.value,tag,at,meter.deadline,ref mut meter.fuel)?;
-        let usize slot=ops::scalar_value_with_budget(unit,state,reg,exact,at,meter.deadline,ref mut meter.fuel)?;
-        meter.projections[slot]=branches::Projection{.parent=actual.value,.field=0,.index=returned.value};
-        alias=context::owned(exact,slot);
-    }else if(path==signatures::field_selection()){
-        if(returned.nothing || returned.typed){return .err(wrong(at));}
-        let usize slot=bindings::allocate_with_budget(unit,state,exact,at,meter.deadline,ref mut meter.fuel)?;
-        discard selected_record_field(meter,unit,state,actual.value,slot,returned.value,false,at)?;
-        meter.projections[slot]=branches::Projection{.parent=actual.value,.field=path,.index=returned.value};
-        alias=context::owned(exact,slot);
-    }else if(path!=0){
-        if(!returned.nothing){return .err(wrong(at));}
-        var lexer::State cursor=scopes::state(source,ref table.context,path-1)?;
-        discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
-        // The returned field's type is derived again from the caller's slot.
-        alias=record_projection_place(meter,source,ref mut cursor,unit,state,table,alias,true)?;
-        while(cursor.kind==46){alias=record_projection_place(meter,source,ref mut cursor,unit,state,table,alias,false)?;}
-        if(alias.exact!=exact || !alias.typed){return .err(wrong(at));}
-        meter.projections[alias.value]=branches::Projection{.parent=actual.value,.field=path,.index=0};
+    if(path!=0){
+        let bool selector=signatures::selector_result(table,target);
+        if(returned.nothing==selector || returned.typed){return .err(wrong(at));}
+        alias=materialize_projection(meter,source,unit,state,table,actual.value,path,returned.value,exact,at)?;
     }else if(!returned.nothing){return .err(wrong(at));}
     alias.access=name+1+if(origin>=128){128}else{0};
     return .ok(alias);
 }
+fn Result<context::Value,errors::Error> materialize_projection(ref mut branches::Meter meter,ref u8[] source,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,usize parent,
+    usize path,usize selector,usize exact,usize at){
+    var usize slot=16;var usize field=path;var usize index=0;
+    if(path==signatures::index_projection()){
+        let u8 tag=context::catalog_node(unit,exact).first;
+        let usize reg=ops::array_read(unit,state,parent,selector,tag,at,meter.deadline,ref mut meter.fuel)?;
+        slot=ops::scalar_value_with_budget(unit,state,reg,exact,at,meter.deadline,ref mut meter.fuel)?;
+        field=0;index=selector;
+    }else if(path==signatures::field_selection()){
+        slot=bindings::allocate_with_budget(unit,state,exact,at,meter.deadline,ref mut meter.fuel)?;
+        discard selected_record_field(meter,unit,state,parent,slot,selector,false,at)?;
+        index=selector;
+    }else{
+        var lexer::State cursor=scopes::state(source,ref table.context,path-1)?;
+        discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+        let context::Value lender=context::owned(values::type_id(unit,parent),parent);
+        var context::Value field_value=record_projection_place(meter,source,ref mut cursor,unit,state,table,lender,true)?;
+        while(cursor.kind==46){field_value=record_projection_place(meter,source,ref mut cursor,unit,state,table,field_value,false)?;}
+        if(field_value.exact!=exact){return .err(wrong(at));}
+        slot=field_value.value;
+    }
+    meter.projections[slot]=branches::Projection{.parent=parent,.field=field,.index=index};
+    return .ok(context::owned(exact,slot));
+}
+
 fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     if(target>=table.count){return .err(wrong(at));}
@@ -1262,6 +1270,82 @@ fn Result<context::Value,errors::Error> local_borrow(ref mut branches::Meter met
     value.access=name+1+if(writing){128}else{0};
     return .ok(value);
 }
+fn context::Join loan_join(usize exact,usize borrow,usize scope){
+    var context::Join result=context::joining(exact);result.borrow=borrow;result.scope=scope;return result;
+}
+fn Result<usize,errors::Error> joined_projection_kind(ref mut branches::Meter meter,ref u8[] source,
+    ref signatures::Table table,usize field){
+    if(field==0){return .ok(signatures::index_projection());}
+    if(field==signatures::field_selection()){return .ok(field);}
+    var lexer::State cursor=scopes::state(source,ref table.context,field-1)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    discard lexer::punctuation_with_budget(source,ref mut cursor,46,meter.deadline,ref mut meter.fuel)?;
+    discard lexer::next_with_budget(source,ref mut cursor,meter.deadline,ref mut meter.fuel)?;
+    return .ok(if(cursor.kind==46){field}else{signatures::field_selection()});
+}
+fn Result<usize,errors::Error> publish_loan_arm(ref mut branches::Meter meter,ref u8[] source,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,
+    ref mut context::Join output,context::Value input,usize at){
+    var context::Value value=input;
+    var usize name=access_name(value);
+    let bool writing=output.borrow==2;
+    if(!value.typed || value.exact!=output.exact || name>=state.names.count ||
+        (value.access==0 && loan_parent(state,name)>=name) ||
+        (writing && (!state.names.mutable[name] || (value.access!=0 && value.access<128)))){return .err(wrong(at));}
+    while(name>=output.scope){
+        let usize owner=loan_parent(state,name);
+        if(owner>=name){return .err(wrong(at));}
+        name=owner;
+    }
+    let usize access=name+1+if(writing){128}else{0};
+    let branches::Projection place=meter.projections[value.value];
+    if(place.parent>=value.value){
+        if(output.parent<16){return .err(wrong(at));}
+        value.access=access;
+        return context::publish(unit,state,output,value,at,meter.deadline,ref mut meter.fuel);
+    }
+    let usize lender=state.bindings[loan_owner(state,name)] as usize;
+    if(lender==0 || place.parent!=lender-1){return .err(wrong(at));}
+    let usize kind=joined_projection_kind(meter,source,table,place.field)?;
+    if(output.have){
+        if(output.access!=access || output.parent!=place.parent ||
+            !signatures::same_field_path(source,ref table.context,output.field,kind,meter.deadline,ref mut meter.fuel)?){
+            return .err(wrong(at));
+        }
+    }else{
+        output.have=true;output.access=access;output.parent=place.parent;output.field=kind;
+        if(kind<=signatures::field_selection()){output.selector=ir::slot(ref mut unit.body,12,at)?;}
+    }
+    if(output.selector<128){
+        let usize selected=if(kind==signatures::index_projection()){place.index}
+            else{field_selector(meter,source,unit,table,place,value.exact,at)?};
+        discard ir::raw(ref mut unit.body,18,output.selector,selected,0,at)?;
+    }
+    if(value.binding==64){discard bindings::drop_with_budget(unit,state,value.value,at,meter.deadline,ref mut meter.fuel)?;}
+    return .ok(0);
+}
+fn Result<context::Value,errors::Error> loan_initializer(ref mut branches::Meter meter,ref u8[] source,ref mut lexer::State s,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,
+    ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize borrow,usize depth,bool staged){
+    if(word(source,s,b"ref")){return local_borrow(meter,source,s,unit,state,table,plan,paths,flow,exact,borrow==2,staged);}
+    let bool conditional=word(source,s,b"if");
+    if(!conditional && !word(source,s,b"switch")){
+        return expression(meter,source,s,unit,state,table,plan,paths,flow,exact,1,depth,staged);
+    }
+    let usize at=s.begin;
+    var context::Join output=loan_join(exact,borrow,state.names.count);
+    let usize f=function_id(state);
+    let bool terminal=if(conditional){
+        conditional_paths(meter,source,s,unit,state,table,plan,paths,flow,depth,ref mut output,true,staged,false,256)?
+    }else{selection_paths(meter,source,s,unit,state,table,plan,paths,flow,f,depth,ref mut output,true,staged,false)?};
+    if(terminal){return .ok(context::bottom());}
+    if(output.parent==16){return context::joined(unit,state,ref output,at,meter.deadline,ref mut meter.fuel);}
+    let usize selector=if(output.selector<128){ir::emit(ref mut unit.body,17,output.selector,0,at)?}else{0};
+    var context::Value result=materialize_projection(meter,source,unit,state,table,output.parent,output.field,selector,exact,at)?;
+    result.access=output.access;
+    return .ok(result);
+}
+
 // Declaration result 64 means the initializer has no continuing edge. No name
 // or initialized destination is created on that path.
 fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
@@ -1295,8 +1379,8 @@ fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budge
     if(name_work::local_metered(source,ref state.names,begin,end,deadline,ref mut compile_budget.fuel)?!=64){return .err(wrong(begin));}
     discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;
     discard lexer::punctuation_with_budget(source,s,61,deadline,ref mut compile_budget.fuel)?;
-    let context::Value value=if(borrow!=0 && word(source,s,b"ref")){
-        local_borrow(compile_budget,source,s,unit,state,table,plan,paths,flow,type,borrow==2,staged)?
+    let context::Value value=if(borrow!=0){
+        loan_initializer(compile_budget,source,s,unit,state,table,plan,paths,flow,type,borrow,0,staged)?
     }else{expression(compile_budget,source,s,unit,state,table,plan,paths,flow,type,1,0,staged)?};
     discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
     if(value.bottom){return .ok(64);}
@@ -1496,7 +1580,7 @@ fn Result<usize,errors::Error> save_control_entry(ref mut branches::Meter compil
 
 fn Result<bool,errors::Error> check_dead_if_arms(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
-    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,usize exact,bool yields,bool staged,usize at){
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize depth,ref context::Join template,bool yields,bool staged,usize at){
     var vec::Vec<values::Program> code=vec::empty<values::Program>();
     var vec::Vec<looping::State> loops=vec::empty<looping::State>();
     let usize parent_working=compile_budget.working;
@@ -1507,7 +1591,7 @@ fn Result<bool,errors::Error> check_dead_if_arms(ref mut branches::Meter compile
     discard bindings::admit_snapshot_copy(at,compile_budget.deadline,ref mut compile_budget.fuel)?;
     var bindings::State candidate_state=*state;
     discard branches::select_with_budget(candidate,ref mut candidate_state,saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;
-    var context::Join output=context::joining(exact);
+    var context::Join output=loan_join(template.exact,template.borrow,template.scope);
     let usize test=ir::boolean(ref mut candidate.body,true,at)?;
     let Result<bool,errors::Error> result=conditional_paths(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,
         ref mut fork_paths,candidate_flow,depth,ref mut output,yields,staged,false,test);
@@ -1530,7 +1614,7 @@ fn Result<bool,errors::Error> conditional_paths(ref mut branches::Meter compile_
         let context::Value condition=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,if(yields){depth+1}else{0},staged)?;
         if(condition.bottom){
             discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
-            discard check_dead_if_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth,output.exact,yields,staged,at)?;
+            discard check_dead_if_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,depth,output,yields,staged,at)?;
             if(diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             compile_budget.working=parent;
             return .ok(true);
@@ -1649,7 +1733,7 @@ fn Result<bool,errors::Error> selection_paths(ref mut branches::Meter compile_bu
     let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,0,staged)?;
     if(value.bottom){
         discard lexer::punctuation_with_budget(source,s,41,deadline,ref mut compile_budget.fuel)?;
-        discard check_dead_switch_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output.exact,yields,staged)?;
+        discard check_dead_switch_arms(compile_budget,source,s,unit,state,table,plan,paths,flow,ref saved,f,depth,value.exact,output,yields,staged)?;
         if(diagnose_tail && has_statement_tail(s)){discard branches::select_with_budget(unit,state,ref saved,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
         compile_budget.working=parent;
         return .ok(true);
@@ -1700,7 +1784,7 @@ fn Result<bool,errors::Error> dead_switch_is_option(ref u8[] source,ref lexer::S
 
 fn Result<bool,errors::Error> check_dead_switch_arms(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref values::Program unit,
     ref bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref vec::Vec<bindings::Snapshot> paths,
-    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize f,usize depth,usize subject_type,usize exact,bool yields,bool staged){
+    ref looping::State flow,ref vec::Vec<bindings::Snapshot> saved,usize f,usize depth,usize subject_type,ref context::Join template,bool yields,bool staged){
     let usize deadline=compile_budget.deadline;
     let usize at=s.begin;
     discard lexer::punctuation_with_budget(source,s,123,deadline,ref mut compile_budget.fuel)?;
@@ -1727,7 +1811,7 @@ fn Result<bool,errors::Error> check_dead_switch_arms(ref mut branches::Meter com
     }
     let usize subject=bindings::allocate_with_budget(candidate,ref mut candidate_state,type,at,deadline,ref mut compile_budget.fuel)?;
     discard bindings::initialize_with_budget(candidate,ref mut candidate_state,subject,at,deadline,ref mut compile_budget.fuel)?;
-    var context::Join output=context::joining(exact);
+    var context::Join output=loan_join(template.exact,template.borrow,template.scope);
     let Result<bool,errors::Error> result=selection_arms(compile_budget,source,s,candidate,ref mut candidate_state,table,plan,ref mut fork_paths,candidate_flow,
         f,depth,subject,ref mut output,yields,staged,false,unknown,at);
     compile_budget.working=parent_working;
@@ -2004,14 +2088,18 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
         terminal=value.bottom;
         if(!terminal){discard context::discard_value_with_budget(unit,state,value,at,deadline,ref mut compile_budget.fuel)?;}
     }else{
-        let usize exact=if(yields && context::tail_expression(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?){output.exact}else{64};
-        let context::Value value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?;
+        let bool tail=yields && context::tail_expression(source,s,compile_budget.deadline,ref mut compile_budget.fuel)?;
+        let usize exact=if(tail){output.exact}else{64};
+        let context::Value value=if(tail && output.borrow!=0){
+            loan_initializer(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,output.borrow,depth+1,staged)?
+        }else{expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,if(yields){depth+1}else{0},staged)?};
         terminal=value.bottom;
         if(terminal){
             if(s.kind==59){discard lexer::next_with_budget(source,s,deadline,ref mut compile_budget.fuel)?;}
         }else{
             if(yields && s.kind==125 && !value.nothing){
-                discard context::publish(unit,state,output,value,at,deadline,ref mut compile_budget.fuel)?;
+                if(output.borrow!=0){discard publish_loan_arm(compile_budget,source,unit,state,table,output,value,at)?;}
+                else{discard context::publish(unit,state,output,value,at,deadline,ref mut compile_budget.fuel)?;}
                 compile_budget.working=parent;
                 return .ok(walk::outcome(false,true));
             }
