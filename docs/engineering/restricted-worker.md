@@ -2096,3 +2096,37 @@ The same development executable passed on rerun, and the optimized profile
 passed with the same limits. Local receipts:
 `build/runtime-engine/20261203T043513105650Z/receipt.json` and
 `build/runtime-engine/20261203T043732158101Z/receipt.json`.
+
+### Startup phase timings
+
+`BROWNIE_WORKER_STARTUP_TIMING=1` reports pipe and event preparation, the full
+suspended-process preparation, its `CreateProcessW` call, and the wait after
+resume for the worker's `READY` frame. Times are in microseconds. The `resumed`
+and `ready` fields identify which checkpoints the broker observed. Deadline
+diagnostics include the same timings if the broker was reached. The
+configured-project check's `--startup-metrics` option also verifies that
+enabling the report preserves the normal JSON result.
+
+On Windows x64 the configured project returned 42 under its normal policy.
+Pipe and event setup took 198 µs, `CreateProcessW` took 472,823 µs, and the
+worker's `READY` arrived 27,172 µs after resume. The temporary 1 ms startup
+probe spent 211 µs on pipe and event setup and 465,365 µs in `CreateProcessW`.
+The child was still suspended when the broker observed expiry. Both runs kept
+identical JSON with and without tracing.
+
+The Engine harness's `--adapter-diagnostics` records pipe setup,
+`CreateProcessW`, the wait for the entire request write and the wait for the
+reply header. The last two intervals accrue up to the stop when their
+checkpoint is missing. The `sent` and `header_ready` flags distinguish
+completed intervals from such partial observations.
+
+The development Engine hit its real 1,000 ms request deadline while the
+adapter was still in `SEND`. Pipe setup took 852 µs and `CreateProcessW`
+took 2,774,267 µs. The child was active when the Engine stopped the adapter,
+and the request had transferred zero bytes. The detailed observation is in
+`build/runtime-engine/20261203T051347535277Z/receipt.json`. Re-running the
+same executable with the same limits passed. Its successful round trip
+spent 5,960 µs in `CreateProcessW` and 35,224 µs waiting for the reply header.
+The optimized profile passed with 54,794 µs in `CreateProcessW` and 38,285 µs
+waiting for the reply header. Its local receipt is
+`build/runtime-engine/20261203T051545678466Z/receipt.json`.

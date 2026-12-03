@@ -21,6 +21,12 @@ DWORD bc_restricted_worker_prepare(bc_restricted_worker *worker,
     const wchar_t *application, wchar_t *command_line, const wchar_t *directory,
     PSID profile, HANDLE child[3], SIZE_T commit_bytes, DWORD user_cpu_ms);
 
+/* Optional CreateProcessW duration in monotonic 100 ns ticks. */
+DWORD bc_restricted_worker_prepare_measured(bc_restricted_worker *worker,
+    const wchar_t *application, wchar_t *command_line, const wchar_t *directory,
+    PSID profile, HANDLE child[3], SIZE_T commit_bytes, DWORD user_cpu_ms,
+    ULONGLONG *process_ticks);
+
 /* Fail closed if the worker was not suspended exactly once. */
 DWORD bc_restricted_worker_resume(bc_restricted_worker *worker);
 

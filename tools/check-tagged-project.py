@@ -12,6 +12,7 @@ def main():
     parser.add_argument('--exe', type=Path, required=True)
     parser.add_argument('--isolated', action='store_true')
     parser.add_argument('--deadline-probe', action='store_true', help='Verify opt-in worker deadline diagnostics')
+    parser.add_argument('--startup-metrics', action='store_true', help='Measure Windows worker startup with the normal policy')
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     with TemporaryDirectory(dir=Path(__file__).resolve().parents[1] / 'build') as directory:
@@ -70,6 +71,8 @@ def main():
             data.write_bytes(raw)
             assert invoke('run', 0, '--input', str(data), '--fuel', '16000000')['return_i32'] == expected
         check_policy(root, data, invoke, args.isolated, caller, library)
+        if args.startup_metrics:
+            check_startup_timing(exe, root, manifest, data)
         if args.deadline_probe:
             check_deadline_trace(exe, root, manifest, app)
         print('PASS: qualified Result, named byte entry, both variants and configured limits')
@@ -158,6 +161,33 @@ def check_policy(root, data, invoke, isolated, caller, library):
     assert configured == control, (configured, control)
 
 
+def worker_startup_metrics(stderr):
+    prefix = b'browniec worker startup '
+    line, = (line for line in stderr.splitlines() if line.startswith(prefix))
+    fields = dict(item.split('=', 1) for item in line[len(prefix):].decode().split())
+    assert set(fields) == {'pipes_us', 'prepare_us', 'create_process_us', 'ready_wait_us', 'resumed', 'ready'}, fields
+    metrics = {key: int(value) for key, value in fields.items()}
+    assert metrics['prepare_us'] >= metrics['create_process_us'] >= 0, metrics
+    return metrics
+
+
+def check_startup_timing(exe, root, manifest, data):
+    args = [exe, 'run', '--project', manifest, '--policy', root / 'policy.json',
+            '--run', root / 'run.json', '--input', data, '--isolated', '--json-v2']
+    data.write_bytes(bytes([1]))
+    env = os.environ.copy()
+    env.pop('BROWNIE_WORKER_DIAGNOSTICS', None)
+    env.pop('BROWNIE_WORKER_STARTUP_TIMING', None)
+    quiet = subprocess.run(args, capture_output=True, timeout=30, env=env)
+    env['BROWNIE_WORKER_STARTUP_TIMING'] = '1'
+    traced = subprocess.run(args, capture_output=True, timeout=30, env=env)
+    assert quiet.returncode == traced.returncode == 0 and not quiet.stderr, (quiet, traced)
+    assert quiet.stdout == traced.stdout and json.loads(traced.stdout)['return_i32'] == 42, (quiet, traced)
+    metrics = worker_startup_metrics(traced.stderr)
+    assert metrics['resumed'] == metrics['ready'] == 1, metrics
+    print(traced.stderr.decode().strip())
+
+
 def check_deadline_trace(exe, root, manifest, app):
     policy_path = root / 'policy.json'
     policy = json.loads(policy_path.read_bytes())
@@ -168,6 +198,7 @@ def check_deadline_trace(exe, root, manifest, app):
             '--run', root / 'run.json', '--isolated', '--json-v2']
     env = os.environ.copy()
     env.pop('BROWNIE_WORKER_DIAGNOSTICS', None)
+    env.pop('BROWNIE_WORKER_STARTUP_TIMING', None)
     quiet = subprocess.run(args, capture_output=True, timeout=30, env=env)
     env['BROWNIE_WORKER_DIAGNOSTICS'] = '1'
     traced = subprocess.run(args, capture_output=True, timeout=30, env=env)
@@ -175,6 +206,7 @@ def check_deadline_trace(exe, root, manifest, app):
     assert not quiet.stderr and quiet.stdout == traced.stdout, (quiet, traced)
     assert json.loads(traced.stdout)['error']['kind'] == 'deadline', traced
     assert traced.stderr.startswith(b'browniec worker deadline stage='), traced
+    assert worker_startup_metrics(traced.stderr)['ready'] == 0, traced
     print(traced.stderr.decode().strip())
 
 

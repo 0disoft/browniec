@@ -441,7 +441,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'release', 'all'], default='all')
     parser.add_argument('--fairyc-repository', type=Path)
-    parser.add_argument('--adapter-diagnostics', action='store_true', help='Record native adapter cancellation and failure phases in the receipt')
+    parser.add_argument('--adapter-diagnostics', action='store_true', help='Record native adapter startup timings in the receipt')
     args = parser.parse_args()
     need(os.name == 'nt', 'Windows native execution required')
     need(not any(k.upper() in {'CL', '_CL_', 'LINK'} for k in os.environ),
@@ -735,6 +735,9 @@ def main():
             need(native_stderr == b'' or (args.adapter_diagnostics and all(
                 line.startswith(b'browniec adapter ') for line in native_stderr.splitlines()
             )), 'Unexpected native stderr')
+            if args.adapter_diagnostics:
+                need(any(b'state=2 ' in line and b'create_process_us=' in line and b'header_ready=1' in line
+                         for line in native_stderr.splitlines()), 'Expected a timed native adapter round trip')
             metrics_raw = (output / 'control-metrics.json').read_bytes()
             metrics = json.loads(metrics_raw)
             fixed = metrics['compileEntryBytes'] + metrics['compileWorkBytes']

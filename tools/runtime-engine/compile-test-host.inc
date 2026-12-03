@@ -636,7 +636,7 @@ uint32_t bc_runtime_engine_test_origin_binding_range(const void *raw){
     if(!candidate->f_4.f_6.f_5 || candidate->f_4.f_6.f_6.f_6.f_1!=2 ||
         !candidate->f_4.f_6.f_6.f_6.f_2)return 0;
     const uint8_t target=candidate->f_4.f_6.f_6.f_5.f_3;
-    const uintptr_t visible=candidate->f_4.f_6.f_6.f_1.f_4;
+    const uintptr_t visible=candidate->f_4.f_6.f_6.f_1.f_5;
     if(target==4){assert(visible==1);return 1;}
     if(target==5){assert(visible==2);return 2;}
     return 0;

@@ -118,6 +118,10 @@ typedef struct bc_worker_broker {
     bc_worker_broker_phase phase;
 } bc_worker_broker;
 
+typedef struct bc_worker_startup_times {
+    ULONGLONG pipes_ticks, prepare_ticks, process_ticks, resumed_at, ready_at;
+} bc_worker_startup_times;
+
 typedef struct bc_worker_broker_run {
     bc_worker_broker_budget *budget;
     const wchar_t *application;
@@ -140,6 +144,7 @@ typedef struct bc_worker_broker_run {
     size_t expectation_bytes;
     bc_worker_broker_host host;
     const bc_worker_host_adapter *adapter;
+    bc_worker_startup_times *startup_times;
 } bc_worker_broker_run;
 
 /* One START/RESULT session with optional sequential host exchanges. Serialize calls and start from a zeroed owner

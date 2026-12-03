@@ -158,18 +158,27 @@ DWORD bc_worker_broker_start(bc_worker_broker *b, const bc_worker_broker_run *ru
         b->host.reply = b->host_staging + host.request_capacity;
     }
     b->adapter = adapter;
+    bc_worker_startup_times *timing = run->startup_times;
+    const uint64_t pipes_start = timing ? now_ticks() : 0;
     DWORD status = bc_worker_io_open(&b->io);
     if (!status) status = bc_worker_io_open(&b->cancel_io);
     if (!status) status = bc_worker_pipes_open(&b->pipes);
+    if (timing) timing->pipes_ticks = now_ticks() - pipes_start;
     if (!status) {
         const bc_worker_frame hello = header(b, BC_WORKER_HELLO, 1, 0);
         if (!bc_worker_tx_begin(&b->tx, &hello, NULL)) status = ERROR_INVALID_DATA;
     }
-    if (!status) status = bc_restricted_worker_prepare(&b->worker, run->application,
-        run->command_line, run->directory, run->profile, b->pipes.child, run->commit_bytes, run->cpu_ms);
+    if (!status) {
+        const uint64_t prepare_start = timing ? now_ticks() : 0;
+        status = bc_restricted_worker_prepare_measured(&b->worker, run->application,
+            run->command_line, run->directory, run->profile, b->pipes.child, run->commit_bytes,
+            run->cpu_ms, timing ? &timing->process_ticks : NULL);
+        if (timing) timing->prepare_ticks = now_ticks() - prepare_start;
+    }
     bc_worker_pipes_close_child(&b->pipes);
     if (!status) status = phase_live(b, now_ticks()) ?
         bc_restricted_worker_resume(&b->worker) : ERROR_TIMEOUT;
+    if (!status && timing) timing->resumed_at = now_ticks();
     if (status) {
         bc_worker_gate_io_error(&b->gate, now_ticks());
         bc_worker_broker_close(b);

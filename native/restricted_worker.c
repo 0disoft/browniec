@@ -3,6 +3,8 @@
 #include <stdlib.h>
 #include <wchar.h>
 
+#pragma comment(lib, "mincore.lib")
+
 static BOOL absolute_drive_path(const wchar_t *path) {
     if (!path || !path[0] || path[1] != L':' || path[2] != L'\\') return FALSE;
     wchar_t drive = path[0] | 32;
@@ -64,7 +66,7 @@ SIZE_T bc_restricted_worker_launch_heap_bytes(void) {
 
 static DWORD create_suspended(HANDLE job, PSID sid, HANDLE child[3],
     const wchar_t *application, wchar_t *command_line, const wchar_t *directory,
-    PROCESS_INFORMATION *process) {
+    PROCESS_INFORMATION *process, ULONGLONG *process_ticks) {
     wchar_t environment[8192];
     DWORD error = worker_environment(environment, _countof(environment));
     if (error) return error;
@@ -87,11 +89,21 @@ static DWORD create_suspended(HANDLE job, PSID sid, HANDLE child[3],
         !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
             child, 3 * sizeof(*child), NULL, NULL) ||
         !UpdateProcThreadAttribute(attrs, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-            &job, sizeof(job), NULL, NULL) ||
-        !CreateProcessW(application, command_line, NULL, NULL, TRUE,
+            &job, sizeof(job), NULL, NULL)) {
+        error = GetLastError();
+    } else {
+        ULONGLONG first = 0;
+        if (process_ticks) QueryInterruptTimePrecise(&first);
+        if (!CreateProcessW(application, command_line, NULL, NULL, TRUE,
             EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW |
             CREATE_UNICODE_ENVIRONMENT, environment, directory, &startup.StartupInfo, process))
-        error = GetLastError();
+            error = GetLastError();
+        if (process_ticks) {
+            ULONGLONG last;
+            QueryInterruptTimePrecise(&last);
+            *process_ticks = last - first;
+        }
+    }
     if (initialized) DeleteProcThreadAttributeList(attrs);
     HeapFree(GetProcessHeap(), 0, attrs);
     return error;
@@ -117,9 +129,11 @@ static BOOL verify_token(HANDLE process, PSID expected) {
     return valid;
 }
 
-DWORD bc_restricted_worker_prepare(bc_restricted_worker *worker,
+DWORD bc_restricted_worker_prepare_measured(bc_restricted_worker *worker,
     const wchar_t *application, wchar_t *command_line, const wchar_t *directory,
-    PSID profile, HANDLE child[3], SIZE_T commit_bytes, DWORD user_cpu_ms) {
+    PSID profile, HANDLE child[3], SIZE_T commit_bytes, DWORD user_cpu_ms,
+    ULONGLONG *process_ticks) {
+    if (process_ticks) *process_ticks = 0;
     if (!worker || worker->job || worker->process || worker->thread ||
         !absolute_drive_path(application) || !absolute_drive_path(directory) ||
         !profile || !IsValidSid(profile) || !valid_endpoints(child) ||
@@ -131,7 +145,7 @@ DWORD bc_restricted_worker_prepare(bc_restricted_worker *worker,
     DWORD error = configure_job(job, commit_bytes, user_cpu_ms);
     PROCESS_INFORMATION process = {0};
     if (!error) error = create_suspended(job, profile, child,
-        application, command_line, directory, &process);
+        application, command_line, directory, &process, process_ticks);
     if (!error) {
         BOOL assigned = FALSE;
         if (!IsProcessInJob(process.hProcess, job, &assigned) || !assigned ||
@@ -149,6 +163,13 @@ DWORD bc_restricted_worker_prepare(bc_restricted_worker *worker,
     }
     *worker = (bc_restricted_worker){job, process.hProcess, process.hThread};
     return ERROR_SUCCESS;
+}
+
+DWORD bc_restricted_worker_prepare(bc_restricted_worker *worker,
+    const wchar_t *application, wchar_t *command_line, const wchar_t *directory,
+    PSID profile, HANDLE child[3], SIZE_T commit_bytes, DWORD user_cpu_ms) {
+    return bc_restricted_worker_prepare_measured(worker, application, command_line,
+        directory, profile, child, commit_bytes, user_cpu_ms, NULL);
 }
 
 DWORD bc_restricted_worker_resume(bc_restricted_worker *worker) {

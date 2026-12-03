@@ -21,6 +21,10 @@ struct bc_adapter_process {
     phase phase;
     bc_adapter_state state;
     int pending;
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+    int trace;
+    uint64_t pipes_ticks, create_at, created_at, sent_at, header_at;
+#endif
     uint8_t frame[BC_ADAPTER_HEADER_BYTES + BC_ADAPTER_BODY_LIMIT + 1];
 };
 
@@ -114,6 +118,10 @@ size_t bc_adapter_slot_heap_bytes(const uint8_t *path, size_t path_len) {
     return attrs && attrs <= SIZE_MAX - fixed ? fixed + attrs : 0;
 }
 
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+static void trace_stop(const bc_adapter_process *session, bc_adapter_state reason);
+#endif
+
 static int launch(bc_adapter_process *s, const wchar_t *path, HANDLE child[3]) {
     SIZE_T size = attribute_list_bytes();
     if (!size) return 0;
@@ -133,11 +141,19 @@ static int launch(bc_adapter_process *s, const wchar_t *path, HANDLE child[3]) {
         startup.StartupInfo.hStdOutput = child[1];
         startup.StartupInfo.hStdError = child[2];
         startup.lpAttributeList = attrs;
-        if (now_ticks() < s->deadline &&
-            CreateProcessW(path, NULL, NULL, NULL, TRUE, EXTENDED_STARTUPINFO_PRESENT |
-                CREATE_NO_WINDOW, NULL, NULL, &startup.StartupInfo, &pi)) {
-            s->process = pi.hProcess;
-            CloseHandle(pi.hThread);
+        if (now_ticks() < s->deadline) {
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+            if (s->trace) s->create_at = now_ticks();
+#endif
+            const BOOL created = CreateProcessW(path, NULL, NULL, NULL, TRUE,
+                EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW, NULL, NULL, &startup.StartupInfo, &pi);
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+            if (s->trace) s->created_at = now_ticks();
+#endif
+            if (created) {
+                s->process = pi.hProcess;
+                CloseHandle(pi.hThread);
+            }
         }
     }
     if (initialized) DeleteProcThreadAttributeList(attrs);
@@ -171,6 +187,11 @@ bc_adapter_process *bc_adapter_process_start(const wchar_t *path, size_t path_le
         body_len > BC_ADAPTER_BODY_LIMIT || now_ticks() >= deadline) return NULL;
     bc_adapter_process *s = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, sizeof(*s));
     if (!s) return NULL;
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+    wchar_t enabled[2];
+    s->trace = GetEnvironmentVariableW(L"BROWNIE_ADAPTER_DIAGNOSTICS", enabled, _countof(enabled)) == 1 &&
+        enabled[0] == L'1';
+#endif
     wchar_t *application = HeapAlloc(GetProcessHeap(), 0, (path_len+1)*sizeof(*path));
     if (!application) { release(s); return NULL; }
     memcpy(application, path, path_len*sizeof(*path));
@@ -186,14 +207,27 @@ bc_adapter_process *bc_adapter_process_start(const wchar_t *path, size_t path_le
     SECURITY_ATTRIBUTES inherit = {sizeof(inherit), NULL, TRUE};
     HANDLE child[3] = {NULL, NULL, CreateFileW(L"NUL", GENERIC_WRITE, FILE_SHARE_WRITE,
         &inherit, OPEN_EXISTING, 0, NULL)};
-    int started = s->event && s->job && child[2] != INVALID_HANDLE_VALUE &&
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+    const uint64_t pipes_start = s->trace ? now_ticks() : 0;
+#endif
+    const int pipes_open = s->event && s->job && child[2] != INVALID_HANDLE_VALUE &&
         pipe_pair(&s->input, &child[0], 1, s->event) &&
-        pipe_pair(&s->output, &child[1], 0, s->event) && launch(s, application, child);
+        pipe_pair(&s->output, &child[1], 0, s->event);
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+    if (s->trace) s->pipes_ticks = now_ticks() - pipes_start;
+#endif
+    const int started = pipes_open && launch(s, application, child);
     close_handle(&child[0]);
     close_handle(&child[1]);
     close_handle(&child[2]);
     HeapFree(GetProcessHeap(), 0, application);
-    if (!started) { release(s); return NULL; }
+    if (!started) {
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+        trace_stop(s, BC_ADAPTER_FAILED);
+#endif
+        release(s);
+        return NULL;
+    }
     return s;
 }
 
@@ -205,15 +239,20 @@ static HANDLE active_pipe(const bc_adapter_process *s) {
 
 #ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
 static void trace_stop(const bc_adapter_process *session, bc_adapter_state reason) {
-    if (reason == BC_ADAPTER_READY) return;
-    wchar_t enabled[2];
-    if (GetEnvironmentVariableW(L"BROWNIE_ADAPTER_DIAGNOSTICS", enabled, _countof(enabled)) != 1 ||
-        enabled[0] != L'1') return;
+    if (!session->trace) return;
     DWORD exit_code = 0;
     const BOOL has_exit = session->process && GetExitCodeProcess(session->process, &exit_code);
     const uint64_t now = now_ticks();
-    fprintf(stderr, "browniec adapter state=%u phase=%u transferred=%zu target=%zu pending=%d deadline_reached=%d child_exit=",
-        (unsigned)reason, (unsigned)session->phase, session->offset, session->target, session->pending, now >= session->deadline);
+    const uint64_t send_end = session->sent_at ? session->sent_at : now;
+    const uint64_t reply_end = session->header_at ? session->header_at : now;
+    fprintf(stderr, "browniec adapter state=%u phase=%u transferred=%zu target=%zu pending=%d deadline_reached=%d "
+        "pipes_us=%llu create_process_us=%llu request_wait_us=%llu reply_header_wait_us=%llu sent=%d header_ready=%d child_exit=",
+        (unsigned)reason, (unsigned)session->phase, session->offset, session->target, session->pending, now >= session->deadline,
+        (unsigned long long)(session->pipes_ticks/10),
+        (unsigned long long)(session->created_at ? (session->created_at-session->create_at)/10 : 0),
+        (unsigned long long)(session->created_at ? (send_end-session->created_at)/10 : 0),
+        (unsigned long long)(session->sent_at ? (reply_end-session->sent_at)/10 : 0),
+        session->sent_at != 0, session->header_at != 0);
     if (has_exit) fprintf(stderr, "%lu\n", (unsigned long)exit_code);
     else fputs("unknown\n", stderr);
 }
@@ -269,11 +308,17 @@ static bc_adapter_state advance_io(bc_adapter_process *s) {
     s->offset += done;
     if (s->offset < s->target) return s->state;
     if (s->phase == SEND) {
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+        if (s->trace) s->sent_at = now_ticks();
+#endif
         close_handle(&s->input);
         s->phase = READ_HEADER;
         s->offset = 0;
         s->target = BC_ADAPTER_HEADER_BYTES;
     } else if (s->phase == READ_HEADER) {
+#ifdef BC_AS_TEST_ADAPTER_DIAGNOSTICS
+        if (s->trace) s->header_at = now_ticks();
+#endif
         s->phase = WAIT_HEADER;
         s->state = BC_ADAPTER_HEADER;
     } else {
