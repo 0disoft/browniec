@@ -119,6 +119,12 @@ an invalid forwarded index. The revision 2 C hosts check the same source byte
 offset using the same fixture. The Windows CLI passed 250 tagged checks on 108
 sources with `--isolated` and 102 public reference checks on 45 sources.
 
+The [nested record fixture](../../tests/embed/projected-record-reference.brc)
+chooses between different nested fields of one borrowed record and writes back
+through the selected reference. Ordinary CLI, configured CLI, the Windows
+worker and both revision 2 C host builds return 42 for each branch and
+report an empty-input bounds trap at the same source byte.
+
 ## Status of the 32 original cases
 
 The [design baseline](../design-baseline.md#source-provenance) identifies the

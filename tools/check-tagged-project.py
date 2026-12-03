@@ -161,6 +161,19 @@ def check_policy(root, data, invoke, isolated, caller, library):
     assert configured == control, (configured, control)
 
 
+    source = (repo / 'tests/embed/projected-record-reference.brc').read_bytes()
+    app.write_bytes(source)
+    for payload in (b'\x00', b'\x01'):
+        data.write_bytes(payload)
+        ordinary = invoke('run', 0, '--input', data, '--fuel', '16000000')
+        assert ordinary['return_i32'] == 42 and compare('run', 0, '--input', data) == ordinary
+    data.write_bytes(b'')
+    ordinary = invoke('run', 5, '--input', data, '--fuel', '16000000')
+    error = ordinary['error']
+    assert error['kind'] == 'bounds' and error['location']['offset'] == source.index(b'[0]'), error
+    assert compare('run', 5, '--input', data) == ordinary
+
+
 def worker_startup_metrics(stderr):
     prefix = b'browniec worker startup '
     line, = (line for line in stderr.splitlines() if line.startswith(prefix))

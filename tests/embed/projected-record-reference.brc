@@ -1,0 +1,16 @@
+module app;
+struct Point { i32 x; }
+struct Pair { Point left; Point right; }
+fn ref mut i32 choose(ref mut Pair p, bool left) {
+    if (left) { return ref mut p.left.x; }
+    return ref mut p.right.x;
+}
+pub fn i32 start(ref u8[] input) {
+    let bool left = input[0] == 0;
+    var Pair p = Pair { .left = Point { .x = 7 }, .right = Point { .x = 7 } };
+    if (true) {
+        let ref mut i32 selected = choose(ref mut p, left);
+        selected += 35;
+    }
+    return if (left) { p.left.x } else { p.right.x };
+}

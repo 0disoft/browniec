@@ -814,6 +814,21 @@ static void revision_two_tagged_input(bc_handle engine){
     assert(bounds.kind==BC_TRAP && bounds.trap_code==14 && bounds.diagnostic.source_index==0);
     assert(bounds.diagnostic.byte_start==(uint32_t)(strstr(fixture_text,"a[i]")-fixture_text));
     assert(bc_instance_destroy(instance)==BC_OK && bc_program_release(element_engine,program)==BC_OK);
+    const bc_source record={app_name,{projected_record_reference_fixture,sizeof(projected_record_reference_fixture)-1}};
+    assert(bc_preview_compile_entry(element_engine,&record,1,(bc_slice){0},app_name,start_name,&program,&diagnostic)==BC_OK);
+    for(uint8_t branch=0;branch<2;++branch){
+        const bc_slice choice={&branch,1};
+        assert(bc_instance_create(element_engine,program,choice,projected_run,&instance,&diagnostic)==BC_OK);
+        const bc_event selected_record=finish_revision_two(instance,1);
+        assert(selected_record.kind==BC_DONE && selected_record.return_i32==42);
+        assert(bc_instance_destroy(instance)==BC_OK);
+    }
+    assert(bc_instance_create(element_engine,program,(bc_slice){0},projected_run,&instance,&diagnostic)==BC_OK);
+    const bc_event empty_record=finish_revision_two(instance,1);
+    const char *record_text=(const char *)projected_record_reference_fixture;
+    assert(empty_record.kind==BC_TRAP && empty_record.trap_code==14 && empty_record.diagnostic.source_index==0);
+    assert(empty_record.diagnostic.byte_start==(uint32_t)(strstr(record_text,"[0]")-record_text));
+    assert(bc_instance_destroy(instance)==BC_OK && bc_program_release(element_engine,program)==BC_OK);
     assert(bc_engine_destroy(element_engine)==BC_OK);
     puts("PASS: revision 2 named tagged byte entry, fuel and cancellation");
 }
