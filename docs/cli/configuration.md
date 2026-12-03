@@ -219,6 +219,14 @@ the CLI contract checker alongside the existing locked release binary.
 The local Engine receipt is
 `build/runtime-engine/20261120T155908271691Z/receipt.json`.
 
+## Host catalog digest
+
+Use `browniec catalog-hash FILE` to obtain the canonical SHA-256 for the
+`catalog_sha256` field in a host reply table. It uses the catalog parser and
+the canonical binary serialization. JSON whitespace and object key order
+leave the digest unchanged. The command reads only the catalog and prints
+the lowercase digest to stdout.
+
 ## Host catalog write changes
 
 On Windows, run `browniec catalog-diff OLD NEW --deny-new-write` before deploying

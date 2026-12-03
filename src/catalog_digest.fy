@@ -18,6 +18,19 @@ pub fn Result<u32[8],Error> digest(ref u8[] input){
     if(input.len>65536){return .err(.Limit);}var u32[8] h=[1779033703,3144134277,1013904242,2773480762,1359893119,2600822924,528734635,1541459225];let usize padded=((input.len+72)/64)*64;var usize offset=0;
     while(offset<padded){var u32[16] words=[0;16];var usize i=0;while(i<16){let usize p=offset+i*4;words[i]=octet(input,p,padded)<<24 | octet(input,p+1,padded)<<16 | octet(input,p+2,padded)<<8 | octet(input,p+3,padded);i+=1;}h=compress(h,words);offset+=64;}return .ok(h);
 }
+// Standard lowercase SHA-256 text, with the high nibble of each word first.
+pub fn u8[64] hexadecimal(u32[8] digest){
+    let ref u8[] digits=b"0123456789abcdef";
+    var u8[64] text=[0;64];
+    var usize i=0;
+    while(i<64){
+        let usize word=digest[i/8] as usize;
+        text[i]=digits[(word>>(28-4*(i%8)))&15];
+        i+=1;
+    }
+    return text;
+}
+
 fn u32 add(u32 a,u32 b){let u32 lo=(a&65535)+(b&65535);return (((a>>16)+(b>>16)+(lo>>16))&65535)<<16 | (lo&65535);}
 fn u32 rotate(u32 n,u32 bits){return n>>bits | (n&((1<<bits)-1))<<(32-bits);}
 fn u32[8] compress(u32[8] previous,u32[16] input){

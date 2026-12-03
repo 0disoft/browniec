@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -491,6 +492,42 @@ def check_host_project_input(exe, check_args, run_args):
         error = check_json(exe, check_args, 3, version=2)
         assert error['kind'] == 'type' and error['location']['path'] == 'app.brc', error
     print('PASS: project guest bytes reach catalog-bound requests from files, stdin and empty input')
+
+
+def check_catalog_hash(exe, folder):
+    reference = ROOT / 'tools/host-catalog/reference'
+    fixture = reference / 'host-catalog.example.json'
+    vector = json.loads((reference / 'catalog-vector.json').read_bytes())
+    expected = vector['sha256'].encode() + b'\n'
+    assert b'browniec catalog-hash FILE' in invoke(exe, ['--help'], 0).stdout
+
+    def digest(path):
+        result = invoke(exe, ['catalog-hash', path], 0)
+        assert not result.stderr and re.fullmatch(rb'[0-9a-f]{64}\n', result.stdout), result
+        return result.stdout
+
+    assert digest(fixture) == expected
+    original = json.loads(fixture.read_bytes())
+    modified = folder / 'catalog-hash.json'
+    modified.write_text(json.dumps(original, indent=4, sort_keys=True), encoding='utf-8')
+    assert digest(modified) == expected
+
+    entry = original['imports'][0]
+    for changes in ({'parameters': ['i64', *entry['parameters'][1:]]}, {'adapter_revision': '2'}):
+        modified.write_text(json.dumps(original | {'imports': [entry | changes]}), encoding='utf-8')
+        assert digest(modified) != expected
+
+    modified.write_bytes(b'module main; fn i32 main(){return 42;}')
+    missing = folder / 'absent-catalog.json'
+    for args, code, label in (
+        (['catalog-hash', modified], 2, b'usage'),
+        (['catalog-hash', missing], 7, b'input_io'),
+        (['catalog-hash'], 2, b'usage'),
+        (['catalog-hash', fixture, '--host-adapter', '0', '1', missing], 2, b'usage'),
+    ):
+        result = invoke(exe, args, code)
+        assert not result.stdout and label in result.stderr, result
+    print('PASS: catalog-hash canonical vector, JSON normalization, changes in signature and revision, and failure exits')
 
 
 def check_catalog_diff(exe, catalog, folder):
@@ -1482,6 +1519,7 @@ def main():
     parser.add_argument('--stdin-deadline-only', action='store_true',
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
     parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog write comparisons')
+    parser.add_argument('--catalog-hash-only', action='store_true', help='Test canonical catalog digests')
     parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
@@ -1491,6 +1529,11 @@ def main():
     if settings.project_source_limit_only:
         with TemporaryDirectory(prefix='browniec-project-limit-') as temp:
             check_project_source_limit(exe, Path(temp))
+        return
+
+    if settings.catalog_hash_only:
+        with TemporaryDirectory(prefix='browniec-catalog-hash-') as temp:
+            check_catalog_hash(exe, Path(temp))
         return
 
     if settings.catalog_diff_only:
@@ -1522,6 +1565,7 @@ def main():
             adapter_dir.mkdir()
             check_process_adapter(exe, adapter, adapter_dir)
         check_catalog_diff(exe, host_check[3], Path(temp))
+        check_catalog_hash(exe, Path(temp))
         check_host_catalog(exe, host_check)
         check_host_project(exe, project_host_check, project_host_run)
         check_host_project_input(exe, project_host_check, project_host_run)

@@ -49,14 +49,7 @@ fn Result<usize,errors::Error> append_row(ref mut bytes::Buffer output,ref proje
     let u32[8] digest=switch(hash::digest(source)){
         case .ok(v):{v}case .err(_):{return .err(invalid());}
     };
-    var u8[64] text=[0;64];
-    let ref u8[] hex=b"0123456789abcdef";
-    var usize i=0;
-    while(i<64){
-        let usize word=digest[i/8] as usize;
-        text[i]=hex[(word>>(28-4*(i%8)))&15];
-        i+=1;
-    }
+    let u8[64] text=hash::hexadecimal(digest);
     // Both fields were validated by the manifest parser's ASCII grammar.
     discard append(output,b"{\"module\":\"")?;
     discard append(output,name)?;
