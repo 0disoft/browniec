@@ -30,6 +30,7 @@ pub fn u8 method(ref u8[] source,ref lexer::State s){
     if(word(source,s,b"view")){return 106;}
     return 0;
 }
+pub fn bool reads_receiver(u8 op){return op==99 || op==100;}
 pub fn bool has_arguments(u8 op){return op>=100 && op<=104;}
 pub fn bool writes_receiver(u8 op){return op>=101 && op<=104;}
 pub fn u8 call_operation(ref u8[] source,ref lexer::State s){

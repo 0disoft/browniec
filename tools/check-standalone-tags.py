@@ -354,6 +354,27 @@ def main():
         accepted('fn Result<Buffer,AllocError> pass(Buffer b){return .ok(b);}'
                  'fn i32 main(){var Buffer b=bytes::empty();_ = b.push(42);'
                  'switch(pass(b)){case .ok(c):{return c.read(0) as i32;}case .err(_):{return 0;}}}')
+        length = 'fn usize size(ref Buffer b){return bytes::len(ref b);}'
+        read = ('fn i32 selected(ref Buffer b){var usize index=0;let u8 ch='
+                'brownie::bytes::read(ref b,if(true){index+=1;index}else{index});'
+                'return if(index==1){ch as i32}else{0};}')
+        values = ('fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,0);'
+                  '_ = bytes::push(ref mut b,42);')
+        accepted(length + values + 'let ref u8[] shared=bytes::view(ref b);'
+                 'let usize n=size(ref b);return if(n==2){shared[1] as i32}else{0};}')
+        accepted(read + values + 'return selected(ref b);}')
+        source.write_bytes(('module main;fn u8 last(ref Buffer b){return bytes::read(ref b,2);}' +
+                            values + 'return last(ref b) as i32;}').encode())
+        invoke('run', ['--fuel', '16000000'], 5, typed, error='bounds')
+        for formal, builtin in [
+            ('ref u8[] b', 'bytes::len(ref b)'),
+            ('ref u8[] b', 'bytes::read(ref b,0)'),
+            ('ref Buffer b', 'bytes::read(ref b,true)'),
+            ('ref Buffer b', 'bytes::push(ref mut b,42)'),
+        ]:
+            source.write_bytes(('module main;fn i32 wrong(' + formal + '){'
+                                '_ = ' + builtin + ';return 0;}fn i32 main(){return 0;}').encode())
+            invoke('check', [], 3, error='type')
         accepted('fn ref u8[] view(ref Buffer b){return brownie::bytes::view(ref b);}'
                  'fn ref u8[] forward(ref Buffer b){return view(ref b);}'
                  'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'

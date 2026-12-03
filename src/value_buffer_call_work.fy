@@ -7,13 +7,14 @@ import lexer_work as tokens;
 import errors as errors;
 import metadata_budget as budget;
 // Requests: expression, type, first/second loan, scalar, dead write byte, shadow lookup,
-// view capture for copy or append, view copy, finalization, empty construction and dead receiver arguments.
+// view capture for copy or append, view copy, finalization, empty construction,
+// dead receiver arguments and a read-only Buffer formal.
 // No IR publication.
 pub struct State { tokens::State token; context::Value child; buffers::Reference first; buffers::Reference second;
-    usize at; usize prefix_at; usize exact; usize depth; usize type; usize expected; usize number; usize index; usize value;
+    usize at; usize prefix_at; usize exact; usize depth; usize type; usize expected; usize number; usize index; usize value; usize view;
     u8 phase; u8 request; u8 op; u8 kind; u8 tag; bool writing; bool lexing; bool done; }
 pub fn State begin(usize exact,usize depth,usize at){return State{.token=tokens::begin(lexer::empty()),.child=context::nothing(),.first=buffers::none(),.second=buffers::none(),
-    .at=at,.prefix_at=at,.exact=exact,.depth=depth,.type=64,.expected=64,.number=0,.index=0,.value=0,.phase=0,.request=0,.op=0,.kind=0,.tag=0,.writing=false,.lexing=false,.done=false};}
+    .at=at,.prefix_at=at,.exact=exact,.depth=depth,.type=64,.expected=64,.number=0,.index=0,.value=0,.view=16,.phase=0,.request=0,.op=0,.kind=0,.tag=0,.writing=false,.lexing=false,.done=false};}
 pub fn State begin_qualified(usize exact,usize depth,usize at,u8 op){
     var State w=begin(exact,depth,at);w.op=op;w.phase=9;return w;
 }
@@ -46,7 +47,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==11){w.type=w.number;w.writing=buffers::writes_receiver(w.op);w.phase=12;return .ok(false);}
     if(phase==12 || phase==21){w.prefix_at=s.begin;if(!word(source,s,b"ref")){return .err(errors::make(3,s.begin));}return take(s,w,0,if(phase==12){13}else{22});}
     if(phase==13){if(w.writing!=word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}if(w.writing){return take(s,w,0,14);}w.phase=14;return .ok(false);}
-    if(phase==14){w.expected=if((w.op==105 || w.op==106)){64}else{w.type};return ask(w,1,15);}
+    if(phase==14){w.expected=if(w.op==105 || w.op==106 || buffers::reads_receiver(w.op)){64}else{w.type};return ask(w,1,15);}
     if(phase==15){
         if(w.child.bottom){
             if(buffers::has_arguments(w.op)){return take(s,w,44,36);}
@@ -54,6 +55,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         }
         if(w.op==106 && views::reference(w.child)){return take(s,w,41,82);}
         if(w.op==105 && views::reference(w.child)){return take(s,w,41,60);}
+        if(buffers::reads_receiver(w.op) && views::reference(w.child)){return ask(w,13,16);}
         return ask(w,3,16);
     }
     if(phase==16){if(!buffers::has_arguments(w.op)){return take(s,w,41,70);}return take(s,w,44,20);}

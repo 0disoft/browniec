@@ -99,6 +99,11 @@ departing root if a view outside the departing scope still pins it. Ordinary,
 owning and view locals share the existing namespace; redeclaring a name still
 visible in that namespace is rejected, including in an inner scope.
 
+An immutable `ref Buffer` formal also supports `bytes::len(ref b)` and
+`bytes::read(ref b, index)`, including the `brownie::bytes` spellings.
+The compiler uses the formal's read-only byte view and checks the index against
+its actual length. Dedicated Buffer operations still require a Buffer receiver.
+
 An anonymous Buffer can be viewed and inspected within its expression:
 `bytes::view(ref bytes::empty()).len` is admitted. Binding that borrowed result
 to a local, such as `let ref u8[] v = bytes::view(ref bytes::empty());`, is
