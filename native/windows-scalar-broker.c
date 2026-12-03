@@ -168,13 +168,13 @@ static void worker_deadline_trace(const char *stage, int phase, uint64_t started
     if (has_exit) fprintf(stderr, "%lu\n", (unsigned long)exit_code);
     else fputs("unknown\n", stderr);
 }
-static void worker_startup_trace(const bc_worker_startup_times *timing) {
+static void worker_startup_trace(const bc_worker_startup_times *timing, bool reaped) {
     const uint64_t observed = timing->ready_at ? timing->ready_at : now_ticks();
     const uint64_t ready_wait = timing->resumed_at ? observed - timing->resumed_at : 0;
-    fprintf(stderr, "browniec worker startup pipes_us=%llu prepare_us=%llu create_process_us=%llu ready_wait_us=%llu resumed=%d ready=%d\n",
+    fprintf(stderr, "browniec worker startup pipes_us=%llu prepare_us=%llu create_process_us=%llu ready_wait_us=%llu prepared=%d resumed=%d ready=%d reaped=%d\n",
         (unsigned long long)(timing->pipes_ticks/10), (unsigned long long)(timing->prepare_ticks/10),
         (unsigned long long)(timing->process_ticks/10), (unsigned long long)(ready_wait/10),
-        timing->resumed_at != 0, timing->ready_at != 0);
+        timing->prepared, timing->resumed_at != 0, timing->ready_at != 0, reaped);
 }
 
 static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *directory,
@@ -237,8 +237,11 @@ static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *direct
     const bool expired = started == ERROR_TIMEOUT || broker.gate.status == BC_WORKER_GATE_EXPIRED;
     const bool cancelled = broker.gate.status == BC_WORKER_GATE_CANCELLED;
     if (expired) worker_deadline_trace(started ? "launch" : "broker", broker.phase, start_ticks, &broker, started);
-    if (report_startup || (expired && diagnostics)) worker_startup_trace(&timing);
     while (!bc_worker_broker_close(&broker)) Sleep(1);
+    if (report_startup || (expired && diagnostics)) {
+        const bool reaped = timing.prepared && !broker.worker.process && broker.phase == BC_WORKER_BROKER_IDLE;
+        worker_startup_trace(&timing, reaped);
+    }
     if (expired) return 2;
     if (cancelled) return 3;
     if (payload != reply) return 0;

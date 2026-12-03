@@ -173,7 +173,10 @@ DWORD bc_worker_broker_start(bc_worker_broker *b, const bc_worker_broker_run *ru
         status = bc_restricted_worker_prepare_measured(&b->worker, run->application,
             run->command_line, run->directory, run->profile, b->pipes.child, run->commit_bytes,
             run->cpu_ms, timing ? &timing->process_ticks : NULL);
-        if (timing) timing->prepare_ticks = now_ticks() - prepare_start;
+        if (timing) {
+            timing->prepare_ticks = now_ticks() - prepare_start;
+            timing->prepared = !status;
+        }
     }
     bc_worker_pipes_close_child(&b->pipes);
     if (!status) status = phase_live(b, now_ticks()) ?

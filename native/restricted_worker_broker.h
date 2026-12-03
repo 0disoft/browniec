@@ -120,6 +120,7 @@ typedef struct bc_worker_broker {
 
 typedef struct bc_worker_startup_times {
     ULONGLONG pipes_ticks, prepare_ticks, process_ticks, resumed_at, ready_at;
+    bool prepared;
 } bc_worker_startup_times;
 
 typedef struct bc_worker_broker_run {

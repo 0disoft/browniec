@@ -185,7 +185,8 @@ def worker_startup_metrics(stderr):
     prefix = b'browniec worker startup '
     line, = (line for line in stderr.splitlines() if line.startswith(prefix))
     fields = dict(item.split('=', 1) for item in line[len(prefix):].decode().split())
-    assert set(fields) == {'pipes_us', 'prepare_us', 'create_process_us', 'ready_wait_us', 'resumed', 'ready'}, fields
+    assert set(fields) == {'pipes_us', 'prepare_us', 'create_process_us', 'ready_wait_us',
+                           'prepared', 'resumed', 'ready', 'reaped'}, fields
     metrics = {key: int(value) for key, value in fields.items()}
     assert metrics['prepare_us'] >= metrics['create_process_us'] >= 0, metrics
     return metrics
@@ -204,13 +205,14 @@ def check_startup_timing(exe, root, manifest, data):
     assert quiet.returncode == traced.returncode == 0 and not quiet.stderr, (quiet, traced)
     assert quiet.stdout == traced.stdout and json.loads(traced.stdout)['return_i32'] == 42, (quiet, traced)
     metrics = worker_startup_metrics(traced.stderr)
-    assert metrics['resumed'] == metrics['ready'] == 1, metrics
+    assert metrics['prepared'] == metrics['resumed'] == metrics['ready'] == metrics['reaped'] == 1, metrics
     print(traced.stderr.decode().strip())
 
 
 def check_deadline_trace(exe, root, manifest, app):
     policy_path = root / 'policy.json'
-    policy = json.loads(policy_path.read_bytes())
+    original_policy = policy_path.read_bytes()
+    policy = json.loads(original_policy)
     policy['worker']['startup_ms'] = 1
     policy_path.write_text(json.dumps(policy))
     app.write_bytes(b'module app;pub fn i32 start(){return 42;}')
@@ -224,10 +226,21 @@ def check_deadline_trace(exe, root, manifest, app):
     traced = subprocess.run(args, capture_output=True, timeout=30, env=env)
     assert quiet.returncode == traced.returncode == 5, (quiet, traced)
     assert not quiet.stderr and quiet.stdout == traced.stdout, (quiet, traced)
-    assert json.loads(traced.stdout)['error']['kind'] == 'deadline', traced
-    assert traced.stderr.startswith(b'browniec worker deadline stage='), traced
-    assert worker_startup_metrics(traced.stderr)['ready'] == 0, traced
+    report = json.loads(traced.stdout)
+    assert report['schema'] == 'browniec.result/v2' and report['command'] == 'check', report
+    assert report['status'] == 'error' and report['return_i32'] is None, report
+    assert report['error'] == {'kind': 'deadline', 'location': {'kind': 'none'}}, report
+    assert traced.stderr.startswith(b'browniec worker deadline stage=launch'), traced
+    metrics = worker_startup_metrics(traced.stderr)
+    assert metrics['prepared'] == metrics['reaped'] == 1, metrics
+    assert metrics['resumed'] == metrics['ready'] == metrics['ready_wait_us'] == 0, metrics
+    assert metrics['create_process_us'] > 0, metrics
     print(traced.stderr.decode().strip())
+    policy_path.write_bytes(original_policy)
+    env.pop('BROWNIE_WORKER_DIAGNOSTICS')
+    recovery = subprocess.run(args, capture_output=True, timeout=30, env=env)
+    assert recovery.returncode == 0 and not recovery.stderr, recovery
+    assert json.loads(recovery.stdout)['status'] == 'checked', recovery
 
 
 if __name__ == '__main__':

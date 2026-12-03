@@ -2102,7 +2102,9 @@ passed with the same limits. Local receipts:
 `BROWNIE_WORKER_STARTUP_TIMING=1` reports pipe and event preparation, the full
 suspended-process preparation, its `CreateProcessW` call, and the wait after
 resume for the worker's `READY` frame. Times are in microseconds. The `resumed`
-and `ready` fields identify which checkpoints the broker observed. Deadline
+and `ready` fields identify which checkpoints the broker observed. The
+`prepared` and `reaped` fields confirm successful suspended-process creation
+and completion of broker cleanup. Deadline
 diagnostics include the same timings if the broker was reached. The
 configured-project check's `--startup-metrics` option also verifies that
 enabling the report preserves the normal JSON result.
