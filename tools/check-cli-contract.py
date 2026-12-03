@@ -1264,7 +1264,6 @@ def check_project_input_entry(exe, folder):
     for rejected in ([*entry_input, '--entry-input'], [*entry_input, '--isolated'],
                      [*entry_input, '--policy', 'missing.json'],
                      [*entry_input, '--input', 'missing.bin'], [*entry_input, '--stdin'],
-                     ['check', source, '--entry-input'],
                      ['run', '--project', manifest, '--entry-input']):
         result = invoke(exe, rejected, 2)
         assert not result.stdout and b'browniec: usage' in result.stderr, result
@@ -1438,12 +1437,18 @@ def check_stdin_deadlines(exe, folder):
 def check_source_input(exe, folder):
     source = folder / 'source-input.brc'
     payload = folder / 'source-input.bin'
+    profile = 'brownie.m2-reference/1'
+    entry_input = ['check', source, '--entry-input']
+    source.write_bytes(b'module main; pub fn i32 main(ref u8[] data){return data[0] as i32;}')
+    assert check_json(exe, entry_input, 0, version=2, profile=profile, stdin=subprocess.DEVNULL) is None
+    source.write_bytes(b'module main; pub fn i32 main(){return 77;}')
+    assert check_json(exe, entry_input, 3, version=2)['kind'] == 'type'
+
     original = (b'module main; pub fn i32 main(ref u8[] data) {'
                 b'if(data.len==0){return 0;}return data[data.len-1] as i32;}')
     source.write_bytes(original)
     payload.write_bytes(b'\x00\xff')
     args = ['run', source, '--fuel', 16000000]
-    profile = 'brownie.m2-reference/1'
     assert check_json(exe, [*args, '--input', payload], 0, value=255, profile=profile) is None
     assert check_json(exe, [*args, '--stdin'], 0, version=2, value=255, profile=profile,
                       input_bytes=b'\x00\xff') is None
@@ -1462,7 +1467,7 @@ def check_source_input(exe, folder):
     source.write_bytes(b'\xff')
     lexical = check_json(exe, [*args, '--input', payload], 3, version=2)
     assert lexical == {'kind': 'lexical', 'location': {'kind': 'source_byte', 'offset': 0}}, lexical
-    print('PASS: source-mode binary file and pipe input, empty input and compile-first diagnostics')
+    print('PASS: source-mode input entry check, binary file and pipe input, empty input and compile-first diagnostics')
 
 
 def check_test_i32(exe, directory, identity, shipping):
