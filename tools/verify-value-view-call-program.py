@@ -50,10 +50,11 @@ def main():
     paths = sorted({path.relative_to(ROOT).as_posix() for path in (ROOT / 'src').rglob('*.fy')} |
                    {f'tests/m2/{name}.fy' for name in runner.MODULES} |
                    {'fairy.toml', 'fairy.lock', 'toolchain.json', 'tools/verify-value-source.py',
-                    'tools/verify-value-view-call-program.py'})
+                    'tools/verify-value-view-call-program.py'} |
+                   (runner.WINDOWS_NATIVE_INPUTS if sys.platform == 'win32' else set()))
     inputs = [dict(path=path, sha256=runner.digest(ROOT / path)) for path in paths]
     for profile in profiles:
-        runner.verify_profile(profile, False, expected, inputs, 'native', directory)
+        runner.verify_profile(profile, False, expected, inputs, 'native', directory, windows_companion=True)
 
 
 if __name__ == '__main__':

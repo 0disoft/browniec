@@ -29,6 +29,9 @@ MODULES = {
         'selected_nonfirst_entry_and_private_helpers_execute_with_exact_scalar_fuel',
         'constructor_join_constraints_cross_both_qualified_compiler_routes'],
 }
+WINDOWS_CLOCK = 'native/runtime-engine/clock.inc'
+WINDOWS_INVOCATION = 'native/windows-value-invocation.c'
+WINDOWS_NATIVE_INPUTS = {WINDOWS_CLOCK, WINDOWS_INVOCATION}
 CLI_INPUTS = ['examples/fuel-wide-call.brc', 'tests/m2/public_fuel.fy',
               'tests/m2/struct_parameters_source.fy', 'tools/verify-public-fuel.py', 'tests/m2/result_handling_source.fy']
 
@@ -154,7 +157,69 @@ def public_cli(mirror, output, compiler, profile, run):
                 runtimeEnvironment='cleared; tool-free PATH')
 
 
-def verify_profile(profile, cli, expected, inputs, phase, output_directory='build/value-source'):
+def windows_native_groups(mirror, compiler, profile, expected, run):
+    # Native test mode of the pinned compiler cannot link Windows companions.
+    # Adapt test declarations in a disposable project, then launch each test in
+    # a fresh process with the production clock, invocation bridge and stack.
+    project = mirror / 'companion'
+    shutil.copytree(mirror / 'src', project / 'src')
+    shutil.copyfile(mirror / 'fairy.toml', project / 'fairy.toml')
+    clock = (mirror / WINDOWS_CLOCK).read_bytes()
+    (project / 'clock.c').write_bytes(
+        clock + b'\nvoid bc_runtime_engine_binding(uint32_t number) {(void)number;}\n')
+    shutil.copyfile(mirror / WINDOWS_INVOCATION, project / 'invocation.c')
+    write(project / 'fairy.windows.json', {
+        'schema': 'fairyc.windows-build/v1',
+        'subsystem': 'console',
+        'sources': ['clock.c', 'invocation.c'],
+        'privateFunctions': ['value_invocation::drive', 'value_invocation::drive_inner'],
+    })
+    driver = ['module main;', 'import std::process as process;']
+    for module in sorted(MODULES):
+        original = mirror / f'tests/m2/{module}.fy'
+        fixture = original.read_text(encoding='utf-8')
+        header = f'module tests::m2::{module};'
+        assert fixture.startswith(header + '\n'), original
+        fixture = fixture.replace(header, f'module probe_{module};', 1)
+        fixture, count = re.subn(r'(?m)^@test\s+fn\s+void\s+', 'pub fn void ', fixture)
+        assert count and '@test' not in fixture, original
+        (project / 'src' / f'probe_{module}.fy').write_text(fixture, encoding='utf-8', newline='\n')
+        driver.append(f'import probe_{module} as {module};')
+    driver += [
+        'fn i32 main(){',
+        '    if(process::arg_count()!=2){return 2;}',
+        '    var u8[1] test=[0;1];',
+        '    let usize count=switch(process::arg(1,ref mut test)){case .ok(n):{n}case .err(_):{return 2;}};',
+        '    if(count!=1){return 2;}',
+    ]
+    identities = sorted(expected)
+    for index, identity in enumerate(identities):
+        module, name = identity.split('::')[-2:]
+        driver.append(f'    if(test[0]=={65+index}){{{module}::{name}();return 0;}}')
+    driver += ['    return 2;', '}']
+    driver_source = ('\n'.join(driver) + '\n').encode()
+    (project / 'src/main.fy').write_bytes(driver_source)
+    run([compiler, 'check'], 'companion-lock.txt', cwd=project)
+    lock = digest(project / 'fairy.lock')
+    command = [compiler, 'build', '--locked']
+    if profile == 'release':
+        command.append('--release')
+    run(command, 'companion-build.txt', cwd=project)
+    assert digest(project / 'fairy.lock') == lock
+    image = project / 'build/browniec.exe'
+    rows = []
+    for index, identity in enumerate(identities):
+        argument = chr(65 + index)
+        stdout = run([image, argument], f'native-{index:02}.txt', cwd=project, timeout=60)
+        assert not stdout, (identity, stdout)
+        rows.append(dict(identity=identity, argument=argument, outcome='passed'))
+    return dict(nativeGroups=len(rows), nativeTests=rows, nativeImageSha256=digest(image),
+                nativeDriverSha256=sha(driver_source), nativeFixtureLockSha256=lock,
+                nativeExecution='Windows locked companion build; one process per test')
+
+
+def verify_profile(profile, cli, expected, inputs, phase, output_directory='build/value-source',
+                   *, windows_companion=False):
     started = time.perf_counter()
     output = ROOT / output_directory / profile
     receipt = output / 'receipt.json'
@@ -172,7 +237,7 @@ def verify_profile(profile, cli, expected, inputs, phase, output_directory='buil
                   nativeOverrides=False, historicalResultReuse=False)
     write(receipt, result)
     mirror_inputs = [row for row in inputs if row['path'].startswith('src/') or
-                     row['path'] in ['fairy.toml', 'fairy.lock'] or
+                     row['path'] in {'fairy.toml', 'fairy.lock'} | WINDOWS_NATIVE_INPUTS or
                      row['path'] in {f'tests/m2/{name}.fy' for name in MODULES}]
     with tempfile.TemporaryDirectory(dir=output, prefix='native-') as temporary:
         mirror = Path(temporary)
@@ -186,8 +251,8 @@ def verify_profile(profile, cli, expected, inputs, phase, output_directory='buil
 
         def run(command, name, cwd=mirror, env=None, expected_exit=0, timeout=900):
             command = list(map(str, command))
-            invocation = dict(argv=command, cwd='native-project' if cwd == mirror else 'no-runtime-tools',
-                              temporarySelectedTestMirror=cwd == mirror,
+            invocation = dict(argv=command, cwd='native-project' if cwd.is_relative_to(mirror) else 'no-runtime-tools',
+                              temporarySelectedTestMirror=cwd.is_relative_to(mirror),
                               toolFreeRuntime=env is not None, expectedExit=expected_exit)
             invocation['commandSha256'] = sha(encoded(dict(
                 argv=command, cwd=invocation['cwd'], expectedExit=expected_exit)))
@@ -208,7 +273,9 @@ def verify_profile(profile, cli, expected, inputs, phase, output_directory='buil
 
         result['compilerVersion'] = run([compiler, '--version'], 'compiler-version.txt').decode('utf-8').strip()
         result['check'] = run([compiler, 'check', '--locked'], 'check.txt').decode('utf-8')
-        if phase != 'cli':
+        if phase != 'cli' and windows_companion and os.name == 'nt':
+            result.update(windows_native_groups(mirror, compiler, profile, expected, run))
+        elif phase != 'cli':
             command = [compiler, 'test', '--native', '--capture-output', '--json', '--locked']
             if profile == 'release':
                 command.append('--release')
