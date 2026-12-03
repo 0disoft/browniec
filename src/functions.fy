@@ -4,6 +4,7 @@ import errors as errors;
 import lexer as lexer;
 import locals as locals;
 import types as types;
+import type_parse_work as primitive;
 import array_source as array_source;
 import struct_source as structs;
 import cells as cells;
@@ -80,7 +81,7 @@ pub fn bool mutable_aggregate(ref Table table,usize p){
 }
 pub fn bool aggregate_borrow(ref Table table,usize p){
     return table.param_slices[p] && (table.param_slice_elements[p]==0 || table.param_slice_elements[p]==128) &&
-        (table.param_records[p]!=0 || table.param_lengths[p]!=0);
+        (table.param_records[p]!=0 || table.param_lengths[p]!=0 || types::scalar(table.param_types[p]));
 }
 pub fn usize find(ref u8[] source, ref Table t, usize begin, usize end) {
     if(t.count>16 || begin>end || end>source.len){return 16;}
@@ -131,7 +132,7 @@ pub fn Result<bool,errors::Error> fixed_type(ref u8[] source,ref lexer::State to
     if(!locals::reserved(source[token.begin..token.end])){return .ok(true);}
     var lexer::State look=lexer::snapshot(token);
     discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
-    if(look.kind!=91){return .ok(false);}
+    if(look.kind!=91){return .ok(look.kind==2 && switch(primitive::base(source,token)){case .ok(_):{true}case .err(_):{false}});}
     discard lexer::next_with_budget(source,ref mut look,deadline,fuel)?;
     return .ok(look.kind==1);
 }
@@ -199,7 +200,7 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
             }
         }
         let value_types::Type parameter_type_info=annotation(source,s,t,values,catalog,parameter_slice && !fixed_borrow,false)?;
-        if(fixed_borrow && parameter_type_info.record==0 && parameter_type_info.length==0){return .err(errors::make(3,s.begin));}
+        if(fixed_borrow && parameter_type_info.record==0 && parameter_type_info.length==0 && !types::scalar(parameter_type_info.tag)){return .err(errors::make(3,s.begin));}
         let u8 parameter_record=parameter_type_info.record;let u8 parameter_type=parameter_type_info.tag;
         var usize parameter_length=parameter_type_info.length;
         if (s.kind == 91) {

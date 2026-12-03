@@ -136,7 +136,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
         if(encoded!=plan.parameters[p]){return .err(invalid(begin));}
         if(!lexer::simple_with_budget(source,begin,end,deadline,fuel)? || locals::reserved(source[begin..end])){return .err(errors::make(2,begin));}
         if(names::prior_parameter_metered(source,signatures,f*8,p,deadline,fuel)?){return .err(invalid(begin));}
-        if(encoded!=66 && unit.catalog.nodes[encoded-1].kind!=1){needed+=1;}
+        if(encoded!=66 && (unit.catalog.nodes[encoded-1].kind!=1 || functions::mutable_aggregate(signatures,p))){needed+=1;}
         let usize r=unit.body.registers+i;
         if(unit.parameters[r]!=0 || unit.body.types[r]!=0 || unit.body.slots[r] ||
             unit.body.array_parameters[r]!=0 || unit.body.record_parameters[r]!=0 || unit.body.slice_parameters[r]!=0){
@@ -152,7 +152,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
         if(id==65){
             let usize view=views::formal_with_budget(unit,ref mut state.views,f,i,signatures.param_begins[p],deadline,fuel)?;
             let usize index=bindings::declare_view_with_budget(unit,state,source,signatures.param_begins[p],signatures.param_ends[p],view,false,deadline,fuel)?;
-        }else if(unit.catalog.nodes[id].kind==1){
+        }else if(unit.catalog.nodes[id].kind==1 && !functions::mutable_aggregate(signatures,p)){
             discard budget::visit(fuel,deadline,signatures.param_begins[p])?;
             let u8 parameter_tag=unit.catalog.nodes[id].first;
             unit.body.types[r]=parameter_tag;unit.body.slots[r]=false;

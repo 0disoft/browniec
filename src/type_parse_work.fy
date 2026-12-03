@@ -14,7 +14,7 @@ pub fn State begin(lexer::State token){return State{.scan=tokens::begin(token),.
     .phase=0,.resume=0,.wrapper=0,.first=0,.second=0,.tag=0,.waiting=false,.done=false};}
 fn void next(ref mut State w,u8 phase){let lexer::State current=w.token;
     w.scan=tokens::begin(current);w.resume=phase;w.waiting=true;}
-fn Result<u8,errors::Error> base(ref u8[] source,ref lexer::State s){
+pub fn Result<u8,errors::Error> base(ref u8[] source,ref lexer::State s){
     if(s.kind!=2){return .err(errors::make(2,s.begin));}
     let ref u8[] spelling=source[s.begin..s.end];
     let u8 tag=if(lexer::equal(spelling,b"i32")){1}else if(lexer::equal(spelling,b"bool")){2}

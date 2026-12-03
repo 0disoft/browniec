@@ -208,7 +208,7 @@ pub fn Result<usize,errors::Error> call(ref Program unit,ref Prepared proof,usiz
                     if((writers&mask)!=0){return .err(invalid(pc));}
                     if(actual>=240){
                         let u8 kind=unit.catalog.nodes[type_id(unit,id)].kind;
-                        if((kind!=2 && kind!=3) || !copyable(unit,proof,id) || (readers&mask)!=0){return .err(invalid(pc));}
+                        if((kind!=1 && kind!=2 && kind!=3) || !copyable(unit,proof,id) || (readers&mask)!=0){return .err(invalid(pc));}
                         writers|=mask;
                     }else{readers|=mask;}
                 }else if(actual<224 || actual>=240){return .err(invalid(pc));}

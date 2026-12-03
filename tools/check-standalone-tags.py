@@ -70,6 +70,14 @@ def main():
         accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
                  'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
+        accepted('fn void add(ref mut i32 v){v+=2;}fn void pass(ref mut i32 v){add(ref mut v);}'
+                 'fn i32 main(){var i32[2] a=[0,39];var usize n=0;'
+                 'pass(ref mut a[if(true){n+=1;n}else{n}]);return if(n==1){a[1]+1}else{0};}')
+        source.write_bytes(b'module main;fn i32 read(ref i32 v){return v;}'
+                           b'fn i32 main(){let i32[1] a=[42];return read(ref a[1]);}')
+        invoke('run', ['--fuel', '16000000'], 5, error='bounds')
+        accepted('fn void edit(ref mut i32 v){v=40;}fn i32 read(ref i32 v){return v;}'
+                 'fn i32 main(){var i32[2] a=[0,2];edit(ref mut a[0]);return read(ref a[0])+a[1];}')
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn void edit(ref mut P p){p.x=40;}'
                  'fn i32 main(){var Pair pair=Pair{.left=P{.x=0},.right=P{.x=2}};'
                  'edit(ref mut pair.left);return pair.left.x+pair.right.x;}')
@@ -99,6 +107,8 @@ def main():
                  'fn i32 main(){let Option<P> o=.none;var P p=P{.x=42};'
                  'let ref P r=if(true){id(ref p)}else{id(ref p)};return r.x;}')
         for program, error in [
+            ('fn void set(ref mut i32 a,ref i32 b){a=b;}fn i32 main(){'
+             'var i32[2] a=[0,42];set(ref mut a[0],ref a[1]);return a[0];}', 'type'),
             ('struct Pair{P left;P right;}fn void edit(ref mut P p,i32 n){p.x=n;}fn i32 main(){'
              'var Pair pair=Pair{.left=P{.x=1},.right=P{.x=2}};edit(ref mut pair.left,pair.right.x);return 0;}', 'type'),
             ('struct Pair{P left;P right;}fn ref P id(ref P p){return ref p;}fn i32 main(){'
