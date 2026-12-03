@@ -2216,6 +2216,60 @@ fn Result<walk::Outcome,errors::Error> operand_statement(ref mut branches::Meter
     compile_budget.working=parent;
     return .ok(walk::outcome(terminal,false));
 }
+// A top-level statement boundary dominates all remaining statements. Before
+// closing a view, look through every following arm and loop, including variants
+// the runtime may skip. Nested scopes keep their ordinary exit cleanup.
+fn Result<usize,errors::Error> last_view_mention(ref mut branches::Meter meter,ref u8[] source,
+    ref lexer::State next,ref u8[] name,usize limit){
+    let usize deadline=meter.deadline;
+    var lexer::State cursor=lexer::snapshot(next);
+    var usize last=0;
+    var bool underscore=false;
+    var bool discard_prefix=false;
+    while(cursor.kind!=0 && cursor.begin<limit){
+        var usize mention=0;
+        if(cursor.kind==2 && cursor.end-cursor.begin==name.len){
+            discard budget::charge(ref mut meter.fuel,name.len,cursor.begin)?;
+            if(lexer::equal(source[cursor.begin..cursor.end],name)){mention=cursor.end;}
+        }
+        let bool preceded_by_discard=discard_prefix;
+        discard_prefix=cursor.kind==61 && underscore;
+        underscore=word(source,ref cursor,b"_");
+        if(!lexer::next_advisory(source,ref mut cursor,deadline,ref mut meter.fuel)?){return .ok(limit);}
+        if(mention!=0){last=if(preceded_by_discard && cursor.kind==59){limit}else{mention};}
+    }
+    // An unused declaration and a bare named discard keep their lexical pin.
+    return .ok(if(last==0){limit}else{last});
+}
+
+fn Result<usize,errors::Error> close_finished_views(ref mut branches::Meter meter,ref u8[] source,
+    ref lexer::State next,ref mut values::Program unit,ref mut bindings::State state,
+    ref signatures::Table table,usize f){
+    if(next.kind==125 || view_bindings::count(ref state.views)==0){return .ok(0);}
+    let usize deadline=meter.deadline;
+    let usize at=next.begin;
+    var usize row=table.arities[f];
+    while(row<state.names.count){
+        discard budget::visit(ref mut meter.fuel,deadline,at)?;
+        let usize encoded=state.views.names[row] as usize;
+        if(encoded!=0 && view_bindings::local_roots(ref state.views,encoded-1)!=0){
+            if(meter.view_function!=f){
+                discard budget::charge(ref mut meter.fuel,64,at)?;
+                meter.view_last_mentions=[0;64];meter.view_function=f;
+            }
+            if(meter.view_last_mentions[row]==0){
+                let usize last=last_view_mention(meter,source,next,source[state.names.begins[row]..state.names.ends[row]],table.body_ends[f])?;
+                meter.view_last_mentions[row]=last;
+            }
+            if(meter.view_last_mentions[row]<=at){
+                discard bindings::close_view_with_budget(unit,state,encoded-1,at,deadline,ref mut meter.fuel)?;
+            }
+        }
+        row+=1;
+    }
+    return .ok(0);
+}
+
 fn Result<bool,errors::Error> scope_raw(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize f,usize depth,ref mut context::Join output,bool yields,bool staged){
     discard check_depth(compile_budget,depth,s.begin)?;let usize mark=name_count(state);var bool terminal=false;var bool produced=false;
@@ -2256,6 +2310,7 @@ fn Result<bool,errors::Error> scope_raw(ref mut branches::Meter compile_budget,r
             terminal=statement.terminal;
             if(statement.produced){produced=true;break;}
         }
+        if(depth==0 && !terminal){discard close_finished_views(compile_budget,source,s,unit,state,table,f)?;}
     }
     if(yields && !terminal && !produced){return .err(wrong(s.begin));}
     if(!terminal){let usize dropped=bindings::leave_scope_with_budget(unit,state,mark,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;}
@@ -2306,8 +2361,12 @@ fn Result<bool,errors::Error> scope(ref mut branches::Meter compile_budget,ref u
     while(!w.done){let usize allowance=reset_lowering(compile_budget,ref mut meter,s.begin)?;
         if(w.phase==0){discard check_policy_depth(compile_budget,depth,s.begin)?;}
         let bool done=walk::advance_scope(s,name_count(state),ref mut w,ref mut meter)?;
-        if(w.request==1){let Result<walk::Outcome,errors::Error> result=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true);
-            let usize resumed=walk::resume_scope(ref mut w,1,result?)?;}
+        if(w.request==1){
+            let walk::Outcome result=walk_statement(compile_budget,source,s,unit,state,table,plan,paths,flow,f,depth,output,yields,staged,true)?;
+            if(depth==0 && !result.terminal && !result.produced){
+                discard close_finished_views(compile_budget,source,s,unit,state,table,f)?;
+            }
+            let usize resumed=walk::resume_scope(ref mut w,1,result)?;}
         else if(w.request==2){let usize dropped=bindings::leave_scope_with_budget(unit,state,w.mark,s.begin,compile_budget.deadline,ref mut compile_budget.fuel)?;
             let usize resumed=walk::resume_scope(ref mut w,2,walk::outcome(false,false))?;}
     }return walk::scope_result(ref w);

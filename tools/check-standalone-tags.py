@@ -339,7 +339,21 @@ def main():
                  'fn ref u8[] forward(ref Buffer b){return view(ref b);}'
                  'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
                  'let ref u8[] v=forward(ref b);return v[0] as i32;}')
+        accepted('fn ref u8[] view(ref Buffer b){return bytes::view(ref b);}'
+                 'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
+                 'let ref u8[] v=view(ref b);let u8 saved=v[0];'
+                 '_ = bytes::push(ref mut b,1);return if(bytes::len(ref b)==2){saved as i32}else{0};}')
+        accepted('fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
+                 'let ref u8[] v=bytes::view(ref b);let i32 saved=if(true){v[0] as i32}else{0};'
+                 'bytes::write(ref mut b,0,9);return if(bytes::read(ref b,0)==9){saved}else{0};}')
         for invalid in (
+            'fn i32 main(){var Buffer b=bytes::empty();let ref u8[] v=bytes::view(ref b);'
+            'var i32 i=0;while(i<2){i+=v.len as i32;_ = bytes::push(ref mut b,42);}return 42;}',
+            'fn i32 main(){var Buffer b=bytes::empty();let ref u8[] v=bytes::view(ref b);'
+            '_ = bytes::push(ref mut b,42);return if(true){v[0] as i32}else{0};}',
+            'fn i32 main(){var Buffer b=bytes::empty();let ref u8[] v=bytes::view(ref b);'
+            'let ref u8[] other=v;let usize saved=v.len;'
+            '_ = bytes::push(ref mut b,42);return other.len as i32;}',
             'fn ref u8[] view(ref mut Buffer b){return bytes::view(ref b);}fn i32 main(){return 0;}',
             'fn ref u8[] view(ref Buffer b){return bytes::view(ref b);}'
             'fn i32 main(){var Buffer b=bytes::empty();let ref u8[] v=view(ref b);'

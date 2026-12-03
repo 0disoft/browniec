@@ -3,8 +3,21 @@
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/20",
-  "root": "fypi1-sha256-d5b3dc20163ad0a186475fd345a025bd39fac9e543351f6aee0b5d0a3fd6b669",
+  "root": "fypi1-sha256-3be81123108a9fa36e7bd499b013bef23d8da7b9c031c11baf5ed93512ad7335",
   "packages": [
+    {
+      "id": "fypi1-sha256-3be81123108a9fa36e7bd499b013bef23d8da7b9c031c11baf5ed93512ad7335",
+      "role": "root",
+      "packageUid": "browniec.cli",
+      "sourceKind": "local",
+      "localPath": ".",
+      "sdkIdentity": "",
+      "runtimeAbi": "",
+      "sourceIdentity": "fysrc1-sha256-3fc52be97701ffc1548303c4b9fe21d6b3d70bdcdff726915cb8921a44b0986d",
+      "sourceDigest": "fysrc1-sha256-3fc52be97701ffc1548303c4b9fe21d6b3d70bdcdff726915cb8921a44b0986d",
+      "version": "0.1.0",
+      "features": []
+    },
     {
       "id": "fypi1-sha256-9c71d321b59a5dfbf3b20f6f1cea078dd323510565dd8f47d90ed99b4f63f1d7",
       "role": "standard-library",
@@ -17,24 +30,11 @@
       "sourceDigest": "fysrc1-sha256-9358b8ed205e6dc34dd58b7639b070a94b0aabd7a9636381b6d6bbb4b9d2897b",
       "version": "0.0.0-stage0.87",
       "features": []
-    },
-    {
-      "id": "fypi1-sha256-d5b3dc20163ad0a186475fd345a025bd39fac9e543351f6aee0b5d0a3fd6b669",
-      "role": "root",
-      "packageUid": "browniec.cli",
-      "sourceKind": "local",
-      "localPath": ".",
-      "sdkIdentity": "",
-      "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-6b9166da090d8d0b37c20a59614a085c1c50b4f1f7b400c1158abcb3e446e0d9",
-      "sourceDigest": "fysrc1-sha256-6b9166da090d8d0b37c20a59614a085c1c50b4f1f7b400c1158abcb3e446e0d9",
-      "version": "0.1.0",
-      "features": []
     }
   ],
   "dependencies": [
     {
-      "owner": "fypi1-sha256-d5b3dc20163ad0a186475fd345a025bd39fac9e543351f6aee0b5d0a3fd6b669",
+      "owner": "fypi1-sha256-3be81123108a9fa36e7bd499b013bef23d8da7b9c031c11baf5ed93512ad7335",
       "binding": "stdlib",
       "target": "fypi1-sha256-9c71d321b59a5dfbf3b20f6f1cea078dd323510565dd8f47d90ed99b4f63f1d7"
     }

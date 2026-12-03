@@ -60,8 +60,11 @@ write or move `b` remain rejected while that capture is live.
 Initializing a view local from a named view creates an independent alias of its
 window. Closing one alias does not close its siblings or derived ranges.
 `_ = named_view` leaves the binding live; discarding an unnamed whole view or
-range closes that descriptor. These are lexical lifetimes: last use alone does
-not release a named view's pin.
+range closes that descriptor. At an outer function-body statement boundary,
+the compiler can release a named local Buffer view after its final use. The
+lookahead includes later branch and loop bodies. A view used in a later arm or
+iteration keeps its pin, and nested scopes still close views at scope exit.
+An unused declaration or final bare discard also keeps the lexical pin.
 
 `var ref u8[] v` (or an inferred `var` view) permits rebinding, not payload
 mutation. Assignment captures the RHS while the old binding is still live,
