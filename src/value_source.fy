@@ -253,7 +253,7 @@ fn Result<usize,errors::Error> projected_argument(ref mut branches::Meter meter,
     }
     if(cursor.begin!=end.begin){return .ok(64);}
     let usize name=name_work::local_metered(source,ref state.names,start.begin,start.end,meter.deadline,ref mut meter.fuel)?;
-    return .ok(if(name<64){loan_root(state,name)}else{64});
+    return .ok(name);
 }
 fn Result<usize,errors::Error> check_shared_argument(ref mut branches::Meter meter,ref signatures::Table table,usize p,
     ref bindings::State state,context::Value value,usize projected,usize at){
@@ -266,10 +266,48 @@ fn Result<usize,errors::Error> check_shared_argument(ref mut branches::Meter met
         let usize mask=one<<root;
         if((meter.exclusive_arguments&mask)!=0){return .err(wrong(at));}
         if(signatures::mutable_aggregate(table,p)){
-            if(value.binding>=state.names.count || !state.names.mutable[value.binding] || (value.access!=0 && value.access<128) || (meter.shared_arguments&mask)!=0){return .err(wrong(at));}
-            discard allow_access(meter.aggregate_results,meter.deadline,state,access_name(value),true,at,ref mut meter.fuel)?;
+            if(!state.names.mutable[name] || (value.access!=0 && value.access<128) || (meter.shared_arguments&mask)!=0){return .err(wrong(at));}
+            discard allow_access(meter.aggregate_results,meter.deadline,state,name,true,at,ref mut meter.fuel)?;
             meter.exclusive_arguments|=mask;
         }else{meter.shared_arguments|=mask;}
+    }
+    return .ok(0);
+}
+// Each writable field argument has a live typed child slot during CALL.
+struct FieldWrites {usize[8] starts;usize[8] slots;}
+fn Result<usize,errors::Error> publish_fields(ref mut branches::Meter meter,ref u8[] source,
+    ref mut values::Program unit,ref mut bindings::State state,ref signatures::Table table,ref FieldWrites writes,usize at){
+    var usize row=0;
+    while(row<8){
+        if(writes.starts[row]!=0){
+            var lexer::State s=scopes::state(source,ref table.context,writes.starts[row]-1)?;
+            discard lexer::next_with_budget(source,ref mut s,meter.deadline,ref mut meter.fuel)?;
+            let usize name=name_work::local_metered(source,ref state.names,s.begin,s.end,meter.deadline,ref mut meter.fuel)?;
+            if(name>=state.names.count){return .err(wrong(at));}
+            let usize root=loan_root(state,name);
+            var usize parent=(state.bindings[root] as usize)-1;var usize child=writes.slots[row];
+            var usize[16] parents=[0;16];var u8[16] fields=[0;16];var usize count=0;
+            discard lexer::next_with_budget(source,ref mut s,meter.deadline,ref mut meter.fuel)?;
+            while(s.kind==46){
+                if(count==16){return .err(errors::make(4,at));}
+                discard lexer::next_with_budget(source,ref mut s,meter.deadline,ref mut meter.fuel)?;
+                let usize nominal=context::catalog_node(unit,values::type_id(unit,parent)).first as usize;
+                let record_names::Location loc=locate_record(meter,source,ref table.context,s.begin,s.end,nominal)?;
+                let usize field=record_field(meter,source,ref table.context,ref s,loc.body,unit.catalog.records.fields[nominal] as usize)?;
+                parents[count]=parent;fields[count]=context::byte(field);count+=1;
+                discard lexer::next_with_budget(source,ref mut s,meter.deadline,ref mut meter.fuel)?;
+                if(s.kind==46){
+                    let usize exact=field_type(meter,unit,nominal*16+field,at)?;
+                    parent=ops::record_op(unit,state,135,exact,parent,0,context::byte(field),at,meter.deadline,ref mut meter.fuel)?;
+                }
+            }
+            while(count!=0){count-=1;parent=parents[count];
+                let usize exact=values::type_id(unit,parent);
+                discard ops::record_op(unit,state,134,exact,parent,child,fields[count],at,meter.deadline,ref mut meter.fuel)?;
+                discard bindings::drop_with_budget(unit,state,child,at,meter.deadline,ref mut meter.fuel)?;child=parent;
+            }
+        }
+        row+=1;
     }
     return .ok(0);
 }
@@ -306,7 +344,7 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
     if(target>=table.count){return .err(wrong(at));}
     let usize open=lexer::punctuation(source,s,40)?;
-    let usize origin=table.aggregate_results[target] as usize;var context::Value actual=context::nothing();
+    let usize origin=table.aggregate_results[target] as usize;var context::Value actual=context::nothing();var FieldWrites writes=FieldWrites{.starts=[0;8],.slots=[0;8]};
     var usize[8] arguments=[0;8];var usize[8] captures=[16;8];var usize i=0;var bool extended=false;
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     let usize parent=compile_budget.working;
@@ -326,7 +364,8 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             return .ok(value);
         }
         
-        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i))?;
+        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i) || (signatures::mutable_aggregate(table,target*8+i) && (table.aggregate_results[target]&127) as usize!=i+1))?;
+            if(projected<64 && signatures::mutable_aggregate(table,target*8+i)){writes.starts[i]=start.begin+1;writes.slots[i]=value.value;}
             if((origin&127)==i+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
         discard check_shared_argument(compile_budget,table,target*8+i,state,value,projected,at)?;
         let bool writer=signatures::mutable_aggregate(table,target*8+i);
@@ -343,7 +382,8 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
         source_calls::finish_with_budget(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at,compile_budget.deadline,ref mut compile_budget.fuel)
     }else{source_calls::finish_raw(unit,state,table,plan,target,ref arguments,ref captures,i,extended,at)};
     compile_budget.working=parent;
-    return returned_argument(state,origin,actual,result?,at);
+    let context::Value returned=result?;discard publish_fields(compile_budget,source,unit,state,table,ref writes,at)?;
+    return returned_argument(state,origin,actual,returned,at);
 }
 
 // Look only across the current primary/unary operand. A postfix receiver cannot
@@ -609,7 +649,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
         if(!value.bottom){
-            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1))?;
+            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1) || (signatures::mutable_aggregate(table,target*8+row-1) && (table.aggregate_results[target]&127) as usize!=row-1+1))?;
             discard check_shared_argument(compile_budget,table,target*8+row-1,ref candidate_state,value,projected,at)?;
             if(!signatures::mutable_aggregate(table,target*8+row-1)){discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
         }
@@ -2030,7 +2070,7 @@ fn Result<context::Value,errors::Error> call(ref mut branches::Meter compile_bud
 }
 fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize target,usize at,usize depth,bool staged){
-    let usize origin=table.aggregate_results[target] as usize;var context::Value actual=context::nothing();
+    let usize origin=table.aggregate_results[target] as usize;var context::Value actual=context::nothing();var FieldWrites writes=FieldWrites{.starts=[0;8],.slots=[0;8]};
     var lexer::State start=lexer::empty();var call_work::Arguments w=call_work::arguments(target,at,depth);var budget::State meter=budget::empty();
     var vec::Vec<bindings::Snapshot> entry=vec::empty<bindings::Snapshot>();
     let usize parent=compile_budget.working;
@@ -2041,7 +2081,8 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 start=lexer::snapshot(s);value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
                 
-                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row))?;
+                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row) || (signatures::mutable_aggregate(table,target*8+w.row) && (table.aggregate_results[target]&127) as usize!=w.row+1))?;
+            if(projected<64 && signatures::mutable_aggregate(table,target*8+w.row)){writes.starts[w.row]=start.begin+1;writes.slots[w.row]=value.value;}
             if((origin&127)==w.row+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
                 discard check_shared_argument(compile_budget,table,target*8+w.row,state,value,projected,at)?;
                 number=if(signatures::mutable_aggregate(table,target*8+w.row)){value.value}else{capture_call_argument(compile_budget,unit,state,value,w.exact,at)?};
@@ -2052,7 +2093,8 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
             let usize resumed=call_work::resume_argument(ref mut w,request,value,number)?;}
     }
     compile_budget.working=parent;
-    return returned_argument(state,origin,actual,call_work::arguments_result(ref w)?,at);
+    let context::Value returned=call_work::arguments_result(ref w)?;discard publish_fields(compile_budget,source,unit,state,table,ref writes,at)?;
+    return returned_argument(state,origin,actual,returned,at);
 }
 fn Result<context::Value,errors::Error> constructor(ref mut branches::Meter compile_budget,ref u8[] source,ref mut lexer::State s,ref mut values::Program unit,
     ref mut bindings::State state,ref signatures::Table table,ref functions::Plan plan,ref mut vec::Vec<bindings::Snapshot> paths,ref mut looping::State flow,usize exact,usize depth,bool staged){
