@@ -103,7 +103,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         table.param_begins[slot]=w.token.begin;table.param_ends[slot]=w.token.end;
         table.param_types[slot]=w.parameter.tag;table.param_lengths[slot]=w.parameter.length;table.param_records[slot]=w.parameter.record;
         table.param_slices[slot]=w.parameter.slice;table.param_slice_elements[slot]=w.parameter.element;
-        if(w.result.slice && table.aggregate_results[f]==0 && w.parameter.slice && w.result.element==w.parameter.element){
+        if(w.result.slice && table.aggregate_results[f]==0 && w.parameter.slice && (w.result.element==w.parameter.element ||
+            (w.result.element==10 && functions::buffer_borrow(table,slot)))){
             var u8 bit=1;var usize n=0;while(n<w.arity){bit<<=1;n+=1;}table.return_slice_candidates[f]|=bit;}
         w.arity+=1;next(w,13);return .ok(false);}
     if(w.phase==13){if(w.token.kind==41){w.phase=16;return .ok(false);}

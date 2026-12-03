@@ -161,6 +161,13 @@ def check_policy(root, data, invoke, isolated, caller, library):
     assert configured == control, (configured, control)
 
 
+    app.write_bytes(b'module app;fn ref u8[] view(ref Buffer b){return brownie::bytes::view(ref b);}'
+                    b'pub fn i32 start(ref u8[] data){var Buffer b=bytes::empty();'
+                    b'_ = bytes::push(ref mut b,data[0]);let ref u8[] v=view(ref b);return v[0] as i32;}')
+    data.write_bytes(b'\x2a')
+    ordinary = invoke('run', 0, '--input', data, '--fuel', '16000000')
+    assert ordinary['return_i32'] == 42 and compare('run', 0, '--input', data) == ordinary
+
     source = (repo / 'tests/embed/projected-record-reference.brc').read_bytes()
     app.write_bytes(source)
     for payload in (b'\x00', b'\x01'):

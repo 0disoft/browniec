@@ -29,14 +29,16 @@ fn Result<usize,errors::Error> result(ref properties::Catalog catalog,ref functi
         let usize checked=reference(signatures.return_slice_elements[f],signatures.return_types[f],
             signatures.return_lengths[f],signatures.return_records[f],at)?;
         let usize input=signatures.return_slice_inputs[f] as usize;
-        if(input==0 || input>signatures.arities[f] || input>8 || !signatures.param_slices[f*8+input-1] ||
-            signatures.param_slice_elements[f*8+input-1]!=10){return .err(invalid(at));}
+        if(input==0 || input>signatures.arities[f] || input>8 || !functions::byte_view_parameter(signatures,f*8+input-1)){return .err(invalid(at));}
         return .ok(checked);
     }
     if(signatures.return_slice_inputs[f]!=0 || signatures.return_slice_candidates[f]!=0){return .err(invalid(at));}
     return exact(catalog,signatures.return_types[f],signatures.return_lengths[f],signatures.return_records[f],true,at,deadline,fuel);
 }
 fn Result<usize,errors::Error> parameter(ref properties::Catalog catalog,ref functions::Table signatures,usize p,usize deadline,ref mut usize fuel){
+    if(functions::buffer_borrow(signatures,p)){
+        return reference(10,signatures.param_types[p],signatures.param_lengths[p],signatures.param_records[p],signatures.param_begins[p]);
+    }
     if(signatures.param_slices[p] && !functions::aggregate_borrow(signatures,p)){
         return reference(signatures.param_slice_elements[p],signatures.param_types[p],signatures.param_lengths[p],
             signatures.param_records[p],signatures.param_begins[p]);

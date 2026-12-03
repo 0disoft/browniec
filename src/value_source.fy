@@ -85,7 +85,7 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut branches::Meter
     var vec::Vec<bindings::Snapshot> operand_entry=vec::empty<bindings::Snapshot>();
     if(!method){
         let usize prefix=buffers::prefix(source,s,writing)?;
-        let usize input_type=if(op==105){64}else{type};
+        let usize input_type=if(op==105 || op==106){64}else{type};
         if(buffers::has_arguments(op)){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut operand_entry,true,parent)?;}
         receiver=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,input_type,1,depth+1,staged)?;
         if(receiver.bottom && buffers::has_arguments(op)){
@@ -96,6 +96,11 @@ fn Result<context::Value,errors::Error> buffer_other_raw(ref mut branches::Meter
     }
     if(receiver.bottom){
         let usize close=lexer::punctuation(source,s,41)?;compile_budget.working=parent;return .ok(context::bottom());
+    }
+    if(op==106 && view_source::reference(receiver)){
+        if(!buffer_formal(table,state,receiver)){return .err(wrong(at));}
+        discard lexer::punctuation(source,s,41)?;
+        return context::expected(receiver,exact,at);
     }
     if(op==105 && view_source::reference(receiver)){
         let usize close=lexer::punctuation(source,s,41)?;
@@ -451,6 +456,18 @@ fn Result<usize,errors::Error> borrow_prefix(ref u8[] source,ref mut lexer::Stat
     if(word(source,s,b"mut")){return .err(wrong(s.begin));}
     return .ok(0);
 }
+fn bool buffer_formal(ref signatures::Table table,ref bindings::State state,context::Value value){
+    let usize owner=function_id(state);
+    return view_source::reference(value) && value.binding<table.arities[owner] &&
+        signatures::buffer_borrow(table,owner*8+value.binding);
+}
+fn Result<context::Value,errors::Error> buffer_actual(ref mut branches::Meter meter,ref mut values::Program unit,
+    ref mut bindings::State state,ref signatures::Table table,context::Value value,usize at){
+    if(value.bottom || buffer_formal(table,state,value)){return .ok(value);}
+    let buffers::Reference loan=buffers::begin_with_budget(unit,state,value,false,at,meter.deadline,ref mut meter.fuel)?;
+    return view_source::begin_with_budget(unit,state,loan,65,at,meter.deadline,ref mut meter.fuel);
+}
+
 fn Result<usize,errors::Error> capture_call_argument(ref mut branches::Meter compile_budget,ref mut values::Program unit,ref mut bindings::State state,
     context::Value value,usize exact,usize at){
     if(exact==65){return view_source::capture_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);}
@@ -556,7 +573,9 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             discard borrow_prefix(source,s,signatures::mutable_aggregate(table,target*8+i),compile_budget.deadline,ref mut compile_budget.fuel)?;}
         if(i+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
         let lexer::State start=lexer::snapshot(s);
-        let context::Value value=if(scalar_argument(table,target*8+i)){element_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth+1,staged,signatures::mutable_aggregate(table,target*8+i),ref mut writes,i)?}else{expression(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,1,depth+1,staged)?};
+        var context::Value value=if(scalar_argument(table,target*8+i)){element_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,exact,depth+1,staged,signatures::mutable_aggregate(table,target*8+i),ref mut writes,i)?}else{expression(compile_budget,source,s,unit,state,table,plan,paths,flow,
+            if(signatures::buffer_borrow(table,target*8+i)){64}else{exact},1,depth+1,staged)?};
+        if(signatures::buffer_borrow(table,target*8+i)){value=buffer_actual(compile_budget,unit,state,table,value,at)?;}
         if(value.bottom){
             if(i+1<table.arities[target]){
                 discard check_dead_call_arguments(compile_budget,source,s,unit,state,table,plan,paths,flow,ref entry,target,i+1,at,depth+1,staged)?;
@@ -2599,6 +2618,10 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 if(w.row+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
                 start=lexer::snapshot(s);
                 if(scalar_argument(table,target*8+w.row)){value=element_argument(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,depth+1,true,signatures::mutable_aggregate(table,target*8+w.row),ref mut writes,w.row)?;}
+                else if(signatures::buffer_borrow(table,target*8+w.row)){
+                    let context::Value receiver=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,64,1,depth+1,true)?;
+                    value=buffer_actual(compile_budget,unit,state,table,receiver,at)?;
+                }
                 else{value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;}
             }else if(request==2){
 
@@ -2939,6 +2962,10 @@ fn Result<context::Value,errors::Error> buffer_call_staged(ref mut branches::Met
                     discard save_operand_entry(compile_budget,source,s,state,paths,ref mut operand_entry,true,parent)?;
                 }
                 child=evaluate_inner(compile_budget,source,s,unit,state,table,plan,paths,flow,w.expected,1,depth+1,0,true,scratch)?;
+                if(w.op==106 && view_source::reference(child)){
+                    if(!buffer_formal(table,state,child)){return .err(wrong(w.at));}
+                    child=context::expected(child,w.exact,w.at)?;
+                }
                 if(!child.bottom){discard branches::release_with_budget(ref mut operand_entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;}
             }else if(request==6){
                 discard check_dead_scalar_suffix(compile_budget,source,s,unit,state,table,plan,paths,flow,ref operand_entry,depth+1,true,10,false)?;

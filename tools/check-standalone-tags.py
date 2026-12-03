@@ -335,6 +335,21 @@ def main():
         accepted('fn Result<Buffer,AllocError> pass(Buffer b){return .ok(b);}'
                  'fn i32 main(){var Buffer b=bytes::empty();_ = b.push(42);'
                  'switch(pass(b)){case .ok(c):{return c.read(0) as i32;}case .err(_):{return 0;}}}')
+        accepted('fn ref u8[] view(ref Buffer b){return brownie::bytes::view(ref b);}'
+                 'fn ref u8[] forward(ref Buffer b){return view(ref b);}'
+                 'fn i32 main(){var Buffer b=bytes::empty();_ = bytes::push(ref mut b,42);'
+                 'let ref u8[] v=forward(ref b);return v[0] as i32;}')
+        for invalid in (
+            'fn ref u8[] view(ref mut Buffer b){return bytes::view(ref b);}fn i32 main(){return 0;}',
+            'fn ref u8[] view(ref Buffer b){return bytes::view(ref b);}'
+            'fn i32 main(){var Buffer b=bytes::empty();let ref u8[] v=view(ref b);'
+            '_ = bytes::push(ref mut b,42);return v[0] as i32;}',
+            'fn ref u8[] view(ref Buffer b){return bytes::view(ref b);}'
+            'fn i32 main(){let Buffer b=bytes::empty();let ref u8[] v=bytes::view(ref b);'
+            'let ref u8[] w=view(ref v);return w[0] as i32;}',
+        ):
+            source.write_bytes(('module main;' + invalid).encode())
+            invoke('check', [], 3, error='type')
         source.write_bytes(b'module main;fn i32 main(){var Buffer b=bytes::empty();'
                            b'let Result<usize,u8> r=bytes::reserve(ref mut b,64);_ = r;return 42;}')
         invoke('check', [], 3, error='type')

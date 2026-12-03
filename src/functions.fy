@@ -101,6 +101,14 @@ pub fn Result<bool,errors::Error> same_field_path(ref u8[] source,ref context::T
     }
     return .ok(a.kind!=46 && b.kind!=46);
 }
+// A shared Buffer borrowed by source lowers to a read-only byte-view formal.
+pub fn u8 buffer_borrow_element(){return 64;}
+pub fn bool buffer_borrow(ref Table table,usize p){
+    return table.param_slices[p] && table.param_slice_elements[p]==buffer_borrow_element();
+}
+pub fn bool byte_view_parameter(ref Table table,usize p){
+    return table.param_slices[p] && (table.param_slice_elements[p]==10 || buffer_borrow(table,p));
+}
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){
     return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;
@@ -209,15 +217,21 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         if (arity >= 8) { return .err(errors::make(4, s.begin)); }
         let bool parameter_slice = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"ref");
         var u8 slice_element = 0;
-        var bool fixed_borrow=false;
+        var bool fixed_borrow=false;var bool buffer_borrow=false;
         if (parameter_slice) {
             let usize reference = lexer::next(source, s)?;
             let bool exclusive = s.kind == 2 && lexer::equal(source[s.begin..s.end], b"mut");
             if (exclusive) { let usize access = lexer::next(source, s)?; }
             var usize fuel=budget::unlimited();
-            fixed_borrow=values && fixed_type(source,s,0,ref mut fuel)?;
+            buffer_borrow=values && s.kind==2 && lexer::equal(source[s.begin..s.end],b"Buffer");
+            if(buffer_borrow){
+                if(exclusive){return .err(errors::make(3,s.begin));}
+                slice_element=buffer_borrow_element();
+                discard lexer::next(source,s)?;
+            }
+            fixed_borrow=!buffer_borrow && values && fixed_type(source,s,0,ref mut fuel)?;
             if(fixed_borrow && exclusive){slice_element=128;}
-            if(!fixed_borrow){
+            if(!fixed_borrow && !buffer_borrow){
                 slice_element=types::parse(source,s)?;
                 if(!types::scalar(slice_element)){return .err(errors::make(3,s.begin));}
                 if(exclusive){slice_element|=128;}
@@ -247,7 +261,7 @@ fn Result<usize, errors::Error> signature(ref u8[] source, ref mut lexer::State 
         t.param_records[at] = parameter_record;
         t.param_slices[at] = parameter_slice;
         t.param_slice_elements[at] = slice_element;
-        if (result_slice && aggregate_result==0 && parameter_slice && slice_element == result_element) {
+        if (result_slice && aggregate_result==0 && parameter_slice && (slice_element==result_element || (buffer_borrow && result_element==10))) {
             let usize one = 1;
             let i64 candidate = cells::pack(one << arity, begin)?;
             let u8 bit = switch (num::u8_from_i64(candidate)) {

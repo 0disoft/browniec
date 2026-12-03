@@ -46,12 +46,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==11){w.type=w.number;w.writing=buffers::writes_receiver(w.op);w.phase=12;return .ok(false);}
     if(phase==12 || phase==21){w.prefix_at=s.begin;if(!word(source,s,b"ref")){return .err(errors::make(3,s.begin));}return take(s,w,0,if(phase==12){13}else{22});}
     if(phase==13){if(w.writing!=word(source,s,b"mut")){return .err(errors::make(3,w.prefix_at));}if(w.writing){return take(s,w,0,14);}w.phase=14;return .ok(false);}
-    if(phase==14){w.expected=if(w.op==105){64}else{w.type};return ask(w,1,15);}
+    if(phase==14){w.expected=if((w.op==105 || w.op==106)){64}else{w.type};return ask(w,1,15);}
     if(phase==15){
         if(w.child.bottom){
             if(buffers::has_arguments(w.op)){return take(s,w,44,36);}
             return take(s,w,41,90);
         }
+        if(w.op==106 && views::reference(w.child)){return take(s,w,41,82);}
         if(w.op==105 && views::reference(w.child)){return take(s,w,41,60);}
         return ask(w,3,16);
     }
@@ -82,5 +83,5 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==62){return ask(w,8,63);}
     if(phase==63){w.op=112;w.value=w.number;return ask(w,10,81);}
     if(phase==70){return ask(w,10,81);}if(phase==80){return ask(w,11,81);}
-    if(phase==81 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
+    if(phase==81 || phase==82 || phase==90){w.done=true;return .ok(true);}return .err(errors::make(5,s.begin));
 }

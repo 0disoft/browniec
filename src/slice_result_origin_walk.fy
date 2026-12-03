@@ -96,15 +96,17 @@ fn Result<bool,errors::Error> advance_expression_syntax(ref u8[] source,ref mut 
     }else{return .ok(true);}
     return .ok(false);
 }
-pub struct CallWork { usize target; usize ordinal; Value result; bool live; bool text; bool explicit_ref; }
-fn CallWork call_work(usize target,bool text){
-    return CallWork{.target=target,.ordinal=0,.result=unknown(),.live=true,.text=text,.explicit_ref=false};
+pub struct CallWork { usize target; usize ordinal; Value result; bool live; u8 builtin; bool explicit_ref; }
+fn CallWork call_work(usize target,u8 builtin){
+    return CallWork{.target=target,.ordinal=0,.result=unknown(),.live=true,.builtin=builtin,.explicit_ref=false};
 }
 fn void accept_argument(ref functions::Table t,ref u8[] summaries,ref mut CallWork work,Value actual){
     work.ordinal+=1;work.live=work.live && actual.live;
     let usize target=work.target;
-    if(work.text){
-        work.result=Value{.tag=10,.input=if(actual.tag==0){actual.input}else{255},.live=true,.path=0};
+    if(work.builtin!=0){
+        let bool admitted=if(work.builtin==1){actual.tag==0}
+            else{work.explicit_ref && actual.tag==functions::buffer_borrow_element()};
+        work.result=Value{.tag=10,.input=if(admitted){actual.input}else{255},.live=true,.path=0};
     }else if(target<t.count && summaries[target] as usize==work.ordinal){
         let usize parameter=target*8+work.ordinal-1;
         if(work.explicit_ref && t.param_slices[parameter] && t.param_slice_elements[parameter]==actual.tag){
@@ -130,22 +132,51 @@ fn Value call_result(ref functions::Table t,ref u8[] summaries,CallWork work){
     result.live=work.live;
     return result;
 }
-struct NameAtom { Value value; usize target; bool call; bool text; }
+struct NameAtom { Value value; usize target; bool call; u8 builtin; }
+fn Result<u8,errors::Error> scoped_view_builtin(ref u8[] source,ref lexer::State token,
+    ref functions::Table table,usize deadline){
+    if(token.kind!=5){return .ok(0);}
+    var lexer::State part=lexer::empty();part.cursor=token.begin;
+    let ref u8[] spelling=source[..token.end];
+    discard next(spelling,ref mut part,deadline)?;
+    let bool full=word(spelling,ref part,b"brownie");
+    if(!full && !word(spelling,ref part,b"bytes")){return .ok(0);}
+    if(context::imported(source,ref table.context,part.begin,spelling[part.begin..part.end])){return .ok(0);}
+    discard next(spelling,ref mut part,deadline)?;
+    discard punctuation(spelling,ref mut part,58,deadline)?;
+    discard punctuation(spelling,ref mut part,58,deadline)?;
+    if(full){
+        if(!word(spelling,ref part,b"bytes")){return .ok(0);}
+        discard next(spelling,ref mut part,deadline)?;
+        discard punctuation(spelling,ref mut part,58,deadline)?;
+        discard punctuation(spelling,ref mut part,58,deadline)?;
+    }
+    return .ok(if(part.end==token.end && word(spelling,ref part,b"view")){2}else{0});
+}
 fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref Names n){
+    let u8 builtin=scoped_view_builtin(source,s,t,n.deadline)?;
     let usize local=find(source,n,s);
     let usize target=functions::find(source,t,s.begin,s.end);
-    let bool text=word(source,s,b"text");
+    let bool text=word(source,s,b"text");let bool buffer=word(source,s,b"bytes");
+    let bool brownie=word(source,s,b"brownie");
     discard next(source,s,n.deadline)?;
     if(s.kind==58){
         discard next(source,s,n.deadline)?;
         discard punctuation(source,s,58,n.deadline)?;
-        let bool bytes=text && word(source,s,b"bytes");
+        let bool qualified=brownie && word(source,s,b"bytes");
+        if(qualified){
+            discard next(source,s,n.deadline)?;
+            discard punctuation(source,s,58,n.deadline)?;
+            discard punctuation(source,s,58,n.deadline)?;
+        }
+        let u8 builtin=if(text && word(source,s,b"bytes")){1}
+            else if((buffer || qualified) && word(source,s,b"view")){2}else{0};
         if(s.kind==2){discard next(source,s,n.deadline)?;}
-        return .ok(NameAtom{.value=unknown(),.target=16,.call=s.kind==40,.text=bytes});
+        return .ok(NameAtom{.value=unknown(),.target=16,.call=s.kind==40,.builtin=builtin});
     }
     let Value value=if(local<64){Value{.tag=n.tags[local],.input=n.inputs[local],.live=true,.path=n.paths[local]}}else{unknown()};
-    return .ok(NameAtom{.value=value,.target=if(local==64){target}else{16},.call=s.kind==40,.text=false});
+    return .ok(NameAtom{.value=value,.target=if(local==64){target}else{16},.call=s.kind==40,.builtin=builtin});
 }
 // Pattern payload names shadow earlier bindings only within their arm.
 fn Result<usize,errors::Error> pattern_token(ref u8[] source,ref mut lexer::State s,ref mut Names n,usize parens){
@@ -258,7 +289,7 @@ fn BranchWork empty_branch(){
 // Kinds 1..8: group, call, borrow, test, index, array, unary, constructor dot.
 pub struct OperandWork { CallWork call; u8 kind; bool writer; }
 fn OperandWork empty_operand(){
-    return OperandWork{.call=call_work(16,false),.kind=0,.writer=false};
+    return OperandWork{.call=call_work(16,0),.kind=0,.writer=false};
 }
 pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
@@ -484,7 +515,7 @@ fn Result<usize,errors::Error> begin_operand(ref u8[] source,ref mut lexer::Stat
         let NameAtom name=name_atom(source,token,t,ref work.names)?;
         if(!name.call){operand_ready(work,name.value);return .ok(0);}
         discard next(source,token,deadline)?;
-        operand.call=call_work(name.target,name.text);
+        operand.call=call_work(name.target,name.builtin);
         if(token.kind==41 || token.kind==0){
             discard punctuation(source,token,41,deadline)?;
             operand_ready(work,call_result(t,summaries,operand.call));

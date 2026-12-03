@@ -1,5 +1,6 @@
 module signature_type_work;
 import value_signature_work as value_signatures;
+import functions as functions;
 import value_type_work as parsing;
 import value_signature_source as value_types;
 import value_properties as value_properties;
@@ -104,6 +105,12 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
     if(!w.waiting && w.result.slice){
         // Preserve the exact type cursor while the existing slice parser checks [].
         if(w.phase==2){
+            if(!w.allow_void && word(source,ref w.token,b"Buffer")){
+                if(w.exclusive){return .err(errors::make(3,w.at));}
+                if(!budget::admit(meter,4096,w.at)?){return .ok(false);}
+                w.result.element=functions::buffer_borrow_element();
+                next(w,12);return .ok(false);
+            }
             let lexer::State token=w.token;*value=value_signatures::begin(token);
             if((token.kind==2 || token.kind==5) && !locals::reserved(source[token.begin..token.end])){w.result.element=if(w.exclusive){128}else{0};w.phase=15;}
         }else if((w.phase==10 && w.token.kind==1) || (w.phase==9 && w.token.kind==2)){

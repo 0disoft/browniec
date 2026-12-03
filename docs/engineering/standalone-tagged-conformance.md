@@ -125,6 +125,16 @@ through the selected reference. Ordinary CLI, configured CLI, the Windows
 worker and both revision 2 C host builds return 42 for each branch and
 report an empty-input bounds trap at the same source byte.
 
+## Buffer views returned through helpers
+
+A shared Buffer formal can return a read-only byte view using
+`bytes::view(ref b)` or `brownie::bytes::view(ref b)`.
+Calls and forwarding keep the caller's original Buffer borrowed while the result
+is live. The typed compiler lowers the formal to the existing byte-view ABI.
+The tests check successful forwarding and rejection of mutation while a returned
+view is still in use, an exclusive Buffer formal, and a byte view supplied as a
+Buffer argument.
+
 ## Status of the 32 original cases
 
 The [design baseline](../design-baseline.md#source-provenance) identifies the

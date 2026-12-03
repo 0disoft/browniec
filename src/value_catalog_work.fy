@@ -39,7 +39,7 @@ pub fn Result<bool,errors::Error> advance(ref properties::Catalog catalog,ref fu
         let usize at=table.begins[f];if(table.arities[f]>8){return .err(errors::make(4,at));}
         if(table.return_slice_elements[f]!=0){let usize id=reference(table.return_slice_elements[f],table.return_types[f],table.return_lengths[f],table.return_records[f],at)?;
             let usize input=table.return_slice_inputs[f] as usize;
-            if(input==0 || input>table.arities[f] || input>8 || !table.param_slices[f*8+input-1] || table.param_slice_elements[f*8+input-1]!=10){return .err(wrong(at));}
+            if(input==0 || input>table.arities[f] || input>8 || !functions::byte_view_parameter(table,f*8+input-1)){return .err(wrong(at));}
             w.returning=true;publish(w,id);return .ok(false);}
         if(table.return_slice_inputs[f]!=0 || table.return_slice_candidates[f]!=0){return .err(wrong(at));}
         return exact(catalog,w,table.return_types[f],table.return_lengths[f],table.return_records[f],true,at);
@@ -47,7 +47,12 @@ pub fn Result<bool,errors::Error> advance(ref properties::Catalog catalog,ref fu
     if(w.phase==3){if(w.parameter==8){w.function+=1;w.phase=2;return .ok(false);}let usize p=f*8+w.parameter;
         if(f>=table.count || w.parameter>=table.arities[f]){if(table.param_types[p]!=0 || table.param_lengths[p]!=0 || table.param_records[p]!=0 || table.param_slices[p] || table.param_slice_elements[p]!=0){return .err(wrong(0));}
             w.parameter+=1;return .ok(false);}
-        let usize at=table.param_begins[p];if(table.param_slices[p] && !functions::aggregate_borrow(table,p)){let usize id=reference(table.param_slice_elements[p],table.param_types[p],table.param_lengths[p],table.param_records[p],at)?;
+        let usize at=table.param_begins[p];
+        if(functions::buffer_borrow(table,p)){
+            let usize id=reference(10,table.param_types[p],table.param_lengths[p],table.param_records[p],at)?;
+            w.returning=false;publish(w,id);return .ok(false);
+        }
+        if(table.param_slices[p] && !functions::aggregate_borrow(table,p)){let usize id=reference(table.param_slice_elements[p],table.param_types[p],table.param_lengths[p],table.param_records[p],at)?;
             w.returning=false;publish(w,id);return .ok(false);}
         if(table.param_slice_elements[p]!=0 && !functions::mutable_aggregate(table,p)){return .err(wrong(at));}
         return exact(catalog,w,table.param_types[p],table.param_lengths[p],table.param_records[p],false,at);
