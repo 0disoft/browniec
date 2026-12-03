@@ -74,50 +74,6 @@ pub fn Table empty() {
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
 }
-// Resolve a fixed aggregate return to a formal before lowering calls, including forward calls.
-pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mut Table t,usize deadline,ref mut usize fuel){
-    var usize f=0;var usize results=0;
-    while(f<t.count){
-        if(t.aggregate_results[f]!=0){
-            results+=1;
-            let bool writing=t.aggregate_results[f]>=128;
-            var usize eligible=0;var usize found=8;var usize count=0;var usize row=0;let usize one=1;
-            while(row<t.arities[f]){
-                discard budget::visit(fuel,deadline,t.begins[f])?;
-                let usize p=f*8+row;
-                if(aggregate_borrow(t,p) && (!writing || mutable_aggregate(t,p)) &&
-                    t.return_types[f]==t.param_types[p] && t.return_lengths[f]==t.param_lengths[p] && t.return_records[f]==t.param_records[p]){
-                    eligible|=one<<row;found=row;count+=1;
-                }
-                row+=1;
-            }
-            if(count==0){return .err(errors::make(3,t.begins[f]));}
-            if(count>1){
-                // Use a direct returned formal to resolve an otherwise ambiguous signature.
-                // Every return is checked independently during body lowering.
-                found=8;var lexer::State token=lexer::empty();token.cursor=t.bodies[f];
-                while(token.cursor<t.body_ends[f] && found==8){
-                    discard lexer::next_metered(source,ref mut token,deadline,fuel)?;
-                    if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"return")){
-                        discard lexer::next_metered(source,ref mut token,deadline,fuel)?;
-                        if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"ref")){discard lexer::next_metered(source,ref mut token,deadline,fuel)?;}
-                        if(token.kind==2 && lexer::equal(source[token.begin..token.end],b"mut")){discard lexer::next_metered(source,ref mut token,deadline,fuel)?;}
-                        row=0;while(row<t.arities[f]){
-                            let usize p=f*8+row;
-                            if((eligible&(one<<row))!=0 && lexer::equal(source[token.begin..token.end],source[t.param_begins[p]..t.param_ends[p]])){found=row;}
-                            row+=1;
-                        }
-                    }
-                }
-                if(found==8){return .err(errors::make(3,t.begins[f]));}
-            }
-            var u8 ordinal=if(writing){129}else{1};
-            while(found!=0){ordinal+=1;found-=1;}t.aggregate_results[f]=ordinal;
-        }
-        f+=1;
-    }
-    return .ok(results);
-}
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){
     return aggregate_borrow(table,p) && table.param_slice_elements[p]==128;

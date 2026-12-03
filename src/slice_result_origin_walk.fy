@@ -109,7 +109,7 @@ fn Value call_result(ref functions::Table t,ref u8[] summaries,CallWork work){
     var Value result=work.result;
     let usize target=work.target;
     if(target<t.count){
-        result.tag=t.return_slice_elements[target];
+        result.tag=if(t.aggregate_results[target]!=0){t.aggregate_results[target]&128}else{t.return_slice_elements[target]};
         if(summaries[target]==0){result.input=0;}
         else if(t.reference_returns && summaries[target]==9){result.input=9;}
     }

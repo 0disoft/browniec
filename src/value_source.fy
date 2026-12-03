@@ -1703,7 +1703,7 @@ fn Result<signatures::Table,errors::Error> scan_entry(ref u8[] source,ref mut pr
 fn Result<usize,errors::Error> lower_raw(ref mut branches::Meter compile_budget,ref u8[] source,ref mut values::Program unit,bool staged,bool input){
     var signatures::Table table=scan_entry(source,ref mut unit.catalog,input)?;
     table.reference_returns=true;
-    let usize references=signatures::bind_aggregate_results(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    let usize references=reference_origins::bind_aggregate_results(source,ref mut table,compile_budget.deadline,ref mut compile_budget.fuel)?;
     compile_budget.aggregate_results=references!=0;
     let usize inferred=reference_origins::infer(source,ref mut table)?;
     let functions::Plan plan=functions::prepare(ref unit.catalog,ref table)?;
@@ -1763,7 +1763,7 @@ fn Result<usize,errors::Error> lower_table(ref mut branches::Meter compile_budge
     ref mut values::Program unit,ref mut signatures::Table table,bool allocation_errors,bool staged){
     if(allocation_errors){discard context::intern_with_budget(unit,7,0,0,0,compile_budget.deadline,ref mut compile_budget.fuel)?;}
     table.reference_returns=true;
-    let usize references=signatures::bind_aggregate_results(source,table,compile_budget.deadline,ref mut compile_budget.fuel)?;
+    let usize references=reference_origins::bind_aggregate_results(source,table,compile_budget.deadline,ref mut compile_budget.fuel)?;
     compile_budget.aggregate_results=references!=0;
     discard compile_checkpoint(compile_budget.deadline)?;
     let usize inferred=reference_origins::infer_metered(source,table,compile_budget.deadline,ref mut compile_budget.fuel)?;
