@@ -258,13 +258,15 @@ fn Result<usize,errors::Error> projected_argument(ref mut branches::Meter meter,
 fn Result<usize,errors::Error> check_shared_argument(ref mut branches::Meter meter,ref signatures::Table table,usize p,
     ref bindings::State state,context::Value value,usize projected,usize at){
     if(signatures::aggregate_borrow(table,p)){
-        let usize root=if(projected<64){projected}else{value.binding};
+        let usize name=if(projected<64){projected}else{access_name(value)};
+        if(name>=state.names.count){return .err(wrong(at));}
+        let usize root=loan_root(state,name);
         if(root>=state.names.count){return .err(wrong(at));}
         let usize one=1;
         let usize mask=one<<root;
         if((meter.exclusive_arguments&mask)!=0){return .err(wrong(at));}
         if(signatures::mutable_aggregate(table,p)){
-            if(!state.names.mutable[value.binding] || (value.access!=0 && value.access<128) || (meter.shared_arguments&mask)!=0){return .err(wrong(at));}
+            if(value.binding>=state.names.count || !state.names.mutable[value.binding] || (value.access!=0 && value.access<128) || (meter.shared_arguments&mask)!=0){return .err(wrong(at));}
             discard allow_access(meter.aggregate_results,meter.deadline,state,access_name(value),true,at,ref mut meter.fuel)?;
             meter.exclusive_arguments|=mask;
         }else{meter.shared_arguments|=mask;}
@@ -283,9 +285,17 @@ fn Result<usize,errors::Error> capture_call_argument(ref mut branches::Meter com
     return context::as_value_with_budget(unit,state,value,at,compile_budget.deadline,ref mut compile_budget.fuel);
 }
 
+fn Result<context::Value,errors::Error> retain_argument(ref mut branches::Meter meter,ref mut values::Program unit,
+    ref mut bindings::State state,context::Value value,usize projected,usize at){
+    if(projected==64 && (value.binding!=64 || value.access==0)){return .ok(value);}
+    var context::Value result=value;
+    result.value=bindings::snapshot_projected(unit,state,value.value,at,meter.deadline,ref mut meter.fuel)?;
+    if(projected<64){result.access=projected+1;}
+    return .ok(result);
+}
 fn Result<context::Value,errors::Error> returned_argument(ref bindings::State state,usize result,context::Value actual,context::Value returned,usize at){
     if(result==0 || returned.bottom){return .ok(returned);}
-    if(actual.binding>=state.names.count || !actual.typed || !returned.nothing){return .err(wrong(at));}
+    if(access_name(actual)>=state.names.count || !actual.typed || !returned.nothing){return .err(wrong(at));}
     // The callee has executed and its activation has been released. Only the
     // caller's already checked lexical place carries the returned loan.
     var context::Value alias=actual;
@@ -315,8 +325,9 @@ fn Result<context::Value,errors::Error> call_raw(ref mut branches::Meter compile
             compile_budget.working=parent;
             return .ok(value);
         }
-        if((origin&127)==i+1){actual=value;}
-        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i) && (origin&127)!=i+1)?;
+        
+        let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+i))?;
+            if((origin&127)==i+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
         discard check_shared_argument(compile_budget,table,target*8+i,state,value,projected,at)?;
         let bool writer=signatures::mutable_aggregate(table,target*8+i);
         let usize id=if(writer){value.value}else{capture_call_argument(compile_budget,unit,state,value,exact,at)?};
@@ -598,7 +609,7 @@ fn Result<usize,errors::Error> check_dead_call_arguments(ref mut branches::Meter
             ref mut fork_paths,candidate_flow,exact,1,depth,staged)?;
         row+=1;
         if(!value.bottom){
-            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1) && (table.aggregate_results[target]&127) as usize!=row)?;
+            let usize projected=projected_argument(compile_budget,source,ref candidate_state,ref start,s,signatures::shared_aggregate(table,target*8+row-1))?;
             discard check_shared_argument(compile_budget,table,target*8+row-1,ref candidate_state,value,projected,at)?;
             if(!signatures::mutable_aggregate(table,target*8+row-1)){discard capture_call_argument(compile_budget,candidate,ref mut candidate_state,value,exact,at)?;}
         }
@@ -901,9 +912,10 @@ fn Result<context::Value,errors::Error> primary_leaf_raw(ref mut branches::Meter
     let usize root=allow_access(compile_budget.aggregate_results,deadline,state,index,false,at,ref mut compile_budget.fuel)?;
     if((compile_budget.exclusive_arguments&(one<<root))!=0){return .err(wrong(at));}
     if(root!=index){
-        let usize slot=(state.bindings[root] as usize)-1;
+        var usize owner=index;while(owner!=root && state.bindings[owner]==0){owner=loan_parent(state,owner);}
+        let usize slot=(state.bindings[owner] as usize)-1;
         return .ok(context::Value{.exact=values::type_id(unit,slot),.value=slot,.typed=true,.nothing=false,.bottom=false,
-            .binding=root,.access=index+1+if(state.names.registers[index]>=320){128}else{0}});
+            .binding=owner,.access=index+1+if(state.names.registers[index]>=320){128}else{0}});
     }
     if(state.views.names[index]!=0){return view_source::named(state,index,at);}
     if(state.bindings[index]!=0){let usize from=(state.bindings[index] as usize)-1;
@@ -950,10 +962,14 @@ fn Result<usize,errors::Error> declaration(ref mut branches::Meter compile_budge
     discard lexer::punctuation_with_budget(source,s,59,deadline,ref mut compile_budget.fuel)?;
     if(value.bottom){return .ok(64);}
     if(borrow!=0 || (inferred && value.access!=0)){
-        if(value.binding>=state.names.count || value.access==0 || (borrow==2 && value.access<128)){return .err(wrong(begin));}
+        if(access_name(value)>=state.names.count || value.access==0 || (borrow==2 && value.access<128)){return .err(wrong(begin));}
         let bool writing=borrow==2 || (inferred && value.access>=128);
         let usize parent=access_name(value);
         discard allow_access(compile_budget.aggregate_results,deadline,state,parent,writing,begin,ref mut compile_budget.fuel)?;
+        if(value.binding==64){
+            let usize index=bindings::declare_with_budget(unit,state,source,begin,end,value.value,value.exact,false,deadline,ref mut compile_budget.fuel)?;
+            state.names.registers[index]=256+parent;return .ok(index);
+        }
         return locals::declare(ref mut state.names,begin,end,256+parent+if(writing){64}else{0},writing);
     }
     if(view_source::reference(value)){
@@ -2024,8 +2040,9 @@ fn Result<context::Value,errors::Error> call_staged(ref mut branches::Meter comp
                 if(w.row+1<table.arities[target]){discard save_operand_entry(compile_budget,source,s,state,paths,ref mut entry,true,parent)?;}
                 start=lexer::snapshot(s);value=expression(compile_budget,source,s,unit,state,table,plan,paths,flow,w.exact,1,depth+1,true)?;
             }else if(request==2){
-                if((origin&127)==w.row+1){actual=value;}
-                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row) && (origin&127)!=w.row+1)?;
+                
+                let usize projected=projected_argument(compile_budget,source,state,ref start,s,signatures::shared_aggregate(table,target*8+w.row))?;
+            if((origin&127)==w.row+1){actual=retain_argument(compile_budget,unit,state,value,projected,at)?;}
                 discard check_shared_argument(compile_budget,table,target*8+w.row,state,value,projected,at)?;
                 number=if(signatures::mutable_aggregate(table,target*8+w.row)){value.value}else{capture_call_argument(compile_budget,unit,state,value,w.exact,at)?};
                 discard branches::release_with_budget(ref mut entry,0,at,compile_budget.deadline,ref mut compile_budget.fuel)?;

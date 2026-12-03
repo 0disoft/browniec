@@ -310,11 +310,14 @@ fn Result<usize,errors::Error> binding(ref values::Program unit,ref State state,
     discard header(unit,state,at)?;
     return checked_binding(unit,state,index,at);
 }
+pub fn bool storage_name(usize encoded,usize index,usize slot){
+    return encoded==208+slot || (encoded>=256 && encoded<320 && encoded-256<index);
+}
 fn Result<usize,errors::Error> checked_binding(ref values::Program unit,ref State state,usize index,usize at){
     if(index>=state.names.count || state.bindings[index]==0){return .err(invalid(at));}
     let usize id=(state.bindings[index] as usize)-1;
     if(id>=state.next || !values::slot(unit,id,state.names.function) ||
-        state.names.registers[index]!=208+id){return .err(invalid(at));}
+        !storage_name(state.names.registers[index],index,id)){return .err(invalid(at));}
     return .ok(id);
 }
 enum TransferMode { Binding; Move; Capture; Discard; }
@@ -352,6 +355,14 @@ fn Result<usize,errors::Error> capture_binding(ref mut values::Program unit,ref 
     if(values::type_id(unit,source)!=exact){return .err(invalid(at));}
     let usize destination=state.next;
     return transfer(unit,state,destination,source,mode,at,limited,deadline,fuel);
+}
+// Preserve a copyable projected argument across the call that returns its loan.
+pub fn Result<usize,errors::Error> snapshot_projected(ref mut values::Program unit,ref mut State state,
+    usize source,usize at,usize deadline,ref mut usize fuel){
+    let bool limited=deadline!=0 || *fuel!=budget::unlimited();
+    discard header_with_budget(unit,state,at,limited,deadline,fuel)?;
+    if(source>=state.next || state.next>=16){return .err(errors::make(4,at));}
+    let usize dst=state.next;return transfer(unit,state,dst,source,.Capture,at,limited,deadline,fuel);
 }
 // An anonymous branch result always moves, including a whole-copyable value.
 pub fn Result<usize,errors::Error> move_value(ref mut values::Program unit,ref mut State state,

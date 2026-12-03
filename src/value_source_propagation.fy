@@ -44,7 +44,7 @@ fn Result<usize,errors::Error> preflight_finish(ref values::Program unit,
     let usize one=1;var usize seen=0;var usize i=0;
     while(i<names.count){if(state.bindings[i]!=0){
         let usize id=(state.bindings[i] as usize)-1;
-        if(id>=state.next || !values::slot(unit,id,names.function) || names.registers[i]!=208+id ||
+        if(id>=state.next || !values::slot(unit,id,names.function) || !bindings::storage_name(names.registers[i],i,id) ||
             (seen&(one<<id))!=0){return .err(errors::make(3,at));}seen|=one<<id;
     }i+=1;}
     var usize drops=0;i=0;while(i<state.next){
