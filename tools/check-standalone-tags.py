@@ -70,6 +70,13 @@ def main():
         accepted('fn i32 update(ref mut i32[2] a){a=[40,2];return a[0];}'
                  'fn i32 main(){let Option<i32[2]> o=.some([0,0]);switch(o){'
                  'case .some(p):{var i32[2] a=p;let i32 n=update(ref mut a);return n+a[1];}case .none:{return 0;}}}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn void edit(ref mut P p){p.x=42;}'
+                 'fn i32 read(ref P p){return p.x;}fn i32 main(){'
+                 'var Pair pair=Pair{.left=P{.x=0},.right=P{.x=2}};edit(ref mut (pair.left));'
+                 'return read(ref ((pair.left)));}')
+        accepted('fn void edit(ref mut i32 v){v=41;}fn i32 main(){var i32[2] a=[0,0];'
+                 'var usize n=0;edit(ref mut (a[if(true){n+=1;n}else{0}]));'
+                 'return if(n==1){a[1]+1}else{0};}')
         accepted('fn void add(ref mut i32 v){v+=2;}fn void pass(ref mut i32 v){add(ref mut v);}'
                  'fn i32 main(){var i32[2] a=[0,39];var usize n=0;'
                  'pass(ref mut a[if(true){n+=1;n}else{n}]);return if(n==1){a[1]+1}else{0};}')
