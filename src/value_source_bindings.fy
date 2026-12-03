@@ -311,7 +311,7 @@ fn Result<usize,errors::Error> binding(ref values::Program unit,ref State state,
     return checked_binding(unit,state,index,at);
 }
 pub fn bool storage_name(usize encoded,usize index,usize slot){
-    return encoded==208+slot || (encoded>=256 && encoded<320 && encoded-256<index);
+    return encoded==208+slot || (encoded>=256 && encoded<384 && encoded%64<index);
 }
 fn Result<usize,errors::Error> checked_binding(ref values::Program unit,ref State state,usize index,usize at){
     if(index>=state.names.count || state.bindings[index]==0){return .err(invalid(at));}

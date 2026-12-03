@@ -77,6 +77,13 @@ def main():
         accepted('fn void edit(ref mut i32 v){v=41;}fn i32 main(){var i32[2] a=[0,0];'
                  'var usize n=0;edit(ref mut (a[if(true){n+=1;n}else{0}]));'
                  'return if(n==1){a[1]+1}else{0};}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
+                 'let Pair pair=Pair{.left=P{.x=42},.right=P{.x=0}};let ref P r=ref pair.left;return r.x;}')
+        accepted('fn i32 main(){var i32[2] a=[40,2];'
+                 'if(true){let ref mut i32 r=ref mut a[0];r+=2;}return a[0];}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn i32 main(){'
+                 'var Pair pair=Pair{.left=P{.x=40},.right=P{.x=2}};'
+                 'if(true){let ref mut P r=ref mut pair.left;r.x+=2;}return pair.left.x;}')
         accepted('fn void add(ref mut i32 v){v+=2;}fn void pass(ref mut i32 v){add(ref mut v);}'
                  'fn i32 main(){var i32[2] a=[0,39];var usize n=0;'
                  'pass(ref mut a[if(true){n+=1;n}else{n}]);return if(n==1){a[1]+1}else{0};}')
@@ -120,6 +127,9 @@ def main():
         for program, error in [
             ('fn void set(ref mut i32 a,ref i32 b){a=b;}fn i32 main(){'
              'var i32[2] a=[0,42];set(ref mut a[0],ref a[1]);return a[0];}', 'type'),
+            ('struct Pair{P left;P right;}fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=2}};'
+             'let ref P r=ref p.left;p.right.x=0;return r.x;}', 'type'),
+            ('fn i32 main(){var i32[2] a=[40,2];let ref mut i32 r=ref mut a[0];return r+a[1];}', 'type'),
             ('struct Pair{P left;P right;}fn void edit(ref mut P p,i32 n){p.x=n;}fn i32 main(){'
              'var Pair pair=Pair{.left=P{.x=1},.right=P{.x=2}};edit(ref mut pair.left,pair.right.x);return 0;}', 'type'),
             ('struct Pair{P left;P right;}fn ref P id(ref P p){return ref p;}fn i32 main(){'

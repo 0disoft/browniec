@@ -13,9 +13,13 @@ import value_view_bindings as views;
 // Keep large snapshots off recursive parser frames. Scoped indices identify
 // compiler-only entries in one invocation-local owning vector, never VM handles.
 // One invocation-local balance for typed lowering.
-pub struct Meter { usize deadline; usize depth; usize working; usize fuel; usize low; usize shared_arguments; usize exclusive_arguments; bool aggregate_results; }
+// Compiler-only projection attached to an owned typed slot. The parent slot
+// precedes the child, and a lexical loan controls access to the complete root.
+pub struct Projection { usize parent; usize field; usize index; }
+pub fn Projection no_projection(){return Projection{.parent=16,.field=0,.index=0};}
+pub struct Meter { usize deadline; usize depth; usize working; usize fuel; usize low; usize shared_arguments; usize exclusive_arguments; bool aggregate_results; Projection[16] projections; }
 pub fn Meter meter(usize deadline,usize depth,usize working,usize fuel){
-    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0,.exclusive_arguments=0,.aggregate_results=false};
+    return Meter{.deadline=deadline,.depth=depth,.working=working,.fuel=fuel,.low=working,.shared_arguments=0,.exclusive_arguments=0,.aggregate_results=false,.projections=[no_projection();16]};
 }
 pub struct Exit { usize path; bool terminal; usize jump; }
 // One binding State per Snapshot on the reviewed x64 compiler.
