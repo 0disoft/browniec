@@ -1,6 +1,8 @@
 module slice_result_source_origins;
 import functions as functions;
 import errors as errors;
+import lexer as lexer;
+import types as types;
 import runtime_clock as clock;
 import slice_result_origin_walk as walk;
 import metadata_budget as budget;
@@ -77,6 +79,47 @@ pub fn Result<usize,errors::Error> infer_metered(ref u8[] source,ref mut functio
     return .ok(work.round);
 }
 
+struct Projected {u8 origin;usize path;}
+fn bool word(ref u8[] source,ref lexer::State s,ref u8[] token){
+    return s.kind==2 && lexer::equal(source[s.begin..s.end],token);
+}
+// A direct projected return seeds the summary. Body lowering authenticates
+// the selected root and projection before any return instruction is emitted.
+fn Result<Projected,errors::Error> projected_return(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut usize fuel){
+    let bool writing=t.aggregate_results[f]>=128;
+    let bool scalar=types::scalar(t.return_types[f]) && t.return_lengths[f]==0 && t.return_records[f]==0;
+    var lexer::State s=lexer::empty();s.cursor=t.bodies[f];
+    while(s.cursor<t.body_ends[f]){
+        discard lexer::next_metered(source,ref mut s,deadline,fuel)?;
+        if(word(source,ref s,b"return")){
+            var lexer::State probe=lexer::snapshot(ref s);
+            discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
+            if(!word(source,ref probe,b"ref")){continue;}
+            discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
+            if(writing && word(source,ref probe,b"mut")){discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;}
+            while(probe.kind==40){discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;}
+            if(probe.kind!=2){continue;}
+            let usize begin=probe.begin;let usize end=probe.end;
+            discard lexer::next_metered(source,ref mut probe,deadline,fuel)?;
+            var usize row=0;
+            while(row<t.arities[f]){
+                let usize p=f*8+row;
+                discard budget::visit(fuel,deadline,begin)?;
+                if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p)) &&
+                    lexer::equal(source[begin..end],source[t.param_begins[p]..t.param_ends[p]])){
+                    if(scalar && probe.kind==91 && t.param_lengths[p]!=0 && t.param_types[p]==t.return_types[f]){
+                        return .ok(Projected{.origin=byte_input(row),.path=source.len+1});
+                    }
+                    if(!scalar && probe.kind==46 && t.param_records[p]!=0){
+                        return .ok(Projected{.origin=byte_input(row),.path=probe.begin+1});
+                    }
+                }
+                row+=1;
+            }
+        }
+    }
+    return .ok(Projected{.origin=0,.path=0});
+}
 // Resolve ambiguous aggregate origins using the same bounded body walk as slices.
 // Unique type-compatible inputs are checked independently during body lowering.
 pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mut functions::Table t,usize deadline,ref mut usize fuel){
@@ -86,18 +129,22 @@ pub fn Result<usize,errors::Error> bind_aggregate_results(ref u8[] source,ref mu
         if(t.aggregate_results[f]!=0){
             results+=1;
             let bool writing=t.aggregate_results[f]>=128;
-            var usize found=8;var usize count=0;var usize row=0;
+            var usize found=8;var usize count=0;var usize row=0;var bool possible_projection=false;
             while(row<t.arities[f]){
                 discard budget::visit(fuel,deadline,t.begins[f])?;
                 let usize p=f*8+row;
+                if(functions::aggregate_borrow(t,p) && (t.param_records[p]!=0 || t.param_lengths[p]!=0)){possible_projection=true;}
                 if(functions::aggregate_borrow(t,p) && (!writing || functions::mutable_aggregate(t,p)) &&
                     t.return_types[f]==t.param_types[p] && t.return_lengths[f]==t.param_lengths[p] && t.return_records[f]==t.param_records[p]){
                     found=row;count+=1;
                 }
                 row+=1;
             }
-            if(count==0){return .err(errors::make(3,t.begins[f]));}
-            if(count==1){selected[f]=byte_input(found);}else{pending+=1;}
+            let Projected projection=if(possible_projection){projected_return(source,t,f,deadline,fuel)?}else{Projected{.origin=0,.path=0}};
+            if(projection.origin!=0){selected[f]=projection.origin;t.aggregate_projections[f]=projection.path;}
+            else if(count==0 || (t.return_lengths[f]==0 && types::scalar(t.return_types[f]))){return .err(errors::make(3,t.begins[f]));}
+            else if(count==1){selected[f]=byte_input(found);}
+            else{pending+=1;}
         }
         f+=1;
     }

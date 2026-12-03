@@ -106,7 +106,7 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
         if(w.phase==2){
             let lexer::State token=w.token;*value=value_signatures::begin(token);
             if((token.kind==2 || token.kind==5) && !locals::reserved(source[token.begin..token.end])){w.result.element=if(w.exclusive){128}else{0};w.phase=15;}
-        }else if((w.phase==10 && w.token.kind==1) || (w.phase==9 && !w.allow_void && w.token.kind==2)){
+        }else if((w.phase==10 && w.token.kind==1) || (w.phase==9 && w.token.kind==2)){
             w.result.element=if(w.exclusive){128}else{0};w.phase=15;
         }
     }
@@ -114,7 +114,7 @@ pub fn Result<bool,errors::Error> advance_values(ref u8[] source,ref context::Ta
         parsing::advance_record_name(source,scope,ref mut value.parser,ref mut w.name,catalog.records.count,meter)?){return .ok(false);}
     if(w.phase==15){let Result<bool,errors::Error> result=value_signatures::advance_limited(source,catalog,value,max_depth,meter);w.token=value_signatures::observed(value);
         let bool done=result?;if(done){let value_types::Type type=value_signatures::prepared(value)?;
-            if(w.result.slice && type.record==0 && type.length==0 && (w.allow_void || !types::scalar(type.tag))){return .err(errors::make(3,w.at));}
+            if(w.result.slice && type.record==0 && type.length==0 && !types::scalar(type.tag)){return .err(errors::make(3,w.at));}
             w.result.tag=type.tag;w.result.length=type.length;w.result.record=type.record;w.done=true;return .ok(true);}return .ok(false);}
     if(w.phase==9 && max_depth==1 && w.token.kind==91){return .err(errors::make(errors::compile_depth_kind(),w.at));}
     return advance(source,scope,w,meter);

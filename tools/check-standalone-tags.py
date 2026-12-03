@@ -87,6 +87,18 @@ def main():
         accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref mut P id(ref mut P p){p.x=40;return ref mut p;}'
                  'fn void add(ref mut P p){p.x+=2;}fn i32 main(){var Pair p=Pair{.left=P{.x=0},.right=P{.x=1}};'
                  'if(true){let ref mut P r=id(ref mut p.left);add(ref mut r);}return p.left.x;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref P left(ref Pair p){return ref p.left;}'
+                 'fn i32 main(){let Pair p=Pair{.left=P{.x=42},.right=P{.x=1}};let ref P r=left(ref p);return r.x;}')
+        accepted('struct P{i32 x;}struct Pair{P left;P right;}fn ref mut P left(ref mut Pair p){return ref mut p.left;}'
+                 'fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=1}};'
+                 'if(true){let ref mut P r=left(ref mut p);r.x+=2;}return p.left.x;}')
+        source.write_bytes(b'module main;fn ref i32 nth(ref i32[2] a,usize i){return ref a[i];}'
+                           b'fn i32 main(){let i32[2] a=[2,42];return nth(ref a,2);}')
+        invoke('run', ['--fuel', '16000000'], 5, error='bounds')
+        accepted('fn ref i32 nth(ref i32[2] a,usize i){return ref a[i];}'
+                 'fn i32 main(){let i32[2] a=[2,42];let ref i32 r=nth(ref a,1);return r;}')
+        accepted('fn ref mut i32 nth(ref mut i32[2] a,usize i){return ref mut a[i];}'
+                 'fn i32 main(){var i32[2] a=[2,40];if(true){let ref mut i32 r=nth(ref mut a,1);r+=2;}return a[1];}')
         accepted('fn void add(ref mut i32 v){v+=2;}fn void pass(ref mut i32 v){add(ref mut v);}'
                  'fn i32 main(){var i32[2] a=[0,39];var usize n=0;'
                  'pass(ref mut a[if(true){n+=1;n}else{n}]);return if(n==1){a[1]+1}else{0};}')
@@ -130,6 +142,8 @@ def main():
         for program, error in [
             ('fn void set(ref mut i32 a,ref i32 b){a=b;}fn i32 main(){'
              'var i32[2] a=[0,42];set(ref mut a[0],ref a[1]);return a[0];}', 'type'),
+            ('struct Pair{P left;P right;}fn ref P left(ref Pair p){if(p.left.x==0){return ref p.left;}'
+             'let Pair local=Pair{.left=P{.x=42},.right=P{.x=1}};return ref local.left;}fn i32 main(){return 0;}', 'type'),
             ('struct Pair{P left;P right;}fn ref mut P id(ref mut P p){return ref mut p;}'
              'fn i32 main(){var Pair p=Pair{.left=P{.x=40},.right=P{.x=2}};'
              'let ref mut P r=id(ref mut p.left);return r.x+p.right.x;}', 'type'),

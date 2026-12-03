@@ -79,7 +79,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         else{w.row=0;w.phase=20;}return .ok(false);}
     if(w.phase==5){let usize f=w.function;
         table.return_types[f]=w.result.tag;table.return_lengths[f]=w.result.length;table.return_records[f]=w.result.record;
-        if(w.result.slice && (w.result.record!=0 || w.result.length!=0)){
+        if(w.result.slice && (w.result.record!=0 || w.result.length!=0 || (w.result.element&127)==0)){
             table.aggregate_results[f]=if(w.result.element==128){129}else{1};
         }else{table.return_slice_elements[f]=w.result.element;}table.begins[f]=w.token.begin;table.ends[f]=w.token.end;
         w.main=table.context.modules==0 && lexer::equal(source[w.token.begin..w.token.end],b"main");next(w,6);return .ok(false);}

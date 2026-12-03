@@ -34,6 +34,7 @@ pub struct Table {
     // Fixed aggregate references have one caller-owned origin (low seven bits).
     // The high bit denotes exclusive access.
     u8[16] aggregate_results;
+    usize[16] aggregate_projections; // Field token offset + 1, or source length + 1 for array index results.
     usize[16] begins;
     usize[16] ends;
     usize[16] bodies;
@@ -69,11 +70,14 @@ pub struct Table {
     usize semantic_depth;
 }
 pub fn Table empty() {
-    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false,.aggregate_results=[0;16], .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
+    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false,.aggregate_results=[0;16],.aggregate_projections=[0;16], .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
         .body_ends = [0; 16], .arities = [0; 16], .return_lengths = [0; 16], .return_records = [0; 16],
         .return_slice_elements = [0; 16], .return_slice_inputs = [0; 16], .return_slice_candidates = [0; 16], .param_begins = [0; 128],
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
         .param_lengths = [0; 128], .param_arrays = [0; 128], .param_records = [0; 128], .param_slices = [false; 128], .param_slice_elements = [0; 128], .count = 0, .entry = 16, .semantic_depth = 32 };
+}
+pub fn bool index_result(ref Table table,usize f){
+    return table.aggregate_projections[f]!=0 && table.return_records[f]==0 && table.return_lengths[f]==0;
 }
 pub fn bool shared_aggregate(ref Table table,usize p){return aggregate_borrow(table,p) && table.param_slice_elements[p]==0;}
 pub fn bool mutable_aggregate(ref Table table,usize p){

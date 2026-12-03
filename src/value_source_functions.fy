@@ -128,7 +128,7 @@ pub fn Result<usize,errors::Error> begin_with_budget(ref mut values::Program uni
     if(result!=plan.results[f]){return .err(invalid(at));}
     let bool borrowed=signatures.aggregate_results[f]!=0;
     let bool typed=!borrowed && result!=0 && result!=66 && unit.catalog.nodes[result-1].kind!=1;
-    let u8 tag=if(result==0 || borrowed){13}else if(typed || reference_result){0}else{unit.catalog.nodes[result-1].first};
+    let u8 tag=if(functions::index_result(signatures,f)){12}else if(result==0 || borrowed){13}else if(typed || reference_result){0}else{unit.catalog.nodes[result-1].first};
     if(unit.body.return_types[f]!=tag){return .err(invalid(at));}
     var usize needed=if(typed){1}else{0};var usize i=0;
     while(i<arity){let usize p=f*8+i;let usize begin=signatures.param_begins[p];let usize end=signatures.param_ends[p];
