@@ -7,6 +7,10 @@
 #include <bcrypt.h>
 
 uint32_t bc_cli_windows_features(void){return 1;}
+uint32_t bc_linux_input_worker_begin(uint8_t *result,size_t capacity,size_t *length){
+    (void)result;(void)capacity;(void)length;return 4;
+}
+uint32_t bc_linux_input_worker_finish(const uint8_t *data,size_t length){(void)data;(void)length;return 0;}
 
 // One configured run per CLI process. The console thread only latches a flag.
 static volatile LONG cancel_requested;

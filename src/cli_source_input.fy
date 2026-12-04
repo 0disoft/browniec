@@ -1,6 +1,7 @@
 module cli_source_input;
 
 import cli_project_input as binary;
+import cli_input_worker as worker;
 import errors as errors;
 import standalone_tags as tags;
 import module_index as modules;
@@ -26,9 +27,9 @@ pub fn i32 execute(ref u8[] source,render::Format format,bool run,usize fuel,bin
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,e,8);}
     };
-    return switch(programs::run(ref program,ref payload,fuel)){
-        case .ok(v):{render::selected_outcome(format,true,false,v.value,errors::absent(0,0),8)}
-        case .err(e):{failure(format,e.code,8)}
+    return switch(worker::retained(ref program,ref payload,fuel)){
+        case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),8)}
+        case .err(e):{failure(format,e,8)}
     };
 }
 
@@ -41,7 +42,7 @@ fn i32 execute_tagged(ref u8[] source,render::Format format,bool run,usize fuel,
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,e,9);}
     };
-    return switch(tags::run_input(ref program,input::view(ref payload),fuel)){
+    return switch(worker::tagged(ref program,ref payload,fuel,source.len)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
         case .err(e):{failure(format,e,9)}
     };

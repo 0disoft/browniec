@@ -12,6 +12,7 @@ import module_index as modules;
 import module_input_program as input_programs;
 import module_input_entry as input_entries;
 import cli_project_input as binary;
+import cli_input_worker as worker;
 import cli_source_manifest as source_manifest;
 import cli_configured_project as configured;
 import runtime_input as input;
@@ -175,7 +176,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
         let input::Snapshot payload=switch(binary::read(selection)){
             case .ok(v):{v}case .err(e):{return failure(format,true,e,9);}
         };
-        return switch(tags::run_input(ref program,input::view(ref payload),fuel)){
+        return switch(worker::tagged(ref program,ref payload,fuel,sources::snapshot_bytes(snapshot))){
             case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
             case .err(e):{
                 let at=if(e.location==0){diagnostics::map(snapshot,e,16).at}else{sources::no_source()};
@@ -191,8 +192,12 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,true,e,8);}
     };
-    return switch(input_programs::run(ref program,ref payload,fuel)){
-        case .ok(v):{render::selected_outcome(format,true,false,v.value,errors::absent(0,0),8)}
-        case .err(e):{render::project_failure(format,true,e.code,input_programs::snapshot(ref program),e.at,8)}
+    let ref sources::Snapshot retained=input_programs::snapshot(ref program);
+    return switch(worker::retained(ref program,ref payload,fuel)){
+        case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),8)}
+        case .err(e):{
+            let sources::Span at=if(e.offset==0){sources::no_source()}else{diagnostics::map(retained,e,16).at};
+            render::project_failure(format,true,e,retained,at,8)
+        }
     };
 }
