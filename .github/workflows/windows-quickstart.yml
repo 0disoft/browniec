@@ -49,7 +49,6 @@ on:
       - 'tools/check-verifier-locations.py'
       - 'tools/runtime-engine/adapter-fixture.c'
       - 'tools/setup-toolchain.py'
-      - 'tools/fairyc-windows-release.patch'
 
 permissions:
   contents: read

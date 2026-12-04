@@ -2,13 +2,12 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.1.0-preview.5` tag and SDK stage0.88.
-The Windows [release patch](../../tools/fairyc-windows-release.patch) retains
-the private application bindings described below. Windows application builds
-that request those bindings use 512 KiB function-boundary partitions and
-link their declared companion C sources and libraries. Generic syntax
-accounting is provided by Fairy C. The [verified source recipe and current
-checksums](#stage088-adoption-from-the-public-preview5-tag) cover both platforms.
+Brownie pins the public Fairy C `v0.1.0-preview.6` tag with SDK stage0.88.
+The upstream compiler supplies the private application bindings described
+below. Windows builds that request them use 512 KiB function-boundary
+partitions and link their declared companion C sources and libraries.
+Fairy C also provides generic syntax accounting. The [verified source
+recipe and checksums](#public-preview6-source-bootstrap) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -33,12 +32,11 @@ With Git and Go 1.27.1 on PATH, run these commands in the Brownie checkout.
     ./build/toolchain/fairyc.exe build --release --locked
     ./build/browniec.exe run examples/answer.brc --json
 
-Setup fetches the exact commit and tag into a disposable checkout, verifies
-the tag's commit, and checks the patch SHA-256. It verifies the compiler
-SHA-256 before running or installing the binary. If an adjacent Fairy C
-checkout lacks the public tag, setup fetches directly from the configured
-HTTPS repository. A matching rebuilt binary can also be installed with
-`--compiler-file`.
+Setup fetches the exact commit and public tag into a disposable checkout
+and verifies that the tag resolves to the pinned commit. If an adjacent
+Fairy C checkout lacks the tag, setup uses the configured HTTPS repository.
+Setup verifies the compiler SHA-256 before running or installing it. Use
+`--compiler-file` to install a binary built with the same source recipe.
 
 ### Historical stage0.87 Windows release build (2026-11-19)
 
@@ -167,9 +165,8 @@ The [public Fairy C tag](https://github.com/0disoft/fairyc/releases/tag/v0.1.0-p
 peels to `9badc9a67728c26e872546e2c624e20b4b524586`. Fresh builds from the public
 repository reproduced both compiler binaries byte for byte against the local
 tag rehearsal. Brownie adopted the pin, decoder and both locks in `1e99385b`.
-For the current Linux native build, use the patched Linux compiler in
-[`toolchain.json`](../../toolchain.json). The [Linux verification](linux-native-cli.md)
-records its patch, hash, and application build checks.
+The [Linux verification](linux-native-cli.md) records the downstream patch
+and the application build checks performed on the public preview.5 pin.
 
 ### Source recipe
 
@@ -229,6 +226,52 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 `candidate/fairy-preview5`. `preview5-promotion.patch` applied cleanly to
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
+
+## Public preview.6 source bootstrap
+
+The [public Fairy C release](https://github.com/0disoft/fairyc/releases/tag/v0.1.0-preview.6)
+tags commit `740fa587075c1714bee5744090096bf511bb49c5`. Upstream provides
+Windows same-build private calls (`4b381437`), Linux C companions
+(`69f28e1b`), and Linux directory compatibility (`740fa587`). Brownie
+builds both platforms directly from the tagged source.
+
+The Brownie source recipe uses Go 1.27.1, `CGO_ENABLED=0`, `GOAMD64=v1`,
+and `-mod=readonly -trimpath -buildvcs=true` in a shallow LF checkout.
+Both binaries report `v0.1.0-preview.6` and `modified: false` with SDK
+`fairyc-sdk-stdlib/0` version `0.0.0-stage0.88`, language
+`fairyc-language/20`, and runtime ABI `fairyc-runtime/0`. The release ZIP
+uses a separate build recipe. The hashes below identify the Brownie builds.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows/AMD64 compiler | `3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8` |
+| Linux/AMD64 compiler | `38c3c9570d49a89668ffeb866f7f675bc9832be73f0e635cdd47078061e04548` |
+| Brownie root lock | `fe2f159960bb122e91e745e871e96f45443d47657593a73d295e8fb4ad2c1781` |
+| Brownie M0 lock | `a8d4c7f6815d29cef0500a4d10cfc51f3f754ac7bec6baff899dadf0381ac110` |
+
+The root lock's SDK source digest is
+`fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121`.
+On each host, provision with `python -B tools/setup-toolchain.py --from-source`
+and run `check --locked` and `check` at the root and in `probes/m0`. For
+installer contract tests, run `python -B tools/verify-toolchain.py
+--source-repository <tagged-fairyc-checkout>`. Native development and release
+builds use `fairyc build --locked` and `fairyc build --release --locked`.
+
+Both hosts passed all 12 installer cases. Their root and M0 locks
+reproduced byte for byte. Windows development and release binaries
+passed source and project input, host replies, the AppContainer route,
+and the application C binding checks. The Engine and ABI registry
+development harnesses also passed. Regenerating the Engine transport
+with the tagged compiler reproduced the reviewed C, 64 bindings, and
+79 layouts. The ABI registry's generated C also matched its reviewed
+digest. On Ubuntu WSL2, both GCC profiles passed
+`python3 -B tools/verify-linux-cli.py`, and the standalone worker
+result gate passed at `-O0` and `-O2`.
+
+The untagged source rehearsal used a different Go module version and is
+recorded in Brownie commit `df1cdd01`. For the public pin bootstrap, a
+separate Go module cache ensured that previous metadata for that commit
+could not affect the tagged builds.
 
 ## Historical Windows preview.2 adoption (2026-11-16)
 

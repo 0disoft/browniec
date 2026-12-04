@@ -1,9 +1,9 @@
 {
   "schema": "browniec.toolchain/v2",
   "compiler": {
-    "version": "v0.1.0-preview.5",
-    "revision": "9badc9a67728c26e872546e2c624e20b4b524586",
-    "tag": "v0.1.0-preview.5"
+    "version": "v0.1.0-preview.6",
+    "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+    "tag": "v0.1.0-preview.6"
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
@@ -23,35 +23,18 @@
       "-mod=readonly",
       "-trimpath",
       "-buildvcs=true"
-    ],
-    "sourcePatchSha256": "c8a158768e2bf7f0725b07d1e65d5a166efb01310511fbf05f96af9e1b62498c"
+    ]
   },
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97",
-      "verification": "native-verified",
-      "distribution": {
-        "kind": "pinned-source-with-patch"
-      }
+      "sha256": "3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8",
+      "verification": "native-verified"
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "55f2c894c6c9b801d58d337eb7096f11179e872741da506ff6a8ee6496673c35",
-      "verification": "source-verified",
-      "bootstrap": {
-        "goVersion": "go1.27.1",
-        "package": "./cmd/fairyc",
-        "buildFlags": [
-          "-mod=readonly",
-          "-trimpath",
-          "-buildvcs=true"
-        ],
-        "sourcePatchSha256": "efe7c918c08895ff08770d5f2bcf0a444e0e093e790fcf14e619638bce6bd4cb"
-      },
-      "distribution": {
-        "kind": "pinned-source-with-patch"
-      }
+      "sha256": "38c3c9570d49a89668ffeb866f7f675bc9832be73f0e635cdd47078061e04548",
+      "verification": "source-verified"
     }
   }
 }

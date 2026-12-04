@@ -1,8 +1,11 @@
 # Linux AMD64 native CLI
 
-The Brownie build targets Ubuntu on WSL with GCC. It uses an explicit
-[Linux application manifest](../../fairy.linux.json), the Fairy C preview.5
-compiler with SDK stage0.88, and the same Fairy source and lock as Windows.
+The Brownie build targets Ubuntu on WSL. It uses an explicit
+[Linux application manifest](../../fairy.linux.json), SDK stage0.88, and
+the same Fairy source and lock as Windows. The
+[public preview.6 pin](toolchain-setup.md#public-preview6-source-bootstrap)
+supplies same-build support for the Linux C companion. The preview.5
+diagnostic and Clang checks below record the historical baseline.
 The native Engine uses BOOTTIME ticks and a per-thread identity on Linux.
 The generated Fairy declarations and the C bridge come from the same build.
 
@@ -29,7 +32,7 @@ Linux rejects Windows-only `--isolated`, `worker`, and `--host-adapter`
 routes. Configured project execution and precomputed host replies use the
 in-process Engine.
 
-## Fairy C build dependency
+## Historical preview.5 build dependency
 
 Stock preview.5 `check --locked` accepts a private C import, but
 `build --locked` exits 6 while linking because the Linux application path
@@ -66,11 +69,11 @@ int32_t probe(void){return fy_private_fn_6d61696e3a3a616e73776572() == 77 ? 0 : 
 
 Run `fairyc check` to create the lock and `fairyc build --locked` to
 reproduce the stock linker's `undefined reference to probe`. The
-[Brownie Linux patch](../../tools/fairyc-linux-release.patch) selects the
+downstream Brownie patch introduced in `214eb9bd` selects the
 explicit C companion, keeps the C-only Fairy root reachable, and exposes
 its function and aggregate aliases in the build-local header. With the
 patch, the same locked build completes and `./build/native-probe` exits 0.
-An upstream replacement needs those three Linux application build functions.
+Fairy C `69f28e1b` adds those Linux application build functions upstream.
 
 The patched Linux compiler uses the public `v0.1.0-preview.5` tag at
 `9badc9a67728c26e872546e2c624e20b4b524586`. Go 1.27.1 with the
