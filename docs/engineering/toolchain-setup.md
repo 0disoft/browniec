@@ -2,31 +2,13 @@
 
 ## Windows release build
 
-The unpatched preview.2 compiler sends the whole Brownie CLI to one MSVC
-translation unit: 22,658,625 bytes and 2,198 generated functions. The optimized
-compiler process exceeds Fairy C's 60-second command deadline before an
-executable is published. The existing C partitioner's default 2 MiB groups
-also time out on the eighth unit with this project.
-
-The Windows pin now builds the same Fairy C revision with the
-[release patch](../../tools/fairyc-windows-release.patch). Optimized console
-builds use the existing function-boundary partition emitter with a 512 KiB
-target per group and one shared header. Fairy C invokes MSVC with /O2 and links
-once. Each invocation keeps its existing 60-second limit; the complete build
-can take longer. Windows application builds configured by `fairy.windows.json`
-also use the partitioner in development and release and link their declared native
-sources and libraries with the generated objects. The default stack and SDK
-remain unchanged. Diagnostic tests and Linux retain their existing build routes.
-
-The patch also backports Fairy C changes d4c39a51 and bb399ec2 to generic
-syntax accounting. Written declarations, generated specializations and test
-declarations each have a bounded node budget. This lets the complete Brownie
-test package reach discovery without exhausting the specialization budget.
-
-Current Windows compiler SHA-256:
-`3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01`.
-Current patch SHA-256:
-`9f98c01caa7e16fc4b1b8b4f21297c05f8a92dc9d719f8b93f4a4ba882d21998`.
+Brownie pins the public Fairy C `v0.1.0-preview.5` tag and SDK stage0.88.
+The Windows [release patch](../../tools/fairyc-windows-release.patch) retains
+the private application bindings described below. Windows application builds
+that request those bindings use 512 KiB function-boundary partitions and
+link their declared companion C sources and libraries. Generic syntax
+accounting is provided by Fairy C. The [verified source recipe and current
+checksums](#stage088-adoption-from-the-public-preview5-tag) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -45,22 +27,30 @@ bridge for trusted native sources.
 call into a Fairy resource reader in both Windows profiles. It inserts another
 reachable function between builds and checks missing and duplicate names.
 
-With Git and Go 1.27.1 on PATH, bootstrap in the Brownie checkout and build:
+With Git and Go 1.27.1 on PATH, run these commands in the Brownie checkout.
 
     python -B tools/setup-toolchain.py --from-source
     ./build/toolchain/fairyc.exe build --release --locked
     ./build/browniec.exe run examples/answer.brc --json
 
-Setup fetches the exact source commit and checks the patch SHA-256. In the
-disposable checkout it creates a local version tag for Go metadata and applies
-the patch. The public release tag can point to a different commit. Setup checks
-the resulting executable SHA-256 before running or installing it. The compiler reports v0.1.0-preview.2+dirty and
-modified: true. The unpatched preview ZIP is a historical artifact. A matching
-rebuilt binary may be provisioned with --compiler-file. The SDK identity is
-unchanged. The Brownie retained dispatcher also separates return handling
-and bulk-work startup from the instruction loop; the unchanged dispatcher
-still timed out at 512 KiB. Fuel debit, continuation order, and return
-publication stay in their existing order.
+Setup fetches the exact commit and tag into a disposable checkout, verifies
+the tag's commit, and checks the patch SHA-256. It verifies the compiler
+SHA-256 before running or installing the binary. If an adjacent Fairy C
+checkout lacks the public tag, setup fetches directly from the configured
+HTTPS repository. A matching rebuilt binary can also be installed with
+`--compiler-file`.
+
+### Historical stage0.87 Windows release build (2026-11-19)
+
+The unpatched preview.2 compiler emitted one 22,658,625-byte MSVC unit with
+2,198 functions. That unit exceeded the 60-second command deadline, and the
+2 MiB partition build timed out on the eighth unit. The stage0.87 patch used
+512 KiB partitions, backported generic syntax accounting, and worked with the
+retained dispatcher changes to return handling and bulk-work startup.
+The patched compiler SHA-256 was
+`3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01`.
+The patch SHA-256 was
+`9f98c01caa7e16fc4b1b8b4f21297c05f8a92dc9d719f8b93f4a4ba882d21998`.
 
 The official release build passed in 191.1 seconds with 46 generated units
 (maximum 524,218 bytes, plus a 670,726-byte shared header). The answer example
@@ -71,8 +61,8 @@ returned 77 with exit 0, one JSON line and empty stderr. The same binary passed
 ## Isolated stage0.88 Windows candidate
 
 The [candidate patch](../../tools/fairyc-windows-stage088.patch) applies to
-Fairy C `005e26473062e8195f1369531c1dc21aff598320`. The default bootstrap still
-uses the reviewed stage0.87 patch above. The two generic materialization budget
+Fairy C `005e26473062e8195f1369531c1dc21aff598320`. During this check the default
+bootstrap used the stage0.87 patch. The two generic materialization budget
 changes are already upstream. The candidate keeps explicit Windows application
 roots, same-build C aliases, and 512 KiB function-boundary partitions for
 applications requesting those roots.
@@ -102,10 +92,9 @@ source digest `fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef9
 
 ### Host reply catalog hashes
 
-Apply the [Brownie decoder overlay](../../tools/browniec-stage088-host-replies.patch)
-in a disposable Brownie checkout with the stage0.88 compiler. The overlay
-changes `src/cli_host_replies.fy` without adding the new SDK call to the default
-stage0.87 source tree.
+The [Brownie decoder overlay](../../tools/browniec-stage088-host-replies.patch)
+was tested in a disposable Brownie checkout and integrated into
+`src/cli_host_replies.fy` with the preview.5 pin.
 
 Each call to `std::bytes::decode_lower_hex` handles eight characters, then
 Brownie compares that four-byte word before visiting the next. An earlier
@@ -131,7 +120,7 @@ both before and after the decoder overlay.
 | Brownie at `9c80a789` with stage0.88 | `aaec1268f43d9854abb73aa10dbdbd5eb2b512ffb64b98c97c58968d7a07169c` |
 | Stage0.88 with the Brownie decoder overlay | `13bde59e0b985b12f23e87d8572ff439ccd2a3a674717b3ffbc83eb0e7cef3de` |
 
-The pinned stage0.87 Linux compiler also reproduced its existing executable
+The then-pinned stage0.87 Linux compiler also reproduced its executable
 hash and passed the M0 locked check. It reported the existing Windows root
 lock as stale. In a disposable Linux copy, generating a root lock with that
 compiler allowed `check --locked` to pass. The candidate verification covers
@@ -172,13 +161,12 @@ record the tagged identities. Recheck the SDK and locks and bind the reviewed
 Engine and registry transports to the resulting Windows compiler hash. The
 hashes above identify the untagged candidate.
 
-## Tagged stage0.88 rehearsal for preview.5
+## Stage0.88 adoption from the public preview.5 tag
 
-In an isolated Fairy C clone, the rehearsal used `refs/tags/v0.1.0-preview.5`
-pointing to `9badc9a67728c26e872546e2c624e20b4b524586`. Brownie `main`
-continues to use stage0.87. The promotion diff can be used once the public
-tag has this exact name and peels to this exact commit. Verify the two
-compiler hashes again from the public ref before changing the default pin.
+The [public Fairy C tag](https://github.com/0disoft/fairyc/releases/tag/v0.1.0-preview.5)
+peels to `9badc9a67728c26e872546e2c624e20b4b524586`. Fresh builds from the public
+repository reproduced both compiler binaries byte for byte against the local
+tag rehearsal. Brownie adopted the pin, decoder and both locks in `1e99385b`.
 
 ### Source recipe
 
@@ -204,7 +192,7 @@ compiler reports `v0.1.0-preview.5`. Both use SDK `0.0.0-stage0.88`, language
 identity in the root lock is
 `fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121`.
 
-| Rehearsal artifact | SHA-256 |
+| Verified artifact | SHA-256 |
 | --- | --- |
 | Windows/AMD64 patched compiler | `e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97` |
 | Linux/AMD64 compiler | `8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be` |
@@ -214,30 +202,34 @@ identity in the root lock is
 
 ### Brownie verification
 
-On Windows, the normal source installer reproduced the compiler byte for
-byte from a second fresh checkout. `build --release --locked` and the M0
-`check --locked` passed. The release CLI matched the untagged rehearsal
-binary. The real `--host-replies` fixture returned 77, and all six hash
-diagnostics kept their error precedence and byte offsets in JSON v1 and v2.
+On Windows, the normal source installer on `main` reproduced the compiler
+and both the root and M0 passed `check --locked`. The 13 provisioning checks
+passed. A separate source-selection check verified that an adjacent clone
+missing the tag uses the configured HTTPS source and an explicitly selected
+untagged checkout is rejected. The tagged rehearsal's
+`build --release --locked` passed, and the release CLI was reused for the
+focused regression after verifying its inputs and executable hash. The
+`--host-replies` fixture returned 77, and all six hash diagnostics kept
+their error precedence and byte offsets in JSON v1 and v2.
 
-The Linux/AMD64 compiler was cross-built with Go on Windows and verified
-and installed under Ubuntu on WSL. Both the root and M0 projects passed
-`check --locked`. A fresh `check` reproduced both Windows locks byte for
-byte. This covers Linux source and lock verification.
+The Linux/AMD64 compiler was cross-built with Go on Windows and installed
+under Ubuntu on WSL. Both the root and M0 projects from `main` passed
+`check --locked`. In the tagged rehearsal, a fresh `check` reproduced both
+Windows locks byte for byte. This covers Linux source and lock verification.
 
 Engine generation matched the untagged stage0.88 review for the generated
 C, its 64 typed bindings and 79 layouts, and the input digests. ABI registry
 generation reproduced its existing C hash. The transport fingerprints are
 bound to the tagged Windows compiler hash in the promotion diff.
 
-The eight-file promotion diff is preserved in local commit `6dd5d13e` on
-`candidate/fairy-preview5`. `preview5-promotion.patch` applies cleanly to
+The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
+`candidate/fairy-preview5`. `preview5-promotion.patch` applied cleanly to
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
 
 ## Historical Windows preview.2 adoption (2026-11-16)
 
-Windows now uses compiler v0.1.0-preview.2 at
+This adoption used compiler v0.1.0-preview.2 at
 801c5d8caa64d19aab8925763d6bf07f65f26418 with SDK 0.0.0-stage0.87.
 The SDK public version, language /20 and runtime ABI /0 are unchanged.
 The executable SHA-256 is
