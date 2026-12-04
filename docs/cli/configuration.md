@@ -1,6 +1,6 @@
 # CLI Configuration
 
-- Status: SOURCE/JSON/Fuel flags, explicit Windows project manifests and binary project input implemented. Configured Windows project runs load explicit policy and run files.
+- Status: Windows and Linux AMD64 support explicit source, project, binary input, policy and run files.
 - Default host capability: deny
 
 ## Explicit inputs
@@ -128,7 +128,7 @@ Job in the trusted parent context. It owns any external effects it performs.
 
 ## Single-source host check
 
-On Windows, `check SOURCE --catalog FILE --policy FILE --run FILE` compiles
+`check SOURCE --catalog FILE --policy FILE --run FILE` compiles
 and verifies the host dialect for the `main::main` entry. It accepts text and
 both JSON output formats. All three configuration paths must be given explicitly.
 Policy and run files are read first, followed by a catalog of up to 16 KiB using
@@ -146,8 +146,7 @@ limits are checked before Program retention. Full compile work accounting remain
 
 ## Single-source host execution
 
-On Windows, run trusted local source with explicit policy, run, catalog and reply
-files:
+Run trusted local source with explicit policy, run, catalog and reply files.
 
     browniec run SOURCE --catalog CATALOG --policy POLICY --run RUN --host-replies REPLIES --json
 
@@ -238,7 +237,7 @@ code. Runtime grants are outside this comparison.
 
 ## Single-source guest input
 
-On Windows, `run SOURCE --input FILE` and `run SOURCE --stdin` select
+`run SOURCE --input FILE` and `run SOURCE --stdin` select
 `pub fn i32 main(ref u8[] data)` in `module main`. Compilation verifies that entry
 before opening guest input. It uses the same binary reader, 1 MiB limit and Fuel
 schedule as ordinary project input below, including the 30-second deadline for
@@ -247,11 +246,12 @@ a redirected byte pipe to reach EOF. Source diagnostics report offsets in
 
 ## Project selection
 
-On Windows use `browniec check --project FILE [--entry-input] [--json|--json-v2]` or
+Use `browniec check --project FILE [--entry-input] [--json|--json-v2]` or
 `browniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]`. The manifest
-may be selected by an absolute drive path or a path relative to the working
+may be selected by an absolute local path or a path relative to the working
 directory. Its parent is the project root. The manifest and declared sources
-are read under the same local NTFS anchor. The manifest limit is 65,536
+share a local NTFS anchor on Windows and an open directory descriptor on Linux.
+The manifest limit is 65,536
 bytes. The current compiler reads at most 16 declared files and 4,096 source
 bytes in total. The manifest selects a public, zero-argument i32 entry.
 
@@ -273,8 +273,8 @@ snapshot. It can also be combined with `--entry-input`. A failed check
 emits the ordinary JSON v1 diagnostic and no source list.
 
 Select one of `--input FILE` or `--stdin` on project run to use a public
-`i32(ref u8[])` entry. Select a local file by its absolute drive path or a path
-relative to the process working directory. On Windows, `--stdin` accepts a
+`i32(ref u8[])` entry. Select a local file by its absolute path or a path
+relative to the process working directory. On Windows and Linux, `--stdin` accepts a
 redirected disk file or synchronous byte pipe. Input is acquired after project
 compilation. An ordinary project allows 30 seconds for a redirected pipe to
 reach EOF. Ctrl+C or Ctrl+Break on a Windows console cancels that wait. The
@@ -283,9 +283,20 @@ bytes, including NUL and invalid UTF-8. The VM borrows an immutable snapshot.
 Use `--fuel 16000000` when trying input programs because input metadata alone
 needs 32,768 Fuel. With neither input option the project entry takes zero arguments.
 
+## Linux AMD64 input worker
+
+Ordinary source and project runs with `--input FILE` or `--stdin` acquire
+one bounded byte snapshot after compilation. A trusted Linux child inherits
+the compiled program and snapshot. The parent validates the bounded response,
+waits for socket EOF and successful child exit, then renders the result.
+`SIGINT` cancels the pending run and reaps the child. The
+[output contract](output-and-exit-codes.md#process-exits) defines the failure exits.
+Use trusted local source and files on this path. Linux rejects `--isolated`,
+the Windows worker command and process-backed host adapters.
+
 ## Project host execution
 
-Windows projects can use the same catalog and precomputed reply format as
+Windows and Linux projects can use the same catalog and precomputed reply format as
 [single-source runs](#single-source-host-execution). The project selects a
 public i32 entry with zero arguments or one shared byte slice. It may call guest
 helpers across modules and use typed host imports inside those helpers. A byte
@@ -339,7 +350,7 @@ receipt is `build/runtime-engine/20261120T172032317781Z/receipt.json`.
 
 ## Configured project output
 
-On Windows, supply both `--policy FILE` and `--run FILE` to `run --project`.
+Supply both `--policy FILE` and `--run FILE` to `run --project`.
 Choose `--json` or `--json-v2` to receive the result. Fuel comes from the
 run configuration. The configured command rejects an additional `--fuel` flag.
 

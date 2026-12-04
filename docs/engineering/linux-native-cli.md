@@ -1,0 +1,119 @@
+# Linux AMD64 native CLI
+
+The Brownie build targets Ubuntu on WSL with GCC. It uses an explicit
+[Linux application manifest](../../fairy.linux.json), the Fairy C preview.5
+compiler with SDK stage0.88, and the same Fairy source and lock as Windows.
+The native Engine uses BOOTTIME ticks and a per-thread identity on Linux.
+The generated Fairy declarations and the C bridge come from the same build.
+
+## Input and worker lifecycle
+
+The Linux native reader snapshots regular files and bounds pipe input by
+length and deadline. An anchored project opens relative members with
+`openat2`, stays within the directory and mount, and rejects symlinks and
+multiple links to a member. Project collection requires Linux 5.6 or newer.
+The manifest is read through the same open directory descriptor. Configured
+file output uses an unnamed temporary inode and publishes from its open
+descriptor without replacing an existing destination. That file sink
+requires a filesystem with `O_TMPFILE` support.
+
+Ordinary runs with `--input` or `--stdin` finish compilation and acquisition
+before forking. The child inherits both immutable snapshots. The file is
+closed before launch. The child runs the same retained or tagged Fairy VM
+used by the CLI and sends only the bounded scalar result over a socketpair.
+The broker checks EOF and successful `waitpid` before parsing and rendering
+the result. `SIGINT` stops publication, terminates and reaps the child. A
+parent-death signal terminates the child if its parent disappears. This path
+executes trusted local programs with the parent's operating-system identity.
+Linux rejects Windows-only `--isolated`, `worker`, and `--host-adapter`
+routes. Configured project execution and precomputed host replies use the
+in-process Engine.
+
+## Fairy C build dependency
+
+Stock preview.5 `check --locked` accepts a private C import, but
+`build --locked` exits 6 while linking because the Linux application path
+does not attach a project C source. The following fixture reproduces the
+failure with one Fairy module. Use this `fairy.toml`.
+
+```toml
+schema = "fairyc.manifest/v1"
+[package]
+uid = "browniec.native-probe"
+name = "native-probe"
+version = "0.1.0"
+language = "fairyc-language/20"
+source = "src"
+```
+
+```fairy
+module main;
+unsafe extern C fn i32 probe();
+fn i32 answer(){return 77;}
+fn i32 main(){return unsafe{probe()};}
+```
+
+Put the module in `src/main.fy` and create `fairy.linux.json` with
+`schema` set to `fairyc.linux-build/v1`, `sources` set to
+`["native/probe.c"]`, and `privateFunctions` set to `["main::answer"]`.
+Use this `native/probe.c`.
+
+```c
+#define FY_PROJECT_PRIVATE_BINDINGS
+#include "fy_bootstrap.h"
+int32_t probe(void){return fy_private_fn_6d61696e3a3a616e73776572() == 77 ? 0 : 1;}
+```
+
+Run `fairyc check` to create the lock and `fairyc build --locked` to
+reproduce the stock linker's `undefined reference to probe`. The
+[Brownie Linux patch](../../tools/fairyc-linux-release.patch) selects the
+explicit C companion, keeps the C-only Fairy root reachable, and exposes
+its function and aggregate aliases in the build-local header. With the
+patch, the same locked build completes and `./build/native-probe` exits 0.
+An upstream replacement needs those three Linux application build functions.
+
+The patched Linux compiler uses the public `v0.1.0-preview.5` tag at
+`9badc9a67728c26e872546e2c624e20b4b524586`. Go 1.27.1 with the
+[pinned flags](../../toolchain.json) reproduced the same compiler from source
+on Ubuntu WSL and in a Windows-to-Linux bootstrap. The compiler SHA-256 is
+`55f2c894c6c9b801d58d337eb7096f11179e872741da506ff6a8ee6496673c35`.
+
+## Native checks
+
+These commands provision the compiler, verify the root lock, build the ELF,
+and exercise the real public CLI.
+
+```sh
+python3 -B tools/setup-toolchain.py --from-source
+./build/toolchain/fairyc check --locked
+./build/toolchain/fairyc build --release --locked
+(cd probes/m0 && ../../build/toolchain/fairyc check --locked)
+python3 -B tools/verify-linux-cli.py ./build/browniec
+gcc -std=c11 -Wall -Wextra -Werror -I. tests/native/linux_input_worker_host.c -o build/linux-worker-gate
+./build/linux-worker-gate
+```
+
+Ubuntu WSL x86-64 with GCC 15.2 passed the development and release builds.
+The release verification exercised files and redirected stdin, a 1 MiB
+payload and one-byte overrun, compile-first diagnostics, path and link
+rejections, deadline, worker startup failure, cancellation and forced child
+exit, configured output with no replacement, and precomputed host replies.
+The native gate fixture covered empty and oversized results and a candidate
+followed by nonzero process exit. Both worker tests confirmed child cleanup.
+The release verification also passed with an empty executable search path.
+The sampled ELF SHA-256 was
+`ccc0fbf093f84b5bfe382aa43ecd7f5b51588a51680119eeeb1ae05f8b64f9b0`.
+The root lock SHA-256 was
+`fe2f159960bb122e91e745e871e96f45443d47657593a73d295e8fb4ad2c1781`.
+
+On Windows, `fairyc.exe build --locked` and the root and M0 locked checks
+passed. A focused run from `tools/check-cli-contract.py` verified source
+and project inputs, project limits and the host-reply hash diagnostics.
+The native CLI also returned 77 through an AppContainer worker and rejected
+incompatible input flags and direct worker invocation. The version JSON
+matched the previous Windows release byte for byte. The sampled PE SHA-256
+was `d4b77da0bda4f1fcbec8658db8669c1be46fd9ccac4751484e34439161d9984b`.
+Coverage is WSL/GCC
+and the affected Windows development routes. Wider Linux distributions,
+Clang Brownie builds, full Windows matrices and clean-machine packaging
+remain outside this verification.

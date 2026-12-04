@@ -109,7 +109,12 @@ def configured_output(exe, folder):
     payload = folder / 'configured-input.bin'
     payload.write_bytes(b'\x00\xff')
     destination = folder / 'configured-output.bin'
-    args = [*contract.configured_arguments(project), '--input', payload, '--output', destination]
+    command = contract.configured_arguments(project)
+    check = ['check', *command[1:]]
+    assert contract.check_json(exe, check, 0, version=2, profile=PROFILE) is None
+    effective = contract.invoke(exe, [*check, '--effective-config', '--json'], 0)
+    assert json.loads(effective.stdout)['schema'] == 'browniec.effective-config/v1'
+    args = [*command, '--input', payload, '--output', destination]
     assert contract.check_json(exe, args, 0, version=2, profile=PROFILE, value=77) is None
     assert destination.read_bytes() == b'\x00\xff'
     payload.write_bytes(b'different')
@@ -117,6 +122,21 @@ def configured_output(exe, folder):
     assert error == {'kind': 'output_io', 'location': {'kind': 'none'}}, error
     assert destination.read_bytes() == b'\x00\xff'
     assert not list(folder.glob('.browniec-*'))
+    request = project / 'run.json'
+    settings = json.loads(request.read_bytes())
+    settings['limits']['deadline_ms'] = 100
+    request.write_text(json.dumps(settings), encoding='utf-8')
+    args = [exe, *contract.configured_arguments(project), '--stdin', '--json-v2']
+    with subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as pending:
+        # Retain the writer so the reader can only complete by reaching its deadline.
+        try:
+            pending.wait(timeout=5)
+            out, err = pending.communicate(timeout=5)
+            expect_failure(pending.returncode, out, err, 5, 'deadline')
+        finally:
+            if pending.poll() is None:
+                pending.kill()
 
 
 def main():
@@ -135,8 +155,10 @@ def main():
         worker_lifecycle(exe, folder)
         configured_output(exe, folder)
         catalog = contract.make_host_check(folder)
+        assert contract.check_json(exe, catalog, 0, version=2) is None
         replies = folder / 'host-replies.json'
         contract.check_host_reply_catalog_hash(exe, contract.make_host_run(catalog, replies), replies)
+        contract.check_host_project(exe, *contract.make_host_project(folder / 'host-project'))
         version = json.loads(contract.invoke(exe, ['--version', '--json'], 0).stdout)
         assert version['restricted_scalar'] is False and version['isolated_tagged_values'] is False
         for flags in (['--isolated'], ['--host-adapter', '1', '1', 'missing']):

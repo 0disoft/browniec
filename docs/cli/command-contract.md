@@ -9,23 +9,23 @@
 | --- | --- | --- |
 | browniec --version | Report experimental profile and delivery availability; full metadata planned | Implemented for the bounded M1/M2 feature subsets |
 | browniec check SOURCE | Compile and verify without running guest code or host calls | Implemented for the bounded M1/M2 feature subsets |
-| browniec check SOURCE --catalog FILE --policy FILE --run FILE | Verify typed host calls under explicit authority | Windows, single-source host dialect, text or JSON |
-| browniec run SOURCE | Compile, verify, and run one selected source | Bounded M1/M2 feature subsets, with optional binary guest input on Windows |
-| browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE | Execute typed host calls with explicit authority and precomputed replies | Windows, single-source host dialect, text or JSON |
+| browniec check SOURCE --catalog FILE --policy FILE --run FILE | Verify typed host calls under explicit authority | Windows and Linux AMD64, single-source host dialect, text or JSON |
+| browniec run SOURCE | Compile, verify, and run one selected source | Bounded M1/M2 feature subsets, with optional binary guest input on Windows and Linux AMD64 |
+| browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE | Execute typed host calls with explicit authority and precomputed replies | Windows and Linux AMD64, single-source host dialect, text or JSON |
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Execute typed host calls using an explicitly registered executable | Windows, one catalog route, text or JSON |
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows, two local catalog files, no guest or host execution |
-| browniec check --project FILE | Check an explicit source map and its named entry | Windows, zero-argument i32 entry, empty requirements |
-| browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
-| browniec check --project FILE --catalog FILE --policy FILE --run FILE | Verify a project and its typed host imports | Windows, public i32 entry, text or JSON |
-| browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE or --stdin] | Run a project with typed precomputed host replies | Windows, public i32 entry with zero arguments or one shared byte slice, text or JSON |
+| browniec check --project FILE | Check an explicit source map and its named entry | Windows and Linux AMD64, zero-argument i32 entry, empty requirements |
+| browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows and Linux AMD64, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
+| browniec check --project FILE --catalog FILE --policy FILE --run FILE | Verify a project and its typed host imports | Windows and Linux AMD64, public i32 entry, text or JSON |
+| browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE or --stdin] | Run a project with typed precomputed host replies | Windows and Linux AMD64, public i32 entry with zero arguments or one shared byte slice, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Run a project using an explicitly registered executable | Windows, one catalog route, existing project I/O and result formats |
-| browniec check --project FILE --policy FILE --run FILE | Verify source, entry and grants under an explicit policy without running guest code | Windows, shared-byte i32 entry, text or JSON |
-| browniec check --project FILE --policy FILE --run FILE --effective-config --json | Report the selected entry, admitted run limits and grant names after verification | Windows, trusted configured projects, stdout `browniec.effective-config/v1` on success |
-| browniec run --project FILE --policy FILE --run FILE [--output FILE or --output-text FILE] | Run the checked entry under explicit policy | Windows, shared-byte i32 entry, JSON result required, optional binary input and binary or UTF-8 output file |
+| browniec check --project FILE --policy FILE --run FILE | Verify source, entry and grants under an explicit policy without running guest code | Windows and Linux AMD64, shared-byte i32 entry, text or JSON |
+| browniec check --project FILE --policy FILE --run FILE --effective-config --json | Report the selected entry, admitted run limits and grant names after verification | Windows and Linux AMD64, trusted configured projects, stdout `browniec.effective-config/v1` on success |
+| browniec run --project FILE --policy FILE --run FILE [--output FILE or --output-text FILE] | Run the checked entry under explicit policy | Windows and Linux AMD64, shared-byte i32 entry, JSON result required, optional binary input and binary or UTF-8 output file |
 | browniec check SOURCE --isolated | Compile and verify in an AppContainer/Job worker | Windows, one source file with a zero-argument i32 entry |
 | browniec run SOURCE --isolated | Compile, verify and execute in an AppContainer/Job worker | Windows, one source file with a zero-argument i32 entry |
 | browniec check --project FILE --isolated | Compile and verify the selected project in an AppContainer/Job worker | Windows, zero-argument i32 entry, empty requirements |
@@ -77,8 +77,9 @@ delivery remains pending. Windows isolation supports [single files](configuratio
 and [projects](configuration.md#restricted-project-execution) with the documented configuration options.
 Ordinary check/run use zero-argument i32
 `main`. The separate eval-i32 command selects a single-i32 `evaluate` entry.
-With explicit guest input, Windows `run SOURCE` instead selects the public shared-byte
-`main` entry in `module main`.
+With explicit guest input, `run SOURCE` selects the public shared-byte `main`
+entry in `module main`. On Linux, ordinary source and project input runs use a
+trusted child process. See [Linux worker behavior](configuration.md#linux-amd64-input-worker).
 
 ## Execution rules
 
@@ -91,7 +92,9 @@ Project members are explicit, root-relative paths. Glob expansion, ambient
 policy/catalog lookup, absolute or parent member paths, alternate streams, device
 names, duplicate canonical paths, and
 case collisions are rejected. On Windows, the explicitly selected manifest and
-its members are read through the same directory anchor. See the
+its members are read through the same directory anchor. Linux anchors member
+reads at the manifest's directory and rejects symlinks and multiple links to a
+member. See the
 [project configuration contract](configuration.md#project-selection).
 
 ## Failure and compatibility

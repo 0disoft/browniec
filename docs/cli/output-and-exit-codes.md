@@ -20,6 +20,10 @@ The CLI uses these exit classes for its bounded scalar, array, record and scalar
 The Windows scalar `worker` endpoint returns exit 4 with empty stdout and stderr
 when invoked directly or with arguments. An admitted worker writes protocol frames
 on its inherited pipe.
+A Linux input worker that cannot start reports `unavailable` (4). Invalid
+worker responses and abnormal child exits report `worker_io` (7) with no
+location. `SIGINT` reports `cancelled` (5). The parent publishes a result
+after response validation, EOF and a clean exit.
 A source-file read failure uses code 7. Invalid or missing source main declarations are compile/type errors
 (code 3); external entry binding in code 4 remains a future interface. Verification
 failure is an internal code 6, not a guest trap. The direct-call slice adds
@@ -210,7 +214,7 @@ snapshot using the same renderer as configured project execution.
 
 ## Project check and run
 
-Windows project commands use the ordinary check/run results and exit classes.
+Windows and Linux project commands use the ordinary check/run results and exit classes.
 A malformed or oversized manifest is a configuration error (2). Nonempty
 requirements are unavailable (4), and failure to open or read the manifest or
 its declared files is an input I/O error (7). Source compilation and runtime
@@ -233,7 +237,7 @@ failure leaves the field absent, including a trap after an emit. The configured
 path reports `deadline`, `memory_limit`, and console `cancelled` as exit 5. Its source diagnostics
 use the same canonical project locations described below.
 
-After successful compilation, Windows source and project runs with `--input FILE` or
+After successful compilation, source and project runs with `--input FILE` or
 `--stdin` report
 `brownie.m2-reference/1`. Oversized input reports `input_limit` and exit 5.
 Input acquisition errors have no source location and use `input_io` and exit 7.

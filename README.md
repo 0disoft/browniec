@@ -115,6 +115,23 @@ Check both results with one compilation:
 
 The command exits 0 and reports `test-i32: 2 cases passed` on stderr.
 
+## Linux AMD64 quick start
+
+On Ubuntu WSL with GCC, Python 3.10+, Git and Go 1.27.1, build the pinned
+compiler and run the native CLI.
+
+```sh
+python3 -B tools/setup-toolchain.py --from-source
+./build/toolchain/fairyc build --release --locked
+./build/browniec run examples/answer.brc --json
+```
+
+Trusted source and ordinary project runs with `--input FILE` or `--stdin`
+execute the input program in a Linux child process. The parent publishes the
+result after checking the response and reaping the child. `--isolated` and
+process-backed host adapters require Windows. See the
+[Linux build and validation notes](docs/engineering/linux-native-cli.md).
+
 ## Current implementation (2026-11-07)
 
 Private [Buffer view copying](docs/engineering/value-view-copy.md) now accepts

@@ -93,8 +93,9 @@
 
 Current `core: true` advertises the experimental native CLI only. It does not
 certify full-profile completion. Restricted and embed availability remain false.
-Windows is the verified narrow-development target; Linux native Brownie execution
-has not been verified by the toolchain's Linux cross-build alone.
+Windows and Ubuntu WSL have verified narrow native CLI paths. The
+[Linux AMD64 verification](../engineering/linux-native-cli.md) covers local
+files, trusted input workers and configured runtime execution.
 
 ## Already available
 

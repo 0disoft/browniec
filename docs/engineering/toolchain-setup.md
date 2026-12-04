@@ -167,6 +167,9 @@ The [public Fairy C tag](https://github.com/0disoft/fairyc/releases/tag/v0.1.0-p
 peels to `9badc9a67728c26e872546e2c624e20b4b524586`. Fresh builds from the public
 repository reproduced both compiler binaries byte for byte against the local
 tag rehearsal. Brownie adopted the pin, decoder and both locks in `1e99385b`.
+For the current Linux native build, use the patched Linux compiler in
+[`toolchain.json`](../../toolchain.json). The [Linux verification](linux-native-cli.md)
+records its patch, hash, and application build checks.
 
 ### Source recipe
 
@@ -195,7 +198,7 @@ identity in the root lock is
 | Verified artifact | SHA-256 |
 | --- | --- |
 | Windows/AMD64 patched compiler | `e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97` |
-| Linux/AMD64 compiler | `8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be` |
+| Linux/AMD64 compiler before the native application patch | `8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be` |
 | Windows source patch | `c8a158768e2bf7f0725b07d1e65d5a166efb01310511fbf05f96af9e1b62498c` |
 | Brownie root lock | `13bde59e0b985b12f23e87d8572ff439ccd2a3a674717b3ffbc83eb0e7cef3de` |
 | Brownie M0 lock | `a8d4c7f6815d29cef0500a4d10cfc51f3f754ac7bec6baff899dadf0381ac110` |
