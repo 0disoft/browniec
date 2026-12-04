@@ -14,6 +14,7 @@ spec.loader.exec_module(runner)
 DESCRIPTION = __doc__
 DIRECTORY = 'build/value-bottom'
 EXTRA_INPUTS = set()
+WINDOWS_COMPANION = False
 MODULES = {
     'value_bottom_source': None,
     'value_view_join_source': None,
@@ -42,7 +43,8 @@ def main():
     paths = sorted({path.relative_to(ROOT).as_posix() for path in (ROOT / 'src').rglob('*.fy')} |
                    {f'tests/m2/{name}.fy' for name in MODULES} |
                    {'fairy.toml', 'fairy.lock', 'toolchain.json', 'tools/verify-value-source.py',
-                    'tools/verify-value-bottom.py'} | EXTRA_INPUTS)
+                    'tools/verify-value-bottom.py'} | EXTRA_INPUTS |
+                   (runner.WINDOWS_NATIVE_INPUTS if WINDOWS_COMPANION and sys.platform == 'win32' else set()))
     inputs = [dict(path=path, sha256=runner.digest(ROOT / path)) for path in paths]
     for profile in profiles:
         output = ROOT / directory / profile
@@ -50,7 +52,8 @@ def main():
         runner.write(output / 'receipt.json', dict(status='incomplete', profile=profile))
 
     def verify(profile):
-        runner.verify_profile(profile, False, expected, inputs, 'native', directory)
+        runner.verify_profile(profile, False, expected, inputs, 'native', directory,
+                              windows_companion=WINDOWS_COMPANION)
 
     with ThreadPoolExecutor(max_workers=len(profiles)) as pool:
         list(pool.map(verify, profiles))

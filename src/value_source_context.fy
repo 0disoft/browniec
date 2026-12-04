@@ -2,6 +2,7 @@ module value_source_context;
 import value_ir as values;
 import value_properties as properties;
 import value_source_properties as source_properties;
+import value_intern_work as interning;
 import value_source_bindings as bindings;
 import value_source_ops as ops;
 import value_view_bindings as views;
@@ -47,6 +48,12 @@ pub fn Result<usize,errors::Error> intern(ref mut values::Program unit,u8 kind,u
 }
 pub fn Result<usize,errors::Error> intern_with_budget(ref mut values::Program unit,u8 kind,u8 first,u8 second,
     usize at,usize deadline,ref mut usize fuel){
+    return interning::intern(ref mut unit.catalog,kind,first,second,at,deadline,fuel);
+}
+
+// Raw comparison keeps the original provisional append and rollback.
+pub fn Result<usize,errors::Error> intern_raw(ref mut values::Program unit,u8 kind,u8 first,u8 second,
+    usize at,usize deadline,ref mut usize fuel){
     let usize count=unit.catalog.count;
     if(count>64){return .err(wrong(at));}
     var usize i=0;
@@ -69,7 +76,7 @@ pub fn Result<usize,errors::Error> intern_with_budget(ref mut values::Program un
 }
 fn Result<usize,errors::Error> validate_intern(ref properties::Catalog catalog,usize at,usize deadline,ref mut usize fuel){
     if(deadline==0 && *fuel==budget::unlimited()){
-        if(!source_properties::inspect(catalog).is_ok){return .err(wrong(at));}
+        if(!properties::inspect(catalog).is_ok){return .err(wrong(at));}
         return .ok(0);
     }
     discard source_properties::inspect_with_budget(catalog,at,deadline,fuel)?;

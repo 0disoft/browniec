@@ -53,6 +53,18 @@ fn Result<raw::Property,raw::Error> wrapper(raw::Property a,raw::Property b){
 // Other stages inspect or prepare at most one canonical property row.
 pub fn usize compile_fuel_bound(ref State w){return if(w.phase==1){1024}else{16};}
 pub fn Result<bool,raw::Error> advance(ref raw::Catalog catalog,ref mut State w,ref mut budget::State meter){
+    return advance_catalog(catalog,.none,w,meter);
+}
+
+// Inspect a prospective append without lending mutable access to the catalog.
+pub fn Result<bool,raw::Error> advance_append(ref raw::Catalog catalog,raw::Node node,
+    ref mut State w,ref mut budget::State meter){
+    if(catalog.count>=64){return .err(.Metadata);}
+    return advance_catalog(catalog,.some(node),w,meter);
+}
+
+fn Result<bool,raw::Error> advance_catalog(ref raw::Catalog catalog,Option<raw::Node> appended,
+    ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==1){let bool done=switch(records::advance(ref mut w.records,ref catalog.records,meter)){
             case .ok(v):{v}case .err(_):{return .err(.Type);}};
@@ -60,10 +72,13 @@ pub fn Result<bool,raw::Error> advance(ref raw::Catalog catalog,ref mut State w,
     let bool admitted=switch(budget::admit(meter,4096,0)){case .ok(v):{v}case .err(_):{return .err(.Metadata);}};
     if(!admitted){return .ok(false);}
     if(w.phase==6){if(w.row==64){w.row=0;w.phase=0;return .ok(false);}let usize i=w.row;w.result.properties[i]=blank();w.row+=1;return .ok(false);}
-    if(w.phase==0){if(catalog.count>64){return .err(.Metadata);}w.result.count=catalog.count;
+    if(w.phase==0){if(catalog.count>64){return .err(.Metadata);}w.result.count=catalog.count+switch(appended){case .some(_):{1}case .none:{0}};
         switch(records::begin(ref mut w.records,4096)){case .ok(_):{}case .err(_):{return .err(.Type);}};w.phase=1;return .ok(false);}
-    if(w.phase==2){if(w.row==64){w.done=true;return .ok(true);}let usize i=w.row;let raw::Node node=catalog.nodes[i];w.visits+=1;
-        if(i>=catalog.count){if(node.kind!=0 || node.first!=0 || node.second!=0 || node.extent!=0){return .err(.Metadata);}}
+    if(w.phase==2){if(w.row==64){w.done=true;return .ok(true);}let usize i=w.row;
+        let raw::Node node=if(i==catalog.count){
+            switch(appended){case .some(value):{value}case .none:{catalog.nodes[i]}}
+        }else{catalog.nodes[i]};w.visits+=1;
+        if(i>=w.result.count){if(node.kind!=0 || node.first!=0 || node.second!=0 || node.extent!=0){return .err(.Metadata);}}
         else{if(node.kind<1 || node.kind>7 || (node.kind!=2 && node.extent!=0) || (node.kind!=6 && node.second!=0)){return .err(.Metadata);}
             if(node.kind==1){if(!scalar::scalar(node.first)){return .err(.Type);}let raw::Property p=raw::array(node.first,1)?;w.result.properties[i]=p;}
             else if(node.kind==2){let raw::Property p=raw::array(node.first,node.extent)?;w.result.properties[i]=p;}

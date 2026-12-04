@@ -16,7 +16,11 @@ fn Frame frame(lexer::State token){return Frame{.at=token.begin,.end=token.end,.
 pub struct State { checking::State check; discovery::State locate; tokens::State scan; lexer::State token; lexer::State look;
     Frame[5] frames; usize depth; usize row; usize id; usize visits; usize look_end; u8 phase; u8 resume;
     bool waiting; bool looking; bool qualified; bool full; bool done; }
-pub fn State begin(lexer::State token){return State{.check=checking::empty(),.locate=discovery::begin(0,0,32),.scan=tokens::begin(token),.token=token,.look=lexer::empty(),
+pub fn State begin(lexer::State token){
+    let checking::State check=checking::empty();
+    return begin_with_check(token,ref check);
+}
+pub fn State begin_with_check(lexer::State token,ref checking::State check){return State{.check=*check,.locate=discovery::begin(0,0,32),.scan=tokens::begin(token),.token=token,.look=lexer::empty(),
     .frames=[frame(token);5],.depth=0,.row=0,.id=0,.visits=0,.look_end=0,.phase=0,.resume=0,.waiting=false,.looking=false,.qualified=false,.full=false,.done=false};}
 fn errors::Error error(u8 kind,usize at){return errors::make(kind,at);}
 fn errors::Error check_error(properties::Error e,usize at){return error(switch(e){case .Metadata:{5}case .Type:{3}case .Depth:{4}case .Size:{4}},at);}

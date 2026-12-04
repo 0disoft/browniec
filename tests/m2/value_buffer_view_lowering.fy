@@ -13,6 +13,8 @@ import value_view_source_work as view_work;
 import value_view_source as views;
 import value_ir as values;
 import value_properties as properties;
+import value_intern_work as interning;
+import value_properties_work as checking;
 import value_source_functions as functions;
 import functions as signatures;
 import ir as ir;
@@ -187,4 +189,105 @@ fn void lexical_same(ref bindings::State s){let Result<usize,errors::Error> a=vi
     assert(services==37 && ledger.next==6 && ledger.live==2 && ledger.reads==0 && vec::len<bindings::Snapshot>(ref paths)==0 && copies::prepared(ref w).is_ok);
     var usize i=0;var usize appended=0;while(i<p.body.count){if(p.body.code[i*8]==104){appended+=1;}i+=1;}assert(appended==1);
     let usize total=meter.total;let usize count=p.body.count;assert(copies::advance(ref mut p,ref mut ledger,ref mut paths,ref mut flow,ref mut w,ref mut meter).is_ok && total==meter.total && count==p.body.count);
+}
+
+@test fn void body_type_rows_wait_for_catalog_proof_and_publish_once(){
+    var properties::Catalog catalog=properties::empty();
+    catalog.count=1;
+    catalog.nodes[0]=properties::Node{.kind=1,.first=1,.second=0,.extent=0};
+    var interning::State w=interning::begin(5,0,0,9);
+    var checking::State proof=checking::empty();
+    var budget::State meter=budget::empty();
+    var usize fuel=budget::unlimited();
+    assert(!interning::prepared(ref w).is_ok);
+    var usize stages=0;
+    while(w.phase!=3){
+        let u8 phase=w.phase;let usize row=w.row;
+        assert(budget::reset(ref mut meter,9).is_ok && budget::admit(ref mut meter,1,9).is_ok);
+        assert(if(phase==0){interning::advance_lookup(ref catalog,ref mut w,ref mut meter,0,ref mut fuel).is_ok}
+            else{interning::advance_append(ref mut catalog,ref mut w,ref mut proof,ref mut meter,0,ref mut fuel).is_ok});
+        assert(w.phase==phase && w.row==row && catalog.count==1 && catalog.nodes[1].kind==0);
+        assert(budget::reset(ref mut meter,9).is_ok);
+        assert(if(phase==0){interning::advance_lookup(ref catalog,ref mut w,ref mut meter,0,ref mut fuel).is_ok}
+            else{interning::advance_append(ref mut catalog,ref mut w,ref mut proof,ref mut meter,0,ref mut fuel).is_ok});
+        if(w.phase!=3){assert(catalog.count==1 && catalog.nodes[1].kind==0 && !interning::prepared(ref w).is_ok);}
+        stages+=1;assert(stages<2000);
+    }
+    assert(catalog.count==2 && catalog.nodes[1].kind==5);
+    assert(interning::prepared(ref w).is_ok);
+    assert(interning::advance_append(ref mut catalog,ref mut w,ref mut proof,ref mut meter,0,ref mut fuel).is_ok);
+    assert(catalog.count==2);
+}
+
+fn void same_error(Result<usize,errors::Error> first,Result<usize,errors::Error> second,u8 kind,usize at){
+    let errors::Error a=switch(first){case .err(error):{error}case .ok(_):{assert(false);errors::make(0,0)}};
+    let errors::Error b=switch(second){case .err(error):{error}case .ok(_):{assert(false);errors::make(0,0)}};
+    assert(a.kind==kind && a.offset==at && a.kind==b.kind && a.offset==b.offset &&
+        a.location==b.location && a.expected==b.expected && a.actual==b.actual &&
+        a.related_low==b.related_low && a.related_high==b.related_high && a.declaration==b.declaration);
+}
+
+@test fn void body_type_interning_keeps_first_match_fuel_and_failed_appends(){
+    var values::Program original=empty();
+    original.catalog.count=1;
+    original.catalog.nodes[0]=properties::Node{.kind=1,.first=1,.second=0,.extent=0};
+    var values::Program raw=original;
+    var values::Program staged=original;
+    let usize allowance=10000000;
+    var usize raw_fuel=allowance;var usize staged_fuel=allowance;
+    assert(context::intern_raw(ref mut raw,5,0,0,17,0,ref mut raw_fuel).is_ok);
+    assert(context::intern_with_budget(ref mut staged,5,0,0,17,0,ref mut staged_fuel).is_ok);
+    assert(raw_fuel==staged_fuel && staged.catalog.count==2);same(ref raw,ref staged);
+
+    let usize last=allowance-staged_fuel-1;
+    raw=original;staged=original;raw_fuel=last;staged_fuel=last;
+    let Result<usize,errors::Error> a=context::intern_raw(ref mut raw,5,0,0,17,0,ref mut raw_fuel);
+    let Result<usize,errors::Error> b=context::intern_with_budget(ref mut staged,5,0,0,17,0,ref mut staged_fuel);
+    same_error(a,b,4,17);assert(raw_fuel==staged_fuel && staged_fuel==0);
+    same(ref staged,ref original);same(ref raw,ref original);
+
+    original.catalog.nodes[1].first=7;
+    raw=original;staged=original;raw_fuel=allowance;staged_fuel=allowance;
+    let Result<usize,errors::Error> invalid_a=context::intern_raw(ref mut raw,5,7,0,21,0,ref mut raw_fuel);
+    let Result<usize,errors::Error> invalid_b=context::intern_with_budget(ref mut staged,5,7,0,21,0,ref mut staged_fuel);
+    same_error(invalid_a,invalid_b,3,21);assert(raw_fuel==staged_fuel);
+    same(ref staged,ref original);same(ref raw,ref original);
+
+    staged.catalog.count=64;staged_fuel=1;
+    assert(switch(context::intern_with_budget(ref mut staged,1,1,0,17,0,ref mut staged_fuel)){
+        case .ok(id):{id==0}case .err(_):{false}});
+    assert(staged.catalog.count==64 && staged_fuel==0);
+}
+
+@test fn void body_types_and_later_function_headers_match_raw_ir_and_first_error(){
+    compare_kind(b"module main;fn i32 adjust(i32 n){let Option<Result<i64,u8>> local=.none;_ = local;return if(true){n+2}else{0};}fn i32 main(){return adjust(40);}",true,0);
+    compare_kind(b"module main;fn i32 adjust(i32 n){let Option<unknown> local=.none;return missing;}fn i32 main(){return adjust(40);}",false,3);
+    compare_kind(b"module main;fn i32 adjust(i32 n){let Option<Result<i64,u8>> local=.none;_ = local;return if(true){n+2}else{0};}fn i32 main(){return missing;}",false,3);
+}
+
+@test fn void repeated_header_admission_publishes_no_binding_on_rejection(){
+    let ref u8[] text=b"module main;fn i32 helper(i32 first,i32 second){return first;}fn i32 main(){return helper(42,0);}";
+    var values::Program original=empty();
+    var signatures::Table table=switch(signatures::scan_values(text,ref mut original.catalog)){
+        case .ok(v):{v}case .err(_):{assert(false);signatures::empty()}};
+    var functions::Plan plan=switch(functions::prepare(ref original.catalog,ref table)){
+        case .ok(v):{v}case .err(_):{assert(false);functions::Plan{.results=[0;16],.parameters=[0;128]}}};
+    original.body.function_count=table.count;original.body.entry=table.entry;original.body.return_types[0]=1;
+
+    table.param_lengths[1]=7;
+    let usize saved=plan.results[0];plan.results[0]=0;
+    bad_header(text,ref original,ref table,ref plan,table.begins[0]);
+    plan.results[0]=saved;
+    bad_header(text,ref original,ref table,ref plan,table.param_begins[1]);
+}
+fn void bad_header(ref u8[] text,ref values::Program original,ref signatures::Table table,
+    ref functions::Plan plan,usize at){
+    var values::Program trial=*original;
+    var bindings::State state=bindings::empty();
+    var usize fuel=budget::unlimited();
+    let Result<usize,errors::Error> a=functions::begin(ref mut trial,ref mut state,text,table,plan,0);
+    same(ref trial,original);assert(state.next==0 && state.names.count==0);
+    let Result<usize,errors::Error> b=functions::begin_with_budget(ref mut trial,ref mut state,text,table,plan,0,0,ref mut fuel);
+    same_error(a,b,3,at);
+    same(ref trial,original);assert(state.next==0 && state.names.count==0);
 }

@@ -24,6 +24,12 @@ CASES = {
     },
     'annotation': {
         'value_signature_depth': None,
+        'value_buffer_view_lowering': [
+            'body_type_rows_wait_for_catalog_proof_and_publish_once',
+            'body_type_interning_keeps_first_match_fuel_and_failed_appends',
+            'body_types_and_later_function_headers_match_raw_ir_and_first_error',
+            'repeated_header_admission_publishes_no_binding_on_rejection',
+        ],
         'value_source_must_use_source': ['unused_results_parameters_overwrites_scope_exits_and_error_names_are_distinct'],
     },
 }
@@ -36,6 +42,7 @@ if __name__ == '__main__':
     parser.add_argument('--regression-only', action='store_true')
     args = parser.parse_args()
     bottom.MODULES = CASES[args.case]
+    bottom.WINDOWS_COMPANION = args.case == 'annotation'
     if args.regression_only:
         identities = {
             'quota': ('public_program', 'image_quota_is_exact_and_independent_of_the_public_backing_limit'),

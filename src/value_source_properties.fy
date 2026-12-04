@@ -29,17 +29,24 @@ pub fn Result<usize,errors::Error> validate_signature_with_budget(ref properties
 fn Result<properties::Plan,errors::Error> inspect_metered(ref properties::Catalog catalog,
     usize at,usize deadline,ref mut usize fuel,bool signature){
     var work::State w=work::empty();
+    return inspect_proof(catalog,ref mut w,at,deadline,fuel,signature);
+}
+
+// Keep the nested proof constructor out of the frame that returns a Plan.
+// They otherwise overlap on the deepest supported source control path.
+fn Result<properties::Plan,errors::Error> inspect_proof(ref properties::Catalog catalog,
+    ref mut work::State w,usize at,usize deadline,ref mut usize fuel,bool signature){
     var budget::State meter=budget::empty();
     while(!w.done){
         if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        discard budget::charge(fuel,work::compile_fuel_bound(ref w),at)?;
+        discard budget::charge(fuel,work::compile_fuel_bound(w),at)?;
         discard budget::reset(ref mut meter,at)?;
-        switch(work::advance(catalog,ref mut w,ref mut meter)){
+        switch(work::advance(catalog,w,ref mut meter)){
             case .ok(_):{}
             case .err(e):{return .err(invalid(e,at,signature));}
         };
     }
-    return switch(work::prepared(ref w)){
+    return switch(work::prepared(w)){
         case .ok(plan):{.ok(plan)}
         case .err(e):{.err(invalid(e,at,signature))}
     };

@@ -42,6 +42,8 @@ in separate advances; unused credit cannot accumulate into a later scan.
 | `value_signature_work` | A type-parser child or fixed canonical-node-to-tag conversion and successful candidate publication. |
 | `value_function_work` | Record declaration proof, one candidate row, sixteen packed fields or the existing signature coordinator with an external typed annotation bank. |
 | `value_catalog_work` | One function/parameter/unused header, canonical matching row or independent catalog-proof child. |
+| `value_intern_work` | One body-derived catalog lookup row, one prospective catalog proof advance, or final append after the deadline and Fuel checks. |
+| Repeated value function header | One shape, result, parameter or capacity checkpoint with the existing catalog proof and name checks. The binder runs after preflight. |
 | `body_source_work` | One ordinary body/control or pattern transition, one scoped local release, at most 256 loop-fixup visits, or a separate lexer child. Semantic expression/statement requests wait outside this allowance. |
 | `struct_layout_work` (reused) | Fixed scratch initialization, one sixteen-slot row, at most sixteen dependency visits, or one node of at most sixteen fields. |
 
@@ -195,8 +197,9 @@ visits result, parameter and unused rows in the original order. Only readonly
 byte reference modes and the previously supported exact origin metadata map to
 66. Preserve raw quirks: unused result origin/candidate fields remain ignored.
 `properties::inspect`, type/annotation `parse_raw`, `scan_values_raw` and
-`prepare_raw` remain comparison paths. Body-derived canonical interning and
-function-header admission outside this preparation remain atomic.
+`prepare_raw` remain comparison paths. The
+[body catalog and repeated headers](#body-types-and-repeated-headers) use
+the signature plan when lowering each function body.
 
 Restarted catalog proof clears one result row per stage and reuses completed
 layout storage, avoiding repeated nested scratch construction. Fixed initial
@@ -557,17 +560,55 @@ remain 172400/1184/1792 bytes. All 335 production modules retain LF. The default
 operand selection, optional public Fuel CLI and full release suites were not
 rerun; no CPU/time or peak-stack improvement is claimed.
 
+## Body types and repeated headers
+
+Typed local annotations already use the five-frame parser. Inferred and
+synthesized body types now use `value_intern_work`. A lookup first checks
+existing rows in order, even at capacity. On a miss, the existing catalog
+proof sees a prospective final row while the caller's catalog stays
+unchanged. The node and count publish together after the final deadline
+and Fuel check. Rejection preserves the original count and unused slot.
+The raw comparison keeps the provisional write and rollback.
+
+Before binding each function, the owning value compiler checks the IR/state
+shape, revalidates the catalog (including types from prior bodies), checks
+the result against the signature plan, checks parameters in declaration
+order, and checks slot capacity. Header preflight uses read-only state.
+The binder still works on the private compiler candidate, which the compiler
+discards on error. The raw traversal uses synchronous header checks, scalar interning and
+unscoped annotations in its comparison route. The owning compiler still
+uses staged interning and repeated headers when long input selects the
+existing raw body traversal.
+
+On preview.6, the unchanged 32-control local annotation overflowed the
+Windows development stack even before this change. The annotation parser
+now constructs the catalog proof before constructing its parser state.
+Local type parsing returns before initializer binding, conditional heads
+return before descending into the bodies, and catalog proof construction
+returns before the plan-returning proof driver runs. These changes keep
+large native temporaries from overlapping at the supported control depth.
+
+The annotation stack suite runs the combined local-annotation and signature
+fixtures, the must-use fixture, and focused comparisons of staged and raw
+catalogs, diagnostics and IR. On Windows it uses a locked C companion build
+with one process per test through the existing native harness.
+`python -B tools/verify-native-stack.py --case annotation --profile all`
+passed seven groups per Windows AMD64 profile with preview.6 and the default
+stack. Both local annotations and function signatures reached 32 enclosing
+controls and rejected 33. The Windows runtime Engine verifier passed both
+profiles with the regenerated transport and no live heap allocations at
+exit. Root and M0 locked checks passed. The body driver still drains the
+new stages synchronously.
+
 ## Required remaining lowering work
 
 The following semantic work remains atomic, even where its helpers drain stages:
 
-1. Body-derived canonical interning and header admission outside typed/value
-   signature/catalog preparation.
-2. Fixed final Builder assignment, initial scratch and native image allocation/copy.
-3. Body-derived slice origin analysis, including its seventeen rounds and
+1. Fixed final Builder assignment, initial scratch and native image allocation/copy.
+2. Body-derived slice origin analysis, including its seventeen rounds and
    expression/atom/CALL/name/control-flow traversal.
-4. Array/record parameter/result catalog preparation.
-5. Preflight inside legacy constructor/conditional/projection and
+3. Array/record parameter/result catalog preparation.
+4. Preflight inside legacy constructor/conditional/projection and
    aggregate/reference argument children, including their internal postfix/cast
    parsing; special-result CALLs, scalar assignments,
    inferred/aggregate/reference declarations, special return protocols, for-post
@@ -575,7 +616,7 @@ The following semantic work remains atomic, even where its helpers drain stages:
    function entry/final metadata and implicit-return cleanup. Ordinary control,
    Pratt/group/unary/scalar-result CALL and operand-tail traversal, annotated scalar/wrapper declarations
    and scalar/void returns have explicit stages; remaining semantic children stay outside those bounds.
-6. Final entry-call restrictions and output normalization, plus raw context/
+5. Final entry-call restrictions and output normalization, plus raw context/
    nominal discovery outside the newly staged owners.
 
 Keep exact diagnostics/emitted IR, immutable originals and final-only publication

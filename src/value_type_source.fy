@@ -8,6 +8,7 @@ import source_context as scopes;
 import source_name_work as names;
 import std::num as num;
 import value_type_work as staged;
+import value_properties_work as checking;
 import metadata_budget as budget;
 import runtime_clock as clock;
 
@@ -154,7 +155,10 @@ pub fn Result<usize,errors::Error> parse_scoped(ref u8[] source,ref mut lexer::S
 
 pub fn Result<usize,errors::Error> parse_scoped_metered(ref u8[] source,ref mut lexer::State cursor,
     ref mut properties::Catalog catalog,ref scopes::Table scope,usize depth,usize deadline,ref mut usize fuel){
-    var properties::Catalog candidate=properties::empty();var staged::State w=staged::begin(*cursor);
+    var properties::Catalog candidate=properties::empty();
+    // Build the catalog proof before entering the parser-state constructor.
+    let checking::State check=checking::empty();
+    var staged::State w=staged::begin_with_check(*cursor,ref check);
     var budget::State meter=budget::empty();var names::State name=names::begin(0,0,true);
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
@@ -175,7 +179,11 @@ pub fn Result<usize,errors::Error> parse(ref u8[] source,ref mut lexer::State cu
 pub fn Result<usize,errors::Error> parse_metered(ref u8[] source,ref mut lexer::State cursor,
     ref mut properties::Catalog catalog,usize max_depth,usize deadline,ref mut usize fuel){
     if(source.len>4096){return .err(errors::make(4,4096));}
-    var properties::Catalog candidate=properties::empty();var staged::State w=staged::begin(*cursor);var budget::State meter=budget::empty();
+    var properties::Catalog candidate=properties::empty();
+    // Build the catalog proof before entering the parser-state constructor.
+    let checking::State check=checking::empty();
+    var staged::State w=staged::begin_with_check(*cursor,ref check);
+    var budget::State meter=budget::empty();
     while(!w.done){
         if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         discard budget::reset_metered(ref mut meter,fuel,cursor.begin)?;

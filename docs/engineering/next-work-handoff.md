@@ -35,9 +35,9 @@ and [lifecycle evidence](../evidence/runtime-lifecycle-windows-20261110.json).
 
 ## Required continuation of the authorized lowering slice
 
-1. Body-derived canonical interning and repeated header admission remain separate
-   from completed typed/value signature and canonical planning. Preserve the
-   combined local-annotation/control-depth fixture for body lowering.
+1. [Body-derived canonical interning and repeated header admission](compiler-source-stages.md#body-types-and-repeated-headers)
+   have private stages. Preserve the combined local-annotation/control-depth
+   fixture for subsequent body lowering.
 2. Fixed scratch initialization/final Builder assignment and native image
    allocation/copy still need a compiler-level publication protocol.
 3. Slice origin inference, preserving all seventeen rounds and exact error
