@@ -116,6 +116,28 @@ and reply payload decoding follows its existing path. The
 `--host-replies` route, successful execution, and six hash diagnostic cases in
 JSON v1 and v2.
 
+### Candidate lock and Linux source checks
+
+Two Windows builds reproduced the same stage0.88 candidate compiler hash.
+An unpatched Linux/AMD64 build of the same commit with the same Go recipe
+produced SHA-256
+`86eaf92f0610705c61b9012551000e0416f0bf6998ce454479d7d762edaa8132`.
+Running it under WSL verified the Windows-generated stage0.88 lock with
+`check --locked`. A fresh Linux `check` reproduced the lock byte for byte,
+both before and after the decoder overlay.
+
+| Isolated root lock | SHA-256 |
+| --- | --- |
+| Brownie at `9c80a789` with stage0.88 | `aaec1268f43d9854abb73aa10dbdbd5eb2b512ffb64b98c97c58968d7a07169c` |
+| Stage0.88 with the Brownie decoder overlay | `13bde59e0b985b12f23e87d8572ff439ccd2a3a674717b3ffbc83eb0e7cef3de` |
+
+The pinned stage0.87 Linux compiler also reproduced its existing executable
+hash and passed the M0 locked check. It reported the existing Windows root
+lock as stale. In a disposable Linux copy, generating a root lock with that
+compiler allowed `check --locked` to pass. The candidate verification covers
+Linux source and lock validation. Native Linux CLI, file and worker integration
+are outside this transition.
+
 ## Historical Windows preview.2 adoption (2026-11-16)
 
 Windows now uses compiler v0.1.0-preview.2 at
