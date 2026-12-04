@@ -138,6 +138,40 @@ compiler allowed `check --locked` to pass. The candidate verification covers
 Linux source and lock validation. Native Linux CLI, file and worker integration
 are outside this transition.
 
+## Untagged stage0.88 candidate at 9badc9a6
+
+The exact source revision is `9badc9a67728c26e872546e2c624e20b4b524586`.
+The stage0.88 Windows patch applies unchanged. Go 1.27.1 bootstrapped both
+compilers from shallow checkouts with LF sources and CGO disabled. Isolated
+`setup-toolchain.py --compiler-file` runs accepted the candidate revision,
+SDK and compiler hash on both hosts.
+
+| Candidate artifact | SHA-256 |
+| --- | --- |
+| Windows patched compiler | `982f435609d76f6df07a8fd4642c2744c84c06a64dceb2a610f68590a7cc69bf` |
+| Linux compiler | `4a46899cf4d1cf551cea2e8dd32189e668faffdc45ed99e3421a5a58880329ef` |
+| Root lock with decoder overlay | `13bde59e0b985b12f23e87d8572ff439ccd2a3a674717b3ffbc83eb0e7cef3de` |
+| M0 lock | `a8d4c7f6815d29cef0500a4d10cfc51f3f754ac7bec6baff899dadf0381ac110` |
+
+Windows `build --release --locked` passed. The CLI returned 77 for the valid
+`--host-replies` fixture and reproduced all six hash diagnostics in JSON v1
+and v2. The executable matched the prior Windows candidate byte for byte. On
+WSL, both projects passed `check --locked` and a fresh `check` preserved the
+Windows-generated lock bytes.
+
+The isolated pin draft includes the decoder, active Windows patch, toolchain
+metadata, both locks, and the Engine and registry transport pins. The Engine
+candidate has 64 typed bindings and 79 layouts matching the existing roles and
+representations. Its generated C has a new hash. The registry generated C
+retains its current hash, so its draft updates the compiler identity metadata.
+These checks cover transport generation and comparison.
+
+For promotion, verify that the public tag resolves to the selected commit,
+use the tag in the compiler metadata, and rebuild both platform compilers to
+record the tagged identities. Recheck the SDK and locks and bind the reviewed
+Engine and registry transports to the resulting Windows compiler hash. The
+hashes above identify the untagged candidate.
+
 ## Historical Windows preview.2 adoption (2026-11-16)
 
 Windows now uses compiler v0.1.0-preview.2 at
