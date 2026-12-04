@@ -113,7 +113,46 @@ The native CLI also returned 77 through an AppContainer worker and rejected
 incompatible input flags and direct worker invocation. The version JSON
 matched the previous Windows release byte for byte. The sampled PE SHA-256
 was `d4b77da0bda4f1fcbec8658db8669c1be46fd9ccac4751484e34439161d9984b`.
-Coverage is WSL/GCC
-and the affected Windows development routes. Wider Linux distributions,
-Clang Brownie builds, full Windows matrices and clean-machine packaging
-remain outside this verification.
+This Windows verification covered the affected development routes.
+
+### Clang and an isolated runtime filesystem
+
+At `02c15e9c`, a Git archive was extracted to a fresh Linux filesystem
+directory. Ubuntu 26.04.1 on WSL2 used Clang 21.1.8 and its extracted shared
+libraries, with a fresh home, cache and temporary directory. A hash-checked
+`setup-toolchain.py --compiler-file` provisioned Fairy C. The root and M0
+locks passed `check --locked` with the hashes recorded above.
+
+```sh
+for profile in low optimized; do
+    ./build/toolchain/fairyc experimental build-workspace \
+        --target x86_64-linux-gnu --cc clang --profile "$profile" --locked \
+        --output "build/browniec-$profile"
+    env -i PATH=/nonexistent /usr/bin/python3 -B tools/verify-linux-cli.py "./build/browniec-$profile"
+done
+clang -std=c11 -Wall -Wextra -Werror -I. -O0 tests/native/linux_input_worker_host.c -o build/gate-low
+clang -std=c11 -Wall -Wextra -Werror -I. -O2 tests/native/linux_input_worker_host.c -o build/gate-optimized
+./build/gate-low && ./build/gate-optimized
+```
+
+Both CLI and worker test runs passed. The sampled low and optimized ELF
+SHA-256 values are `ceb858b62831158acdee88e47c3a74b18b6550a0b1da5637d4e2de78044e2653`
+and `c7223861ae13a3a313f53719be6129fbbee92ee2cd5e2a7a2248801d16bfd4b1`.
+Both binaries declare `libc.so.6` as their only `DT_NEEDED` library.
+
+The optimized ELF ran under Bubblewrap 0.11.1 in a separate read-only root
+containing only the ELF, two fixtures, the ELF loader and glibc 2.43. The
+command used private namespaces and an empty runtime search path.
+
+```sh
+bwrap --unshare-all --die-with-parent --new-session --clearenv \
+    --ro-bind "$minimal_root" / --proc /proc --dev /dev --setenv PATH /unavailable \
+    --chdir / -- /bin/browniec run /fixtures/input.brc \
+    --input /fixtures/value.bin --fuel 16000000 --json-v2
+```
+
+The worker returned `255` for the two-byte file `00 ff`. A missing file
+reported `input_io` and exited `7`. This smoke covers deployment of the ELF
+and clean runtime execution on the tested WSL kernel and glibc. Independent
+distributions, older glibc, a distribution package and full Windows matrices
+remain outside these checks.
