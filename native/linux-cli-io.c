@@ -8,7 +8,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/random.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -138,18 +137,19 @@ uint32_t bc_cli_write_output(const uint8_t *path, size_t length, const uint8_t *
     if (!*leaf || !strcmp(leaf, ".") || !strcmp(leaf, "..")) return 0;
     const int dir = open(parent, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (dir < 0) return 0;
-    uint64_t nonce;
+    const int fd = openat(dir, ".", O_TMPFILE | O_WRONLY | O_CLOEXEC, 0600);
     bool published = false;
-    if (getrandom(&nonce, sizeof(nonce), 0) == sizeof(nonce)) {
-        char temporary[32];
-        snprintf(temporary, sizeof(temporary), ".browniec-%016llx", (unsigned long long)nonce);
-        const int fd = openat(dir, temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (fd >= 0) {
-            const bool ready = write_bytes(fd, data, count) && fsync(fd) == 0;
-            if (close(fd) == 0 && ready && !cancelled)
-                published = linkat(dir, temporary, dir, leaf, 0) == 0;
-            unlinkat(dir, temporary, 0);
+    if (fd >= 0) {
+        if (write_bytes(fd, data, count) && fsync(fd) == 0 && !cancelled) {
+            published = linkat(fd, "", dir, leaf, AT_EMPTY_PATH) == 0;
+            if (!published && (errno == ENOENT || errno == EPERM)) {
+                /* Unprivileged callers may need to name the same pinned descriptor. */
+                char descriptor[64];
+                snprintf(descriptor, sizeof(descriptor), "/proc/self/fd/%d", fd);
+                if (!cancelled) published = linkat(AT_FDCWD, descriptor, dir, leaf, AT_SYMLINK_FOLLOW) == 0;
+            }
         }
+        close(fd);
     }
     close(dir);
     return published;
