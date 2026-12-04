@@ -1,55 +1,61 @@
 diff --git a/internal/cbackend/analysis.go b/internal/cbackend/analysis.go
-index ab44f1fc5b436e2988abd2798ec1677dab8dde2d..c76c23e197e10c34cf6806b15eb3682d966c95a0 100644
+index 24a2ffda..a00a0a96 100644
 --- a/internal/cbackend/analysis.go
 +++ b/internal/cbackend/analysis.go
-@@ -17,7 +17,7 @@ func analyzeEmission(program mir.Program, entry string, profile Profile, storage
+@@ -17,11 +17,11 @@ func analyzeEmission(program mir.Program, entry string, profile Profile, storage
  	return analyzeEmissionContext(context.Background(), program, entry, profile, storageTransfers)
  }
  
 -func analyzeEmissionContext(ctx context.Context, program mir.Program, entry string, profile Profile, storageTransfers bool) (*emissionAnalysis, error) {
+-	return analyzeEmissionTrace(ctx, program, entry, profile, storageTransfers, nil)
 +func analyzeEmissionContext(ctx context.Context, program mir.Program, entry string, profile Profile, storageTransfers bool, privateFunctions ...string) (*emissionAnalysis, error) {
++	return analyzeEmissionTrace(ctx, program, entry, profile, storageTransfers, nil, privateFunctions...)
+ }
+ 
+-func analyzeEmissionTrace(ctx context.Context, program mir.Program, entry string, profile Profile, storageTransfers bool, record func(from, to *mir.Function, reason string)) (*emissionAnalysis, error) {
++func analyzeEmissionTrace(ctx context.Context, program mir.Program, entry string, profile Profile, storageTransfers bool, record func(from, to *mir.Function, reason string), privateFunctions ...string) (*emissionAnalysis, error) {
  	if err := ctx.Err(); err != nil {
  		return nil, err
  	}
-@@ -70,7 +70,11 @@ func analyzeEmissionContext(ctx context.Context, program mir.Program, entry stri
+@@ -74,7 +74,11 @@ func analyzeEmissionTrace(ctx context.Context, program mir.Program, entry string
  	if err != nil {
  		return nil, err
  	}
--	reachable, reachableForeign, err := reachableFunctionIndices(program, functions, bySymbol, entryIndex)
+-	reachable, reachableForeign, err := traceReachableFunctionIndices(program, functions, bySymbol, entryIndex, record)
 +	privateRoots, err := privateApplicationRoots(functions, entry, privateFunctions)
 +	if err != nil {
 +		return nil, err
 +	}
-+	reachable, reachableForeign, err := reachableFunctionIndices(program, functions, bySymbol, entryIndex, privateRoots...)
++	reachable, reachableForeign, err := traceReachableFunctionIndices(program, functions, bySymbol, entryIndex, record, privateRoots...)
  	if err != nil {
  		return nil, err
  	}
 diff --git a/internal/cbackend/analysis_reachability.go b/internal/cbackend/analysis_reachability.go
-index fc648d91b81d6e9dac2167b8d264d0617bc0df16..c9fbb662c8cc384566032412a4508772c3c9d20c 100644
+index 774b0257..b5e745cb 100644
 --- a/internal/cbackend/analysis_reachability.go
 +++ b/internal/cbackend/analysis_reachability.go
-@@ -62,7 +62,7 @@ func indexFunctions(functions []mir.Function, entry string) (map[hir.SymbolID]in
- // indices into the name-sorted function slice plus the foreign symbols
- // referenced by reachable calls. Foreign declarations are filtered separately
- // so dead declarations cannot leak prototypes, guards, or scalar features.
--func reachableFunctionIndices(program mir.Program, functions []mir.Function, bySymbol map[hir.SymbolID]int, entryIndex int) (map[int]struct{}, map[hir.SymbolID]struct{}, error) {
-+func reachableFunctionIndices(program mir.Program, functions []mir.Function, bySymbol map[hir.SymbolID]int, entryIndex int, privateRoots ...int) (map[int]struct{}, map[hir.SymbolID]struct{}, error) {
+@@ -66,7 +66,7 @@ func reachableFunctionIndices(program mir.Program, functions []mir.Function, byS
+ 	return traceReachableFunctionIndices(program, functions, bySymbol, entryIndex, nil)
+ }
+ 
+-func traceReachableFunctionIndices(program mir.Program, functions []mir.Function, bySymbol map[hir.SymbolID]int, entryIndex int, record func(from, to *mir.Function, reason string)) (map[int]struct{}, map[hir.SymbolID]struct{}, error) {
++func traceReachableFunctionIndices(program mir.Program, functions []mir.Function, bySymbol map[hir.SymbolID]int, entryIndex int, record func(from, to *mir.Function, reason string), privateRoots ...int) (map[int]struct{}, map[hir.SymbolID]struct{}, error) {
  	resourceTypes := make(map[hir.Type]mir.ResourceType, len(program.ResourceTypes))
  	for index := range program.ResourceTypes {
  		resourceTypes[program.ResourceTypes[index].Type] = program.ResourceTypes[index]
-@@ -82,6 +82,9 @@ func reachableFunctionIndices(program mir.Program, functions []mir.Function, byS
- 		visited[index] = struct{}{}
- 		pending = append(pending, index)
+@@ -89,6 +89,9 @@ func traceReachableFunctionIndices(program mir.Program, functions []mir.Function
+ 			record(&functions[from], &functions[to], reason)
+ 		}
  	}
 +	for _, root := range privateRoots {
-+		enqueue(root)
++		enqueue(entryIndex, root, "private application")
 +	}
  	for len(pending) != 0 {
  		index := pending[len(pending)-1]
  		pending = pending[:len(pending)-1]
 diff --git a/internal/cbackend/application_bindings.go b/internal/cbackend/application_bindings.go
 new file mode 100644
-index 0000000000000000000000000000000000000000..26012f766cfc18b7a27feea47c4b3be63d4eb56d
+index 00000000..26012f76
 --- /dev/null
 +++ b/internal/cbackend/application_bindings.go
 @@ -0,0 +1,66 @@
@@ -120,7 +126,7 @@ index 0000000000000000000000000000000000000000..26012f766cfc18b7a27feea47c4b3be6
 +	out.WriteString("#endif\n")
 +}
 diff --git a/internal/cbackend/partition.go b/internal/cbackend/partition.go
-index 2cf1ac65338632e27170fc2b588d4cd03245986b..e875c1107e4c0cba7ca466de710a76b880647914 100644
+index 2cf1ac65..e875c110 100644
 --- a/internal/cbackend/partition.go
 +++ b/internal/cbackend/partition.go
 @@ -28,11 +28,16 @@ func EmitBuildContext(ctx context.Context, program mir.Program, entry string, pr
@@ -162,10 +168,10 @@ index 2cf1ac65338632e27170fc2b588d4cd03245986b..e875c1107e4c0cba7ca466de710a76b8
  	const include = "#include \"fy_bootstrap.h\"\n"
  	sources := make([]string, 0)
 diff --git a/internal/cdriver/native_msvc.go b/internal/cdriver/native_msvc.go
-index 729046ee91b5fe9fbc2cc75068fe3a952968933e..8c3e8a2bdf8cb0cb4ff9a85bdf6ce7fc505a4e9f 100644
+index 488860a2..c6ce7e41 100644
 --- a/internal/cdriver/native_msvc.go
 +++ b/internal/cdriver/native_msvc.go
-@@ -31,11 +31,26 @@ func resolveWindowsNative(name string) (result NativeToolchain, err error) {
+@@ -31,11 +31,24 @@ func resolveWindowsNative(name string) (result NativeToolchain, err error) {
  
  func (toolchain windowsNativeToolchain) Build(options NativeBuildOptions) (result NativeArtifact, err error) {
  	defer func() { err = driverError(ErrorBuild, "Build", err) }()
@@ -175,29 +181,27 @@ index 729046ee91b5fe9fbc2cc75068fe3a952968933e..8c3e8a2bdf8cb0cb4ff9a85bdf6ce7fc
  	var artifact WindowsHostArtifact
 -	if options.Windows != nil {
 +	if options.Partitions != nil {
-+		if options.UnitSource != "" {
-+			return NativeArtifact{}, fmt.Errorf("partitioned Windows build has a second generated C source")
++		if options.Windows == nil || options.UnitSource != "" {
++			return NativeArtifact{}, fmt.Errorf("Windows C partitions require an application and one generated program")
 +		}
++		const headerInclude = "#include \"fy_bootstrap.h\"\n"
++		const projectInclude = "#include \"fy_project.h\"\n"
 +		units := make([]string, len(options.Partitions.Sources))
 +		for i, unit := range options.Partitions.Sources {
-+			body, ok := strings.CutPrefix(unit, "#include \"fy_bootstrap.h\"\n")
++			body, ok := strings.CutPrefix(unit, headerInclude)
 +			if !ok {
 +				return NativeArtifact{}, fmt.Errorf("partition %d is missing the generated header", i)
 +			}
-+			units[i] = "#include \"fy_project.h\"\n" + body
++			units[i] = projectInclude + body
 +		}
-+		header, literals := options.Partitions.Header, "#include \"fy_project.h\"\n"
-+		if options.Windows != nil {
-+			artifact, err = BuildWindowsApplicationParts(toolchain.toolchain, options.Profile, header, literals, units, options.RuntimeSource, commandTimeout, options.Windows)
-+		} else {
-+			artifact, err = BuildWindowsMSVCTargetPartsImageWithStackReserve(toolchain.toolchain, options.Profile, header, literals, units, options.RuntimeSource, commandTimeout, 0)
-+		}
++		artifact, err = BuildWindowsApplicationParts(toolchain.toolchain, options.Profile,
++			options.Partitions.Header, projectInclude, units, options.RuntimeSource, commandTimeout, options.Windows)
 +	} else if options.Windows != nil {
  		artifact, err = BuildWindowsApplicationParts(toolchain.toolchain, options.Profile, "/* application */\n", "typedef int fy_application_literals_unit;\n", []string{options.UnitSource}, options.RuntimeSource, commandTimeout, options.Windows)
  	} else {
- 		artifact, err = BuildWindowsMSVCTargetCached(toolchain.toolchain, options.Profile, options.UnitSource, options.RuntimeSource)
+ 		artifact, err = buildWindowsObjectsCached(toolchain.toolchain, options.Profile, options.UnitSource, options.RuntimeSource,
 diff --git a/internal/cli/native_compile.go b/internal/cli/native_compile.go
-index 29b6cad47f7c5fe3325cdac818b409153103fbcc..c20974e39d03438e452a70203e3efcd7d88ca91f 100644
+index e5625f0a..c87d5ce7 100644
 --- a/internal/cli/native_compile.go
 +++ b/internal/cli/native_compile.go
 @@ -1,6 +1,7 @@
@@ -208,30 +212,34 @@ index 29b6cad47f7c5fe3325cdac818b409153103fbcc..c20974e39d03438e452a70203e3efcd7
  	"errors"
  	"fmt"
  	"io"
-@@ -38,7 +39,20 @@ func prepareNativeProgram(program mir.Program, entry string, options workspaceTa
+@@ -38,12 +39,24 @@ func prepareNativeProgram(program mir.Program, entry string, options workspaceTa
  	if !found {
  		return nativeBuildPlan{}, invocationError(stderr, fmt.Sprintf("unsupported native target %q", options.targetID))
  	}
 -	build, err := emitNativeBuildUnit(program, entry, cbackend.Profile{Target: options.targetID, Dialect: cbackend.DialectC11, PackageTrapSources: policy.packageTrapSources}, sdkStorage)
 +	profile := cbackend.Profile{Target: options.targetID, Dialect: cbackend.DialectC11, PackageTrapSources: policy.packageTrapSources}
++	privateApplication := options.windows != nil && len(options.windows.PrivateFunctions) != 0
 +	var build cbackend.BuildUnit
 +	var err error
-+	if options.windows != nil && len(options.windows.PrivateFunctions) != 0 {
++	if privateApplication {
++		// Bound the input to each application MSVC invocation by function boundary.
 +		build, err = cbackend.EmitWindowsApplicationBuild(context.Background(), program, entry, profile, sdkStorage, 512<<10, options.windows.PrivateFunctions)
-+		if err != nil {
-+			return nativeBuildPlan{}, buildFailure(stderr, err)
-+		}
-+	} else if options.targetID == target.X8664WindowsMSVC && (options.windows != nil || options.profile == cdriver.OptimizedProfile && !policy.runTrapReceipt) {
-+		// MSVC applies the host deadline to each partition. Bound the optimizer input.
-+		build, err = cbackend.EmitBuildContext(context.Background(), program, entry, profile, sdkStorage, 512<<10)
 +	} else {
 +		build, err = emitNativeBuildUnit(program, entry, profile, sdkStorage)
 +	}
  	if err != nil {
  		var capability cbackend.CapabilityError
  		if errors.As(err, &capability) {
+ 			return nativeBuildPlan{}, workspaceSubsetCapabilityError(policy, stderr, native.EmissionLabel+" C-emission", capability)
+ 		}
++		if privateApplication {
++			return nativeBuildPlan{}, buildFailure(stderr, err)
++		}
+ 		return nativeBuildPlan{}, internalError(stderr)
+ 	}
+ 	unit := build.Unit
 diff --git a/internal/windowsbuild/config.go b/internal/windowsbuild/config.go
-index 0024083661ac912bf03e5c58df40bdd310072473..c1c37b939f0cd5d503ea597a0c7122f5e8123697 100644
+index 00240836..c1c37b93 100644
 --- a/internal/windowsbuild/config.go
 +++ b/internal/windowsbuild/config.go
 @@ -22,11 +22,12 @@ const MaxConfigBytes = 65536
@@ -286,109 +294,3 @@ index 0024083661ac912bf03e5c58df40bdd310072473..c1c37b939f0cd5d503ea597a0c7122f5
  	for _, group := range []struct {
  		values    []string
  		max       int
-diff --git a/internal/compiler/generic_packages.go b/internal/compiler/generic_packages.go
-index eae95836..4f79ac0f 100644
---- a/internal/compiler/generic_packages.go
-+++ b/internal/compiler/generic_packages.go
-@@ -72,7 +72,7 @@ func prepareGenericPackageGraphContext(ctx context.Context, input semantic.Packa
- 		if file.Module == nil {
- 			return semantic.PackageInput{}, genericsource.PackageExpansion{}, fmt.Errorf("generic source module is nil")
- 		}
--		modules[i] = genericsource.PackageModule{Module: file.Module, Owner: owners[file.Package], Imports: bindings[file.Package]}
-+		modules[i] = genericsource.PackageModule{Module: file.Module, Owner: owners[file.Package], Imports: bindings[file.Package], Test: file.Test}
- 	}
- 	sourcePolicy := admission.Policy[genericplan.PackageID]{Capabilities: policy.Capabilities, ScalarAggregates: policy.ScalarAggregates}
- 	if policy.StorageOwners != nil {
-diff --git a/internal/genericsource/expand.go b/internal/genericsource/expand.go
---- a/internal/genericsource/expand.go
-+++ b/internal/genericsource/expand.go
-@@ -80,6 +80,7 @@
- }
- 
- type expander struct {
-+	testSource            bool
- 	ctx                   context.Context
- 	module                *ast.Module
- 	owner                 genericplan.PackageID
-diff --git a/internal/genericsource/packages.go b/internal/genericsource/packages.go
---- a/internal/genericsource/packages.go
-+++ b/internal/genericsource/packages.go
-@@ -14,6 +14,7 @@
- // PackageModule supplies resolved ownership and exact import providers. Imports
- // maps source module paths to package owners, never aliases or search prefixes.
- type PackageModule struct {
-+	Test    bool
- 	Module  *ast.Module
- 	Owner   genericplan.PackageID
- 	Imports map[string]genericplan.PackageID
-@@ -126,6 +127,7 @@
- 		}
- 		allowStorage := storageOwners == nil || storageOwners[input.Owner]
- 		x := &expander{ctx: ctx, module: input.Module, owner: input.Owner, templates: map[string]ast.Function{}, names: map[string]bool{}, imports: map[string]*expander{}, allowPublic: true, allowStorage: capabilities.AllowsStorageQueries() && allowStorage, allowNominal: capabilities.AllowsNominalArguments(), packageNominal: capabilities.AllowsNominalArguments(), allowStorageTransfers: capabilities.AllowsStorageTransfers() && allowStorage}
-+		x.testSource = input.Test
- 		x.scalarTemplatesOnly = capabilities.SDKTemplates() && !allowStorage
- 		x.scalarAggregates = policy.ScalarAggregates && x.scalarTemplatesOnly
- 		modules[key], ordered[i] = x, x
-diff --git a/internal/genericsource/materialization.go b/internal/genericsource/materialization.go
---- a/internal/genericsource/materialization.go
-+++ b/internal/genericsource/materialization.go
-@@ -8,16 +8,16 @@
- 	"github.com/0disoft/fairyc/internal/genericplan"
- )
- 
--// The parser admits at most one million syntax nodes in one source file. Keep
--// one source-sized materialization allowance while bounding repeated deep
--// copies before emit allocates their bodies, types and closures.
-+// Use one parser-sized allowance for each workspace-wide category: production
-+// source, test-overlay source, and specializations from either source.
- const defaultMaterializedASTNodeBudget uint64 = 1 << 20
- 
- type materializationTask struct {
--	module *expander
--	span   diagnostic.Span
--	nodes  uint64
--	copies uint64
-+	module      *expander
-+	span        diagnostic.Span
-+	nodes       uint64
-+	copies      uint64
-+	specialized bool
- }
- 
- func checkMaterializationBudget(modules []*expander, plan genericplan.Plan, budget uint64) error {
-@@ -28,9 +28,15 @@
- 	if err != nil {
- 		return err
- 	}
--	var total uint64
-+	var ordinary, test, specialized uint64
- 	for _, task := range tasks {
--		total, err = addMaterializedNodeWork(total, task.nodes, task.copies, budget)
-+		total := &ordinary
-+		if task.specialized {
-+			total = &specialized
-+		} else if task.module.testSource {
-+			total = &test
-+		}
-+		*total, err = addMaterializedNodeWork(*total, task.nodes, task.copies, budget)
- 		if err != nil {
- 			return task.module.at(task.span, FailureExpansion, err)
- 		}
-@@ -76,7 +82,7 @@
- 			if err != nil {
- 				return nil, module.at(function.Span, FailureExpansion, err)
- 			}
--			tasks = append(tasks, materializationTask{module: module, span: function.Span, nodes: nodes, copies: copies})
-+			tasks = append(tasks, materializationTask{module: module, span: function.Span, nodes: nodes, copies: copies, specialized: len(function.TypeParameters) != 0})
- 		}
- 		for _, aggregate := range module.sourceAggregates() {
- 			shape := aggregate.shape()
-@@ -91,7 +97,7 @@
- 			if err != nil {
- 				return nil, module.at(shape.Span, FailureExpansion, err)
- 			}
--			tasks = append(tasks, materializationTask{module: module, span: shape.Span, nodes: nodes, copies: copies})
-+			tasks = append(tasks, materializationTask{module: module, span: shape.Span, nodes: nodes, copies: copies, specialized: len(shape.TypeParameters) != 0})
- 		}
- 	}
- 	return tasks, nil

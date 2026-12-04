@@ -1,14 +1,14 @@
 {
   "schema": "browniec.toolchain/v2",
   "compiler": {
-    "version": "v0.1.0-preview.2",
-    "revision": "801c5d8caa64d19aab8925763d6bf07f65f26418",
-    "tag": "v0.1.0-preview.2"
+    "version": "v0.1.0-preview.5",
+    "revision": "9badc9a67728c26e872546e2c624e20b4b524586",
+    "tag": "v0.1.0-preview.5"
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
-    "version": "0.0.0-stage0.87",
-    "sourceDigest": "fysrc1-sha256-9358b8ed205e6dc34dd58b7639b070a94b0aabd7a9636381b6d6bbb4b9d2897b"
+    "version": "0.0.0-stage0.88",
+    "sourceDigest": "fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121"
   },
   "language": "fairyc-language/20",
   "runtimeAbi": "fairyc-runtime/0",
@@ -22,19 +22,14 @@
     "buildFlags": [
       "-mod=readonly",
       "-trimpath",
-      "-ldflags=-s -w"
+      "-buildvcs=true"
     ],
-    "embeddedSourceCrLf": [
-      "internal/cstdlib/stage0_linux_directory.c",
-      "internal/cstdlib/stage0_linux_directory_paths.c"
-    ],
-    "localVersionTag": true,
-    "sourcePatchSha256": "9f98c01caa7e16fc4b1b8b4f21297c05f8a92dc9d719f8b93f4a4ba882d21998"
+    "sourcePatchSha256": "c8a158768e2bf7f0725b07d1e65d5a166efb01310511fbf05f96af9e1b62498c"
   },
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01",
+      "sha256": "e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97",
       "verification": "native-verified",
       "distribution": {
         "kind": "pinned-source-with-patch"
@@ -42,17 +37,8 @@
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "619511bb8f98f5bd9ec543cfb33f6367de15fc2389d41b27506790234f4f93d6",
-      "verification": "cross-build-only",
-      "compiler": {
-        "version": "v0.0.0-20261031093456-eb274643bfcf",
-        "revision": "eb274643bfcfe746617121ddc6f130b018978b53"
-      },
-      "sdk": {
-        "identity": "fairyc-sdk-stdlib/0",
-        "version": "0.0.0-stage0.87",
-        "sourceDigest": "fysrc1-sha256-c531e88e52b684a34cf9688eda19e5cafcc5788e7a4bbf7e5121e86874a7246a"
-      },
+      "sha256": "8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be",
+      "verification": "source-verified",
       "bootstrap": {
         "goVersion": "go1.27.1",
         "package": "./cmd/fairyc",

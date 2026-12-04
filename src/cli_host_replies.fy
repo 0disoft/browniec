@@ -58,12 +58,24 @@ fn Result<json::Span,json::Error> wire_bytes(ref u8[] source,ref mut json::Curso
 fn Result<usize,json::Error> binding(ref u8[] source,ref mut json::Cursor c,ref u32[] expected){
     let json::Span text=hex_span(source,c,32)?;
     if(text.end-text.begin!=64){return .err(json::error(.Value,text.begin));}
+    var u8[4] decoded=[0;4];
     var usize word=0;
     while(word<8){
+        let usize at=text.begin+word*8;
+        // Decode one word before comparing it, preserving diagnostic precedence.
+        switch(bytes::decode_lower_hex(source[at..at+8],ref mut decoded)){
+            case .ok(_):{}
+            case .err(reason):{
+                return .err(switch(reason){
+                    case .InvalidDigit{.offset=offset}:{json::error(.Value,at+offset)}
+                    case .OddLength:{json::error(.Limit,text.begin-1)}
+                    case .OutputTooSmall:{json::error(.Limit,text.begin-1)}
+                });
+            }
+        };
         var u32 actual=0;
-        var usize at=text.begin+word*8;
-        let usize end=at+8;
-        while(at<end){actual=(actual<<4)|(digit(source[at],at)? as u32);at+=1;}
+        var usize i=0;
+        while(i<4){actual=(actual<<8)|(decoded[i] as u32);i+=1;}
         if(actual!=expected[word]){return .err(json::error(.Value,text.begin));}
         word+=1;
     }

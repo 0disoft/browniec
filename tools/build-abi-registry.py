@@ -13,8 +13,8 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = '3296563ea496fdb28d5800b9af402fa768648dc6b9aac564050c4aac3c9f1f01'
-REVISION = '801c5d8caa64d19aab8925763d6bf07f65f26418'
+COMPILER = 'e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97'
+REVISION = '9badc9a67728c26e872546e2c624e20b4b524586'
 TRANSPORT = 'baa2bc3fdf42d3be54665bb0b6febcab1436ebb33547946cd5f25407f1f068ef'
 KERNEL = '26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755'
 RETENTION = '27818d7103de2c3c7bd05c8a5396b4496d795466a3b1ca0cc8c8fcb71c12a799'
@@ -95,7 +95,7 @@ def main():
         need(sha(compiler.read_bytes()) == COMPILER, 'Pinned compiler mismatch')
         version = run([compiler, '--version']).decode('utf-8')
         need(REVISION in version and 'modified: true' in version and
-             'fairyc-language/20' in version and '0.0.0-stage0.87' in version, 'Compiler identity mismatch')
+             'fairyc-language/20' in version and '0.0.0-stage0.88' in version, 'Compiler identity mismatch')
         receipt['compiler'] = dict(sha256=COMPILER, revision=REVISION, version=version)
         inputs = {n: (ROOT / n).read_bytes() for n in FEATURES}
         need(all(b'\r' not in b for b in inputs.values()), 'All feature inputs must retain LF')
