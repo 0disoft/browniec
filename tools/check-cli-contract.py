@@ -255,10 +255,46 @@ def make_host_run(check_args, path):
     return ['run', *check_args[1:], '--host-replies', path]
 
 
+def check_host_reply_catalog_hash(exe, args, response):
+    original = response.read_bytes()
+    table = json.loads(original)
+    digest = table['catalog_sha256'].encode('ascii')
+    fixture = json.dumps(table, indent=2).encode('utf-8')
+    begin = fixture.index(digest)
+
+    def different_digit(index):
+        return ord('1') if digest[index] == ord('0') else ord('0')
+
+    variants = [
+        ('wrong first word', {0: different_digit(0)}, 0),
+        ('wrong final word', {63: different_digit(63)}, 0),
+        ('invalid final digit', {63: ord('G')}, 63),
+        ('earlier mismatch', {0: different_digit(0), 63: ord('G')}, 0),
+        ('invalid digit within a mismatched word', {56: different_digit(56), 63: ord('G')}, 63),
+        ('first invalid digit', {9: ord('F'), 63: ord('G')}, 9),
+    ]
+    try:
+        response.write_bytes(fixture)
+        assert check_json(exe, args, 0, version=2, value=77) is None
+        for name, changes, offset in variants:
+            malformed = bytearray(fixture)
+            for index, byte in changes.items():
+                malformed[begin + index] = byte
+            response.write_bytes(malformed)
+            at = begin + offset
+            v1 = check_json(exe, args, 2)
+            v2 = check_json(exe, args, 2, version=2)
+            assert v1 == {'kind': 'usage', 'byte_offset': at}, (name, v1)
+            assert v2 == {'kind': 'usage', 'location': {'kind': 'source_byte', 'offset': at}}, (name, v2)
+    finally:
+        response.write_bytes(original)
+
+
 def check_host_run(exe, check_args, args):
     source, run, response = args[1], args[7], args[9]
     for version in (1, 2):
         assert check_json(exe, args, 0, version=version, value=77) is None
+    check_host_reply_catalog_hash(exe, args, response)
     for invalid in ([*args, '--fuel', 256], [*args, '--stdin'],
                     [*args, '--host-replies', response], args[:-2],
                     [*check_args, '--host-replies', response]):

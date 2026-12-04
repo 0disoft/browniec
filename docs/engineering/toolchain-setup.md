@@ -100,6 +100,22 @@ It passed Brownie's `check --locked` and `build --release --locked` at
 `9c80a789`. The answer example returned 77. The stage0.88 lock used the SDK
 source digest `fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121`.
 
+### Host reply catalog hashes
+
+Apply the [Brownie decoder overlay](../../tools/browniec-stage088-host-replies.patch)
+in a disposable Brownie checkout with the stage0.88 compiler. The overlay
+changes `src/cli_host_replies.fy` without adding the new SDK call to the default
+stage0.87 source tree.
+
+Each call to `std::bytes::decode_lower_hex` handles eight characters, then
+Brownie compares that four-byte word before visiting the next. An earlier
+valid but mismatched word reports the beginning of the JSON hash value. A
+malformed character within the word reports its actual source byte. Request
+and reply payload decoding follows its existing path. The
+[CLI contract test](../../tools/check-cli-contract.py) exercises the real
+`--host-replies` route, successful execution, and six hash diagnostic cases in
+JSON v1 and v2.
+
 ## Historical Windows preview.2 adoption (2026-11-16)
 
 Windows now uses compiler v0.1.0-preview.2 at
