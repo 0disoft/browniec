@@ -68,6 +68,38 @@ returned 77 with exit 0, one JSON line and empty stderr. The same binary passed
 72 public Program checks; the compiler passed 13 provisioning cases. See the
 [Windows release evidence](../evidence/windows-release-build-20261119.json).
 
+## Isolated stage0.88 Windows candidate
+
+The [candidate patch](../../tools/fairyc-windows-stage088.patch) applies to
+Fairy C `005e26473062e8195f1369531c1dc21aff598320`. The default bootstrap still
+uses the reviewed stage0.87 patch above. The two generic materialization budget
+changes are already upstream. The candidate keeps explicit Windows application
+roots, same-build C aliases, and 512 KiB function-boundary partitions for
+applications requesting those roots.
+
+The [private-binding verifier](../../tools/verify-windows-private-bindings.py)
+contains a minimal reproducer. Its Windows manifest lists `main::decode` in
+`privateFunctions`. A C companion includes `fy_project.h` and calls that
+function with a borrowed Fairy resource. An unmodified candidate passes
+`check` and exits 6 on `build --release --locked` with
+`unknown Windows build field privateFunctions`. The patched compiler builds
+and runs the reproducer in both profiles, preserves its aliases after symbol
+renumbering, and rejects absent and duplicate roots.
+
+A compiler replacement for the patch needs to validate and retain C-only
+roots, emit their functions and aggregate layouts under
+`FY_PROJECT_PRIVATE_BINDINGS`, and compile the declared companions against
+that generated header. The Windows application driver also needs bounded
+partition inputs for the Brownie release build. The C companion uses private
+resource layouts from its own application build.
+
+Go 1.27.1 with CGO disabled, `-mod=readonly -trimpath -buildvcs=true`, and
+an LF checkout produced the candidate compiler. The patched Windows compiler
+SHA-256 is `a91e7675b3cf4b67a8a0f4f0d61615287a5cbde432ce074f94b0a8315bbb9aeb`.
+It passed Brownie's `check --locked` and `build --release --locked` at
+`9c80a789`. The answer example returned 77. The stage0.88 lock used the SDK
+source digest `fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121`.
+
 ## Historical Windows preview.2 adoption (2026-11-16)
 
 Windows now uses compiler v0.1.0-preview.2 at
