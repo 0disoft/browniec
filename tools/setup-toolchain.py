@@ -120,6 +120,8 @@ def build_source(config, root, scratch, target, source_repository=None):
     version = run(['go', 'env', 'GOVERSION'], env=env, error='Cannot identify Go')
     if version != config['bootstrap']['goVersion']:
         raise SetupError(f"Source bootstrap requires {config['bootstrap']['goVersion']}; install it separately or supply --compiler-file.")
+    tag = config['compiler'].get('tag')
+    local_tag = config['bootstrap'].get('localVersionTag', False)
     if source_repository:
         source = Path(source_repository).resolve()
         if not source.is_dir():
@@ -127,6 +129,12 @@ def build_source(config, root, scratch, target, source_repository=None):
     else:
         local = (root / config['source']['localRepository']).resolve()
         source = local if local.is_dir() else config['source']['repository']
+        if isinstance(source, Path) and tag and not local_tag:
+            try:
+                run(['git', '-C', local, 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}'], env=env)
+            except SetupError:
+                # The adjacent checkout may predate the public tag.
+                source = config['source']['repository']
         if isinstance(source, str):
             url = urlsplit(source)
             if url.scheme != 'https' or not url.hostname or url.username or url.password or url.query or url.fragment:
@@ -140,8 +148,6 @@ def build_source(config, root, scratch, target, source_repository=None):
         run(['git', '-C', checkout, 'config', key, value], env=env, error='Cannot configure isolated compiler source')
     run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, config['compiler']['revision']],
         env=env, error='Cannot fetch the selected compiler commit')
-    tag = config['compiler'].get('tag')
-    local_tag = config['bootstrap'].get('localVersionTag', False)
     if tag and not local_tag:
         reference = f'refs/tags/{tag}'
         run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, f'{reference}:{reference}'],
