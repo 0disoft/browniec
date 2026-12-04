@@ -1,6 +1,8 @@
 #ifndef BC_VALUE_TRANSPORT
+#ifndef FY_PROJECT_PRIVATE_BINDINGS
 #define FY_PROJECT_PRIVATE_BINDINGS
 #include "fy_project.h"
+#endif
 typedef fy_private_type_76616c75655f696e766f636174696f6e3a3a496e766f636174696f6e bc_value_invocation;
 #define drive_inner fy_private_fn_76616c75655f696e766f636174696f6e3a3a64726976655f696e6e6572
 #else

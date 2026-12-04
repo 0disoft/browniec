@@ -37,7 +37,7 @@
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be",
+      "sha256": "55f2c894c6c9b801d58d337eb7096f11179e872741da506ff6a8ee6496673c35",
       "verification": "source-verified",
       "bootstrap": {
         "goVersion": "go1.27.1",
@@ -46,7 +46,11 @@
           "-mod=readonly",
           "-trimpath",
           "-buildvcs=true"
-        ]
+        ],
+        "sourcePatchSha256": "efe7c918c08895ff08770d5f2bcf0a444e0e093e790fcf14e619638bce6bd4cb"
+      },
+      "distribution": {
+        "kind": "pinned-source-with-patch"
       }
     }
   }

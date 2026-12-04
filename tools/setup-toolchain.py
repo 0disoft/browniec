@@ -14,7 +14,10 @@ import tempfile
 from urllib.parse import urlsplit
 
 
-WINDOWS_RELEASE_PATCH = Path('tools/fairyc-windows-release.patch')
+SOURCE_PATCHES = {
+    'windows/amd64': Path('tools/fairyc-windows-release.patch'),
+    'linux/amd64': Path('tools/fairyc-linux-release.patch'),
+}
 
 
 class SetupError(Exception):
@@ -84,10 +87,10 @@ def load_config(root):
         raise SetupError('A local version tag requires a patched compiler and an explicit tag name.')
     if 'sourcePatchSha256' in recipe:
         patch_sha = recipe['sourcePatchSha256']
-        if target != 'windows/amd64' or not re.fullmatch('[0-9a-f]{64}', patch_sha):
-            raise SetupError('Invalid Windows release compiler patch identity.')
-        if digest(root / WINDOWS_RELEASE_PATCH) != patch_sha:
-            raise SetupError('Windows release compiler patch SHA-256 mismatch.')
+        if not re.fullmatch('[0-9a-f]{64}', patch_sha):
+            raise SetupError('Invalid release compiler patch identity.')
+        if digest(root / SOURCE_PATCHES[target]) != patch_sha:
+            raise SetupError('Release compiler patch SHA-256 mismatch.')
     return config
 
 
@@ -180,9 +183,9 @@ def build_source(config, root, scratch, target, source_repository=None):
         if run(['git', '-C', checkout, 'status', '--porcelain', '--untracked-files=all'], env=env):
             raise SetupError('Embedded source normalization left a dirty isolated checkout.')
     if 'sourcePatchSha256' in config['bootstrap']:
-        patch = root / WINDOWS_RELEASE_PATCH
+        patch = root / SOURCE_PATCHES[target]
         if digest(patch) != config['bootstrap']['sourcePatchSha256']:
-            raise SetupError('Windows release compiler patch SHA-256 mismatch.')
+            raise SetupError('Release compiler patch SHA-256 mismatch.')
         run(['git', '-C', checkout, 'apply', '--index', '--whitespace=error', '--', patch],
             env=env, error='Cannot apply the pinned Windows release compiler patch')
     candidate = scratch / config['platforms'][target]['executable']

@@ -22,6 +22,7 @@ def verify(source):
     config = SETUP.load_config(ROOT)
     target = SETUP.host_target()
     entry = config['platforms'][target]
+    source_patch = SETUP.SOURCE_PATCHES[target]
     compiler = ROOT / 'build/toolchain' / entry['executable']
     SETUP.validate_compiler(compiler, config, target)
     output = (ROOT / 'build/toolchain-verification').resolve()
@@ -40,7 +41,7 @@ def verify(source):
             shutil.copyfile(ROOT / filename, path / filename)
         shutil.copyfile(ROOT / 'tools/setup-toolchain.py', path / 'tools/setup-toolchain.py')
         if 'sourcePatchSha256' in config['bootstrap']:
-            shutil.copyfile(ROOT / SETUP.WINDOWS_RELEASE_PATCH, path / SETUP.WINDOWS_RELEASE_PATCH)
+            shutil.copyfile(ROOT / source_patch, path / source_patch)
         return path
 
     def run(path, arguments, success, expected):
@@ -101,7 +102,7 @@ def verify(source):
         cases.append('tampered cached compiler rejected before execution')
         if 'sourcePatchSha256' in config['bootstrap']:
             tampered_patch = fixture('tampered-patch')
-            (tampered_patch / SETUP.WINDOWS_RELEASE_PATCH).write_bytes(b'unreviewed patch')
+            (tampered_patch / source_patch).write_bytes(b'unreviewed patch')
             run(tampered_patch, ['--from-source'], False, 'patch SHA-256 mismatch')
             cases.append('tampered compiler patch rejected before bootstrap')
         rebuilt = fixture('source')
@@ -141,7 +142,7 @@ def verify(source):
                        cases=cases, count=len(cases), sourceSha256=[dict(path=p, sha256=SETUP.digest(ROOT / p))
                            for p in ['toolchain.json', 'fairy.lock', 'tools/setup-toolchain.py', 'tools/setup-toolchain.ps1',
                                      'tools/verify-toolchain.py', 'tools/verify-toolchain.ps1',
-                                     *([SETUP.WINDOWS_RELEASE_PATCH.as_posix()] if 'sourcePatchSha256' in config['bootstrap'] else [])]],
+                                     *([source_patch.as_posix()] if 'sourcePatchSha256' in config['bootstrap'] else [])]],
                        limitations=['Native provisioning checks on the recorded host only; not a Brownie VM regression.',
                                     'Platform-selection logic does not establish Linux native execution.',
                                     'HTTPS acquisition, empty module caches and clean-machine setup were not exercised.'])

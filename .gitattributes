@@ -27,4 +27,5 @@
 
 # Unified diff context starts with a space, including empty source lines.
 /tools/fairyc-windows-release.patch whitespace=-space-before-tab,-blank-at-eol
+/tools/fairyc-linux-release.patch whitespace=-space-before-tab,-blank-at-eol
 /tools/*stage088*.patch whitespace=-space-before-tab,-blank-at-eol

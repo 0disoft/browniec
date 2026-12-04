@@ -15,7 +15,12 @@ static uint32_t admission(bc_engine *e,bc_engine_ticket *ticket){
 static uint32_t finish(bc_engine *e,bc_engine_ticket ticket,uint32_t result){
  /* Admission already authenticated this synchronous no-callback operation.
     No second lock acquisition can strand an already committed operation. */
- if((uint64_t)GetCurrentThreadId()!=ticket.owner.thread){return 10;}
+#ifdef __linux__
+ const uint64_t current=(uint64_t)gettid();
+#else
+ const uint64_t current=(uint64_t)GetCurrentThreadId();
+#endif
+ if(current!=ticket.owner.thread){return 10;}
  uint32_t s=B3(&e->f_0,&e->f_9,&e->f_10,&e->f_12,&e->f_11,&e->f_13,ticket.owner.thread,ticket.owner.lifetime,ticket.epoch);
  return s?s:result;
 }

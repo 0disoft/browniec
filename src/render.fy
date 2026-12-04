@@ -330,9 +330,12 @@ pub fn i32 project_failure(Format format,bool run,errors::Error error,ref source
 }
 
 // Append discoverable limits to the existing version object, then write once.
-fn Result<bytes::Buffer,bytes::BufferError> encode_version(ref str prefix){
+fn Result<bytes::Buffer,bytes::BufferError> encode_version(ref str prefix,bool windows){
     var bytes::Buffer output=bytes::with_capacity(4096)?;
     let usize a=bytes::append(ref mut output,text::as_bytes(prefix))?;
+    let ref u8[] worker=if(windows){b",\"restricted_scalar\":true,\"isolated_tagged_values\":true"}else{b",\"restricted_scalar\":false,\"isolated_tagged_values\":false"};
+    let usize delivery=bytes::append(ref mut output,worker)?;
+    let usize embedding=bytes::append(ref mut output,b",\"embed\":false")?;
     let usize b=bytes::append(ref mut output,b",\"fuel_default\":")?;
     let usize c=bytes::append_usize(ref mut output,meter::cli_default())?;
     let usize d=bytes::append(ref mut output,b",\"fuel_limit\":")?;
@@ -340,8 +343,8 @@ fn Result<bytes::Buffer,bytes::BufferError> encode_version(ref str prefix){
     let usize f=bytes::append(ref mut output,b",\"inspect_ir\":true,\"inspect_limits\":true}\n")?;return .ok(output);
 }
 @effects(console)
-pub fn i32 version(ref str prefix){
-    let bytes::Buffer output=switch(encode_version(prefix)){case .ok(v):{v}case .err(_):{return 7;}};
+pub fn i32 version(ref str prefix,bool windows){
+    let bytes::Buffer output=switch(encode_version(prefix,windows)){case .ok(v):{v}case .err(_):{return 7;}};
     let ref u8[] view=bytes::view(ref output);
     return switch(io::write_bytes(view)){case .ok(n):{if(n==view.len){0}else{7}}case .err(_):{7}};
 }

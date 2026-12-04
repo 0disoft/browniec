@@ -6,6 +6,8 @@
 #include "native/host_adapter_process.h"
 #include <bcrypt.h>
 
+uint32_t bc_cli_windows_features(void){return 1;}
+
 // One configured run per CLI process. The console thread only latches a flag.
 static volatile LONG cancel_requested;
 static BOOL cancel_handler_installed;
