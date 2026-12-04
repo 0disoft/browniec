@@ -172,6 +172,69 @@ record the tagged identities. Recheck the SDK and locks and bind the reviewed
 Engine and registry transports to the resulting Windows compiler hash. The
 hashes above identify the untagged candidate.
 
+## Tagged stage0.88 rehearsal for preview.5
+
+In an isolated Fairy C clone, the rehearsal used `refs/tags/v0.1.0-preview.5`
+pointing to `9badc9a67728c26e872546e2c624e20b4b524586`. Brownie `main`
+continues to use stage0.87. The promotion diff can be used once the public
+tag has this exact name and peels to this exact commit. Verify the two
+compiler hashes again from the public ref before changing the default pin.
+
+### Source recipe
+
+Use the [source bootstrap](../../tools/setup-toolchain.py) with Go 1.27.1 and
+one fresh, LF checkout per platform. Fetch the exact revision and the named
+tag into each shallow checkout, peel the tag to the pinned commit, and check
+out that commit detached. Use the normal tag fetch path with `localVersionTag`
+omitted. For Windows, verify and apply the
+[stage0.88 patch](../../tools/fairyc-windows-stage088.patch) to the index
+with `git apply --index --whitespace=error`. Build Linux from the clean tag.
+
+Set `GOOS` to `windows` or `linux`, with `GOARCH=amd64`, `GOAMD64=v1`,
+`CGO_ENABLED=0`, `GOENV=off`, `GOWORK=off`, `GOTOOLCHAIN=local`, and empty
+`GOFLAGS` and `GOEXPERIMENT`. Build the compiler with the command below.
+
+```sh
+go build -mod=readonly -trimpath -buildvcs=true -o <output> ./cmd/fairyc
+```
+
+The patched Windows compiler reports `v0.1.0-preview.5+dirty`. The Linux
+compiler reports `v0.1.0-preview.5`. Both use SDK `0.0.0-stage0.88`, language
+`fairyc-language/20`, and runtime ABI `fairyc-runtime/0`. The SDK source
+identity in the root lock is
+`fysrc1-sha256-ee0156e041827bbb4ef33ffb7a64096a432b2c61772d7376ef943bbf963e7121`.
+
+| Rehearsal artifact | SHA-256 |
+| --- | --- |
+| Windows/AMD64 patched compiler | `e99ec6a1bf30bcf45561bb09da9c96db6f94e92b6b3a3119819810b528d98f97` |
+| Linux/AMD64 compiler | `8483c179530a85895689a459a080e4b7052e3ec4de2fab0a9900774bbc53a2be` |
+| Windows source patch | `c8a158768e2bf7f0725b07d1e65d5a166efb01310511fbf05f96af9e1b62498c` |
+| Brownie root lock | `13bde59e0b985b12f23e87d8572ff439ccd2a3a674717b3ffbc83eb0e7cef3de` |
+| Brownie M0 lock | `a8d4c7f6815d29cef0500a4d10cfc51f3f754ac7bec6baff899dadf0381ac110` |
+
+### Brownie verification
+
+On Windows, the normal source installer reproduced the compiler byte for
+byte from a second fresh checkout. `build --release --locked` and the M0
+`check --locked` passed. The release CLI matched the untagged rehearsal
+binary. The real `--host-replies` fixture returned 77, and all six hash
+diagnostics kept their error precedence and byte offsets in JSON v1 and v2.
+
+The Linux/AMD64 compiler was cross-built with Go on Windows and verified
+and installed under Ubuntu on WSL. Both the root and M0 projects passed
+`check --locked`. A fresh `check` reproduced both Windows locks byte for
+byte. This covers Linux source and lock verification.
+
+Engine generation matched the untagged stage0.88 review for the generated
+C, its 64 typed bindings and 79 layouts, and the input digests. ABI registry
+generation reproduced its existing C hash. The transport fingerprints are
+bound to the tagged Windows compiler hash in the promotion diff.
+
+The eight-file promotion diff is preserved in local commit `6dd5d13e` on
+`candidate/fairy-preview5`. `preview5-promotion.patch` applies cleanly to
+`19152363` and has SHA-256
+`57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
+
 ## Historical Windows preview.2 adoption (2026-11-16)
 
 Windows now uses compiler v0.1.0-preview.2 at
