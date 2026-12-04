@@ -159,3 +159,31 @@ reported `input_io` and exited `7`. This smoke covers deployment of the ELF
 and clean runtime execution on the tested WSL kernel and glibc. Independent
 distributions, older glibc, a distribution package and full Windows matrices
 remain outside these checks.
+
+## Public preview.6 Clang verification
+
+Brownie commit `ee2fe115c408764f72df0b4713ebc8b13bf4db36` was extracted
+from a Git archive into a fresh Linux filesystem directory. There was no
+adjacent Fairy C checkout. With a fresh home and Go module cache,
+`python3 -B tools/setup-toolchain.py --from-source` verified the public
+`v0.1.0-preview.6` tag at `740fa587075c1714bee5744090096bf511bb49c5`
+and reproduced the pinned Linux compiler SHA-256
+`38c3c9570d49a89668ffeb866f7f675bc9832be73f0e635cdd47078061e04548`.
+The compiler reported SDK stage0.88 and `modified: false`. Both `check
+--locked` and `check` passed at the root and in `probes/m0`. The manifest
+and both locks retained their SHA-256 values.
+
+The host was Ubuntu 26.04.1 LTS on WSL2
+(`6.18.58.1-microsoft-standard-WSL2`), with Ubuntu Clang 21.1.8 and glibc
+2.43. The [commands above](#clang-and-an-isolated-runtime-filesystem) passed
+`verify-linux-cli.py` for both the `low` (development) and `optimized`
+(release) ELFs. The native worker gate passed at `-O0` and `-O2`. Both
+ELFs reproduced the corresponding preview.5 hashes above. Their only
+`DT_NEEDED` dependency was `libc.so.6`.
+
+Bubblewrap 0.11.1 ran the optimized ELF in a read-only root containing
+only the binary, system ELF loader, glibc and two fixtures. With private
+namespaces and an empty tool search path, the input worker returned 255
+for `00 ff`. A missing file reported `input_io` and exited 7. This
+covers clean runtime execution using the tested kernel and glibc.
+Other distributions, older glibc and distribution packages remain unverified.
