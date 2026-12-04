@@ -8,6 +8,35 @@ Promote a known artifact through a deliberate release sequence and report what w
 
 Project-wide decisions: docs/ops/00-operational-contract.md
 
+## Local source publication scope
+
+The Linux integration checkpoint `02c15e9c` is 77 linear commits ahead
+of the recorded `origin/main` at `edce335a`. The split below is useful for
+reviewing the commit history before considering a source publication.
+
+| Local range | Commits | Contents |
+| --- | ---: | --- |
+| `edce335a..9c80a789` | 65 | Standalone values and Buffer views, projected borrows and results, CLI diagnostics, Engine and C ABI behavior, Windows worker and parity tests |
+| `9c80a789..dd261b9f` | 8 | Fairy C preview.5, SDK stage0.88, decoder, installer and matching locks and runtime transports |
+| `dd261b9f..02c15e9c` | 4 | Linux build, file snapshots, native input worker, configured output and verification |
+
+An isolated bare repository advanced `refs/heads/main` from `edce335a` to
+`02c15e9c` by fast-forward using local objects. A temporary index loaded
+with `edce335a` rejected the Linux-only diff at the lock, CLI input paths
+and toolchain files. The same diff applied cleanly at `dd261b9f`. The Linux
+build depends on the shipped SDK and locked source, the same-build Engine
+bridge, and the public CLI worker and input contracts established earlier
+in the stack.
+
+For one source publication, use the complete contiguous `main` range from
+the remote base through the reviewed public-pin tip. The Clang and isolation
+evidence at `dce48f3f` can travel with that history. If publication is scoped
+to Linux alone, prepare and verify a separate backport with its dependencies.
+Keep unreleased Fairy C compiler candidates on their rehearsal branches
+until an exact public revision and compiler hashes are available. The
+fast-forward rehearsal checks Git ancestry and scope. Artifact packaging
+and publication follow their own release decisions.
+
 ## Local Windows candidate
 
 Build the locked Windows release first. Assemble a candidate from that binary:
