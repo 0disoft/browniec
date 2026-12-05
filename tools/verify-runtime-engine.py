@@ -795,6 +795,9 @@ def main():
             need(compile_metrics['capturedConditionCalls'] > 1 and
                  compile_metrics['capturedConditionRequestedBytes'] == 0,
                  'Captured scalar condition must yield without SDK scratch in the regression fixtures')
+            need(compile_metrics['unmeteredControlCalls'] > 1 and
+                 compile_metrics['unmeteredControlRequestedBytes'] == 0,
+                 'An untimed Engine control operand must use the resumable path without SDK scratch')
             write(folder / 'compile-call-bounds.json', compile_raw)
             receipt['profiles'].append(dict(profile=profile, artifact=probe.image(exe), adapterFixture=probe.image(child), exit=0,
                 controlMetrics=metrics, preparationMetrics=preparation, arrayFillMetrics=fill_metrics,

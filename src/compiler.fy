@@ -6351,7 +6351,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     let literal_collection::Index unused=literal_collection::empty();
     let ref literal_collection::Index literals=if(references){ref collection.result}else{ref unused};
     if(progress.phase==0){scan.result.output=output;}
-    let bool bounded=deadline!=0 || *fuel!=metadata_budget::unlimited();
+    // The Engine returns after one dispatch with or without a deadline or
+    // finite Fuel. Both modes use the same pending children.
     bank.step_conditionals=true;
     bank.step_record_conditionals=true;
     conditional_bank.step_record_conditionals=true;
@@ -6402,14 +6403,14 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
-    }else if(bounded && (cursor.request==1 || cursor.request==6) &&
+    }else if((cursor.request==1 || cursor.request==6) &&
         (progress.phase>=21 || progress.phase>=14 && progress.phase<=16 ||
          progress.phase==2 && (grouped_scalar_candidate(source,token) || module_assignment_binding(source,token,names)!=64))){
         advance_module_assignment(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,field,meter,deadline,fuel)
-    }else if(bounded && (cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
-        (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var")))){
+    }else if(cursor.request==2 || (cursor.request==1 || cursor.request==6) &&
+        (progress.phase==20 || word_is(source,token,b"let") || word_is(source,token,b"var"))){
         advance_module_semantic(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,record,meter,deadline,fuel)
-    }else if(control_operand(cursor.request) && bounded){
+    }else if(control_operand(cursor.request)){
         advance_control_operand(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else{
         advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
@@ -6666,7 +6667,7 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
         work.phase=9;
         return .ok(false);
     }
-    if(!begin_post_assignment(source,work,cursor,*token,names,deadline,*fuel)){
+    if(!begin_post_assignment(source,work,cursor,*token,names)){
         return advance_module_post(source,signatures,code,work,token,names,flow,cursor,meter,deadline,fuel);
     }
     discard metadata_budget::visit(fuel,deadline,token.begin)?;
@@ -6697,8 +6698,7 @@ fn void begin_grouped_scalar_target(ref mut BodyProgress work,ref mut body_work:
 }
 
 fn bool begin_post_assignment(ref u8[] source,ref mut BodyProgress work,ref mut body_work::State cursor,
-    lexer::State token,ref locals::Table names,usize deadline,usize fuel){
-    if(deadline==0 && fuel==metadata_budget::unlimited()){return false;}
+    lexer::State token,ref locals::Table names){
     if(grouped_scalar_candidate(source,ref token)){
         begin_grouped_scalar_target(work,cursor,ref token);
         return true;
@@ -6774,7 +6774,7 @@ fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref fun
     }
     if(!advance_module_post_token(source,signatures,work,cursor,meter,deadline,fuel)?){return .ok(false);}
     let lexer::State post=lexer_work::prepared(ref cursor.token)?;
-    if(begin_post_assignment(source,work,cursor,post,names,deadline,*fuel)){return .ok(false);}
+    if(begin_post_assignment(source,work,cursor,post,names)){return .ok(false);}
     return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,post,deadline,fuel);
 }
 

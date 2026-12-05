@@ -1899,9 +1899,18 @@ still return 77. The Engine probe observed 657 advances inside the new
 continuation with zero SDK allocation bytes. Across all body fixtures the
 greatest observed single-dispatch allocation request total fell from 1,792,640
 to 334,592 bytes. Grouped operand and projection fallbacks, synchronous children
-inside the conditional driver, and the unlimited-Fuel body adapters still
-need separate work bounds. The per-profile receipt is
+inside the conditional driver, and other legacy statements still need separate
+work bounds. The captured operand receipt is
 `build/runtime-engine/20261205T220823245737Z/receipt.json`.
+
+`advance_module_bodies` also uses the staged declaration, return, assignment,
+and control expression paths for untimed, unlimited-Fuel jobs.
+`begin_post_assignment` uses the same continuation for scalar `for` posts.
+The synchronous source adapter retains its existing entry point and behavior.
+The native probe checks that the captured condition and untimed control operands
+admit at most one metadata stage in a call. The development and optimized
+fixtures each exercised 855 untimed control advances with zero SDK allocation
+bytes. The optimized receipt is `build/runtime-engine/20261205T222108422334Z/receipt.json`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
