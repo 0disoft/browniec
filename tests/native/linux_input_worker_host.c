@@ -9,7 +9,7 @@ uint32_t bc_cli_cancel_requested(void) { return 0; }
 static void exchange(size_t sent, int exit_status, int expected) {
     uint8_t bytes[2] = {77, 42};
     size_t length = SIZE_MAX;
-    uint32_t state = bc_linux_input_worker_begin(bytes, 1, &length);
+    uint32_t state = bc_linux_input_worker_begin(bytes, 1, &length, 0);
     if (state == WORKER_CHILD) {
         if (sent) assert(write(worker_socket, bytes, sent) == (ssize_t)sent);
         assert(close(worker_socket) == 0);
@@ -20,10 +20,28 @@ static void exchange(size_t sent, int exit_status, int expected) {
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
+static void isolated_exchange(bool denied) {
+    uint8_t result = 0;
+    size_t length = SIZE_MAX;
+    uint32_t state = bc_linux_input_worker_begin(&result, 1, &length, 1);
+    if (state == WORKER_CHILD) {
+        if (denied) (void)open("/dev/null", O_RDONLY);
+        const uint8_t value = 77;
+        (void)bc_linux_input_worker_finish(&value, 1);
+        _exit(1);
+    }
+    assert(state == (denied ? WORKER_IO : WORKER_RESULT));
+    assert(length == (denied ? SIZE_MAX : 1));
+    if (!denied) assert(result == 77);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+}
+
 int main(void) {
     exchange(1, 0, WORKER_RESULT);
     exchange(0, 0, WORKER_IO);
     exchange(2, 0, WORKER_IO);
     exchange(1, 7, WORKER_IO);
+    isolated_exchange(false);
+    isolated_exchange(true);
     return 0;
 }

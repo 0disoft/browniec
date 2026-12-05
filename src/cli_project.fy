@@ -176,7 +176,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
         let input::Snapshot payload=switch(binary::read(selection)){
             case .ok(v):{v}case .err(e):{return failure(format,true,e,9);}
         };
-        return switch(worker::tagged(ref program,ref payload,fuel,sources::snapshot_bytes(snapshot))){
+        return switch(worker::tagged(ref program,ref payload,fuel,sources::snapshot_bytes(snapshot),false)){
             case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
             case .err(e):{
                 let at=if(e.location==0){diagnostics::map(snapshot,e,16).at}else{sources::no_source()};
@@ -193,7 +193,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
         case .ok(v):{v}case .err(e):{return failure(format,true,e,8);}
     };
     let ref sources::Snapshot retained=input_programs::snapshot(ref program);
-    return switch(worker::retained(ref program,ref payload,fuel)){
+    return switch(worker::retained(ref program,ref payload,fuel,false)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),8)}
         case .err(e):{
             let sources::Span at=if(e.offset==0){sources::no_source()}else{diagnostics::map(retained,e,16).at};

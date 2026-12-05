@@ -14,8 +14,8 @@ import source_snapshot as sources;
 import static_image as images;
 
 @effects(console,filesystem)
-pub fn i32 execute(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection,bool tagged){
-    if(tagged){return execute_tagged(source,format,run,fuel,selection);}
+pub fn i32 execute(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection,bool tagged,bool isolated){
+    if(tagged){return execute_tagged(source,format,run,fuel,selection,isolated);}
 
     let entries::InputEntry entry=switch(select(source)){
         case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source);}
@@ -27,14 +27,14 @@ pub fn i32 execute(ref u8[] source,render::Format format,bool run,usize fuel,bin
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,e,8);}
     };
-    return switch(worker::retained(ref program,ref payload,fuel)){
+    return switch(worker::retained(ref program,ref payload,fuel,isolated)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),8)}
         case .err(e):{failure(format,e,8)}
     };
 }
 
 @effects(console,filesystem)
-fn i32 execute_tagged(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection){
+fn i32 execute_tagged(ref u8[] source,render::Format format,bool run,usize fuel,binary::Selection selection,bool isolated){
     let program=switch(tags::compile_entry(source,true)){
         case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source);}
     };
@@ -42,7 +42,7 @@ fn i32 execute_tagged(ref u8[] source,render::Format format,bool run,usize fuel,
     let input::Snapshot payload=switch(binary::read(selection)){
         case .ok(v):{v}case .err(e):{return failure(format,e,9);}
     };
-    return switch(worker::tagged(ref program,ref payload,fuel,source.len)){
+    return switch(worker::tagged(ref program,ref payload,fuel,source.len,isolated)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
         case .err(e):{failure(format,e,9)}
     };

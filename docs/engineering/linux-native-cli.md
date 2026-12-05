@@ -28,9 +28,23 @@ The broker checks EOF and successful `waitpid` before parsing and rendering
 the result. `SIGINT` stops publication, terminates and reaps the child. A
 parent-death signal terminates the child if its parent disappears. This path
 executes trusted local programs with the parent's operating-system identity.
-Linux rejects Windows-only `--isolated`, `worker`, and `--host-adapter`
-routes. Configured project execution and precomputed host replies use the
-in-process Engine.
+Linux supports `browniec run SOURCE --isolated --input FILE` and the
+equivalent `--stdin` form for single-source byte entries. Source compilation
+and input acquisition happen in the parent. The worker closes inherited file
+descriptors apart from the result socket and enables no-new-privileges and an
+AMD64 seccomp allowlist before executing guest IR. The allowlist covers
+anonymous memory, the clock, process exit and the result socket. Filesystem,
+process creation and new network sockets are denied.
+
+The worker limits address space to 256 MiB, CPU time to two seconds before the
+soft limit and three before the hard limit, and broker wall time to five
+seconds from launch. A tighter inherited process limit still applies. Setup
+requires Linux `close_range` and seccomp filter support and fails closed with
+`unavailable`. An incomplete result or abnormal exit returns `worker_io`.
+Expiry of the broker deadline returns `deadline`. The result becomes visible
+only after EOF and clean child exit. Linux `worker`, `--host-adapter` and
+other isolated profiles continue to return unavailable. Configured project
+execution and precomputed host replies use the in-process Engine.
 
 ## Historical preview.5 build dependency
 

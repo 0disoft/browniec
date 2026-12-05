@@ -190,11 +190,11 @@ fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
     let usize host=append(ref mut out,b",\"host\":{\"replies\":true,\"process_adapter\":")?;
     let usize adapter=append(ref mut out,supported)?;
     let usize isolated=append(ref mut out,b"},\"isolation\":{\"available\":")?;
-    let usize available=append(ref mut out,supported)?;
-    let usize ordinary=append(ref mut out,b",\"ordinary_byte_input\":false,\"configured_project_byte_input\":")?;
+    let usize available=append(ref mut out,b"true")?;
+    let usize ordinary=append(ref mut out,if(windows){b",\"ordinary_byte_input\":false"}else{b",\"ordinary_byte_input\":true"})?;
+    let usize project_isolation=append(ref mut out,b",\"configured_project_byte_input\":")?;
     let usize configured=append(ref mut out,supported)?;
-    let usize reason=append(ref mut out,b",\"unavailable_reason\":")?;
-    let usize detail=append(ref mut out,if(windows){b"null"}else{b"\"platform\""})?;
+    let usize reason=append(ref mut out,b",\"unavailable_reason\":null")?;
     let usize end=append(ref mut out,b"}}\n")?;
     return .ok(out);
 }

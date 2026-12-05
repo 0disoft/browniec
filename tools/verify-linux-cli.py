@@ -103,6 +103,21 @@ def worker_lifecycle(exe, folder):
                     parent.kill()
 
 
+def isolated_input(exe, folder):
+    source = folder / 'isolated.brc'
+    source.write_bytes(b'module main; pub fn i32 main(ref u8[] b){return b[0] as i32;}')
+    payload = folder / 'isolated.bin'
+    payload.write_bytes(b'M')
+    args = ['run', source, '--input', payload, '--isolated', '--fuel', '1000000']
+    assert contract.check_json(exe, args, 0, version=2, profile=PROFILE, value=77) is None
+    command = [exe, 'run', source, '--stdin', '--isolated', '--fuel', '1000000', '--json-v2']
+    piped = subprocess.run(command, input=b'M', capture_output=True, timeout=10, check=True)
+    assert not piped.stderr and json.loads(piped.stdout)['return_i32'] == 77, piped
+    error = contract.check_json(exe, ['run', source, '--isolated'], 4, version=2)
+    assert error['kind'] == 'unavailable', error
+    print('PASS: Linux isolation with file and pipe input, and unsupported routes')
+
+
 def configured_output(exe, folder):
     project = folder / 'configured'
     shutil.copytree(contract.CONFIGURED, project)
@@ -147,6 +162,7 @@ def main():
         assert image.read(4) == b'\x7fELF', exe
     with TemporaryDirectory(prefix='brownie-linux-cli-') as work:
         folder = Path(work)
+        isolated_input(exe, folder)
         contract.check_source_input(exe, folder)
         contract.check_project_input(exe, folder)
         contract.check_project_input_entry(exe, folder)

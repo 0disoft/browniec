@@ -1386,8 +1386,8 @@ def check_capabilities(exe, folder):
                        'catalog_project': True, 'catalog_source': False},
         'output': {'configured_project_file': True, 'grant_required': True},
         'host': {'replies': True, 'process_adapter': windows},
-        'isolation': {'available': windows, 'ordinary_byte_input': False,
-                      'configured_project_byte_input': windows, 'unavailable_reason': None if windows else 'platform'},
+        'isolation': {'available': True, 'ordinary_byte_input': not windows,
+                      'configured_project_byte_input': windows, 'unavailable_reason': None},
     }, report
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text

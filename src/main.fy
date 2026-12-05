@@ -207,7 +207,13 @@ fn i32 main() {
         !configured_files(settings) || entry_input || source_manifest)){
         return fail(format,run,10);
     }
-    if(!windows && (isolated || adapter_arg!=0)){return command_failure(format,run,eval,11);}
+    let bool has_input=project_input::specified(payload);
+    let bool host=catalog_file!=0 || reply_file!=0 || adapter_arg!=0;
+    let bool linux_isolated=!windows && isolated;
+    if(!windows && (adapter_arg!=0 || linux_isolated &&
+        (eval || !run || project || !has_input || host || configuring || settings.output_file!=0))){
+        return command_failure(format,run,eval,11);
+    }
     if(eval){
         let i64 argument=switch(decimal_argument()){
             case .ok(v):{v}case .err(_):{return command_failure(format,run,true,10);}
@@ -215,9 +221,7 @@ fn i32 main() {
         if(isolated){return broker::execute_eval(format,fuel,argument);}
         return evaluate(argument,format,fuel);
     }
-    let bool host=catalog_file!=0 || reply_file!=0 || adapter_arg!=0;
-    let bool has_input=project_input::specified(payload);
-    if(isolated){
+    if(windows && isolated){
         let project_broker::HostSelection routes=project_broker::HostSelection{
             .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_arg=adapter_arg,
             .adapter_count=if(adapter_arg==0){0}else{1}};
@@ -261,7 +265,7 @@ fn i32 main() {
         case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source_view[..source.length]);}
     };
     if(entry_input || has_input){
-        return source_input::execute(source_view[..source.length],format,run,fuel,payload,tagged);
+        return source_input::execute(source_view[..source.length],format,run,fuel,payload,tagged,linux_isolated);
     }
     if(tagged){return tagged_source(source_view[..source.length],format,run,fuel);}
     let bool retained=switch(features::retained(source_view[..source.length])){
