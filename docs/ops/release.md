@@ -23,6 +23,36 @@ Each new native distribution carries the root [license](../../LICENSE) and
 [third-party notices](../../THIRD_PARTY_NOTICES.md), which identify the Fairy C
 runtime and SDK incorporated into the binaries.
 
+## v0.4.0 publication plan
+
+The reviewed remote `main` base is `3365b832b5804c8a3fd7be747269362194fa7730`.
+Publish the contiguous local `main` range in one regular fast-forward, through
+the verification and publication-plan commits. The range is 17 commits from
+that base. The native artifacts come from
+`71a60466b7b6167b0deac6143cf731be14394d13`, 15 commits from the same base.
+Point `v0.4.0` at that tested source commit. The two later commits document
+evidence and publication operations on `main`.
+
+1. Confirm the remote base, fast-forward ancestry, and availability of the
+   tag and release name. At rehearsal, `main` had no protecting rules and
+   `v0.4.0` was available. Review any change before publishing.
+2. After publication is authorized, advance `main` once and verify its remote
+   SHA. The range changes README and native CLI inputs watched by
+   `windows-quickstart.yml`. Allow that one automatic Windows quick-start run
+   and require a successful result for the published `main` SHA. Use the
+   [local archive verification](../evidence/v0.4.0-native-release.md) for the
+   two SDKs and Linux CLI. Manual dispatch and a separate release workflow are
+   unnecessary for this plan.
+3. After the Windows run succeeds, create and verify the tag at the tested
+   source SHA. Publish the [release notes](releases/v0.4.0.md), the four already
+   tested archives and their `SHA256SUMS.txt`. Review each archive against that
+   manifest before upload and verify the downloaded release assets afterward.
+
+If the run fails, the remote base changes, or a candidate digest differs, stop
+promotion and resolve the discrepancy before creating the release. The local
+prep stops with the candidates and evidence. Public refs and release assets
+advance only when publication is authorized.
+
 ## Local source publication scope
 
 The Linux integration checkpoint `02c15e9c` is 77 linear commits ahead
@@ -235,17 +265,9 @@ that uses other features or a different configuration. The scalar rehearsal
 covers process restart with fresh handles and that fixture's policy and run
 configuration.
 
-## Required Decisions
+## Other delivery targets
 
-- Public promotion: UNDECIDED. Define the version, destination, and owner of the promotion decision.
-- Compatibility and ordering: UNDECIDED. Identify consumer, configuration, and data compatibility requirements and dependencies that constrain the release sequence.
-- Promotion evidence: UNDECIDED. Name required checks, artifact validation, and user-visible acceptance criteria tied to the exact candidate.
-- Activation and observation: UNDECIDED. Define rollout stages, health windows, stop conditions, communication, and how published artifacts differ from active runtime state.
-- Partial release recovery: UNDECIDED. Record possible mixed-version or partially activated states, rollback limits, forward-fix options, and evidence of recovery.
-
-## Verification
-
-- Owner: UNASSIGNED
-- Source of truth and related ADR: UNDECIDED
-- Required evidence and remaining gaps: UNDECIDED
-- Validation route: VALIDATION.md
+For other delivery targets, define promotion authority, the tested compatibility
+scope, verification and stop conditions before publication. Define activation,
+observation and recovery procedures for releases that operate a service.
+See the [validation guide](../../VALIDATION.md) for project-wide evidence.
