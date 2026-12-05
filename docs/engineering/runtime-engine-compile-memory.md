@@ -1884,14 +1884,14 @@ to 1,024 bytes and cover cancellation and expiry with no Program published.
 
 ### Private dispatch costs
 
-`compiler.fy::advance_captured_scalar_condition` now resumes a direct `if` or
-`switch` scalar operand in a captured call through the shared conditional
-cursor. The outer Pratt frame, captured bindings, source position and candidate
-IR stay pinned until the join is complete. `complete_module_operand` parks
-the expression and `expression_source_work.fy::resume_scalar_conditional`
+`compiler.fy::advance_module_scalar_condition` resumes direct `if` and
+`switch` operands through the shared conditional cursor, both in the enclosing
+body and in captured calls. The Pratt frame, bindings, source position and
+candidate IR stay pinned until the join is complete. `complete_module_operand`
+parks the expression and `expression_source_work.fy::resume_scalar_conditional`
 returns the result to the same Pratt tail. Existing conditional and token
-advances share the dispatch's 4,096-unit metadata allowance. No additional
-scratch bank is allocated to hold the parked scalar operand.
+advances share the dispatch's 4,096-unit metadata allowance. The parked scalar
+operand uses the candidate's existing scratch bank.
 
 The Windows development and optimized regression includes captured calls with
 array and record results and intervening mutations in `switch` arms. Both
@@ -1911,6 +1911,20 @@ The native probe checks that the captured condition and untimed control operands
 admit at most one metadata stage in a call. The development and optimized
 fixtures each exercised 855 untimed control advances with zero SDK allocation
 bytes. The optimized receipt is `build/runtime-engine/20261205T222108422334Z/receipt.json`.
+
+`advance_conditional_control_statement` stages local declarations and direct
+scalar assignments inside a conditional arm's control statement. It retains the
+loop's scope and place across expression advances and resumes the enclosing body
+cursor after the statement's terminator. Other nested statements still enter
+`complete_body_child_metered`.
+
+The regression covers 1,434 scalar condition advances, 855 untimed control
+advances, and 355 nested statement advances per profile. These continuations
+request no SDK allocation and allow one metadata stage at most per call. The
+body fixture's highest allocation request total is 74,184 bytes across two
+requests, the first conditional level and its 32-slot directory. Each profile
+exercised 555,444 body calls. The combined receipt is
+`build/runtime-engine/20261205T222910786789Z/receipt.json`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

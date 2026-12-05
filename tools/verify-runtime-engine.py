@@ -788,16 +788,20 @@ def main():
                  phases[16]['copiedBytes'] == 1024 and phases[18]['frees'] > 0 and phases[20]['frees'] > 0,
                  'Missing candidate initialization, copy, publication or cancellation evidence')
             need(phases[6]['clearedBytes'] == compile_metrics['conditionalLevelBytes'] and
-                 compile_metrics['bankRequestBytes'] == 8*contract['compilerScratch']['bank']['bytes'] and
-                 phases[6]['bankSizedRequests'] > 0 and
-                 phases[6]['requestedBytesWithBank'] > compile_metrics['conditionalLevelBytes'] + compile_metrics['conditionalDirectoryBytes'],
-                 'Missing conditional reservation or synchronous body scratch counterexample')
-            need(compile_metrics['capturedConditionCalls'] > 1 and
-                 compile_metrics['capturedConditionRequestedBytes'] == 0,
-                 'Captured scalar condition must yield without SDK scratch in the regression fixtures')
+                 compile_metrics['bankRequestBytes'] == 8*contract['compilerScratch']['bank']['bytes'],
+                 'Missing conditional reservation or unexpected compiler-bank layout')
+            need(compile_metrics['scalarConditionCalls'] > 1 and
+                 compile_metrics['scalarConditionRequestedBytes'] == 0,
+                 'Scalar conditions must yield without SDK scratch in the regression fixtures')
             need(compile_metrics['unmeteredControlCalls'] > 1 and
                  compile_metrics['unmeteredControlRequestedBytes'] == 0,
                  'An untimed Engine control operand must use the resumable path without SDK scratch')
+            need(compile_metrics['nestedStatementCalls'] > 1 and
+                 compile_metrics['nestedStatementRequestedBytes'] == 0 and phases[6]['bankSizedRequests'] == 0,
+                 'Nested control statements must resume without synchronous expression banks in the regression fixtures')
+            need(phases[6]['allocations'] <= 2 and phases[6]['requestedBytes'] <=
+                 compile_metrics['conditionalLevelBytes'] + compile_metrics['conditionalDirectoryBytes'],
+                 'Body allocation exceeded the level and directory limit in the regression fixtures')
             write(folder / 'compile-call-bounds.json', compile_raw)
             receipt['profiles'].append(dict(profile=profile, artifact=probe.image(exe), adapterFixture=probe.image(child), exit=0,
                 controlMetrics=metrics, preparationMetrics=preparation, arrayFillMetrics=fill_metrics,
