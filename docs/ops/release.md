@@ -8,6 +8,21 @@ Promote a known artifact through a deliberate release sequence and report what w
 
 Project-wide decisions: docs/ops/00-operational-contract.md
 
+## v0.4.0 distribution scope
+
+The source release and four native distributions are in scope: the CLI and C
+ABI revision 2 SDK for Windows AMD64 and Linux AMD64. The Windows baseline is
+Windows 11 x64. The Linux baseline is Ubuntu 26.04.1 WSL2 on AMD64 with glibc
+2.43 and 4 KiB pages. Linux project opens and the single-source sandbox use
+the kernel and filesystem features described in the
+[Linux CLI notes](../engineering/linux-native-cli.md). Native distributions
+remain scoped to the tested runtime environments.
+
+The owner approved Apache-2.0 for project-owned Brownie C material.
+Each new native distribution carries the root [license](../../LICENSE) and
+[third-party notices](../../THIRD_PARTY_NOTICES.md), which identify the Fairy C
+runtime and SDK incorporated into the binaries.
+
 ## Local source publication scope
 
 The Linux integration checkpoint `02c15e9c` is 77 linear commits ahead
