@@ -14,7 +14,7 @@ from tempfile import mkdtemp
 from runtime_engine_transport import bindings_header, project_layouts
 
 ROOT = Path(__file__).resolve().parents[1]
-TARGET = ['experimental', 'emit-workspace-c', '--target', 'x86_64-windows-msvc', '--locked']
+WINDOWS_TARGET = 'x86_64-windows-msvc'
 
 
 def load_tool(name):
@@ -24,10 +24,11 @@ def load_tool(name):
     return module
 
 
-def emit(compiler, project, destination):
+def emit(compiler, project, destination, target=WINDOWS_TARGET):
     subprocess.run([compiler, 'check'], cwd=project, check=True)
     with destination.open('wb') as stream:
-        subprocess.run([compiler, *TARGET], cwd=project, stdout=stream, check=True)
+        subprocess.run([compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked'],
+                       cwd=project, stdout=stream, check=True)
     return destination.read_text(encoding='utf-8')
 
 
@@ -41,6 +42,35 @@ def preview_bindings(source):
 
 def write(path, content):
     path.write_text(content, encoding='utf-8', newline='\n')
+
+
+def prepare_engine(compiler, out, contract, target=WINDOWS_TARGET):
+    engine = out / 'engine'
+    shutil.copytree(ROOT / 'src', engine / 'src')
+    shutil.copyfile(ROOT / 'tools/embed-preview/main.fy', engine / 'src/main.fy')
+    shutil.copyfile(ROOT / 'fairy.toml', engine / 'fairy.toml')
+    source = emit(compiler, engine, out / 'generated.c', target)
+    project_layouts(source, contract)
+    write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
+    write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
+          '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
+          '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+          '#include "windows-value-invocation.c"\n#include "preview.inc"\n')
+
+
+def prepare_registry(compiler, out, target=WINDOWS_TARGET):
+    registry = out / 'registry'
+    (registry / 'src').mkdir(parents=True)
+    registry_tool = load_tool('build-abi-registry')
+    write(registry / 'fairy.toml', registry_tool.MANIFEST)
+    shutil.copyfile(ROOT / 'src/abi_handles.fy', registry / 'src/abi_handles.fy')
+    shutil.copyfile(ROOT / 'tools/abi-registry/main.fy', registry / 'src/main.fy')
+    generated = out / 'abi_registry_generated.c'
+    emit(compiler, registry, generated, target)
+    reviewed = json.loads((ROOT / 'tools/abi-registry/transport.json').read_bytes())
+    expected = reviewed['transportSha256'] if target == WINDOWS_TARGET else reviewed['linuxTransportSha256']
+    if hashlib.sha256(generated.read_bytes()).hexdigest() != expected:
+        raise RuntimeError('Review the Fairy registry transport before using it in the preview')
 
 
 def main():
@@ -72,27 +102,8 @@ def main():
         (headers / name).write_bytes(data)
         header_hashes[name] = hashlib.sha256(data).hexdigest()
 
-    engine = out / 'engine'
-    shutil.copytree(ROOT / 'src', engine / 'src')
-    shutil.copyfile(ROOT / 'tools/embed-preview/main.fy', engine / 'src/main.fy')
-    shutil.copyfile(ROOT / 'fairy.toml', engine / 'fairy.toml')
-    source = emit(compiler, engine, out / 'generated.c')
-    project_layouts(source, contract)
-    write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
-    write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
-          '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
-          '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
-          '#include "windows-value-invocation.c"\n#include "preview.inc"\n')
-
-    registry = out / 'registry'
-    (registry / 'src').mkdir(parents=True)
-    registry_tool = load_tool('build-abi-registry')
-    write(registry / 'fairy.toml', registry_tool.MANIFEST)
-    shutil.copyfile(ROOT / 'src/abi_handles.fy', registry / 'src/abi_handles.fy')
-    shutil.copyfile(ROOT / 'tools/abi-registry/main.fy', registry / 'src/main.fy')
-    emit(compiler, registry, out / 'abi_registry_generated.c')
-    if hashlib.sha256((out / 'abi_registry_generated.c').read_bytes()).hexdigest() != registry_tool.TRANSPORT:
-        raise RuntimeError('Review the Fairy registry transport before using it in the preview')
+    prepare_engine(compiler, out, contract)
+    prepare_registry(compiler, out)
 
     sdk = (ROOT / toolchain['source']['localRepository']).resolve()
     # Fairy C's Windows x64 runtime uses MSVC's 16-byte malloc alignment.

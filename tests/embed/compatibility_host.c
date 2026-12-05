@@ -4,8 +4,13 @@
 #include "brownie.h"
 
 static bc_slice read_config(const char *name, uint8_t *buffer, size_t capacity) {
+#ifdef _WIN32
     FILE *input = NULL;
     assert(fopen_s(&input, name, "rb") == 0);
+#else
+    FILE *input = fopen(name, "rb");
+    assert(input);
+#endif
     const size_t size = fread(buffer, 1, capacity, input);
     assert(size > 0 && size < capacity && feof(input) && !ferror(input));
     assert(fclose(input) == 0);

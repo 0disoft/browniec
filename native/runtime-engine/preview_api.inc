@@ -1,5 +1,6 @@
 /* Private dispatch layout. Increment the owner protocol for layout or
    contract changes. Keep the discovery export name and signature stable. */
+#ifndef BC_REVISION_TWO_ONLY
 BC_ROUTE(bc_preview_engine_create, (uint32_t revision, bc_handle *out), (revision,out), (void)0)
 BC_ROUTE(bc_preview_compile, (bc_handle engine, bc_slice source, bc_handle *out),
          (engine,source,out), (void)0)
@@ -19,6 +20,7 @@ BC_ROUTE(bc_preview_instance_create_cancellable, (bc_handle engine, bc_handle pr
          (engine,program,input,config,cancel_event,out,diagnostic), clear_handle(out))
 BC_ROUTE(bc_preview_copy_output, (bc_handle instance, uint8_t *destination, size_t capacity, size_t *out_size),
          (instance,destination,capacity,out_size), (void)0)
+#endif
 BC_ROUTE(bc_engine_create, (uint32_t revision, bc_slice policy, bc_handle *out, bc_diagnostic *diagnostic),
          (revision,policy,out,diagnostic), clear_handle(out))
 BC_ROUTE(bc_compile, (bc_handle engine, const bc_source *sources, uint32_t source_count,

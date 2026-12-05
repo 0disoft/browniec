@@ -1,12 +1,18 @@
 /* Included after the isolated Fairy transport and reviewed binding declarations. */
+#ifdef _WIN32
 #define BC_BUILD_PREVIEW_DLL
+#else
+#include <stdatomic.h>
+#endif
 #define BC_ABI_BOOTSTRAP_INTERNAL
 #include "brownie_preview.h"
 #include "abi_bootstrap_layout.h"
 #include "abi_registry.h"
 #include <stdbool.h>
+#include <stdlib.h>
 #include <string.h>
 
+#ifdef _WIN32
 #pragma comment(linker, "/EXPORT:bc_engine_create")
 #pragma comment(linker, "/EXPORT:bc_engine_destroy")
 #pragma comment(linker, "/EXPORT:bc_compile")
@@ -17,6 +23,7 @@
 #pragma comment(linker, "/EXPORT:bc_host_reply")
 #pragma comment(linker, "/EXPORT:bc_cancel")
 #pragma comment(linker, "/EXPORT:bc_program_release")
+#endif
 
 typedef struct preview_engine {
     bc_engine engine;
@@ -65,8 +72,28 @@ void bc_runtime_engine_binding(uint32_t id){(void)id;}
 const uint8_t *bc_embed_witness_source(void){return NULL;}
 
 static _Noreturn void preview_invariant(void){
+#ifdef _WIN32
     RaiseFailFastException(NULL,NULL,0);
     ExitProcess(BC_INTERNAL_ERROR);
+#else
+    _Exit(BC_INTERNAL_ERROR);
+#endif
+}
+
+static void *preview_allocate(size_t bytes,bool zero){
+#ifdef _WIN32
+    return HeapAlloc(GetProcessHeap(),zero?HEAP_ZERO_MEMORY:0,bytes);
+#else
+    return zero?calloc(1,bytes):malloc(bytes);
+#endif
+}
+
+static void preview_free(void *block){
+#ifdef _WIN32
+    if(!HeapFree(GetProcessHeap(),0,block)){preview_invariant();}
+#else
+    free(block);
+#endif
 }
 
 static uint32_t preview_status(uint32_t status){
@@ -86,7 +113,7 @@ static uint32_t create_engine(uint32_t revision,bc_slice policy,bc_handle *out){
     const size_t extra_control=sizeof(preview_engine)-sizeof(bc_engine);
     __typeof__(P1()) created=revision==BC_ABI_REVISION?P9(policy.data,policy.len,extra_control):P1();
     if(created.tag!=FY_RESULT_OK){return preview_status(created.p_1.f_0);}
-    preview_engine *owner=HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(*owner));
+    preview_engine *owner=preview_allocate(sizeof(*owner),true);
     if(!owner){
         if(P8(&created.p_0).tag!=FY_RESULT_OK){preview_invariant();}
         return BC_ALLOCATION_ERROR;
@@ -97,7 +124,7 @@ static uint32_t create_engine(uint32_t revision,bc_slice policy,bc_handle *out){
     uint32_t status=bc_abi_registry_create_engine((uintptr_t)owner,&handle);
     if(status!=BC_OK){
         if(P8(&owner->engine).tag!=FY_RESULT_OK){preview_invariant();}
-        HeapFree(GetProcessHeap(),0,owner);
+        preview_free(owner);
     }else{*out=handle;}
     return preview_status(status);
 }
@@ -179,14 +206,14 @@ static void refund_control(preview_engine *owner,size_t bytes){
 }
 
 static void free_control(preview_engine *owner,void *block,size_t bytes){
-    if(!HeapFree(GetProcessHeap(),0,block)){preview_invariant();}
+    preview_free(block);
     refund_control(owner,bytes);
 }
 
-static void *allocate_control(preview_engine *owner,size_t bytes,DWORD flags,uint32_t *status){
+static void *allocate_control(preview_engine *owner,size_t bytes,bool zero,uint32_t *status){
     *status=owner->revision==BC_ABI_REVISION?preview_status(P19(&owner->engine,bytes)):BC_OK;
     if(*status!=BC_OK){return NULL;}
-    void *block=HeapAlloc(GetProcessHeap(),flags,bytes);
+    void *block=preview_allocate(bytes,zero);
     if(!block){refund_control(owner,bytes);*status=BC_ALLOCATION_ERROR;}
     return block;
 }
@@ -386,17 +413,21 @@ static uint32_t BC_CALL owner_bc_program_entry_info(bc_handle engine,bc_handle p
     return status;
 }
 
-static uint32_t preparation_status(HANDLE cancel_event){
+static uint32_t preparation_status(void *cancel_event){
     if(!cancel_event){return BC_OK;}
+#ifdef _WIN32
     switch(WaitForSingleObject(cancel_event,0)){
     case WAIT_TIMEOUT: return BC_OK;
     case WAIT_OBJECT_0: return BC_RUN_TERMINATED;
     default: return BC_BAD_ARGUMENT;
     }
+#else
+    return BC_BAD_ARGUMENT;
+#endif
 }
 
 static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revision,uint64_t fuel,
-                                bc_slice input,bc_slice config,HANDLE cancel_event,bc_handle *out){
+                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out){
     bc_abi_registry_admission admission;
     uint32_t status=bc_abi_registry_enter(program,PROGRAM_HANDLE,engine,&admission);
     if(status!=BC_OK){return status;}
@@ -405,7 +436,7 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
     status=preparation_status(cancel_event);
     if(status!=BC_OK){leave_preview(&admission);return status;}
-    preview_run *instance=allocate_control(owner,sizeof(*instance),HEAP_ZERO_MEMORY,&status);
+    preview_run *instance=allocate_control(owner,sizeof(*instance),true,&status);
     if(!instance){leave_preview(&admission);return status;}
     uint8_t failure=0;
     if(revision==BC_ABI_REVISION){
@@ -503,6 +534,7 @@ typedef __typeof__(P4((bc_engine *)0,0,0).p_0) preview_vm_event;
 
 /* External tokens distinguish requests even when two Instances both await
    their internal request number 1. Never recycle a token during DLL life. */
+#ifdef _WIN32
 static volatile LONG64 last_request_id;
 static uint64_t next_request_id(void){
     LONG64 previous=InterlockedCompareExchange64(&last_request_id,0,0);
@@ -513,6 +545,17 @@ static uint64_t next_request_id(void){
     }
     preview_invariant();
 }
+#else
+static _Atomic uint64_t last_request_id;
+static uint64_t next_request_id(void){
+    uint64_t previous=atomic_load_explicit(&last_request_id,memory_order_relaxed);
+    while(previous<INT64_MAX){
+        if(atomic_compare_exchange_weak_explicit(&last_request_id,&previous,previous+1,
+                memory_order_relaxed,memory_order_relaxed)){return previous+1;}
+    }
+    preview_invariant();
+}
+#endif
 
 static void publish_host_request(preview_run *run,bc_event *event){
     if(run->request_id){
@@ -718,7 +761,7 @@ static uint32_t destroy_engine(bc_handle engine,uint32_t revision){
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
     if(owner->children){leave_preview(&admission);return BC_BUSY;}
     __typeof__(P8(&owner->engine)) dropped=P8(&owner->engine);
-    if(dropped.tag==FY_RESULT_OK){remove_preview(&admission);HeapFree(GetProcessHeap(),0,owner);}
+    if(dropped.tag==FY_RESULT_OK){remove_preview(&admission);preview_free(owner);}
     else{status=dropped.p_1.f_0;leave_preview(&admission);}
     return preview_status(status);
 }
@@ -729,4 +772,13 @@ static uint32_t BC_CALL owner_bc_engine_destroy(bc_handle engine){
     return destroy_engine(engine,BC_ABI_REVISION);
 }
 
+#ifdef _WIN32
 #include "preview_owner.inc"
+#else
+#define BC_REVISION_TWO_ONLY
+#define BC_ROUTE(name, signature, args, failure) \
+    uint32_t BC_CALL name signature { return owner_##name args; }
+#include "preview_api.inc"
+#undef BC_ROUTE
+#undef BC_REVISION_TWO_ONLY
+#endif

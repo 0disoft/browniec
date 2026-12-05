@@ -5,6 +5,7 @@ The v0.3.0 SDK ships `brownie-preview.dll`, `brownie-preview.lib` and
 compatibility guarantee applies to the named ABI revision 2 exports declared in
 `brownie.h`, with natural x64 alignment and the documented calling convention.
 `include/brownie_preview.h` continues to expose separate preview extensions.
+For ELF hosts, see the [Linux AMD64 SDK](linux-c-sdk.md).
 
 ## Run the samples
 

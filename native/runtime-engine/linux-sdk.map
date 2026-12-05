@@ -1,0 +1,15 @@
+BROWNIE_2 {
+    global:
+        bc_get_abi_info_v2;
+        bc_engine_create;
+        bc_compile;
+        bc_program_entry_info;
+        bc_instance_create;
+        bc_step;
+        bc_host_reply;
+        bc_cancel;
+        bc_instance_destroy;
+        bc_program_release;
+        bc_engine_destroy;
+    local: *;
+};

@@ -3,6 +3,7 @@
   "compilerRevision": "740fa587075c1714bee5744090096bf511bb49c5",
   "compilerSha256": "3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8",
   "transportSha256": "baa2bc3fdf42d3be54665bb0b6febcab1436ebb33547946cd5f25407f1f068ef",
+  "linuxTransportSha256": "ede3b5a577819e8ef73e318f36c6bfc1fc9ee6c2202c174fea2f3c084797ec8a",
   "kernelSha256": "26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755",
   "retentionSha256": "27818d7103de2c3c7bd05c8a5396b4496d795466a3b1ca0cc8c8fcb71c12a799",
   "types": {

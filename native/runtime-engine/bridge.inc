@@ -1,6 +1,9 @@
 #include "clock.inc"
 #include <stdbool.h>
 #include <stdlib.h>
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 typedef struct bc_engine_ticket { bc_abi_thread_identity owner; uintptr_t epoch; } bc_engine_ticket;
 uint32_t bc_runtime_engine_bind(void *raw){

@@ -24,8 +24,13 @@ static int report(uint32_t status, const char *operation, const bc_diagnostic *d
 }
 
 static bc_slice read_fixture(const char *path, uint8_t *bytes, size_t capacity) {
+#ifdef _WIN32
     FILE *file = NULL;
     if (fopen_s(&file, path, "rb") || !file) return (bc_slice){0};
+#else
+    FILE *file = fopen(path, "rb");
+    if (!file) return (bc_slice){0};
+#endif
     size_t length = fread(bytes, 1, capacity, file);
     int valid = length && feof(file) && !ferror(file);
     if (fclose(file) || !valid) return (bc_slice){0};

@@ -1,8 +1,14 @@
 /* Only OS singleton allocation/locking and private transport marshalling.
    ALL registry/admission/generation/kind/Engine decisions are compiled Fairy.
    tools/abi-registry/transport.json and the builder freeze the full transport. */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#else
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 #include <stddef.h>
 #include <string.h>
 #include "abi_registry.h"
@@ -34,14 +40,21 @@ static int guard_held;
 
 /* Impossible kernel traps terminate rather than inventing successful recovery.
    Release our OS guard first when healthy enough to do so. No pointer walking. */
+static _Noreturn void registry_abort(void) {
+#ifdef _WIN32
+    RaiseFailFastException(NULL, NULL, 0);
+    ExitProcess(7);
+#else
+    _Exit(7);
+#endif
+}
 static _Noreturn void registry_fail_fast(void) {
     if (guard_held) {
         bc_abi_thread_identity identity = held_identity;
         guard_held = 0; /* Last context write BEFORE releasing the guard. */
         (void)bc_abi_guard_leave(identity);
     }
-    RaiseFailFastException(NULL, NULL, 0);
-    ExitProcess(7);
+    registry_abort();
 }
 _Noreturn void fy_runtime_trap(uint32_t category) {
     (void)category; registry_fail_fast();
@@ -61,7 +74,7 @@ static uint32_t begin(bc_abi_thread_identity *identity) {
 static uint32_t finish(bc_abi_thread_identity identity, uint32_t status) {
     /* Never touch shared context after release: another thread may enter. */
     guard_held = 0;
-    if (bc_abi_guard_leave(identity) != 0) { ExitProcess(7); }
+    if (bc_abi_guard_leave(identity) != 0) { registry_abort(); }
     return status;
 }
 static fy_struct_1 caller(bc_abi_thread_identity identity) {
@@ -101,6 +114,7 @@ static fy_mut_struct_slice committed_slots(void) {
 static uint32_t commit_page(void) {
     if (committed_bytes >= SLOT_BYTES) { registry_fail_fast(); }
     uint8_t *base = registry;
+#ifdef _WIN32
     if (base == NULL) {
         base = VirtualAlloc(NULL, SLOT_BYTES, MEM_RESERVE, PAGE_READWRITE);
         if (base == NULL) { return 6; }
@@ -109,6 +123,17 @@ static uint32_t commit_page(void) {
         if (registry == NULL && !VirtualFree(base, 0, MEM_RELEASE)) { registry_fail_fast(); }
         return 6;
     }
+#else
+    if (base == NULL) {
+        if (sysconf(_SC_PAGESIZE) != PAGE_BYTES) { return 6; }
+        base = mmap(NULL, SLOT_BYTES, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        if (base == MAP_FAILED) { return 6; }
+    }
+    if (mprotect(base + committed_bytes, PAGE_BYTES, PROT_READ | PROT_WRITE) != 0) {
+        if (registry == NULL && munmap(base, SLOT_BYTES) != 0) { registry_fail_fast(); }
+        return 6;
+    }
+#endif
     registry = base;
     committed_bytes += PAGE_BYTES;
     return 0;
