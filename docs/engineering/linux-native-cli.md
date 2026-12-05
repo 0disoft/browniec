@@ -1,5 +1,30 @@
 # Linux AMD64 native CLI
 
+## v0.4.0 independent Linux guest
+
+The released AMD64 CLI and SDK passed on Ubuntu 24.04.5 LTS userspace with
+its `6.8.0-155-generic` x86-64 kernel, glibc 2.39 and 4 KiB pages. QEMU 8.2.2
+used KVM, a separate guest kernel, an Ubuntu root filesystem in an initramfs,
+and `-nic none`. The checks ran as UID 65534 with no new privileges. Their
+working directory was on guest tmpfs. The Ubuntu root filesystem image digest
+was `sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391`.
+
+The [v0.4.0 native release evidence](../evidence/v0.4.0-native-release.md)
+records the archive digests. The CLI ran the answer, a byte-input project,
+and the isolated single-source byte entry from a regular file and stdin. All
+returned 77. The unsupported isolated invocation returned exit 4 and
+`unavailable`. The SDK linker symlink was preserved, and the prelinked C host
+ran the byte-output and typed host-reply examples against the released
+`libbrownie.so.2`. Both returned 77. The guest had no C compiler or Python.
+
+The full CLI suite and SDK host lifecycle regressions were also run on
+Ubuntu 26.04.1 WSL2. The independent guest establishes a second runtime point
+for the stated cases. Other distributions, earlier kernels and glibc, native
+installation and filesystems beyond the tested guest fixtures need their own
+evidence.
+
+## Build and runtime integration
+
 The Brownie build targets Ubuntu on WSL. It uses an explicit
 [Linux application manifest](../../fairy.linux.json), SDK stage0.88, and
 the same Fairy source and lock as Windows. The

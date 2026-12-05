@@ -12,6 +12,8 @@ Install the pinned Linux Fairy C compiler and SDK the same way as for the
 hash, the generated Engine declarations, and the revision 2 registry transport.
 It reads the runtime inputs from the pinned revision in the Fairy C Git checkout.
 The verified environment uses GNU libc on Linux AMD64 with 4 KiB pages.
+The released v0.4.0 library also ran both prebuilt samples in a
+[separate Ubuntu 24.04.5 LTS guest](../engineering/linux-native-cli.md#v040-independent-linux-guest).
 
 ```sh
 python3 -B tools/build-linux-c-sdk.py --fairyc-repository ../fairyc
