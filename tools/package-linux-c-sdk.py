@@ -68,7 +68,7 @@ def assemble(sdk):
     return output.getvalue()
 
 
-def extract(snapshot, installed):
+def read_verified(snapshot):
     with tarfile.open(fileobj=BytesIO(snapshot), mode="r:gz") as archive:
         members = archive.getmembers()
         names = FILES | {CHECKSUMS, LINK}
@@ -87,6 +87,11 @@ def extract(snapshot, installed):
     if files.pop(CHECKSUMS) != checksums(files):
         raise ValueError("Linux SDK file checksum mismatch")
     require_receipt(files)
+    return files
+
+
+def extract(snapshot, installed):
+    files = read_verified(snapshot)
     for name, data in files.items():
         path = installed / name
         path.parent.mkdir(parents=True, exist_ok=True)

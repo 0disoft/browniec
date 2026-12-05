@@ -53,6 +53,25 @@ promotion and resolve the discrepancy before creating the release. The local
 prep stops with the candidates and evidence. Public refs and release assets
 advance only when publication is authorized.
 
+## Local pre-publication check
+
+Run this from the checkout that will drive the publication on each target OS.
+Both invocations check four archive checksums, the tagged source identity, and
+the licensing files. The host-specific checks run the extracted CLI contract
+and revision-2 SDK examples. Windows also builds the internal verifier fixture
+from the current checkout with the pinned compiler. Build the process adapter
+with MSVC as in Windows quick start before invoking the check.
+
+```powershell
+python -B tools/verify-release-candidate.py dist/v0.4.0 --source v0.4.0 --adapter-exe build/adapter-fixture.exe
+```
+
+```sh
+python3 -B tools/verify-release-candidate.py dist/v0.4.0 --source v0.4.0
+```
+
+Use the candidate commit as `--source` before the release tag exists.
+
 ## Local source publication scope
 
 The Linux integration checkpoint `02c15e9c` is 77 linear commits ahead
