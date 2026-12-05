@@ -11,7 +11,7 @@ import random
 import struct
 import subprocess
 from tempfile import TemporaryDirectory, TemporaryFile
-from time import monotonic
+from time import monotonic, sleep
 
 
 EXAMPLE = 'examples/packet-ledger.brc'
@@ -195,13 +195,41 @@ def randomized_cases(per_mutation):
     return cases
 
 
-def check_result(argv, expected, label, stdin=None):
+def run_split_stdin(argv, chunks, stdout, stderr):
+    deadline = monotonic() + TIMEOUT_SECONDS
+    early_close = False
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr) as proc:
+        try:
+            try:
+                with proc.stdin as pipe:
+                    for index, chunk in enumerate(chunks):
+                        if index:
+                            sleep(min(0.05, max(0, deadline - monotonic())))
+                        if monotonic() >= deadline:
+                            raise subprocess.TimeoutExpired(argv, TIMEOUT_SECONDS)
+                        # These fixed payloads fit in the pipe while the reader starts.
+                        pipe.write(chunk)
+                        pipe.flush()
+            except BrokenPipeError:
+                early_close = True
+            return proc.wait(timeout=max(0, deadline - monotonic())), early_close
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
+            raise
+
+
+def check_result(argv, expected, label, stdin=None, *, chunks=None):
+    early_close = False
     with TemporaryFile() as stdout, TemporaryFile() as stderr:
         try:
-            result = subprocess.run(
-                argv, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
-                stdout=stdout, stderr=stderr, timeout=TIMEOUT_SECONDS,
-            )
+            if chunks is not None:
+                code, early_close = run_split_stdin(argv, chunks, stdout, stderr)
+            else:
+                code = subprocess.run(
+                    argv, input=stdin, stdin=subprocess.DEVNULL if stdin is None else None,
+                    stdout=stdout, stderr=stderr, timeout=TIMEOUT_SECONDS,
+                ).returncode
         except subprocess.TimeoutExpired as exc:
             raise AssertionError(f'{label} timed out after {TIMEOUT_SECONDS}s') from exc
         except OSError as exc:
@@ -209,11 +237,12 @@ def check_result(argv, expected, label, stdin=None):
         stdout.seek(0)
         stderr.seek(0)
         raw, error = stdout.read(4096), stderr.read(4096)
-    if result.returncode:
-        code = result.returncode
+    if code:
         crash = (code & 0xC0000000) == 0xC0000000 if os.name == 'nt' else code < 0
         failure = 'crash' if crash else 'nonzero exit'
         raise AssertionError(f'{label} {failure} ({code}): stdout={raw!r}, stderr={error!r}')
+    if early_close:
+        raise AssertionError(f'{label} closed stdin before all chunks were sent')
     if error or not raw.endswith(b'\n') or len(raw.splitlines()) != 1:
         raise AssertionError(f'{label} unexpected output: stdout={raw!r}, stderr={error!r}')
     try:
@@ -229,6 +258,20 @@ def check_result(argv, expected, label, stdin=None):
         raise AssertionError(f'{label} expected {wanted}, got {report}')
 
 
+def check_split_stdin(command):
+    data = packet([(2, 3, 400), (7, 2, 1000)])
+    header, first, second, last = data[:4], data[4:8], data[8:-1], data[-1:]
+    cases = (
+        ('complete', (header[:2], header[2:], first, second, last), 3200),
+        ('short header', (header[:2], header[2:3]), -1),
+        ('short record', (header, first, second[:2]), -2),
+        ('missing checksum', (header, first, second), -2),
+    )
+    for name, chunks, expected in cases:
+        check_result([*command, '--stdin'], expected, f'split stdin {name}', chunks=chunks)
+    print(f'PASS {EXAMPLE}: {len(cases)} split stdin results', flush=True)
+
+
 def verify(exe, source, corpus):
     started = monotonic()
     fixed = fixed_cases()
@@ -239,6 +282,7 @@ def verify(exe, source, corpus):
     command = [exe, 'run', source, '--fuel', '16000000', '--json-v2']
     print(f'{EXAMPLE}: {len(fixed)} fixed + {len(generated)} generated (seed {SEED}), '
           f'CLI SHA-256 {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+    check_split_stdin(command)
     with TemporaryDirectory(prefix='brownie-packet-ledger-') as folder:
         def exercise(index_and_case):
             index, case = index_and_case

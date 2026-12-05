@@ -1692,6 +1692,10 @@ for every packet. An independent Python decoder supplies expected values. Each
 successful process must emit one `browniec.result/v2` completed result with
 the expected signed integer and an empty diagnostic stream. Each process has
 an eight-second timeout. Inputs are generated in memory and temporary files.
+Four additional fixed standard-input runs flush separate writes across the
+header, record and checksum boundaries. They cover a complete order and early
+EOF in the header, in a record, and before the checksum. Their count is the
+same for every corpus selection.
 
 Locked builds from runtime revision `3365b832` used Fairy C preview.6.
 Windows AMD64 with MSVC 14.52.37025 and Ubuntu 26.04.1 WSL2 with GCC 15.2
