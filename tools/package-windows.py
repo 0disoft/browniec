@@ -2,6 +2,7 @@
 
 import argparse
 from io import BytesIO
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,9 @@ CLI_FILES = {"browniec.exe", "examples/answer.brc"}
 EMBED_HEADERS = ("brownie.h", "brownie_preview.h")
 EMBED_FILES = {"embed/brownie-preview.dll", "embed/brownie-preview.lib",
                *(f"embed/include/{name}" for name in EMBED_HEADERS)}
+SDK_FIXTURES = ("policy-output.json", "run-output.json", "policy-host.json", "run-host.json")
+SDK_FILES = {"embed/README.md", "embed/examples/sdk-host.c",
+             *(f"embed/examples/{name}" for name in SDK_FIXTURES)}
 
 
 def unpack_verified(archive, destination, expected_embed):
@@ -26,7 +30,7 @@ def unpack_verified(archive, destination, expected_embed):
         members = bundle.namelist()
         names = set(members) - {CHECKSUMS}
         if (len(members) != len(names) + 1 or CHECKSUMS not in members or
-                names not in (CLI_FILES, CLI_FILES | EMBED_FILES)):
+                names not in (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES)):
             raise ValueError("Unexpected Windows candidate ZIP entries")
         files = {name: bundle.read(name) for name in names}
         if checksums(files) != bundle.read(CHECKSUMS):
@@ -35,7 +39,7 @@ def unpack_verified(archive, destination, expected_embed):
     embedded = names & EMBED_FILES
     if embedded:
         require_windows_x64(files["embed/brownie-preview.dll"], dll=True)
-    if expected_embed and {name: files[name] for name in embedded} != expected_embed:
+    if any(files.get(name) != data for name, data in expected_embed.items()):
         raise ValueError("Packaged embedding payload does not match the selected build")
     for name, data in files.items():
         path = destination / name
@@ -101,11 +105,41 @@ def smoke_embed(profile, directory):
         raise ValueError(f"Packaged embedding DLL failed: {result}")
 
 
+def sdk_files(profile):
+    return {
+        "embed/README.md": (ROOT / "docs/embedding/windows-c-sdk.md").read_bytes(),
+        "embed/examples/sdk-host.c": (ROOT / "examples/embed/sdk-host.c").read_bytes(),
+        **{f"embed/examples/{name}": (profile / name).read_bytes() for name in SDK_FIXTURES},
+    }
+
+
+def smoke_sdk(directory):
+    native = import_module("verify-runtime-store-probe")
+    cl, env, _ = native.native_environment(subprocess.check_output)
+    with TemporaryDirectory(prefix="browniec-sdk-host-") as work:
+        host = directory / "sdk-host.exe"
+        subprocess.run(
+            [cl, "/nologo", "/std:c11", "/MT", "/W4", "/WX", "/O2", f"/I{directory / 'include'}",
+             directory / "examples/sdk-host.c", f"/Fo{Path(work) / 'sdk-host.obj'}", f"/Fe{host}",
+             "/link", directory / "brownie-preview.lib"],
+            cwd=work, env=env, check=True, timeout=60,
+        )
+    for case, expected in (("bytes", b"PASS bytes: 77 (41 00)"), ("host", b"PASS host: 77")):
+        result = subprocess.run(
+            [host, case], cwd=directory, env=runtime_environment(directory),
+            capture_output=True, timeout=15,
+        )
+        if result.returncode or result.stderr or result.stdout.splitlines() != [expected]:
+            raise ValueError(f"Packaged SDK example {case} failed: {result}")
+
+
 def verify_candidate(archive, destination, profile, expected_embed):
     embedded = unpack_verified(archive, destination, expected_embed)
     smoke(destination)
     if profile:
         smoke_embed(profile, destination / "embed")
+    if SDK_FILES <= expected_embed.keys():
+        smoke_sdk(destination / "embed")
     return embedded
 
 
@@ -143,9 +177,12 @@ def main():
     parser.add_argument("--sha256", help="expected ZIP SHA-256 for verification")
     parser.add_argument("--embed", type=Path, metavar="PROFILE_DIR",
                         help="include or verify a profile from tools/build-embed-preview.py")
+    parser.add_argument("--sdk", action="store_true", help="include and run the revision-2 C SDK examples")
     args = parser.parse_args()
     if os.name != "nt":
         parser.error("Windows is required to verify the candidate")
+    if args.sdk and not args.embed:
+        parser.error("--sdk requires --embed")
     if args.verify:
         if args.output or not re.fullmatch("[0-9a-fA-F]{64}", args.sha256 or ""):
             parser.error("--verify requires --sha256 with 64 hex digits and takes no --output")
@@ -158,6 +195,8 @@ def main():
         if archive.exists():
             parser.error(f"Output already exists: {archive}")
     expected_embed = embed_files(args.embed) if args.embed else {}
+    if args.sdk:
+        expected_embed.update(sdk_files(args.embed))
     if args.verify:
         embedded = verify_existing(archive, digest, args.embed, expected_embed)
     else:
@@ -167,6 +206,8 @@ def main():
         print("PASS Windows embedding candidate: extracted DLL passed its C host")
     elif embedded:
         print("PASS Windows embedding payload: verified archive entries, checksums and DLL architecture")
+    if args.sdk:
+        print("PASS Windows C SDK: binary output and typed host reply from the extracted ZIP")
     print(f"{digest}  {archive}")
 
 

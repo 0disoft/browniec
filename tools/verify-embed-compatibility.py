@@ -31,6 +31,17 @@ def verify(output, archives, receipt):
     products = {name: extract(archive, digest, output / name)
                 for name, (archive, digest) in archives.items()}
     cl, env, receipt["msvc"] = native.native_environment(subprocess.check_output)
+    dumpbin = Path(cl).with_name("dumpbin.exe")
+    exports = {}
+    for name, files in products.items():
+        table = subprocess.check_output(
+            [dumpbin, "/nologo", "/exports", files / "brownie-preview.dll"], env=env, timeout=30,
+        )
+        exports[name] = sorted(re.findall(rb"(?m)^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\w+)", table))
+    if b"bc_get_abi_info_v2" not in exports["previous"] or exports["previous"] != exports["candidate"]:
+        raise ValueError(f"Exported DLL names differ: {exports}")
+    receipt["exports"] = [symbol.decode("ascii") for symbol in exports["candidate"]]
+    print(f"PASS identical named exports ({len(receipt['exports'])})", flush=True)
     for linked, files in products.items():
         host = output / f"{linked}-host.exe"
         subprocess.run(

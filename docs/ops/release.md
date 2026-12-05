@@ -123,6 +123,9 @@ and runs the profile's C host against the extracted DLL with the same
 system-only PATH. Rebuild older profiles to get a receipt with all four
 hashes. The host and its test configurations stay outside the ZIP.
 
+Add `--sdk` to ship and test the public revision-2 C examples and guide.
+See the [Windows C SDK](../embedding/windows-c-sdk.md).
+
 This checks local execution on the packaging machine. Clean-machine
 verification and the license/dependency notices are separate delivery
 requirements. Candidate assembly uploads nothing.

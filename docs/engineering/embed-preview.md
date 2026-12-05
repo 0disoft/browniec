@@ -1,5 +1,8 @@
 # Windows x64 scalar embedding preview
 
+For the Windows x64 revision-2 C SDK, see the
+[C SDK guide](../embedding/windows-c-sdk.md).
+
 Build the DLL and its native C host with `python -B tools/build-embed-preview.py`.
 The build uses the pinned Fairy C compiler, its runtime sources, and the Windows
 x64 MSVC/SDK. Each selected profile writes `brownie-preview.dll`, its import
