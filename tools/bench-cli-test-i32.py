@@ -9,6 +9,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from time import perf_counter_ns
 
+from cli_package import runtime_environment
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "examples/shipping-fee.brc"
@@ -26,16 +28,18 @@ def invoke(exe, directory, environment, arguments, stdout=None, stderr=b""):
     return result.stdout, elapsed
 
 
-def measure(exe, directory):
+def shipping_cases(directory):
     cases = [(order, 3000 if order < 30000 else 0) for order in ORDERS]
     policy = directory / SOURCE.name
     policy.write_bytes(SOURCE.read_bytes())
     csv = directory / "shipping-fee.csv"
     csv.write_bytes("".join(f"{order},{fee}\n" for order, fee in cases).encode("ascii"))
-    windows = Path(os.environ["SystemRoot"])
-    environment = {"SystemRoot": str(windows), "WINDIR": str(windows),
-                   "PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
-                   "TMP": str(directory), "TEMP": str(directory)}
+    return policy, csv, cases
+
+
+def measure(exe, directory):
+    policy, csv, cases = shipping_cases(directory)
+    environment = runtime_environment(directory)
 
     single_ns = 0
     for order, fee in cases:

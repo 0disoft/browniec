@@ -10,6 +10,95 @@ Buffer growth, host request/reply, and compile/run reuse separately. Use fixed i
 and observable output so dead-code removal cannot hide work. Record warm and cold
 conditions and the build ID that produced each binary.
 
+## CLI and retained-Program baseline for v0.2.0
+
+The locked release candidates came from `c08a4399c28b6e884e14f363588dcb644b0973b3`
+with Fairy C `v0.1.0-preview.6` and SDK `0.0.0-stage0.88`. Both ran on an
+Intel Core i5-11400F. Windows 11 build 26300 used MSVC 14.52.37025 and
+Windows SDK 10.0.26100.0. Ubuntu 26.04.1 WSL2 used kernel 6.18.58.1, glibc
+2.43 and GCC 15.2. The exact CLI executable digests were
+`0f605d43ab6bbd4b01ba09a845db982b20b00a33ba3650b9aa6c6817fc94dfce`
+on Windows and `c463036e7152bb88dea7a373182eedc3ab64e6a1be834d25a754502965f06fbc`
+on Linux. Both digests were checked against the extracted build metadata.
+
+Build or verify a candidate using the [native packaging instructions](../ops/release.md#native-cli-release-candidates).
+Run [the workflow benchmark](../../tools/bench-cli-workflows.py), pointing
+`--exe` at the extracted executable. The report includes the artifact
+identity and exact fixture digests.
+
+```text
+python -B tools/bench-cli-workflows.py --exe PATH_TO_BROWNIEC --samples 21
+```
+
+Each row covers 21 validated invocations. Times are p50/p95 in milliseconds
+from parent launch through process exit. `--version` approximates process
+startup with a small write. The first invocation, before the repeated
+samples, took 209.062 ms on Windows and 1.124 ms on WSL. OS caches were left
+in their current state. The order ledger validates a 261-byte, 64-record
+packet and returns 318500. Split stdin writes five pieces with four 50 ms
+delays. Those delays are included in the measured workflow. The shipping
+batch verifies 1,000 rows in one process with Fuel 256 per row.
+
+| Workflow | Windows p50 / p95 | WSL p50 / p95 |
+| --- | ---: | ---: |
+| `--version` | 13.576 / 23.130 | 1.205 / 1.520 |
+| Ledger `check --entry-input` | 18.832 / 22.654 | 4.368 / 6.135 |
+| Ledger file | 19.825 / 29.981 | 26.833 / 31.115 |
+| Ledger piped stdin | 20.091 / 23.500 | 27.084 / 29.734 |
+| Ledger split stdin | 211.183 / 223.591 | 233.789 / 234.719 |
+| Shipping batch | 28.677 / 44.884 | 11.592 / 21.220 |
+
+On Linux, `--linux-rss` takes a separate GNU `time` sample with the same
+fixture and reports maximum RSS as bytes. The ledger file run reported
+5,160,960 bytes and the shipping batch reported 5,136,384 bytes. These
+samples describe process RSS. Engine accounting and component timings use
+the separate probes below.
+
+The [native Linux worker benchmark](../../tools/bench-linux-worker.c) runs
+41 successful exchanges with a minimal child that sends a single byte. It
+measures socket/fork/result/reap end to end and, using the first `waitpid`
+after EOF, measures time until the parent completes the worker call. It
+checks result bytes and successful child cleanup per sample. The worker
+round trip measured 0.333/0.488 ms p50/p95 and the post-EOF window measured
+0.007/0.011 ms p50/p95. This fixture measures the worker transport boundary
+without guest compilation or execution.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -I. tools/bench-linux-worker.c \
+    native/linux-input-worker.c -Wl,--wrap=waitpid -o build/bench-linux-worker
+./build/bench-linux-worker
+```
+
+The [Windows C benchmark](../../tools/bench-embed-reuse.c) used the /O2
+revision-2 preview DLL with SHA-256
+`4a46c757607a98b5b81d797c9237bbf38a42dba3670fcbc05db76d79db238c57`.
+Build it with `python -B tools/build-embed-preview.py --profile optimized`.
+From the resulting `optimized` directory in the MSVC x64 developer shell,
+compile the C benchmark against the matching header and import library.
+
+```powershell
+cl /nologo /std:c11 /MT /O2 /W4 /WX /I../include PATH_TO_REPO/tools/bench-embed-reuse.c /link brownie-preview.lib
+.\bench-embed-reuse.exe policy.json run.json
+```
+
+Each of three fresh hosts took 201 samples per phase with the same 104-byte
+rule and one-byte order input. Values are ranges across hosts in microseconds.
+
+| Phase | p50 | p95 |
+| --- | ---: | ---: |
+| Compile, verify and retain | 451.9–472.2 | 497.3–502.2 |
+| Prepare Instance from retained Program | 23.4–23.9 | 28.7–35.0 |
+| Step retained Program to completion | 498.3–565.2 | 527.1–649.4 |
+| Destroy Instance | 1.9–4.1 | 3.8–7.4 |
+
+The first compile took 1,437.1–2,026.6 µs. Each input used 380,332 Fuel
+and peaked at 160,545 Engine-accounted bytes per Instance. The host process
+peak working set ranged from 6,262,784 to 6,778,880 bytes. The compile and
+step measurements apply to this Windows DLL and fixture. The Linux CLI
+`check` row includes launch and output. Local raw reports are under
+`build/v020-bench`. These measurements leave the 10 KiB compile target,
+Linux embedding timings and other Linux distributions open.
+
 ## Initial targets
 
 | Metric | Target | State |

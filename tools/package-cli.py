@@ -3,7 +3,6 @@
 import argparse
 from io import BytesIO
 import json
-import os
 from pathlib import Path
 import platform
 import re
@@ -158,8 +157,13 @@ def main():
             output.mkdir(parents=True, exist_ok=True)
             name = f"browniec-{info['version']}-{system}-amd64-{info['commit'][:8]}.zip"
             archive = output / name
-            with archive.open("xb") as stream:
-                stream.write(snapshot)
+            stream = archive.open("xb")
+            try:
+                with stream:
+                    stream.write(snapshot)
+            except BaseException:
+                archive.unlink(missing_ok=True)
+                raise
         else:
             archive = args.verify
     print("PASS: installed CLI answer, ledger file and stdin, and shipping-rule batch", file=sys.stderr)

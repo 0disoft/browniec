@@ -195,10 +195,10 @@ def randomized_cases(per_mutation):
     return cases
 
 
-def run_split_stdin(argv, chunks, stdout, stderr):
+def run_split_stdin(argv, chunks, stdout, stderr, *, cwd=None, env=None):
     deadline = monotonic() + TIMEOUT_SECONDS
     early_close = False
-    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr) as proc:
+    with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=stdout, stderr=stderr, cwd=cwd, env=env) as proc:
         try:
             try:
                 with proc.stdin as pipe:
@@ -237,6 +237,10 @@ def check_result(argv, expected, label, stdin=None, *, chunks=None):
         stdout.seek(0)
         stderr.seek(0)
         raw, error = stdout.read(4096), stderr.read(4096)
+    validate_result(argv, expected, label, code, raw, error, early_close=early_close)
+
+
+def validate_result(argv, expected, label, code, raw, error, *, early_close=False):
     if code:
         crash = (code & 0xC0000000) == 0xC0000000 if os.name == 'nt' else code < 0
         failure = 'crash' if crash else 'nonzero exit'

@@ -72,14 +72,14 @@ a temporary directory outside the checkout with a system-only Windows PATH
 or an empty Linux search path. The smoke runs the answer rule, the order
 ledger through a file and piped stdin, and the shipping-rule batch. Python
 is used by the packager and verifier. Users of the extracted CLI only need
-their OS runtime. Linux support is scoped to the verified AMD64 runtime
-environment. See [Linux native CLI](../engineering/linux-native-cli.md)
+their OS runtime. On Linux, use an extractor that restores the executable
+mode, or run `chmod +x browniec` after extraction. Linux support is scoped
+to the verified AMD64 runtime environment. See [Linux native CLI](../engineering/linux-native-cli.md)
 for the filesystem and kernel dependencies of project modes.
 
 Before promotion, use the recorded checksum to select the exact executable
 and exercise its examples on the target runtime. Record the OS and native
-runtime version with the result. Local packaging and verification do not
-publish the candidates.
+runtime version with the result. Publishing is a separate promotion step.
 
 ## Local Windows candidate with optional embedding preview
 
