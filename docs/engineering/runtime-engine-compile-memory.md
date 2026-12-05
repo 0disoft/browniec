@@ -1948,9 +1948,19 @@ per advance. The body maximum was 74,216 requested bytes in two allocations.
 The run passed in development and optimized profiles and is recorded in
 `build/runtime-engine/20261205T225542842785Z/receipt.json`.
 
-Nested scalar expressions inside conditional child drivers, record paths in
-`finish_conditional_operand`, and other legacy semantic children still have
-synchronous work.
+`advance_scalar_condition_record` uses the existing record path cursor for a
+joined record. Field lookup, ordinal accumulation, and selector tokens advance
+separately. The owner stays live through the leaf read and is dropped once.
+The regression includes a two-field path with a comment before the second
+selector. It checks cancellation and expiry while the field cursor is active,
+then checks the normal result and heap cleanup. Both Windows profiles recorded
+168 record projection advances with zero SDK allocation and at most one
+metadata stage per advance. Each exercised 568,420 body dispatches, with a
+maximum 74,216 SDK bytes across two allocation requests per dispatch. The
+combined receipt is `build/runtime-engine/20261205T230800065969Z/receipt.json`.
+
+Nested scalar expressions inside conditional child drivers and semantic children
+handled by `complete_body_child_metered` still include synchronous work.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

@@ -1078,7 +1078,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
-        let usize expected=if(mode==2){fuel-1}else{fuel};
+        let usize expected=if(mode==2 && stage!=87){fuel-1}else{fuel};
         assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==expected);
         if(mode<2){
             let engine::CompileStatus stopped=if(mode==0){compile_status(engine::cancel_compile(ref mut e,job))?}
@@ -3352,6 +3352,7 @@ fn void named_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let Option<i32> o=.none;let result=use(((a)),( /* keep the opening token scan suspended while the outer call owns its array capture */ (switch(o){case .some(v):{v}case .none:{a[0]=0;39}})));return result[0]+result[1];}",37).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Cart{Price item;}pub fn i32 chosen(){var Price p=Price{.amount=38};let Option<i32> o=.none;let result=use(p,switch(o){case .some(v):{v}case .none:{p.amount=0;39}}).item;return result.amount;}fn Cart use(Price p,i32 fee){return Cart{.item=Price{.amount=p.amount+fee}};}",37).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let result=use(((a)),((if(true){[0,39]}else{[0,0]}))[ /* between the index opener and first operand */ 1+0]);if(((if(true){[0,0]}else{[0,0]})).len!=2){return 0;}return result[0]+result[1];}",37).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Offer{Price price;}fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){let i32[2] a=[38,0];let result=use(((a)),((if(true){Offer{.price=Price{.amount=39}}}else{Offer{.price=Price{.amount=0}}})).price /* across the record selector */ .amount);return result[0]+result[1];}",87).is_ok);same_heap(before);
 }
 
 fn void array_literal_argument_steps(ref Heap before){

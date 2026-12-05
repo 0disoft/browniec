@@ -5339,6 +5339,9 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
     ref mut semantic_work::State child,ref mut expression_work::Bank scalar_bank,ref mut record_work::Declaration child_record,
     ref mut body_work::State control_cursor,ref usize[] record_widths,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
+    if(pending.active && pending.operand_phase==10){
+        return advance_scalar_condition_record(source,s,p,signatures,pending,meter);
+    }
     if(pending.active && pending.operand_phase>=4 && pending.operand_phase<=8){
         let expression_work::Frame frame=expression_work::current(ref semantic.expression);
         let usize depth=frame.depth+pending.operand_groups;
@@ -5395,12 +5398,35 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
         pending.operand_phase=if(s.kind==91){4}else{5};
         return .ok(false);
     }
-    let usize value=if(pending.operand_phase==9){joined}else{
-        finish_conditional_operand(source,s,p,ref active,signatures,joined,at,depth,frame.operation,frame.at,flow)?
-    };
-    discard expression_work::resume_scalar_conditional(ref mut semantic.expression,bank,*s,value,frame.operation)?;
+    if(pending.operand_phase<=3 && joined>=144 && joined<160){
+        let usize record=p.records.records[joined-144] as usize;
+        pending.field_path=record_path::begin_path(record,at);
+        pending.operand_phase=10;
+        return .ok(false);
+    }
+    if(joined>=128){return .err(errors::make(3,at));}
+    discard expression_work::resume_scalar_conditional(ref mut semantic.expression,bank,*s,joined,frame.operation)?;
     if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
     pending.active=false;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_scalar_condition_record(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut ConditionalArgument pending,
+    ref mut metadata_budget::State meter){
+    if(!pending.field_path.done){
+        discard record_path::advance(source,s,p,ref signatures.context,ref mut pending.field_path,meter)?;
+        return .ok(false);
+    }
+    let usize at=pending.operand_at;
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    let record_values::Leaf leaf=record_path::prepared(ref pending.field_path)?;
+    if(leaf.tag==0){return .err(errors::make(3,at));}
+    let usize owner=pending.cursor.value-144;
+    let usize value=ir::record_read(p,owner,leaf.ordinal,at)?;
+    discard ir::record_drop(p,owner,at)?;
+    pending.cursor.value=value;
+    pending.operand_phase=9;
     return .ok(false);
 }
 
