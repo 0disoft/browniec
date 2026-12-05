@@ -58,8 +58,8 @@ equivalent `--stdin` form for single-source byte entries. Source compilation
 and input acquisition happen in the parent. The worker closes inherited file
 descriptors apart from the result socket and enables no-new-privileges and an
 AMD64 seccomp allowlist before executing guest IR. The allowlist covers
-anonymous memory, the clock, process exit and the result socket. Filesystem,
-process creation and new network sockets are denied.
+anonymous memory, the clock, thread identity, process exit and the result
+socket. Filesystem, process creation and new network sockets are denied.
 
 The worker limits address space to 256 MiB, CPU time to two seconds before the
 soft limit and three before the hard limit, and broker wall time to five
@@ -68,8 +68,28 @@ requires Linux `close_range` and seccomp filter support and fails closed with
 `unavailable`. An incomplete result or abnormal exit returns `worker_io`.
 Expiry of the broker deadline returns `deadline`. The result becomes visible
 only after EOF and clean child exit. Linux `worker`, `--host-adapter` and
-other isolated profiles continue to return unavailable. Configured project
-execution and precomputed host replies use the in-process Engine.
+unsupported isolated profiles return unavailable. Ordinary configured
+project execution and precomputed host replies use the in-process Engine.
+
+Explicit policy-configured projects can use the same isolated transport with
+a non-tagged shared-byte i32 entry and explicit file or pipe input. The parent
+does the anchored compile before acquiring input. The child compiles the
+same immutable source and policy snapshots in a fresh Engine after seccomp
+setup, preserving Engine thread ownership across the fork. The result frame
+uses the project wire's original source offsets and permitted output lengths.
+Only the parent may publish, after frame validation, EOF and a clean reap.
+
+The configured worker applies the tighter of the policy and the native
+address-space limit, with a procfs check of inherited mappings. Startup
+readiness, result inactivity and post-EOF shutdown have separate policy
+limits inside the session deadline. The single-threaded worker's CPU
+allowance also caps its wall time. Guest execution uses the configured
+Engine limits. The five-second native ceiling still applies.
+
+Run `python3 -B tools/verify-linux-cli.py EXE --configured-isolation` to
+require this route and its capability flag alongside the existing Linux
+checks. The release verifier selects the checks for the archived source
+revision, including the original v0.4.0 artifacts.
 
 ## Historical preview.5 build dependency
 

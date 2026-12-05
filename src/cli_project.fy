@@ -52,7 +52,8 @@ pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection s
     return execute_project(ref project,format,run,fuel,show_sources);
 }
 @effects(console,filesystem)
-pub fn i32 execute_configured(render::Format format,bool run,configured::Selection settings,binary::Selection selection,bool effective_config){
+pub fn i32 execute_configured(render::Format format,bool run,configured::Selection settings,binary::Selection selection,
+    bool effective_config,bool isolated){
     var u8[3072] path=[0;3072];
     let usize size=switch(process::arg(3,ref mut path)){
         case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(10,0),0);}
@@ -64,7 +65,7 @@ pub fn i32 execute_configured(render::Format format,bool run,configured::Selecti
     let manifest::Project project=switch(parse_manifest(ref root,bytes::view(ref data))){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
-    return configured::execute(format,run,settings,selection,ref project,ref mut root,effective_config);
+    return configured::execute(format,run,settings,selection,ref project,ref mut root,effective_config,isolated);
 }
 
 fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum){

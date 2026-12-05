@@ -291,8 +291,25 @@ the compiled program and snapshot. The parent validates the bounded response,
 waits for socket EOF and successful child exit, then renders the result.
 `SIGINT` cancels the pending run and reaps the child. The
 [output contract](output-and-exit-codes.md#process-exits) defines the failure exits.
-Use trusted local source and files on this path. Linux rejects `--isolated`,
-the Windows worker command and process-backed host adapters.
+Use trusted local source and files on the ordinary route. Single-source byte
+entries can also use `--isolated` with explicit file or stdin input.
+
+Configured shared-byte projects have a Linux AMD64 isolation route.
+
+    browniec run --project FILE --isolated --policy FILE --run FILE \
+      (--input FILE | --stdin) [--output FILE | --output-text FILE] --json-v2
+
+The parent admits the project and policy before acquiring the payload. The
+child recompiles the inherited immutable source snapshot in a fresh Engine
+and runs after seccomp setup. The parent validates the response and waits
+for the child to exit successfully before exposing the result or writing
+the requested output file. The usual output grant and file-sink rules apply.
+Cancellation, deadlines, traps and worker failure publish no output.
+
+This route requires `close_range`, seccomp filters and procfs to check the
+child's initial address space against the policy. Configured isolated checks,
+tagged entries, host catalogs, reply fixtures and process-backed host adapters
+remain unavailable on Linux. The Windows worker command is Windows-only.
 
 ## Project host execution
 

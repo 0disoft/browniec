@@ -11,6 +11,11 @@ uint32_t bc_linux_input_worker_begin(uint8_t *result,size_t capacity,size_t *len
     (void)result;(void)capacity;(void)length;return isolated?0:4;
 }
 uint32_t bc_linux_input_worker_finish(const uint8_t *data,size_t length){(void)data;(void)length;return 0;}
+uint32_t bc_linux_project_worker_begin(uint8_t *result,size_t capacity,size_t *length,size_t memory,size_t cpu,
+    size_t transport,size_t startup,size_t idle,size_t shutdown,size_t session,size_t deadline){
+    (void)result;(void)capacity;(void)length;(void)memory;(void)cpu;(void)transport;
+    (void)startup;(void)idle;(void)shutdown;(void)session;(void)deadline;return 0;
+}
 
 // One configured run per CLI process. The console thread only latches a flag.
 static volatile LONG cancel_requested;

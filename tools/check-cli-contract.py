@@ -1420,7 +1420,7 @@ def inspect_json(exe, source, *options, exit_code=0, schema='browniec.limits/v1'
     return obj
 
 
-def check_capabilities(exe, folder):
+def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     windows = os.name == 'nt'
     report = invoke(exe, ['inspect', '--capabilities', '--json'], 0, cwd=folder)
     assert not report.stderr and report.stdout.endswith(b'\n') and len(report.stdout.splitlines()) == 1, report
@@ -1433,7 +1433,8 @@ def check_capabilities(exe, folder):
         'output': {'configured_project_file': True, 'grant_required': True},
         'host': {'replies': True, 'process_adapter': windows},
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
-                      'configured_project_byte_input': windows, 'unavailable_reason': None},
+                      'configured_project_byte_input': windows or linux_configured_isolation,
+                      'unavailable_reason': None},
     }, report
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text

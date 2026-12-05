@@ -32,6 +32,7 @@
 | browniec run --project FILE --isolated | Execute the selected project in an AppContainer/Job worker | Windows, zero-argument i32 entry, empty requirements |
 | browniec check --project FILE --isolated --policy FILE --run FILE | Verify the project under explicit policy in a worker | Windows, zero-argument or shared-byte i32 entry |
 | browniec run --project FILE --isolated --policy FILE --run FILE [--input FILE or --stdin] [--output FILE or --output-text FILE] | Run under explicit policy and publish a validated result | Windows, JSON, optional binary input and granted binary or UTF-8 output |
+| browniec run --project FILE --isolated --policy FILE --run FILE (--input FILE or --stdin) [--output FILE or --output-text FILE] | Run a shared-byte project entry under policy in a seccomp worker | Linux AMD64, JSON, explicit binary input and granted binary or UTF-8 output |
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE --isolated | Verify project host imports in the restricted worker | Windows, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE --isolated | Execute with explicitly supplied host replies | Windows, text or JSON and optional binary input and granted output |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute with one registered parent-side process adapter | Windows, text or JSON and optional binary input and granted output |
@@ -71,8 +72,9 @@ by mode. `output` reports configured project file output and its grant
 requirement. `host` reports reply fixtures and the platform's process adapter
 availability. `isolation` shows support for `--isolated` and its input modes.
 `isolation.unavailable_reason` is `null` on both platforms. On Linux the
-available isolation route is ordinary single-source execution with `--input`
-or `--stdin`.
+ordinary single-source route accepts `--input` or `--stdin`. Configured
+project isolation accepts the same explicit input with `--policy` and
+`--run`. See the [Linux worker contract](configuration.md#linux-amd64-input-worker).
 The report describes the current CLI build's supported modes. A check or run
 still verifies its source, supplied policy, grants, and runtime prerequisites.
 Unconfigured run grants no guest host capability. SOURCE selects one local disk file with a

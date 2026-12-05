@@ -217,8 +217,10 @@ fn i32 main() {
         return fail(format,run,10);
     }
     let bool linux_isolated=!windows && isolated;
+    let bool linux_configured=linux_isolated && project && configured_files(settings);
     if(!windows && (adapter_arg!=0 || linux_isolated &&
-        (eval || !run || project || !has_input || host || configuring || settings.output_file!=0))){
+        (eval || !run || !has_input || host ||
+         (!linux_configured && (project || configuring || settings.output_file!=0))))){
         return command_failure(format,run,eval,11);
     }
     if(eval){
@@ -260,7 +262,7 @@ fn i32 main() {
         if(!valid_configured_options(format,run,settings,fuel_seen)){
             return fail(format,run,10);
         }
-        return projects::execute_configured(format,run,settings,payload,effective_config);
+        return projects::execute_configured(format,run,settings,payload,effective_config,linux_configured);
     }
     if(settings.output_file!=0){return fail(format,run,10);}
     if(project){return projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project);}

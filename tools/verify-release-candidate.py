@@ -78,7 +78,7 @@ def check_candidate(directory, work, commit):
     return names, snapshots
 
 
-def check_native(system, names, snapshots, work, adapter):
+def check_native(system, names, snapshots, work, adapter, commit):
     directory = work / "cli"
     exe = "browniec.exe" if system == "windows" else "browniec"
     cli.verify(snapshots[names[0]], directory, system, exe)
@@ -96,7 +96,9 @@ def check_native(system, names, snapshots, work, adapter):
     else:
         linux.extract(snapshots[names[1]], sdk)
         linux.builder.verify_sdk("cc", work, sdk)
-        run("verify-linux-cli.py", directory / exe)
+        worker_source = source_file(commit, "native/linux-input-worker.c")
+        flags = ["--configured-isolation"] if b"bc_linux_project_worker_begin(" in worker_source else []
+        run("verify-linux-cli.py", directory / exe, *flags)
     print(f"PASS native CLI and revision-2 SDK checks from {names[0]}", flush=True)
 
 
@@ -120,7 +122,7 @@ def main():
     with TemporaryDirectory(prefix="browniec-release-check-") as temporary:
         work = Path(temporary)
         names, snapshots = check_candidate(args.directory, work, commit)
-        check_native(system, names[system], snapshots, work, args.adapter_exe)
+        check_native(system, names[system], snapshots, work, args.adapter_exe, commit)
 
 
 if __name__ == "__main__":

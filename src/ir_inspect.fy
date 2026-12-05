@@ -192,8 +192,7 @@ fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
     let usize isolated=append(ref mut out,b"},\"isolation\":{\"available\":")?;
     let usize available=append(ref mut out,b"true")?;
     let usize ordinary=append(ref mut out,if(windows){b",\"ordinary_byte_input\":false"}else{b",\"ordinary_byte_input\":true"})?;
-    let usize project_isolation=append(ref mut out,b",\"configured_project_byte_input\":")?;
-    let usize configured=append(ref mut out,supported)?;
+    let usize configured=append(ref mut out,b",\"configured_project_byte_input\":true")?;
     let usize reason=append(ref mut out,b",\"unavailable_reason\":null")?;
     let usize end=append(ref mut out,b"}}\n")?;
     return .ok(out);

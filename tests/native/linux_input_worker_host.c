@@ -36,6 +36,24 @@ static void isolated_exchange(bool denied) {
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
+static void configured_exchange(size_t sent, bool clean, size_t memory, uint32_t expected) {
+    uint8_t result[512] = {0};
+    size_t length = SIZE_MAX;
+    const size_t deadline = (monotonic_ms() + 1000) * TICKS_PER_MS;
+    uint32_t state = bc_linux_project_worker_begin(result, sizeof(result), &length,
+                                                    memory, 1000, 4096, 800, 800, 200, 1000, deadline);
+    if (state == WORKER_CHILD) {
+        uint8_t candidate[513] = {77};
+        if (clean) (void)bc_linux_input_worker_finish(candidate, sent);
+        (void)send(worker_socket, candidate, sent, MSG_NOSIGNAL);
+        _exit(4);
+    }
+    assert(state == expected);
+    assert(length == (expected == WORKER_RESULT ? sent : SIZE_MAX));
+    if (expected == WORKER_RESULT) assert(result[0] == 77 && result[sent - 1] == 0);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+}
+
 int main(void) {
     exchange(1, 0, WORKER_RESULT);
     exchange(0, 0, WORKER_IO);
@@ -43,5 +61,9 @@ int main(void) {
     exchange(1, 7, WORKER_IO);
     isolated_exchange(false);
     isolated_exchange(true);
+    configured_exchange(512, true, ISOLATED_MEMORY, WORKER_RESULT);
+    configured_exchange(513, true, ISOLATED_MEMORY, WORKER_IO);
+    configured_exchange(512, false, ISOLATED_MEMORY, WORKER_IO);
+    configured_exchange(512, true, 1, WORKER_UNAVAILABLE);
     return 0;
 }
