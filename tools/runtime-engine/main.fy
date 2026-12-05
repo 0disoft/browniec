@@ -203,10 +203,10 @@ fn i32 main(){
     output_chunk_tests::exact_byte_chunk_and_one_mebibyte_boundaries_preserve_prices_and_header_size();
     output_chunk_tests::pending_transactions_interleave_and_move_without_losing_their_copy_cursor();
     output_chunk_tests::begin_chunks_and_seal_make_zero_allocation_attempts_after_reservation();
-    pending_memory_tests::fixed_oracles_count_cached_scratch_exact_core_and_eight_inline_machines();
+    pending_memory_tests::fixed_oracles_count_cached_scratch_exact_core_and_single_machine();
     pending_memory_tests::output_payload_zero_and_limit_boundaries_keep_the_fixed_header();
     pending_memory_tests::either_zero_native_size_is_invalid_even_with_valid_output();
-    pending_memory_tests::machine_capacity_multiplication_and_combined_overflow_are_checked();
+    pending_memory_tests::only_the_combined_size_needs_to_fit_the_machine_slot();
     pending_memory_tests::each_addition_rejects_overflow_without_wrapping();
     pending_memory_tests::exact_usize_totals_succeed_and_one_more_byte_fails();
     pending_memory_tests::trusted_native_sizes_and_scratch_have_no_extra_policy_cap();

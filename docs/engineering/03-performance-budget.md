@@ -541,3 +541,25 @@ probes.
 ```powershell
 python -B tools/bench-cli-unframe.py --exe build/browniec.exe
 ```
+
+## One pending Machine slot per Instance
+
+The retained runtime reserves one Machine slot through the same SDK allocator
+used for existing single-slot compiler allocations. The native bridge checks
+the empty vector's element size and alignment. Only the typed vector push can
+initialize its slot. The pending memory planner charges that same single
+stride when checking Instance quotas.
+
+The Engine retains its existing rollback and terminal cleanup paths. The
+native Engine fixture rejects each preparation allocation in turn, checks the
+original input, event and accounting, and retries the same Instance. The C
+allocation fixture checks stepping and teardown through the public ABI.
+
+On Windows x64 with MSVC 14.52 /O2, `tools/bench-embed-reuse.c` ran 201
+Instances per process, three processes per build. It reused the same
+104-byte rule and alternated two one-byte inputs. The accounted Instance peak
+fell from 160,545 to 147,721 bytes, a saving of 12,824 bytes (7.99%). Both
+inputs kept their return values and consumed 380,332 Fuel in both builds.
+This metric tracks Engine-accounted memory. Setup p95 varied across launches.
+Local reports are in `build/v030-final/reuse-parent.txt` and
+`build/v030-final/reuse-candidate.txt`.

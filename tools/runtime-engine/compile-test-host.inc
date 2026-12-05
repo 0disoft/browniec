@@ -571,7 +571,7 @@ uintptr_t bc_runtime_engine_test_aggregate_cursor(const void *raw,uint8_t phase)
         return candidate->f_4.f_12.f_4;
     }
     if(candidate->f_4.f_7!=phase)return 0;
-    if(phase==4)return candidate->f_4.f_10 ? candidate->f_4.f_11.f_17 : 0;
+    if(phase==4)return candidate->f_4.f_10 ? candidate->f_4.f_6.f_6.f_13.f_0.f_17 : 0;
     if(phase==5)return candidate->f_4.f_9>1 ? candidate->f_4.f_9-1 : 0;
     if(phase!=3)return candidate->f_4.f_9;
     if(candidate->f_4.f_8.f_17!=20 || candidate->f_4.f_8.f_22)return 0;

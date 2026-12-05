@@ -1577,7 +1577,8 @@ fn Result<usize,u8> pending_origin_work(u8 fixture){
         let usize start=progress.batches;
         while(!origin_pause_point(ref e,fixture,mode)){
             progress=compile_status(engine::step_compile(ref mut e,job))?;
-            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<64);
+            // These compound expressions now also suspend within spelling and declaration lookup.
+            assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches-start<160);
         }
         let usize statements=if(fixture==1){3}else if(fixture>=3 || (fixture==2 && mode==0)){0}else{1};
         assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==statements);

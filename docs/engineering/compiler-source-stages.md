@@ -1049,5 +1049,8 @@ Timed array metadata prepares one parameter per advance and examines one
 formal per result-shape lookup. It processes all parameter sites before any
 result site and keeps the first matching formal. The raw compiler retains its
 synchronous driver over the same site operations for IR and diagnostic parity.
+The origin pass and record header checks run in sequence and share one scoped
+lookup cursor. This keeps configured project checks on the default Windows
+development worker stack under AppContainer.
 The existing body continuations still drain some specialized child routines
 synchronously, including declaration-token/type parsing in the origin pass.

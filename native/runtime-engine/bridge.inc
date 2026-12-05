@@ -92,7 +92,7 @@ struct fy_std_system_heap_block_v0 {
 };
 extern uint32_t fy_std_system_heap_allocate_v0(size_t,size_t,struct fy_std_system_heap_block_v0 *);
 extern uint32_t fy_std_system_heap_deallocate_v0(struct fy_std_system_heap_block_v0 *);
-static uint32_t reserve_compile_slot(void **data,uintptr_t *bytes,uintptr_t *alignment,size_t size,size_t align){
+static uint32_t reserve_single_slot(void **data,uintptr_t *bytes,uintptr_t *alignment,size_t size,size_t align){
  struct fy_std_system_heap_block_v0 block={0};
  const uint32_t status=fy_std_system_heap_allocate_v0(size,align,&block);
  if(status)return status;
@@ -105,7 +105,7 @@ uint32_t bc_runtime_engine_reserve_conditional_level(void *raw){
  bc_compile_conditional_vector *level=raw;
  const size_t size=sizeof(bc_compile_conditional_level),align=_Alignof(bc_compile_conditional_level);
  if(level->f_0 || level->f_1 || level->f_2 || level->f_3 || level->f_4!=size || level->f_5!=align)return 1;
- const uint32_t status=reserve_compile_slot(&level->f_0,&level->f_1,&level->f_2,size,align);
+ const uint32_t status=reserve_single_slot(&level->f_0,&level->f_1,&level->f_2,size,align);
  if(status)return status;
  memset(level->f_0,0,size);
  level->f_3=1;
@@ -122,7 +122,7 @@ uint32_t bc_runtime_engine_begin_compile_proof(void *raw,uint32_t input){
  bc_compile_candidate *work=raw;
  if(work->f_9.f_0 || work->f_9.f_1 || work->f_9.f_2 || work->f_9.f_3 ||
      work->f_9.f_4!=sizeof(bc_compile_proof) || work->f_9.f_5!=_Alignof(bc_compile_proof))return 2;
- uint32_t status=reserve_compile_slot(&work->f_9.f_0,&work->f_9.f_1,&work->f_9.f_2,
+ uint32_t status=reserve_single_slot(&work->f_9.f_0,&work->f_9.f_1,&work->f_9.f_2,
      sizeof(bc_compile_proof),_Alignof(bc_compile_proof));
  if(status)return 2;
  bc_compile_proof *proof=work->f_9.f_0;
@@ -161,7 +161,7 @@ uint32_t bc_runtime_engine_begin_output_proof(void *raw,uint32_t input){
  bc_compile_candidate *work=raw;
  if(work->f_11.f_0 || work->f_11.f_1 || work->f_11.f_2 || work->f_11.f_3 ||
      work->f_11.f_4!=sizeof(bc_compile_output_proof) || work->f_11.f_5!=_Alignof(bc_compile_output_proof))return 2;
- const uint32_t status=reserve_compile_slot(&work->f_11.f_0,&work->f_11.f_1,&work->f_11.f_2,
+ const uint32_t status=reserve_single_slot(&work->f_11.f_0,&work->f_11.f_1,&work->f_11.f_2,
      sizeof(bc_compile_output_proof),_Alignof(bc_compile_output_proof));
  if(status)return 2;
  bc_compile_output_proof *proof=work->f_11.f_0;
@@ -348,7 +348,7 @@ uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,u
  const size_t size=sizeof(bc_compile_candidate),align=_Alignof(bc_compile_candidate);
  if(storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 ||
      storage->f_4!=size || storage->f_5!=align)return 4;
- const uint32_t status=reserve_compile_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+ const uint32_t status=reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
  if(status)return status;
  bc_compile_candidate *work=storage->f_0;
  memset(work,0,size);
@@ -599,6 +599,13 @@ _Static_assert(sizeof(bc_call_copy_plan)%_Alignof(int64_t)==0, "aligned register
 uintptr_t bc_runtime_pending_copy_plan_stride(void){return sizeof(bc_call_copy_plan);}
 uintptr_t bc_runtime_pending_core_stride(void){return sizeof(bc_pending_core);}
 uintptr_t bc_runtime_pending_machine_stride(void){return sizeof(bc_pending_machine);}
+uint32_t bc_runtime_pending_reserve_machine(void *raw){
+ __typeof__(((bc_engine_output *)0)->f_2) *storage=raw;
+ const size_t size=sizeof(bc_pending_machine),align=_Alignof(bc_pending_machine);
+ if(storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 || storage->f_4!=size || storage->f_5!=align)return 1;
+ /* Leave length zero. Only the typed push can initialize and publish the Machine. */
+ return reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+}
 uint32_t bc_runtime_pending_advance(void *raw,const void *program,const void *input,uint32_t operation,uintptr_t quantum,uint32_t has_calls){
  bc_pending_machine *owner=raw;
  if(operation==1 && owner->f_7.f_6.f_3<=2)

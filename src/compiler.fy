@@ -5219,10 +5219,10 @@ pub struct BodyProgress {
     usize function; usize active; u8 phase; output_returns::LowerWork returns; usize finalize_cursor;
     bool preparing; source_origins::Work origins;
     u8 aggregate_phase; struct_scan::State records; usize aggregate_cursor;
-    bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
+    bool aggregate_pending; usize array_parameter; aggregate_leaves::State aggregate_leaf;
     PostRewind post; PostAssignment replay; semantic_work::State semantic;
     usize conditional_depth; usize conditional_result;
-    destinations::State destination; usize array_parameter;
+    destinations::State destination;
 }
 // Field paths for Engine assignments and returns share the heap-backed scratch.
 pub struct FieldAssignment { record_path::State path; destination_records::State destination; }
@@ -5232,7 +5232,7 @@ pub fn FieldAssignment empty_field_assignment(){
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
         .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,.array_parameter=0,
-        .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
+        .aggregate_pending=false,.aggregate_leaf=aggregate_leaves::begin(0,0),
         .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
         .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
             .binding=0,.old=0,.token=lexer::empty(),.root_at=0,.groups=0},
@@ -6457,13 +6457,15 @@ fn Result<bool,errors::Error> advance_record_conflict(ref u8[] source,ref functi
         var aggregate_names::State name=aggregate_names::begin(at,signatures.ends[f],true);
         // The completed scanner authenticated this exact source and scope.
         name.check=work.records.check;
-        work.aggregate_name=name;
+        // Origins have finished. Reuse their scoped lookup instead of carrying
+        // another cursor on the synchronous compiler and worker stacks.
+        work.origins.body.name.scoped=name;
         work.aggregate_pending=true;
     }
-    if(!aggregate_names::advance(source,ref signatures.context,ref mut work.aggregate_name,meter)?){
+    if(!aggregate_names::advance(source,ref signatures.context,ref mut work.origins.body.name.scoped,meter)?){
         return .ok(false);
     }
-    if(work.aggregate_name.result<work.records.result.layouts.count){return .err(errors::make(3,at));}
+    if(work.origins.body.name.scoped.result<work.records.result.layouts.count){return .err(errors::make(3,at));}
     work.aggregate_pending=false;
     return .ok(true);
 }

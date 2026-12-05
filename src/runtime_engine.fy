@@ -166,6 +166,7 @@ unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usi
     ptr mut void outcome,ptr mut usize remaining);
 @link_name("bc_runtime_engine_step_output") unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
 @link_name("bc_runtime_engine_cancel_output") unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
+@link_name("bc_runtime_pending_reserve_machine") unsafe extern C fn u32 reserve_pending_machine_raw(ptr mut void owner);
 // Retention markers are used only by the dedicated native transport fixture.
 @link_name("bc_runtime_engine_control_access") unsafe extern C fn u32 control_access_raw(ptr void owner);
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
@@ -3421,7 +3422,7 @@ fn u32 prepare_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec
     // Everything remains local until all allocations and entry preparation
     // succeed. Resource refusals leave the Ready Instance and its input intact.
     var vec::Vec<machines::Machine> saved=vec::empty<machines::Machine>();
-    if(!vec::reserve<machines::Machine>(ref mut saved,1).is_ok){return failed(m,6);}
+    if(unsafe{reserve_pending_machine_raw(ref mut saved as ptr mut void)}!=0){return failed(m,6);}
     let output_programs::Execution slot=switch(output_programs::pending_slot(before.fuel)){
         case .ok(v):{v}case .err(_):{return failed(m,6);}
     };
