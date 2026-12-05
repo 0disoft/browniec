@@ -18,9 +18,11 @@ typedef struct compile_call_metrics {
 static compile_call_metrics compile_metrics[COMPILE_CALLS];
 static size_t compile_cleared,compile_copied;
 static size_t scalar_condition_calls,scalar_condition_bytes;
+static size_t conditional_projection_calls,conditional_projection_bytes;
 static size_t unmetered_control_calls,unmetered_control_bytes;
 static size_t nested_statement_calls,nested_statement_bytes;
 static bool compile_measuring,compile_scalar_condition,compile_unmetered_control,compile_nested_statement;
+static bool compile_conditional_projection;
 
 static void *bc_compile_test_memset(void *destination,int value,size_t length){
     if(compile_measuring)compile_cleared+=length;
@@ -61,6 +63,11 @@ static void end_compile_measurement(unsigned phase,size_t alloc_limit,size_t req
         scalar_condition_calls++;
         scalar_condition_bytes=max_size(scalar_condition_bytes,requested);
         compile_scalar_condition=false;
+    }
+    if(compile_conditional_projection){
+        conditional_projection_calls++;
+        conditional_projection_bytes=max_size(conditional_projection_bytes,requested);
+        compile_conditional_projection=false;
     }
     if(compile_unmetered_control){
         unmetered_control_calls++;
@@ -128,6 +135,8 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     if(phase==6 && e->f_11.f_3==1){
         const bc_compile_candidate *work=e->f_11.f_0;
         compile_scalar_condition=work->f_4.f_15.f_3.f_8==6;
+        const uint8_t operand_phase=work->f_16.f_12;
+        compile_conditional_projection=compile_scalar_condition && operand_phase>=4 && operand_phase<=8;
         compile_unmetered_control=job->f_6==0 && job->f_13==UINTPTR_MAX && work->f_4.f_2==19;
         compile_nested_statement=work->f_16.f_8 && work->f_16.f_4;
     }
@@ -153,11 +162,13 @@ static void bc_write_compile_bounds(void){
     assert(fprintf(out,"{\"candidateBytes\":%zu,\"proofBytes\":%zu,\"outputProofBytes\":%zu,"
         "\"conditionalLevelBytes\":%zu,\"conditionalDirectoryBytes\":%zu,\"bankRequestBytes\":%zu,"
         "\"scalarConditionCalls\":%zu,\"scalarConditionRequestedBytes\":%zu,"
+        "\"conditionalProjectionCalls\":%zu,\"conditionalProjectionRequestedBytes\":%zu,"
         "\"unmeteredControlCalls\":%zu,\"unmeteredControlRequestedBytes\":%zu,"
         "\"nestedStatementCalls\":%zu,\"nestedStatementRequestedBytes\":%zu,\"phases\":[",
         sizeof(bc_compile_candidate),sizeof(bc_compile_proof),sizeof(bc_compile_output_proof),
         sizeof(bc_compile_conditional_level),32*sizeof(bc_compile_conditional_slot),COMPILE_BANK_REQUEST_BYTES,
-        scalar_condition_calls,scalar_condition_bytes,unmetered_control_calls,unmetered_control_bytes,
+        scalar_condition_calls,scalar_condition_bytes,conditional_projection_calls,conditional_projection_bytes,
+        unmetered_control_calls,unmetered_control_bytes,
         nested_statement_calls,nested_statement_bytes)>0);
     for(unsigned i=0;i<COMPILE_CALLS;i++){
         const compile_call_metrics *row=&compile_metrics[i];

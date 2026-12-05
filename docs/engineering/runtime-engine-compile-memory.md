@@ -1934,11 +1934,23 @@ allocation bytes per body call across 558,051 calls, including the conditional
 directory. Each profile advanced scalar conditions 1,748 times with zero SDK
 allocation. The two results are in
 `build/runtime-engine/20261205T224238626012Z/receipt.json`. Its final live-source
-guard flagged work on the following change. The staged files matched all 410
+guard flagged work on the following change. The staged files matched all 437
 input hashes in the receipt, and the emitted transport and isolated lock
 also matched.
-Nested scalar expressions in conditional child drivers and the array projection
-in `finish_conditional_operand` still include synchronous lowering.
+
+`advance_scalar_condition_array` keeps the joined owner live while the lexer
+and a separate Pratt cursor advance its index or `.len` suffix. It emits the
+projection and drops the owner once before returning the scalar to the parked
+parent. The suffix retains its existing compile Fuel treatment. Across
+560,895 body calls per Windows profile, each native run observed 49 array
+projection advances with zero SDK allocation and at most one metadata stage
+per advance. The body maximum was 74,216 requested bytes in two allocations.
+The run passed in development and optimized profiles and is recorded in
+`build/runtime-engine/20261205T225542842785Z/receipt.json`.
+
+Nested scalar expressions inside conditional child drivers, record paths in
+`finish_conditional_operand`, and other legacy semantic children still have
+synchronous work.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

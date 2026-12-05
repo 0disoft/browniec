@@ -5339,6 +5339,12 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
     ref mut semantic_work::State child,ref mut expression_work::Bank scalar_bank,ref mut record_work::Declaration child_record,
     ref mut body_work::State control_cursor,ref usize[] record_widths,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
+    if(pending.active && pending.operand_phase>=4 && pending.operand_phase<=8){
+        let expression_work::Frame frame=expression_work::current(ref semantic.expression);
+        let usize depth=frame.depth+pending.operand_groups;
+        return advance_scalar_condition_array(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,
+            frame.operation,frame.at,depth,deadline);
+    }
     if(pending.active && (pending.operand_phase==1 && (pending.cursor.lexing || s.kind==40) ||
         pending.operand_phase==3 && (pending.cursor.lexing || pending.operand_left!=0))){
         return advance_scalar_condition_groups(source,s,signatures,ref semantic.expression,pending,meter,deadline,fuel);
@@ -5380,10 +5386,30 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
         }
     }
     let usize joined=pending.cursor.value;
-    let usize value=finish_conditional_operand(source,s,p,ref active,signatures,joined,at,depth,frame.operation,frame.at,flow)?;
+    if(pending.operand_phase<=3 && joined>=128 && joined<144){
+        discard locals::declare(ref mut active,at,at,joined,false)?;
+        if(s.kind!=91 && s.kind!=46){return .err(errors::make(3,s.begin));}
+        pending.cursor.names=active;
+        pending.cursor.token=lexer_work::begin(*s);
+        pending.cursor.lexing=true;
+        pending.operand_phase=if(s.kind==91){4}else{5};
+        return .ok(false);
+    }
+    let usize value=if(pending.operand_phase==9){joined}else{
+        finish_conditional_operand(source,s,p,ref active,signatures,joined,at,depth,frame.operation,frame.at,flow)?
+    };
     discard expression_work::resume_scalar_conditional(ref mut semantic.expression,bank,*s,value,frame.operation)?;
     if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
     pending.active=false;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_scalar_condition_token(ref u8[] source,ref mut lexer::State s,
+    ref mut ConditionalArgument pending,ref mut metadata_budget::State meter){
+    switch(lexer_work::advance(source,ref mut pending.cursor.token,meter)){
+        case .err(e):{*s=lexer_work::observed(ref pending.cursor.token);return .err(e);}
+        case .ok(done):{if(done){*s=lexer_work::prepared(ref pending.cursor.token)?;pending.cursor.lexing=false;}}
+    };
     return .ok(false);
 }
 
@@ -5392,11 +5418,7 @@ fn Result<bool,errors::Error> advance_scalar_condition_groups(ref u8[] source,re
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(pending.cursor.lexing){
         discard metadata_budget::visit(fuel,deadline,s.begin)?;
-        switch(lexer_work::advance(source,ref mut pending.cursor.token,meter)){
-            case .err(e):{*s=lexer_work::observed(ref pending.cursor.token);return .err(e);}
-            case .ok(done):{if(done){*s=lexer_work::prepared(ref pending.cursor.token)?;pending.cursor.lexing=false;}}
-        };
-        return .ok(false);
+        return advance_scalar_condition_token(source,s,pending,meter);
     }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
     if(pending.operand_phase==1){
@@ -5411,6 +5433,51 @@ fn Result<bool,errors::Error> advance_scalar_condition_groups(ref u8[] source,re
     }
     pending.cursor.token=lexer_work::begin(*s);
     pending.cursor.lexing=true;
+    return .ok(false);
+}
+
+// Keep the conditional owner live while its index or length suffix advances.
+// The synchronous projection never charged compile Fuel for this suffix.
+fn Result<bool,errors::Error> advance_scalar_condition_array(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
+    ref mut expression_work::State operand,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
+    u8 result_type,usize structure,usize depth,usize deadline){
+    let u8 phase=pending.operand_phase;
+    if(pending.cursor.lexing){
+        return advance_scalar_condition_token(source,s,pending,meter);
+    }
+    let usize at=pending.operand_at;
+    if(phase==6){
+        var usize fuel=metadata_budget::unlimited();
+        if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,operand,bank,meter,
+            result_type,structure,deadline,ref mut fuel)?){return .ok(false);}
+        let usize index=expression_work::prepared(operand)?;
+        if(p.types[index]!=12){return .err(errors::make(3,at));}
+        if(s.kind!=93){return .err(errors::make(2,s.begin));}
+        pending.operand_left=index;
+        pending.cursor.token=lexer_work::begin(*s);
+        pending.cursor.lexing=true;
+        pending.operand_phase=7;
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    if(phase==4){
+        *operand=expression_work::begin(depth+1,1,12);
+        pending.operand_phase=6;
+        return .ok(false);
+    }
+    if(phase==5){
+        if(!word_is(source,s,b"len")){return .err(errors::make(3,s.begin));}
+        pending.cursor.token=lexer_work::begin(*s);
+        pending.cursor.lexing=true;
+        pending.operand_phase=8;
+        return .ok(false);
+    }
+    let usize owner=pending.cursor.value-128;
+    let usize value=if(phase==7){ir::array_read(p,owner,pending.operand_left,at)?}else{arrays::length_value(p,owner,at)?};
+    discard ir::array_drop(p,owner,at)?;
+    pending.cursor.value=value;
+    pending.operand_phase=9;
     return .ok(false);
 }
 

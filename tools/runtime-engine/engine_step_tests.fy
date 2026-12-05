@@ -3351,6 +3351,7 @@ fn void named_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let Option<i32> o=.none;let result=use(((a)),switch(o){case .some(v):{v}case .none:{a[0]=0;39}});return result[0]+result[1];}",37).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let Option<i32> o=.none;let result=use(((a)),( /* keep the opening token scan suspended while the outer call owns its array capture */ (switch(o){case .some(v):{v}case .none:{a[0]=0;39}})));return result[0]+result[1];}",37).is_ok);same_heap(before);
     assert(pending_body_statement(1,b"module app;struct Price{i32 amount;}struct Cart{Price item;}pub fn i32 chosen(){var Price p=Price{.amount=38};let Option<i32> o=.none;let result=use(p,switch(o){case .some(v):{v}case .none:{p.amount=0;39}}).item;return result.amount;}fn Cart use(Price p,i32 fee){return Cart{.item=Price{.amount=p.amount+fee}};}",37).is_ok);same_heap(before);
+    assert(pending_body_statement(1,b"module app;fn i32[2] use(i32[2] a,i32 fee){return [a[0],fee];}pub fn i32 chosen(){var i32[2] a=[38,0];let result=use(((a)),((if(true){[0,39]}else{[0,0]}))[ /* between the index opener and first operand */ 1+0]);if(((if(true){[0,0]}else{[0,0]})).len!=2){return 0;}return result[0]+result[1];}",37).is_ok);same_heap(before);
 }
 
 fn void array_literal_argument_steps(ref Heap before){

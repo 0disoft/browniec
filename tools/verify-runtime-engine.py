@@ -793,6 +793,9 @@ def main():
             need(compile_metrics['scalarConditionCalls'] > 1 and
                  compile_metrics['scalarConditionRequestedBytes'] == 0,
                  'Scalar conditions must yield without SDK scratch in the regression fixtures')
+            need(compile_metrics['conditionalProjectionCalls'] > 1 and
+                 compile_metrics['conditionalProjectionRequestedBytes'] == 0,
+                 'Conditional array projection must yield without SDK scratch in the regression fixtures')
             need(compile_metrics['unmeteredControlCalls'] > 1 and
                  compile_metrics['unmeteredControlRequestedBytes'] == 0,
                  'An untimed Engine control operand must use the resumable path without SDK scratch')
