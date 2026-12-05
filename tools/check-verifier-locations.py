@@ -50,6 +50,7 @@ def verify_output(result):
 def main():
     # Native test in the pinned compiler cannot link project companions.
     # Use the release build path with only the verifier's clock companion.
+    # A private binding selects the partitioned Windows C emitter for this fixture.
     with TemporaryDirectory(prefix='verifier-locations-', dir=ROOT / 'build') as scratch:
         project = Path(scratch)
         shutil.copytree(ROOT / 'src', project / 'src')
@@ -60,6 +61,7 @@ def main():
             'schema': 'fairyc.windows-build/v1',
             'subsystem': 'console',
             'sources': ['verifier-clock.c'],
+            'privateFunctions': ['main::renders_verifier_instruction_index'],
         }) + '\n', encoding='utf-8', newline='\n')
         subprocess.run([COMPILER, 'check'], cwd=project, check=True)
         subprocess.run([COMPILER, 'build', '--release', '--locked'], cwd=project, check=True)
