@@ -132,6 +132,25 @@ result after checking the response and reaping the child. `--isolated` and
 process-backed host adapters require Windows. See the
 [Linux build and validation notes](docs/engineering/linux-native-cli.md).
 
+## Binary order ledger
+
+[The order ledger](examples/packet-ledger.brc) totals quantity times unit price
+from a byte slice. A packet starts with `FB`, version `1`, and a record count
+from 0 through 64. Each four-byte record contains an ID, a nonzero quantity,
+and a little-endian `u16` price. IDs start above zero and increase strictly.
+The last byte is the sum of the preceding bytes modulo 251.
+
+```powershell
+python -c "from pathlib import Path; Path('build/packet-ledger.bin').write_bytes(bytes.fromhex('464201010102030090'))"
+./build/browniec.exe run examples/packet-ledger.brc --input build/packet-ledger.bin --fuel 16000000 --json-v2
+```
+
+On Linux, use `./build/browniec`. This packet returns `6`. Invalid input returns
+`-1` for the header, `-2` for length or count, `-3` for the checksum, `-4` for
+ID order, or `-5` for zero quantity. Each is a completed run with the value in
+`return_i32`. See the [local regression commands](VALIDATION.md#binary-order-ledger-regression)
+for checks through both file and standard input.
+
 ## Current implementation (2026-11-07)
 
 Private [Buffer view copying](docs/engineering/value-view-copy.md) now accepts

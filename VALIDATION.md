@@ -1670,6 +1670,35 @@ publisher's handles are closed. A fresh call verifies exact binary output to the
 same path. The public CLI contract check separately covers concurrent writers,
 preservation of existing files, and exit 7 for file publication failures.
 
+## Binary order ledger regression
+
+Use an already built Brownie C CLI. On Linux, pass `./build/browniec` and
+use `python3`.
+
+```powershell
+python -B tools/check-cli-examples.py --exe ./build/browniec.exe examples/packet-ledger.brc
+python -B tools/check-cli-examples.py --exe ./build/browniec.exe --packet-ledger-corpus fixed examples/packet-ledger.brc
+python -B tools/check-cli-examples.py --exe ./build/browniec.exe --packet-ledger-corpus full examples/packet-ledger.brc
+```
+
+The fixed set covers 24 cases, including empty input, the maximum valid order,
+and all five error values. The default quick run adds four cases per mutation
+family, for 32 generated cases. The opt-in full run adds 128 per family, for
+1,024 distinct generated packets. Both generated sets use seed `20261205` and
+the same eight mutation families.
+
+The runner checks `--entry-input` once and exercises `--input` and `--stdin`
+for every packet. An independent Python decoder supplies expected values. Each
+successful process must emit one `browniec.result/v2` completed result with
+the expected signed integer and an empty diagnostic stream. Each process has
+an eight-second timeout. Inputs are generated in memory and temporary files.
+
+Locked builds from runtime revision `3365b832` used Fairy C preview.6.
+Windows AMD64 with MSVC 14.52.37025 and Ubuntu 26.04.1 WSL2 with GCC 15.2
+and glibc 2.43 each passed 2,096 full-run results per profile. Every run
+agreed with the reference decoder. The 1,024 generated inputs included 995
+expected error values and 29 valid packets with recomputed checksums.
+
 ## Evidence levels
 
 | Level | What it can establish |

@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 import subprocess
 
+import packet_ledger
+
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLES = {
     'examples/branches.brc': (256, 77),
@@ -16,10 +18,15 @@ EXAMPLES = {
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
-    parser.add_argument('paths', nargs='+', choices=tuple(EXAMPLES))
+    parser.add_argument('--packet-ledger-corpus', choices=packet_ledger.CORPORA, default='quick',
+                        help='Include fixed cases only, 4 mutations per family, or 128 per family')
+    parser.add_argument('paths', nargs='+', choices=(*EXAMPLES, packet_ledger.EXAMPLE))
     args = parser.parse_args()
     exe = args.exe.resolve(strict=True)
     for path in args.paths:
+        if path == packet_ledger.EXAMPLE:
+            packet_ledger.verify(exe, ROOT / path, args.packet_ledger_corpus)
+            continue
         fuel, expected = EXAMPLES[path]
         result = subprocess.run(
             [str(exe), 'run', str(ROOT / path), '--fuel', str(fuel), '--json'],
