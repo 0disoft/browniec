@@ -12,7 +12,7 @@
 enum { SAMPLES = 41, WORKER_CHILD = 1, WORKER_RESULT = 2 };
 static uint64_t first_wait;
 
-uint32_t bc_linux_input_worker_begin(uint8_t *result, size_t capacity, size_t *length);
+uint32_t bc_linux_input_worker_begin(uint8_t *result, size_t capacity, size_t *length, uint32_t isolated);
 uint32_t bc_linux_input_worker_finish(const uint8_t *data, size_t length);
 
 uint32_t bc_cli_enable_cancel(void) { return 1; }
@@ -53,7 +53,7 @@ int main(void) {
         size_t length = 0;
         first_wait = 0;
         const uint64_t start = now_ns();
-        const uint32_t state = bc_linux_input_worker_begin(&result, sizeof(result), &length);
+        const uint32_t state = bc_linux_input_worker_begin(&result, sizeof(result), &length, 0);
         if (state == WORKER_CHILD) {
             bc_linux_input_worker_finish(&payload, sizeof(payload));
             return 1;

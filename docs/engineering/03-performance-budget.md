@@ -10,6 +10,53 @@ Buffer growth, host request/reply, and compile/run reuse separately. Use fixed i
 and observable output so dead-code removal cannot hide work. Record warm and cold
 conditions and the build ID that produced each binary.
 
+## Released v0.4.0 baseline
+
+The inputs were the [published v0.4.0 artifacts](../evidence/v0.4.0-native-release.md)
+from `71a60466`, on an Intel Core i5-11400F with 6 cores and 12 logical CPUs.
+Windows 11 build 26300 ran the packaged MSVC release. Ubuntu 26.04.1 WSL2,
+kernel `6.18.58.1` and glibc 2.43, ran the packaged Clang release. The two
+platform runs were sequential. Each CLI sample starts a new process. The OS
+file cache was warm during the repeated samples and was left under OS control.
+
+The [CLI workflow benchmark](../../tools/bench-cli-workflows.py) took 31
+samples in round-robin order and checked each result. `--linux-isolated`
+adds the isolated file and stdin cases on Linux. CLI `check` includes process
+start, source opening, compile and verification. The SDK benchmark below
+separates the in-process compile call. Times are milliseconds (p50 / p95).
+
+| Workload | Windows | WSL2 Linux |
+| --- | ---: | ---: |
+| CLI `--version` | 17.87 / 31.79 | 1.69 / 2.04 |
+| Ledger check | 23.61 / 42.01 | 4.86 / 6.33 |
+| Ledger run from file | 26.69 / 64.03 | 27.09 / 29.72 |
+| Ledger run from stdin | 27.72 / 55.52 | 27.38 / 28.36 |
+| Ledger isolated file | — | 28.28 / 36.59 |
+| Ledger isolated stdin | — | 27.55 / 36.90 |
+| Shipping batch, 1,000 cases | 35.33 / 56.19 | 10.00 / 13.93 |
+
+GNU `time` reported 4,628,480 bytes peak RSS for one Linux ledger file
+run and one shipping batch. The [standalone Linux worker probe](../../tools/bench-linux-worker.c)
+measured a 20.69 / 20.86 ms round trip over 41 samples, including 20.18 /
+20.21 ms from the first reap poll to return. It used the checked-out native
+worker with a single-byte result. Its measurement is separate from the
+public executable and from guest execution time.
+
+The [Windows C ABI benchmark](../../tools/bench-embed-reuse.c) compiled with
+MSVC 14.52.37025 `/O2` against the public SDK. It ran 201 samples per
+phase with ABI revision 2, including result and Fuel verification. Times
+below are microseconds (p50 / p95). Peak accounted Instance bytes use the
+ABI event metric.
+
+| Source and input | Compile | Reused Instance setup | Step to completion | Peak Instance bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 104-byte rule, one input byte | 519.9 / 753.7 | 25.3 / 48.7 | 524.0 / 811.6 | 147,721 |
+| 45-byte rule, empty input | 299.3 / 430.0 | 18.8 / 38.0 | 363.7 / 551.1 | 129,288 |
+
+The same 4 KiB public source limit applies to the released CLI. These
+workloads do not measure the separate 10 KiB compile target. The figures
+serve as a baseline for this hardware and workload mix.
+
 ## CLI and retained-Program baseline for v0.2.0
 
 The locked release candidates came from `c08a4399c28b6e884e14f363588dcb644b0973b3`

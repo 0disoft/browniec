@@ -24,7 +24,7 @@ def summary(timings):
     return {"p50Ns": median(ordered), "p95Ns": ordered[(95 * len(ordered) + 99) // 100 - 1]}
 
 
-def measure(exe, directory, samples, linux_rss):
+def measure(exe, directory, samples, linux_rss, linux_isolated):
     source = directory / "packet-ledger.brc"
     source.write_bytes((ROOT / "examples/packet-ledger.brc").read_bytes())
     data = ledger.packet([(i, 1 + i % 5, 50 * i) for i in range(1, 65)])
@@ -87,6 +87,9 @@ def measure(exe, directory, samples, linux_rss):
         "ledger_split_stdin": split_sample,
         "shipping_batch_1000": batch_sample,
     }
+    if linux_isolated:
+        probes["ledger_isolated_file"] = lambda: ledger_sample([*file, "--isolated"], expected)
+        probes["ledger_isolated_stdin"] = lambda: ledger_sample([*stdin, "--isolated"], expected, data)
     timings = {name: [] for name in probes}
     for _ in range(samples):
         for name, probe in probes.items():
@@ -120,11 +123,14 @@ def main():
     parser.add_argument("--exe", type=Path, required=True)
     parser.add_argument("--samples", type=int, default=21)
     parser.add_argument("--linux-rss", action="store_true", help="take separate RSS samples using GNU time")
+    parser.add_argument("--linux-isolated", action="store_true", help="also measure the Linux isolated worker")
     args = parser.parse_args()
     if not 20 <= args.samples <= 1000:
         parser.error("use 20–1,000 samples per workflow")
     if args.linux_rss and (sys.platform != "linux" or not Path("/usr/bin/time").is_file()):
         parser.error("--linux-rss requires Linux and /usr/bin/time")
+    if args.linux_isolated and sys.platform != "linux":
+        parser.error("--linux-isolated requires Linux")
 
     exe = args.exe.resolve(strict=True)
     digest = sha256(exe.read_bytes())
@@ -133,7 +139,7 @@ def main():
     if info is not None and info["executableSha256"] != digest:
         raise ValueError("Executable does not match its BUILD-INFO.json")
     with TemporaryDirectory(prefix="browniec-workflow-bench-") as work:
-        result = measure(exe, Path(work), args.samples, args.linux_rss)
+        result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated)
     print(json.dumps({"schema": "browniec.workflow-benchmark/v1", "artifact": info,
                       "executableSha256": digest, "platform": platform.platform(), **result}, indent=2))
 
