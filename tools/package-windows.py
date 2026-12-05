@@ -1,53 +1,24 @@
 """Assemble or verify a Windows x64 Brownie C candidate."""
 
 import argparse
-import hashlib
 from io import BytesIO
 import json
 import os
 from pathlib import Path
 import re
 import shutil
-import struct
 import subprocess
 from tempfile import TemporaryDirectory
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile
+
+from cli_package import CHECKSUMS, checksums, require_windows_x64, runtime_environment, sha256, write_archive
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CHECKSUMS = "SHA256SUMS.txt"
 CLI_FILES = {"browniec.exe", "examples/answer.brc"}
 EMBED_HEADERS = ("brownie.h", "brownie_preview.h")
 EMBED_FILES = {"embed/brownie-preview.dll", "embed/brownie-preview.lib",
                *(f"embed/include/{name}" for name in EMBED_HEADERS)}
-
-
-def sha256(data):
-    return hashlib.sha256(data).hexdigest()
-
-
-def require_windows_x64(data, *, dll=False):
-    if len(data) < 64 or data[:2] != b"MZ":
-        raise ValueError("Expected a Windows PE image")
-    offset = struct.unpack_from("<I", data, 0x3C)[0]
-    if offset < 64 or offset + 26 > len(data) or data[offset:offset + 4] != b"PE\0\0":
-        raise ValueError("Invalid Windows PE header")
-    machine = struct.unpack_from("<H", data, offset + 4)[0]
-    flags, magic = struct.unpack_from("<HH", data, offset + 22)
-    if machine != 0x8664 or magic != 0x20B or bool(flags & 0x2000) != dll:
-        raise ValueError("Unexpected Windows x64 PE image kind")
-
-
-def checksums(files):
-    return "".join(f"{sha256(data)}  {name}\n" for name, data in sorted(files.items())).encode("ascii")
-
-
-def write_archive(archive, files):
-    with ZipFile(archive, "x") as bundle:
-        for name, data in sorted(files.items()):
-            member = ZipInfo(name)
-            member.create_system = 0
-            bundle.writestr(member, data, compress_type=ZIP_DEFLATED, compresslevel=9)
 
 
 def unpack_verified(archive, destination, expected_embed):
@@ -71,17 +42,6 @@ def unpack_verified(archive, destination, expected_embed):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
     return bool(embedded)
-
-
-def runtime_environment(directory):
-    windows = Path(os.environ["SystemRoot"])
-    return {
-        "SystemRoot": str(windows),
-        "WINDIR": str(windows),
-        "PATH": os.pathsep.join(map(str, (windows / "System32", windows))),
-        "TEMP": str(directory),
-        "TMP": str(directory),
-    }
 
 
 def smoke(directory):

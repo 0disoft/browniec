@@ -37,7 +37,51 @@ until an exact public revision and compiler hashes are available. The
 fast-forward rehearsal checks Git ancestry and scope. Artifact packaging
 and publication follow their own release decisions.
 
-## Local Windows candidate
+## Native CLI release candidates
+
+Run the packager once on each supported AMD64 build host with its pinned
+Fairy C compiler installed. It builds a Git snapshot with
+`fairyc build --release --locked`. `--commit` defaults to `HEAD`.
+
+```powershell
+python -B tools/package-cli.py --build --output-dir dist
+```
+
+```sh
+python3 -B tools/package-cli.py --build --output-dir dist
+```
+
+`--compiler PATH` selects another installation of the same pinned compiler.
+The ZIP contains one native executable, the answer and order-ledger examples,
+the shipping-rule source and CSV, and `SHA256SUMS.txt`. `BUILD-INFO.json`
+records the Brownie version and Git commit, target, locked release command,
+executable and lock hashes, Fairy C version/revision and compiler hash, and
+SDK identity. It is the machine-readable artifact identity. The existing CLI
+`--version` and `--version --json` keep their command contracts.
+
+Record the ZIP digest printed on stdout alongside the candidate. On a host
+of the matching target, verify the archive with the recorded digest:
+
+```text
+python -B tools/package-cli.py --verify ZIP --sha256 DIGEST
+```
+
+The verifier checks the archive digest, member names and digests, native
+executable type, and the build record. It runs the extracted executable from
+a temporary directory outside the checkout with a system-only Windows PATH
+or an empty Linux search path. The smoke runs the answer rule, the order
+ledger through a file and piped stdin, and the shipping-rule batch. Python
+is used by the packager and verifier. Users of the extracted CLI only need
+their OS runtime. Linux support is scoped to the verified AMD64 runtime
+environment. See [Linux native CLI](../engineering/linux-native-cli.md)
+for the filesystem and kernel dependencies of project modes.
+
+Before promotion, use the recorded checksum to select the exact executable
+and exercise its examples on the target runtime. Record the OS and native
+runtime version with the result. Local packaging and verification do not
+publish the candidates.
+
+## Local Windows candidate with optional embedding preview
 
 Build the locked Windows release first. Assemble a candidate from that binary:
 

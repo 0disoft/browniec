@@ -1,0 +1,170 @@
+"""Build or verify a native Brownie C CLI release candidate."""
+
+import argparse
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform
+import re
+import struct
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import tomllib
+from zipfile import ZipFile
+
+from cli_package import CHECKSUMS, checksums, require_windows_x64, runtime_environment, sha256, write_archive
+
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD_INFO = "BUILD-INFO.json"
+SCHEMA = "browniec.cli-artifact/v1"
+BUILD = ("build", "--release", "--locked")
+EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
+SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
+
+
+def require_native_image(data, system):
+    if system == "windows":
+        require_windows_x64(data)
+        return
+    if len(data) < 64 or data[:7] != b"\x7fELF\x02\x01\x01":
+        raise ValueError("Expected a 64-bit little-endian ELF image")
+    kind, machine = struct.unpack_from("<HH", data, 16)
+    if kind not in (2, 3) or machine != 62:
+        raise ValueError("Expected a Linux AMD64 executable")
+
+
+def build(source, compiler, target, exe_name):
+    pin = json.loads((source / "toolchain.json").read_bytes())
+    compiler_hash = sha256(compiler.read_bytes())
+    if compiler_hash != pin["platforms"][target]["sha256"]:
+        raise ValueError(f"Fairy C compiler does not match the pin for {target}")
+    lock = (source / "fairy.lock").read_bytes()
+    subprocess.run([compiler, *BUILD], cwd=source, check=True, stdout=sys.stderr, timeout=900)
+    if (source / "fairy.lock").read_bytes() != lock:
+        raise ValueError("Locked build modified fairy.lock")
+    return {
+        "version": tomllib.loads((source / "fairy.toml").read_text(encoding="utf-8"))["package"]["version"],
+        "build": list(BUILD),
+        "target": target,
+        "executableSha256": sha256((source / "build" / exe_name).read_bytes()),
+        "lockSha256": sha256(lock),
+        "compiler": {**pin["compiler"], "sha256": compiler_hash},
+        "sdk": pin["sdk"],
+    }
+
+
+def smoke(directory, exe_name):
+    def invoke(args, *, payload=None, stderr=b""):
+        result = subprocess.run([directory / exe_name, *args], cwd=directory,
+                                env=runtime_environment(directory), input=payload,
+                                capture_output=True, timeout=15)
+        if result.returncode or result.stderr != stderr:
+            raise ValueError(f"Packaged CLI failed: {result}")
+        return result.stdout
+
+    answer = json.loads(invoke(["run", "examples/answer.brc", "--json"]))
+    if answer != {"schema": "browniec.result/v1", "profile": "brownie.m1-scalar/1",
+                  "command": "run", "status": "completed", "return_i32": 77, "error": None}:
+        raise ValueError(f"Unexpected packaged answer: {answer}")
+
+    packet = bytes.fromhex("464201010102030090")
+    (directory / "packet.bin").write_bytes(packet)
+    args = ["run", "examples/packet-ledger.brc", "--fuel", "16000000", "--json"]
+    for flags, payload in ((["--input", "packet.bin"], None), (["--stdin"], packet)):
+        ledger = json.loads(invoke([*args, *flags], payload=payload))
+        if ledger.get("status") != "completed" or ledger.get("return_i32") != 6 or ledger.get("error") is not None:
+            raise ValueError(f"Unexpected packaged ledger result: {ledger}")
+    if invoke(["test-i32", "examples/shipping-fee.brc", "examples/shipping-fee.csv"],
+              stderr=b"test-i32: 2 cases passed\n"):
+        raise ValueError("Packaged test-i32 unexpectedly wrote stdout")
+
+
+def verify(snapshot, directory, system, exe_name):
+    names = {exe_name, BUILD_INFO, *EXAMPLES}
+    with ZipFile(BytesIO(snapshot)) as archive:
+        entries = archive.namelist()
+        if len(entries) != len(names) + 1 or set(entries) != names | {CHECKSUMS}:
+            raise ValueError("Unexpected CLI ZIP entries")
+        files = {name: archive.read(name) for name in names}
+        if archive.read(CHECKSUMS) != checksums(files):
+            raise ValueError("CLI ZIP file checksum mismatch")
+        if system == "linux" and archive.getinfo(exe_name).external_attr >> 16 != 0o100755:
+            raise ValueError("CLI ZIP does not record the executable mode")
+    info = json.loads(files[BUILD_INFO])
+    if (info["schema"] != SCHEMA or info["target"] != f"{system}/amd64" or info["build"] != list(BUILD)
+            or info["executableSha256"] != sha256(files[exe_name])):
+        raise ValueError("CLI ZIP build information does not match the candidate")
+    require_native_image(files[exe_name], system)
+    for name, data in files.items():
+        path = directory / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    if system == "linux":
+        (directory / exe_name).chmod(0o755)
+    smoke(directory, exe_name)
+    return info
+
+
+def assemble(directory, compiler, revision, system, exe_name):
+    commit = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
+                                     cwd=ROOT, text=True).strip()
+    source_archive = directory / "source.zip"
+    subprocess.run(["git", "archive", "--format=zip", "-o", source_archive, commit], cwd=ROOT, check=True)
+    source = directory / "source"
+    with ZipFile(source_archive) as archive:
+        archive.extractall(source)
+    info = {"schema": SCHEMA, "commit": commit, **build(source, compiler, f"{system}/amd64", exe_name)}
+    files = {name: (source / name).read_bytes() for name in EXAMPLES}
+    files[exe_name] = (source / "build" / exe_name).read_bytes()
+    files[BUILD_INFO] = (json.dumps(info, indent=2, sort_keys=True) + "\n").encode("ascii")
+    candidate = directory / "candidate.zip"
+    write_archive(candidate, {**files, CHECKSUMS: checksums(files)}, exe_name if system == "linux" else None)
+    return candidate.read_bytes()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--build", action="store_true", help="compile and package a pinned Git commit")
+    mode.add_argument("--verify", type=Path, metavar="ZIP", help="verify and smoke-test an existing ZIP")
+    parser.add_argument("--compiler", type=Path, help="override the compiler path, still checked against the pin")
+    parser.add_argument("--commit", help="source Git commit or ref (default: HEAD)")
+    parser.add_argument("--output-dir", type=Path, help="local candidate destination (default: dist)")
+    parser.add_argument("--sha256", help="expected archive checksum when verifying")
+    args = parser.parse_args()
+    if sys.platform not in SYSTEMS or platform.machine().lower() not in ("amd64", "x86_64"):
+        parser.error("a native Windows or Linux AMD64 host is required")
+    if args.verify and (args.compiler or args.commit or args.output_dir or not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256 or "")):
+        parser.error("--verify requires --sha256 and takes no build options")
+    if args.build and args.sha256:
+        parser.error("--sha256 is only used with --verify")
+
+    system, exe_name, compiler_name = SYSTEMS[sys.platform]
+    with TemporaryDirectory(prefix="browniec-release-") as temporary:
+        directory = Path(temporary)
+        if args.build:
+            compiler = args.compiler or ROOT / "build" / "toolchain" / compiler_name
+            snapshot = assemble(directory, compiler.resolve(strict=True), args.commit or "HEAD", system, exe_name)
+        else:
+            snapshot = args.verify.read_bytes()
+            if sha256(snapshot) != args.sha256.lower():
+                raise ValueError("CLI ZIP differs from the expected SHA-256")
+        info = verify(snapshot, directory / "installed", system, exe_name)
+        if args.build:
+            output = args.output_dir or ROOT / "dist"
+            output.mkdir(parents=True, exist_ok=True)
+            name = f"browniec-{info['version']}-{system}-amd64-{info['commit'][:8]}.zip"
+            archive = output / name
+            with archive.open("xb") as stream:
+                stream.write(snapshot)
+        else:
+            archive = args.verify
+    print("PASS: installed CLI answer, ledger file and stdin, and shipping-rule batch", file=sys.stderr)
+    print(f"{sha256(snapshot)}  {archive}")
+
+
+if __name__ == "__main__":
+    main()
