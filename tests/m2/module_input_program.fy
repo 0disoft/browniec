@@ -55,6 +55,6 @@ fn programs::Program kept(ref u8[] a,ref u8[] b){return switch(programs::compile
         case .ok(_):{assert(false);}case .err(e):{assert(e.code.kind==3 && e.at.source==0);}
     };
     switch(programs::compile(entry(b"module app;pub fn i32 chosen(ref u8[] data){return 0;}",b""),0)){
-        case .ok(_):{assert(false);}case .err(e):{assert(e.code.kind==4 && e.at.source==16);}
+        case .ok(_):{assert(false);}case .err(e):{assert(e.code.kind==4 && e.at.source==sources::no_source().source);}
     };
 }

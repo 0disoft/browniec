@@ -1197,6 +1197,52 @@ def check_project_source_limit(exe, folder):
     assert check_json(exe, check, 2, version=2)['kind'] == 'usage'
     print('PASS: 16 project sources, detailed loader limit at 17 and 32, and format limit at 33')
 
+    # The entry is source index 16. Its alias targets 31, which imports index 0.
+    entry = folder / 'm16.brc'
+    last = folder / 'm31.brc'
+    config['entry'] = {'module': 'm16', 'function': 'chosen'}
+    for name in names[:32]:
+        (folder / f'{name}.brc').write_bytes(f'module {name};'.encode())
+    (folder / 'app.brc').write_bytes(b'module app;pub fn i32 base(){return 40;}')
+    scalar = b'module m16;import m31 as end;pub fn i32 chosen(){return end::last();}'
+    library = b'module m31;import app as first;pub fn i32 last(){return first::base()+2;}'
+    entry.write_bytes(scalar)
+    last.write_bytes(library)
+    manifest(32)
+    expanded = ['--project', project, '--project-32']
+    assert check_json(exe, ['check', *expanded], 0, version=2) is None
+    assert check_json(exe, ['run', *expanded], 0, value=42) is None
+    source_map = json.loads(invoke(exe, ['check', *expanded, '--source-manifest', '--json'], 0).stdout)
+    assert len(source_map['sources']) == 32 and {row['module'] for row in source_map['sources']} == set(names[:32])
+
+    last.write_bytes(library + b'@')
+    failure = check_json(exe, ['check', *expanded], 3, version=2)
+    assert failure['location']['path'] == last.name and failure['location']['offset'] == len(library), failure
+    total = sum((folder / f'{name}.brc').stat().st_size for name in names[:31]) + len(library)
+    padded = library + b' ' * (4096 - total)
+    last.write_bytes(padded)
+    assert check_json(exe, ['check', *expanded], 0, version=2) is None
+    last.write_bytes(padded + b' ')
+    assert check_json(exe, ['check', *expanded], 3, version=2)['kind'] == 'compile_limit'
+
+    last.write_bytes(library)
+    entry.write_bytes(b'module m16;import m31 as end;pub fn i32 chosen(ref u8[] data){'
+                      b'return data[0] as i32+end::last();}')
+    payload = folder / 'expanded.bin'
+    payload.write_bytes(b'!')
+    profile = 'brownie.m2-reference/1'
+    assert check_json(exe, ['check', *expanded, '--entry-input'], 0, version=2, profile=profile) is None
+    for selection, data in ((['--input', payload], None), (['--stdin'], b'!')):
+        assert check_json(exe, ['run', *expanded, *selection, '--fuel', 16000000], 0,
+                          version=2, profile=profile, value=75, input_bytes=data) is None
+    manifest(33, 'absent-first.brc')
+    assert check_json(exe, ['check', *expanded], 2, version=2)['kind'] == 'usage'
+    missing = folder / 'missing-project.json'
+    for unsupported in (['--isolated'], ['--policy', 'file', '--run', 'file'], ['--project-32']):
+        rejected = invoke(exe, ['check', '--project', missing, '--json-v2', '--project-32', *unsupported], 2)
+        assert json.loads(rejected.stdout)['error']['kind'] == 'usage', rejected
+    print('PASS: opt-in 32 sources, cross-module calls, original path and offset, 4 KiB and byte input')
+
 
 def check_project_input(exe, folder):
     assert b'[--input FILE|--stdin]' in invoke(exe, ['--help'], 0).stdout

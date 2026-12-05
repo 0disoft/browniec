@@ -205,7 +205,7 @@ fn Result<usize,diagnostics::Error> admit_image(ref images::Builder builder,ref 
 }
 fn diagnostics::Error proof_error(ref sources::Snapshot sources,ref candidates::Program code,errors::Error e){
     if(e.offset==0 || e.offset>=code.body.count){return absent(e);}
-    return diagnostics::map(sources,errors::make(e.kind,code.body.offsets[e.offset]),16);
+    return diagnostics::map_unscoped(sources,errors::make(e.kind,code.body.offsets[e.offset]));
 }
 fn Result<Program,diagnostics::Error> finish(ref sources::Snapshot sources,ref images::Builder builder,
     ref candidates::Program code,usize image_limit,bool input,ref mut retention::Plan plan){
@@ -356,7 +356,7 @@ pub fn Execution vacant(usize remaining){return early(errors::make(0,0),remainin
 pub fn Completion cancelled_completion(usize remaining){var Completion result=failed(absent(errors::make(0,0)),remaining,0);result.cancelled=true;return result;}
 pub fn Completion pending_completion(usize remaining){return failed(absent(errors::make(0,0)),remaining,0);}
 pub fn diagnostics::Error runtime_diagnostic(ref Program p,errors::Error failure){
-    return if(failure.offset==0){absent(failure)}else{diagnostics::map(snapshot(p),failure,16)};
+    return if(failure.offset==0){absent(failure)}else{diagnostics::map_unscoped(snapshot(p),failure)};
 }
 // The owning VM has already sealed into its reserved slot or discarded staging.
 // This maps the exact immutable Program's original error without re-verification.
@@ -398,7 +398,7 @@ pub fn Execution complete_quantized(ref Program p,ref input_bytes::Snapshot inpu
     return switch(result){
         case .err(e):{
             let output::Observation final=output::fail(ref mut staged);
-            let diagnostics::Error diagnostic=if(e.offset==0){absent(e)}else{diagnostics::map(snapshot(p),e,16)};
+            let diagnostics::Error diagnostic=if(e.offset==0){absent(e)}else{diagnostics::map_unscoped(snapshot(p),e)};
             Execution{.completion=failed(diagnostic,remaining,final.emits),.published=published}
         }
         case .ok(value):{finish_success(value.value,ref mut staged,published,remaining)}

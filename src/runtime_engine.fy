@@ -1242,7 +1242,7 @@ fn Result<usize,Error> try_project_values(ref mut Engine e,ref modules::Index in
         case .ok(v):{v}case .err(reason):{
             discard record_value_peak(e,peak)?;
             let failure=value_source_error(reason);
-            return .err(Error{.status=failure.status,.diagnostic=if(reason.location==0){diagnostics::map(snapshot,failure.diagnostic.code,16)}else{failure.diagnostic}});
+            return .err(Error{.status=failure.status,.diagnostic=if(reason.location==0){diagnostics::map_unscoped(snapshot,failure.diagnostic.code)}else{failure.diagnostic}});
         }
     };
     discard record_value_peak(e,peak)?;

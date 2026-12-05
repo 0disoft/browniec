@@ -13,6 +13,9 @@ pub fn errors::Error binding(modules::Error e){
     return if(e.at.source==sources::no_source().source){errors::absent(kind,0)}else{errors::make(kind,e.at.start)};
 }
 // Active identity disambiguates a previous file's EOF from the next file's start.
+pub fn Error map_unscoped(ref sources::Snapshot snapshot,errors::Error code){
+    return map(snapshot,code,sources::no_source().source);
+}
 pub fn Error map(ref sources::Snapshot snapshot,errors::Error code,usize active){
     let usize count=sources::count(snapshot);var usize base=0;var usize id=0;
     if(active<count){

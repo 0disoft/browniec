@@ -269,7 +269,7 @@ fn Result<usize,errors::Error> module_calls(ref u8[] source,ref modules::Index i
         let modules::Import item=switch(modules::import_at(index,row)){
             case .ok(v):{v}case .err(e):{return .err(binding_error(e));}
         };
-        if(item.owner==file && item.target==16){
+        if(item.owner==file && item.target==modules::no_module()){
             let ref u8[] path=switch(modules::import_path(index,row)){
                 case .ok(v):{v}case .err(e):{return .err(binding_error(e));}
             };

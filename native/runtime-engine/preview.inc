@@ -64,7 +64,7 @@ typedef struct preview_run {
 /* The registry owns a busy admission for one Engine while its VM runs.
    The embedding build waits only to acquire the shared metadata guard. */
 enum {ENGINE_HANDLE=1, PROGRAM_HANDLE=2, INSTANCE_HANDLE=3};
-/* source_snapshot.fy uses the file limit as its no-source sentinel. */
+/* Embedding keeps the revision 2 source limit. */
 enum {PREVIEW_SOURCE_LIMIT=16};
 
 void bc_embed_binding(uint32_t id){(void)id;}

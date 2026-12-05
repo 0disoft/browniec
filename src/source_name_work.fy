@@ -15,10 +15,9 @@ pub struct State {
     bool exported; bool record; bool waiting; bool done;
 }
 pub fn State begin(usize a,usize b,bool record){return State{.check=checking::empty(),.scan=tokens::begin(lexer::empty()),.token=lexer::empty(),
-    .begin=a,.end=b,.first=0,.last=0,.qualifier_begin=0,.qualifier_end=0,.caller=16,.target=16,
+    .begin=a,.end=b,.first=0,.last=0,.qualifier_begin=0,.qualifier_end=0,.caller=0,.target=0,
     .row=0,.candidate=0,.compared=0,.spelling=0,.width=0,.result=if(record){32}else{16},.visits=0,
     .phase=0,.resume=0,.exported=false,.record=record,.waiting=false,.done=false};}
-fn usize owner(ref context::Table t,usize at){var usize i=0;while(i<t.modules){if(at<t.ends[i] as usize){return i;}i+=1;}return 16;}
 fn Result<bool,errors::Error> absent(ref mut State w){w.done=true;return .ok(true);}
 fn void next(ref mut State w,u8 phase){let lexer::State current=w.token;w.scan=tokens::begin(current);w.resume=phase;w.waiting=true;}
 fn lexer::State scanned(ref tokens::State w){return w.head;}
@@ -31,8 +30,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table t,r
             case .ok(done):{if(done){w.token=scanned(ref w.scan);w.phase=w.resume;w.waiting=false;}}
             case .err(_):{return absent(w);}};return .ok(false);}
     if(!budget::admit(meter,4096,w.begin)?){return .ok(false);}
-    if(w.phase==1){if(w.begin>=w.end||w.end>source.len){return absent(w);}w.caller=owner(t,w.begin);
-        if(w.caller==16||w.end>t.ends[w.caller] as usize){return absent(w);}w.target=w.caller;next(w,2);return .ok(false);}
+    if(w.phase==1){if(w.begin>=w.end||w.end>source.len){return absent(w);}w.caller=context::owner(t,w.begin);
+        if(w.caller>=t.modules||w.end>context::module_end(t,w.caller)){return absent(w);}w.target=w.caller;next(w,2);return .ok(false);}
     let lexer::State token=w.token;
     if(w.phase==2){if(token.kind!=2){return absent(w);}w.first=token.begin;w.last=token.end;
         if(token.end==w.end-w.begin){w.phase=9;}else{w.qualifier_begin=token.begin;w.qualifier_end=token.end;next(w,3);}return .ok(false);}
@@ -41,7 +40,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table t,r
     if(w.phase==6){if(token.kind!=0){return absent(w);}w.row=0;w.phase=7;return .ok(false);}
     if(w.phase==7){if(w.row==t.imports){return absent(w);}let u32 item=t.aliases[w.row];
         let usize a=context::begin(item);let usize b=context::end(item);
-        if(owner(t,a)==w.caller && b-a==w.qualifier_end-w.qualifier_begin){
+        if(context::owner(t,a)==w.caller && b-a==w.qualifier_end-w.qualifier_begin){
             w.candidate=item as usize>>26;w.spelling=a;w.width=b-a;w.compared=0;w.phase=8;
         }else{w.row+=1;}return .ok(false);}
     if(w.phase==8||w.phase==10){let usize query=w.begin+if(w.phase==8){w.qualifier_begin}else{w.first};
@@ -54,7 +53,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table t,r
     }
     if(w.phase==9){let usize count=if(w.record){t.record_count}else{t.function_count};if(w.row==count){return absent(w);}
         let u32 item=if(w.record){t.records[w.row]}else{t.functions[w.row]};let usize a=context::begin(item);let usize b=context::end(item);
-        if(owner(t,a)==w.target && b-a==w.last-w.first){w.spelling=a;w.width=b-a;w.compared=0;w.exported=(item&67108864)!=0;w.phase=10;}
+        if(context::owner(t,a)==w.target && b-a==w.last-w.first){w.spelling=a;w.width=b-a;w.compared=0;w.exported=(item&67108864)!=0;w.phase=10;}
         else{w.row+=1;}return .ok(false);
     }
     return .err(errors::make(5,w.begin));

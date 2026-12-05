@@ -256,7 +256,7 @@ pub fn void retain_proof_binding(ref entries::Entry selected){
     unsafe{binding_raw(59)};discard advance_freeze_inner(ref builder,ref mut storage,ref mut freeze,0,0,ref mut fuel,ref mut diagnostic);
 }
 fn diagnostics::Error error(ref entries::Entry selected,errors::Error e){
-    return if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(modules::snapshot(entries::index(selected)),e,16)};
+    return if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(modules::snapshot(entries::index(selected)),e)};
 }
 // Verifier offsets are instruction indices; source-lowering offsets are bytes.
 // Header-wide failures and image quotas have no authenticated source location.
@@ -269,7 +269,7 @@ fn diagnostics::Error proof_error(ref modules::Index index,programs::Error failu
         case .Literal:{diagnostics::absent(e)}
         case .Code:{if(e.offset==0 || e.offset>=code.count){diagnostics::absent(e)}
             else{let errors::Error source=errors::make(e.kind,code.offsets[e.offset]);
-                if(source.offset==0){diagnostics::absent(source)}else{diagnostics::map(modules::snapshot(index),source,16)}}}
+                if(source.offset==0){diagnostics::absent(source)}else{diagnostics::map_unscoped(modules::snapshot(index),source)}}}
     };
 }
 fn Result<Program,diagnostics::Error> finish_legacy(ref entries::Entry selected,ref ir::Program code,ref mut retention::Plan plan,usize deadline){
@@ -309,6 +309,6 @@ pub fn ref ir::Program body(ref Program program){return programs::public_body(re
 pub fn u8 profile(ref Program program){return programs::public_profile(ref stored(program).code);}
 pub fn Result<i64,diagnostics::Error> run(ref Program program,usize fuel){
     return switch(programs::run_public(ref stored(program).code,fuel)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(ref stored(program).sources,e,16)})}
+        case .ok(v):{.ok(v)}case .err(e):{.err(if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(ref stored(program).sources,e)})}
     };
 }

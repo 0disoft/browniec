@@ -7,6 +7,7 @@
 /* Private Windows OS primitive, not a public VM/host ABI. Native pointers must
    be live caller-owned memory. Explicit root only; never discovers any files. */
 #define BC_AS_FILES 16u
+#define BC_AS_EXPANDED_FILES 32u
 #define BC_AS_BYTES 4096u
 #define BC_AS_PATH 240u
 #define BC_AS_ROOT_CHARS 1024u
@@ -54,6 +55,8 @@ bc_as_status bc_as_collect(const bc_as_root *root,const bc_as_path *paths,size_t
 /* Absolute Windows interrupt-time ticks; zero disables expiry checks. */
 bc_as_status bc_as_collect_until(const bc_as_root *root,const bc_as_path *paths,size_t count,
                                 size_t source_bytes,uint64_t deadline,bc_as_snapshot **out,bc_as_error *error);
+bc_as_status bc_as_collect_with_files(const bc_as_root *root,const bc_as_path *paths,size_t count,
+    size_t source_bytes,uint64_t deadline,size_t files,bc_as_snapshot **out,bc_as_error *error);
 size_t bc_as_count(const bc_as_snapshot *snapshot);
 size_t bc_as_size(const bc_as_snapshot *snapshot);
 bc_as_status bc_as_file(const bc_as_snapshot *snapshot,size_t index,bc_as_view *out);

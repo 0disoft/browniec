@@ -11,7 +11,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-enum { MAX_FILES = 16, MAX_NAME = 240, MAX_SOURCE = 4096 };
+enum { DEFAULT_FILES = 16, MAX_FILES = 32, MAX_NAME = 240, MAX_SOURCE = 4096 };
 enum { AS_OK = 0, AS_ARGUMENT = 1, AS_NAME = 2, AS_LIMIT = 3, AS_IO = 4,
        AS_ALLOCATION = 9, AS_DEADLINE = 11 };
 typedef struct {
@@ -110,8 +110,13 @@ uint32_t bc_asl_member(void *raw, const uint8_t *name, size_t length) {
 }
 
 uint32_t bc_asl_collect_until(void *raw, size_t limit, size_t deadline) {
+    return bc_asl_collect_with_files(raw, limit, deadline, DEFAULT_FILES);
+}
+
+uint32_t bc_asl_collect_with_files(void *raw, size_t limit, size_t deadline, size_t files) {
     project_sources *owner = raw;
     if (!owner || owner->attempted || !owner->count || limit > MAX_SOURCE) return AS_ARGUMENT;
+    if ((files != DEFAULT_FILES && files != MAX_FILES) || owner->count > files) return AS_LIMIT;
     owner->attempted = true;
     size_t offset = 0;
     uint32_t status = AS_OK;

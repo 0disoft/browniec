@@ -64,11 +64,11 @@ fn void number(ref mut bytes::Buffer b,usize n){assert(bytes::append_usize(b,n).
 @test fn void missing_extra_unknown_or_case_changed_snapshot_identities_fail_before_binding(){
     let project::Project p=map();var sources::Builder short=builder();
     added(ref mut short,b"src/main.fy",b"module app;pub fn i32 start(){return 42;}");
-    let modules::Error missing=denied(ref p,frozen(ref short),4);assert(missing.at.source==16);
+    let modules::Error missing=denied(ref p,frozen(ref short),4);assert(missing.at.source==sources::no_source().source);
     var sources::Builder extra=builder();
     added(ref mut extra,b"src/main.fy",b"module app;pub fn i32 start(){return 42;}");
     added(ref mut extra,b"src/math.fy",b"module util::math;");added(ref mut extra,b"src/extra.fy",b"module extra;");
-    let modules::Error excessive=denied(ref p,frozen(ref extra),4);assert(excessive.at.source==16);
+    let modules::Error excessive=denied(ref p,frozen(ref extra),4);assert(excessive.at.source==sources::no_source().source);
     var sources::Builder changed=builder();
     added(ref mut changed,b"SRC/main.fy",b"module app;pub fn i32 start(){return 42;}");
     added(ref mut changed,b"src/math.fy",b"module util::math;");
@@ -122,5 +122,5 @@ fn void number(ref mut bytes::Buffer b,usize n){assert(bytes::append_usize(b,n).
     }
     append(ref mut json,b"]}");let project::Project p=parsed(bytes::view(ref json));
     let modules::Error failure=denied(ref p,frozen(ref b),2);
-    assert(failure.at.source==16);
+    assert(failure.at.source==sources::no_source().source);
 }

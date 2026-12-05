@@ -75,7 +75,7 @@ pub fn Result<Index,literals::Error> collect_scoped_raw(ref mut images::Builder 
     var images::Builder staged=*builder;var Index index=empty();
     var usize file=0;var usize base=0;let usize count=if(scope.modules==0){1}else{scope.modules};
     while(file<count){
-    let usize end=if(scope.modules==0){source.len}else{scope.ends[file] as usize};
+    let usize end=if(scope.modules==0){source.len}else{context::module_end(scope,file)};
     var lexer::State token=switch(context::state(source,scope,base)){
         case .ok(v):{v}case .err(e):{return .err(source_error(e.kind,e.offset));}
     };

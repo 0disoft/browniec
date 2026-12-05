@@ -18,9 +18,12 @@ pub struct Import { usize owner; usize target; sources::Span alias; sources::Spa
 pub struct Symbol { usize owner; u8 kind; bool exported; sources::Span name; sources::Span definition; }
 struct ScanBudget { usize remaining; usize deadline; usize functions; usize records; }
 struct Path { sources::Span at; usize begin; usize end; }
+// Offsets are bounded by the 4 KiB source and normalized-name pools.
+// Narrowing the five words here keeps 32 rows in the old 640-byte table.
+struct ModuleRow { u32 source; u32 start; u32 stop; u32 begin; u32 end; }
 struct Table {
     u8[4096] names; usize used;
-    Module[16] modules; Import[64] imports; Symbol[48] symbols;
+    ModuleRow[32] modules; Import[64] imports; Symbol[48] symbols;
     usize count; usize import_count; usize symbol_count; usize functions; usize records;
 }
 // Large immutable binding data stays behind one private typed owner.
@@ -36,15 +39,19 @@ pub fn bool declaration_limit(Failure reason){
     };
 }
 fn Error timed_out(){return error(.Deadline,sources::no_source());}
+pub fn usize no_module(){return sources::expanded_file_limit();}
 fn Table empty(){
     let sources::Span none=sources::no_source();
     return Table{.names=[0;4096],.used=0,
-        .modules=[Module{.path=none,.begin=0,.end=0};16],
-        .imports=[Import{.owner=16,.target=16,.alias=none,.path=none,.begin=0,.end=0};64],
-        .symbols=[Symbol{.owner=16,.kind=0,.exported=false,.name=none,.definition=none};48],
+        .modules=[ModuleRow{.source=0,.start=0,.stop=0,.begin=0,.end=0};32],
+        .imports=[Import{.owner=no_module(),.target=no_module(),.alias=none,.path=none,.begin=0,.end=0};64],
+        .symbols=[Symbol{.owner=no_module(),.kind=0,.exported=false,.name=none,.definition=none};48],
         .count=0,.import_count=0,.symbol_count=0,.functions=0,.records=0};
 }
 fn sources::Span span(usize id,usize begin,usize end){return sources::Span{.source=id,.start=begin,.end=end};}
+fn Module expand(ModuleRow m){
+    return Module{.path=span(m.source as usize,m.start as usize,m.stop as usize),.begin=m.begin as usize,.end=m.end as usize};
+}
 fn sources::Span token(usize id,ref lexer::State s){return span(id,s.begin,s.end);}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] value){return s.kind==2 && lexer::equal(source[s.begin..s.end],value);}
 fn Result<usize,Error> next(ref u8[] source,usize id,ref mut lexer::State s,ref mut ScanBudget fuel){
@@ -141,10 +148,12 @@ fn Result<usize,Error> file(ref u8[] source,usize id,ref mut Table t,bool host,u
     if(reserved){return .err(error(.Reserved,name.at));}
     let usize semicolon=punctuation(source,id,ref mut s,59,fuel)?;
     let ref u8[] names=ref t.names;
-    var usize i=0;while(i<t.count){let Module prior=t.modules[i];
+    var usize i=0;while(i<t.count){let Module prior=expand(t.modules[i]);
         if(bytes::equal(names[name.begin..name.end],names[prior.begin..prior.end])){return .err(error(.Duplicate,name.at));}i+=1;
     }
-    t.modules[id]=Module{.path=name.at,.begin=name.begin,.end=name.end};t.count+=1;
+    t.modules[id]=ModuleRow{.source=sources::packed_word(id),.start=sources::packed_word(name.at.start),
+        .stop=sources::packed_word(name.at.end),.begin=sources::packed_word(name.begin),.end=sources::packed_word(name.end)};
+    t.count+=1;
     var bool declarations=false;
     while(s.kind!=0){
         if(word(source,ref s,b"import") && !declarations){
@@ -159,7 +168,7 @@ fn Result<usize,Error> file(ref u8[] source,usize id,ref mut Table t,bool host,u
             }
             let usize advance_3=next(source,id,ref mut s,fuel)?;let usize semicolon=punctuation(source,id,ref mut s,59,fuel)?;
             let usize at=t.import_count;
-            t.imports[at]=Import{.owner=id,.target=16,.alias=alias,.path=target.at,.begin=target.begin,.end=target.end};t.import_count=at+1;
+            t.imports[at]=Import{.owner=id,.target=no_module(),.alias=alias,.path=target.at,.begin=target.begin,.end=target.end};t.import_count=at+1;
         }else{declarations=true;let usize added=declaration(source,id,ref mut s,t,nesting_limit,fuel)?;}
     }
     return .ok(s.tokens);
@@ -187,9 +196,9 @@ fn Result<usize,Error> prepare(ref sources::Snapshot snapshot,ref mut Table t,bo
     let ref u8[] names=ref t.names;
     var usize i=0;while(i<t.import_count){
         if(clock::expired(deadline)){return .err(timed_out());}
-        let Import candidate=t.imports[i];var usize target=16;id=0;
-        while(id<t.count){let Module m=t.modules[id];if(bytes::equal(names[candidate.begin..candidate.end],names[m.begin..m.end])){target=id;break;}id+=1;}
-        if(target==16 && !(host && candidate.end-candidate.begin>6 &&
+        let Import candidate=t.imports[i];var usize target=no_module();id=0;
+        while(id<t.count){let Module m=expand(t.modules[id]);if(bytes::equal(names[candidate.begin..candidate.end],names[m.begin..m.end])){target=id;break;}id+=1;}
+        if(target==no_module() && !(host && candidate.end-candidate.begin>6 &&
             bytes::equal(names[candidate.begin..candidate.begin+6],b"host::"))){
             return .err(error(.Missing,candidate.path));
         }
@@ -241,7 +250,7 @@ pub fn Result<ref u8[],Error> import_path(ref Index p,usize id){
     return .ok(names[item.begin..item.end]);
 }
 pub fn Result<Module,Error> module_at(ref Index p,usize id){
-    let ref Table t=table(p);if(id>=t.count){return .err(error(.Bounds,sources::no_source()));}return .ok(t.modules[id]);
+    let ref Table t=table(p);if(id>=t.count){return .err(error(.Bounds,sources::no_source()));}return .ok(expand(t.modules[id]));
 }
 pub fn Result<Symbol,Error> symbol(ref Index p,usize id){
     let ref Table t=table(p);if(id>=t.symbol_count){return .err(error(.Bounds,sources::no_source()));}return .ok(t.symbols[id]);
@@ -284,7 +293,7 @@ pub fn Result<usize,Error> find(ref Index p,ref u8[] path){
 fn Result<usize,Error> find_metered(ref Index p,ref u8[] path,usize deadline,ref mut usize fuel){
     let ref Table t=table(p);let ref u8[] names=ref t.names;var usize i=0;
     while(i<t.count){
-        let Module m=t.modules[i];
+        let Module m=expand(t.modules[i]);
         discard binding_visit(fuel,deadline,m.path)?;
         if(bytes::equal(path,names[m.begin..m.end])){return .ok(i);}
         i+=1;
@@ -302,12 +311,12 @@ fn Result<usize,Error> resolve_metered(ref Index p,usize caller,ref u8[] qualifi
     usize deadline,ref mut usize fuel){
     let ref Table t=table(p);if(caller>=t.count){return .err(error(.Bounds,sources::no_source()));}
     var usize target=caller;var usize i=0;
-    if(qualifier.len!=0){target=16;
+    if(qualifier.len!=0){target=no_module();
         while(i<t.import_count){let Import candidate=t.imports[i];
             discard binding_visit(fuel,deadline,candidate.alias)?;
             if(candidate.owner==caller && matches(p,candidate.alias,qualifier)){target=candidate.target;break;}i+=1;
         }
-        if(target==16){return .err(error(.Missing,t.modules[caller].path));}
+        if(target==no_module()){return .err(error(.Missing,expand(t.modules[caller]).path));}
     }
     i=0;while(i<t.symbol_count){let Symbol candidate=t.symbols[i];
         discard binding_visit(fuel,deadline,candidate.name)?;
@@ -315,7 +324,7 @@ fn Result<usize,Error> resolve_metered(ref Index p,usize caller,ref u8[] qualifi
             if(target!=caller && !candidate.exported){return .err(error(.Private,candidate.name));}return .ok(i);
         }i+=1;
     }
-    return .err(error(.Missing,t.modules[caller].path));
+    return .err(error(.Missing,expand(t.modules[caller]).path));
 }
 // Binding only: the full compiler must still check entry parameter/result types.
 pub fn Result<usize,Error> entry(ref Index p,ref u8[] path,ref u8[] name){

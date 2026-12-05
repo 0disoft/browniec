@@ -104,7 +104,7 @@ fn functions::Table signatures(ref u8[] source,ref context::Table scope,ref entr
     assert(!context::valid(source,ref candidate) && context::lookup(source,ref candidate,0,1,false)==16);
     assert(!context::state(source,ref candidate,0).is_ok);
     candidate=packed.context;candidate.modules=17;assert(!context::valid(source,ref candidate));
-    candidate=packed.context;candidate.ends[0]=4097;assert(!context::valid(source,ref candidate));
+    candidate=packed.context;context::set_module_end(ref mut candidate,0,4097);assert(!context::valid(source,ref candidate));
     candidate=packed.context;candidate.functions[0]=4294967295;assert(!context::valid(source,ref candidate));
     assert(context::lookup(source,ref packed.context,0,source.len,false)==16);
     assert(!context::location(source,ref packed.context,source.len+1).is_ok);

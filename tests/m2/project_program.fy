@@ -56,7 +56,7 @@ fn void append(ref mut bytes::Buffer b,ref u8[] value){assert(bytes::append(b,va
     assert(project::requirements(programs::metadata(ref p))==2);
     assert(switch(project::requirement(programs::metadata(ref p),1)){case .ok(v):{bytes::equal(v,b"net.http")}case .err(_):{false}});
     switch(programs::run(ref p,0)){case .ok(_):{assert(false);}case .err(e):{
-        assert(code(e.kind)==2 && e.diagnostic.code.kind==11 && e.diagnostic.at.source==16);
+        assert(code(e.kind)==2 && e.diagnostic.code.kind==11 && e.diagnostic.at.source==sources::no_source().source);
     }};
     switch(programs::run(ref p,16000000)){case .ok(_):{assert(false);}case .err(e):{assert(code(e.kind)==2);}};
 }

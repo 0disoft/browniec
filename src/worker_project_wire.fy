@@ -167,19 +167,22 @@ pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] length
         case .Failed:{value.error.location==0}case .Checked:{false}case .Completed:{false}
     };
     if(source_error!=located || end>limit || (located && end<value.error.offset)){return .err(.Shape);}
-    return .ok(Outcome{.value=value,.profile=wire[0],.span=sources::Span{.source=source,
-        .start=if(located){value.error.offset}else{0},.end=end}});
+    let sources::Span span=if(located){sources::Span{.source=source,.start=value.error.offset,.end=end}}else{sources::no_source()};
+    return .ok(Outcome{.value=value,.profile=wire[0],.span=span});
 }
 
 pub fn Result<bytes::Buffer,Error> encode_result(Outcome outcome,bool run,bool allow_output){
     let sources::Span span=outcome.span;
+    // Preserve the original 16-source wire ID for an absent span.
+    let bool located=span.source!=sources::no_source().source;
+    if(located && span.source>=16){return .err(.Shape);}
     let scalar::Expected expected=scalar::Expected{.run=run,.output=allow_output,.source_bytes=span.end,.instructions=256};
     let bytes::Buffer payload=switch(scalar::encode(outcome.value,expected)){
         case .ok(v):{v}case .err(_):{return .err(.Shape);}
     };
     var u8[4] prefix=[0;4];
     prefix[0]=outcome.profile;
-    le::write_le(span.source,ref mut prefix[1..2]);
+    le::write_le(if(located){span.source}else{16},ref mut prefix[1..2]);
     le::write_le(span.end,ref mut prefix[2..4]);
     var bytes::Buffer wire=switch(bytes::with_capacity(4+bytes::len(ref payload))){
         case .ok(v):{v}case .err(_):{return .err(.Allocation);}

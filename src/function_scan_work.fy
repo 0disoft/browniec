@@ -88,7 +88,7 @@ pub fn Result<bool,errors::Error> advance_indexed(ref u8[] source,ref context::T
             w.done=true;return .ok(true);}
         let modules::Symbol item=switch(modules::symbol(index,w.row)){case .ok(v):{v}case .err(_):{return .err(errors::make(5,0));}};
         if(item.kind!=1){w.row+=1;return .ok(false);}
-        let usize base=if(item.owner==0){0}else{scope.ends[item.owner-1] as usize};
+        let usize base=if(item.owner==0){0}else{context::module_end(scope,item.owner-1)};
         w.active=base+item.definition.start;w.state=states::begin(w.active);w.phase=11;return .ok(false);}
     if(w.phase==12){if(word(source,ref w.token,b"pub")){next(w,13);}else{w.phase=13;}return .ok(false);}
     if(w.phase==13){let lexer::State current=w.token;w.signature=signatures::begin(current);w.parsing=true;return .ok(false);}

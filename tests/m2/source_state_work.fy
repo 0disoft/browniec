@@ -31,15 +31,15 @@ fn void same(ref u8[] source,ref raw::Table t,usize at){
 }
 @test fn void unscoped_offsets_scoped_module_boundaries_and_text_aliases_match(){
     var raw::Table t=raw::empty();same(b"",ref t,0);same(b"x",ref t,4096);
-    t.modules=2;t.ends[0]=4;t.ends[1]=8;t.imports=1;t.aliases[0]=word(0,4,1);
+    t.modules=2;raw::set_module_end(ref mut t,0,4);raw::set_module_end(ref mut t,1,8);t.imports=1;t.aliases[0]=word(0,4,1);
     same(b"textname",ref t,0);same(b"textname",ref t,3);same(b"textname",ref t,4);same(b"textname",ref t,7);
     same(b"textname",ref t,8);t.aliases[0]=word(4,8,0);same(b"textname",ref t,4);
-    t=raw::empty();t.modules=1;t.ends[0]=4;t.imports=2;t.aliases[0]=word(0,4,0);t.aliases[1]=word(0,4,0);same(b"text",ref t,1);
+    t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,4);t.imports=2;t.aliases[0]=word(0,4,0);t.aliases[1]=word(0,4,0);same(b"text",ref t,1);
 }
 @test fn void forged_context_authentication_yields_and_preserves_raw_failures(){
-    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;t.ends[0]=4096;
+    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,4096);
     t.function_count=1;t.functions[0]=word(0,4096,0);same(ref source,ref t,4095);
     source[4095]=45;same(ref source,ref t,0);t.function_count=17;same(ref source,ref t,0);
-    t=raw::empty();t.modules=17;same(b"x",ref t,0);t=raw::empty();t.modules=1;t.ends[0]=2;same(b"x",ref t,0);
-    t.ends[0]=1;t.imports=1;t.aliases[0]=word(0,1,1);same(b"x",ref t,0);
+    t=raw::empty();t.modules=17;same(b"x",ref t,0);t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,2);same(b"x",ref t,0);
+    raw::set_module_end(ref mut t,0,1);t.imports=1;t.aliases[0]=word(0,1,1);same(b"x",ref t,0);
 }

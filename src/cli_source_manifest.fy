@@ -62,8 +62,8 @@ fn Result<usize,errors::Error> append_row(ref mut bytes::Buffer output,ref proje
 
 fn Result<bytes::Buffer,errors::Error> encode(ref projects::Project project,ref sources::Snapshot snapshot){
     let usize count=sources::count(snapshot);
-    if(count==0 || count>16 || count!=projects::count(project)){return .err(invalid());}
-    var usize[16] order=[0;16];
+    if(count==0 || count>sources::expanded_file_limit() || count!=projects::count(project)){return .err(invalid());}
+    var usize[32] order=[0;32];
     var usize row=0;
     while(row<count){
         let ref u8[] member=path(project,row)?;

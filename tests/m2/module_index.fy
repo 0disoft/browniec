@@ -84,7 +84,7 @@ fn bool text(ref modules::Index p,sources::Span span,ref u8[] expected){
     var sources::Builder scratch=builder();let sources::Snapshot empty=switch(sources::freeze(ref scratch)){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
-    switch(modules::build(empty)){case .ok(_):{assert(false);}case .err(e):{assert(kind(e.kind)==4 && e.at.source==16);}};
+    switch(modules::build(empty)){case .ok(_):{assert(false);}case .err(e):{assert(kind(e.kind)==4 && e.at.source==sources::no_source().source);}};
 }
 
 fn void append(ref mut bytes::Buffer b,ref u8[] text){assert(bytes::append(b,text).is_ok);}

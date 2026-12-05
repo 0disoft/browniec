@@ -9,8 +9,6 @@ pub struct State { checking::State check; lexer::State result; usize offset; usi
     usize caller; usize start; usize end; u8 phase; bool text; bool done; }
 pub fn State begin(usize offset){return State{.check=checking::empty(),.result=lexer::empty(),
     .offset=offset,.row=0,.caller=0,.start=0,.end=0,.phase=0,.text=false,.done=false};}
-fn usize owner(ref context::Table scope,usize at){var usize i=0;
-    while(i<scope.modules){if(at<scope.ends[i] as usize){return i;}i+=1;}return 16;}
 pub fn Result<lexer::State,errors::Error> prepared(ref State w){
     if(!w.done){return .err(errors::make(5,w.offset));}return .ok(w.result);
 }
@@ -22,12 +20,12 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table sco
     if(w.phase==0){if(scope.modules==0){w.result.cursor=w.offset;w.done=true;return .ok(true);}w.phase=1;return .ok(false);}
     if(w.phase==2){if(w.offset>=source.len){return .err(errors::make(5,w.offset));}
         if(w.row==scope.modules){return .err(errors::make(5,w.offset));}
-        let usize end=scope.ends[w.row] as usize;
-        if(w.offset<end){w.caller=w.row;w.start=if(w.row==0){0}else{scope.ends[w.row-1] as usize};w.end=end;w.row=0;w.phase=3;}
+        let usize end=context::module_end(scope,w.row);
+        if(w.offset<end){w.caller=w.row;w.start=if(w.row==0){0}else{context::module_end(scope,w.row-1)};w.end=end;w.row=0;w.phase=3;}
         else{w.row+=1;}return .ok(false);}
     if(w.phase==3){if(w.row==scope.imports){w.phase=4;return .ok(false);}
         let u32 item=scope.aliases[w.row];let usize a=context::begin(item);let usize b=context::end(item);
-        if(owner(scope,a)==w.caller && lexer::equal(source[a..b],b"text")){w.text=true;w.phase=4;}
+        if(context::owner(scope,a)==w.caller && lexer::equal(source[a..b],b"text")){w.text=true;w.phase=4;}
         else{w.row+=1;}return .ok(false);}
     if(w.phase==4){let lexer::State result=lexer::scoped(source,w.start,w.end,w.text)?;
         w.result=result;w.result.cursor=w.offset;w.done=true;return .ok(true);}

@@ -40,7 +40,7 @@ fn void at(ref snapshots::Snapshot p,usize start,usize line,usize column){
     name[0]=120;source[0]=57;
     assert(made(snapshots::add(ref mut b,b"second",b"module main;"))==1);
     let snapshots::Snapshot p=frozen(ref b);
-    b.names[0]=0;b.data[0]=0;b.starts[0]=4096;b.count=0;
+    b.names[0]=0;b.data[0]=0;b.ends[0]=4096;b.count=0;
     assert(snapshots::count(ref p)==2);
     assert(content(ref p,whole(ref p,0),b"123"));
     assert(content(ref p,whole(ref p,1),b"module main;"));
@@ -86,9 +86,9 @@ fn void at(ref snapshots::Snapshot p,usize start,usize line,usize column){
     b.names[1]=97;bad(ref b,3);b.names[1]=98;
     b.data[0]=255;bad(ref b,4);b.data[0]=65;
     b.names[0]=0;bad(ref b,2);b.names[0]=97;
-    b.starts[0]=18446744073709551615;bad(ref b,0);b.starts[0]=0;
+    b.name_ends[0]=0;bad(ref b,0);b.name_ends[0]=1;
     b.ends[0]=18446744073709551615;bad(ref b,0);b.ends[0]=1;
-    b.starts[2]=1;bad(ref b,0);b.starts[2]=0;
+    b.ends[2]=1;bad(ref b,0);b.ends[2]=0;
     b.used=18446744073709551615;fail(snapshots::add(ref mut b,b"c",b"C"),0);bad(ref b,0);b.used=2;
     b.name_limit=18446744073709551615;bad(ref b,0);b.name_limit=4096;
     b.count=17;bad(ref b,0);b.count=2;

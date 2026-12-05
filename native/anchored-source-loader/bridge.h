@@ -10,6 +10,7 @@ void *bc_asl_open_project(const uint8_t *path,size_t length,uint8_t *out,
 uint32_t bc_asl_member(void *owner,const uint8_t *name,size_t length);
 uint32_t bc_asl_collect(void *owner,size_t source_bytes);
 uint32_t bc_asl_collect_until(void *owner,size_t source_bytes,size_t deadline);
+uint32_t bc_asl_collect_with_files(void *owner,size_t source_bytes,size_t deadline,size_t files);
 /* part 0=name, 1=source. SIZE_MAX on any error; destination unchanged on error. */
 size_t bc_asl_copy(void *owner,size_t index,uint32_t part,uint8_t *out,size_t capacity);
 void bc_asl_close(void *owner);

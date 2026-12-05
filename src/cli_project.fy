@@ -36,12 +36,14 @@ pub fn bool selected(){
     return size==9 && bytes::equal(ref flag,b"--project");
 }
 @effects(console,filesystem)
-pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection selection,bool entry_input,bool show_sources){
+pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection selection,bool entry_input,bool show_sources,
+    bool expanded){
     var u8[3072] path=[0;3072];
     let usize size=switch(process::arg(3,ref mut path)){
         case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(10,0),0);}
     };
-    let ProjectInput project=switch(acquire(ref path[..size])){
+    let usize maximum=if(expanded){sources::expanded_file_limit()}else{loader::maximum_sources()};
+    let ProjectInput project=switch(acquire(ref path[..size],maximum)){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
     if(entry_input || binary::specified(selection)){
@@ -65,15 +67,14 @@ pub fn i32 execute_configured(render::Format format,bool run,configured::Selecti
     return configured::execute(format,run,settings,selection,ref project,ref mut root,effective_config);
 }
 
-fn Result<ProjectInput,errors::Error> acquire(ref u8[] path){
+fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum){
     var bytes::Buffer data=bytes::empty();
     var anchored::Root root=open_manifest(path,ref mut data)?;
     let manifest::Project project=parse_manifest(ref root,bytes::view(ref data))?;
     if(manifest::requirements(ref project)!=0){return .err(errors::absent(11,0));}
     let usize count=manifest::count(ref project);
-    let usize maximum=loader::maximum_sources();
     if(count>maximum){return .err(errors::project_sources_limit(maximum,count));}
-    let sources::Snapshot snapshot=switch(loader::load_from(ref project,ref mut root,sources::source_limit())){
+    let sources::Snapshot snapshot=switch(loader::load_from_with_files(ref project,ref mut root,sources::source_limit(),0,maximum)){
         case .ok(v):{v}case .err(e):{return .err(errors::absent(acquisition_kind(e),0));}
     };
     return .ok(ProjectInput{.metadata=project,.snapshot=snapshot});
@@ -134,7 +135,7 @@ fn i32 execute_tagged(ref entries::Entry entry,ref ProjectInput project,render::
     return switch(tags::run(ref program,fuel)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
         case .err(e):{
-            let diagnostics::Error mapped=if(e.location==0){diagnostics::map(ref project.snapshot,e,16)}else{diagnostics::absent(e)};
+            let diagnostics::Error mapped=if(e.location==0){diagnostics::map_unscoped(ref project.snapshot,e)}else{diagnostics::absent(e)};
             render::project_failure(format,true,e,ref project.snapshot,mapped.at,9)
         }
     };
@@ -179,7 +180,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
         return switch(worker::tagged(ref program,ref payload,fuel,sources::snapshot_bytes(snapshot),false)){
             case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),9)}
             case .err(e):{
-                let at=if(e.location==0){diagnostics::map(snapshot,e,16).at}else{sources::no_source()};
+                let at=if(e.location==0){diagnostics::map_unscoped(snapshot,e).at}else{sources::no_source()};
                 render::project_failure(format,true,e,snapshot,at,9)
             }
         };
@@ -196,7 +197,7 @@ fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool ru
     return switch(worker::retained(ref program,ref payload,fuel,false)){
         case .ok(v):{render::selected_outcome(format,true,false,v,errors::absent(0,0),8)}
         case .err(e):{
-            let sources::Span at=if(e.offset==0){sources::no_source()}else{diagnostics::map(retained,e,16).at};
+            let sources::Span at=if(e.offset==0){sources::no_source()}else{diagnostics::map_unscoped(retained,e).at};
             render::project_failure(format,true,e,retained,at,8)
         }
     };

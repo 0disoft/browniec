@@ -64,33 +64,29 @@ and 256 requirement spans. There is no DOM or retained raw JSON copy.
 Requirement uniqueness needs at most 32640 comparisons of up to 128 bytes;
 source-map uniqueness needs at most 496 module/path comparisons.
 
-Metadata accepts the complete 32-source format. Current native compiler/snapshot
-limits remain 16 files and 4096 aggregate source bytes; consuming this format
-must report those separate compile limits rather than silently truncate metadata.
-This increment does not promote full-profile source/resource capacities.
+Metadata accepts up to 32 sources. Ordinary CLI projects use a 16-file default
+and offer a 32-file profile with `--project-32`. Both profiles allow 4096
+aggregate source bytes, enforce the same per-path 240-byte limit and retain
+the compiler's function, record and import limits. The expanded profile allows
+4096 bytes of member paths in total. The manifest format and schema are shared.
 
 ## Availability
 
 The [complete example](../../examples/projects/hello/project.json) includes two
-source files and an explicit public i32 start entry. Native metadata parsing and
-[retained native project execution](../engineering/project-program.md) are
-implemented; a filesystem project collector and CLI project flag remain pending.
-The source map does not prove anchored root membership, reparse-point safety or
-file identity. No file is opened by metadata admission.
-
-Untrusted collection must retain the selected root, enforce membership while
-opening every member, reject prohibited reparse/device aliases and duplicate
-physical identities, and snapshot exact bounded bytes before compilation.
-Checking a spelling or path prefix before an ordinary open is insufficient.
-The current Fairy SDK has ordinary file opens and observed directory-entry
-reparse metadata; those APIs alone do not establish race-free anchored opens.
-An explicit Brownie OS shim or a later suitable SDK primitive is needed; modifying
-the Fairy checkout is not part of this implementation.
-
-Policy/catalog/run configuration, input ABI, host authority, restricted delivery
-and public project CLI are separate remaining obligations.
+source files and an explicit public i32 start entry. Use `check --project FILE`
+to compile an anchored project or `run --project FILE` to execute its entry.
+The Windows and Linux native collectors enforce rooted member opens, reject
+prohibited aliases and snapshot bytes before compilation. Metadata admission
+itself is filesystem-free. For options and platform coverage, see the
+[CLI command contract](command-contract.md).
 
 ## Verification
+
+Run `python -B tools/check-cli-contract.py --exe CLI --project-source-limit-only`
+to exercise both source-count profiles. The expanded fixture selects its entry
+from source index 16 and calls through index 31 to index 0. It also checks
+original diagnostic offsets, aggregate source bytes at 4096/4097, file and pipe
+input, and rejection of the 33rd manifest source before member acquisition.
 
 Windows development and release each passed 20 focused native groups (13 input
 primitive/name regressions plus seven metadata groups) on 154 matching verification

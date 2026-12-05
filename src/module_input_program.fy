@@ -60,7 +60,7 @@ fn diagnostics::Error literal(images::Error e){
     return diagnostics::absent(compiler::public_error(program_images::Error{.kind=.Literal,.code=errors::make(0,0),.literal=e}));
 }
 fn diagnostics::Error map(ref entries::InputEntry selected,errors::Error e){
-    return if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(modules::snapshot(entries::index(selected)),e,16)};
+    return if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(modules::snapshot(entries::index(selected)),e)};
 }
 // Keep source lowering, full independent proof and the owning return slots on
 // separate native stack frames. Quota is checked before retaining image/code.
@@ -105,7 +105,7 @@ pub fn Completion complete(ref Program program,ref input_bytes::Snapshot input,u
     return switch(execute(retained,input_bytes::view(input),ref mut remaining)){
         case .ok(v):{Completion{.success=true,.value=v.value,.remaining=remaining,.diagnostic=diagnostics::absent(errors::make(0,0))}}
         case .err(e):{Completion{.success=false,.value=0,.remaining=remaining,
-            .diagnostic=if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(snapshot(program),e,16)}}}
+            .diagnostic=if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(snapshot(program),e)}}}
     };
 }
 pub fn Result<Run,diagnostics::Error> run(ref Program program,ref input_bytes::Snapshot input,usize fuel){

@@ -94,6 +94,11 @@ fn void project_output_requires_an_authorized_successful_frame(){
     let bytes::Buffer legacy=switch(project::encode_result(passed,true,false)){
         case .ok(buffer):{buffer}case .err(_):{assert(false);bytes::empty()}
     };
+    assert(bytes::view(ref legacy)[1]==16);
+    let project::Outcome unpacked=switch(project::parse_result(bytes::view(ref legacy),true,lengths,false)){
+        case .ok(result):{result}case .err(_):{assert(false);return;}
+    };
+    assert(unpacked.span.source==sources::no_source().source);
     assert(project::parse_frame(bytes::view(ref legacy),true,lengths,false,0).is_ok);
     assert(!project::parse_frame(bytes::view(ref legacy),true,lengths,true,2).is_ok);
     let bytes::Buffer error_frame=switch(project::encode_result(failed,true,true)){

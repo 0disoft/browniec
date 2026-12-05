@@ -55,6 +55,13 @@ the batch at the first offending row.
 On Windows and Linux AMD64, check and run also accept `--project FILE` in place of `SOURCE`.
 Fuel defaults to 256 and accepts 0..16000000; duplicate/unknown options are errors.
 
+Ordinary check and run support `--project-32` on both platforms. For example,
+`browniec run --project project.json --project-32` accepts up to 32 sources.
+The default loader ceiling is 16, and both profiles accept up to 4096 total
+source bytes. The option supports `--entry-input`, `--source-manifest`, file
+input and stdin in the commands that already accept them. Configured,
+catalog-backed and isolated projects continue to use their existing profiles.
+
 `browniec inspect --capabilities --json` takes no source or project and emits
 one `browniec.capabilities/v1` object on stdout. `project.manifest_sources`
 is the project format limit. `project.ordinary_sources` and
@@ -63,7 +70,9 @@ total byte ceilings. `byte_input` reports availability of file and stdin input
 by mode. `output` reports configured project file output and its grant
 requirement. `host` reports reply fixtures and the platform's process adapter
 availability. `isolation` shows support for `--isolated` and its input modes.
-`isolation.unavailable_reason` is `platform` on Linux and `null` on Windows.
+`isolation.unavailable_reason` is `null` on both platforms. On Linux the
+available isolation route is ordinary single-source execution with `--input`
+or `--stdin`.
 The report describes the current CLI build's supported modes. A check or run
 still verifies its source, supplied policy, grants, and runtime prerequisites.
 Unconfigured run grants no guest host capability. SOURCE selects one local disk file with a

@@ -104,7 +104,7 @@ pub fn Result<bool,diagnostics::Error> selected_project(ref entries::Entry entry
 }
 pub fn Result<bool,diagnostics::Error> project_feature(ref modules::Index index,bool buffer_only){
     let ref sources::Snapshot snapshot=modules::snapshot(index);
-    var bool[16] bytes_import=[false;16];var bool[16] brownie_import=[false;16];var usize row=0;
+    var bool[32] bytes_import=[false;32];var bool[32] brownie_import=[false;32];var usize row=0;
     while(row<modules::import_count(index)){
         let item=switch(modules::import_at(index,row)){case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}};
         let ref u8[] alias=switch(sources::view(snapshot,item.alias)){case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}};
@@ -136,10 +136,10 @@ pub fn Result<programs::Program,diagnostics::Error> compile_index(ref modules::I
     };
     let bool buffers=project_feature(index,true)?;
     let values::Program unit=switch(source_compiler::compile_project(ref combined,index,selected,has_input,buffers)){
-        case .ok(v):{v}case .err(e):{return .err(diagnostics::map(modules::snapshot(index),e,16));}
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::map_unscoped(modules::snapshot(index),e));}
     };
     return switch(programs::retain_entry(ref unit,has_input)){
-        case .ok(p):{.ok(p)}case .err(e):{.err(diagnostics::map(modules::snapshot(index),e.code,16))}
+        case .ok(p):{.ok(p)}case .err(e):{.err(diagnostics::map_unscoped(modules::snapshot(index),e.code))}
     };
 }
 pub fn Result<i64,errors::Error> run(ref programs::Program p,usize fuel){

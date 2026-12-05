@@ -117,6 +117,7 @@ fn i32 main() {
     var render::Format format = .Text;
     var bool fuel_seen = false;
     var bool isolated = false;
+    var bool expanded_project = false;
     var bool entry_input = false;
     var bool source_manifest = false;
     var bool effective_config = false;
@@ -140,6 +141,9 @@ fn i32 main() {
         }
         else if (!run && project && !source_manifest && lexer::equal(view[..length], b"--source-manifest")) {
             source_manifest=true;
+        }
+        else if (project && !expanded_project && lexer::equal(view[..length], b"--project-32")) {
+            expanded_project=true;
         }
         else if (!run && project && !effective_config && lexer::equal(view[..length], b"--effective-config")) {
             effective_config=true;
@@ -209,6 +213,9 @@ fn i32 main() {
     }
     let bool has_input=project_input::specified(payload);
     let bool host=catalog_file!=0 || reply_file!=0 || adapter_arg!=0;
+    if(expanded_project && (isolated || configuring || host || settings.output_file!=0)){
+        return fail(format,run,10);
+    }
     let bool linux_isolated=!windows && isolated;
     if(!windows && (adapter_arg!=0 || linux_isolated &&
         (eval || !run || project || !has_input || host || configuring || settings.output_file!=0))){
@@ -256,7 +263,7 @@ fn i32 main() {
         return projects::execute_configured(format,run,settings,payload,effective_config);
     }
     if(settings.output_file!=0){return fail(format,run,10);}
-    if(project){return projects::execute(format,run,fuel,payload,entry_input,source_manifest);}
+    if(project){return projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project);}
     let input::Source source = switch (input::read_source(2)) {
         case .ok(value): { value } case .err(e): { return render::selected_outcome(format,run,true,0,e,0); }
     };

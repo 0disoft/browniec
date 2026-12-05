@@ -6,7 +6,7 @@ fn u32 word(usize a,usize b,usize extra){
     var usize value=a|(b<<13)|extra;var u32 packed=0;var u32 bit=1;
     while(value!=0){if((value&1)!=0){packed|=bit;}value>>=1;if(value!=0){bit<<=1;}}return packed;
 }
-fn raw::Table table(){var raw::Table t=raw::empty();t.modules=2;t.ends[0]=3;t.ends[1]=6;
+fn raw::Table table(){var raw::Table t=raw::empty();t.modules=2;raw::set_module_end(ref mut t,0,3);raw::set_module_end(ref mut t,1,6);
     t.imports=1;t.aliases[0]=word(0,3,67108864);t.function_count=1;t.functions[0]=word(3,6,67108864);
     t.record_count=1;t.records[0]=word(0,3,0);return t;}
 fn void same(ref u8[] source,ref raw::Table t){
@@ -25,8 +25,8 @@ fn void same(ref u8[] source,ref raw::Table t){
 @test fn void arbitrary_context_shapes_words_and_ascii_names_match_raw(){
     var raw::Table t=table();same(b"abcDEF",ref t);same(b"abcD.F",ref t);same(b"abc9EF",ref t);
     t=raw::empty();same(b"",ref t);same(b"abcDEF",ref t);
-    t=table();t.modules=17;same(b"abcDEF",ref t);t=table();t.ends[0]=0;same(b"abcDEF",ref t);
-    t=table();t.ends[1]=5;same(b"abcDEF",ref t);t=table();t.imports=65;same(b"abcDEF",ref t);
+    t=table();t.modules=17;same(b"abcDEF",ref t);t=table();raw::set_module_end(ref mut t,0,0);same(b"abcDEF",ref t);
+    t=table();raw::set_module_end(ref mut t,1,5);same(b"abcDEF",ref t);t=table();t.imports=65;same(b"abcDEF",ref t);
     t=table();t.function_count=17;same(b"abcDEF",ref t);t=table();t.record_count=33;same(b"abcDEF",ref t);
     t=table();t.aliases[0]=word(0,3,134217728);same(b"abcDEF",ref t);
     t=table();t.aliases[0]=word(0,4,0);same(b"abcDEF",ref t);
@@ -35,7 +35,7 @@ fn void same(ref u8[] source,ref raw::Table t){
     t=table();t.aliases[63]=1073741824;t.functions[15]=134217728;same(b"abcDEF",ref t);
 }
 @test fn void forged_long_name_validation_yields_without_skipping_bytes(){
-    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;t.ends[0]=4096;
+    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,4096);
     t.function_count=1;t.functions[0]=word(0,4096,0);same(ref source,ref t);
     source[4095]=46;same(ref source,ref t);source[4095]=65;source[65]=128;same(ref source,ref t);
 }

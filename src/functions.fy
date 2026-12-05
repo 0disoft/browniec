@@ -357,7 +357,7 @@ pub fn Result<Table,errors::Error> scan_index_types(ref u8[] source,ref context:
             case .ok(v):{v}case .err(_):{return .err(errors::make(5,0));}
         };
         if(item.kind==1){
-            let usize base=if(item.owner==0){0}else{scope.ends[item.owner-1] as usize};
+            let usize base=if(item.owner==0){0}else{context::module_end(scope,item.owner-1)};
             let usize begin=base+item.definition.start;
             var lexer::State s=context::state(source,scope,begin)?;
             let usize first=lexer::next(source,ref mut s)?;

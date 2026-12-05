@@ -125,7 +125,7 @@ fn Result<bool,literals::Error> advance_scan(ref u8[] input,ref context::Table s
     if(w.phase==1){if(input.len>4096){return .err(source(4,4096));}w.phase=2;return .ok(false);}
     if(w.phase==6){let usize count=if(scope.modules==0){1}else{scope.modules};
         if(w.file==count){w.result.enabled=true;w.done=true;return .ok(true);}
-        w.end=if(scope.modules==0){input.len}else{scope.ends[w.file] as usize};w.state=states::begin(w.base);w.phase=7;return .ok(false);}
+        w.end=if(scope.modules==0){input.len}else{context::module_end(scope,w.file)};w.state=states::begin(w.base);w.phase=7;return .ok(false);}
     if(w.phase==8){if(w.token.kind==0){w.base=w.end;w.file+=1;w.phase=6;return .ok(false);}
         if(w.token.kind==3 || w.token.kind==4){if(w.result.count==16){return .err(source(4,w.token.begin));}
             reset_decoded(w);w.phase=9;return .ok(false);}next(w,8);return .ok(false);}

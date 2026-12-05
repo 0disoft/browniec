@@ -5,7 +5,7 @@
 #include "../anchored_sources.h"
 typedef struct loader {
     bc_as_root *root; bc_as_snapshot *snapshot;
-    bc_as_path paths[BC_AS_FILES]; uint8_t names[BC_AS_FILES][BC_AS_PATH];
+    bc_as_path paths[BC_AS_EXPANDED_FILES]; uint8_t names[BC_AS_EXPANDED_FILES][BC_AS_PATH];
     size_t count; int attempted;
 } loader;
 #ifdef BC_ASL_TEST
@@ -75,7 +75,7 @@ void *bc_asl_open_project(const uint8_t *path,size_t length,uint8_t *out,
 }
 uint32_t bc_asl_member(void *owner,const uint8_t *name,size_t length){
     loader *p=(loader*)owner;
-    if(!p||p->attempted||p->count==BC_AS_FILES){return BC_AS_ARGUMENT;}
+    if(!p||p->attempted||p->count==BC_AS_EXPANDED_FILES){return BC_AS_ARGUMENT;}
     if(!bc_as_member_path(name,length)){return BC_AS_NAME;}
     memcpy(p->names[p->count],name,length);
     p->paths[p->count].data=p->names[p->count];p->paths[p->count].length=length;++p->count;return BC_AS_OK;
@@ -84,9 +84,12 @@ uint32_t bc_asl_collect(void *owner,size_t source_bytes){
     return bc_asl_collect_until(owner,source_bytes,0);
 }
 uint32_t bc_asl_collect_until(void *owner,size_t source_bytes,size_t deadline){
+    return bc_asl_collect_with_files(owner,source_bytes,deadline,BC_AS_FILES);
+}
+uint32_t bc_asl_collect_with_files(void *owner,size_t source_bytes,size_t deadline,size_t files){
     loader *p=(loader*)owner;bc_as_status s;
     if(!p||p->attempted){return BC_AS_ARGUMENT;}p->attempted=1;
-    s=bc_as_collect_until(p->root,p->paths,p->count,source_bytes,deadline,&p->snapshot,NULL);
+    s=bc_as_collect_with_files(p->root,p->paths,p->count,source_bytes,deadline,files,&p->snapshot,NULL);
     bc_as_root_close(p->root);p->root=NULL;return (uint32_t)s;
 }
 size_t bc_asl_copy(void *owner,size_t index,uint32_t part,uint8_t *out,size_t capacity){

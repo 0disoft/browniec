@@ -33,7 +33,7 @@ pub fn Result<bool,diagnostics::Error> advance(ref modules::Index index,ref mut 
     let ref context::Input input=ref work.context.result;
     let bool ready=switch(features::advance(ref input.data[..input.used],ref input.context,ref mut syntax,meter)){
         case .ok(v):{v}
-        case .err(e):{return .err(if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map(modules::snapshot(index),e,16)});}
+        case .err(e):{return .err(if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(modules::snapshot(index),e)});}
     };
     work.syntax=syntax;
     work.done=ready;

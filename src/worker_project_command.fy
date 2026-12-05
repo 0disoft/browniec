@@ -266,7 +266,7 @@ fn wire::Outcome compute_tagged(ref entries::Entry entry,wire::Header header){
     return switch(tags::run(ref program,header.fuel)){
         case .ok(v):{success(scalar::completed(v),9)}
         case .err(e):{
-            let mapped=if(e.location==0){diagnostics::map(modules::snapshot(entries::index(entry)),e,16)}else{diagnostics::absent(e)};
+            let mapped=if(e.location==0){diagnostics::map_unscoped(modules::snapshot(entries::index(entry)),e)}else{diagnostics::absent(e)};
             failed(mapped,9)
         }
     };

@@ -4,7 +4,7 @@ import source_context as raw;
 import metadata_budget as budget;
 fn u32 word(usize a,usize b,usize extra){var usize value=a|(b<<13)|extra;var u32 packed=0;var u32 bit=1;
     while(value!=0){if((value&1)!=0){packed|=bit;}value>>=1;if(value!=0){bit<<=1;}}return packed;}
-fn raw::Table table(){var raw::Table t=raw::empty();t.modules=2;t.ends[0]=9;t.ends[1]=15;
+fn raw::Table table(){var raw::Table t=raw::empty();t.modules=2;raw::set_module_end(ref mut t,0,9);raw::set_module_end(ref mut t,1,15);
     t.imports=1;t.aliases[0]=word(0,1,67108864);t.function_count=1;t.functions[0]=word(9,15,67108864);
     t.record_count=1;t.records[0]=word(9,15,67108864);return t;}
 fn void same(ref u8[] source,ref raw::Table t,usize a,usize b,bool record){
@@ -31,7 +31,7 @@ fn void same(ref u8[] source,ref raw::Table t,usize a,usize b,bool record){
     t=table();t.aliases[0]=word(0,1,0);same(b"m::answeranswer",ref t,0,9,false);
     t=table();t.aliases[0]=word(3,9,67108864);same(b"m::answeranswer",ref t,0,9,false);
 }
-fn void query(ref u8[] source,usize end){var raw::Table t=raw::empty();t.modules=1;t.ends[0]=word(source.len,0,0);
+fn void query(ref u8[] source,usize end){var raw::Table t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,source.len);
     t.imports=1;t.aliases[0]=word(0,1,0);t.function_count=1;t.functions[0]=word(source.len-6,source.len,0);
     same(source,ref t,0,end,false);}
 @test fn void query_comments_lexer_errors_and_bounds_match_raw_absence(){
@@ -42,7 +42,7 @@ fn void query(ref u8[] source,usize end){var raw::Table t=raw::empty();t.modules
     t=raw::empty();same(b"m::answeranswer",ref t,0,9,false);
 }
 @test fn void long_local_spelling_comparison_is_chunked_and_tail_fields_are_ignored(){
-    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;t.ends[0]=4096;
+    var u8[4096] source=[65;4096];var raw::Table t=raw::empty();t.modules=1;raw::set_module_end(ref mut t,0,4096);
     t.function_count=1;t.functions[0]=word(0,4096,0);t.aliases[63]=1073741824;
     same(ref source,ref t,0,4096,false);source[4095]=66;same(ref source,ref t,0,4096,false);
 }

@@ -67,7 +67,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table sco
     if(next.kind==0){
         w.file+=1;
         if(w.file==scope.modules){w.done=true;return .ok(true);}
-        w.context=states::begin(scope.ends[w.file-1] as usize);
+        w.context=states::begin(context::module_end(scope,w.file-1));
         w.scanning=false;w.function=false;
         return .ok(false);
     }
