@@ -20,26 +20,34 @@ pub fn Result<usize,errors::Error> prepare(ref functions::Table signatures,ref m
     }
     return .ok(count);
 }
-pub fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
-    var usize count=0;
+fn Result<usize,errors::Error> prepare_function(ref functions::Table signatures,ref mut ir::Program p,usize f){
     let usize length=signatures.return_lengths[f];
     if(length!=0) {
         var u8 encoded=0;var usize i=0;
         while(i<signatures.arities[f]) {
-            let usize at=f*8+i;
-            if(signatures.param_lengths[at]==length && signatures.param_types[at]==signatures.return_types[f]) {
-                encoded=signatures.param_arrays[at];break;
+            if(matches_parameter(signatures,f,i)) {
+                encoded=signatures.param_arrays[f*8+i];break;
             }
             i+=1;
         }
-        if(encoded==0) {
-            let usize id=ir::array_in(p,f,signatures.return_types[f],length,false,signatures.begins[f])?;
-            let i64 value=cells::pack(id+1,signatures.begins[f])?;
-            encoded=switch(num::u8_from_i64(value)) {case .ok(n):{n} case .err(_):{return .err(errors::make(4,signatures.begins[f]));}};
-        }
-        p.array_results[f]=encoded;count+=1;
+        return prepare_site(signatures,p,f,encoded);
     }
-    return .ok(count);
+    return .ok(0);
+}
+pub fn bool matches_parameter(ref functions::Table signatures,usize f,usize i){
+    let usize at=f*8+i;
+    return signatures.param_lengths[at]==signatures.return_lengths[f] && signatures.param_types[at]==signatures.return_types[f];
+}
+pub fn Result<usize,errors::Error> prepare_site(ref functions::Table signatures,ref mut ir::Program p,usize f,u8 parameter){
+    var u8 encoded=parameter;
+    if(encoded==0){
+        let usize at=signatures.begins[f];
+        let usize id=ir::array_in(p,f,signatures.return_types[f],signatures.return_lengths[f],false,at)?;
+        let i64 value=cells::pack(id+1,at)?;
+        encoded=switch(num::u8_from_i64(value)){case .ok(n):{n}case .err(_):{return .err(errors::make(4,at));}};
+    }
+    p.array_results[f]=encoded;
+    return .ok(1);
 }
 pub fn Result<usize,errors::Error> destination(ref functions::Table signatures,usize target,u8 element,usize length,
     bool mutable,ref mut ir::Program p,usize f,usize at) {

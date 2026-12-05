@@ -1035,3 +1035,19 @@ continuation can yield before lowering while retaining the prepared source.
 Windows development and /O2 Engine verification passed with zero live SDK
 allocations. The locked /O2 CLI build returned 77 in the quick start. Local
 receipt: `build/runtime-engine/20261121T032359273600Z/receipt.json`.
+
+## Reference summaries and aggregate headers
+
+The timed output path now advances reference-origin name resolution through
+one local row or 64 bytes of spelling, then through the existing scoped or
+unscoped name cursor. The body and control frames keep their state during
+lookup. The origin pass keeps the candidate summaries private until its fixed
+point is final. Publication is a single copy after the deadline check, with
+the existing seventeen-round ceiling and per-body Fuel charges.
+
+Timed array metadata prepares one parameter per advance and examines one
+formal per result-shape lookup. It processes all parameter sites before any
+result site and keeps the first matching formal. The raw compiler retains its
+synchronous driver over the same site operations for IR and diagnostic parity.
+The existing body continuations still drain some specialized child routines
+synchronously, including declaration-token/type parsing in the origin pass.

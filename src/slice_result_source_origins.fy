@@ -19,15 +19,14 @@ pub fn Result<usize,errors::Error> infer_until(ref u8[] source,ref mut functions
 
 pub struct Work {
     usize round; usize function; usize unresolved; bool changed; bool done;
-    bool walking; walk::BodyWork body;
+    bool walking; walk::BodyWork body; u8[16] summaries;
 }
 pub fn Work empty(){return Work{.round=1,.function=0,.unresolved=16,.changed=false,.done=false,
-    .walking=false,.body=walk::empty()};}
+    .walking=false,.summaries=[0;16],.body=walk::empty()};}
 
 pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Table t,usize deadline){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     if(t.count==0 || t.count>16){return .err(errors::make(3,0));}
-    t.return_slice_inputs=[0;16];
     var usize f=0;
     while(f<t.count){
         if(t.arities[f]>8 || t.bodies[f]>t.body_ends[f] || t.body_ends[f]>source.len){return .err(errors::make(3,0));}
@@ -37,7 +36,8 @@ pub fn Result<usize,errors::Error> begin(ref u8[] source,ref mut functions::Tabl
 }
 
 // Advance a statement or expression cursor, block boundary or fixed-point round.
-// Keep declaration order and publish a summary only after its body closes.
+// Keep declaration order within each round. Publish the table only once the
+// fixed point is complete, so a failed or abandoned pass leaves it intact.
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Table t,ref mut Work work,
     usize deadline,ref mut usize fuel){
     if(work.done){return .ok(true);}
@@ -46,6 +46,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
     if(f==t.count){
         if(!work.changed){
             if(work.unresolved<16){return .err(errors::make(3,t.begins[work.unresolved]));}
+            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+            t.return_slice_inputs=work.summaries;
             work.done=true;return .ok(true);
         }
         if(work.round==17){return .err(errors::make(3,0));}
@@ -60,13 +62,14 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut functions::Tab
         work.walking=true;
         return .ok(false);
     }
-    if(!walk::advance(source,t,ref t.return_slice_inputs,f,ref mut work.body)?){return .ok(false);}
+    let u8[16] summaries=work.summaries;
+    if(!walk::advance(source,t,ref summaries,f,ref mut work.body)?){return .ok(false);}
     let u8 found=walk::selected(ref work.body);
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     work.walking=false;
     if(found==0){if(work.unresolved==16){work.unresolved=f;}}
-    else if(t.return_slice_inputs[f]!=0 && t.return_slice_inputs[f]!=found){return .err(errors::make(3,t.begins[f]));}
-    else if(t.return_slice_inputs[f]==0){t.return_slice_inputs[f]=found;work.changed=true;}
+    else if(work.summaries[f]!=0 && work.summaries[f]!=found){return .err(errors::make(3,t.begins[f]));}
+    else if(work.summaries[f]==0){work.summaries[f]=found;work.changed=true;}
     work.function=f+1;
     return .ok(false);
 }

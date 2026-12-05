@@ -1488,7 +1488,8 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
                 let usize prior=progress.batches;
                 progress=compile_status(engine::step_compile(ref mut e,job))?;
                 assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
-                assert(progress.batches<=batches+15);
+                // The name cursor adds its seed and two local rows (unused and data).
+                assert(progress.batches<=batches+18);
                 assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
                 assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
             }

@@ -2,6 +2,7 @@ module tests::m2::slice_result_source_origins;
 import functions as functions;
 import slice_result_source_origins as origins;
 import errors as errors;
+import metadata_budget as budget;
 
 fn Result<usize,errors::Error> inferred(ref u8[] source,usize function,u8 expected){
     var functions::Table t=functions::scan(source)?;let usize rounds=origins::infer(source,ref mut t)?;
@@ -35,4 +36,41 @@ fn bool rejected(ref u8[] source){
     assert(inferred(b"module main;fn ref i32[] select(ref i32[] a,ref i32[] b){return ref b;}fn ref i32[] forward(ref i32[] a,ref i32[] b){return select(ref a,ref select(ref b,ref a));}fn i32 main(){return 0;}",1,1).is_ok);
     assert(inferred(b"module main;fn ref mut i32[] id(ref mut i32[] p){return ref mut p;}fn ref mut i32[] rec(ref mut i32[] p,i32 n){if(n==0){return ref mut p;}return rec(ref mut id(ref mut p),n-1);}fn i32 main(){return 0;}",1,1).is_ok);
     assert(rejected(b"module main;fn ref i32[] id(ref i32[] p){return ref p;}fn ref i32[] bad(ref i32[] p){return id(ref id(ref [42;1]));}fn i32 main(){return 0;}"));
+}
+
+@test fn void origin_publication_waits_for_the_complete_fixed_point(){
+    let ref u8[] source=b"module main;fn ref i32[] f(ref i32[] p){return g(ref p);}fn ref i32[] g(ref i32[] p){return ref p;}fn i32 main(){return 0;}";
+    var functions::Table t=switch(functions::scan(source)){case .ok(v):{v}case .err(_):{assert(false);functions::empty()}};
+    t.return_slice_inputs=[7;16];
+    assert(origins::begin(source,ref mut t,0).is_ok);
+    var origins::Work work=origins::empty();var usize fuel=1000;
+    while(!work.done){
+        assert(t.return_slice_inputs[0]==7 && t.return_slice_inputs[1]==7);
+        assert(origins::advance(source,ref mut t,ref mut work,0,ref mut fuel).is_ok);
+    }
+    assert(work.round==3 && t.return_slice_inputs[0]==1 && t.return_slice_inputs[1]==1 && t.return_slice_inputs[2]==0);
+    let usize body_bytes=t.body_ends[0]-t.bodies[0]+t.body_ends[1]-t.bodies[1]+2;
+    assert(fuel==1000-3*body_bytes);
+    assert(origins::advance(source,ref mut t,ref mut work,0,ref mut fuel).is_ok && fuel==1000-3*body_bytes);
+}
+
+@test fn void late_origin_failure_and_exhaustion_leave_the_original_table(){
+    let ref u8[] source=b"module main;fn ref i32[] good(ref i32[] p){return ref p;}fn ref i32[] bad(ref i32[] p){return bad(ref p);}fn i32 main(){return 0;}";
+    var functions::Table t=switch(functions::scan(source)){case .ok(v):{v}case .err(_):{assert(false);functions::empty()}};
+    t.return_slice_inputs=[6;16];
+    var usize fuel=budget::unlimited();
+    switch(origins::infer_metered(source,ref mut t,0,ref mut fuel)){
+        case .ok(_):{assert(false);}case .err(e):{assert(e.kind==3 && e.offset==t.begins[1]);}
+    };
+    var usize i=0;while(i<16){assert(t.return_slice_inputs[i]==6);i+=1;}
+    fuel=t.body_ends[0]-t.bodies[0]+1;
+    switch(origins::infer_metered(source,ref mut t,0,ref mut fuel)){
+        case .ok(_):{assert(false);}case .err(e):{assert(e.kind==4 && e.offset==t.bodies[1]);}
+    };
+    i=0;while(i<16){assert(t.return_slice_inputs[i]==6);i+=1;}
+}
+
+@test fn void reverse_declaration_chain_reaches_the_last_fixed_point(){
+    let ref u8[] source=b"module main;fn ref i32[] a(ref i32[] p){return b(ref p);}fn ref i32[] b(ref i32[] p){return c(ref p);}fn ref i32[] c(ref i32[] p){return d(ref p);}fn ref i32[] d(ref i32[] p){return e(ref p);}fn ref i32[] e(ref i32[] p){return f(ref p);}fn ref i32[] f(ref i32[] p){return g(ref p);}fn ref i32[] g(ref i32[] p){return h(ref p);}fn ref i32[] h(ref i32[] p){return i(ref p);}fn ref i32[] i(ref i32[] p){return j(ref p);}fn ref i32[] j(ref i32[] p){return k(ref p);}fn ref i32[] k(ref i32[] p){return l(ref p);}fn ref i32[] l(ref i32[] p){return m(ref p);}fn ref i32[] m(ref i32[] p){return n(ref p);}fn ref i32[] n(ref i32[] p){return o(ref p);}fn ref i32[] o(ref i32[] p){return ref p;}fn i32 main(){return 0;}";
+    switch(inferred(source,0,1)){case .ok(rounds):{assert(rounds==16);}case .err(_):{assert(false);}};
 }

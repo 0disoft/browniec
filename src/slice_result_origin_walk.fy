@@ -6,6 +6,10 @@ import lexer_work as tokens;
 import type_parse_work as type_parser;
 import errors as errors;
 import source_context as context;
+import source_name_work as scoped_names;
+import argument_name_work as argument_names;
+import metadata_budget as budget;
+import runtime_clock as clock;
 
 // Advisory data flow only. The independent verifier must prove every result.
 // 0 pending recursive summary, 1..8 formal, 9 Static, 255 unknown/local/conflict.
@@ -24,9 +28,6 @@ fn Result<usize,errors::Error> next(ref u8[] source,ref mut lexer::State s,usize
 fn Result<usize,errors::Error> punctuation(ref u8[] source,ref mut lexer::State s,u8 kind,usize deadline){
     if(s.kind!=kind){return .err(errors::make(2,s.begin));}
     return next(source,s,deadline);
-}
-fn usize find(ref u8[] source,ref Names n,ref lexer::State s){
-    var usize i=n.count;while(i>0){i-=1;if(lexer::equal(source[s.begin..s.end],source[n.begins[i]..n.ends[i]])){return i;}}return 64;
 }
 fn u8 merge(u8 a,u8 b){return if(a==b){a}else if(a==0){b}else if(b==0){a}else{255};}
 fn Value joined(Value a,Value b){
@@ -153,11 +154,69 @@ fn Result<u8,errors::Error> scoped_view_builtin(ref u8[] source,ref lexer::State
     }
     return .ok(if(part.end==token.end && word(spelling,ref part,b"view")){2}else{0});
 }
-fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref Names n){
-    let u8 builtin=scoped_view_builtin(source,s,t,n.deadline)?;
-    let usize local=find(source,n,s);
-    let usize target=functions::find(source,t,s.begin,s.end);
+pub struct NameWork {
+    scoped_names::State scoped; argument_names::State unscoped;
+    usize row; usize compared; usize local; usize target; u8 builtin; u8 phase;
+}
+fn NameWork empty_name(){
+    return NameWork{.scoped=scoped_names::begin(0,0,false),.unscoped=argument_names::begin(0,0,16),
+        .row=0,.compared=0,.local=64,.target=16,.builtin=0,.phase=0};
+}
+fn void advance_local_name(ref u8[] source,ref lexer::State token,ref mut BodyWork body){
+    if(body.name.row==0){body.name.phase=2;return;}
+    let usize row=body.name.row-1;
+    let usize width=token.end-token.begin;
+    let usize begin=body.names.begins[row];
+    let usize end=body.names.ends[row];
+    let ref mut NameWork work=ref mut body.name;
+    if(end-begin!=width){work.row=row;work.compared=0;return;}
+    let usize stop=if(width-work.compared>64){work.compared+64}else{width};
+    while(work.compared<stop){
+        let usize i=work.compared;
+        if(source[token.begin+i]!=source[begin+i]){work.row=row;work.compared=0;return;}
+        work.compared+=1;
+    }
+    if(stop==width){work.local=row;work.phase=2;}
+}
+
+// Scope order is newest local, then scoped or unscoped declarations. Each
+// request advances at most one name row or one chunk of its spelling.
+fn Result<bool,errors::Error> advance_name(ref u8[] source,ref lexer::State token,
+    ref functions::Table table,ref mut BodyWork body,bool call){
+    let usize deadline=body.names.deadline;
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    if(body.name.phase==1){advance_local_name(source,token,body);return .ok(false);}
+    let usize count=body.names.count;
+    let ref mut NameWork work=ref mut body.name;
+    if(work.phase==0){
+        let u8 builtin=if(call){scoped_view_builtin(source,token,table,deadline)?}else{0};
+        work.builtin=builtin;work.row=count;work.compared=0;work.local=64;work.target=16;work.phase=1;
+        return .ok(false);
+    }
+    if(!call || work.local<64){return .ok(true);}
+    let bool scoped=table.context.modules!=0;
+    if(work.phase==2){
+        if(scoped){work.scoped=scoped_names::begin(token.begin,token.end,false);}
+        else{work.unscoped=argument_names::begin(token.begin,token.end,16);}
+        work.phase=3;
+        return .ok(false);
+    }
+    var budget::State meter=budget::empty();
+    if(scoped){
+        switch(scoped_names::advance(source,ref table.context,ref mut work.scoped,ref mut meter)){
+            case .ok(done):{if(!done){return .ok(false);}}
+            case .err(_):{return .ok(true);}
+        };
+        if(work.scoped.result<table.count){work.target=work.scoped.result;}
+    }else{
+        if(!argument_names::advance(source,ref table.begins,ref table.ends,table.count,ref mut work.unscoped,ref mut meter)?){return .ok(false);}
+        work.target=work.unscoped.result;
+    }
+    return .ok(true);
+}
+
+fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State s,ref Names n,
+    usize local,usize target,u8 scoped_builtin){
     let bool text=word(source,s,b"text");let bool buffer=word(source,s,b"bytes");
     let bool brownie=word(source,s,b"brownie");
     discard next(source,s,n.deadline)?;
@@ -176,7 +235,7 @@ fn Result<NameAtom,errors::Error> name_atom(ref u8[] source,ref mut lexer::State
         return .ok(NameAtom{.value=unknown(),.target=16,.call=s.kind==40,.builtin=builtin});
     }
     let Value value=if(local<64){Value{.tag=n.tags[local],.input=n.inputs[local],.live=true,.path=n.paths[local]}}else{unknown()};
-    return .ok(NameAtom{.value=value,.target=if(local==64){target}else{16},.call=s.kind==40,.builtin=builtin});
+    return .ok(NameAtom{.value=value,.target=target,.call=s.kind==40,.builtin=scoped_builtin});
 }
 // Pattern payload names shadow earlier bindings only within their arm.
 fn Result<usize,errors::Error> pattern_token(ref u8[] source,ref mut lexer::State s,ref mut Names n,usize parens){
@@ -227,7 +286,7 @@ fn Result<usize,errors::Error> advance_declaration(ref u8[] source,ref mut lexer
     return .ok(0);
 }
 fn Result<StatementTarget,errors::Error> begin_statement(ref u8[] source,ref mut lexer::State s,
-    ref functions::Table t,ref Names n){
+    ref functions::Table t,ref Names n,usize local){
     var StatementTarget target=empty_target();
     if(word(source,s,b"return")){
         target.kind=2;target.begin=s.begin;
@@ -238,7 +297,6 @@ fn Result<StatementTarget,errors::Error> begin_statement(ref u8[] source,ref mut
         target.kind=1;
         if(s.kind==2){
             var lexer::State look=lexer::snapshot(s);
-            let usize local=find(source,n,s);
             discard next(source,ref mut look,n.deadline)?;
             if(local<64 && look.kind==61){
                 target.kind=5;target.begin=local;
@@ -295,18 +353,18 @@ pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
     StatementTarget target; ExpressionWork value;
     usize depth; LexicalFrame[32] blocks; BranchWork[32] branches;
-    u8[2048] before; u8[2048] output; OperandWork[32] operands;
+    u8[2048] before; u8[2048] output; OperandWork[32] operands; NameWork name;
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.paths=[0;64],.count=0,.result=0,.selected=0,.path=0,.returns=0,.aggregate=false,.deadline=0},
         .tail=unknown(),.done=false,.statements=0,.target=empty_target(),.value=expression_work(),
         .depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
-        .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32]};
+        .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32],.name=empty_name()};
 }
 pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut BodyWork work){
     work.done=false;work.statements=0;work.tail=unknown();
-    work.target=empty_target();work.depth=0;work.branches[0].phase=0;
+    work.target=empty_target();work.depth=0;work.branches[0].phase=0;work.name.phase=0;
     work.names.count=0;work.names.selected=0;work.names.path=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
     work.names.aggregate=false;work.names.deadline=deadline;
@@ -512,7 +570,9 @@ fn Result<usize,errors::Error> begin_operand(ref u8[] source,ref mut lexer::Stat
         if(operand.writer){discard next(source,token,deadline)?;}
         operand.kind=3;
     }else if(token.kind==2 || token.kind==5){
-        let NameAtom name=name_atom(source,token,t,ref work.names)?;
+        if(!advance_name(source,token,t,work,true)?){return .ok(0);}
+        let NameAtom name=name_atom(source,token,ref work.names,work.name.local,work.name.target,work.name.builtin)?;
+        work.name.phase=0;
         if(!name.call){operand_ready(work,name.value);return .ok(0);}
         discard next(source,token,deadline)?;
         operand.call=call_work(name.target,name.builtin);
@@ -644,7 +704,10 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         discard next(source,token,work.names.deadline)?;
         work.statements+=1;
     }else{
-        let StatementTarget target=begin_statement(source,token,t,ref work.names)?;
+        let bool name=token.kind==2 && !word(source,token,b"return") && !word(source,token,b"let") && !word(source,token,b"var");
+        if(name && !advance_name(source,token,t,work,false)?){return .ok(false);}
+        let StatementTarget target=begin_statement(source,token,t,ref work.names,if(name){work.name.local}else{64})?;
+        work.name.phase=0;
         work.target=target;work.value=expression_work();
     }
     return .ok(false);

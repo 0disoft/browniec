@@ -41,6 +41,11 @@ CASES = {
         ],
         'value_signature_depth': None,
     },
+    'lowering': {
+        'slice_result_source_origins': None,
+        'output_source': ['timed_headers_and_qualified_origins_match_synchronous_output_ir'],
+        'value_signature_depth': None,
+    },
 }
 
 if __name__ == '__main__':
@@ -51,13 +56,14 @@ if __name__ == '__main__':
     parser.add_argument('--regression-only', action='store_true')
     args = parser.parse_args()
     bottom.MODULES = CASES[args.case]
-    bottom.WINDOWS_COMPANION = args.case in {'annotation', 'builder'}
+    bottom.WINDOWS_COMPANION = args.case in {'annotation', 'builder', 'lowering'}
     if args.regression_only:
         identities = {
             'quota': ('public_program', 'image_quota_is_exact_and_independent_of_the_public_backing_limit'),
             'routing': ('public_program', 'source_routing_keeps_legacy_profiles_and_admits_the_extended_path'),
             'annotation': ('value_signature_depth', 'four_wrapper_local_annotations_with_32_controls_execute_and_33_reject'),
             'builder': ('literal_collection_work', 'builder_publication_seeds_dirty_scratch_and_applies_delta_once'),
+            'lowering': ('output_source', 'timed_headers_and_qualified_origins_match_synchronous_output_ir'),
         }
         module, name = identities[args.case]
         bottom.MODULES = {module: [name]}

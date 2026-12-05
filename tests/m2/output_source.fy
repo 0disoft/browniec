@@ -8,6 +8,7 @@ import static_image as images;
 import static_call_ir as calls;
 import ir as ir;
 import verifier as verifier;
+import metadata_budget as budget;
 
 fn modules::Index index(ref u8[] a,ref u8[] b){
     var sources::Builder build=switch(sources::builder(4096,4096)){case .ok(v):{v}case .err(_):{assert(false);return index(a,b);}};
@@ -84,4 +85,22 @@ fn void rejected(ref u8[] source){
     assert(!verifier::inspect_output_returns(ref p,ref literal,false).is_ok);
     assert(!verifier::inspect_input_returns(ref p,ref literal).is_ok);
     var images::Builder c=builder();var calls::Program q=empty();assert(!compiler::lower_input_modules(ref e,ref mut c,ref mut q).is_ok);
+}
+
+@test fn void timed_headers_and_qualified_origins_match_synchronous_output_ir(){
+    let entries::Entry selected=entry(
+        b"module lib;pub fn ref u8[] take(ref u8[] p){return ref p;}pub fn u8[2] choose(u8[1] a,u8[2] b,u8[2] c){return b;}",
+        b"module app;import lib as x;fn ref u8[] forward(ref u8[] p){return x::take(ref p);}pub fn i32 chosen(){let u8[1] a=[0;1];let u8[2] b=[42;2];let u8[2] c=x::choose(a,b,b);output::emit(ref forward(ref c));return 42;}");
+    var images::Builder raw_literals=builder();var calls::Program raw=empty();
+    assert(compiler::lower_output_modules(ref selected,ref mut raw_literals,ref mut raw).is_ok);
+    var images::Builder timed_literals=builder();var calls::Program timed=empty();var usize fuel=budget::unlimited();
+    assert(compiler::lower_output_modules_until(ref selected,ref mut timed_literals,ref mut timed,0,ref mut fuel).is_ok);
+    assert(raw.body.count==timed.body.count && raw.body.arrays.count==timed.body.arrays.count);
+    let images::Image literal=image(ref timed_literals);
+    assert(verifier::inspect_output_returns(ref timed,ref literal,false).is_ok);
+    var usize i=0;
+    while(i<raw.body.count*8){assert(raw.body.code[i]==timed.body.code[i]);i+=1;}
+    i=0;while(i<raw.body.count){assert(raw.body.offsets[i]==timed.body.offsets[i]);i+=1;}
+    i=0;while(i<128){assert(raw.body.array_parameters[i]==timed.body.array_parameters[i]);i+=1;}
+    i=0;while(i<16){assert(raw.body.array_results[i]==timed.body.array_results[i] && raw.origins[i]==timed.origins[i]);i+=1;}
 }

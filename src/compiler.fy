@@ -5222,7 +5222,7 @@ pub struct BodyProgress {
     bool aggregate_pending; aggregate_names::State aggregate_name; aggregate_leaves::State aggregate_leaf;
     PostRewind post; PostAssignment replay; semantic_work::State semantic;
     usize conditional_depth; usize conditional_result;
-    destinations::State destination;
+    destinations::State destination; usize array_parameter;
 }
 // Field paths for Engine assignments and returns share the heap-backed scratch.
 pub struct FieldAssignment { record_path::State path; destination_records::State destination; }
@@ -5231,7 +5231,7 @@ pub fn FieldAssignment empty_field_assignment(){
 }
 pub fn BodyProgress begin_module_bodies(){
     return BodyProgress{.function=0,.active=16,.phase=0,.returns=output_returns::lower_work(),.finalize_cursor=0,
-        .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,
+        .preparing=false,.origins=source_origins::empty(),.aggregate_phase=0,.records=struct_scan::scoped(),.aggregate_cursor=0,.array_parameter=0,
         .aggregate_pending=false,.aggregate_name=aggregate_names::begin(0,0,true),.aggregate_leaf=aggregate_leaves::begin(0,0),
         .post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
         .replay=PostAssignment{.store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},
@@ -6405,7 +6405,9 @@ fn Result<bool,errors::Error> advance_module_aggregates(ref u8[] source,ref mut 
     }
     if(phase==5){return advance_record_formals(signatures,code,work,meter);}
     let usize f=work.aggregate_cursor;
-    if(phase==4){
+    if(phase<=2){
+        if(!advance_array_header(signatures,code,work,meter)?){return .ok(false);}
+    }else if(phase==4){
         if(!advance_record_conflict(source,signatures,work,meter)?){return .ok(false);}
     }else if(phase==6 && signatures.return_records[f]!=0){
         let usize nominal=signatures.return_records[f] as usize-1;
@@ -6414,9 +6416,7 @@ fn Result<bool,errors::Error> advance_module_aggregates(ref u8[] source,ref mut 
         discard record_results::prepare_site(code,f,nominal,at)?;
     }else{
         if(!metadata_budget::admit(meter,4096,0)?){return .ok(false);}
-        if(phase==1){discard array_calls::prepare_function(signatures,code,f)?;}
-        else if(phase==2){discard array_results::prepare_function(signatures,code,f)?;}
-        else if(phase!=6){return .err(errors::make(5,0));}
+        if(phase!=6){return .err(errors::make(5,0));}
     }
     if(f+1<signatures.count){
         work.aggregate_cursor=f+1;
@@ -6426,6 +6426,27 @@ fn Result<bool,errors::Error> advance_module_aggregates(ref u8[] source,ref mut 
         work.aggregate_phase=phase+1;work.aggregate_cursor=0;
     }
     return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_array_header(ref mut functions::Table signatures,ref mut ir::Program code,
+    ref mut BodyProgress work,ref mut metadata_budget::State meter){
+    let usize f=work.aggregate_cursor;
+    let usize i=work.array_parameter;
+    if(!metadata_budget::admit(meter,4096,signatures.begins[f])?){return .ok(false);}
+    let bool result=work.aggregate_phase==2;
+    let bool has_formal=i<signatures.arities[f];
+    if(!result){
+        if(has_formal){discard array_calls::prepare_parameter(signatures,code,f,i)?;}
+        if(i+1<signatures.arities[f]){work.array_parameter=i+1;return .ok(false);}
+    }else if(signatures.return_lengths[f]!=0){
+        if(has_formal && !array_results::matches_parameter(signatures,f,i)){
+            work.array_parameter=i+1;return .ok(false);
+        }
+        let u8 encoded=if(has_formal){signatures.param_arrays[f*8+i]}else{0};
+        discard array_results::prepare_site(signatures,code,f,encoded)?;
+    }
+    work.array_parameter=0;
+    return .ok(true);
 }
 
 fn Result<bool,errors::Error> advance_record_conflict(ref u8[] source,ref functions::Table signatures,
