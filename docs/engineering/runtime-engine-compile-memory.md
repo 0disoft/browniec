@@ -1884,6 +1884,25 @@ to 1,024 bytes and cover cancellation and expiry with no Program published.
 
 ### Private dispatch costs
 
+`compiler.fy::advance_captured_scalar_condition` now resumes a direct `if` or
+`switch` scalar operand in a captured call through the shared conditional
+cursor. The outer Pratt frame, captured bindings, source position and candidate
+IR stay pinned until the join is complete. `complete_module_operand` parks
+the expression and `expression_source_work.fy::resume_scalar_conditional`
+returns the result to the same Pratt tail. Existing conditional and token
+advances share the dispatch's 4,096-unit metadata allowance. No additional
+scratch bank is allocated to hold the parked scalar operand.
+
+The Windows development and optimized regression includes captured calls with
+array and record results and intervening mutations in `switch` arms. Both
+still return 77. The Engine probe observed 657 advances inside the new
+continuation with zero SDK allocation bytes. Across all body fixtures the
+greatest observed single-dispatch allocation request total fell from 1,792,640
+to 334,592 bytes. Grouped operand and projection fallbacks, synchronous children
+inside the conditional driver, and the unlimited-Fuel body adapters still
+need separate work bounds. The per-profile receipt is
+`build/runtime-engine/20261205T220823245737Z/receipt.json`.
+
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
 allocation requests, attempted bytes, frees, and explicit C zero and copy
@@ -1913,9 +1932,9 @@ recursive scratch bound in `module_budgeted_compile.fy::working_bound` describes
 simultaneously live backing. Sequential temporary requests can accumulate
 within one call.
 
-The native fixture reported the following maxima across calls on Windows
-AMD64. Each column is measured independently. Allocation attempts include
-injected failures.
+The baseline native fixture, before the captured scalar continuation, reported
+the following maxima across calls on Windows AMD64. Each column is measured
+independently. Allocation attempts include injected failures.
 
 | Dispatch | SDK attempts | Requested bytes | Explicit C clears | Explicit C copies |
 | --- | ---: | ---: | ---: | ---: |

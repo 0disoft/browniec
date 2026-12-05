@@ -17,7 +17,8 @@ typedef struct compile_call_metrics {
 
 static compile_call_metrics compile_metrics[COMPILE_CALLS];
 static size_t compile_cleared,compile_copied;
-static bool compile_measuring;
+static size_t captured_condition_calls,captured_condition_bytes;
+static bool compile_measuring,compile_captured_condition;
 
 static void *bc_compile_test_memset(void *destination,int value,size_t length){
     if(compile_measuring)compile_cleared+=length;
@@ -54,6 +55,11 @@ static void end_compile_measurement(unsigned phase,size_t alloc_limit,size_t req
     metrics->frees=max_size(metrics->frees,frees);
     metrics->cleared=max_size(metrics->cleared,compile_cleared);
     metrics->copied=max_size(metrics->copied,compile_copied);
+    if(compile_captured_condition){
+        captured_condition_calls++;
+        captured_condition_bytes=max_size(captured_condition_bytes,requested);
+        compile_captured_condition=false;
+    }
     if(bank_requests){
         metrics->bank_requests=max_size(metrics->bank_requests,bank_requests);
         metrics->requested_with_bank=max_size(metrics->requested_with_bank,requested);
@@ -107,6 +113,10 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     case 16:
         copied=1024;break;
     }
+    if(phase==6 && e->f_11.f_3==1){
+        const bc_compile_candidate *work=e->f_11.f_0;
+        compile_captured_condition=work->f_4.f_15.f_3.f_8==6;
+    }
     begin_compile_measurement(phase==6?COMPILE_BANK_REQUEST_BYTES:0);
     uint32_t status=bc_unmeasured_step_compile(owner,id);
     end_compile_measurement(phase,allocations,bytes,frees,cleared,copied);
@@ -122,9 +132,11 @@ static void bc_write_compile_bounds(void){
     FILE *out=fopen("compile-call-bounds.json","wb");
     assert(out);
     assert(fprintf(out,"{\"candidateBytes\":%zu,\"proofBytes\":%zu,\"outputProofBytes\":%zu,"
-        "\"conditionalLevelBytes\":%zu,\"conditionalDirectoryBytes\":%zu,\"bankRequestBytes\":%zu,\"phases\":[",
+        "\"conditionalLevelBytes\":%zu,\"conditionalDirectoryBytes\":%zu,\"bankRequestBytes\":%zu,"
+        "\"capturedConditionCalls\":%zu,\"capturedConditionRequestedBytes\":%zu,\"phases\":[",
         sizeof(bc_compile_candidate),sizeof(bc_compile_proof),sizeof(bc_compile_output_proof),
-        sizeof(bc_compile_conditional_level),32*sizeof(bc_compile_conditional_slot),COMPILE_BANK_REQUEST_BYTES)>0);
+        sizeof(bc_compile_conditional_level),32*sizeof(bc_compile_conditional_slot),COMPILE_BANK_REQUEST_BYTES,
+        captured_condition_calls,captured_condition_bytes)>0);
     for(unsigned i=0;i<COMPILE_CALLS;i++){
         const compile_call_metrics *row=&compile_metrics[i];
         assert(fprintf(out,"%s{\"phase\":%u,\"calls\":%zu,\"allocations\":%zu,"

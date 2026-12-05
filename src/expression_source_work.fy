@@ -160,6 +160,14 @@ pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,re
 }
 pub fn bool conditional_pending(ref State w){return w.waiting && w.request==3 && current(w).phase==93;}
 pub fn bool record_conditional_pending(ref State w){return w.waiting && w.request==5;}
+pub fn bool scalar_conditional_pending(ref State w){return w.waiting && w.request==6;}
+pub fn void defer_scalar_conditional(ref mut State w){w.request=6;}
+pub fn Result<usize,errors::Error> resume_scalar_conditional(ref mut State w,ref mut Bank bank,
+    lexer::State token,usize value,u8 result_type){
+    if(!scalar_conditional_pending(w)){return .err(errors::make(5,token.begin));}
+    w.request=1;
+    return tail(w,bank,token,value,result_type);
+}
 pub fn void set_conditional_context(ref mut State w,usize structure,u8 result_type){
     let usize i=w.used-1;w.frames[i].at=structure;w.frames[i].operation=result_type;
 }

@@ -792,6 +792,9 @@ def main():
                  phases[6]['bankSizedRequests'] > 0 and
                  phases[6]['requestedBytesWithBank'] > compile_metrics['conditionalLevelBytes'] + compile_metrics['conditionalDirectoryBytes'],
                  'Missing conditional reservation or synchronous body scratch counterexample')
+            need(compile_metrics['capturedConditionCalls'] > 1 and
+                 compile_metrics['capturedConditionRequestedBytes'] == 0,
+                 'Captured scalar condition must yield without SDK scratch in the regression fixtures')
             write(folder / 'compile-call-bounds.json', compile_raw)
             receipt['profiles'].append(dict(profile=profile, artifact=probe.image(exe), adapterFixture=probe.image(child), exit=0,
                 controlMetrics=metrics, preparationMetrics=preparation, arrayFillMetrics=fill_metrics,

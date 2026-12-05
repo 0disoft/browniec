@@ -1594,7 +1594,12 @@ fn Result<usize,errors::Error> complete_expression_operand(ref u8[] source,ref m
 fn Result<usize,errors::Error> complete_module_operand(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result_type,
     usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut expression_work::State w,usize deadline,ref mut usize fuel){
-    if(expression_work::conditional_pending(w) || expression_work::record_conditional_pending(w)){
+    if(bank.step_conditionals && !signatures.scalar_host_calls && w.request==1 &&
+        expression_work::current(w).environment!=34 && s.kind==2 && arm_syntax::operand_kind(source,s)!=0){
+        expression_work::defer_scalar_conditional(w);
+    }
+    if(expression_work::conditional_pending(w) || expression_work::record_conditional_pending(w) ||
+        expression_work::scalar_conditional_pending(w)){
         let usize nested_structure=structure+w.record_structure;
         expression_work::set_conditional_context(w,nested_structure,result_type);
         return .ok(0);
@@ -2661,9 +2666,13 @@ fn Result<usize,errors::Error> conditional_operand_staged(ref u8[] source,ref mu
     if(result.terminal){return .err(errors::make(3,at));}
     var usize left=groups;
     while(left!=0){discard lexer::punctuation_metered(source,s,41,deadline,fuel)?;left-=1;}
-    let usize value=result.value;
+    return finish_conditional_operand(source,s,p,table,signatures,result.value,at,depth+groups,result_type,structure,loop_state);
+}
+fn Result<usize,errors::Error> finish_conditional_operand(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table table,ref functions::Table signatures,usize value,usize at,
+    usize depth,u8 result_type,usize structure,ref mut loops::State loop_state){
     if(value<128){return .ok(value);}
-    if(value<144){return array_temporary_read(source,s,p,table,signatures,value-128,at,depth+groups,result_type,structure,loop_state);}
+    if(value<144){return array_temporary_read(source,s,p,table,signatures,value-128,at,depth,result_type,structure,loop_state);}
     if(value<160){let usize id=value-144;let usize record=p.records.records[id] as usize;
         let record_values::Leaf leaf=record_values::path(source,s,p,record,at,ref signatures.context)?;
         if(leaf.tag==0){return .err(errors::make(3,at));}
@@ -5321,6 +5330,41 @@ fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref m
         child_record,control_cursor,record_widths,meter,deadline,ref mut fuel);
 }
 
+// Keep the outer call's argument cursor and captures pinned while this operand
+// lowers its condition, arm statements, and selected values across advances.
+fn Result<bool,errors::Error> advance_captured_scalar_condition(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State semantic,ref mut ConditionalArgument pending,
+    ref mut semantic_work::State child,ref mut expression_work::Bank scalar_bank,ref mut record_work::Declaration child_record,
+    ref mut body_work::State control_cursor,ref usize[] record_widths,ref mut metadata_budget::State meter,
+    usize deadline,ref mut usize fuel){
+    if(pending.active && !pending.cursor.done){
+        if(pending.cursor.request==0 && !value_work::prepaid_pattern_check(ref pending.cursor)){
+            discard metadata_budget::visit(fuel,deadline,s.begin)?;
+        }
+        return advance_conditional_children(source,s,p,signatures,flow,pending,child,scalar_bank,
+            child_record,control_cursor,record_widths,meter,deadline,fuel);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    let expression_work::Frame frame=expression_work::current(ref semantic.expression);
+    var locals::Table active=locals::empty();
+    discard expression_work::environment_into(ref semantic.expression,bank,ref mut active)?;
+    if(!pending.active){
+        pending.cursor=value_work::begin(ref active,frame.depth,frame.at,frame.operation);
+        pending.join=joins::empty(frame.context,false);
+        pending.active=true;
+        return .ok(false);
+    }
+    let usize at=pending.cursor.frames[0].at;
+    if(value_work::prepared(ref pending.cursor)?){return .err(errors::make(3,at));}
+    let usize joined=joins::finish(p,ref pending.join,at)?;
+    let usize value=finish_conditional_operand(source,s,p,ref active,signatures,joined,at,frame.depth,frame.operation,frame.at,flow)?;
+    discard expression_work::resume_scalar_conditional(ref mut semantic.expression,bank,*s,value,frame.operation)?;
+    if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
+    pending.active=false;
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,
     ref mut ConditionalArgument pending,ref mut semantic_work::State child,
@@ -6336,6 +6380,15 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         advance_conditional_argument(source,token,ref mut code.body,ref scan.result,flow,bank,ref mut progress.semantic,
             conditional,conditional_child,conditional_bank,conditional_record,conditional_control,ref record_widths,meter,deadline)
+    }else if(expression_work::scalar_conditional_pending(ref progress.semantic.expression)){
+        let usize[32] record_widths=progress.records.layout.plan.bytes;
+        let bool post=cursor.request==8 || cursor.request==9;
+        var lexer::State position=if(post){progress.replay.token}else{*token};
+        let Result<bool,errors::Error> result=advance_captured_scalar_condition(source,ref mut position,ref mut code.body,
+            ref scan.result,flow,bank,ref mut progress.semantic,conditional,conditional_child,conditional_bank,
+            conditional_record,conditional_control,ref record_widths,meter,deadline,fuel);
+        if(post){progress.replay.token=position;}else{*token=position;}
+        result
     }else if(record.child_phase==12 || expression_work::record_conditional_pending(ref progress.semantic.expression)){
         let usize[32] record_widths=progress.records.layout.plan.bytes;
         let bool post=cursor.request==8 || cursor.request==9;
