@@ -12,6 +12,8 @@ import subprocess
 import sys
 from tempfile import mkdtemp
 
+from cli_package import checked_release_source
+
 preview = import_module('build-embed-preview')
 ROOT = preview.ROOT
 TARGET = 'x86_64-linux-gnu'
@@ -74,6 +76,7 @@ def main():
     parser.add_argument('--fairyc-repository', type=Path)
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     parser.add_argument('--profile', choices=['development', 'optimized'], default='optimized')
+    parser.add_argument('--release-source', action='store_true', help='record the clean source revision')
     args = parser.parse_args()
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         parser.error('Linux AMD64 is required')
@@ -82,6 +85,7 @@ def main():
     compiler = args.compiler.resolve()
     if digest(compiler) != toolchain['platforms']['linux/amd64']['sha256']:
         raise RuntimeError('Fairy C compiler differs from the pinned Linux toolchain')
+    release = checked_release_source(ROOT, 'linux/amd64') if args.release_source else {}
     repository = (args.fairyc_repository or ROOT / toolchain['source']['localRepository']).resolve()
     revision = contract['compilerRevision']
     (ROOT / 'build').mkdir(exist_ok=True)
@@ -116,7 +120,11 @@ def main():
     (sdk / 'libbrownie.so').symlink_to(library.name)
     package_examples(sdk)
     verify_sdk(args.cc, work, sdk)
+    if release and release != checked_release_source(ROOT, 'linux/amd64'):
+        raise RuntimeError('Linux SDK source changed during the build')
     preview.write(sdk / 'receipt.json', json.dumps({
+        **({'release': release, 'cc': subprocess.check_output([args.cc, '--version'], text=True,
+                                                               timeout=15).splitlines()[0]} if release else {}),
         'target': TARGET, 'profile': args.profile, 'abiRevision': 2, 'compilerRevision': revision,
         'compilerSha256': digest(compiler), 'librarySha256': digest(library),
         'headerSha256': digest(header),

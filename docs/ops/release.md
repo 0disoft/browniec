@@ -67,8 +67,9 @@ python3 -B tools/package-cli.py --build --output-dir dist
 ```
 
 `--compiler PATH` selects another installation of the same pinned compiler.
+On Linux, `--linux-cc clang` selects the explicit optimized Clang backend.
 The ZIP contains one native executable, the answer and order-ledger examples,
-the shipping-rule source and CSV, and `SHA256SUMS.txt`. `BUILD-INFO.json`
+the shipping-rule source and CSV, the licensing files, and `SHA256SUMS.txt`. `BUILD-INFO.json`
 records the Brownie version and Git commit, target, locked release command,
 executable and lock hashes, Fairy C version/revision and compiler hash, and
 SDK identity. It is the machine-readable artifact identity. The existing CLI
@@ -95,6 +96,36 @@ for the filesystem and kernel dependencies of project modes.
 Before promotion, use the recorded checksum to select the exact executable
 and exercise its examples on the target runtime. Record the OS and native
 runtime version with the result. Publishing is a separate promotion step.
+
+## v0.4.0 SDK release candidates
+
+Check out the same clean source commit used for the CLI candidates. For Windows,
+assemble from the checksummed Windows CLI ZIP and the optimized build receipt.
+
+```powershell
+python -B tools/build-embed-preview.py --profile optimized --release-source
+python -B tools/package-windows.py --cli-archive CLI_ZIP --sha256 CLI_DIGEST --embed PROFILE_DIR --sdk --output SDK_ZIP
+python -B tools/package-windows.py --verify SDK_ZIP --sha256 SDK_DIGEST
+```
+
+The optimized profile directory is under the artifacts directory printed by the
+builder. `embed/SDK-BUILD-INFO.json` records the source, toolchain, and header,
+DLL, import-library and bundled CLI digests. The verifier also accepts the
+previous SDK archive layout for old/new consumer comparisons.
+
+On Linux, `SDK_DIR` is the `sdk` subdirectory printed by the builder.
+
+```sh
+python3 -B tools/build-linux-c-sdk.py --release-source --fairyc-repository ../fairyc
+python3 -B tools/package-linux-c-sdk.py --sdk SDK_DIR --output SDK_TAR_GZ
+python3 -B tools/package-linux-c-sdk.py --verify SDK_TAR_GZ --sha256 SDK_DIGEST
+```
+
+Linux assembly is repeatable for the same SDK build. The tarball preserves the
+linker symlink and includes the receipt, licensing files, examples, and file
+checksums. Both SDK verifiers link and run the extracted examples with a native
+C compiler. Using the package at runtime only requires the OS support described
+above and a built host client.
 
 ## Local Windows candidate with optional embedding preview
 

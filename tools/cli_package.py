@@ -1,13 +1,18 @@
 """Archive and process helpers shared by the native CLI packaging tools."""
 
 import hashlib
+import json
 import os
 from pathlib import Path
+import re
 import struct
+import subprocess
+import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 
 CHECKSUMS = "SHA256SUMS.txt"
+LEGAL_FILES = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
 
 
 def sha256(data):
@@ -28,6 +33,48 @@ def require_windows_x64(data, *, dll=False):
 
 def checksums(files):
     return "".join(f"{sha256(data)}  {name}\n" for name, data in sorted(files.items())).encode("ascii")
+
+
+def json_bytes(value):
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("ascii")
+
+
+def release_identity(source, commit, target):
+    pin = json.loads((source / "toolchain.json").read_bytes())
+    return {
+        "commit": commit,
+        "version": tomllib.loads((source / "fairy.toml").read_text(encoding="utf-8"))["package"]["version"],
+        "target": target,
+        "lockSha256": sha256((source / "fairy.lock").read_bytes()),
+        "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},
+        "sdk": pin["sdk"],
+    }
+
+
+def checked_release_source(source, target):
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=source, text=True).strip()
+
+    if git("status", "--porcelain", "--untracked-files=normal"):
+        raise ValueError("The SDK release requires a clean Git checkout")
+    return release_identity(source, git("rev-parse", "HEAD"), target)
+
+
+def require_digest(value):
+    if not isinstance(value, str) or not re.fullmatch(r"[a-f0-9]{64}", value):
+        raise ValueError("Expected a lowercase SHA-256 digest")
+
+
+def require_identity(info, target):
+    if info["target"] != target or not re.fullmatch(r"[a-f0-9]{40}", info["commit"]):
+        raise ValueError("Unexpected release target or source commit")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", info["version"]):
+        raise ValueError("Expected a final Brownie C release version")
+    sdk_digest = info["sdk"]["sourceDigest"]
+    if not sdk_digest.startswith("fysrc1-sha256-"):
+        raise ValueError("Unexpected Fairy SDK digest format")
+    for value in (info["lockSha256"], info["compiler"]["sha256"], sdk_digest.removeprefix("fysrc1-sha256-")):
+        require_digest(value)
 
 
 def write_archive(archive, files, executable=None):

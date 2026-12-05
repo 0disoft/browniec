@@ -12,7 +12,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from cli_package import CHECKSUMS, checksums, require_windows_x64, runtime_environment, sha256, write_archive
+from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, json_bytes, require_digest,
+                         require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,6 +24,9 @@ EMBED_FILES = {"embed/brownie-preview.dll", "embed/brownie-preview.lib",
 SDK_FIXTURES = ("policy-output.json", "run-output.json", "policy-host.json", "run-host.json")
 SDK_FILES = {"embed/README.md", "embed/examples/sdk-host.c",
              *(f"embed/examples/{name}" for name in SDK_FIXTURES)}
+SDK_INFO = "embed/SDK-BUILD-INFO.json"
+RELEASE_FILES = CLI_FILES | EMBED_FILES | SDK_FILES | LEGAL_FILES | {SDK_INFO}
+SDK_SCHEMA = "browniec.windows-sdk-artifact/v1"
 
 
 def unpack_verified(archive, destination, expected_embed):
@@ -30,7 +34,7 @@ def unpack_verified(archive, destination, expected_embed):
         members = bundle.namelist()
         names = set(members) - {CHECKSUMS}
         if (len(members) != len(names) + 1 or CHECKSUMS not in members or
-                names not in (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES)):
+                names not in (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES, RELEASE_FILES)):
             raise ValueError("Unexpected Windows candidate ZIP entries")
         files = {name: bundle.read(name) for name in names}
         if checksums(files) != bundle.read(CHECKSUMS):
@@ -39,6 +43,14 @@ def unpack_verified(archive, destination, expected_embed):
     embedded = names & EMBED_FILES
     if embedded:
         require_windows_x64(files["embed/brownie-preview.dll"], dll=True)
+    if SDK_INFO in files:
+        info = json.loads(files[SDK_INFO])
+        require_identity(info, "windows/amd64")
+        require_digest(info["cliArchiveSha256"])
+        hashes = {name: sha256(files[name]) for name in sorted(EMBED_FILES | {"browniec.exe"})}
+        if (info["schema"] != SDK_SCHEMA or info["abiRevision"] != 2 or info["profile"] != "optimized"
+                or info["binarySha256"] != hashes):
+            raise ValueError("Windows SDK build information does not match the archive")
     if any(files.get(name) != data for name, data in expected_embed.items()):
         raise ValueError("Packaged embedding payload does not match the selected build")
     for name, data in files.items():
@@ -113,6 +125,25 @@ def sdk_files(profile):
     }
 
 
+def release_files(cli_archive, digest, profile, embed):
+    cli = import_module("package-cli")
+    snapshot = cli_archive.read_bytes()
+    if sha256(snapshot) != digest:
+        raise ValueError("Windows CLI archive differs from the expected SHA-256")
+    files, info = cli.read_verified(snapshot, "windows", "browniec.exe")
+    source = checked_release_source(ROOT, "windows/amd64")
+    receipt = json.loads((profile.parent / "receipt.json").read_bytes())
+    if (info["schema"] != cli.SCHEMA or any(info[key] != value for key, value in source.items())
+            or receipt.get("release") != source or profile.name != "optimized"
+            or receipt["compilerSha256"] != source["compiler"]["sha256"]):
+        raise ValueError("Windows CLI and optimized SDK must come from the same clean release source")
+    hashes = {name: sha256(data) for name, data in embed.items() if name in EMBED_FILES}
+    hashes["browniec.exe"] = info["executableSha256"]
+    metadata = {**source, "schema": SDK_SCHEMA, "abiRevision": 2, "profile": profile.name,
+                "cliArchiveSha256": digest, "binarySha256": hashes}
+    return {**{name: files[name] for name in CLI_FILES | LEGAL_FILES}, **embed, SDK_INFO: json_bytes(metadata)}
+
+
 def smoke_sdk(directory):
     native = import_module("verify-runtime-store-probe")
     cl, env, _ = native.native_environment(subprocess.check_output)
@@ -138,17 +169,12 @@ def verify_candidate(archive, destination, profile, expected_embed):
     smoke(destination)
     if profile:
         smoke_embed(profile, destination / "embed")
-    if SDK_FILES <= expected_embed.keys():
+    if SDK_FILES <= expected_embed.keys() or (destination / SDK_INFO).is_file():
         smoke_sdk(destination / "embed")
     return embedded
 
 
-def assemble(exe, output, profile, expected_embed):
-    files = {
-        "browniec.exe": exe.read_bytes(),
-        "examples/answer.brc": (ROOT / "examples/answer.brc").read_bytes(),
-        **expected_embed,
-    }
+def assemble(files, output, profile, expected_embed):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix="browniec-candidate-", dir=output.parent) as temporary:
         directory = Path(temporary)
@@ -172,6 +198,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--exe", type=Path, help="assemble a ZIP from a local executable")
+    source.add_argument("--cli-archive", type=Path, help="assemble a release SDK ZIP from a verified CLI ZIP")
     source.add_argument("--verify", type=Path, metavar="ZIP", help="verify an existing ZIP")
     parser.add_argument("--output", type=Path, help="destination for assembly")
     parser.add_argument("--sha256", help="expected ZIP SHA-256 for verification")
@@ -183,13 +210,16 @@ def main():
         parser.error("Windows is required to verify the candidate")
     if args.sdk and not args.embed:
         parser.error("--sdk requires --embed")
+    if args.cli_archive and (not args.sdk or not args.output
+                             or not re.fullmatch("[0-9a-fA-F]{64}", args.sha256 or "")):
+        parser.error("--cli-archive requires --sha256, --sdk, --embed and --output")
     if args.verify:
         if args.output or not re.fullmatch("[0-9a-fA-F]{64}", args.sha256 or ""):
             parser.error("--verify requires --sha256 with 64 hex digits and takes no --output")
         archive = args.verify.resolve(strict=True)
         digest = args.sha256.lower()
     else:
-        if not args.output or args.sha256:
+        if args.exe and (not args.output or args.sha256):
             parser.error("--exe requires --output and takes no --sha256")
         archive = args.output.absolute()
         if archive.exists():
@@ -200,7 +230,11 @@ def main():
     if args.verify:
         embedded = verify_existing(archive, digest, args.embed, expected_embed)
     else:
-        digest, embedded = assemble(args.exe, archive, args.embed, expected_embed)
+        files = (release_files(args.cli_archive, args.sha256.lower(), args.embed, expected_embed)
+                 if args.cli_archive else {"browniec.exe": args.exe.read_bytes(),
+                                           "examples/answer.brc": (ROOT / "examples/answer.brc").read_bytes(),
+                                           **expected_embed})
+        digest, embedded = assemble(files, archive, args.embed, expected_embed)
     print("PASS Windows CLI candidate: check and run (77), exit 0, empty stderr")
     if args.embed:
         print("PASS Windows embedding candidate: extracted DLL passed its C host")

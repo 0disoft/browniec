@@ -11,6 +11,7 @@ import shutil
 import subprocess
 from tempfile import mkdtemp
 
+from cli_package import checked_release_source
 from runtime_engine_transport import bindings_header, project_layouts
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +77,7 @@ def prepare_registry(compiler, out, target=WINDOWS_TARGET):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'optimized', 'all'], default='all')
+    parser.add_argument('--release-source', action='store_true', help='record the clean source revision')
     args = parser.parse_args()
     if os.name != 'nt' or {key.upper() for key in os.environ} & {'CL', '_CL_', 'LINK'}:
         raise RuntimeError('Windows x64 and the default MSVC compiler/linker environment are required')
@@ -85,6 +87,7 @@ def main():
     digest = hashlib.sha256(compiler.read_bytes()).hexdigest()
     if digest != contract['compilerSha256'] or digest != toolchain['platforms']['windows/amd64']['sha256']:
         raise RuntimeError('Pinned Fairy compiler differs from the Engine transport contract')
+    release = checked_release_source(ROOT, 'windows/amd64') if args.release_source else {}
     out = Path(mkdtemp(prefix='embed-preview-', dir=ROOT / 'build'))
     print(f'Artifacts: {out}', flush=True)
     headers = out / 'include'
@@ -174,7 +177,10 @@ def main():
             subprocess.run([process_host, *args], cwd=folder, check=True, timeout=30)
         results[profile] = hashlib.sha256(dll.read_bytes()).hexdigest()
         library_hashes[profile] = hashlib.sha256((folder / 'brownie-preview.lib').read_bytes()).hexdigest()
+    if release and release != checked_release_source(ROOT, 'windows/amd64'):
+        raise RuntimeError('Windows SDK source changed during the build')
     write(out / 'receipt.json', json.dumps({
+        **({'release': release} if release else {}),
         'compilerSha256': digest,
         'dllSha256': results,
         'importLibrarySha256': library_hashes,

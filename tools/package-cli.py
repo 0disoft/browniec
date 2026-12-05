@@ -10,15 +10,16 @@ import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import tomllib
 from zipfile import ZipFile
 
-from cli_package import CHECKSUMS, checksums, require_windows_x64, runtime_environment, sha256, write_archive
+from cli_package import (CHECKSUMS, LEGAL_FILES, checksums, json_bytes, release_identity,
+                         require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
 
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_INFO = "BUILD-INFO.json"
-SCHEMA = "browniec.cli-artifact/v1"
+LEGACY_SCHEMA = "browniec.cli-artifact/v1"
+SCHEMA = "browniec.cli-artifact/v2"
 BUILD = ("build", "--release", "--locked")
 EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
 SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
@@ -35,24 +36,21 @@ def require_native_image(data, system):
         raise ValueError("Expected a Linux AMD64 executable")
 
 
-def build(source, compiler, target, exe_name):
-    pin = json.loads((source / "toolchain.json").read_bytes())
+def build_command(linux_cc):
+    if linux_cc is None:
+        return BUILD
+    return ("experimental", "build-workspace", "--target", "x86_64-linux-gnu", "--cc", linux_cc,
+            "--profile", "optimized", "--output", "build/browniec", "--locked")
+
+
+def build(source, compiler, info, exe_name, command):
     compiler_hash = sha256(compiler.read_bytes())
-    if compiler_hash != pin["platforms"][target]["sha256"]:
-        raise ValueError(f"Fairy C compiler does not match the pin for {target}")
-    lock = (source / "fairy.lock").read_bytes()
-    subprocess.run([compiler, *BUILD], cwd=source, check=True, stdout=sys.stderr, timeout=900)
-    if (source / "fairy.lock").read_bytes() != lock:
+    if compiler_hash != info["compiler"]["sha256"]:
+        raise ValueError(f"Fairy C compiler does not match the pin for {info['target']}")
+    subprocess.run([compiler, *command], cwd=source, check=True, stdout=sys.stderr, timeout=900)
+    if sha256((source / "fairy.lock").read_bytes()) != info["lockSha256"]:
         raise ValueError("Locked build modified fairy.lock")
-    return {
-        "version": tomllib.loads((source / "fairy.toml").read_text(encoding="utf-8"))["package"]["version"],
-        "build": list(BUILD),
-        "target": target,
-        "executableSha256": sha256((source / "build" / exe_name).read_bytes()),
-        "lockSha256": sha256(lock),
-        "compiler": {**pin["compiler"], "sha256": compiler_hash},
-        "sdk": pin["sdk"],
-    }
+    info.update(build=list(command), executableSha256=sha256((source / "build" / exe_name).read_bytes()))
 
 
 def smoke(directory, exe_name):
@@ -81,10 +79,19 @@ def smoke(directory, exe_name):
         raise ValueError("Packaged test-i32 unexpectedly wrote stdout")
 
 
-def verify(snapshot, directory, system, exe_name):
+def read_verified(snapshot, system, exe_name):
     names = {exe_name, BUILD_INFO, *EXAMPLES}
     with ZipFile(BytesIO(snapshot)) as archive:
         entries = archive.namelist()
+        info = json.loads(archive.read(BUILD_INFO))
+        commands = [list(BUILD)]
+        if info["schema"] == SCHEMA:
+            names |= LEGAL_FILES
+            require_identity(info, f"{system}/amd64")
+            if system == "linux":
+                commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
+        elif info["schema"] != LEGACY_SCHEMA:
+            raise ValueError("Unknown CLI archive schema")
         if len(entries) != len(names) + 1 or set(entries) != names | {CHECKSUMS}:
             raise ValueError("Unexpected CLI ZIP entries")
         files = {name: archive.read(name) for name in names}
@@ -92,11 +99,15 @@ def verify(snapshot, directory, system, exe_name):
             raise ValueError("CLI ZIP file checksum mismatch")
         if system == "linux" and archive.getinfo(exe_name).external_attr >> 16 != 0o100755:
             raise ValueError("CLI ZIP does not record the executable mode")
-    info = json.loads(files[BUILD_INFO])
-    if (info["schema"] != SCHEMA or info["target"] != f"{system}/amd64" or info["build"] != list(BUILD)
+    if (info["target"] != f"{system}/amd64" or info["build"] not in commands
             or info["executableSha256"] != sha256(files[exe_name])):
         raise ValueError("CLI ZIP build information does not match the candidate")
     require_native_image(files[exe_name], system)
+    return files, info
+
+
+def verify(snapshot, directory, system, exe_name):
+    files, info = read_verified(snapshot, system, exe_name)
     for name, data in files.items():
         path = directory / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -107,7 +118,7 @@ def verify(snapshot, directory, system, exe_name):
     return info
 
 
-def assemble(directory, compiler, revision, system, exe_name):
+def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     commit = subprocess.check_output(["git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"],
                                      cwd=ROOT, text=True).strip()
     source_archive = directory / "source.zip"
@@ -115,10 +126,15 @@ def assemble(directory, compiler, revision, system, exe_name):
     source = directory / "source"
     with ZipFile(source_archive) as archive:
         archive.extractall(source)
-    info = {"schema": SCHEMA, "commit": commit, **build(source, compiler, f"{system}/amd64", exe_name)}
-    files = {name: (source / name).read_bytes() for name in EXAMPLES}
+    legal = {name for name in LEGAL_FILES if (source / name).is_file()}
+    if legal != LEGAL_FILES and (legal or linux_cc):
+        raise ValueError("The selected source is missing release licensing files")
+    schema = SCHEMA if legal else LEGACY_SCHEMA
+    info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
+    files = {name: (source / name).read_bytes() for name in EXAMPLES | legal}
+    build(source, compiler, info, exe_name, build_command(linux_cc))
     files[exe_name] = (source / "build" / exe_name).read_bytes()
-    files[BUILD_INFO] = (json.dumps(info, indent=2, sort_keys=True) + "\n").encode("ascii")
+    files[BUILD_INFO] = json_bytes(info)
     candidate = directory / "candidate.zip"
     write_archive(candidate, {**files, CHECKSUMS: checksums(files)}, exe_name if system == "linux" else None)
     return candidate.read_bytes()
@@ -132,6 +148,7 @@ def main():
     parser.add_argument("--compiler", type=Path, help="override the compiler path, still checked against the pin")
     parser.add_argument("--commit", help="source Git commit or ref (default: HEAD)")
     parser.add_argument("--output-dir", type=Path, help="local candidate destination (default: dist)")
+    parser.add_argument("--linux-cc", choices=("gcc", "clang"), help="select the native Linux backend")
     parser.add_argument("--sha256", help="expected archive checksum when verifying")
     args = parser.parse_args()
     if sys.platform not in SYSTEMS or platform.machine().lower() not in ("amd64", "x86_64"):
@@ -140,13 +157,16 @@ def main():
         parser.error("--verify requires --sha256 and takes no build options")
     if args.build and args.sha256:
         parser.error("--sha256 is only used with --verify")
+    if args.linux_cc and (not args.build or sys.platform != "linux"):
+        parser.error("--linux-cc requires --build on Linux")
 
     system, exe_name, compiler_name = SYSTEMS[sys.platform]
     with TemporaryDirectory(prefix="browniec-release-") as temporary:
         directory = Path(temporary)
         if args.build:
             compiler = args.compiler or ROOT / "build" / "toolchain" / compiler_name
-            snapshot = assemble(directory, compiler.resolve(strict=True), args.commit or "HEAD", system, exe_name)
+            snapshot = assemble(directory, compiler.resolve(strict=True), args.commit or "HEAD", system, exe_name,
+                                args.linux_cc)
         else:
             snapshot = args.verify.read_bytes()
             if sha256(snapshot) != args.sha256.lower():

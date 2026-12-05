@@ -1,0 +1,140 @@
+"""Assemble or verify a Linux AMD64 C SDK release archive."""
+
+import argparse
+from gzip import GzipFile
+from importlib import import_module
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+import platform
+import struct
+import tarfile
+from tempfile import TemporaryDirectory
+
+from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums,
+                         require_digest, require_identity, sha256)
+
+
+builder = import_module("build-linux-c-sdk")
+LIBRARY = "libbrownie.so.2"
+LINK = "libbrownie.so"
+HEADER = "include/brownie.h"
+README = "README.md"
+RECEIPT = "receipt.json"
+SDK_FILES = {LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
+    "sdk-host.c", "policy-output.json", "run-output.json", "policy-host.json", "run-host.json"))}
+FILES = SDK_FILES | LEGAL_FILES | {README}
+
+
+def require_receipt(files):
+    receipt = json.loads(files[RECEIPT])
+    release = receipt["release"]
+    require_identity(release, "linux/amd64")
+    if (receipt["target"] != builder.TARGET or receipt["profile"] != "optimized" or receipt["abiRevision"] != 2
+            or receipt["compilerSha256"] != release["compiler"]["sha256"]
+            or receipt["compilerRevision"] != release["compiler"]["revision"]
+            or receipt["librarySha256"] != sha256(files[LIBRARY])
+            or receipt["headerSha256"] != sha256(files[HEADER])):
+        raise ValueError("Linux SDK build receipt does not match the archive")
+    elf = files[LIBRARY]
+    if len(elf) < 64 or elf[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", elf, 16) != (3, 62):
+        raise ValueError("Expected a Linux AMD64 shared object")
+    return release
+
+
+def assemble(sdk):
+    if (sdk / LINK).readlink() != Path(LIBRARY):
+        raise ValueError("Unexpected Linux SDK link target")
+    files = {name: (sdk / name).read_bytes() for name in SDK_FILES}
+    files.update({name: (builder.ROOT / name).read_bytes() for name in LEGAL_FILES})
+    files[README] = (builder.ROOT / "docs/embedding/linux-sdk-package.md").read_bytes()
+    if require_receipt(files) != checked_release_source(builder.ROOT, "linux/amd64"):
+        raise ValueError("Linux SDK must come from the selected clean release source")
+    files[CHECKSUMS] = checksums(files)
+    output = BytesIO()
+    with GzipFile(fileobj=output, mode="wb", mtime=0) as compressed:
+        with tarfile.open(fileobj=compressed, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+            for name in sorted(files):
+                member = tarfile.TarInfo(name)
+                member.mode = 0o644
+                member.size = len(files[name])
+                archive.addfile(member, BytesIO(files[name]))
+            link = tarfile.TarInfo(LINK)
+            link.type = tarfile.SYMTYPE
+            link.linkname = LIBRARY
+            link.mode = 0o777
+            archive.addfile(link)
+    return output.getvalue()
+
+
+def extract(snapshot, installed):
+    with tarfile.open(fileobj=BytesIO(snapshot), mode="r:gz") as archive:
+        members = archive.getmembers()
+        names = FILES | {CHECKSUMS, LINK}
+        if len(members) != len(names) or {member.name for member in members} != names:
+            raise ValueError("Unexpected Linux SDK archive entries")
+        files = {}
+        for member in members:
+            if member.name == LINK:
+                if not member.issym() or member.linkname != LIBRARY:
+                    raise ValueError("Unexpected Linux SDK link target")
+            else:
+                if member.type != tarfile.REGTYPE or member.mode != 0o644:
+                    raise ValueError(f"Unexpected Linux SDK file type or mode: {member.name}")
+                with archive.extractfile(member) as stream:
+                    files[member.name] = stream.read()
+    if files.pop(CHECKSUMS) != checksums(files):
+        raise ValueError("Linux SDK file checksum mismatch")
+    require_receipt(files)
+    for name, data in files.items():
+        path = installed / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    (installed / LINK).symlink_to(LIBRARY)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--sdk", type=Path, help="SDK directory from a --release-source build")
+    mode.add_argument("--verify", type=Path, metavar="TAR.GZ")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--sha256")
+    parser.add_argument("--cc", default=os.environ.get("CC", "cc"), help="C compiler for extracted SDK smoke tests")
+    args = parser.parse_args()
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        parser.error("Linux AMD64 is required")
+    if args.verify:
+        if args.output or not args.sha256:
+            parser.error("--verify requires --sha256 and takes no --output")
+        digest = args.sha256.lower()
+        require_digest(digest)
+        snapshot = args.verify.read_bytes()
+        if sha256(snapshot) != digest:
+            raise ValueError("Linux SDK archive differs from the expected SHA-256")
+    else:
+        if not args.output or args.sha256 or args.output.exists():
+            parser.error("--sdk requires a new --output and takes no --sha256")
+        snapshot = assemble(args.sdk)
+
+    with TemporaryDirectory(prefix="browniec-linux-sdk-") as temporary:
+        work = Path(temporary)
+        installed = work / "sdk"
+        extract(snapshot, installed)
+        builder.verify_sdk(args.cc, work, installed)
+    destination = args.verify or args.output
+    if args.sdk:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        stream = destination.open("xb")
+        try:
+            with stream:
+                stream.write(snapshot)
+        except BaseException:
+            destination.unlink(missing_ok=True)
+            raise
+    print(f"{sha256(snapshot)}  {destination}")
+
+
+if __name__ == "__main__":
+    main()
