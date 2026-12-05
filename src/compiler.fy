@@ -1594,7 +1594,8 @@ fn Result<usize,errors::Error> complete_expression_operand(ref u8[] source,ref m
 fn Result<usize,errors::Error> complete_module_operand(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result_type,
     usize structure,ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut expression_work::State w,usize deadline,ref mut usize fuel){
-    if(bank.step_conditionals && !signatures.scalar_host_calls && w.request==1 && arm_syntax::operand_kind(source,s)!=0){
+    if(bank.step_conditionals && !signatures.scalar_host_calls && w.request==1 &&
+        (bank.route.lane==5 || arm_syntax::operand_kind(source,s)!=0)){
         expression_work::defer_scalar_conditional(w);
     }
     if(expression_work::conditional_pending(w) || expression_work::record_conditional_pending(w) ||
@@ -5288,13 +5289,14 @@ pub struct ConditionalArgument {
     value_work::State cursor; joins::Join join; bool active; bool scalar_active;
     bool semantic_active; ScalarStore store; record_path::State field_path;
     record_expressions::Value record_rhs; bool control_active;
+    usize operand_at; usize operand_groups; usize operand_left; u8 operand_phase;
 }
 
 pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
     return ConditionalArgument{.cursor=value_work::begin(names,0,0,0),.join=joins::empty(0,false),.active=false,.scalar_active=false,.semantic_active=false,
         .store=ScalarStore{.slot=0,.at=0,.operation_at=0,.operation=0,.tag=0},.field_path=record_path::begin_path(0,0),
         .record_rhs=record_expressions::Value{.id=16,.owned=false,.record=0,.ordinal=0,.tag=0,.slots=[0;16],.depth=0},
-        .control_active=false};
+        .control_active=false,.operand_at=0,.operand_groups=0,.operand_left=0,.operand_phase=0};
 }
 
 fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref mut lexer::State s,
@@ -5337,7 +5339,11 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
     ref mut semantic_work::State child,ref mut expression_work::Bank scalar_bank,ref mut record_work::Declaration child_record,
     ref mut body_work::State control_cursor,ref usize[] record_widths,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
-    if(pending.active && !pending.cursor.done){
+    if(pending.active && (pending.operand_phase==1 && (pending.cursor.lexing || s.kind==40) ||
+        pending.operand_phase==3 && (pending.cursor.lexing || pending.operand_left!=0))){
+        return advance_scalar_condition_groups(source,s,signatures,ref semantic.expression,pending,meter,deadline,fuel);
+    }
+    if(pending.active && pending.operand_phase==2 && !pending.cursor.done){
         if(pending.cursor.request==0 && !value_work::prepaid_pattern_check(ref pending.cursor)){
             discard metadata_budget::visit(fuel,deadline,s.begin)?;
         }
@@ -5346,21 +5352,65 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
     }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
     let expression_work::Frame frame=expression_work::current(ref semantic.expression);
+    if(!pending.active){
+        pending.operand_at=s.begin;
+        pending.operand_groups=0;
+        pending.operand_phase=1;
+        pending.active=true;
+        if(s.kind==40){pending.cursor.lexing=false;return .ok(false);}
+    }
     var locals::Table active=locals::snapshot(names);
     if(frame.environment!=34){discard expression_work::environment_into(ref semantic.expression,bank,ref mut active)?;}
-    if(!pending.active){
-        pending.cursor=value_work::begin(ref active,frame.depth,frame.at,frame.operation);
+    let usize depth=frame.depth+pending.operand_groups;
+    if(pending.operand_phase==1){
+        pending.cursor=value_work::begin(ref active,depth,frame.at,frame.operation);
         pending.join=joins::empty(frame.context,false);
-        pending.active=true;
+        pending.operand_phase=2;
         return .ok(false);
     }
-    let usize at=pending.cursor.frames[0].at;
-    if(value_work::prepared(ref pending.cursor)?){return .err(errors::make(3,at));}
-    let usize joined=joins::finish(p,ref pending.join,at)?;
-    let usize value=finish_conditional_operand(source,s,p,ref active,signatures,joined,at,frame.depth,frame.operation,frame.at,flow)?;
+    let usize at=pending.operand_at;
+    if(pending.operand_phase==2){
+        if(value_work::prepared(ref pending.cursor)?){return .err(errors::make(3,at));}
+        let usize joined=joins::finish(p,ref pending.join,at)?;
+        pending.cursor.value=joined;
+        if(pending.operand_groups!=0){
+            pending.operand_left=pending.operand_groups;
+            pending.operand_phase=3;
+            return .ok(false);
+        }
+    }
+    let usize joined=pending.cursor.value;
+    let usize value=finish_conditional_operand(source,s,p,ref active,signatures,joined,at,depth,frame.operation,frame.at,flow)?;
     discard expression_work::resume_scalar_conditional(ref mut semantic.expression,bank,*s,value,frame.operation)?;
     if(semantic.request==1){discard semantic_work::continue_operand(semantic)?;}
     pending.active=false;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_scalar_condition_groups(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table signatures,ref expression_work::State operand,ref mut ConditionalArgument pending,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(pending.cursor.lexing){
+        discard metadata_budget::visit(fuel,deadline,s.begin)?;
+        switch(lexer_work::advance(source,ref mut pending.cursor.token,meter)){
+            case .err(e):{*s=lexer_work::observed(ref pending.cursor.token);return .err(e);}
+            case .ok(done):{if(done){*s=lexer_work::prepared(ref pending.cursor.token)?;pending.cursor.lexing=false;}}
+        };
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    if(pending.operand_phase==1){
+        let usize depth=expression_work::current(operand).depth;
+        if(depth>signatures.semantic_depth || pending.operand_groups>=signatures.semantic_depth-depth){
+            return .err(errors::make(4,s.begin));
+        }
+        pending.operand_groups+=1;
+    }else{
+        if(s.kind!=41){return .err(errors::make(2,s.begin));}
+        pending.operand_left-=1;
+    }
+    pending.cursor.token=lexer_work::begin(*s);
+    pending.cursor.lexing=true;
     return .ok(false);
 }
 

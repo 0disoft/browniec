@@ -1884,9 +1884,9 @@ to 1,024 bytes and cover cancellation and expiry with no Program published.
 
 ### Private dispatch costs
 
-`compiler.fy::advance_module_scalar_condition` resumes direct `if` and
-`switch` operands through the shared conditional cursor, both in the enclosing
-body and in captured calls. The Pratt frame, bindings, source position and
+`compiler.fy::advance_module_scalar_condition` resumes `if` and `switch`
+operands through the shared conditional cursor, both in the enclosing body and
+in captured calls. The Pratt frame, bindings, source position and
 candidate IR stay pinned until the join is complete. `complete_module_operand`
 parks the expression and `expression_source_work.fy::resume_scalar_conditional`
 returns the result to the same Pratt tail. Existing conditional and token
@@ -1898,9 +1898,7 @@ array and record results and intervening mutations in `switch` arms. Both
 still return 77. The Engine probe observed 657 advances inside the new
 continuation with zero SDK allocation bytes. Across all body fixtures the
 greatest observed single-dispatch allocation request total fell from 1,792,640
-to 334,592 bytes. Grouped operand and projection fallbacks, synchronous children
-inside the conditional driver, and other legacy statements still need separate
-work bounds. The captured operand receipt is
+to 334,592 bytes at that checkpoint. The captured operand receipt is
 `build/runtime-engine/20261205T220823245737Z/receipt.json`.
 
 `advance_module_bodies` also uses the staged declaration, return, assignment,
@@ -1926,6 +1924,22 @@ requests, the first conditional level and its 32-slot directory. Each profile
 exercised 555,444 body calls. The combined receipt is
 `build/runtime-engine/20261205T222910786789Z/receipt.json`.
 
+`advance_scalar_condition_groups` retains the opening and closing delimiter
+counts and advances the same lexer cursor across calls. The grouped captured
+CALL regression includes a comment between opening parentheses and still
+returns 77 with the first argument captured before the arm mutates its array.
+The four cursor fields add 32 bytes to the conditional level. The current
+development and optimized fixtures each observed a maximum of 74,216 SDK
+allocation bytes per body call across 558,051 calls, including the conditional
+directory. Each profile advanced scalar conditions 1,748 times with zero SDK
+allocation. The two results are in
+`build/runtime-engine/20261205T224238626012Z/receipt.json`. Its final live-source
+guard flagged work on the following change. The staged files matched all 410
+input hashes in the receipt, and the emitted transport and isolated lock
+also matched.
+Nested scalar expressions in conditional child drivers and the array projection
+in `finish_conditional_operand` still include synchronous lowering.
+
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
 allocation requests, attempted bytes, frees, and explicit C zero and copy
@@ -1949,7 +1963,7 @@ success, cancellation, deadline expiry and injected allocation failures.
 `complete_body_child_metered` in a single phase 6 dispatch. Its synchronous
 children include `statement_staged`, `return_staged` and `expression_metered`.
 `expression_scratch` gives its `Vec` one initialized bank and the pinned SDK
-requests space for eight banks. The fixture detects that exact request size in
+requests space for eight banks. The baseline fixture detected that request in
 one phase 6 dispatch, beyond the conditional level and directory budget. The
 recursive scratch bound in `module_budgeted_compile.fy::working_bound` describes
 simultaneously live backing. Sequential temporary requests can accumulate
