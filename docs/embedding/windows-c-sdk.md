@@ -1,6 +1,6 @@
 # Brownie C SDK for Windows x64
 
-The v0.3.0 SDK ships `brownie-preview.dll`, `brownie-preview.lib` and
+The Windows SDK ships `brownie-preview.dll`, `brownie-preview.lib` and
 `include/brownie.h`. The DLL retains its existing filename. The SDK
 compatibility guarantee applies to the named ABI revision 2 exports declared in
 `brownie.h`, with natural x64 alignment and the documented calling convention.

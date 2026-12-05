@@ -3,7 +3,7 @@ title: CLI 用法与常见错误
 description: 公开 browniec 命令、退出码以及常见错误的快速排查方法。
 ---
 
-公开 CLI 每次处理一个源文件。`check` 只检查，`run` 调用 `main()`，`eval-i32` 调用 `evaluate(i32)`。`inspect` 编译并验证代码，无需运行来宾程序。
+`check` 用于验证，`run` 用于执行。两者都支持 `--project FILE`。指定 `--project-32` 可将默认 16 个源文件的上限提高到 32 个，源码总大小仍为 4096 字节。`eval-i32` 调用 `evaluate(i32)`。
 
 ## 公开命令
 
@@ -103,6 +103,6 @@ description: 公开 browniec 命令、退出码以及常见错误的快速排查
 ## 常见错误与解决方法
 
 1. <strong>在循环或数组程序中遇到 `fuel` 错误（退出码 `5`）</strong>：请记住，在 `main()` 运行之前，数组初始化就要消耗 `65,537` Fuel。请传入 `--fuel 100000` 或 `--fuel 1000000`。
-2. <strong>使用 `--isolated` 时返回 `unavailable`（退出码 `4`）</strong>：Windows 支持隔离运行使用标量、定长数组、普通记录或字节和文本视图的单文件 `check` 和 `run`。隔离准备失败或选项组合不受支持时，命令会停止。
+2. <strong>使用 `--isolated` 时返回 `unavailable`（退出码 `4`）</strong>：Windows 支持隔离运行使用标量、定长数组、普通记录或字节和文本视图的单文件 `check` 和 `run`。在 Linux 上，`run SOURCE --isolated` 支持通过 `--input FILE` 或 `--stdin` 接收字节的规则。隔离准备失败或选项组合不受支持时，命令会停止。
 3. <strong>处理较大文件时出现 `compile_limit`（退出码 `3`）</strong>：公开 CLI 的输入上限为 `4096` 个 UTF-8 字节、`1024` 个 token、`16` 个函数以及 `256` 条指令。
 4. <strong>运行时陷阱（退出码 `5`）</strong>：结合 `--json` 查看 `error.kind` 和 `byte_offset`，定位 `overflow`、`zero_divisor` 或越界 `bounds` 错误。

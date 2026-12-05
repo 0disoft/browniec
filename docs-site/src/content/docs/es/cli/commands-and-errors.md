@@ -3,7 +3,7 @@ title: Uso de la CLI y errores frecuentes
 description: Comandos públicos de browniec, códigos de salida y soluciones rápidas para los errores más habituales.
 ---
 
-La CLI pública procesa un archivo fuente a la vez. `check` verifica sin ejecutar, `run` llama a `main()` y `eval-i32` llama a `evaluate(i32)`. La inspección compila y verifica el código sin ejecutarlo.
+`check` verifica y `run` ejecuta. Ambos aceptan `--project FILE`; `--project-32` eleva el límite de 16 a 32 fuentes con el mismo presupuesto de 4096 bytes. `eval-i32` llama a `evaluate(i32)`.
 
 ## Comandos públicos
 
@@ -103,6 +103,6 @@ La tabla muestra la salida en caso de éxito. Un guion en la columna de opciones
 ## Errores frecuentes y soluciones
 
 1. **Error `fuel` (salida `5`) en bucles o arrays**: Recuerda que la inicialización de arrays cuesta `65 537` de Fuel antes de que se ejecute `main()`. Pasa `--fuel 100000` o `--fuel 1000000`.
-2. **`unavailable` (salida `4`) con `--isolated`**: Windows admite `check` y `run` para programas de un solo archivo con escalares, arrays de tamaño fijo, registros simples o vistas de bytes y texto. Los fallos de preparación y las combinaciones incompatibles detienen el comando.
+2. **`unavailable` (salida `4`) con `--isolated`**: Windows admite `check` y `run` para programas de un solo archivo con escalares, arrays de tamaño fijo, registros simples o vistas de bytes y texto. En Linux, `run SOURCE --isolated` acepta reglas de bytes con `--input FILE` o `--stdin`. Los fallos de preparación y las combinaciones incompatibles detienen el comando.
 3. **`compile_limit` (salida `3`) en archivos grandes**: La entrada de la CLI pública está limitada a `4096` bytes en UTF-8, `1024` tokens, `16` funciones y `256` instrucciones.
 4. **Trampa en tiempo de ejecución (salida `5`)**: Revisa `error.kind` y `byte_offset` con `--json` para localizar `overflow`, `zero_divisor` o `bounds` fuera de rango.

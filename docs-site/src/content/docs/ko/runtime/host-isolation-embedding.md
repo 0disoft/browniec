@@ -3,20 +3,7 @@ title: 호스트 연동·격리·임베딩 범위
 description: 공개 CLI로 지금 쓸 수 있는 것, 저장소 내부 Engine 코드에만 있는 것, 앞으로 추가될 격리·임베딩 기능을 구분해 줍니다.
 ---
 
-Brownie C 저장소 문서를 살펴보면 `Engine`, `Instance`, `Buffer`, `--isolated`, C 임베딩 ABI 같은 단어가 자주 보입니다. 이 기능들은 한꺼번에 공개되는 것이 아니라 단계별로 붙고 있어서, <strong>“지금 CLI에서 바로 써볼 수 있는가?”</strong>를 구분해서 이해하는 편이 좋습니다.
-
-## 한눈에 보는 현재 단계
-
-| 영역 | 지금 공개 CLI에서 가능한 것 | 내부 코드/테스트에만 있는 것 | 앞으로 추가될 예정 (`unavailable`) |
-| --- | --- | --- | --- |
-| 실행 방식 | 단일 `.brc` 파일 (`<= 4096`B), `fn i32 main()` | `Engine`, `Program`, `Instance`, 스텝 실행, 다중 파일 로더 | 공개 `--project` CLI 및 정책/권한 파일 |
-| 데이터 입출력 | 인자 없음 (`return_i32` 정수 반환만 가능) | `1 MiB` 입력 스냅샷, `output::emit` 바이트 출력 | CLI `--input`, `output_b64` 출력 싱크 |
-| 바이트 다루기 | 고정 배열, 평범한 `struct`, 바이트 리터럴, 슬라이스 | 동적 소유형 `Buffer` (`bytes::empty`, `bytes::copy`) | 공개 CLI에서의 `Buffer` 문법 개방 |
-| 호스트 호출 | 기본 차단 (파일·네트워크·C 호출 불가) | TLV 코덱, 요청/응답 조정기, 정책 파서 | VM 호스트 호출 브리지 및 권한 강제 |
-| OS 프로세스 격리 | Windows 단일 파일 스칼라 `check/run --isolated` (`restricted_scalar: true`) | AppContainer / Job | 격리 지원 범위 확대 (`restricted: false`) |
-| C 임베딩 API | **미제공** (`embed: false`) | `bc_get_abi_info_v2` 정보 조회 + 64슬롯 핸들 테이블 테스트 | 전체 Engine/Program/Instance C 라이브러리 (`embed: true`) |
-
-## 꼭 알아둘 두 가지
-
-1. **내부 `Engine`이나 `Buffer`는 아직 CLI로 부를 수 없습니다.** 설계와 내부 모듈 구현이 진행 중이지만, 정책 검사와 메모리 회계가 다 맞물리기 전까지는 공개 CLI에서 의도적으로 닫아 둔 상태입니다.
-2. **격리 준비에 실패하면 실행을 중단합니다.** 종료 코드 `4`(`unavailable`)가 반환되며 워커 밖에서 소스를 실행하지 않습니다.
+- **프로젝트와 입출력.** `check/run --project FILE`은 기본 16개, `--project-32`를 쓰면 최대 32개 소스를 받습니다. 바이트 규칙은 파일이나 표준 입력을 읽고, 설정을 사용하는 실행은 정책이 허용하는 출력을 게시합니다.
+- **호스트 호출.** 명시한 카탈로그와 권한이 타입 있는 요청을 제어합니다. CLI는 응답 fixture를 받고 Windows에서는 프로세스 어댑터도 지원합니다.
+- **OS 격리.** Windows는 AppContainer를 사용합니다. Linux는 `--input FILE` 또는 `--stdin`을 쓰는 단일 소스 바이트 규칙을 seccomp 워커에서 실행합니다. 격리 준비에 실패하면 `unavailable`(종료 코드 `4`)을 반환합니다.
+- **C SDK.** Windows와 Linux AMD64에서 `brownie.h`의 C ABI 리비전 2를 지원합니다. 엔진은 생성한 스레드에서 컴파일, 스텝 실행, 응답, 취소, 정리를 수행합니다. SDK는 호스트 프로세스 안에서 실행됩니다.

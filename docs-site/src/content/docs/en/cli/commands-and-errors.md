@@ -3,7 +3,7 @@ title: CLI Usage and Common Errors
 description: Public browniec commands, exit codes, and quick fixes for common errors.
 ---
 
-The public CLI checks and runs one source file at a time. `check` verifies without executing, `run` calls `main()`, and `eval-i32` calls `evaluate(i32)`. Inspection compiles and verifies without running the guest.
+Use `check` to verify and `run` to execute. Both accept `--project FILE`; add `--project-32` to raise the source count from 16 to 32 within the same 4096-byte source budget. `eval-i32` calls `evaluate(i32)`. Inspection never runs the guest.
 
 ## Public Commands
 
@@ -103,6 +103,6 @@ The table shows successful output. A dash in the option column means the default
 ## Common Errors and Fixes
 
 1. **`fuel` error (exit `5`) on loops or arrays**: Remember that array initialization costs `65,537` Fuel before `main()` runs. Pass `--fuel 100000` or `--fuel 1000000`.
-2. **`unavailable` (exit `4`) with `--isolated`**: Windows supports single-file `check` and `run` for scalar, fixed-array, plain-record and retained byte/text programs. Setup failures and unsupported combinations stop the command.
+2. **`unavailable` (exit `4`) with `--isolated`**: Windows supports single-file `check` and `run` for scalar, fixed-array, plain-record and retained byte/text programs. Linux accepts `run SOURCE --isolated` for a byte entry with `--input FILE` or `--stdin`. Setup failures and unsupported combinations stop the command.
 3. **`compile_limit` (exit `3`) on larger files**: Public CLI input is capped at `4096` UTF-8 bytes, `1024` tokens, `16` functions, and `256` instructions.
 4. **Runtime trap (exit `5`)**: Check `error.kind` and `byte_offset` with `--json` to spot `overflow`, `zero_divisor`, or out-of-range `bounds`.

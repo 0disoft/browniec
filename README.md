@@ -75,11 +75,14 @@
 
 # Brownie C
 
+See the [v0.4.0 release notes](docs/ops/releases/v0.4.0.md) for supported
+platforms, compatibility, and instructions for building and using the SDKs.
+
 ## Windows quick start
 
 Use Windows x64, Python 3.10+, Git, Go 1.27.1, and MSVC with the Windows SDK
 (Visual Studio, Desktop development with C++ workload). Setup builds the pinned
-Fairy C compiler with the [Windows release patch](docs/engineering/toolchain-setup.md#windows-release-build).
+Fairy C compiler from its pinned [public release source](docs/engineering/toolchain-setup.md).
 Go is needed only for compiler setup.
 
 From the repository root:
@@ -95,8 +98,8 @@ If an older compiler is already installed, run `python -B tools/setup-toolchain.
 Omit `--release` for a development build.
 
 The run exits with code 0 and prints one JSON object with `return_i32: 77`.
-The default Fuel budget is 256. Run trusted local source only. OS isolation
-is unavailable.
+The default Fuel budget is 256. Ordinary runs are for trusted local source.
+Windows also supports [AppContainer execution](docs/cli/configuration.md#restricted-single-file-execution).
 
 Try the shipping-fee rule with a decimal i32 order total:
 
@@ -128,9 +131,15 @@ python3 -B tools/setup-toolchain.py --from-source
 
 Trusted source and ordinary project runs with `--input FILE` or `--stdin`
 execute the input program in a Linux child process. The parent publishes the
-result after checking the response and reaping the child. `--isolated` and
-process-backed host adapters require Windows. See the
+result after checking the response and reaping the child. Use `--isolated`
+with `run SOURCE --input FILE` or `run SOURCE --stdin` for a Linux single-source
+byte rule. Windows provides process-backed host adapters. See the
 [Linux build and validation notes](docs/engineering/linux-native-cli.md).
+
+On either platform, ordinary `check --project FILE` and `run --project FILE`
+accept 16 sources by default. Add `--project-32` for up to 32 sources within
+the same 4096-byte source budget. C hosts can use the [Windows SDK](docs/embedding/windows-c-sdk.md)
+or [Linux SDK](docs/embedding/linux-c-sdk.md) with the revision 2 header.
 
 ## Binary order ledger
 

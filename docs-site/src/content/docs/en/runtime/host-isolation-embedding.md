@@ -3,20 +3,7 @@ title: Host Integration, Isolation, and Embedding
 description: Tell apart what the public CLI runs today, what lives in internal Engine code, and what is still planned.
 ---
 
-When reading the Brownie C repository, you will see components like `Engine`, `Instance`, `Buffer`, `--isolated`, and a C embedding ABI. Because features are rolled out incrementally, it helps to separate what you can actually run from the public CLI today from what stays internal or planned.
-
-## Status Breakdown
-
-| Area | Public CLI Today | Internal Repo Code (Private) | Planned (`unavailable` today) |
-| --- | --- | --- | --- |
-| Compilation & run | Single `.brc` (`<= 4096` bytes), `fn i32 main()` | `Engine`, `Program`, `Instance`, step quanta, project loader | Public `--project` CLI and policy files |
-| Guest input/output | None (returns `return_i32` only) | `1 MiB` input `Snapshot` & `output::emit` in tests | CLI `--input`, `output_b64`, output sinks |
-| Byte buffers | Fixed arrays, plain structs, byte literals, slices | Guest `Buffer` (`bytes::empty`, `bytes::copy`) | Public `Buffer` compilation |
-| Host calls & policy | Denied by default (no host calls) | Host-wire TLV codec & policy JSON parsers | VM host dispatch & grant enforcement |
-| OS isolation | Windows scalar `check/run --isolated` (`restricted_scalar: true`) | AppContainer / Job | Broader restricted execution (`restricted: false`) |
-| C embedding ABI | **Not yet** (`embed: false`) | `bc_get_abi_info_v2` metadata & 64-slot handle tests | Full Engine/Program/Instance C exports |
-
-## Two Practical Rules
-
-1. **Internal `Engine` / `Buffer` APIs are not public CLI features yet.** They remain gated inside internal modules and native test harnesses until policy binding and accounting are complete.
-2. **Isolation setup failure stops execution.** The CLI reports `unavailable` (exit `4`) and does not run the source outside the worker.
+- **Projects and I/O.** `check/run --project FILE` accepts 16 sources by default, or 32 with `--project-32`. Byte rules accept a file or stdin, and configured runs can publish output under policy.
+- **Host calls.** An explicit catalog and grants govern typed requests. The CLI accepts reply fixtures and supports process adapters on Windows.
+- **Operating-system isolation.** Windows uses AppContainer. Linux uses a seccomp worker for a single-source byte rule with `--input FILE` or `--stdin`. Isolation setup failure returns `unavailable` (exit `4`).
+- **C SDK.** Windows and Linux AMD64 support C ABI revision 2 with `brownie.h`. Engines are thread-owned, with explicit compile, step, reply, cancel, and teardown calls. C SDK execution takes place in the host process.
