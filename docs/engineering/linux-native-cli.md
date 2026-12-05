@@ -34,6 +34,52 @@ diagnostic and Clang checks below record the historical baseline.
 The native Engine uses BOOTTIME ticks and a per-thread identity on Linux.
 The generated Fairy declarations and the C bridge come from the same build.
 
+### Optimized build deadline
+
+At Brownie C `3e402e17`, the pinned Fairy C `v0.1.0-preview.6` built an
+optimized CLI using Clang 21.1.8 on Ubuntu 26.04.1 WSL2
+(`6.18.58.1-microsoft-standard-WSL2`, glibc 2.43). The complete CLI
+regression including configured project isolation passed. The compiler
+driver handled 28 translation units and one link, with four compiler
+workers. The repeated generated header was 1,563,649 bytes.
+
+| Same locked Brownie source and Clang flags | Entire build | C compile and link span | Result |
+| --- | ---: | ---: | --- |
+| Pinned Fairy C, 12 CPUs available | 62.84 s | 35.37 s | Success |
+| Pinned Fairy C, one CPU available, four workers | 84.63 s | 57.47 s to last logged event | Shared 60 s deadline, exit 6 |
+| Diagnostic Fairy C, one CPU available, four workers | 155.91 s | 129.68 s | Success |
+
+The release pin applies one deadline in Fairy C
+`internal/cdriver/linux_partition_build.go::buildLinuxPartitions` for
+writing C inputs, compiling all partitions and linking. Frontend lowering
+and emission precede it. On one CPU, four compile calls started without
+returning before the deadline and the link never started. The driver named
+`part_12.c` in this run, while earlier failures named later partitions. A
+source archive of Fairy C `740fa587` built in isolation with only this
+partition deadline and its diagnostic changed to 180 seconds completed
+all 28 compiles and the link on the same single CPU. Its ELF was byte
+identical to the successful pinned build. Both artifacts passed
+`verify-linux-cli.py --configured-isolation`. Their SHA-256 was
+`26b012a65950c9dc80b9bca3b981748ca8b9206b2669c083b97d9eab98a36bc8`.
+GCC 15.2 on the same WSL host also hit the pinned shared deadline
+with 12 CPUs available. The diagnostic driver completed that build in
+177.27 seconds, including 122.72 seconds for C compilation and linking,
+and passed the same configured-isolation CLI regression.
+The timeout experiment uses a diagnostic compiler. Release packaging
+continues to use the public compiler pin.
+
+Capture per-partition start times, exits and exact C arguments with the
+probe. Time to the last logged event can be shorter than the cancellation
+deadline because canceled compilers do not write exit records.
+
+```sh
+python3 -B tools/probe-linux-native-build.py --fairyc ./build/toolchain/fairyc \
+    --cc clang --profile optimized --report build/opt-probe
+python3 -B tools/verify-linux-cli.py build/opt-probe/browniec --configured-isolation
+GOMAXPROCS=4 taskset -c 0 python3 -B tools/probe-linux-native-build.py \
+    --fairyc ./build/toolchain/fairyc --cc clang --profile optimized --report build/opt-probe-one-cpu
+```
+
 ## Input and worker lifecycle
 
 The Linux native reader snapshots regular files and bounds pipe input by
