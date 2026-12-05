@@ -58,7 +58,7 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         case .ok(v):{v}case .err(e):{return failure(format,true,e,profile);}
     };
     if(entry.tagged){
-        let usize instance=switch(engine::prepare_policy_value_instance(ref mut owner,program,ref run,selection.argument!=0 || selection.stdin,input::view(ref payload))){
+        let usize instance=switch(engine::prepare_policy_value_instance(ref mut owner,program,ref run,binary::specified(selection),input::view(ref payload))){
             case .ok(v):{v}case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
         };
         return complete(format,ref mut owner,program,instance,selected,project,root,profile);

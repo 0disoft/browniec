@@ -151,6 +151,8 @@ def main():
         contract.check_project_input(exe, folder)
         contract.check_project_input_entry(exe, folder)
         contract.check_project_source_limit(exe, folder)
+        contract.check_capabilities(exe, folder)
+        contract.check_option_preflight(exe, folder)
         reject_unsafe_paths(exe, folder)
         worker_lifecycle(exe, folder)
         configured_output(exe, folder)

@@ -1374,6 +1374,57 @@ def inspect_json(exe, source, *options, exit_code=0, schema='browniec.limits/v1'
     return obj
 
 
+def check_capabilities(exe, folder):
+    windows = os.name == 'nt'
+    report = invoke(exe, ['inspect', '--capabilities', '--json'], 0, cwd=folder)
+    assert not report.stderr and report.stdout.endswith(b'\n') and len(report.stdout.splitlines()) == 1, report
+    assert json.loads(report.stdout) == {
+        'schema': 'browniec.capabilities/v1', 'command': 'inspect',
+        'platform': 'windows' if windows else 'linux',
+        'project': {'manifest_sources': 32, 'ordinary_sources': 16, 'ordinary_source_bytes': 4096},
+        'byte_input': {'ordinary_source': True, 'ordinary_project': True, 'configured_project': True,
+                       'catalog_project': True, 'catalog_source': False},
+        'output': {'configured_project_file': True, 'grant_required': True},
+        'host': {'replies': True, 'process_adapter': windows},
+        'isolation': {'available': windows, 'ordinary_byte_input': False,
+                      'configured_project_byte_input': windows, 'unavailable_reason': None if windows else 'platform'},
+    }, report
+    help_text = invoke(exe, ['--help'], 0)
+    assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
+
+    # The new invocation needs neither a path nor a project. The same token
+    # remains a source filename when the original IR grammar is selected.
+    (folder / '--capabilities').write_bytes(b'module main; fn i32 main(){ return 77; }')
+    named = invoke(exe, ['inspect', '--capabilities', '--ir', '--json'], 0, cwd=folder)
+    assert not named.stderr and json.loads(named.stdout)['schema'] == 'browniec.ir/v1', named
+    print('PASS: file-free CLI capability report, platform gates and original inspect grammar')
+
+
+def check_option_preflight(exe, folder):
+    missing = folder / 'missing-preflight'
+    source = [missing]
+    project = ['--project', missing]
+    settings = ['--policy', missing, '--run', missing]
+    catalog = ['--catalog', missing]
+    replies = ['--host-replies', missing]
+    adapter = ['--host-adapter', '1', '1', missing]
+    cases = (
+        (['check', *project, '--entry-input', '--isolated'], 2),
+        (['check', *project, '--effective-config', '--source-manifest', *settings], 2),
+        (['run', *source, *settings], 2),
+        (['run', *source, *settings, *catalog, *replies, '--stdin'], 2),
+        (['run', *project, *settings, *catalog, *replies, '--fuel', '256'], 2),
+        (['run', *project, *settings, *catalog, *replies, *adapter], 2 if os.name == 'nt' else 4),
+        (['run', *project, '--isolated', '--policy', missing], 2 if os.name == 'nt' else 4),
+        (['run', *project, '--isolated', '--input', missing], 4),
+    )
+    for args, code in cases:
+        kind = 'usage' if code == 2 else 'unavailable'
+        assert check_json(exe, args, code) == {'kind': kind, 'byte_offset': 0}, args
+        assert check_json(exe, args, code, version=2) == {'kind': kind, 'location': {'kind': 'none'}}, args
+    print('PASS: CLI option diagnostics precede source, policy and payload acquisition')
+
+
 def check_inspection_limits(exe, folder):
     path = folder / 'limits.brc'
     ceilings = {'source_bytes': 4096, 'instructions': 256, 'functions': 16, 'registers': 128}
@@ -1620,6 +1671,8 @@ def main():
         check_effective_config(exe, Path(temp))
         check_configured_output(exe, Path(temp))
         check_unframe_example(exe, Path(temp))
+        check_capabilities(exe, Path(temp))
+        check_option_preflight(exe, Path(temp))
         check_inspection_limits(exe, Path(temp))
         check_diagnostic(exe, source_zero, 3, 'lexical',
                          {'kind': 'source_byte', 'offset': 0}, b'browniec: lexical at byte 0')

@@ -13,6 +13,9 @@ import cli_input as input;
 import lexer as lexer;
 import errors as errors;
 import render as render;
+import project_manifest as manifest;
+import project_source_loader as loader;
+import source_snapshot as snapshots;
 import std::bytes as bytes;
 import std::io as io;
 import std::text as text;
@@ -162,9 +165,47 @@ fn i32 inspect_array_return(ref u8[] source,bool json,bool limits){
     };
     return show(ref program.body,8,0,source.len,json,limits);
 }
+
+fn bool capabilities_request(usize argc){
+    if(argc!=4){return false;}
+    var u8[16] argument=[0;16];
+    let usize first=switch(process::arg(2,ref mut argument)){case .ok(n):{n}case .err(_):{return false;}};
+    let ref u8[] first_view=ref argument;
+    if(!lexer::equal(first_view[..first],b"--capabilities")){return false;}
+    let usize last=switch(process::arg(3,ref mut argument)){case .ok(n):{n}case .err(_):{return false;}};
+    let ref u8[] last_view=ref argument;
+    return lexer::equal(last_view[..last],b"--json");
+}
+
+fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
+    var bytes::Buffer out=bytes::empty();
+    let usize header=append(ref mut out,b"{\"schema\":\"browniec.capabilities/v1\",\"command\":\"inspect\",\"platform\":")?;
+    let usize platform=append(ref mut out,if(windows){b"\"windows\""}else{b"\"linux\""})?;
+    let usize manifest_count=property(ref mut out,b",\"project\":{\"manifest_sources\":",manifest::source_limit())?;
+    let usize ordinary_count=property(ref mut out,b",\"ordinary_sources\":",loader::maximum_sources())?;
+    let usize ordinary_bytes=property(ref mut out,b",\"ordinary_source_bytes\":",snapshots::source_limit())?;
+    let usize input_modes=append(ref mut out,b"},\"byte_input\":{\"ordinary_source\":true,\"ordinary_project\":true,\"configured_project\":true,\"catalog_project\":true,\"catalog_source\":false}")?;
+    let usize output_modes=append(ref mut out,b",\"output\":{\"configured_project_file\":true,\"grant_required\":true}")?;
+    let ref u8[] supported=if(windows){b"true"}else{b"false"};
+    let usize host=append(ref mut out,b",\"host\":{\"replies\":true,\"process_adapter\":")?;
+    let usize adapter=append(ref mut out,supported)?;
+    let usize isolated=append(ref mut out,b"},\"isolation\":{\"available\":")?;
+    let usize available=append(ref mut out,supported)?;
+    let usize ordinary=append(ref mut out,b",\"ordinary_byte_input\":false,\"configured_project_byte_input\":")?;
+    let usize configured=append(ref mut out,supported)?;
+    let usize reason=append(ref mut out,b",\"unavailable_reason\":")?;
+    let usize detail=append(ref mut out,if(windows){b"null"}else{b"\"platform\""})?;
+    let usize end=append(ref mut out,b"}}\n")?;
+    return .ok(out);
+}
+
 @effects(console,filesystem)
-pub fn i32 cli(){
+pub fn i32 cli(bool windows){
     let usize argc=process::arg_count();var bool json=false;var bool ir_seen=false;var bool limits=false;var usize at=3;
+    if(capabilities_request(argc)){
+        let bytes::Buffer output=switch(encode_capabilities(windows)){case .ok(v):{v}case .err(_):{return 7;}};
+        return write(output);
+    }
     if(argc<3){return failure(false,false,errors::make(10,0));}
     while(at<argc){
         var u8[64] option=[0;64];

@@ -37,6 +37,7 @@
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute with one registered parent-side process adapter | Windows, text or JSON and optional binary input and granted output |
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
 | browniec inspect SOURCE --limits --json | Report consumed and remaining compile capacity without executing | Implemented for the same public M1/M2 admission as check |
+| browniec inspect --capabilities --json | Report static CLI mode availability and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
 
 The implemented grammar is `browniec check SOURCE [--json|--json-v2]` and
@@ -51,8 +52,20 @@ The CLI validates the whole case file before compiling. Each row gets a fresh
 VM and the same Fuel allowance as a single evaluation. The sum of the
 row allowances must be at most 16,000,000. A mismatch or guest failure stops
 the batch at the first offending row.
-On Windows, check and run also accept `--project FILE` in place of `SOURCE`.
+On Windows and Linux AMD64, check and run also accept `--project FILE` in place of `SOURCE`.
 Fuel defaults to 256 and accepts 0..16000000; duplicate/unknown options are errors.
+
+`browniec inspect --capabilities --json` takes no source or project and emits
+one `browniec.capabilities/v1` object on stdout. `project.manifest_sources`
+is the project format limit. `project.ordinary_sources` and
+`project.ordinary_source_bytes` are the ordinary loader's source count and
+total byte ceilings. `byte_input` reports availability of file and stdin input
+by mode. `output` reports configured project file output and its grant
+requirement. `host` reports reply fixtures and the platform's process adapter
+availability. `isolation` shows support for `--isolated` and its input modes.
+`isolation.unavailable_reason` is `platform` on Linux and `null` on Windows.
+The report describes the current CLI build's supported modes. A check or run
+still verifies its source, supplied policy, grants, and runtime prerequisites.
 Unconfigured run grants no guest host capability. SOURCE selects one local disk file with a
 4096-byte UTF-8 source limit. The public language supports six scalar types,
 fixed scalar arrays, nominal scalar/nested records, aggregate parameters/results,

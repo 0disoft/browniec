@@ -178,7 +178,7 @@ fn Result<Option<engine::Output>,errors::Error> detach_output(ref mut engine::En
 @effects(filesystem)
 fn Result<usize,errors::Error> prepare_guest(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,
     binary::Selection selection){
-    if(selection.argument==0 && !selection.stdin){
+    if(!binary::specified(selection)){
         return switch(engine::prepare_scalar_host(owner,program,run)){
             case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,false))}
         };

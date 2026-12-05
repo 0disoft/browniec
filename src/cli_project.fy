@@ -44,7 +44,7 @@ pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection s
     let ProjectInput project=switch(acquire(ref path[..size])){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
-    if(entry_input || selection.stdin || selection.argument!=0){
+    if(entry_input || binary::specified(selection)){
         return execute_with_input(ref project,format,run,fuel,selection,show_sources);
     }
     return execute_project(ref project,format,run,fuel,show_sources);

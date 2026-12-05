@@ -7,6 +7,8 @@ import runtime_input as input;
 
 pub struct Selection { usize argument; bool stdin; }
 
+pub fn bool specified(Selection selection){return selection.argument!=0 || selection.stdin;}
+
 @effects(filesystem)
 pub fn Result<input::Snapshot,errors::Error> read(Selection selection){
     return read_with_limit(selection,input::hard_limit(),30000);
@@ -16,7 +18,7 @@ pub fn Result<input::Snapshot,errors::Error> read(Selection selection){
 pub fn Result<input::Snapshot,errors::Error> read_with_limit(Selection selection,usize requested,usize stdin_deadline_ms){
     let usize hard=input::hard_limit();
     let usize limit=if(requested<hard){requested}else{hard};
-    if(selection.argument==0 && !selection.stdin){return snapshot(b"",limit);}
+    if(!specified(selection)){return snapshot(b"",limit);}
     let u8 limit_kind=render::input_limit_kind();
     let files::File file=(if(selection.stdin){
         files::open_stdin(limit,limit_kind,stdin_deadline_ms)
