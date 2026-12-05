@@ -14,7 +14,7 @@ import metadata_budget as budget;
 import errors as errors;
 
 // The owner pins source/scope/original builder and supplies a separate private
-// candidate builder. Original bytes/metadata remain untouched through failure.
+// candidate builder. Original bytes/metadata remain untouched until publish.
 // Candidate banks and this continuation are separate to avoid payload copies
 // when bridging the compiler's sibling mutable-loan restrictions.
 pub struct State { raw::Index result; checking::State check; utf8::State utf8;
@@ -44,9 +44,48 @@ pub fn Result<bool,literals::Error> advance(ref u8[] input,ref context::Table sc
         let usize row=w.row;candidate.catalog.starts[row]=original.catalog.starts[row];candidate.catalog.ends[row]=original.catalog.ends[row];
         candidate.catalog.text[row]=original.catalog.text[row];w.row+=1;return .ok(false);}
     if(w.phase==5){let usize stop=w.cursor+64;
-        while(w.cursor<stop){let usize at=w.cursor;candidate.data[at]=original.data[at];w.cursor+=1;w.visits+=1;}
+        let ref u8[] prefix=ref original.data;
+        let ref mut u8[] data=ref mut candidate.data;
+        while(w.cursor<stop){let usize at=w.cursor;
+            data[at]=if(at<original.catalog.used){prefix[at]}else{0};w.cursor+=1;w.visits+=1;}
         if(w.cursor==4096){w.phase=6;}return .ok(false);}
     return .err(source(5,0));
+}
+
+// All fallible collection, deadline and Fuel checks precede this final step.
+// Interning only appends. Preserve the original prefix and its unused tail,
+// publish the new payload and rows, then update the catalog header once.
+pub fn Result<bool,literals::Error> publish(ref mut images::Builder original,ref images::Builder candidate,
+    ref mut State w,ref mut budget::State meter){
+    if(w.phase==13){return .ok(true);}
+    if(!w.done || w.phase!=6){return .err(source(5,0));}
+    if(meter.last!=0){return .ok(false);}
+    let usize old_count=original.catalog.count;let usize new_count=candidate.catalog.count;
+    let usize old_used=original.catalog.used;let usize new_used=candidate.catalog.used;
+    if(new_count!=old_count && (new_count<old_count || new_count>16 || old_used>new_used || new_used>4096)){
+        return .err(source(5,0));
+    }
+    let bool admitted=switch(budget::admit(meter,4096,0)){case .ok(v):{v}case .err(e):{return .err(source_error(e));}};
+    if(!admitted){return .ok(false);}
+    if(new_count!=old_count){append_delta(original,candidate,old_count,old_used,new_count,new_used);}
+    w.phase=13;
+    return .ok(true);
+}
+
+fn void append_delta(ref mut images::Builder original,ref images::Builder candidate,
+    usize old_count,usize old_used,usize new_count,usize new_used){
+    let ref u8[] incoming=ref candidate.data;
+    let ref mut u8[] data=ref mut original.data;
+    var usize i=old_used;
+    while(i<new_used){data[i]=incoming[i];i+=1;}
+    i=old_count;
+    while(i<new_count){
+        original.catalog.starts[i]=candidate.catalog.starts[i];
+        original.catalog.ends[i]=candidate.catalog.ends[i];
+        original.catalog.text[i]=candidate.catalog.text[i];
+        i+=1;
+    }
+    original.catalog.used=new_used;original.catalog.count=new_count;
 }
 
 // The Engine owns a new, empty builder. It needs no copy from a published builder.

@@ -38,8 +38,9 @@ and [lifecycle evidence](../evidence/runtime-lifecycle-windows-20261110.json).
 1. [Body-derived canonical interning and repeated header admission](compiler-source-stages.md#body-types-and-repeated-headers)
    have private stages. Preserve the combined local-annotation/control-depth
    fixture for subsequent body lowering.
-2. Fixed scratch initialization/final Builder assignment and native image
-   allocation/copy still need a compiler-level publication protocol.
+2. [Literal Builder initialization and final publication](compiler-source-stages.md#builder-scratch-and-final-publication)
+   have private stages in the synchronous collector. Larger compiler scratch
+   construction and synchronous native image allocation/copy remain separate.
 3. Slice origin inference, preserving all seventeen rounds and exact error
    order, with expression/atom/CALL/name/control-flow continuations.
 4. Aggregate parameter/result preparation; then body/statement/expression/control

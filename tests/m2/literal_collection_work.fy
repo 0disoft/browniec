@@ -5,6 +5,7 @@ import literal_source as literals;
 import static_image as images;
 import source_context as context;
 import metadata_budget as budget;
+import errors as errors;
 import std::bytes as bytes;
 fn images::Builder fresh(usize limit){return switch(images::builder(limit)){case .ok(v):{v}case .err(_):{assert(false);fresh(0)}};}
 fn u8 image_tag(images::Error e){return switch(e){case .State:{0}case .Limit:{1}case .Quota:{2}case .Literals:{3}
@@ -20,7 +21,9 @@ fn void same_index(ref raw::Index a,ref raw::Index b){assert(a.count==b.count &&
 fn void same_result(Result<raw::Index,literals::Error> a,Result<raw::Index,literals::Error> b){
     switch(a){case .ok(x):{switch(b){case .ok(y):{same_index(ref x,ref y);}case .err(_):{assert(false);}};}
         case .err(x):{switch(b){case .ok(_):{assert(false);}case .err(y):{assert(failure_tag(x.kind)==failure_tag(y.kind) &&
-            x.source.kind==y.source.kind && x.source.offset==y.source.offset && image_tag(x.image)==image_tag(y.image));}};}};
+            x.source.kind==y.source.kind && x.source.offset==y.source.offset && x.source.location==y.source.location &&
+            x.source.expected==y.source.expected && x.source.actual==y.source.actual && x.source.declaration==y.source.declaration &&
+            x.source.related_low==y.source.related_low && x.source.related_high==y.source.related_high && image_tag(x.image)==image_tag(y.image));}};}};
 }
 fn Result<raw::Index,literals::Error> run(ref u8[] source,ref context::Table scope,ref images::Builder original,ref mut images::Builder candidate){
     var work::State w=work::empty();var budget::State meter=budget::empty();var usize turns=0;assert(!work::prepared(ref w).is_ok);
@@ -81,4 +84,74 @@ fn void same(ref u8[] source,ref context::Table scope,ref images::Builder origin
     same(ref source[..i],ref scope,ref b);
     var bytes::Buffer over=bytes::empty();assert(bytes::resize_zeroed(ref mut over,4097).is_ok);same(bytes::view(ref over),ref scope,ref b);
     var context::Table scoped=context::empty();scoped.modules=1;scoped.ends[0]=4097;same(bytes::view(ref over),ref scoped,ref b);
+}
+
+@test fn void builder_publication_seeds_dirty_scratch_and_applies_delta_once(){
+    let ref u8[] source=b"b\"seed\" b\"ok\" b\"\"";
+    let context::Table scope=context::empty();
+    var images::Builder b=fresh(64);
+    assert(images::intern_bytes(ref mut b,b"seed").is_ok);
+    b.data[10]=43;b.data[4095]=91;
+    let images::Builder original=b;
+    var images::Builder reference=b;
+    let Result<raw::Index,literals::Error> expected=raw::collect_scoped_raw(ref mut reference,source,ref scope);
+
+    var images::Builder candidate=fresh(0);
+    candidate.data[0]=222;candidate.data[4095]=222;
+    candidate.catalog.starts[15]=999;candidate.catalog.ends[15]=999;candidate.catalog.text[15]=true;
+    var work::State w=work::empty();var budget::State meter=budget::empty();
+    assert(!work::publish(ref mut b,ref candidate,ref mut w,ref mut meter).is_ok);
+    var usize turns=0;
+    while(!w.done){
+        assert(turns<1000);turns+=1;
+        assert(budget::reset(ref mut meter,0).is_ok);
+        assert(work::advance(source,ref scope,ref b,ref mut candidate,ref mut w,ref mut meter).is_ok);
+    }
+    same_builder(ref b,ref original);
+    same_result(expected,work::prepared(ref w));
+    assert(candidate.data[0]==115 && candidate.data[10]==0 && candidate.data[4095]==0);
+    assert(candidate.catalog.starts[15]==0 && candidate.catalog.ends[15]==0 && !candidate.catalog.text[15]);
+    let usize closed=meter.total;
+    assert(switch(work::publish(ref mut b,ref candidate,ref mut w,ref mut meter)){case .ok(v):{!v}case .err(_):{false}});
+    assert(meter.total==closed);
+    same_builder(ref b,ref original);
+    assert(budget::reset(ref mut meter,0).is_ok && work::publish(ref mut b,ref candidate,ref mut w,ref mut meter).is_ok);
+    same_builder(ref b,ref reference);
+    assert(b.catalog.count==3 && b.catalog.used==6);
+    let usize committed=meter.total;
+    candidate.data[5]=0;
+    assert(budget::reset(ref mut meter,0).is_ok && work::publish(ref mut b,ref candidate,ref mut w,ref mut meter).is_ok);
+    assert(meter.total==committed);
+    same_builder(ref b,ref reference);
+    b=original;
+    let usize allowance=10000000;var usize fuel=allowance;
+    same_result(expected,raw::collect_scoped_metered(ref mut b,source,ref scope,0,ref mut fuel));
+    assert(allowance-fuel==turns*budget::limit());
+    same_builder(ref b,ref reference);
+}
+
+@test fn void builder_adapter_preserves_original_on_final_fuel_and_deadline_failure(){
+    let ref u8[] source=b"b\"ok\"";
+    let context::Table scope=context::empty();
+    var images::Builder original=fresh(64);
+    assert(images::intern_bytes(ref mut original,b"seed").is_ok);
+    original.data[4095]=91;
+    var images::Builder reference=original;
+    let Result<raw::Index,literals::Error> expected=raw::collect_scoped_raw(ref mut reference,source,ref scope);
+    var images::Builder b=original;
+    let usize allowance=10000000;var usize fuel=allowance;
+    same_result(expected,raw::collect_scoped_metered(ref mut b,source,ref scope,0,ref mut fuel));
+    same_builder(ref b,ref reference);
+    // One unit short of the existing scan/done transition leaves the Builder alone.
+    let usize exact=allowance-fuel;
+    b=original;fuel=exact;
+    assert(raw::collect_scoped_metered(ref mut b,source,ref scope,0,ref mut fuel).is_ok && fuel==0);
+    same_builder(ref b,ref reference);
+    b=original;fuel=exact-1;
+    let Result<raw::Index,literals::Error> failure=raw::collect_scoped_metered(ref mut b,source,ref scope,0,ref mut fuel);
+    assert(switch(failure){case .ok(_):{false}case .err(e):{failure_tag(e.kind)==0 && e.source.kind==4 && e.source.offset==0}});
+    same_builder(ref b,ref original);
+    let Result<raw::Index,literals::Error> expired=raw::collect_scoped_until(ref mut b,source,ref scope,1);
+    assert(switch(expired){case .ok(_):{false}case .err(e):{failure_tag(e.kind)==0 && e.source.kind==errors::deadline_kind() && e.source.location==errors::absent_location()}});
+    same_builder(ref b,ref original);
 }

@@ -71,7 +71,36 @@ fn bool quota(images::Error e){return switch(e){
         case .ok(v):{v}case .err(_):{assert(false);return;}
     };
     assert(images::payload_bytes(programs::literals(ref p))==1);
+    same_literal_ir(programs::code(ref p));
     switch(run(ref p,1000000)){case .ok(v):{assert(v.value==42);}case .err(_):{assert(false);}};
+}
+
+fn void same_literal_ir(ref ir::Program code){
+    let ref ordinary::Program body=ref code.body;
+    // Snapshot from the pinned compiler using the independent raw collector.
+    let u8[112] instructions=[
+        1,0,0,0,0,0,0,0,
+        69,0,0,1,0,0,1,0,
+        71,1,0,0,0,0,0,0,
+        70,0,0,0,0,0,0,0,
+        26,2,1,0,0,0,0,0,
+        1,3,1,0,0,0,0,0,
+        69,1,0,1,0,0,1,0,
+        71,4,1,3,0,0,0,0,
+        70,1,0,0,0,0,0,0,
+        26,5,4,0,0,0,0,0,
+        2,6,2,5,0,0,0,0,
+        1,7,2,0,0,0,0,0,
+        3,8,6,7,0,0,0,0,
+        8,0,8,0,0,0,0,0
+    ];
+    let usize[14] offsets=[41,36,36,36,44,69,61,61,61,72,59,80,79,51];
+    let u8[9] types=[12,10,1,12,10,1,1,1,1];
+    let ref u8[] emitted=ref body.code;let ref u8[] registers=ref body.types;
+    assert(body.count==14 && body.registers==9 && body.constant_count==3 && body.function_count==1 && body.entry==0);
+    assert(body.constants[0]==0 && body.constants[1]==0 && body.constants[2]==88);
+    assert(bytes::equal(emitted[..112],ref instructions) && bytes::equal(registers[..9],ref types));
+    var usize i=0;while(i<14){assert(body.offsets[i]==offsets[i]);i+=1;}
 }
 
 @test fn void byte_bounds_follow_complete_read_precharge_and_image_quota_is_separate(){

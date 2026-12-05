@@ -30,12 +30,8 @@ fn Result<bool,literals::Error> next_batch(ref u8[] source,ref context::Table sc
 
 // Drain private collection children; publish caller-visible state only at success.
 pub fn Result<Index,literals::Error> collect_scoped(ref mut images::Builder builder,ref u8[] source,ref context::Table scope){
-    var images::Builder candidate=images::Builder{.data=[0;4096],.catalog=images::Catalog{
-        .starts=[0;16],.ends=[0;16],.text=[false;16],.count=0,.used=0},.limit=0};
-    var staged::State w=staged::empty();var budget::State meter=budget::empty();
     var usize fuel=budget::unlimited();
-    while(!w.done){let bool done=next_batch(source,scope,builder,ref mut candidate,ref mut w,ref mut meter,ref mut fuel)?;}
-    let Index index=staged::prepared(ref w)?;*builder=candidate;return .ok(index);
+    return collect_scoped_metered(builder,source,scope,0,ref mut fuel);
 }
 
 // The absolute Engine deadline also covers the final publication boundary.
@@ -46,15 +42,25 @@ pub fn Result<Index,literals::Error> collect_scoped_until(ref mut images::Builde
 }
 pub fn Result<Index,literals::Error> collect_scoped_metered(ref mut images::Builder builder,ref u8[] source,
     ref context::Table scope,usize deadline,ref mut usize fuel){
-    var images::Builder candidate=images::Builder{.data=[0;4096],.catalog=images::Catalog{
-        .starts=[0;16],.ends=[0;16],.text=[false;16],.count=0,.used=0},.limit=0};
+    var images::Builder candidate=images::full_builder();
+    return collect_candidate(builder,ref mut candidate,source,scope,deadline,fuel);
+}
+
+// The private seed constructor returns before constructing the scan state.
+fn Result<Index,literals::Error> collect_candidate(ref mut images::Builder builder,ref mut images::Builder candidate,
+    ref u8[] source,ref context::Table scope,usize deadline,ref mut usize fuel){
     var staged::State w=staged::empty();var budget::State meter=budget::empty();
     while(!w.done){
-        if(clock::expired(deadline)){return .err(deadline_error());}
-        let bool done=next_batch(source,scope,builder,ref mut candidate,ref mut w,ref mut meter,fuel)?;
+        if(deadline!=0 && clock::expired(deadline)){return .err(deadline_error());}
+        let bool done=next_batch(source,scope,builder,candidate,ref mut w,ref mut meter,fuel)?;
     }
-    if(clock::expired(deadline)){return .err(deadline_error());}
-    let Index index=staged::prepared(ref w)?;*builder=candidate;return .ok(index);
+    if(deadline!=0 && clock::expired(deadline)){return .err(deadline_error());}
+    let Index index=staged::prepared(ref w)?;
+    // Publication replaces the old prepaid atomic assignment.
+    switch(budget::reset(ref mut meter,0)){case .ok(_):{}case .err(e):{return .err(source_error(e.kind,e.offset));}};
+    let bool published=staged::publish(builder,candidate,ref mut w,ref mut meter)?;
+    assert(published);
+    return .ok(index);
 }
 
 fn literals::Error deadline_error(){

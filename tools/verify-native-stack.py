@@ -32,6 +32,15 @@ CASES = {
         ],
         'value_source_must_use_source': ['unused_results_parameters_overwrites_scope_exits_and_error_names_are_distinct'],
     },
+    'builder': {
+        'literal_collection_work': None,
+        'literal_compiler': [
+            'source_byte_projection_executes_with_exact_fuel_and_no_guest_backing',
+            'source_spelling_dedup_retains_one_exact_used_prefix',
+            'whole_literal_collection_rolls_back_lexical_and_image_failures',
+        ],
+        'value_signature_depth': None,
+    },
 }
 
 if __name__ == '__main__':
@@ -42,12 +51,13 @@ if __name__ == '__main__':
     parser.add_argument('--regression-only', action='store_true')
     args = parser.parse_args()
     bottom.MODULES = CASES[args.case]
-    bottom.WINDOWS_COMPANION = args.case == 'annotation'
+    bottom.WINDOWS_COMPANION = args.case in {'annotation', 'builder'}
     if args.regression_only:
         identities = {
             'quota': ('public_program', 'image_quota_is_exact_and_independent_of_the_public_backing_limit'),
             'routing': ('public_program', 'source_routing_keeps_legacy_profiles_and_admits_the_extended_path'),
             'annotation': ('value_signature_depth', 'four_wrapper_local_annotations_with_32_controls_execute_and_33_reject'),
+            'builder': ('literal_collection_work', 'builder_publication_seeds_dirty_scratch_and_applies_delta_once'),
         }
         module, name = identities[args.case]
         bottom.MODULES = {module: [name]}

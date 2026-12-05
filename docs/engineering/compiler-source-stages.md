@@ -162,13 +162,41 @@ Preserve exact Source/Image error fields and order: syntax/decoding occurs befor
 image admission; existing literal matches precede count/remaining-byte failures.
 The sixteen-occurrence ceiling remains separate from sixteen unique image IDs.
 A malformed Builder is still accepted when no literal needs interning, as in the
-raw owner. Only complete collection publishes the Index and caller Builder.
-Configured Engine output compiles check their absolute deadline at each
-collection boundary and once before publication. The synchronous adapter's
-final fixed aggregate assignment, initial fixed scratch
-construction and final native image allocation/copy remain outside these advance
-contracts. Raw `collect_scoped_raw` and static image intern helpers are comparison
-oracles; the public compiler remains synchronous.
+raw owner. Raw `collect_scoped_raw` and static image intern helpers are comparison
+oracles. The compiler's synchronous callers drain the private stages in order.
+
+### Builder scratch and final publication
+
+The synchronous collector seeds its private Builder after context, source
+length and UTF-8 checks. It copies the header and one catalog row at a time,
+then copies the used prefix and zeroes the working tail in 64-byte steps.
+The caller's Builder stays immutable during the scan. The original unused
+tail is preserved, even when the private scratch is reused and contains junk.
+
+After the scan, the adapter checks the absolute deadline and admits one final
+publication step. It copies the appended bytes and rows, then updates the
+original catalog header and returns the completed Index. The commit has no
+fallible child steps, leaves an existing matching literal alone, and ignores
+repeated publication requests. It transfers at most 4,096 payload bytes and
+16 rows and uses the existing compile Fuel charge. The underlying initialization
+of typed Fairy C storage still occurs before the collector runs.
+
+The Engine's resumable compiler owns a fresh private Builder in its lowered
+candidate. It keeps the separate path that skips the initial Builder copy.
+Native image retention on that path already allocates a private image and
+copies payload in at most 256-byte advances. The synchronous `freeze` and
+`freeze_metered` adapters still retain the complete payload in one native
+allocation and copy. Those image paths and the initial construction of larger
+compiler scratch records are separate from this publication step.
+
+`python -B tools/verify-native-stack.py --case builder --profile all` passed
+ten groups per Windows AMD64 profile on the default stack. The checks compare
+the complete Builder and Index against the raw collector, pin the emitted
+instruction bytes, register types, constants and source offsets for a literal
+deduplication program, and exercise both unchanged 32/33-control boundaries.
+The Windows Engine verifier passed development and release with the generated
+transport, including deadline rejection after a literal was staged and zero
+live heap allocations at exit. Root and M0 locked checks passed.
 
 The [literal evidence](../evidence/runtime-compiler-literals-windows-20261111.json) records
 three initial interning groups/profile, six frozen composed groups/profile and
@@ -604,7 +632,8 @@ new stages synchronously.
 
 The following semantic work remains atomic, even where its helpers drain stages:
 
-1. Fixed final Builder assignment, initial scratch and native image allocation/copy.
+1. Initial construction of larger compiler scratch records and synchronous
+   native image allocation/copy.
 2. Body-derived slice origin analysis, including its seventeen rounds and
    expression/atom/CALL/name/control-flow traversal.
 3. Array/record parameter/result catalog preparation.
