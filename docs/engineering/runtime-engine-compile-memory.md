@@ -1871,6 +1871,34 @@ under default compiler settings. Verification used
 `python -B tools/verify-runtime-engine.py`. Local receipt
 `build/runtime-engine/20261122T165443845216Z/receipt.json`.
 
+## Cooperative compilation and the C ABI
+
+The private Engine drives compilation with `begin_compile`, `step_compile`,
+`observe_compile`, `cancel_compile` and `detach_compile`. The
+`equivalent_compile_schedules` native fixture compares polling after one or
+eight advances of the same reference-returning source. Polling leaves the
+batch count and Fuel unchanged. Both schedules publish one Program at
+completion, return 77, spend the same compile and guest Fuel and refund the
+working allocation. The existing retention tests bound each copying advance
+to 1,024 bytes and cover cancellation and expiry with no Program published.
+
+The batch counter measures progress through the state machine. Some advances
+still allocate or initialize whole fixed-layout candidates, seal native
+retention records or dispose of retained backing. Before setting a public
+per-call work bound, inventory each Engine dispatch and its native companion
+with maximum visits and bytes, including admission, cleanup and the maximum
+source shape. Test those ceilings, allocation failures, and the diagnostic
+and Fuel equivalence of the configured and host-backed compile paths as well.
+
+A public proposal can then add an owner-thread compile ticket with
+begin/advance/observe/cancel/release operations. Advance accepts a caller
+budget in verified work units. Observe consumes none. Cancellation,
+expiry and failure expose a stable terminal status with no Program.
+Successful completion transfers a Program once. Keep synchronous
+`bc_compile`, runtime `bc_step`, and the revision-2 structs and export
+table available. Assign the new entry points to a separately negotiated
+extension once the per-call bound and ticket ownership are verified.
+
 ## Executed verification and remaining work
 
 [Windows evidence](../evidence/runtime-engine-compile-memory-windows-20261107.json)

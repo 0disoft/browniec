@@ -1477,11 +1477,14 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
             let usize prior=progress.batches;
             progress=compile_status(engine::step_compile(ref mut e,job))?;
             assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
-            assert(progress.batches<=batches+7);
+            // The origin pass now separately advances the declaration's tokens.
+            assert(progress.batches<=batches+20);
             assert(unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==prepaid);
             assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
         }
         assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
+        let usize after_declaration=progress.batches;
+        assert(after_declaration>batches+7);
         if(mode>=7){
             let usize attempts=unsafe{probe_attempts()};
             while(unsafe{bc_runtime_engine_test_origin_in_range(ref e as ptr void)}==0){
@@ -1489,7 +1492,7 @@ fn Result<usize,u8> pending_borrowed_return_lowering(){
                 progress=compile_status(engine::step_compile(ref mut e,job))?;
                 assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==prior+1);
                 // The name cursor adds its seed and two local rows (unused and data).
-                assert(progress.batches<=batches+18);
+                assert(progress.batches<=after_declaration+16);
                 assert(unsafe{bc_runtime_engine_test_origin_cursor(ref e as ptr void)}==0);
                 assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==1);
             }
@@ -1590,7 +1593,7 @@ fn Result<usize,u8> pending_origin_work(u8 fixture){
                 let usize previous=progress.batches;
                 progress=compile_status(engine::step_compile(ref mut e,job))?;
                 assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches==previous+1);
-                assert(progress.batches<=prior+6 && origin_pause_point(ref e,fixture,mode));
+                assert(progress.batches<=prior+20 && origin_pause_point(ref e,fixture,mode));
             }
             assert(unsafe{bc_runtime_engine_test_origin_statements(ref e as ptr void)}==statements+1);
         }else if(fixture==1 && mode!=1){
@@ -2700,6 +2703,51 @@ fn Result<usize,u8> conditional_argument_steps(ref u8[] source,usize mode,u32 ch
     return .ok(0);
 }
 
+struct CompileSchedule { usize batches; usize compile_fuel; usize guest_fuel; }
+fn Result<CompileSchedule,u8> compile_schedule(usize group){
+    let ref u8[] source=b"module app;fn ref i32[] tail(ref i32[] p){let i32 unused=0;return ref p;}pub fn i32 chosen(){let i32[16] a=[77,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];let ref i32[] b=tail(ref a);return b[0];}";
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let usize job=id(engine::begin_compile_output(ref mut e,selected(source)?,65536));
+    let usize budget=16000000;
+    unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,budget)};
+    var engine::CompileStatus progress=compile_status(engine::observe_compile(ref e,job))?;
+    while(progress.program==0){
+        var usize step=0;
+        while(step<group && progress.program==0){
+            let usize before=progress.batches;
+            assert(retained(ref e).program_bytes==0);
+            progress=compile_status(engine::step_compile(ref mut e,job))?;
+            let u8 state=compile_state(progress.state);
+            assert(state!=3 && state!=4 && progress.batches>=before && progress.batches<=before+1 && progress.batches<8192);
+            step+=1;
+        }
+        let usize fuel=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+        let engine::CompileStatus observed=compile_status(engine::observe_compile(ref e,job))?;
+        assert(observed.program==progress.program && compile_state(observed.state)==compile_state(progress.state) &&
+            observed.batches==progress.batches && unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel);
+    }
+    assert(compile_state(progress.state)==2 && progress.program==1 && retained(ref e).compile_source_bytes==0);
+    let usize remaining=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
+    assert(remaining>0 && remaining<budget);
+    let usize instance=id(engine::create_output_instance(ref mut e,progress.program,budget,0,true));
+    let engine::Event result=event(engine::execute_once(ref mut e,instance));
+    assert(result.kind==1 && result.value==77 && result.fuel_known);
+    destroy(ref mut e,instance);
+    release(ref mut e,progress.program);
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    counts(ref mut e,0,0,0);
+    same_heap(ref idle);
+    close(ref mut e);
+    return .ok(CompileSchedule{.batches=progress.batches,.compile_fuel=budget-remaining,.guest_fuel=budget-result.remaining});
+}
+fn Result<usize,u8> equivalent_compile_schedules(){
+    let CompileSchedule single=compile_schedule(1)?;
+    let CompileSchedule grouped=compile_schedule(8)?;
+    assert(single.batches==grouped.batches && single.compile_fuel==grouped.compile_fuel && single.guest_fuel==grouped.guest_fuel);
+    return .ok(single.batches);
+}
+
 fn Result<usize,u8> conditional_slot_oom(ref u8[] source,u32 checkpoint,i64 successful_allocations){
     var engine::Engine e=created()?;
     let Heap idle=heap();
@@ -3594,6 +3642,7 @@ pub fn void run(){
     assert(pending_plain_retention_lifecycle().is_ok);same_heap(ref before);
     assert(pending_compile_scratch_lifecycle().is_ok);same_heap(ref before);
     assert(borrowed_return_search_batches().is_ok);same_heap(ref before);
+    assert(equivalent_compile_schedules().is_ok);same_heap(ref before);
     assert(pending_borrowed_return_lowering().is_ok);same_heap(ref before);
     assert(pending_origin_work(0).is_ok);same_heap(ref before);
     assert(pending_origin_work(1).is_ok);same_heap(ref before);
