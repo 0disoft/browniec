@@ -1053,4 +1053,9 @@ The origin pass and record header checks run in sequence and share one scoped
 lookup cursor. This keeps configured project checks on the default Windows
 development worker stack under AppContainer.
 The existing body continuations still drain some specialized child routines
-synchronously, including declaration-token/type parsing in the origin pass.
+synchronously. The origin walk now advances declaration tokens and the
+primitive type parser independently for sources up to 4096 bytes. The cursor
+is reused outside the lexical frames. It keeps the compile deadline and the
+original body Fuel charge, and it publishes the origin table only upon
+successful completion of the fixed point. The compatibility path for larger
+sources keeps the previous declaration parser.

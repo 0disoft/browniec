@@ -54,6 +54,21 @@ fn bool rejected(ref u8[] source){
     assert(origins::advance(source,ref mut t,ref mut work,0,ref mut fuel).is_ok && fuel==1000-3*body_bytes);
 }
 
+@test fn void reference_declaration_type_resumes_before_origin_publication(){
+    let ref u8[] source=b"module main;fn ref i32[] f(ref i32[] p){let ref i32[] alias=ref p;return ref alias;}fn i32 main(){return 0;}";
+    var functions::Table t=switch(functions::scan(source)){case .ok(v):{v}case .err(_):{assert(false);functions::empty()}};
+    t.return_slice_inputs[0]=7;
+    assert(origins::begin(source,ref mut t,0).is_ok);
+    var origins::Work work=origins::empty();var usize fuel=1000;var usize typed_advances=0;
+    while(!work.done){
+        assert(t.return_slice_inputs[0]==7);
+        if(work.walking && work.body.declaration.phase==4){typed_advances+=1;}
+        assert(origins::advance(source,ref mut t,ref mut work,0,ref mut fuel).is_ok);
+    }
+    assert(typed_advances>4 && work.round==2 && t.return_slice_inputs[0]==1);
+    assert(fuel==1000-2*(t.body_ends[0]-t.bodies[0]+1));
+}
+
 @test fn void late_origin_failure_and_exhaustion_leave_the_original_table(){
     let ref u8[] source=b"module main;fn ref i32[] good(ref i32[] p){return ref p;}fn ref i32[] bad(ref i32[] p){return bad(ref p);}fn i32 main(){return 0;}";
     var functions::Table t=switch(functions::scan(source)){case .ok(v):{v}case .err(_):{assert(false);functions::empty()}};

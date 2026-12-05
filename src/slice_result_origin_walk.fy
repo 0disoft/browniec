@@ -285,6 +285,66 @@ fn Result<usize,errors::Error> advance_declaration(ref u8[] source,ref mut lexer
     }
     return .ok(0);
 }
+
+// Keep declaration work outside lexical frames. A declaration cannot enter
+// another body until its initializer starts and the header cursor is idle.
+pub struct DeclarationWork {
+    tokens::State scan; type_parser::State element;
+    u8 phase; bool waiting; bool writer;
+}
+fn DeclarationWork empty_declaration(){
+    let lexer::State token=lexer::empty();
+    return DeclarationWork{.scan=tokens::begin(token),.element=type_parser::begin(token),
+        .phase=0,.waiting=false,.writer=false};
+}
+fn void declaration_next(ref lexer::State token,ref mut DeclarationWork work,u8 phase){
+    work.scan=tokens::begin(*token);work.phase=phase;work.waiting=true;
+}
+fn Result<usize,errors::Error> step_declaration(ref u8[] source,ref mut lexer::State token,
+    ref functions::Table table,ref mut BodyWork body){
+    if(clock::expired(body.names.deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    var budget::State meter=budget::empty();
+    if(body.declaration.waiting){
+        if(tokens::advance(source,ref mut body.declaration.scan,ref mut meter)?){
+            *token=tokens::observed(ref body.declaration.scan);body.declaration.waiting=false;
+        }
+        return .ok(0);
+    }
+    let u8 phase=body.declaration.phase;
+    if(phase==1){
+        if(word(source,token,b"ref")){declaration_next(token,ref mut body.declaration,2);}
+        else{body.declaration.phase=7;}
+    }else if(phase==2){
+        body.declaration.writer=word(source,token,b"mut");
+        if(body.declaration.writer){declaration_next(token,ref mut body.declaration,3);}else{body.declaration.phase=3;}
+    }else if(phase==3){
+        if(body.names.aggregate){body.target.tag=0;body.declaration.phase=7;}
+        else if(table.reference_returns && word(source,token,b"str")){
+            body.target.tag=0;declaration_next(token,ref mut body.declaration,7);
+        }else{body.declaration.element=type_parser::begin(*token);body.declaration.phase=4;}
+    }else if(phase==4){
+        if(type_parser::advance(source,ref mut body.declaration.element,ref mut meter)?){
+            *token=type_parser::observed(ref body.declaration.element);
+            body.target.tag=type_parser::prepared(ref body.declaration.element)?;body.declaration.phase=5;
+        }
+    }else if(phase==5 || phase==6){
+        if(token.kind!=if(phase==5){91}else{93}){return .err(errors::make(2,token.begin));}
+        declaration_next(token,ref mut body.declaration,phase+1);
+    }else if(phase==7){
+        body.target.begin=token.begin;body.target.end=token.end;body.declaration.phase=8;
+    }else if(phase==8){
+        if(token.kind==61){declaration_next(token,ref mut body.declaration,9);}
+        else{
+            if(token.kind==0 || token.kind==59){return .err(errors::make(2,token.begin));}
+            if(token.kind==2){body.target.begin=token.begin;body.target.end=token.end;}
+            declaration_next(token,ref mut body.declaration,8);
+        }
+    }else{
+        if(body.declaration.writer){body.target.tag|=128;}
+        body.target.kind=4;body.value=expression_work();body.declaration.phase=0;
+    }
+    return .ok(0);
+}
 fn Result<StatementTarget,errors::Error> begin_statement(ref u8[] source,ref mut lexer::State s,
     ref functions::Table t,ref Names n,usize local){
     var StatementTarget target=empty_target();
@@ -353,18 +413,19 @@ pub struct BodyWork {
     lexer::State token; Names names; Value tail; bool done; usize statements;
     StatementTarget target; ExpressionWork value;
     usize depth; LexicalFrame[32] blocks; BranchWork[32] branches;
-    u8[2048] before; u8[2048] output; OperandWork[32] operands; NameWork name;
+    u8[2048] before; u8[2048] output; OperandWork[32] operands; NameWork name; DeclarationWork declaration;
 }
 pub fn BodyWork empty(){
     return BodyWork{.token=lexer::empty(),.names=Names{.begins=[0;64],.ends=[0;64],.tags=[255;64],
         .inputs=[255;64],.paths=[0;64],.count=0,.result=0,.selected=0,.path=0,.returns=0,.aggregate=false,.deadline=0},
         .tail=unknown(),.done=false,.statements=0,.target=empty_target(),.value=expression_work(),
         .depth=0,.blocks=[empty_frame();32],.branches=[empty_branch();32],
-        .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32],.name=empty_name()};
+        .before=[0;2048],.output=[0;2048],.operands=[empty_operand();32],.name=empty_name(),
+        .declaration=empty_declaration()};
 }
 pub fn Result<usize,errors::Error> start(ref u8[] source,ref functions::Table t,usize f,usize deadline,ref mut BodyWork work){
     work.done=false;work.statements=0;work.tail=unknown();
-    work.target=empty_target();work.depth=0;work.branches[0].phase=0;work.name.phase=0;
+    work.target=empty_target();work.depth=0;work.branches[0].phase=0;work.name.phase=0;work.declaration.phase=0;
     work.names.count=0;work.names.selected=0;work.names.path=0;work.names.returns=0;
     work.names.result=t.return_slice_elements[f];
     work.names.aggregate=false;work.names.deadline=deadline;
@@ -653,6 +714,10 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         discard advance_branch(source,token,work,enabled)?;
         return .ok(false);
     }
+    if(work.declaration.phase!=0){
+        discard step_declaration(source,token,t,work)?;
+        return .ok(false);
+    }
     if(work.target.kind==3){
         let usize deadline=work.names.deadline;
         discard advance_declaration(source,token,deadline,ref mut work.target)?;
@@ -704,6 +769,11 @@ fn Result<bool,errors::Error> advance_body(ref u8[] source,ref mut lexer::State 
         discard next(source,token,work.names.deadline)?;
         work.statements+=1;
     }else{
+        if(source.len<=4096 && (word(source,token,b"let") || word(source,token,b"var"))){
+            work.declaration.writer=false;
+            declaration_next(token,ref mut work.declaration,1);
+            return .ok(false);
+        }
         let bool name=token.kind==2 && !word(source,token,b"return") && !word(source,token,b"let") && !word(source,token,b"var");
         if(name && !advance_name(source,token,t,work,false)?){return .ok(false);}
         let StatementTarget target=begin_statement(source,token,t,ref work.names,if(name){work.name.local}else{64})?;
