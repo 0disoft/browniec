@@ -512,6 +512,7 @@ def main():
                   'native/windows-value-invocation.c',
                   'native/abi_thread_identity.c', 'native/abi_thread_identity.h',
                   'tools/runtime-engine/heap-observer.c', 'tools/runtime-engine/compile-test-host.inc',
+                  'tools/runtime-engine/compile-call-bounds.inc',
                   'tools/runtime-engine/adapter-fixture.c'] + os_sources
         inputs = {p.relative_to(ROOT).as_posix(): p.read_bytes() for p in sources}
         inputs.update({name: (ROOT / name).read_bytes() for name in extras})
@@ -656,13 +657,28 @@ def main():
         write(output / 'windows-value-invocation.c', inputs['native/windows-value-invocation.c'])
         write(output / 'test-host.inc', inputs['tools/runtime-engine/test-host.inc'])
         write(output / 'compile-test-host.inc', inputs['tools/runtime-engine/compile-test-host.inc'])
+        write(output / 'compile-call-bounds.inc', inputs['tools/runtime-engine/compile-call-bounds.inc'])
         write(output / 'transport.c', '#define main generated_main\n#include "generated.c"\n#undef main\n' +
               ''.join('_Static_assert(sizeof('+r['type']+') <= UINT64_C('+str(r['slotBound'])+'), "compiler scratch width bound");\n' for r in contract['compilerScratch'].values()) +
               '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
               '#include <windows.h>\n'
               'static void bc_test_interrupt_time(PULONGLONG now);\n'
               '#define BC_ENGINE_INTERRUPT_TIME bc_test_interrupt_time\n'
-              '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+              '#include <string.h>\n'
+              'static void *bc_compile_test_memset(void *,int,size_t);\n'
+              'static void *bc_compile_test_memcpy(void *,const void *,size_t);\n'
+              '#define memset bc_compile_test_memset\n#define memcpy bc_compile_test_memcpy\n'
+              '#define bc_runtime_engine_begin_compile bc_unmeasured_begin_compile\n'
+              '#define bc_runtime_engine_begin_compile_input bc_unmeasured_begin_compile_input\n'
+              '#define bc_runtime_engine_step_compile bc_unmeasured_step_compile\n'
+              '#define bc_runtime_engine_end_compile bc_unmeasured_end_compile\n'
+              '#include "bridge.inc"\n'
+              '#undef memset\n#undef memcpy\n'
+              '#undef bc_runtime_engine_begin_compile\n#undef bc_runtime_engine_begin_compile_input\n'
+              '#undef bc_runtime_engine_step_compile\n#undef bc_runtime_engine_end_compile\n'
+              '#define COMPILE_BANK_REQUEST_BYTES (8*sizeof(' + contract['compilerScratch']['bank']['type'] + '))\n'
+              '#include "compile-call-bounds.inc"\n'
+              '#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
               '#include "windows-value-invocation.c"\n#include "test-host.inc"\n#include "compile-test-host.inc"\n')
         repository = (args.fairyc_repository or ROOT / toolchain['source']['localRepository']).resolve()
         runtime = [inputs['tools/runtime-engine/heap-observer.c'].decode('utf-8')]
@@ -761,8 +777,25 @@ def main():
                  fill_metrics['combinedPendingVecExtraBytes']==8*(fill_metrics['arrayWorkBytes']+fill_metrics['callWorkBytes']+fill_metrics['returnWorkBytes']),
                  'Unexpected CALL/RET work cursor accounting')
             write(folder / 'array-fill-metrics.json',fill_raw)
+            compile_raw = (output / 'compile-call-bounds.json').read_bytes()
+            compile_metrics = json.loads(compile_raw)
+            phases = {row['phase']: row for row in compile_metrics['phases']}
+            need(set(phases) == set(range(22)), 'Unexpected compile call metrics')
+            need(all(phases[i]['calls'] for i in (*range(3), *range(6, 22))),
+                 'Compile call evidence must exercise every live phase and terminal operation')
+            need(phases[1]['clearedBytes'] == compile_metrics['candidateBytes'] and
+                 phases[2]['clearedBytes'] == compile_metrics['outputProofBytes'] and
+                 phases[16]['copiedBytes'] == 1024 and phases[18]['frees'] > 0 and phases[20]['frees'] > 0,
+                 'Missing candidate initialization, copy, publication or cancellation evidence')
+            need(phases[6]['clearedBytes'] == compile_metrics['conditionalLevelBytes'] and
+                 compile_metrics['bankRequestBytes'] == 8*contract['compilerScratch']['bank']['bytes'] and
+                 phases[6]['bankSizedRequests'] > 0 and
+                 phases[6]['requestedBytesWithBank'] > compile_metrics['conditionalLevelBytes'] + compile_metrics['conditionalDirectoryBytes'],
+                 'Missing conditional reservation or synchronous body scratch counterexample')
+            write(folder / 'compile-call-bounds.json', compile_raw)
             receipt['profiles'].append(dict(profile=profile, artifact=probe.image(exe), adapterFixture=probe.image(child), exit=0,
                 controlMetrics=metrics, preparationMetrics=preparation, arrayFillMetrics=fill_metrics,
+                compileCallMetrics=compile_metrics,
                 liveHeapAllocationsAtExit=0, assertions='native Fairy and C, no parsed trace',
                 objects=[dict(path=p.relative_to(ROOT).as_posix(), sha256=sha(p.read_bytes())) for p in objects]))
             print(f'PASS {profile}: control {metrics}; real compile/reuse, pins, fresh VM, terminal/cancel, OS guards, exhaustion; heap 0', flush=True)
@@ -776,6 +809,7 @@ def main():
                            'Complete Engine accounting/preallocation, OOM injection and poison containment remain',
                            'Ordinary zero-argument terminal Fuel is still marked unknown',
                            'Private setup/cache checks/seal/cleanup and CALL/RET stages share the allowance; whole Runtime projection/copy accounting is conservative, not an instrumented field or CPU bound',
+                           'Compile call metrics count SDK requests, frees and explicit C bridge copies; generated Fairy assignments and allocator time are outside these counters',
                            'Private input/output compiler proof uses resumable logical stages; synchronous compile still drains them, source lowering and admission allocations remain atomic; no public stopping/poison, host dispatch or general compile/run deadline'])
     except Exception as error:
         receipt.update(status='failed', error=str(error))

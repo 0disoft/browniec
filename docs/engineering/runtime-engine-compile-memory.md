@@ -1882,13 +1882,63 @@ completion, return 77, spend the same compile and guest Fuel and refund the
 working allocation. The existing retention tests bound each copying advance
 to 1,024 bytes and cover cancellation and expiry with no Program published.
 
-The batch counter measures progress through the state machine. Some advances
-still allocate or initialize whole fixed-layout candidates, seal native
-retention records or dispose of retained backing. Before setting a public
-per-call work bound, inventory each Engine dispatch and its native companion
-with maximum visits and bytes, including admission, cleanup and the maximum
-source shape. Test those ceilings, allocation failures, and the diagnostic
-and Fuel equivalence of the configured and host-backed compile paths as well.
+### Private dispatch costs
+
+`verify-runtime-engine.py --profile all` measures the native bridge used by
+the Engine fixtures. `compile-call-bounds.json` records the highest SDK
+allocation requests, attempted bytes, frees, and explicit C zero and copy
+bytes in one invocation of each reached phase. The test enforces bounds
+where the dispatch structure supports them and reports observed maxima for
+the synchronous body fallback. Ordinary, input, output and
+configured project fixture paths run through the same checks, including status,
+success, cancellation, deadline expiry and injected allocation failures.
+
+| Boundary | Source limits and operation |
+| --- | --- |
+| Select and begin | `runtime_engine.fy::begin_selected_compile` and `begin_selected_input_compile` move one preselected entry through a temporary vector into an already reserved entry slot. Only the native begin is counted by the probe. Project begin calls the source loader and index synchronously before the ticket exists. |
+| Observe and step entry | `observe_compile` checks ownership and reads one job and one status. A live step dispatches one phase. A terminal step returns the recorded status. |
+| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 can allocate and clear one candidate and also advance literal or signature collection. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. The other phase 6 branch can run synchronous semantic children. |
+| Proof and literal image | Phase 2 allocates and clears one ordinary or output proof. Phase 7 can allocate one image vector and at most 4,096 payload bytes. Literal copy advances use at most 256 payload bytes in `static_image.fy::advance_freeze`. |
+| Policy quotas and execution preparation | `check_pending_project_image` first checks at most 16 IR functions. Type advances in `compile_type_budget.fy` visit up to 16 register rows, four array visits or comparisons, or eight view sites. Later phases walk list/place requirements, at most two scans of eight entry formals, call captures and reachability. |
+| Retention and publication | A retention allocation requests two vector backings at most. Phase 16 copies at most 1,024 bytes. Phase 17 seals fixed fields and can assign the full output preparation record. Phase 18 moves one Program into its reserved slot and releases compile scratch. The Program is visible only at successful completion. |
+| Cancel, expire and detach | The cleanup paths can release up to 40 SDK blocks. This includes one proof, two image blocks, two unpublished retention blocks, the conditional directory and up to 32 levels, one candidate, and one selected Index. Detach resets one fixed-size compile record. Neither operation requests SDK allocations. |
+
+`compiler.fy::advance_module_body` can still call
+`complete_body_child_metered` in a single phase 6 dispatch. Its synchronous
+children include `statement_staged`, `return_staged` and `expression_metered`.
+`expression_scratch` gives its `Vec` one initialized bank and the pinned SDK
+requests space for eight banks. The fixture detects that exact request size in
+one phase 6 dispatch, beyond the conditional level and directory budget. The
+recursive scratch bound in `module_budgeted_compile.fy::working_bound` describes
+simultaneously live backing. Sequential temporary requests can accumulate
+within one call.
+
+The native fixture reported the following maxima across calls on Windows
+AMD64. Each column is measured independently. Allocation attempts include
+injected failures.
+
+| Dispatch | SDK attempts | Requested bytes | Explicit C clears | Explicit C copies |
+| --- | ---: | ---: | ---: | ---: |
+| Candidate and metadata (1) | 1 | 199,072 | 199,072 | 0 |
+| Proof start (2) | 1 | 52,320 | 52,320 | 0 |
+| Body (6) | 11 | 1,792,640 | 72,648 | 15,008 |
+| Plain/input retention allocation (12) | 2 | 176,512 | 0 | 0 |
+| Output retention allocation (15) | 2 | 194,496 | 0 | 0 |
+| Retention copy (16) | 0 | 0 | 0 | 1,024 |
+
+The body maximum includes calls with requests of 288,576 bytes, the reviewed
+eight-bank backing size. The fixture observed up to five requests of that
+size in one body call. The first conditional level and its directory alone
+request at most 74,184 bytes. The measured body totals are workload evidence.
+The per-profile receipt is `build/runtime-engine/20261205T214119820330Z/receipt.json`.
+
+The 4,096 allowance prices metadata stages. It does not cap allocation,
+copying, or execution time for the entire dispatch. The receipt covers
+explicit bridge copies and clears, including failure and teardown paths.
+Generated Fairy aggregate assignments, synchronous helper visits, and allocator
+and filesystem latency are outside these counters. A uniform caller budget
+requires resumable lowering for the remaining semantic children and separately
+budgeted source admission for project and host-backed compilation.
 
 A public proposal can then add an owner-thread compile ticket with
 begin/advance/observe/cancel/release operations. Advance accepts a caller

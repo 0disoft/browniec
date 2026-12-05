@@ -5,11 +5,18 @@
 typedef struct probe_block {size_t bytes;uintptr_t marker;} probe_block;
 _Static_assert(sizeof(probe_block)==16,"preserve malloc's 16-byte alignment");
 static size_t live_allocations=0,live_bytes=0,peak_bytes=0,attempts=0;
+static size_t call_requests=0,call_bytes=0,call_frees=0,call_matching_requests=0,call_match_size=0;
+static int call_open=0;
 static intptr_t allocation_fail_after=-1,retention_fail_after=-1;
 static size_t compiler_work_depth=0,retention_start_attempts=0;
 static int retention_probe=0,retention_admitted=0,unexpected_before_retention=0;
 static void *tracked_malloc(size_t n){
     attempts++;
+    if(call_open){
+        if(n>SIZE_MAX-call_bytes)abort();
+        call_requests++;call_bytes+=n;
+        if(n==call_match_size)call_matching_requests++;
+    }
     if(retention_probe && attempts>1 && !compiler_work_depth && !retention_admitted)
         unexpected_before_retention=1;
     if(allocation_fail_after==0)return NULL;
@@ -23,12 +30,25 @@ static void *tracked_malloc(size_t n){
 static void tracked_free(void *raw){
     if(!raw)return;probe_block *p=(probe_block *)raw-1;
     if(!live_allocations||p->marker!=UINT64_C(0x62726f776e696563)||p->bytes>live_bytes)abort();
+    if(call_open)call_frees++;
     live_allocations--;live_bytes-=p->bytes;p->marker=0;free(p);
 }
 size_t probe_live(void){return live_allocations;}
 size_t probe_live_bytes(void){return live_bytes;}
 size_t probe_peak_bytes(void){return peak_bytes;}
 size_t probe_attempts(void){return attempts;}
+void probe_begin_compile_call(size_t match_size){
+    if(call_open)abort();
+    call_requests=call_bytes=call_frees=call_matching_requests=0;
+    call_match_size=match_size;
+    call_open=1;
+}
+void probe_end_compile_call(size_t *requests,size_t *bytes,size_t *frees,size_t *matching_requests){
+    if(!call_open)abort();
+    call_open=0;
+    *requests=call_requests;*bytes=call_bytes;*frees=call_frees;
+    *matching_requests=call_matching_requests;
+}
 void probe_measure_begin(void){if(live_allocations||live_bytes)abort();attempts=0;peak_bytes=0;}
 void probe_rebase(void){attempts=0;peak_bytes=live_bytes;}
 void bc_runtime_engine_test_fail(int64_t count){allocation_fail_after=(intptr_t)count;retention_fail_after=-1;}

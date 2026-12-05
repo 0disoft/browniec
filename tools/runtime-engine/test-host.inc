@@ -216,6 +216,7 @@ void bc_runtime_engine_test_input_close(void){
 void bc_runtime_engine_test_input_measure(void){input_handles_measured=1;}
 int main(void){
  int code=generated_main();if(code!=0||probe_live()!=0)return 99;
+ bc_write_compile_bounds();
  FILE *metrics=fopen("preparation-metrics.json","wb");assert(metrics);
  assert(fprintf(metrics,"{\"cacheBytes\":%zu,\"storedBytes\":%zu,\"previousStoredBytes\":%zu,\"retainedVecExtraBytes\":%zu,\"capturePlanBytes\":%zu,\"previousCacheBytes\":%zu,\"capturePlanVecExtraBytes\":%zu}\n",
   sizeof(bc_output_preparation),sizeof(bc_output_stored),offsetof(bc_output_stored,BC_OUTPUT_PREPARATION_FIELD),8*sizeof(bc_output_preparation),
