@@ -1970,8 +1970,23 @@ development and release receipts are in
 `build/runtime-engine/20261206T100051683307Z` and
 `build/runtime-engine/20261206T100635063889Z`.
 
-Semantic children handled by `complete_body_child_metered` still include
-synchronous work.
+`compiler.fy::advance_body_effect` advances explicit discards and resolved
+void calls with the owning expression cursor. Conditional blocks use the
+declaration, assignment and return cursors for supported semantic children.
+`advance_conditional_post` validates a scalar loop post into unpublished IR,
+rewinds at most eight register rows and eight instructions per call, and
+replays the post from the original source position. Native probes pause
+inside these operands and check cancellation, expiry, completion and cleanup.
+The Windows development run exercised 582,762 body calls. The largest
+per-call request total was 74,344 bytes across two allocations, with no
+eight-bank request. The same-binary rerun is recorded in
+`build/runtime-engine/20261206T102439133905Z/rerun-result.json`.
+
+The body-wide upper bound is still open. The Engine can reach
+`complete_body_child_metered` for output statements. An `output::emit`
+operand with a byte-view range reaches `static_range` and lowers each
+endpoint synchronously. Other legacy semantic fallbacks remain reachable
+from `advance_module_body` and `advance_conditional_control`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
