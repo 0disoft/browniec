@@ -2007,13 +2007,30 @@ range lookahead, and both endpoints in the ticket scratch.
 A native probe pauses inside endpoint evaluation and checks that one step
 consumes the allowance without allocating. It also exercises cancellation
 and expiry at that point, and verifies the output bytes after resuming.
-The Windows development probe on the default stack measured 593,484 body
-calls, with at most two SDK requests totaling 74,344 bytes in a call and
-zero eight-bank requests.
+The Windows development probe for the initial change measured 593,484 body
+calls on the default stack, with the same per-call SDK allocation maxima.
 
-The body-wide upper bound is still open. Other output operand shapes and
-legacy semantic fallbacks remain reachable from the body and conditional
-cursors.
+Named native arrays and loans, grouped byte images, text conversions
+and borrowed-view calls use the same output continuation. The named native
+path reuses slice capture and range endpoint work. Static output uses the
+existing image-view parser and releases one temporary lexical row at a
+time. The native probes cover both bound operands, borrowed results and a
+sliced native view with cancellation and deadline expiry.
+
+Statement and for-header dispatches that have no valid child now retain
+one token of direct-CALL lookahead in the body cursor before reporting the
+original diagnostic. Invalid grouped post clauses use the bounded grouped
+syntax scanner. Accepted scalar post clauses replay through the scalar
+store cursor after the body has closed. The synchronous adapter retains its
+own replay route.
+On Windows development with the default stack, the native probe measured
+597,667 body calls. At most two SDK requests totaling 74,344 bytes occurred
+in one call. No eight-bank allocation was requested.
+
+The body-wide upper bound remains open. Temporary native output owners
+can still reach `output_operand_synchronously`. Some specialized expression
+operands and aggregate value-arm tails still reach `complete_module_operand`
+or `complete_conditional_argument_child` and can run a synchronous parser.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
@@ -2028,21 +2045,19 @@ success, cancellation, deadline expiry and injected allocation failures.
 | --- | --- |
 | Select and begin | `runtime_engine.fy::begin_selected_compile` and `begin_selected_input_compile` move one preselected entry through a temporary vector into an already reserved entry slot. Only the native begin is counted by the probe. Project begin calls the source loader and index synchronously before the ticket exists. |
 | Observe and step entry | `observe_compile` checks ownership and reads one job and one status. A live step dispatches one phase. A terminal step returns the recorded status. |
-| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 can allocate and clear one candidate and also advance literal or signature collection. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. The other phase 6 branch can run synchronous semantic children. |
+| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 can allocate and clear one candidate and also advance literal or signature collection. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. Some specialized operand paths still run a synchronous parser. |
 | Proof and literal image | Phase 2 allocates and clears one ordinary or output proof. Phase 7 can allocate one image vector and at most 4,096 payload bytes. Literal copy advances use at most 256 payload bytes in `static_image.fy::advance_freeze`. |
 | Policy quotas and execution preparation | `check_pending_project_image` first checks at most 16 IR functions. Type advances in `compile_type_budget.fy` visit up to 16 register rows, four array visits or comparisons, or eight view sites. Later phases walk list/place requirements, at most two scans of eight entry formals, call captures and reachability. |
 | Retention and publication | A retention allocation requests two vector backings at most. Phase 16 copies at most 1,024 bytes. Phase 17 seals fixed fields and can assign the full output preparation record. Phase 18 moves one Program into its reserved slot and releases compile scratch. The Program is visible only at successful completion. |
 | Cancel, expire and detach | The cleanup paths can release up to 40 SDK blocks. This includes one proof, two image blocks, two unpublished retention blocks, the conditional directory and up to 32 levels, one candidate, and one selected Index. Detach resets one fixed-size compile record. Neither operation requests SDK allocations. |
 
-`compiler.fy::advance_module_body` can still call
-`complete_body_child_metered` in a single phase 6 dispatch. Its synchronous
-children include `statement_staged`, `return_staged` and `expression_metered`.
-`expression_scratch` gives its `Vec` one initialized bank and the pinned SDK
-requests space for eight banks. The baseline fixture detected that request in
-one phase 6 dispatch, beyond the conditional level and directory budget. The
-recursive scratch bound in `module_budgeted_compile.fy::working_bound` describes
-simultaneously live backing. Sequential temporary requests can accumulate
-within one call.
+Before body children could yield, the baseline fixture observed
+`complete_body_child_metered` draining an expression in a single phase 6
+dispatch. `expression_scratch` gives its `Vec` one initialized bank and the
+pinned SDK requests space for eight banks. The recursive scratch bound in
+`module_budgeted_compile.fy::working_bound` describes simultaneously live
+backing. Unconverted synchronous operands can still accumulate sequential
+temporary requests within one call.
 
 The baseline native fixture, before the captured scalar continuation, reported
 the following maxima across calls on Windows AMD64. Each column is measured

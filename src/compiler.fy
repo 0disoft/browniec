@@ -54,6 +54,7 @@ import std::text as text;
 import text_source as text_source;
 import slice_source as slices;
 import slice_call_source as slice_calls;
+import slice_capture_source_work as slice_capture;
 import slice_builders as slice_builders;
 import slice_reborrow_ir as reborrow;
 import slice_result_origins as slice_origins;
@@ -3599,6 +3600,7 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
         return advance_static_initializer_range(source,s,p,names,signatures,result_type,structure,flow,bank,w,meter,deadline,fuel);
     }
     if(w.lexing){
+        if(w.kind==15){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
         switch(lexer_work::advance(source,ref mut w.token,meter)){
             case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
             case .ok(done):{if(done){*s=lexer_work::prepared(ref w.token)?;w.lexing=false;}}
@@ -3643,7 +3645,9 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
         return .ok(0);
     }
     if(phase==75){
-        if(!reference_inference::range_advance(source,ref mut bank.reference,meter)?){return .ok(0);}
+        let bool ready=if(w.kind==15){reference_inference::range_advance_metered(source,ref mut bank.reference,meter,deadline,fuel)?}
+            else{reference_inference::range_advance(source,ref mut bank.reference,meter)?};
+        if(!ready){return .ok(0);}
         if(bank.reference.phase==24){return start_static_initializer_range(s,names,signatures,bank,w);}
         return close_static_initializer_frame(s,bank,w);
     }
@@ -3706,12 +3710,14 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
         if(depth>32){return .err(errors::make(4,s.begin));}
         if(phase==57 && (s.kind==3 || s.kind==4)){
             let ref literal_collection::Index index=ref signatures.literals;
-            let usize row=literal_collection::find(index,s.begin,s.end)?;
+            let usize row=if(w.kind==15){literal_collection::find_metered(index,s.begin,s.end,deadline,fuel)?}
+                else{literal_collection::find(index,s.begin,s.end)?};
+            if(w.kind==15){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
             w.target=static_builders::open(p,index.literals[row],index.kinds[row],index.lengths[row],s.begin)?;
             bank.static_kind=index.kinds[row];
             w.pending=1;
         }else{
-            if(w.kind==10 || bank.reference.text_conversion){
+            if(w.kind==10 || w.kind==15 || bank.reference.text_conversion){
                 if(phase==57 && word_is(source,s,b"ref")){
                     return take_slice_token(s,w,0,76);
                 }
@@ -3730,7 +3736,7 @@ fn Result<usize,errors::Error> advance_inferred_static(ref u8[] source,ref mut l
     }
     if(phase==58){
         if(s.kind==91){
-            if(w.kind==10 || bank.static_conversions!=0){
+            if(w.kind==10 || w.kind==15 || bank.static_conversions!=0){
                 bank.reference=reference_inference::range_begin(*s);
                 bank.reference.text_conversion=true;
                 w.phase=75;
@@ -3768,6 +3774,7 @@ fn Result<usize,errors::Error> start_static_initializer_call(ref mut lexer::Stat
 fn Result<usize,errors::Error> close_static_initializer_frame(ref lexer::State s,
     ref mut expression_work::Bank bank,ref mut semantic_work::State w){
     if(w.row==0){
+        if(w.kind==15){w.phase=80;return .ok(0);}
         if(w.kind==10){
             if(bank.static_kind!=1){return .err(errors::make(3,w.begin));}
             return take_slice_token(s,w,59,78);
@@ -5614,6 +5621,8 @@ fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref m
         if(kind!=0){
             return advance_conditional_semantic(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,record_widths,meter,kind,deadline,fuel);
         }
+        return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,child,scalar_bank,
+            child_record,record_widths,meter,deadline,fuel);
     }
     var joins::Join join=pending.join;
     if(request!=0){
@@ -5885,6 +5894,13 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
     ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let u8 phase=w.phase;
+    if(phase>=56 && phase<=77){
+        discard advance_inferred_static(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel)?;
+        return .ok(false);
+    }
+    if(phase==16 || phase==17){
+        return classify_output_atom(source,s,names,signatures,bank,w,meter,deadline,fuel);
+    }
     if(w.lexing){
         discard metadata_budget::visit(fuel,deadline,s.begin)?;
         switch(lexer_work::advance(source,ref mut w.token,meter)){
@@ -5893,9 +5909,8 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
         };
         return .ok(false);
     }
-    if(phase>=63 && phase<=68){
-        discard advance_static_initializer_range(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel)?;
-        return .ok(false);
+    if(phase>=8 && phase<=13){
+        return advance_native_output_view(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel);
     }
     if(phase==4 || phase==5 || phase==6){
         // Classification is advisory. The two paid lookups mirror the
@@ -5904,7 +5919,20 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
         if(!argument_names::advance(source,ref names.begins,ref names.ends,names.count,
             ref mut bank.reference.name,meter)?){return .ok(false);}
         let usize local=bank.reference.name.result;
-        if(phase==4 && !static_source::binding(names,local)){w.phase=7;return .ok(false);}
+        if(phase==4 && !static_source::binding(names,local)){
+            if(!arrays::binding(names,local) && !slices::binding(names,local)){
+                if(local==64){
+                    bank.route.scan=lexer_work::begin(*s);
+                    w.phase=16;
+                }else{w.phase=7;}
+                return .ok(false);
+            }
+            let u8 access=output_source::access(source,s,names,p);
+            bank.slice.capture=slice_capture::begin(*s,0,access,w.at);
+            bank.slice.scan=lexer_work::begin(*s);
+            w.phase=8;
+            return .ok(false);
+        }
         if(phase==6){
             let usize view=names.registers[local];
             bank.static_kind=static_source::kind(view);
@@ -5919,16 +5947,9 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
         w.phase=phase+1;
         return .ok(false);
     }
-    if(phase==59){
-        if(!reference_inference::range_advance_metered(source,ref mut bank.reference,meter,deadline,fuel)?){return .ok(false);}
-        if(bank.reference.phase==24){
-            discard start_static_initializer_range(s,names,signatures,bank,w)?;
-        }else{w.phase=60;}
-        return .ok(false);
-    }
-    if(phase==61){
+    if(phase==81){
         if(!byte_results::publish_advance(p,signatures,names,ref mut bank.slice.bytes,meter)?){return .ok(false);}
-        w.phase=62;
+        w.phase=82;
         return .ok(false);
     }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
@@ -5936,13 +5957,18 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
         discard metadata_budget::visit(fuel,deadline,0)?;
         if(!signatures.output || w.terminator!=59 || result==0){return .err(errors::make(3,w.at));}
         w.end=names.count;
+        w.tag=1;
         discard take_slice_token(s,w,0,1)?;
     }else if(phase==1){discard take_slice_token(s,w,40,2)?;}
     else if(phase==2){
         if(!word_is(source,s,b"ref")){return .err(errors::make(2,s.begin));}
         discard take_slice_token(s,w,0,3)?;
     }else if(phase==3){
-        if(s.kind!=2 || word_is(source,s,b"text") || word_is(source,s,b"ref")){w.phase=7;}
+        if(s.kind==3 || s.kind==4 || s.kind==40){start_output_static(s,bank,w);}
+        else if(word_is(source,s,b"text") || s.kind==5){
+            bank.route.scan=lexer_work::begin(*s);
+            w.phase=16;
+        }else if(s.kind!=2 || word_is(source,s,b"ref")){w.phase=7;}
         else{
             bank.reference.name=argument_names::begin(s.begin,s.end,64);
             w.phase=4;
@@ -5950,30 +5976,116 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
     }else if(phase==7){
         w.value=output_operand_synchronously(source,s,p,names,signatures,w.at,result,w.depth,structure,flow,deadline,fuel)?;
         w.done=true;
-    }else if(phase==58){
-        if(s.kind==91){
-            bank.reference=reference_inference::range_begin(*s);
-            w.phase=59;
-        }else{w.phase=60;}
-    }else if(phase==60){
-        if(bank.static_kind!=1){return .err(errors::make(3,w.at));}
+    }else if(phase==80){
+        if(bank.static_kind!=1){return .err(errors::make(3,w.start.begin));}
         if(w.pending!=0){
-            bank.slice.bytes=byte_results::publish_begin(w.target,w.at);
-            w.phase=61;
-        }else{discard take_slice_token(s,w,41,69)?;}
-    }else if(phase==62){
-        discard locals::declare(names,w.at,w.at,192+w.target,false)?;
-        discard take_slice_token(s,w,41,69)?;
-    }else if(phase==69){discard take_slice_token(s,w,59,70)?;}
-    else if(phase==70){
-        discard metadata_budget::visit(fuel,deadline,w.at)?;
-        discard output_ir::emit(p,w.target,1,w.at)?;
-        w.phase=71;
+            bank.slice.bytes=byte_results::publish_begin(w.target,w.start.begin);
+            w.phase=81;
+        }else{discard take_slice_token(s,w,41,83)?;}
+    }else if(phase==82){
+        let usize at=w.start.begin;
+        discard locals::declare(names,at,at,192+w.target,false)?;
+        discard take_slice_token(s,w,41,83)?;
+    }else if(phase==83){discard take_slice_token(s,w,59,84)?;}
+    else if(phase==84){
+        let usize at=w.start.begin;
+        discard metadata_budget::visit(fuel,deadline,at)?;
+        discard output_ir::emit(p,w.target,w.tag,at)?;
+        w.phase=85;
     }else if(names.count>w.end){
-        discard arrays::release_at(names,p,names.count-1,w.at)?;
+        discard arrays::release_at(names,p,names.count-1,w.start.begin)?;
         names.count-=1;
     }else{w.value=64;w.done=true;}
     return .ok(w.done);
+}
+
+// Named native views use the same acquire/finalize kernels as CALL arguments.
+fn void start_output_static(ref lexer::State s,ref mut expression_work::Bank bank,ref mut semantic_work::State w){
+    bank.reference=reference_inference::begin(*s);
+    bank.static_conversions=0;
+    w.phase=56;
+}
+// Purely classify the atom. The selected parser retains the original token
+// and owns its evaluation, including the qualifier and temporary owner.
+fn Result<bool,errors::Error> classify_output_atom(ref u8[] source,ref lexer::State s,
+    ref locals::Table names,ref functions::Table signatures,ref mut expression_work::Bank bank,
+    ref mut semantic_work::State w,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(w.phase==16){
+        let bool text=word_is(source,s,b"text");
+        if(text){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
+        if(!lexer_work::advance(source,ref mut bank.route.scan,meter)?){return .ok(false);}
+        let lexer::State next=lexer_work::prepared(ref bank.route.scan)?;
+        if(text && next.kind==58){start_output_static(s,bank,w);}
+        else if(text){w.phase=7;}
+        else if(next.kind!=40){w.phase=7;}
+        else{
+            bank.route=route_work::known_call(*s,next,w.depth);
+            w.phase=17;
+        }
+        return .ok(false);
+    }
+    if(!route_work::advance(source,names,signatures,ref mut bank.route,meter)?){return .ok(false);}
+    if(bank.route.local==64 && reference_calls::result(signatures,bank.route.target)){start_output_static(s,bank,w);}
+    else{w.phase=7;}
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_native_output_view(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,u8 result,usize structure,
+    ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=w.phase;
+    if(phase==8){
+        if(lexer_work::advance(source,ref mut bank.slice.scan,meter)?){
+            let lexer::State look=lexer_work::prepared(ref bank.slice.scan)?;
+            if(look.kind==40){return .err(errors::make(3,s.begin));}
+            w.phase=9;
+        }
+        return .ok(false);
+    }
+    if(phase==9 || phase==13){
+        if(!slice_capture::advance(source,s,p,names,ref mut bank.slice.capture,meter)?){return .ok(false);}
+        if(bank.slice.capture.root==16 && bank.slice.capture.parent==16){
+            let usize value=bank.slice.capture.value;
+            if(value<160 || value>=176){return .err(errors::make(3,w.at));}
+            w.target=value-160;
+            w.tag=2;
+            if(phase==13){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
+            discard take_slice_token(s,w,41,83)?;
+        }else{
+            bank.static_range=argument_work::begin(*s,3,12,0,names.function,w.at);
+            bank.static_range.root=bank.slice.capture.root;
+            bank.static_range.parent=bank.slice.capture.parent;
+            bank.static_range.exclusive=bank.slice.capture.exclusive;
+            w.phase=10;
+        }
+        return .ok(false);
+    }
+    if(phase==11){
+        if(!advance_body_operand(source,signatures,p,s,names,flow,ref mut w.expression,bank,meter,result,structure,deadline,fuel)?){
+            return .ok(false);
+        }
+        let usize value=expression_work::prepared(ref w.expression)?;
+        discard argument_work::resume(ref mut bank.static_range,1,value)?;
+        w.phase=10;
+        return .ok(false);
+    }
+    // The old range runner paid once for each call to this kernel.
+    discard metadata_budget::visit(fuel,deadline,s.begin)?;
+    discard argument_work::advance(source,s,p,ref mut bank.static_range,meter)?;
+    if(bank.static_range.request==1){
+        w.expression=expression_work::begin(w.depth+1,1,12);
+        w.phase=11;
+    }else if(bank.static_range.request==2){
+        bank.slice.capture=slice_capture::begin(*s,2,0,w.at);
+        bank.slice.capture.root=bank.static_range.root;
+        bank.slice.capture.parent=bank.static_range.parent;
+        bank.slice.capture.lo=bank.static_range.lo;
+        bank.slice.capture.hi=bank.static_range.hi;
+        bank.slice.capture.exclusive=bank.static_range.exclusive;
+        w.phase=13;
+    }
+    return .ok(false);
 }
 
 fn Result<bool,errors::Error> advance_module_effect(ref u8[] source,ref mut lexer::State s,
@@ -6045,10 +6157,10 @@ fn Result<bool,errors::Error> advance_conditional_control(ref u8[] source,ref mu
     }else if(request==9 || request==8 && (pending.control_post_phase!=0 ||
         conditional_scalar_target(source,s,ref pending.cursor.names))){
         return advance_conditional_post(source,s,p,signatures,flow,pending,cursor,child,bank,meter,deadline,fuel);
+    }else if(request==1 || request==6 || request==8){
+        return advance_rejected_statement(source,s,ref pending.cursor.names,signatures,cursor,meter,deadline,fuel);
     }else if(request!=0){
-        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        discard complete_body_child_metered(source,s,p,ref mut pending.cursor.names,signatures,result,depth,flow,
-            cursor,deadline,fuel)?;
+        return .err(errors::make(5,s.begin));
     }else if(body_work::advance_limited(source,s,p,ref mut pending.cursor.names,flow,cursor,meter,signatures.semantic_depth)?){
         let bool stopped=body_work::prepared(cursor)?;
         discard value_work::resume(ref mut pending.cursor,2,0,stopped)?;
@@ -6098,21 +6210,11 @@ fn Result<bool,errors::Error> advance_conditional_post(ref u8[] source,ref mut l
         if(!lexer_work::advance(source,ref mut child.token,meter)?){return .ok(false);}
         let lexer::State first=lexer_work::prepared(ref child.token)?;
         *s=first;
-        if(!conditional_scalar_target(source,s,ref pending.cursor.names)){
-            pending.control_post_phase=4;
-        }else{
-            *child=semantic_work::begin(first,5,0,41,depth);
-            start_conditional_scalar_target(child);
-            pending.control_post_phase=1;
-        }
-        return .ok(false);
-    }
-    if(phase==4){
-        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        let usize binding=statement(source,s,p,ref mut pending.cursor.names,signatures,41,0,depth,structure,flow,deadline,fuel)?;
-        *s=pending.control_tail;
-        pending.control_post_phase=0;
-        discard body_work::resume(cursor,9,binding,false)?;
+        if(!conditional_scalar_target(source,s,ref pending.cursor.names)){return .err(errors::make(5,first.begin));}
+        let semantic_work::State started=semantic_work::begin(first,5,0,41,depth);
+        *child=started;
+        start_conditional_scalar_target(child);
+        pending.control_post_phase=1;
         return .ok(false);
     }
     if(phase==2){
@@ -7002,6 +7104,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_module_post_validation(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if(cursor.request==9){
         advance_module_post_replay(source,ref scan.result,ref mut code.body,progress,names,flow,cursor,bank,meter,deadline,fuel)
+    }else if(progress.phase==46){
+        advance_rejected_statement(source,token,names,ref scan.result,cursor,meter,deadline,fuel)
     }else if(progress.phase==45){
         advance_module_effect(source,token,ref mut code.body,names,ref scan.result,flow,progress,cursor,bank,meter,deadline,fuel)
     }else if((cursor.request==1 || cursor.request==6) &&
@@ -7015,6 +7119,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         advance_control_operand(source,ref scan.result,ref mut code.body,progress,token,names,flow,cursor,bank,meter,deadline,fuel)
     }else if((cursor.request==1 || cursor.request==6) && body_effect_kind(source,token,names,ref scan.result)!=0){
         advance_module_effect(source,token,ref mut code.body,names,ref scan.result,flow,progress,cursor,bank,meter,deadline,fuel)
+    }else if(cursor.request==1 || cursor.request==6){
+        advance_module_rejected_statement(source,token,names,ref scan.result,progress,cursor,meter,deadline,fuel)
     }else{
         advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
     }){
@@ -7190,6 +7296,36 @@ fn Result<bool,errors::Error> advance_module_entry(ref u8[] source,
     return .err(errors::make(5,token.begin));
 }
 
+// Valid statement shapes have an owning cursor. For the unmatched shape,
+// preserve direct-call lookahead diagnostics without invoking the raw parser.
+fn Result<bool,errors::Error> advance_module_rejected_statement(ref u8[] source,ref lexer::State token,
+    ref locals::Table names,ref functions::Table signatures,ref mut BodyProgress progress,
+    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    progress.phase=46;
+    return advance_rejected_statement(source,token,names,signatures,cursor,meter,deadline,fuel);
+}
+fn Result<bool,errors::Error> advance_rejected_statement(ref u8[] source,ref lexer::State token,
+    ref locals::Table names,ref functions::Table signatures,ref mut body_work::State cursor,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let usize at=token.begin;
+    if(cursor.lexing){
+        var lexer::State look=*token;
+        if(!body_work::advance_token(source,ref mut look,cursor,meter)?){return .ok(false);}
+        return .err(errors::make(if(token.kind==2 || look.kind==40){3}else{2},at));
+    }
+    if(!metadata_budget::admit(meter,4096,at)?){return .ok(false);}
+    discard metadata_budget::visit(fuel,deadline,if(cursor.request==8){at}else{0})?;
+    if(token.kind==40){return .err(errors::make(if(source.len>4096){4}else{2},at));}
+    if(cursor.request==8 && (word_is(source,token,b"_") || output_source::candidate(source,token,names,signatures))){
+        return .err(errors::make(3,at));
+    }
+    if((token.kind!=2 && token.kind!=5) || locals::reserved(source[at..token.end])){
+        return .err(errors::make(2,at));
+    }
+    body_work::start_token(cursor,token);
+    return .ok(false);
+}
+
 // Semantic child calls return before another control advance.
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
@@ -7253,11 +7389,16 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
     ref mut loops::State flow,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase==9){return advance_post_rewind(code,work,token,cursor,meter);}
+    if(work.phase==46){return advance_rejected_statement(source,token,names,signatures,cursor,meter,deadline,fuel);}
+    if(work.phase==47){
+        if(!syntax_work::advance(source,ref mut bank.syntax,meter)?){return .ok(false);}
+        if(!syntax_work::prepared(ref bank.syntax)?){return .err(errors::make(2,token.begin));}
+        return .err(errors::make(3,bank.syntax.grouped_place.root_begin));
+    }
     if(work.phase>=17){
         if(!advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){
-            let usize depth=body_work::current(cursor).depth;
-            work.post=prepare_post_paid(source,token,code,names,signatures,0,depth,flow,deadline,fuel)?;
-            work.phase=9;
+            bank.syntax=syntax_work::begin(*token,8);
+            work.phase=47;
         }
         return .ok(false);
     }
@@ -7271,7 +7412,8 @@ fn Result<bool,errors::Error> advance_module_post_validation(ref u8[] source,ref
         return .ok(false);
     }
     if(!begin_post_assignment(source,work,cursor,*token,names)){
-        return advance_module_post(source,signatures,code,work,token,names,flow,cursor,meter,deadline,fuel);
+        work.phase=46;
+        return advance_rejected_statement(source,token,names,signatures,cursor,meter,deadline,fuel);
     }
     discard metadata_budget::visit(fuel,deadline,token.begin)?;
     work.post=post_start(code);
@@ -7367,8 +7509,7 @@ fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref fun
     ref mut body_work::State cursor,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     if(work.phase>=17){
         if(advance_grouped_scalar_target(source,code,work,names,cursor,meter)?){return .ok(false);}
-        let lexer::State original=work.replay.token;
-        return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,original,deadline,fuel);
+        return .err(errors::make(5,work.replay.token.begin));
     }
     if(work.phase>12){
         if(!advance_post_assignment(source,signatures,code,work,names,flow,cursor,bank,meter,deadline,fuel)?){return .ok(false);}
@@ -7378,7 +7519,7 @@ fn Result<bool,errors::Error> advance_module_post_replay(ref u8[] source,ref fun
     if(!advance_module_post_token(source,signatures,work,cursor,meter,deadline,fuel)?){return .ok(false);}
     let lexer::State post=lexer_work::prepared(ref cursor.token)?;
     if(begin_post_assignment(source,work,cursor,post,names)){return .ok(false);}
-    return lower_post_synchronously(source,signatures,code,work,names,flow,cursor,post,deadline,fuel);
+    return .err(errors::make(5,post.begin));
 }
 
 fn Result<bool,errors::Error> lower_post_synchronously(ref u8[] source,ref functions::Table signatures,

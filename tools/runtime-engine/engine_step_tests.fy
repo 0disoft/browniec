@@ -1,4 +1,5 @@
 module engine_step_tests;
+import lexer as lexer;
 import runtime_engine as engine;
 import runtime_live_memory as live;
 import runtime_program_memory as memory;
@@ -1055,7 +1056,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
-        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || stage==92;
+        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || stage==92 || stage==93;
         let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
             else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
@@ -1093,11 +1094,11 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
             let engine::CompileStatus lowered=lower_compile(ref mut e,job,progress)?;
             let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
             let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
-            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,if(stage==92){2}else{0},true))}
+            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,if(stage==92 || stage==93){2}else{0},true))}
                 else{id(engine::create_instance(ref mut e,done.program,16000000))};
             let engine::Event result=event(engine::execute_once(ref mut e,instance));
             assert(result.kind==1 && result.value==77);
-            if(stage==92){
+            if(stage==92 || stage==93){
                 let engine::Output emitted=take(ref mut e,instance)?;
                 assert(bytes::equal(engine::output_view(ref emitted),b"BC"));
             }
@@ -1109,6 +1110,35 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         mode+=1;
     }
     unsafe{bc_runtime_engine_test_use_os_clock()};
+    return .ok(0);
+}
+fn Result<usize,u8> rejected_statement_batches(){
+    let ref u8[] source=b"module app;pub fn i32 chosen(){missing /* The leading call token must remain parked across more than one lexer batch. */ ();return 77;}";
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
+    var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+    var usize scanned=0;var usize steps=0;
+    while(compile_state(progress.state)==6){
+        let usize visits=unsafe{bc_runtime_engine_test_body_token_visits(ref e as ptr void,46)};
+        let usize batches=progress.batches;
+        let usize allocations=unsafe{probe_attempts()};
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(progress.program==0 && progress.batches>=batches && progress.batches<=batches+1);
+        if(visits!=0 && compile_state(progress.state)==6){
+            assert(unsafe{probe_attempts()}==allocations);
+            scanned+=1;
+        }
+        steps+=1;
+        assert(steps<1024);
+    }
+    assert(scanned>1 && compile_state(progress.state)==3);
+    let engine::Error failure=progress.failure;
+    let usize at=failure.diagnostic.at.start;
+    assert(failure.status==4 && failure.diagnostic.code.kind==3 && lexer::equal(source[at..at+7],b"missing"));
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    counts(ref mut e,0,0,0);same_heap(ref idle);close(ref mut e);
     return .ok(0);
 }
 fn Result<usize,u8> rejected_post_call(bool grouped){
@@ -3639,8 +3669,12 @@ pub fn void run(){
     record_call_steps(ref before);
     record_projection_steps(ref before);
     record_call_projection_steps(ref before);
+    assert(rejected_statement_batches().is_ok);same_heap(ref before);
     named_argument_steps(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;fn ref u8[] keep(ref u8[] data){return data;}pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref keep(ref data)[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);
     array_literal_argument_steps(ref before);
     record_constructor_argument_steps(ref before);
     named_slice_argument_steps(ref before);
