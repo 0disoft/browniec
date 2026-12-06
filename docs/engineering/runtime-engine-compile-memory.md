@@ -2035,9 +2035,26 @@ the native suite including the new cancel, deadline, and output cases counted
 599,097 body calls with at most two SDK requests totaling 74,344 bytes per
 dispatch and no eight-bank allocation.
 
-The body-wide upper bound remains open. Some specialized expression operands
-and aggregate value-arm tails still reach `complete_module_operand` or
-`complete_conditional_argument_child` and can run a synchronous parser.
+The Engine's classified aggregate tails use their array, record-constructor,
+or record-projection cursor. Over-depth aggregate tails advance only enough
+grouping tokens to locate the original limit error. They no longer invoke a
+second synchronous body parser.
+
+The Engine expression driver stages native array and slice projections,
+tagged constructor payloads, and scalar reads of named static byte views.
+For static ranges it saves the endpoint state before a child expression
+starts, publishes any live parent into its lexical suffix, and releases the
+owners one at a time after the range or read completes.
+
+The body-wide upper bound remains open. Grouped and direct byte-literal
+projections, some aggregate projections, and some captured arguments can
+still reach synchronous helpers through `complete_operand_in_environment`.
+The native probe checks that each body dispatch admits at most one batch and
+measures SDK allocation requests. Synchronous helper work inside a batch is
+outside that assertion.
+On the Windows development build with the default stack, this suite counted
+616,963 body calls. The largest dispatch requested 74,352 bytes in two SDK
+allocations. No request matched the eight-bank allocation.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

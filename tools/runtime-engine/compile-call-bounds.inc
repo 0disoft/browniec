@@ -155,10 +155,8 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     const uintptr_t batches=job->f_4;
     begin_compile_measurement(phase==6?COMPILE_BANK_REQUEST_BYTES:0);
     uint32_t status=bc_unmeasured_step_compile(owner,id);
-    if(compile_scalar_condition || compile_unmetered_control || compile_nested_statement){
-        assert(job->f_4>=batches && job->f_4-batches<=1);
-        assert(job->f_2==0);
-    }
+    if(phase==6){assert(job->f_4>=batches && job->f_4-batches<=1);}
+    if(compile_scalar_condition || compile_unmetered_control || compile_nested_statement){assert(job->f_2==0);}
     end_compile_measurement(phase,allocations,bytes,frees,cleared,copied);
     return status;
 }

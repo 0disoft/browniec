@@ -3672,6 +3672,9 @@ pub fn void run(){
     record_call_projection_steps(ref before);
     assert(rejected_statement_batches().is_ok);same_heap(ref before);
     named_argument_steps(ref before);
+    assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){let a=[0,77];return a[(1+0+0+0+0)];}",95).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 value(Option<i32> o){switch(o){case .some(n):{return n;}case .none:{return 0;}}}pub fn i32 chosen(){return value(.some(38+39));}",96).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn usize lo(){return 1;}pub fn i32 chosen(){let data=b\"!MZ\";if(data[lo()..].len!=2){return 0;}return data[lo()..][0..(2+0)][0+0] as i32;}",97).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);

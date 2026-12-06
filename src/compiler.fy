@@ -1540,6 +1540,20 @@ fn Result<usize,errors::Error> complete_operand_in_environment(ref u8[] source,r
     let ref aggregate_work::State aggregate=ref bank.aggregate;
     if(lane==3){return expression_work::call(w,target,signatures.arities[target],ref signatures.param_types[target*8..target*8+8],s.begin);}
     if(lane==4){return expression_work::captured(w,bank,names,*s,target,s.begin,f.depth);}
+    if(lane==11){
+        let usize at=s.begin;
+        *s=route.look;
+        return expression_work::native_projection(w,names.registers[route.local],at);
+    }
+    if(lane==12){
+        let usize at=s.begin;
+        let usize encoded=names.registers[route.local];
+        *s=route.look;
+        return expression_work::static_projection(w,encoded,at);
+    }
+    if(lane==0 && s.kind==46 && bank.step_record_conditionals && !signatures.scalar_host_calls){
+        return expression_work::tagged_primary(w,s.begin);
+    }
     if(lane==8 || lane==7 && aggregate.result.kind==2){let usize groups=aggregate.result.groups;
         let usize binding=aggregate.local;let u8 expected=if(lane==8 && aggregate.result.suffix==91 && types::integer(context)){context}else{0};
         return expression_work::array_operand(w,bank,groups,expected,lane==8,binding,s.begin);}
@@ -5592,7 +5606,10 @@ fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref m
     }
     let ref aggregate_work::State aggregate=ref cursor.aggregate;
     let aggregate_work::Plan plan=aggregate.result;
-    if(request==3 && cursor.child_depth+plan.groups<=signatures.semantic_depth){
+    if(request==3){
+        if(cursor.child_depth+plan.groups>signatures.semantic_depth){
+            return advance_excess_tail_groups(source,s,signatures,pending,meter,deadline,fuel);
+        }
         if(aggregate.mode==2){
             return advance_conditional_array_tail(source,s,p,signatures,flow,pending,ref mut child.expression,scalar_bank,meter,deadline,fuel);
         }
@@ -5624,14 +5641,34 @@ fn Result<bool,errors::Error> advance_conditional_children(ref u8[] source,ref m
         return advance_conditional_control(source,s,p,signatures,flow,pending,control_cursor,child,scalar_bank,
             child_record,record_widths,meter,deadline,fuel);
     }
+    if(request!=0){return .err(errors::make(5,s.begin));}
     var joins::Join join=pending.join;
-    if(request!=0){
-        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        discard complete_conditional_argument_child(source,s,p,signatures,flow,ref mut pending.cursor,ref mut join,deadline,fuel)?;
-    }else{
-        discard value_work::advance(source,s,p,signatures,ref mut join,ref mut pending.cursor,meter)?;
-    }
+    discard value_work::advance(source,s,p,signatures,ref mut join,ref mut pending.cursor,meter)?;
     pending.join=join;
+    return .ok(false);
+}
+
+// Even a rejected aggregate tail can have large trivia between its grouping
+// tokens. Stop at the same opening parenthesis as the synchronous parser.
+fn Result<bool,errors::Error> advance_excess_tail_groups(ref u8[] source,ref mut lexer::State s,
+    ref functions::Table signatures,ref mut ConditionalArgument pending,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(!pending.scalar_active){
+        if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+        pending.operand_left=0;
+        pending.scalar_active=true;
+        return .ok(false);
+    }
+    if(pending.cursor.lexing){return advance_scalar_condition_token(source,s,pending,meter);}
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    let usize depth=pending.cursor.child_depth;
+    let usize limit=signatures.semantic_depth;
+    if(depth>limit || pending.operand_left==limit-depth){return .err(errors::make(4,s.begin));}
+    if(s.kind!=40){return .err(errors::make(5,s.begin));}
+    if(pending.cursor.aggregate.mode==1){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
+    pending.operand_left+=1;
+    pending.cursor.token=lexer_work::begin(*s);
+    pending.cursor.lexing=true;
     return .ok(false);
 }
 
@@ -6757,20 +6794,6 @@ fn Result<bool,errors::Error> prepare_conditional_store(ref ir::Program p,ref mu
     child.token=lexer_work::begin(operation);
     child.phase=1;
     return .ok(false);
-}
-
-fn Result<usize,errors::Error> complete_conditional_argument_child(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut value_work::State cursor,
-    ref mut joins::Join join,usize deadline,ref mut usize fuel){
-    let u8 request=cursor.request;let u8 result=cursor.result_type;
-    let usize depth=cursor.child_depth;let usize structure=cursor.child_structure;
-    var bool stopped=false;
-    if(request==2){
-        stopped=control(source,s,p,ref mut cursor.names,signatures,result,structure,depth,flow,deadline,fuel)?;
-    }else if(request==3){
-        stopped=conditional_tail(source,s,p,ref mut cursor.names,signatures,join,depth,result,structure,flow,deadline,fuel)?;
-    }else{return .err(errors::make(5,s.begin));}
-    return value_work::resume(cursor,request,0,stopped);
 }
 
 fn Result<usize,errors::Error> finish_conditional_argument(ref u8[] source,ref mut lexer::State s,
