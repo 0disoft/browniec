@@ -5912,6 +5912,13 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
     if(phase>=8 && phase<=13){
         return advance_native_output_view(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel);
     }
+    if(phase==14){
+        if(!advance_body_operand(source,signatures,p,s,names,flow,ref mut w.expression,bank,meter,result,structure,deadline,fuel)?){
+            return .ok(false);
+        }
+        w.phase=15;
+        return .ok(false);
+    }
     if(phase==4 || phase==5 || phase==6){
         // Classification is advisory. The two paid lookups mirror the
         // returned-view probe and the atom binding in the original path.
@@ -5974,8 +5981,18 @@ fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexe
             w.phase=4;
         }
     }else if(phase==7){
-        w.value=output_operand_synchronously(source,s,p,names,signatures,w.at,result,w.depth,structure,flow,deadline,fuel)?;
-        w.done=true;
+        w.expression=expression_work::begin(w.depth,1,0);
+        let u8 access=output_source::access(source,s,names,p);
+        let usize at=w.at;
+        expression_work::output_slice(ref mut w.expression,bank,names,*s,access,at);
+        w.phase=14;
+    }else if(phase==15){
+        let usize value=expression_work::prepared(ref w.expression)?;
+        if(value<160 || value>=176){return .err(errors::make(3,w.at));}
+        discard expression_work::names_into(bank,0,names)?;
+        w.target=value-160;
+        w.tag=2;
+        discard take_slice_token(s,w,41,83)?;
     }else if(phase==80){
         if(bank.static_kind!=1){return .err(errors::make(3,w.start.begin));}
         if(w.pending!=0){

@@ -1056,7 +1056,8 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
-        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || stage==92 || stage==93;
+        let bool measured_output=stage>=92 && stage<=94;
+        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || measured_output;
         let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
             else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
@@ -1094,11 +1095,11 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
             let engine::CompileStatus lowered=lower_compile(ref mut e,job,progress)?;
             let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
             let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
-            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,if(stage==92 || stage==93){2}else{0},true))}
+            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,if(measured_output){2}else{0},true))}
                 else{id(engine::create_instance(ref mut e,done.program,16000000))};
             let engine::Event result=event(engine::execute_once(ref mut e,instance));
             assert(result.kind==1 && result.value==77);
-            if(stage==92 || stage==93){
+            if(measured_output){
                 let engine::Output emitted=take(ref mut e,instance)?;
                 assert(bytes::equal(engine::output_view(ref emitted),b"BC"));
             }
@@ -3675,6 +3676,8 @@ pub fn void run(){
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;fn ref u8[] keep(ref u8[] data){return data;}pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref keep(ref data)[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref [65,66,67][(1+0+0+0)..]);return 77;}",94).is_ok);same_heap(ref before);
+    assert(pending_body_statement(1,b"module app;fn u8[3] make(u8 n){return [65,n,67];}pub fn i32 chosen(){output::emit(ref make(60+6)[1..]);return 77;}",94).is_ok);same_heap(ref before);
     array_literal_argument_steps(ref before);
     record_constructor_argument_steps(ref before);
     named_slice_argument_steps(ref before);

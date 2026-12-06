@@ -155,6 +155,16 @@ pub fn void slice_declaration_call(ref mut State w,ref mut Bank bank,ref locals:
     captured_declaration(w,bank,names,open,target,176,at,0,true);
     w.frames[0].jump=zero;
 }
+pub fn void output_slice(ref mut State w,ref mut Bank bank,ref locals::Table names,
+    lexer::State operand,u8 encoded,usize at){
+    save_environment(bank,0,names);
+    bank.slice=slice_args::begin(operand,encoded);
+    // The effect already consumed `ref`. The output owns the captured suffix.
+    bank.slice.phase=2;
+    bank.slice.original.begin=at;
+    w.frames[0].kind=41;
+    w.frames[0].phase=79;
+}
 pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,ref mut locals::Table names){
     let Frame f=current(w);return names_into(bank,f.environment,names);
 }
@@ -711,9 +721,7 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
             slice_args::begin_range(ref mut bank.slice,*s,16,value-160,exclusive,at);
             w.frames[caller].phase=80;
         }else{
-            w.waiting=true;w.request=3;
-            discard captured_argument(w,bank,ref active,value,false)?;
-            w.frames[caller].phase=30;
+            return finish_native_slice(w,bank,ref active,value,s.begin);
         }
         return .ok(false);
     }
@@ -789,9 +797,23 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         }
     }else if(!slices::advance(source,s,p,ref mut active,ref mut bank.slice.capture,meter)?){return .ok(false);}
     let usize value=bank.slice.capture.value;
+    return finish_native_slice(w,bank,ref active,value,s.begin);
+}
+
+fn Result<bool,errors::Error> finish_native_slice(ref mut State w,ref mut Bank bank,
+    ref locals::Table active,usize value,usize offset){
+    let usize caller=w.used-1;
+    if(w.frames[caller].kind==41){
+        if(value==0){return .err(errors::make(3,offset));}
+        save_environment(bank,caller,active);
+        w.value=value;
+        w.used=0;
+        w.done=true;
+        return .ok(true);
+    }
     w.frames[caller].phase=30;
     w.waiting=true;w.request=3;
-    if(value!=0){discard captured_argument(w,bank,ref active,value,false)?;}
+    if(value!=0){discard captured_argument(w,bank,active,value,false)?;}
     return .ok(false);
 }
 

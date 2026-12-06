@@ -2027,10 +2027,17 @@ On Windows development with the default stack, the native probe measured
 597,667 body calls. At most two SDK requests totaling 74,344 bytes occurred
 in one call. No eight-bank allocation was requested.
 
-The body-wide upper bound remains open. Temporary native output owners
-can still reach `output_operand_synchronously`. Some specialized expression
-operands and aggregate value-arm tails still reach `complete_module_operand`
-or `complete_conditional_argument_child` and can run a synchronous parser.
+Temporary native output owners use the same array and slice continuation as
+captured CALL arguments. The effect publishes only its lexical suffix to the
+output cleanup, after the literal or returned array and its bounds complete.
+The synchronous output API retains its own driver. On Windows development,
+the native suite including the new cancel, deadline, and output cases counted
+599,097 body calls with at most two SDK requests totaling 74,344 bytes per
+dispatch and no eight-bank allocation.
+
+The body-wide upper bound remains open. Some specialized expression operands
+and aggregate value-arm tails still reach `complete_module_operand` or
+`complete_conditional_argument_child` and can run a synchronous parser.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
