@@ -3357,6 +3357,8 @@ fn void named_argument_steps(ref Heap before){
     assert(pending_body_statement(1,b"module app;fn void store(ref mut i32[] a,i32 n){a[0]=n;}pub fn i32 chosen(){var a=[0,0];store(ref mut a,if(true){77}else{0});_=(if(true){a[0]}else{0});return a[0];}",89).is_ok);same_heap(before);
     assert(pending_body_statement(2,b"module app;fn void store(ref mut i32[] a,i32 n){a[0]=n;}pub fn i32 chosen(){var a=[0,0];return if(true){{store(ref mut a,if(true){77}else{0});_=(if(true){a[0]}else{0});if(a[0]==2){return 0;}}a[0]}else{0};}",89).is_ok);same_heap(before);
     assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){var n=76;return if(true){{for(var i=0;i<1;i+=(1+(0+0)+0+0+0)){n+=1;}}n}else{0};}",90).is_ok);same_heap(before);
+    assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){var n=76;return if(true){{for(var i=0;i<1;(i)+=(1+(0+0)+0+0+0)){((n))+=1;}}n}else{0};}",90).is_ok);same_heap(before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(ref mut i32[] values){return if(true){{values[0+0]+=37+1;}(values[0+0])+=38+1;values[0]}else{0};}pub fn i32 chosen(){var arr=[0,0];return score(ref mut arr);}",91).is_ok);same_heap(before);
 }
 
 fn void array_literal_argument_steps(ref Heap before){

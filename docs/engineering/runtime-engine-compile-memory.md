@@ -1982,11 +1982,27 @@ per-call request total was 74,344 bytes across two allocations, with no
 eight-bank request. The same-binary rerun is recorded in
 `build/runtime-engine/20261206T102439133905Z/rerun-result.json`.
 
+Conditional control blocks and post replay share the grouped scalar target
+cursor. It retains the resolved binding through RHS evaluation and emission.
+Named mutable-slice writes and grouped indexed slice writes in value arms
+reuse the conditional place cursor. The slice remains selected across RHS
+evaluation and the IR ends the place at the original operator offset.
+The Windows development probe measured 587,166 body calls, with at most
+two SDK requests totaling 74,344 bytes in one call. The 1,095 nested
+statement advances requested no SDK bytes. Nested-level reservations
+remain included in the body-wide measurement.
+
 The body-wide upper bound is still open. The Engine can reach
-`complete_body_child_metered` for output statements. An `output::emit`
-operand with a byte-view range reaches `static_range` and lowers each
-endpoint synchronously. Other legacy semantic fallbacks remain reachable
-from `advance_module_body` and `advance_conditional_control`.
+`complete_body_child_metered` for output statements. An
+`output::emit(ref data[(0+0+0+0+0+0)..]);` operand reaches `static_range`
+and lowers the endpoint synchronously. To reproduce the Windows development
+stack overflow, substitute that expression for `output::emit(ref data);`
+in a copy of the native Engine probe's `project-fixture/output.brc` and
+execute the same binary with its default stack. The unchanged fixture
+passed and the substituted fixture returned `0xC00000FD`. The substituted
+fixture also returned `0xC00000FD` at the `0b69a348` baseline. Other legacy
+semantic fallbacks remain reachable from `advance_module_body` and
+`advance_conditional_control`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

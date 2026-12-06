@@ -148,7 +148,9 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
         compile_conditional_projection=compile_scalar_condition && operand_phase>=4 && operand_phase<=8;
         compile_conditional_record=compile_scalar_condition && operand_phase==10;
         compile_unmetered_control=job->f_6==0 && job->f_13==UINTPTR_MAX && work->f_4.f_2==19;
-        compile_nested_statement=work->f_16.f_8 && work->f_16.f_4;
+        /* The parked child may reserve storage while its parent's statement
+         * remains active. The body-wide phase row still counts that request. */
+        compile_nested_statement=work->f_16.f_8 && work->f_16.f_4 && !parked;
     }
     const uintptr_t batches=job->f_4;
     begin_compile_measurement(phase==6?COMPILE_BANK_REQUEST_BYTES:0);
