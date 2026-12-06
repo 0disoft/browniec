@@ -3960,8 +3960,9 @@ fn void retain_nested_compile_binding(ref mut lexer::State token,ref mut compile
     ref mut compiler::ConditionalArgument condition,ref mut semantic_work::State child,ref mut expression_work::Bank bank,
     ref mut record_work::Declaration record,ref mut body_work::State control,ref mut metadata_budget::State meter){
     var errors::Error failure=errors::absent(5,0);
+    var usize fuel=0;
     unsafe{binding_raw(66)};discard compiler::advance_nested_record_inner(b"",token,ref mut code.body,
-        ref signatures.result,flow,progress,condition,child,bank,record,control,meter,0,ref mut failure);
+        ref signatures.result,flow,progress,condition,child,bank,record,control,meter,0,ref mut fuel,ref mut failure);
 }
 fn void retain_compile_input_bindings(ref mut Meta m){
     var vec::Vec<CompileWork> jobs=vec::empty<CompileWork>();

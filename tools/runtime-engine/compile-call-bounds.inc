@@ -140,7 +140,10 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     }
     if(phase==6 && e->f_11.f_3==1){
         const bc_compile_candidate *work=e->f_11.f_0;
-        compile_scalar_condition=work->f_4.f_15.f_3.f_8==6;
+        /* Reservation and work in parked levels have their own dispatch. */
+        const bool parked=work->f_4.f_16!=0 || work->f_17.f_3.f_8==6 ||
+            work->f_17.f_3.f_8==5 || work->f_19.f_5==12;
+        compile_scalar_condition=work->f_4.f_15.f_3.f_8==6 && !parked;
         const uint8_t operand_phase=work->f_16.f_12;
         compile_conditional_projection=compile_scalar_condition && operand_phase>=4 && operand_phase<=8;
         compile_conditional_record=compile_scalar_condition && operand_phase==10;

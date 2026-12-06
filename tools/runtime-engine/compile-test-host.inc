@@ -289,6 +289,13 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==88) {
+        const uintptr_t depth=candidate->f_4.f_16;
+        if(depth!=2 || candidate->f_21.f_3<depth) return 0;
+        const bc_compile_conditional_slot *slots=candidate->f_21.f_0;
+        const bc_compile_conditional_level *level=slots[depth-1].f_0.f_0;
+        return level->f_0.f_12==1 ? job->f_4+1 : 0;
+    }
     if(phase==87) {
         /* The conditional's record owner is ready and its field cursor has started. */
         return candidate->f_16.f_12==10 ? job->f_4+1 : 0;

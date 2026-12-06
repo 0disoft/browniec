@@ -1959,8 +1959,19 @@ metadata stage per advance. Each exercised 568,420 body dispatches, with a
 maximum 74,216 SDK bytes across two allocation requests per dispatch. The
 combined receipt is `build/runtime-engine/20261205T230800065969Z/receipt.json`.
 
-Nested scalar expressions inside conditional child drivers and semantic children
-handled by `complete_body_child_metered` still include synchronous work.
+Nested scalar conditions inside a conditional child park their parent Pratt
+state and reserve one level in the existing conditional directory. The child
+advances in that slot until the joined scalar can be returned to its parent.
+The native regression reaches two nested slots, checks cancellation and
+expiry before publication, and executes the completed Program. Each Windows
+profile exercised 575,137 body dispatches. The largest request total was
+74,240 bytes across two allocations, with zero eight-bank requests. The
+development and release receipts are in
+`build/runtime-engine/20261206T100051683307Z` and
+`build/runtime-engine/20261206T100635063889Z`.
+
+Semantic children handled by `complete_body_child_metered` still include
+synchronous work.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

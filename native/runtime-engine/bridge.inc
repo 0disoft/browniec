@@ -74,19 +74,25 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
      sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot),&work->f_22);
 }
 uint32_t bc_runtime_engine_advance_nested_record(const uint8_t *source,uintptr_t length,void *s,void *p,
-    const void *signatures,void *flow,void *progress,void *raw,void *meter,uintptr_t deadline,void *failure){
+    const void *signatures,void *flow,void *progress,void *raw,void *meter,uintptr_t deadline,void *fuel,void *failure){
  bc_compile_conditional_slot *slot=raw;
  bc_compile_conditional_level *level=slot->f_0.f_0;
  return B66((fy_byte_slice){source,length},s,p,signatures,flow,progress,&level->f_0,&level->f_1,&level->f_2,
-     &level->f_3,&level->f_4,meter,deadline,failure);
+     &level->f_3,&level->f_4,meter,deadline,fuel,failure);
 }
-void bc_runtime_engine_seed_conditional_slot(void *raw,const void *cursor,const void *join){
+void bc_runtime_engine_seed_conditional_slot(void *raw,const void *cursor,const void *join,
+    uintptr_t at,uintptr_t depth,uintptr_t structure,uint8_t phase,uint8_t metered){
  bc_compile_conditional_slot *slot=raw;
  bc_compile_conditional_level *level=slot->f_0.f_0;
  memset(level,0,sizeof(*level));
  memcpy(&level->f_0.f_0,cursor,sizeof(level->f_0.f_0));
  memcpy(&level->f_0.f_1,join,sizeof(level->f_0.f_1));
  level->f_0.f_2=1;
+ level->f_0.f_9=at;
+ level->f_0.f_12=phase;
+ level->f_0.f_13=depth;
+ level->f_0.f_14=structure;
+ level->f_0.f_15=metered!=0;
 }
 /* Reserve a single SDK-owned slot before Fairy initializes its value. */
 struct fy_std_system_heap_block_v0 {
