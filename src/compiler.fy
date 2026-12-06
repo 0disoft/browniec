@@ -414,16 +414,29 @@ fn Result<static_source::View,errors::Error> static_range(ref u8[] source,ref mu
     usize parent,usize depth,u8 result_type,usize structure,ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
     let usize at=s.begin;let usize open=lexer::punctuation_metered(source,s,91,deadline,fuel)?;
     let usize lo=if(s.kind==46){ir::integer(p,0,12,at)?}
-        else{assignment_operand(source,s,p,table,signatures,depth+1,12,result_type,structure,loop_state,deadline,fuel)?};
+        else{static_range_endpoint(source,s,p,table,signatures,depth+1,result_type,structure,loop_state,deadline,fuel)?};
     if(p.types[lo]!=12){return .err(errors::make(3,at));}
     let usize first=lexer::punctuation_metered(source,s,46,deadline,fuel)?;let usize second=lexer::punctuation_metered(source,s,46,deadline,fuel)?;
     let usize hi=if(s.kind==93){static_builders::scalar(p,parent,0,true,at)?}
-        else{assignment_operand(source,s,p,table,signatures,depth+1,12,result_type,structure,loop_state,deadline,fuel)?};
+        else{static_range_endpoint(source,s,p,table,signatures,depth+1,result_type,structure,loop_state,deadline,fuel)?};
     if(p.types[hi]!=12){return .err(errors::make(3,at));}
     let usize close=lexer::punctuation_metered(source,s,93,deadline,fuel)?;
     discard metadata_budget::visit(fuel,deadline,at)?;
     let usize site=static_builders::range(p,parent,lo,hi,at)?;
     return .ok(static_source::View{.site=site,.kind=1,.owned=true});
+}
+// The synchronous view adapter has no parked CALL or capture at this
+// boundary. Borrow one Bank directly and keep the existing Pratt/Fuel driver.
+fn Result<usize,errors::Error> static_range_endpoint(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
+    usize depth,u8 result_type,usize structure,ref mut loops::State flow,usize deadline,ref mut usize fuel){
+    if(deadline==0 && *fuel==metadata_budget::unlimited()){
+        return expression(source,s,p,names,signatures,1,depth,12,result_type,structure,flow);
+    }
+    var expression_work::Bank bank=expression_work::empty_bank();
+    let usize value=expression_in_bank(source,s,p,names,signatures,1,depth,12,result_type,structure,flow,ref mut bank,deadline,fuel)?;
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    return .ok(value);
 }
 fn Result<usize,errors::Error> static_declaration(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref mut locals::Table table,ref functions::Table signatures,
@@ -2449,6 +2462,11 @@ fn Result<usize,errors::Error> output_statement(ref u8[] source,ref mut lexer::S
     usize deadline,ref mut usize fuel){
     if(signatures.scalar_host_calls){return host_output_statement(source,s,p,table,signatures,terminator,result_type,deadline,fuel);}
     let usize at=output_source::head(source,s,signatures,terminator,result_type,deadline,fuel)?;
+    return output_operand_synchronously(source,s,p,table,signatures,at,result_type,depth,structure,loop_state,deadline,fuel);
+}
+fn Result<usize,errors::Error> output_operand_synchronously(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table table,ref functions::Table signatures,usize at,u8 result_type,
+    usize depth,usize structure,ref mut loops::State loop_state,usize deadline,ref mut usize fuel){
     var locals::Table names=locals::snapshot(table);
     var usize site=16;var u8 kind=2;
     // Pure lookahead; receiver, endpoints and helper calls are lowered once.
@@ -3800,6 +3818,7 @@ fn Result<usize,errors::Error> advance_static_initializer_range(ref u8[] source,
         return .ok(0);
     }
     if(phase==66){
+        if(w.kind==15){discard metadata_budget::visit(fuel,deadline,0)?;}
         if(!expression_work::advance(source,s,p,names,signatures,bank,ref mut w.expression,meter)?){
             if(w.expression.waiting){
                 discard complete_module_operand(source,s,p,names,signatures,result_type,structure,flow,bank,ref mut w.expression,deadline,fuel)?;
@@ -3827,12 +3846,14 @@ fn Result<usize,errors::Error> advance_static_initializer_range(ref u8[] source,
         if(done){names.count=outer;w.phase=58;}
         return .ok(0);
     }
+    if(w.kind==15 && bank.static_range.waiting){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
     discard argument_work::advance(source,s,p,ref mut bank.static_range,meter)?;
     if(bank.static_range.request==1){
         let usize depth=static_initializer_depth(w,bank)+1;
         w.expression=expression_work::begin(depth,1,12);
         w.phase=66;
     }else if(bank.static_range.request==2){
+        if(w.kind==15){discard metadata_budget::visit(fuel,deadline,at)?;}
         w.target=static_builders::range(p,w.target,bank.static_range.lo,bank.static_range.hi,at)?;
         w.phase=58;
         if(w.pending!=0){
@@ -5795,15 +5816,17 @@ fn Result<usize,errors::Error> begin_conditional_record_call(ref mut lexer::Stat
 // A discard and a void CALL use the same pinned operand as other statements.
 fn u8 body_effect_kind(ref u8[] source,ref lexer::State s,ref locals::Table names,ref functions::Table signatures){
     if(word_is(source,s,b"_")){return 13;}
+    if(!signatures.scalar_host_calls && output_source::candidate(source,s,names,signatures)){return 15;}
     if((s.kind!=2 && s.kind!=5) || locals::reserved(source[s.begin..s.end]) ||
         locals::find(source,names,s.begin,s.end)!=64){return 0;}
     let usize target=functions::find(source,signatures,s.begin,s.end);
     return if(target<signatures.count && signatures.return_types[target]==13){14}else{0};
 }
 fn Result<bool,errors::Error> advance_body_effect(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,u8 result,usize structure,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,u8 result,usize structure,
     ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(w.kind==15){return advance_output_effect(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel);}
     if(w.lexing){
         switch(lexer_work::advance(source,ref mut w.token,meter)){
             case .err(e):{if(w.kind==13 || w.phase!=1){*s=lexer_work::observed(ref w.token);}return .err(e);}
@@ -5855,8 +5878,106 @@ fn Result<bool,errors::Error> advance_body_effect(ref u8[] source,ref mut lexer:
     w.done=true;
     return .ok(true);
 }
+// A named image follows the same view ownership rules as the synchronous
+// output operand. Keep the receiver, lookahead and endpoints in compile scratch.
+fn Result<bool,errors::Error> advance_output_effect(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,u8 result,usize structure,
+    ref mut loops::State flow,ref mut expression_work::Bank bank,ref mut semantic_work::State w,
+    ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    let u8 phase=w.phase;
+    if(w.lexing){
+        discard metadata_budget::visit(fuel,deadline,s.begin)?;
+        switch(lexer_work::advance(source,ref mut w.token,meter)){
+            case .err(e):{*s=lexer_work::observed(ref w.token);return .err(e);}
+            case .ok(done):{if(done){*s=lexer_work::prepared(ref w.token)?;w.lexing=false;}}
+        };
+        return .ok(false);
+    }
+    if(phase>=63 && phase<=68){
+        discard advance_static_initializer_range(source,s,p,names,signatures,result,structure,flow,bank,w,meter,deadline,fuel)?;
+        return .ok(false);
+    }
+    if(phase==4 || phase==5 || phase==6){
+        // Classification is advisory. The two paid lookups mirror the
+        // returned-view probe and the atom binding in the original path.
+        if(phase!=4){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
+        if(!argument_names::advance(source,ref names.begins,ref names.ends,names.count,
+            ref mut bank.reference.name,meter)?){return .ok(false);}
+        let usize local=bank.reference.name.result;
+        if(phase==4 && !static_source::binding(names,local)){w.phase=7;return .ok(false);}
+        if(phase==6){
+            let usize view=names.registers[local];
+            bank.static_kind=static_source::kind(view);
+            w.target=static_source::site(view);
+            discard take_slice_token(s,w,0,58)?;
+            return .ok(false);
+        }
+        if(phase==4 && w.depth>signatures.semantic_depth || phase==5 && (w.depth>32 || !signatures.literals.enabled)){
+            return .err(errors::make(4,s.begin));
+        }
+        bank.reference.name=argument_names::begin(s.begin,s.end,64);
+        w.phase=phase+1;
+        return .ok(false);
+    }
+    if(phase==59){
+        if(!reference_inference::range_advance_metered(source,ref mut bank.reference,meter,deadline,fuel)?){return .ok(false);}
+        if(bank.reference.phase==24){
+            discard start_static_initializer_range(s,names,signatures,bank,w)?;
+        }else{w.phase=60;}
+        return .ok(false);
+    }
+    if(phase==61){
+        if(!byte_results::publish_advance(p,signatures,names,ref mut bank.slice.bytes,meter)?){return .ok(false);}
+        w.phase=62;
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    if(phase==0){
+        discard metadata_budget::visit(fuel,deadline,0)?;
+        if(!signatures.output || w.terminator!=59 || result==0){return .err(errors::make(3,w.at));}
+        w.end=names.count;
+        discard take_slice_token(s,w,0,1)?;
+    }else if(phase==1){discard take_slice_token(s,w,40,2)?;}
+    else if(phase==2){
+        if(!word_is(source,s,b"ref")){return .err(errors::make(2,s.begin));}
+        discard take_slice_token(s,w,0,3)?;
+    }else if(phase==3){
+        if(s.kind!=2 || word_is(source,s,b"text") || word_is(source,s,b"ref")){w.phase=7;}
+        else{
+            bank.reference.name=argument_names::begin(s.begin,s.end,64);
+            w.phase=4;
+        }
+    }else if(phase==7){
+        w.value=output_operand_synchronously(source,s,p,names,signatures,w.at,result,w.depth,structure,flow,deadline,fuel)?;
+        w.done=true;
+    }else if(phase==58){
+        if(s.kind==91){
+            bank.reference=reference_inference::range_begin(*s);
+            w.phase=59;
+        }else{w.phase=60;}
+    }else if(phase==60){
+        if(bank.static_kind!=1){return .err(errors::make(3,w.at));}
+        if(w.pending!=0){
+            bank.slice.bytes=byte_results::publish_begin(w.target,w.at);
+            w.phase=61;
+        }else{discard take_slice_token(s,w,41,69)?;}
+    }else if(phase==62){
+        discard locals::declare(names,w.at,w.at,192+w.target,false)?;
+        discard take_slice_token(s,w,41,69)?;
+    }else if(phase==69){discard take_slice_token(s,w,59,70)?;}
+    else if(phase==70){
+        discard metadata_budget::visit(fuel,deadline,w.at)?;
+        discard output_ir::emit(p,w.target,1,w.at)?;
+        w.phase=71;
+    }else if(names.count>w.end){
+        discard arrays::release_at(names,p,names.count-1,w.at)?;
+        names.count-=1;
+    }else{w.value=64;w.done=true;}
+    return .ok(w.done);
+}
+
 fn Result<bool,errors::Error> advance_module_effect(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,ref mut loops::State flow,
+    ref mut ir::Program p,ref mut locals::Table names,ref functions::Table signatures,ref mut loops::State flow,
     ref mut BodyProgress work,ref mut body_work::State cursor,ref mut expression_work::Bank bank,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
     let u8 request=cursor.request;
@@ -6052,8 +6173,8 @@ fn Result<bool,errors::Error> advance_conditional_control_statement(ref u8[] sou
     }else if(kind==4){
         advance_module_statement_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,
             child,record,record_widths,meter,deadline,fuel)?
-    }else if(kind==13 || kind==14){
-        advance_body_effect(source,s,p,ref pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
+    }else if(kind>=13 && kind<=15){
+        advance_body_effect(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
     }else{
         advance_conditional_assignment(source,s,p,signatures,flow,pending,child,bank,meter,result,structure,deadline,fuel)?
     };
@@ -6125,8 +6246,8 @@ fn Result<bool,errors::Error> advance_conditional_semantic(ref u8[] source,ref m
     let bool done=if(kind==4){
         advance_module_statement_work(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,
             child,record,record_widths,meter,deadline,fuel)?
-    }else if(kind==13 || kind==14){
-        advance_body_effect(source,s,p,ref pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
+    }else if(kind>=13 && kind<=15){
+        advance_body_effect(source,s,p,ref mut pending.cursor.names,signatures,result,structure,flow,bank,child,meter,deadline,fuel)?
     }else if(kind>=5 && kind<=9){
         advance_conditional_assignment(source,s,p,signatures,flow,pending,child,bank,meter,result,structure,deadline,fuel)?
     }else{
@@ -6861,7 +6982,8 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
         let bool post=cursor.request==8 || cursor.request==9;
         var lexer::State position=if(post){progress.replay.token}else{*token};
         var usize unlimited=metadata_budget::unlimited();
-        let ref mut usize available=if(progress.phase==45){ref mut unlimited}else{fuel};
+        let bool legacy_unmetered=progress.phase==45 && progress.semantic.kind!=15;
+        let ref mut usize available=if(legacy_unmetered){ref mut unlimited}else{fuel};
         let Result<bool,errors::Error> result=advance_module_scalar_condition(source,ref mut position,ref mut code.body,
             names,ref scan.result,flow,bank,ref mut progress.semantic,conditional,conditional_child,conditional_bank,
             conditional_record,conditional_control,ref record_widths,meter,deadline,available);

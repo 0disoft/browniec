@@ -289,6 +289,11 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==92) {
+        const int body=candidate->f_4.f_2==45 && candidate->f_4.f_15.f_12==15 && candidate->f_4.f_15.f_13==66;
+        const int arm=candidate->f_16.f_4 && candidate->f_17.f_12==15 && candidate->f_17.f_13==66;
+        return body || arm ? job->f_4+1 : 0;
+    }
     if(phase==91) {
         const uint8_t kind=candidate->f_17.f_12;
         return candidate->f_16.f_4 && (kind==6 || kind==7) && candidate->f_17.f_17 &&

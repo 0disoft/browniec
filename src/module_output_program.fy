@@ -50,6 +50,11 @@ fn diagnostics::Error absent(errors::Error e){return diagnostics::absent(e);}
 fn diagnostics::Error literal(images::Error e){
     return absent(compiler::public_error(program_images::Error{.kind=.Literal,.code=errors::make(0,0),.literal=e}));
 }
+// The C backend materializes the nested IR initializer into native
+// temporaries. Release that frame before entering computed output lowering.
+fn candidates::Program compile_candidate(){
+    return candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+}
 pub fn Result<Program,diagnostics::Error> compile(entries::Entry selected,usize image_limit){
     var retention::Plan plan=retention::unlimited();return compile_with_retention(selected,image_limit,ref mut plan);
 }
@@ -57,7 +62,7 @@ pub fn Result<Program,diagnostics::Error> compile_with_retention(entries::Entry 
     var images::Builder builder=switch(images::builder(4096)){
         case .ok(v):{v}case .err(e):{return .err(literal(e));}
     };
-    var candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    var candidates::Program code=compile_candidate();
     let usize lowered=compiler::lower_output_modules(ref selected,ref mut builder,ref mut code)?;
     return finish(modules::snapshot(entries::index(ref selected)),ref builder,ref code,image_limit,false,plan);
 }
@@ -65,7 +70,7 @@ pub fn Result<Program,diagnostics::Error> compile_with_retention_until(entries::
     var images::Builder builder=switch(images::builder(4096)){
         case .ok(v):{v}case .err(e):{return .err(literal(e));}
     };
-    var candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    var candidates::Program code=compile_candidate();
     let ref modules::Index index=entries::index(ref selected);
     var usize fuel=modules::compile_fuel(index);
     let usize lowered=compiler::lower_output_modules_until(ref selected,ref mut builder,ref mut code,deadline,ref mut fuel)?;
@@ -78,7 +83,7 @@ pub fn Result<Program,diagnostics::Error> compile_input_with_retention(input_ent
     var images::Builder builder=switch(images::builder(4096)){
         case .ok(v):{v}case .err(e):{return .err(literal(e));}
     };
-    var candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    var candidates::Program code=compile_candidate();
     let usize lowered=compiler::lower_input_output_modules(ref selected,ref mut builder,ref mut code)?;
     return finish(modules::snapshot(input_entries::index(ref selected)),ref builder,ref code,image_limit,true,plan);
 }
@@ -86,7 +91,7 @@ pub fn Result<Program,diagnostics::Error> compile_input_with_retention_until(inp
     var images::Builder builder=switch(images::builder(4096)){
         case .ok(v):{v}case .err(e):{return .err(literal(e));}
     };
-    var candidates::Program code=candidates::Program{.body=ir::empty(),.parameters=[0;128],.results=[0;16],.origins=[0;16]};
+    var candidates::Program code=compile_candidate();
     let ref modules::Index index=input_entries::index(ref selected);
     var usize fuel=modules::compile_fuel(index);
     let usize lowered=compiler::lower_input_modules_metered(ref selected,ref mut builder,ref mut code,true,deadline,ref mut fuel)?;

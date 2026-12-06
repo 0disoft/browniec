@@ -1992,17 +1992,28 @@ two SDK requests totaling 74,344 bytes in one call. The 1,095 nested
 statement advances requested no SDK bytes. Nested-level reservations
 remain included in the body-wide measurement.
 
-The body-wide upper bound is still open. The Engine can reach
-`complete_body_child_metered` for output statements. An
-`output::emit(ref data[(0+0+0+0+0+0)..]);` operand reaches `static_range`
-and lowers the endpoint synchronously. To reproduce the Windows development
-stack overflow, substitute that expression for `output::emit(ref data);`
-in a copy of the native Engine probe's `project-fixture/output.brc` and
-execute the same binary with its default stack. The unchanged fixture
-passed and the substituted fixture returned `0xC00000FD`. The substituted
-fixture also returned `0xC00000FD` at the `0b69a348` baseline. Other legacy
-semantic fallbacks remain reachable from `advance_module_body` and
-`advance_conditional_control`.
+The Windows development fixture reproduced exit `0xC00000FD` on the
+default stack at `0b69a348` and `2dc083d0` when the configured output
+function changed from `output::emit(ref data);` to
+`output::emit(ref data[(0+0+0+0+0+0)..]);`. The fixture now retains that
+range for both the synchronous project API and the compile ticket.
+The synchronous `static_range_endpoint` borrows one expression bank for
+the metered Pratt driver. It avoids the SDK vector push's large Bank
+return slot while preserving the unmetered expression path and Fuel
+schedule. `module_output_program::compile_candidate` returns its IR
+initialization temporaries before lowering starts.
+`advance_output_effect` keeps the named image view,
+range lookahead, and both endpoints in the ticket scratch.
+A native probe pauses inside endpoint evaluation and checks that one step
+consumes the allowance without allocating. It also exercises cancellation
+and expiry at that point, and verifies the output bytes after resuming.
+The Windows development probe on the default stack measured 593,484 body
+calls, with at most two SDK requests totaling 74,344 bytes in a call and
+zero eight-bank requests.
+
+The body-wide upper bound is still open. Other output operand shapes and
+legacy semantic fallbacks remain reachable from the body and conditional
+cursors.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

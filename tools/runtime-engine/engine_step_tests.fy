@@ -1055,7 +1055,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let Heap idle=heap();
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
-        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72);
+        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || stage==92;
         let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
             else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
@@ -1093,10 +1093,14 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
             let engine::CompileStatus lowered=lower_compile(ref mut e,job,progress)?;
             let engine::CompileStatus proving=start_proof(ref mut e,job,lowered)?;
             let engine::CompileStatus done=complete_proof(ref mut e,job,proving)?;
-            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,0,true))}
+            let usize instance=if(output){id(engine::create_output_instance(ref mut e,done.program,16000000,if(stage==92){2}else{0},true))}
                 else{id(engine::create_instance(ref mut e,done.program,16000000))};
             let engine::Event result=event(engine::execute_once(ref mut e,instance));
             assert(result.kind==1 && result.value==77);
+            if(stage==92){
+                let engine::Output emitted=take(ref mut e,instance)?;
+                assert(bytes::equal(engine::output_view(ref emitted),b"BC"));
+            }
             destroy(ref mut e,instance);release(ref mut e,done.program);
         }
         assert(engine::detach_compile(ref mut e,job).is_ok);
@@ -3636,6 +3640,7 @@ pub fn void run(){
     record_projection_steps(ref before);
     record_call_projection_steps(ref before);
     named_argument_steps(ref before);
+    assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
     array_literal_argument_steps(ref before);
     record_constructor_argument_steps(ref before);
     named_slice_argument_steps(ref before);

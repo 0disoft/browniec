@@ -145,6 +145,23 @@ pub fn Result<bool,errors::Error> range_advance(ref u8[] source,ref mut State w,
     let lexer::State s=w.look;
     return advance_suffix(ref s,w);
 }
+// The effectful view parser needs the same lookahead as range_follows_metered,
+// including stopping on the second dot before scanning either endpoint.
+pub fn Result<bool,errors::Error> range_advance_metered(ref u8[] source,ref mut State w,
+    ref mut budget::State meter,usize deadline,ref mut usize fuel){
+    if(w.phase==24 || w.done){return .ok(true);}
+    if(w.waiting){
+        discard budget::visit(fuel,deadline,w.look.begin)?;
+        if(tokens::advance(source,ref mut w.scan,meter)?){
+            w.look=tokens::prepared(ref w.scan)?;w.phase=w.resume;w.waiting=false;
+        }
+        return .ok(false);
+    }
+    if(!budget::admit(meter,4096,w.look.begin)?){return .ok(false);}
+    if(w.phase==22 && w.look.kind==46){w.phase=24;return .ok(true);}
+    let lexer::State token=w.look;
+    return advance_suffix(ref token,w);
+}
 fn Result<bool,errors::Error> finish(ref mut State w,bool valid){
     if(!valid){w.shape=none();}w.done=true;return .ok(true);
 }

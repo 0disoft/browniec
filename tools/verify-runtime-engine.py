@@ -743,7 +743,7 @@ def main():
                 'sources': [{'module': 'app', 'path': 'output.brc'}],
                 'requires': ['brownie.output.emit'],
             }))
-            write(fixture / 'output.brc', b'module app; fn void send(ref u8[] data){output::emit(ref data);} pub fn i32 chosen(ref u8[] data){send(ref data);if(data.len==2){return 2;}return 1;}')
+            write(fixture / 'output.brc', b'module app; fn void send(ref u8[] data){output::emit(ref data[(0+0+0+0+0+0)..]);} pub fn i32 chosen(ref u8[] data){send(ref data);if(data.len==2){return 2;}return 1;}')
             write(fixture / 'quiet.brc', b'module app; pub fn i32 chosen(ref u8[] data){return 0;}')
             write(fixture / 'helper.brc', b'module helper; pub fn i32 answer(){return 42;}')
             need(run([exe], env=runtime_env) == b'', 'Expected silent native stdout')
