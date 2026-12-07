@@ -8,6 +8,7 @@
   ],
   "sources": [
     "native/windows-project-cli.c",
+    "native/windows-console.c",
     "native/windows-project-input-reader.c",
     "native/windows-runtime-engine.c",
     "native/windows-host-adapter-process.c",

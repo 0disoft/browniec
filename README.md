@@ -78,6 +78,9 @@
 See the [v0.10.0 release notes](docs/ops/releases/v0.10.0.md) for supported
 platforms, compatibility, and instructions for building and using the SDKs.
 
+Play the included [take-stones game](examples/take-stones.brc) with the native
+CLI and its [interactive console](docs/cli/interactive-console.md).
+
 ## Windows quick start
 
 Use Windows x64, Python 3.10+, Git, Go 1.27.4, and MSVC with the Windows SDK

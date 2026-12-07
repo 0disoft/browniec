@@ -14,7 +14,9 @@ import std::bytes as bytes;
 import std::process as process;
 import cli_host_replies as replies;
 import cli_host_process as child;
+import cli_console as console;
 import host_process_adapter as adapters;
+import host_memory_adapter as adapter;
 import cli_run_configuration as configuration;
 import errors as errors;
 import host_catalog as catalog;
@@ -26,10 +28,10 @@ import runtime_run_config as runs;
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
 
-pub enum Dispatch { Pure; Replay; Process; }
+pub enum Dispatch { Pure; Replay; Process; Console; }
 
 fn bool pure(Dispatch route){
-    return switch(route){case .Pure:{true}case .Replay:{false}case .Process:{false}};
+    return switch(route){case .Pure:{true}case .Replay:{false}case .Process:{false}case .Console:{false}};
 }
 
 @effects(console,filesystem)
@@ -64,14 +66,42 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
     if(project){
         return execute_project(format,running,ref mut owner,ref run,imports,ref digest,responses,executable,selection,settings);
     }
+    return execute_source(format,running,ref mut owner,ref run,imports,ref digest,responses,executable,selection,settings,false);
+}
+
+@effects(console,filesystem)
+pub fn i32 execute_console(){
+    let policies::Policy ceiling=switch(console::policy()){
+        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+    };
+    let runs::RunConfig run=switch(console::run(ref ceiling)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+    };
+    let catalog::Catalog imports=switch(console::imports()){
+        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+    };
+    let u32[8] digest=switch(catalog::digest(ref imports)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,true,configuration::catalog_failure(e));}
+    };
+    var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,true,engine_error(e,true));}
+    };
+    let binary::Selection selection=binary::Selection{.argument=0,.stdin=false};
+    let configured::Selection settings=configured::Selection{.policy_file=0,.run_file=0,.output_file=0,.output_text=false};
+    return execute_source(.Text,true,ref mut owner,ref run,imports,ref digest,.none,.none,selection,settings,true);
+}
+
+@effects(console,filesystem)
+fn i32 execute_source(render::Format format,bool running,ref mut engine::Engine owner,ref runs::RunConfig run,
+    catalog::Catalog imports,ref u32[] digest,Option<replies::Replies> responses,
+    Option<adapters::Route> executable,binary::Selection selection,configured::Selection settings,bool interactive){
     let source_input::Source source=switch(source_input::read_source(2)){
         case .ok(v):{v}case .err(e):{return failure(format,running,e);}
     };
-    let usize program=switch(engine::compile_scalar_host(ref mut owner,ref source.data[..source.length],
-        imports,ref digest,ref run)){
+    let usize program=switch(engine::compile_scalar_host(owner,ref source.data[..source.length],imports,digest,run)){
         case .ok(v):{v}case .err(e):{return failure(format,running,engine_error(e,true));}
     };
-    return complete_command(format,running,ref mut owner,program,ref run,responses,executable,selection,settings,.none,0);
+    return complete_command(format,running,owner,program,run,responses,executable,selection,settings,.none,0,interactive);
 }
 
 @effects(console,filesystem)
@@ -93,7 +123,7 @@ fn i32 execute_project(render::Format format,bool running,ref mut engine::Engine
         case .ok(v):{v}
         case .err(e):{return project_failure(format,running,ref project,ref root,e);}
     };
-    return complete_command(format,running,owner,program,run,responses,executable,selection,settings,.some(ref root),manifest::count(ref project));
+    return complete_command(format,running,owner,program,run,responses,executable,selection,settings,.some(ref root),manifest::count(ref project),false);
 }
 
 @effects(console)
@@ -117,7 +147,7 @@ fn i32 located_failure(render::Format format,bool running,ref anchored::Root roo
 @effects(console,filesystem)
 fn i32 complete_command(render::Format format,bool running,ref mut engine::Engine owner,usize program,
     ref runs::RunConfig run,Option<replies::Replies> responses,Option<adapters::Route> executable,
-    binary::Selection selection,configured::Selection settings,Option<ref anchored::Root> root,usize source_count){
+    binary::Selection selection,configured::Selection settings,Option<ref anchored::Root> root,usize source_count,bool interactive){
     var i64 value=0;
     var sources::Span at=sources::no_source();
     var errors::Error problem=errors::absent(0,0);
@@ -128,7 +158,9 @@ fn i32 complete_command(render::Format format,bool running,ref mut engine::Engin
         }}
         case .none:{switch(executable){
             case .some(route):{run_selected(owner,program,run,.Process,.none,.some(ref route),selection,settings,format,ref mut value,ref mut at)}
-            case .none:{.ok(.none)}
+            case .none:{if(interactive){
+                run_selected(owner,program,run,.Console,.none,.none,selection,settings,format,ref mut value,ref mut at)
+            }else{.ok(.none)}}
         }}
     };
     let Option<engine::Output> publish=switch(execution){
@@ -145,7 +177,7 @@ fn i32 complete_command(render::Format format,bool running,ref mut engine::Engin
     }
     return switch(publish){
         case .some(output):{configured::publish(format,value,ref output,settings,0)}
-        case .none:{render::selected_outcome(format,running,false,value,errors::absent(0,0),0)}
+        case .none:{if(interactive){0}else{render::selected_outcome(format,running,false,value,errors::absent(0,0),0)}}
     };
 }
 
@@ -221,18 +253,26 @@ fn Result<engine::Event,errors::Error> next(ref mut engine::Engine owner,usize i
     return switch(route){
         case .Pure:{.ok(state)}
         case .Replay:{switch(responses){
-            case .some(table):{replay(owner,instance,table)}
+            case .some(table):{
+                let Result<engine::Event,adapter::Error> result=replies::dispatch(table,owner,instance);
+                finish_dispatch(owner,instance,result)
+            }
             case .none:{.err(errors::absent(11,0))}
         }}
         case .Process:{switch(executable){
             case .some(process_route):{child::dispatch(owner,instance,process_route)}
             case .none:{.err(errors::absent(11,0))}
         }}
+        case .Console:{
+            let Result<engine::Event,adapter::Error> result=console::dispatch(owner,instance);
+            finish_dispatch(owner,instance,result)
+        }
     };
 }
 
-fn Result<engine::Event,errors::Error> replay(ref mut engine::Engine owner,usize instance,ref replies::Replies responses){
-    let u32 status=switch(replies::dispatch(responses,owner,instance)){
+fn Result<engine::Event,errors::Error> finish_dispatch(ref mut engine::Engine owner,usize instance,
+    Result<engine::Event,adapter::Error> result){
+    let u32 status=switch(result){
         case .ok(v):{return .ok(v);}case .err(e):{e.status}
     };
     // The read or claim can observe expiry before the next step records it.

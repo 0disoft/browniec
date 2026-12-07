@@ -1,0 +1,41 @@
+# Interactive console
+
+Run the take-stones game using the native Windows or Linux AMD64 CLI. Type a
+number and press Enter at each prompt. Take the last stone to win, or enter `0`
+to leave. The game lives in a single Brownie C source file.
+
+```powershell
+./build/browniec.exe run examples/take-stones.brc --interactive
+```
+
+```sh
+./build/browniec run examples/take-stones.brc --interactive
+```
+
+Use `module main` with an entry of `fn i32 main()` and
+`import host::console as console;`. The executable supplies the catalog and
+grants the console capability for the selected run. Use this mode with trusted
+local source. The program uses Brownie C's single-source host dialect and its
+compiler limits. The option accepts one source and uses text mode. Other run
+options, including projects, sandboxed workers, and JSON output, are incompatible.
+
+| Call | Successful result |
+| --- | --- |
+| `console::write(ref u8[])` | `Result<i32,u32>` with value `0`. Writes up to 4,096 UTF-8 bytes to stdout immediately, without adding a newline. |
+| `console::read_line()` | `Result<brownie::bytes::Buffer,u32>` with up to 256 bytes. A line ends at LF or CRLF. The returned bytes exclude the delimiter. EOF after data ends a final unterminated line. |
+| `console::read_i32()` | `Result<i32,u32>` with a signed 32-bit integer. A leading minus is allowed. All remaining characters must be ASCII decimal digits. |
+
+Both reads return error `1` at EOF before any bytes and error `2` for an
+overlong line. An overlong line is consumed through its delimiter or EOF.
+Error `3` reports I/O failure or invalid UTF-8 on write. `read_i32` returns
+error `4` for invalid decimal text or an out-of-range value. A blank line is
+a successful empty `read_line` result.
+
+The run allows up to 256 console calls and 60 seconds, including time waiting
+for input. Ctrl+C cancels a run at the terminal. Output already written is
+visible after cancellation or another run failure. A normal completion exits
+with status 0 and leaves stdout to the guest. Runtime failures use the existing
+text diagnostics and exit codes.
+
+Run `python -B tools/verify-interactive-cli.py build/browniec` against a native
+build for the console regression tests. On Windows use `build/browniec.exe`.

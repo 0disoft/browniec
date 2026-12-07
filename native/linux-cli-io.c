@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "native/linux-cli-io.h"
+#include "native/cli-console.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -38,7 +39,7 @@ bool bc_linux_path(const uint8_t *path, size_t length, char name[BC_LINUX_PATH_M
     return true;
 }
 
-static uint32_t wait_for_input(int fd, uintptr_t deadline) {
+static uint32_t wait_for_io(int fd, short events, uintptr_t deadline) {
     sigset_t interrupt, previous;
     if (sigemptyset(&interrupt) || sigaddset(&interrupt, SIGINT) ||
         sigprocmask(SIG_BLOCK, &interrupt, &previous)) return BC_LINUX_INPUT_IO;
@@ -55,7 +56,7 @@ static uint32_t wait_for_input(int fd, uintptr_t deadline) {
             remaining.tv_nsec = (long)(ms % 1000) * 1000000L;
             timeout = &remaining;
         }
-        struct pollfd ready = {.fd = fd, .events = POLLIN};
+        struct pollfd ready = {.fd = fd, .events = events};
         /* Apply the original mask atomically with the wait so a pending SIGINT wakes it. */
         const int polled = ppoll(&ready, 1, timeout, &previous);
         if (polled < 0 && errno == EINTR) continue;
@@ -67,12 +68,63 @@ static uint32_t wait_for_input(int fd, uintptr_t deadline) {
     return cancelled ? BC_LINUX_INPUT_CANCELLED : status;
 }
 
+static uint32_t console_ready(int fd, short events, uintptr_t deadline) {
+    switch (wait_for_io(fd, events, deadline)) {
+        case BC_LINUX_INPUT_OK: return BC_CONSOLE_OK;
+        case BC_LINUX_INPUT_CANCELLED: return BC_CONSOLE_CANCELLED;
+        case BC_LINUX_INPUT_DEADLINE: return BC_CONSOLE_DEADLINE;
+        default: return BC_CONSOLE_IO;
+    }
+}
+
+static uint32_t console_next(void *context, uint8_t *byte) {
+    const uintptr_t deadline = *(const uintptr_t *)context;
+    for (;;) {
+        const uint32_t ready = console_ready(STDIN_FILENO, POLLIN, deadline);
+        if (ready) return ready;
+        const ssize_t n = read(STDIN_FILENO, byte, 1);
+        if (n > 0) return BC_CONSOLE_OK;
+        if (n == 0) return BC_CONSOLE_EOF;
+        if (errno != EINTR && errno != EAGAIN) return BC_CONSOLE_IO;
+    }
+}
+
+uint32_t bc_cli_console_read(uint8_t *data, size_t capacity, size_t *length, uintptr_t deadline) {
+    return bc_console_line(console_next, &deadline, data, capacity, length);
+}
+
+uint32_t bc_cli_console_write(const uint8_t *data, size_t length, uintptr_t deadline) {
+    sigset_t pipe, previous, pending;
+    if (sigemptyset(&pipe) || sigaddset(&pipe, SIGPIPE) ||
+        sigprocmask(SIG_BLOCK, &pipe, &previous)) return BC_CONSOLE_IO;
+    uint32_t status = BC_CONSOLE_IO;
+    if (!sigpending(&pending)) {
+        const bool was_pending = sigismember(&pending, SIGPIPE) == 1;
+        status = BC_CONSOLE_OK;
+        while (length) {
+            status = console_ready(STDOUT_FILENO, POLLOUT, deadline);
+            if (status) break;
+            const ssize_t n = write(STDOUT_FILENO, data, length);
+            if (n > 0) { data += n; length -= (size_t)n; continue; }
+            if (n < 0 && (errno == EINTR || errno == EAGAIN)) continue;
+            if (n < 0 && errno == EPIPE && !was_pending) {
+                const struct timespec immediate = {0};
+                while (sigtimedwait(&pipe, NULL, &immediate) < 0 && errno == EINTR) {}
+            }
+            status = BC_CONSOLE_IO;
+            break;
+        }
+    }
+    if (sigprocmask(SIG_SETMASK, &previous, NULL)) return BC_CONSOLE_IO;
+    return status;
+}
+
 static uint32_t read_bytes(int fd, uint8_t *data, size_t limit, size_t *used, uintptr_t deadline, bool pipe) {
     size_t at = 0;
     for (;;) {
         if (cancelled) return BC_LINUX_INPUT_CANCELLED;
         if (pipe) {
-            const uint32_t status = wait_for_input(fd, deadline);
+            const uint32_t status = wait_for_io(fd, POLLIN, deadline);
             if (status) return status;
         }
         uint8_t extra;

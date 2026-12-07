@@ -5,20 +5,20 @@ import render as render;
 pub enum Route {
     Evaluate; Source; SourceInput; LinuxSourceInput;
     Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
-    Host; WindowsSource; WindowsProject; BrokeredProject;
+    Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
 
 // All options are already parsed. A route decision does not open files or
 // resolve grants. Those checks belong to the selected execution path.
 pub struct Request {
     render::Format format;
-    bool run; bool evaluate; bool project; bool isolated;
+    bool run; bool evaluate; bool project; bool isolated; bool interactive;
     bool fuel; bool expanded; bool entry_input; bool source_manifest; bool effective_config;
     bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
 }
 
 pub fn Request request(){
-    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,
+    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.interactive=false,
         .fuel=false,.expanded=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
 }
@@ -35,6 +35,11 @@ fn bool valid_host(ref Request r){
 pub fn Result<Route,u8> select(bool windows,ref Request r){
     let bool configuring=r.policy || r.run_file;
     let bool host=r.catalog || r.replies || r.adapter;
+    if(r.interactive){
+        if(!r.run || r.evaluate || r.project || r.isolated || !render::text_mode(r.format) ||
+            r.fuel || r.input || r.output || configuring || host){return .err(10);}
+        return .ok(.Interactive);
+    }
     if((r.entry_input || r.source_manifest) && (r.isolated || r.catalog || configuring)){return .err(10);}
     if(r.source_manifest && !render::legacy_json(r.format)){return .err(10);}
     if(r.effective_config && (!render::legacy_json(r.format) || r.isolated || r.catalog ||
