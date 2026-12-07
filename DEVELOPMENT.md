@@ -45,7 +45,7 @@ python3 tools/setup-toolchain.py --source-repository ../fairyc
 
 `--compiler-file` and `--source-repository` are mutually exclusive. The source option
 builds the pinned exact revision rather than reusing or importing an existing binary.
-Source bootstrap requires `go1.27.1` to be installed separately, plus Git, access
+Source bootstrap requires `go1.27.4` to be installed separately, plus Git, access
 to the selected repository, and its Go module dependencies. Setup performs no
 system-wide installation and does not install Go or Git; a successful run provisions
 only the selected host binary under `build/toolchain`. Source-bootstrap Go and Git
@@ -60,14 +60,10 @@ Afterward, only a validated candidate atomically replaces the cache. A failed fe
 build, hash, or compiler-identity check leaves a valid existing compiler intact,
 writes a failed setup receipt, and removes its own scratch directory.
 
-The Windows host writes `build/toolchain/fairyc.exe`. The Linux host writes
-`build/toolchain/fairyc`; the manifest pin for Linux was produced by a Windows
-Go 1.27.1 cross-build with CGO disabled at the exact revision. Its SHA-256 is
-`5c9e50e6b6ea45060a1b1511ab4b7c11fb9d6cc3939f65337970a6dfdc417b9b`; see the
-[cross-build receipt](docs/evidence/toolchain-linux-cross-build-20261025.json).
-Native Linux source bootstrap, binary import, execution, and Brownie CLI build/runtime remain
-`UNVERIFIED`; no usable local Linux runtime is currently available. On Linux, use
-`python3 tools/setup-toolchain.py`; no actual Linux setup execution is claimed here.
+The Windows host installs `build/toolchain/fairyc.exe` and the Linux host
+installs `build/toolchain/fairyc`. The
+[source bootstrap recipe and hashes](docs/engineering/toolchain-setup.md#fairy-c-v090-source-bootstrap)
+cover native builds on both platforms.
 
 The Windows compatibility wrapper remains available for existing automation:
 

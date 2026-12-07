@@ -9,7 +9,7 @@ Brownie C does not ship a prebuilt installer yet. Instead, a helper script provi
 
 1. **MSVC x64 toolchain + Windows SDK** on Windows 11 x64.
 2. **Python 3.10+** (`python3` or `py -3`) to run `tools/setup-toolchain.py`.
-3. **Go (`go1.27.1`) and Git** if bootstrapping the pinned `fairyc` compiler from source instead of supplying `--compiler-file path/to/fairyc.exe`.
+3. **Go (`go1.27.4`) and Git** if bootstrapping the pinned `fairyc` compiler from source instead of supplying `--compiler-file path/to/fairyc.exe`.
 
 ## 1. Clone the Repository
 

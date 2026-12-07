@@ -17,7 +17,7 @@
     "localRepository": "../fairyc"
   },
   "bootstrap": {
-    "goVersion": "go1.27.1",
+    "goVersion": "go1.27.4",
     "package": "./cmd/fairyc",
     "buildFlags": [
       "-mod=readonly",
@@ -28,12 +28,12 @@
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "2baf5c84199e200c26616bb135f9cada73ffc2c501f7c0ab901073d359a7d914",
+      "sha256": "760078dae29e7fb817896daaedf69b5d4cb14d6583a9f41e760a7c876e52e735",
       "verification": "native-verified"
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "227226445c79063c944eb35edba93088d31eb0a92f7f83e0a02979b4ae9cd17a",
+      "sha256": "42cbe1b3ede00ca86d79c17ea2f82457c0f8bbb5e279ffd7e99d15e62463c4b0",
       "verification": "native-verified"
     }
   }

@@ -2,7 +2,7 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.1.0-preview.6` tag with SDK stage0.88.
+Brownie pins the public Fairy C `v0.9.0` tag with SDK stage0.88.
 The upstream compiler supplies the private application bindings described
 below. Windows builds that request them use 512 KiB function-boundary
 partitions and link their declared companion C sources and libraries.
@@ -26,7 +26,7 @@ bridge for trusted native sources.
 call into a Fairy resource reader in both Windows profiles. It inserts another
 reachable function between builds and checks missing and duplicate names.
 
-With Git and Go 1.27.1 on PATH, run these commands in the Brownie checkout.
+With Git and Go 1.27.4 on PATH, run these commands in the Brownie checkout.
 
     python -B tools/setup-toolchain.py --from-source
     ./build/toolchain/fairyc.exe build --release --locked
@@ -231,7 +231,7 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 
 `toolchain.json` pins the [public v0.9.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.9.0)
 at `abbc8637afc9783a1f8d173459c81456c633048f`. The source recipe uses
-Go 1.27.1, `CGO_ENABLED=0`, `GOAMD64=v1`, and
+Go 1.27.4, `CGO_ENABLED=0`, `GOAMD64=v1`, and
 `-mod=readonly -trimpath -buildvcs=true` in the installer's isolated checkout.
 The compiler must report `compiler: v0.9.0`, `modified: false`, SDK
 `fairyc-sdk-stdlib/0` version `0.0.0-stage0.88`, language `fairyc-language/20`,
@@ -242,17 +242,17 @@ identity.
 
 | Source-build compiler | SHA-256 |
 | --- | --- |
-| Windows/AMD64 | `2baf5c84199e200c26616bb135f9cada73ffc2c501f7c0ab901073d359a7d914` |
-| Linux/AMD64 | `227226445c79063c944eb35edba93088d31eb0a92f7f83e0a02979b4ae9cd17a` |
+| Windows/AMD64 | `760078dae29e7fb817896daaedf69b5d4cb14d6583a9f41e760a7c876e52e735` |
+| Linux/AMD64 | `42cbe1b3ede00ca86d79c17ea2f82457c0f8bbb5e279ffd7e99d15e62463c4b0` |
 
 Run `python -B tools/setup-toolchain.py --from-source` to replace an older
 installation. `fairyc check --locked` passed at the root and in `probes/m0`
 on both hosts. The SDK content digest and dependency locks carry forward.
 The SDK build validates Fairy C runtime source digests against the pinned
 revision before compiling the C ABI transport.
-The Windows Engine transport re-emitted byte for byte. The Windows ABI
-registry and C SDK development tests passed, including two existing ABI
-revision 2 clients linked against the current library.
+The Windows Engine transport re-emitted byte for byte. The Windows and Linux
+ABI registry output matched the recorded transport digests, and both C SDK
+development suites passed at ABI revision 2.
 
 ## Historical public preview.6 source bootstrap
 

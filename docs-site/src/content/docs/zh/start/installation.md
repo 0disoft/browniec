@@ -9,7 +9,7 @@ Brownie C 目前尚未提供预编译安装包。你可以通过仓库内置的�
 
 1. Windows 11 x64 上的 <strong>MSVC x64 工具链 + Windows SDK</strong>。
 2. <strong>Python 3.10+</strong>（`python3` 或 `py -3`），用于运行 `tools/setup-toolchain.py`。
-3. <strong>Go（`go1.27.1`）和 Git</strong>：如果你选择从源码引导编译锁定版本的 `fairyc` 编译器，而不是通过 `--compiler-file path/to/fairyc.exe` 直接指定已有二进制文件，则需要安装它们。
+3. <strong>Go（`go1.27.4`）和 Git</strong>：如果你选择从源码引导编译锁定版本的 `fairyc` 编译器，而不是通过 `--compiler-file path/to/fairyc.exe` 直接指定已有二进制文件，则需要安装它们。
 
 ## 1. 克隆并进入源码仓库
 

@@ -80,7 +80,7 @@ platforms, compatibility, and instructions for building and using the SDKs.
 
 ## Windows quick start
 
-Use Windows x64, Python 3.10+, Git, Go 1.27.1, and MSVC with the Windows SDK
+Use Windows x64, Python 3.10+, Git, Go 1.27.4, and MSVC with the Windows SDK
 (Visual Studio, Desktop development with C++ workload). Setup builds the pinned
 Fairy C compiler from its pinned [public release source](docs/engineering/toolchain-setup.md).
 Go is needed only for compiler setup.
@@ -120,7 +120,7 @@ The command exits 0 and reports `test-i32: 2 cases passed` on stderr.
 
 ## Linux AMD64 quick start
 
-On Ubuntu WSL with GCC, Python 3.10+, Git and Go 1.27.1, build the pinned
+On Ubuntu WSL with GCC, Python 3.10+, Git and Go 1.27.4, build the pinned
 compiler and run the native CLI.
 
 ```sh
