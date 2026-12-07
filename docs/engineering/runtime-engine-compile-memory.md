@@ -2154,6 +2154,19 @@ and filesystem latency are outside these counters. A uniform caller budget
 requires resumable lowering for the remaining semantic children and separately
 budgeted source admission for project and host-backed compilation.
 
+The catalog-free C start path also needs its own bound. In
+[the C embedding bridge](../../tools/embed-preview/main.fy),
+`source_snapshot` admits every host row and calls `source_snapshot::freeze`
+before the compile function reaches the Engine. The plain entry path then calls
+`module_index::build`, `module_index::match_source_names`, and
+`entries::select_i32` synchronously. The configured entry path delegates to
+`runtime_engine::compile_preview_output`, which also builds its index before
+selecting an entry. The private `begin_compile` entry point receives an
+already selected entry, so its current probe cannot establish the cost of
+beginning a compile from C source rows. Measure byte ownership and admission
+separately from lowering. Any admission deferred across calls must own the
+bytes it reads, and cancellation must release the partial snapshot and index.
+
 A public proposal can then add an owner-thread compile ticket with
 begin/advance/observe/cancel/release operations. Advance accepts a caller
 budget in verified work units. Observe consumes none. Cancellation,
