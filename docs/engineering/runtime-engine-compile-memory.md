@@ -2090,15 +2090,19 @@ join checkpoints. A dispatch at each checkpoint admitted one batch and made
 zero allocation attempts. The suite covered 718,978 body dispatches, with
 at most two SDK allocations totaling 74,920 bytes in one body dispatch.
 
-The conditional-arm replacement cursor classifies the RHS head, evaluates it,
-and then checks the suffix. Diagnostic cases exercise malformed arguments,
-fields, and grouping through this same cursor. The top-level replacement
-driver still has a diagnostic fallback through `record_assignment_rhs`.
+The conditional-arm and top-level replacement cursors classify the RHS head,
+evaluate it, and then check the suffix. The top-level Engine cursor keeps
+the destination selected over the RHS and validates the RHS type before the
+semicolon. It no longer replays a malformed RHS through
+`record_assignment_rhs`. Native fixtures exercise bad arguments, fields,
+groups, nominal types and terminators. A Windows AMD64 development run on the
+pinned Fairy C v0.9.0 toolchain covered 727,442 body dispatches and a maximum
+of two SDK allocations requesting a total of 74,920 bytes in one dispatch.
 
 The native probe checks admission of at most one batch per body dispatch and
 measures SDK allocation requests. A body-wide bound still depends on removing
-that top-level diagnostic replay, auditing `complete_expression_operand`, and
-accounting for the record shape validation inside `aggregate_place_ir.fy`.
+synchronous work reachable from `complete_expression_operand` and accounting
+for record shape validation inside `aggregate_place_ir.fy`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
