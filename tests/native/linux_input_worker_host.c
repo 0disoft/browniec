@@ -36,6 +36,18 @@ static void isolated_exchange(bool denied) {
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
+static void auto_reap_exchange(void (*handler)(int), int flags) {
+    struct sigaction action = {.sa_handler = handler, .sa_flags = flags};
+    struct sigaction previous, actual;
+    assert(sigemptyset(&action.sa_mask) == 0);
+    assert(sigaction(SIGCHLD, &action, &previous) == 0);
+    isolated_exchange(false);
+    assert(sigaction(SIGCHLD, NULL, &actual) == 0);
+    assert(actual.sa_handler == handler && (actual.sa_flags & SA_NOCLDWAIT) == flags);
+    exchange(1, 7, WORKER_IO);
+    assert(sigaction(SIGCHLD, &previous, NULL) == 0);
+}
+
 static void configured_exchange(size_t sent, bool clean, size_t memory, uint32_t expected) {
     uint8_t result[512] = {0};
     size_t length = SIZE_MAX;
@@ -139,6 +151,8 @@ int main(void) {
     exchange(1, 7, WORKER_IO);
     isolated_exchange(false);
     isolated_exchange(true);
+    auto_reap_exchange(SIG_IGN, 0);
+    auto_reap_exchange(SIG_DFL, SA_NOCLDWAIT);
     configured_exchange(512, true, ISOLATED_MEMORY, WORKER_RESULT);
     configured_exchange(513, true, ISOLATED_MEMORY, WORKER_IO);
     configured_exchange(512, false, ISOLATED_MEMORY, WORKER_IO);

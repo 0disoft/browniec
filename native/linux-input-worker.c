@@ -295,8 +295,18 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
     const bool configured = limits->startup_ms != 0;
     uint64_t read_deadline = configured ? limit_after(deadline, limits->startup_ms) : deadline;
     if (expired(read_deadline)) return WORKER_DEADLINE;
+    struct sigaction child_signal;
+    if (sigaction(SIGCHLD, NULL, &child_signal)) return WORKER_UNAVAILABLE;
+    const bool auto_reap = child_signal.sa_handler == SIG_IGN || (child_signal.sa_flags & SA_NOCLDWAIT);
     int pair[2];
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, pair)) return WORKER_UNAVAILABLE;
+    struct sigaction waitable = {.sa_handler = SIG_DFL};
+    /* Keep the exit status available until the parent verifies the result. */
+    if (auto_reap && (sigemptyset(&waitable.sa_mask) || sigaction(SIGCHLD, &waitable, NULL))) {
+        close(pair[0]);
+        close(pair[1]);
+        return WORKER_UNAVAILABLE;
+    }
     const pid_t parent = getpid();
     const pid_t child = fork();
     if (child == 0) {
@@ -326,7 +336,11 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
         return WORKER_CHILD;
     }
     close(pair[1]);
-    if (child < 0) { close(pair[0]); return WORKER_UNAVAILABLE; }
+    if (child < 0) {
+        close(pair[0]);
+        if (auto_reap) (void)sigaction(SIGCHLD, &child_signal, NULL);
+        return WORKER_UNAVAILABLE;
+    }
     size_t received = 0;
     uint8_t ready = 0;
     bool setup_report = false;
@@ -351,6 +365,7 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
     const int exit_fd = report ? worker_exit_descriptor(child) : -1;
     const uint32_t status = reap(child, exit_fd, report, reap_deadline);
     if (exit_fd >= 0) close(exit_fd);
+    if (auto_reap && sigaction(SIGCHLD, &child_signal, NULL)) return WORKER_IO;
     if (bc_cli_cancel_requested()) return WORKER_CANCELLED;
     if (read_timeout || expired(reap_deadline)) return WORKER_DEADLINE;
     if (status != WORKER_RESULT) return status;
