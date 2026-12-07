@@ -10,6 +10,54 @@ Buffer growth, host request/reply, and compile/run reuse separately. Use fixed i
 and observable output so dead-code removal cannot hide work. Record warm and cold
 conditions and the build ID that produced each binary.
 
+## Released v0.10.0 compile baseline
+
+The [v0.10.0 archives](https://github.com/0disoft/browniec/releases/tag/v0.10.0)
+at `1030772e06aa64ce95878a7611b55e5b17a756b1` were verified against the published
+checksums. Measurements used Windows 11 build 26300 and Ubuntu 26.04.1 WSL2
+with glibc 2.43 and native Linux storage, on the same Intel Core i5-11400F.
+Other local activity was present during collection. The upper tail includes
+OS and host scheduling, especially for Windows process startup.
+
+Build [the C benchmark](../../tools/bench-embed-reuse.c) against the extracted
+revision-2 SDK and run `bench-embed-reuse policy.json run.json --source FILE`.
+Use `policy.pure.json` and `run-base.json` from `tools/runtime-policy/reference`.
+The source is `module main;pub fn i32 main(){return 77;}` followed by LF and
+spaces through byte 4096. Its SHA-256 is
+`d2bdf0222f7ee5ac396b8934af02e7e01dc4344258fca9ecea19433fc1ba8fc5`.
+`--source` validates that every read returns the same bytes and each run returns
+77. It measures 201 warm reads, compile/verify calls, instance preparations and
+executions of a retained Program. Execution consumes 345,090 Fuel on both
+platforms. Timings below are microseconds as p50 / p95 / observed maximum.
+
+| Separate phase | Windows | WSL2 Linux |
+| --- | ---: | ---: |
+| Source file read | 109.9 / 189.8 / 413.7 | 5.2 / 5.9 / 68.2 |
+| `bc_compile`, including source admission and verification | 1,028.6 / 2,323.3 / 17,190.3 | 498.6 / 8,039.5 / 11,980.8 |
+| `bc_instance_create`, reused Program | 39.9 / 84.8 / 1,223.8 | 26.4 / 50.3 / 305.5 |
+| `bc_step` through completion, quantum 64 | 646.9 / 906.0 / 3,367.6 | 642.0 / 10,853.6 / 12,384.9 |
+
+`python -B tools/bench-cli-workflows.py --exe EXE --samples 31` measures full
+process latency in round-robin order. `--linux-isolated` adds the worker modes.
+The Windows executable SHA-256 is
+`157c2821c78d1e56224ca988bd45ef226a863285ceb4f53f7b294292886f3f50`.
+The Linux executable SHA-256 is
+`a561355b789c299b6c96e0ec21f0d7663d7f4f8391422f2db49b64b54fbab78b`.
+Times are milliseconds as p50 / p95 / observed maximum.
+
+| CLI workflow | Windows | WSL2 Linux |
+| --- | ---: | ---: |
+| `--version` | 104.78 / 455.57 / 782.71 | 1.62 / 7.50 / 11.47 |
+| Ledger `check` | 75.77 / 392.95 / 643.91 | 4.67 / 15.79 / 20.62 |
+| Ledger file `run` | 89.67 / 414.50 / 723.47 | 7.56 / 26.49 / 31.01 |
+| Ledger stdin `run` | 112.58 / 364.11 / 425.53 | 7.70 / 23.78 / 24.61 |
+| Ledger isolated file `run` | — | 23.85 / 41.01 / 51.72 |
+
+The [Engine phase probe](runtime-engine-compile-memory.md) provides separate
+counters for allocation attempts, explicit native memory operations and
+admitted work batches. The release SDK's elapsed samples include those
+operations and all generated assignments in the timed region.
+
 ## Released v0.4.0 baseline
 
 The inputs were the [published v0.4.0 artifacts](../evidence/v0.4.0-native-release.md)

@@ -21,7 +21,8 @@ SHIPPING = import_module("bench-cli-test-i32")
 
 def summary(timings):
     ordered = sorted(timings)
-    return {"p50Ns": median(ordered), "p95Ns": ordered[(95 * len(ordered) + 99) // 100 - 1]}
+    return {"p50Ns": median(ordered), "p95Ns": ordered[(95 * len(ordered) + 99) // 100 - 1],
+            "maxNs": ordered[-1]}
 
 
 def measure(exe, directory, samples, linux_rss, linux_isolated):

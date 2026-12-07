@@ -1,7 +1,12 @@
-/* Measure an admitted Program through the Windows revision-2 ABI. */
+/* Measure an admitted Program through the native revision-2 ABI. */
+#ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <psapi.h>
+#else
+#define _POSIX_C_SOURCE 200809L
+#include <time.h>
+#endif
 #include <inttypes.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -31,23 +36,37 @@ static void ok(uint32_t status, const char *operation, const bc_diagnostic *diag
 }
 
 static uint64_t ticks(void) {
+#ifdef _WIN32
     LARGE_INTEGER value;
     require(QueryPerformanceCounter(&value), "QueryPerformanceCounter failed");
     return (uint64_t)value.QuadPart;
+#else
+    struct timespec value;
+    require(clock_gettime(CLOCK_MONOTONIC, &value) == 0, "clock_gettime failed");
+    return (uint64_t)value.tv_sec * frequency + (uint64_t)value.tv_nsec;
+#endif
 }
 
+#ifdef _WIN32
 static PROCESS_MEMORY_COUNTERS_EX process_memory(void) {
     PROCESS_MEMORY_COUNTERS_EX memory = {.cb = sizeof(memory)};
     require(K32GetProcessMemoryInfo(GetCurrentProcess(), (PROCESS_MEMORY_COUNTERS *)&memory,
         sizeof(memory)), "GetProcessMemoryInfo failed");
     return memory;
 }
+#endif
 
-static bc_slice read_config(const char *path, uint8_t *bytes, size_t capacity) {
+static bc_slice read_file(const char *path, uint8_t *bytes, size_t capacity) {
+#ifdef _WIN32
     FILE *file = NULL;
     require(fopen_s(&file, path, "rb") == 0 && file, path);
+#else
+    FILE *file = fopen(path, "rb");
+    require(file != NULL, path);
+#endif
     const size_t length = fread(bytes, 1, capacity, file);
-    require(length && feof(file) && !ferror(file) && fclose(file) == 0, path);
+    const bool complete = length && feof(file) && !ferror(file);
+    require(fclose(file) == 0 && complete, path);
     return (bc_slice){bytes, length};
 }
 
@@ -63,7 +82,8 @@ static double us(uint64_t duration) {
 static void report(const char *phase, uint64_t *durations, size_t count) {
     qsort(durations, count, sizeof(*durations), compare_ticks);
     const size_t p95 = (95 * count + 99) / 100 - 1;
-    printf("%s %zu %.3f %.3f\n", phase, count, us(durations[count / 2]), us(durations[p95]));
+    printf("%s %zu %.3f %.3f %.3f\n", phase, count, us(durations[count / 2]), us(durations[p95]),
+        us(durations[count-1]));
 }
 
 static uint64_t compile(bc_handle engine, const bc_source *source, bc_handle *program) {
@@ -76,17 +96,22 @@ static uint64_t compile(bc_handle engine, const bc_source *source, bc_handle *pr
 }
 
 int main(int argc, char **argv) {
-    const bool empty = argc == 4 && strcmp(argv[3], "--empty") == 0;
+    const bool file_source = argc == 5 && strcmp(argv[3], "--source") == 0;
+    const bool empty = file_source || (argc == 4 && strcmp(argv[3], "--empty") == 0);
     const bool loop = argc == 4 && strcmp(argv[3], "--loop") == 0;
     const bool call_loop = argc == 4 && strcmp(argv[3], "--calls") == 0;
     const bool scan = argc == 4 && strcmp(argv[3], "--scan") == 0;
     const bool paired_quanta = loop || call_loop || scan;
     require(argc == 3 || empty || paired_quanta,
-        "usage: bench-embed-reuse POLICY RUN [--empty|--loop|--calls|--scan]");
+        "usage: bench-embed-reuse POLICY RUN [--empty|--loop|--calls|--scan|--source FILE]");
     const bool order_input = !empty && !paired_quanta;
+#ifdef _WIN32
     LARGE_INTEGER qpc;
     require(QueryPerformanceFrequency(&qpc) && qpc.QuadPart > 0, "QPC unavailable");
     frequency = (uint64_t)qpc.QuadPart;
+#else
+    frequency = UINT64_C(1000000000);
+#endif
     const uint8_t name[] = "main";
     const uint8_t text[] = "module main; pub fn i32 main(ref u8[] order) {"
         " if ((order[0] as i32) < 128) { return 3000; } return 0; }";
@@ -104,18 +129,26 @@ int main(int argc, char **argv) {
     if (loop) source_bytes = (bc_slice){scalar_loop, sizeof(scalar_loop) - 1};
     if (call_loop) source_bytes = (bc_slice){function_loop, sizeof(function_loop) - 1};
     if (scan) source_bytes = (bc_slice){byte_scan, sizeof(byte_scan) - 1};
+    uint8_t file_bytes[4097];
+    if (file_source) source_bytes = read_file(argv[4], file_bytes, sizeof(file_bytes));
     const bc_source source = {{name, sizeof(name) - 1}, source_bytes};
     uint8_t policy_buffer[8192], config_buffer[8192];
-    const bc_slice policy = read_config(argv[1], policy_buffer, sizeof(policy_buffer));
-    const bc_slice config = read_config(argv[2], config_buffer, sizeof(config_buffer));
+    const bc_slice policy = read_file(argv[1], policy_buffer, sizeof(policy_buffer));
+    const bc_slice config = read_file(argv[2], config_buffer, sizeof(config_buffer));
     bc_handle engine = 0, retained = 0;
     bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+#ifdef _WIN32
     const PROCESS_MEMORY_COUNTERS_EX startup_memory = process_memory();
+#endif
     ok(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "bc_engine_create", &diagnostic);
+#ifdef _WIN32
     const PROCESS_MEMORY_COUNTERS_EX engine_memory = process_memory();
+#endif
     const uint64_t first = compile(engine, &source, &retained);
+#ifdef _WIN32
     const PROCESS_MEMORY_COUNTERS_EX program_memory = process_memory();
     PROCESS_MEMORY_COUNTERS_EX instance_memory = {0};
+#endif
     uint64_t compilation[samples], setup[samples], steps[2][samples], destroy[samples];
     unsigned calls_per_quantum[2] = {0};
     uint64_t timer[samples];
@@ -126,6 +159,18 @@ int main(int argc, char **argv) {
     uint64_t fuel[2] = {0}, peak = 0;
     uint8_t scan_input[64];
     for (size_t i = 0; i < sizeof(scan_input); ++i) scan_input[i] = (uint8_t)i;
+
+    uint64_t loads[samples];
+    if (file_source) {
+        uint8_t scratch[4097];
+        for (size_t i = 0; i < samples; ++i) {
+            const uint64_t start = ticks();
+            const bc_slice loaded = read_file(argv[4], scratch, sizeof(scratch));
+            loads[i] = ticks() - start;
+            require(loaded.len == source_bytes.len && !memcmp(loaded.data, source_bytes.data, loaded.len),
+                "source changed between samples");
+        }
+    }
 
     /* Compile samples use the same live Engine. Release each result before the next sample. */
     for (size_t i = 0; i < samples; ++i) {
@@ -147,7 +192,9 @@ int main(int argc, char **argv) {
             &diagnostic);
         setup[i] = ticks() - start;
         ok(prepared, "bc_instance_create", &diagnostic);
+#ifdef _WIN32
         if (i == 0) instance_memory = process_memory();
+#endif
         bc_event event = {.struct_size = sizeof(event)};
 #ifdef BC_BENCH_ALLOCATIONS
         const size_t before_step = probe_attempts();
@@ -189,7 +236,9 @@ int main(int argc, char **argv) {
 
     ok(bc_program_release(engine, retained), "bc_program_release", NULL);
     ok(bc_engine_destroy(engine), "bc_engine_destroy", NULL);
+#ifdef _WIN32
     const PROCESS_MEMORY_COUNTERS_EX final_memory = process_memory();
+#endif
 #ifdef BC_BENCH_ALLOCATIONS
     require(probe_live() == 0, "live SDK allocations after Engine destruction");
     puts("step_sdk_allocations=0 final_live_sdk_allocations=0");
@@ -202,8 +251,9 @@ int main(int argc, char **argv) {
     if (!order_input) printf(" fuel=%" PRIu64, fuel[0]);
     else printf(" fuel_127=%" PRIu64 " fuel_128=%" PRIu64, fuel[0], fuel[1]);
     printf(" instance_peak_bytes=%" PRIu64 "\n", peak);
-    puts("phase count median_us p95_us");
+    puts("phase count median_us p95_us max_us");
     report("timer_pair", timer, samples);
+    if (file_source) report("source_read", loads, samples);
     report("compile", compilation, samples);
     report("reused_setup", setup, samples);
     if (paired_quanta) {
@@ -211,9 +261,11 @@ int main(int argc, char **argv) {
         report("step_to_done_q1", steps[1], samples / 2);
     } else report("step_to_done", steps[0], samples);
     report("destroy", destroy, samples);
+#ifdef _WIN32
     printf("process_private_commit_bytes startup=%zu engine=%zu program=%zu warm_instance=%zu final=%zu\n",
         startup_memory.PrivateUsage, engine_memory.PrivateUsage, program_memory.PrivateUsage,
         instance_memory.PrivateUsage, final_memory.PrivateUsage);
     printf("process_peak_working_set_bytes=%zu\n", final_memory.PeakWorkingSetSize);
+#endif
     return 0;
 }
