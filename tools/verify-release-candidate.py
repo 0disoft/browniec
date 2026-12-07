@@ -4,8 +4,10 @@ import argparse
 from importlib import import_module
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import platform
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -18,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 cli = import_module("package-cli")
 windows = import_module("package-windows")
 linux = import_module("package-linux-c-sdk")
+abi = import_module("verify-embed-compatibility")
 
 
 def source_file(commit, path):
@@ -100,6 +103,113 @@ def check_native(system, names, snapshots, work, adapter, commit):
         flags = ["--configured-isolation"] if b"bc_linux_project_worker_begin(" in worker_source else []
         run("verify-linux-cli.py", directory / exe, *flags)
     print(f"PASS native CLI and revision-2 SDK checks from {names[0]}", flush=True)
+    return directory / exe, sdk
+
+
+def check_capabilities(previous, candidate, field):
+    if isinstance(previous, dict) and isinstance(candidate, dict) and previous.keys() <= candidate.keys():
+        for name, value in previous.items():
+            check_capabilities(value, candidate[name], f"{field}.{name}")
+        return
+    if type(previous) is type(candidate) and (previous == candidate or previous is False and candidate is True):
+        return
+    if field == "capabilities.isolation.unavailable_reason" and candidate is None and isinstance(previous, str):
+        return
+    raise ValueError(f"Existing CLI capability changed at {field}: {previous!r} to {candidate!r}")
+
+
+def check_cli_compatibility(previous, candidate, work):
+    answer = ROOT / "examples/answer.brc"
+    fee = ROOT / "examples/shipping-fee.brc"
+    byte_rule = work / "bytes.brc"
+    byte_rule.write_bytes(b"module main; pub fn i32 main(ref u8[] b){return b[0] as i32;}")
+    data = work / "input.bin"
+    data.write_bytes(b"M")
+    missing = work / "missing.json"
+    cases = [
+        (["check", answer], None),
+        (["check", byte_rule, "--entry-input"], None),
+        (["run", answer], None),
+        (["run", byte_rule, "--input", data], None),
+        (["run", byte_rule, "--stdin"], b"M"),
+        (["run", byte_rule, "--stdin"], b""),
+        (["eval-i32", fee, "1"], None),
+        (["eval-i32", fee, "bad"], None),
+        (["run", "--project", missing], None),
+    ]
+
+    def run(exe, arguments, payload):
+        result = subprocess.run([exe, *arguments], input=payload, capture_output=True,
+                                cwd=work, env=cli.runtime_environment(work), timeout=30)
+        return result.returncode, result.stdout, result.stderr
+
+    for arguments, payload in cases:
+        for schema in ("--json", "--json-v2"):
+            flags = [*arguments, schema]
+            before = run(previous, flags, payload)
+            after = run(candidate, flags, payload)
+            if before != after:
+                raise ValueError(f"CLI result changed for {flags}: {before!r} to {after!r}")
+    flags = ["test-i32", fee, ROOT / "examples/shipping-fee.csv"]
+    if run(previous, flags, None) != run(candidate, flags, None):
+        raise ValueError("The test-i32 report or exit status changed")
+    for report, flags in (("capabilities", ["inspect", "--capabilities", "--json"]),
+                          ("version", ["--version", "--json"])):
+        before = run(previous, flags, None)
+        after = run(candidate, flags, None)
+        if before[0] or before[2] or after[0] or after[2]:
+            raise ValueError(f"CLI {report} query failed")
+        check_capabilities(json.loads(before[1]), json.loads(after[1]), report)
+    print(f"PASS {2 * len(cases) + 1} legacy CLI invocations, capabilities and version features", flush=True)
+
+
+def check_linux_abi(products, work):
+    symbols = {name: set(subprocess.check_output(
+        ["nm", "-D", "--defined-only", "-j", sdk / linux.LIBRARY], timeout=30).splitlines())
+        for name, sdk in products.items()}
+    previous = symbols["previous"]
+    candidate = symbols["candidate"]
+    if b"bc_get_abi_info_v2@@BROWNIE_2" not in previous or not previous <= candidate:
+        raise ValueError(f"Candidate lost revision-2 ELF export names: {symbols}")
+    print(f"PASS preserved named ELF exports ({len(previous)} previous, {len(candidate)} candidate)", flush=True)
+    for linked, sdk in products.items():
+        host = work / f"{linked}-host"
+        subprocess.run(["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-pthread",
+                        "-I", sdk / "include", abi.HOST, sdk / linux.LIBRARY, "-o", host],
+                       check=True, timeout=120)
+        for loaded, runtime in products.items():
+            env = {"PATH": os.defpath, "LC_ALL": "C", "LD_LIBRARY_PATH": str(runtime)}
+            dependencies = subprocess.check_output(["ldd", host], cwd=work, env=env, timeout=30)
+            selected = [line.split(b"=>", 1)[1].lstrip() for line in dependencies.splitlines()
+                        if line.lstrip().startswith(linux.LIBRARY.encode("ascii") + b" =>")]
+            if len(selected) != 1 or not selected[0].startswith(os.fsencode(runtime / linux.LIBRARY) + b" ("):
+                raise ValueError(f"Could not resolve {loaded} SDK: {dependencies!r}")
+            result = subprocess.run([host], cwd=work, env=env, capture_output=True, timeout=30)
+            if result.returncode or result.stderr or result.stdout.splitlines() != [b"PASS ABI revision 2: 77"]:
+                raise ValueError(f"{linked} host could not run on {loaded} shared library: {result}")
+            print(f"PASS {linked} host on {loaded} shared library: 77", flush=True)
+
+
+def check_compatibility(system, current, previous, work):
+    work.mkdir()
+    new_exe, new_sdk = current
+    old_exe, old_sdk = previous
+    check_cli_compatibility(old_exe, new_exe, work)
+    products = {"previous": old_sdk, "candidate": new_sdk}
+    if system == "windows":
+        abi.verify_installed(work, {name: path / "embed" for name, path in products.items()},
+                             {"runs": []}, allow_added_exports=True)
+    else:
+        shutil.copyfile(abi.FIXTURES / "policy.pure.json", work / "policy.json")
+        shutil.copyfile(abi.FIXTURES / "run-base.json", work / "run.json")
+        check_linux_abi(products, work)
+
+
+def resolve_ref(ref):
+    return subprocess.check_output(
+        ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
+        cwd=ROOT, text=True, timeout=15,
+    ).strip()
 
 
 def main():
@@ -107,7 +217,11 @@ def main():
     parser.add_argument("directory", type=Path, help="directory containing the four archives and SHA256SUMS.txt")
     parser.add_argument("--source", required=True, help="candidate Git ref to compare with all four archives")
     parser.add_argument("--adapter-exe", type=Path, help="Windows quick-start adapter fixture built with MSVC")
+    parser.add_argument("--previous", type=Path, help="directory containing the previous release and checksums")
+    parser.add_argument("--previous-source", help="Git ref identifying the previous release")
     args = parser.parse_args()
+    if bool(args.previous) != bool(args.previous_source):
+        parser.error("--previous and --previous-source must be provided together")
     if sys.platform not in cli.SYSTEMS or platform.machine().lower() not in ("amd64", "x86_64"):
         parser.error("a native Windows or Linux AMD64 host is required")
     system = cli.SYSTEMS[sys.platform][0]
@@ -115,14 +229,24 @@ def main():
         parser.error("--adapter-exe is required on Windows and only used on Windows")
     if args.adapter_exe and not args.adapter_exe.is_file():
         parser.error("--adapter-exe must name a built fixture")
-    commit = subprocess.check_output(
-        ["git", "rev-parse", "--verify", "--end-of-options", f"{args.source}^{{commit}}"],
-        cwd=ROOT, text=True, timeout=15,
-    ).strip()
+    commit = resolve_ref(args.source)
+    previous_commit = resolve_ref(args.previous_source) if args.previous_source else None
+    if previous_commit == commit:
+        parser.error("Previous release and candidate must come from distinct Git commits")
     with TemporaryDirectory(prefix="browniec-release-check-") as temporary:
         work = Path(temporary)
         names, snapshots = check_candidate(args.directory, work, commit)
-        check_native(system, names[system], snapshots, work, args.adapter_exe, commit)
+        current = check_native(system, names[system], snapshots, work, args.adapter_exe, commit)
+        if previous_commit:
+            prior = work / "previous"
+            names, snapshots = check_candidate(args.previous, prior, previous_commit)
+            cli_name, sdk_name = names[system]
+            exe_name = current[0].name
+            cli.verify(snapshots[cli_name], prior / "cli", system, exe_name)
+            prior_sdk = prior / f"{system}-sdk"
+            if system == "linux":
+                linux.extract(snapshots[sdk_name], prior_sdk)
+            check_compatibility(system, current, (prior / "cli" / exe_name, prior_sdk), work / "compatibility")
 
 
 if __name__ == "__main__":

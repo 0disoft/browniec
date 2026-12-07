@@ -72,6 +72,26 @@ python3 -B tools/verify-release-candidate.py dist/v0.4.0 --source v0.4.0
 
 Use the candidate commit as `--source` before the release tag exists.
 
+For a later candidate, pass the previous release directory with its original
+`SHA256SUMS.txt` and the previous Git tag. The gate verifies the provenance of
+both releases before comparing the extracted artifacts on the native host.
+
+```powershell
+python -B tools/verify-release-candidate.py dist/candidate --source HEAD `
+  --previous dist/v0.4.0 --previous-source v0.4.0 --adapter-exe build/adapter-fixture.exe
+```
+
+```sh
+python3 -B tools/verify-release-candidate.py dist/candidate --source HEAD \
+  --previous dist/v0.4.0 --previous-source v0.4.0
+```
+
+The comparison covers v1 and v2 CLI success and error results, file and
+standard input, both CLI feature reports, and named C exports. It
+builds consumers against both SDKs and runs each against both runtime
+libraries. Running it on Windows and Linux covers both shipped targets.
+Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
+
 ## Local source publication scope
 
 The Linux integration checkpoint `02c15e9c` is 77 linear commits ahead

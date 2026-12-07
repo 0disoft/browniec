@@ -30,6 +30,12 @@ def extract(archive, digest, destination):
 def verify(output, archives, receipt):
     products = {name: extract(archive, digest, output / name)
                 for name, (archive, digest) in archives.items()}
+    verify_installed(output, products, receipt)
+
+
+def verify_installed(output, products, receipt, *, allow_added_exports=False):
+    if {"CL", "_CL_", "LINK"}.intersection(k.upper() for k in os.environ):
+        raise ValueError("Default compiler and linker options are required")
     cl, env, receipt["msvc"] = native.native_environment(subprocess.check_output)
     dumpbin = Path(cl).with_name("dumpbin.exe")
     exports = {}
@@ -38,10 +44,14 @@ def verify(output, archives, receipt):
             [dumpbin, "/nologo", "/exports", files / "brownie-preview.dll"], env=env, timeout=30,
         )
         exports[name] = sorted(re.findall(rb"(?m)^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+(\w+)", table))
-    if b"bc_get_abi_info_v2" not in exports["previous"] or exports["previous"] != exports["candidate"]:
+    previous = set(exports["previous"])
+    candidate = set(exports["candidate"])
+    if b"bc_get_abi_info_v2" not in previous or not previous <= candidate:
+        raise ValueError(f"Candidate lost revision-2 DLL export names: {exports}")
+    if not allow_added_exports and previous != candidate:
         raise ValueError(f"Exported DLL names differ: {exports}")
     receipt["exports"] = [symbol.decode("ascii") for symbol in exports["candidate"]]
-    print(f"PASS identical named exports ({len(receipt['exports'])})", flush=True)
+    print(f"PASS preserved named DLL exports ({len(previous)} previous, {len(candidate)} candidate)", flush=True)
     for linked, files in products.items():
         host = output / f"{linked}-host.exe"
         subprocess.run(
