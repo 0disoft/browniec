@@ -74,31 +74,39 @@ cache/layout drafts; do not apply it wholesale.
 
 ## Larger trusted projects
 
-The proposed 16 KiB profile depends on a verified compile work and memory
-budget. The ordinary and `--project-32` profiles still have a 4 KiB total
-source limit. Native Windows AMD64 MSVC optimized and Ubuntu WSL AMD64 Clang
-low builds of `8ebd427f` checked a three-module cross-module rule and returned
-77 at 4,096 bytes. Adding whitespace to reach 4,097, 10,240, or 16,384 bytes
-produced `compile_limit` (exit 3) with `--json-v2` for both commands and both
-profiles. This exercised admission only for the larger inputs.
+Trusted local `check` and `run` can select `--project-16k`. This synchronous
+CLI profile accepts 16 sources and 16,384 aggregate UTF-8 bytes. The ordinary
+and `--project-32` profiles retain their 4 KiB totals, and the
+[worker frame](../../src/worker_project_wire.fy) stays on its existing profile.
 
-- [Snapshot and loader](../../src/source_snapshot.fy) define the fixed-width
-  source backing and its bounds. [The CLI](../../src/cli_project.fy) feeds that
-  ceiling into the anchored loader before selecting the entry.
-- [The compact source context](../../src/source_context.fy) and the scoped
-  lexers encode 15-bit start and exclusive end offsets. Alias targets are
-  stored separately. Private raw and staged fixtures compare name resolution,
-  visibility, BOM and file EOF against buffers extending to 16,384 bytes.
-- Compiler lowering borrows the sealed source bytes from the active Index.
-  The [retention bridge](../../native/runtime-engine/bridge.inc) still copies
-  the inline Snapshot as plain bytes. A heap-backed Snapshot needs explicit
-  ownership transfer or deep copying there, with allocation accounting and
-  rollback. The whole-body compile allowance remains a prerequisite.
-- Keep the [worker frame](../../src/worker_project_wire.fy) on its current
-  profile. The first larger profile covers trusted local check and run.
-  Exercise real 10 KiB rules, report compile and verification p95 and
-  peak working memory, validate the 16/32-source profiles, and preserve
-  source identities and byte positions before enabling the option.
+The [anchored loader](../../src/anchored_source_loader.fy) seals the acquired
+bytes into an owning [Snapshot](../../src/source_snapshot.fy). The compiler
+borrows the payload from the Index. CLI diagnostics retain the acquired source
+while owned input and retained Program copies clone the initialized payload.
+The [native retention bridge](../../native/runtime-engine/bridge.inc) admits
+only the empty Buffer representation when copying an inline Snapshot in
+chunks. The [transport review](../../tools/runtime_engine_transport.py) checks
+that field layout before building the bridge. The 32-byte Buffer header raises
+the private Engine's eight-slot Index reservation by 256 bytes. The compact
+[source context](../../src/source_context.fy) uses 15-bit offsets and separate
+alias targets.
+
+Run `python tools/verify-trusted-project-profile.py PATH-TO-BROWNIEC --samples 31`
+to check the 4,096/4,097 and 16,384/16,385 boundaries, native file and stdin
+input to a 10 KiB three-module program, source hashes, byte locations and
+option rejection. Windows AMD64 MSVC and Ubuntu WSL AMD64 Clang 21.1.8 passed
+in both development and optimized builds. The 31-process scalar `check` p95
+was 161.569 ms and 86.781 ms on Windows, then 15.770 ms and 3.716 ms on Linux.
+One Clang development process used 8,020 KiB peak RSS.
+Those measurements include startup, I/O, compilation and verification.
+Compile-only time, verification-only time and peak compiler working memory
+remain unmeasured for this profile.
+
+Linux's uncached optimized build reproduced the pinned Fairy C shared
+60-second C toolchain deadline. The diagnostic build with only that deadline
+relaxed prepared the Clang object cache. A fresh locked build with the
+unchanged pinned compiler used the cache and produced byte-identical output
+(`be009c685f496be23366fb57e38b54277de8033f9d8da655671eac031d0609ef`).
 
 ### Isolated 16 KiB backing experiment
 
@@ -123,10 +131,33 @@ fn i32 main() {
 `E1008` at the assignment with 4,097, 8,192 or 16,384. A separate locked
 Linux AMD64 Clang low build passed with a 16,384-byte `std::bytes::Buffer`
 using `resize_zeroed` and a mutable view to write the last byte. This is
-a storage test. A larger Brownie profile still needs that storage wired
-through source acquisition, ownership and compile accounting. Several
-compiler helpers select synchronous raw parsing above 4,096 source bytes
-and need a bounded path before the larger profile can be measured.
+a storage test that preceded the trusted CLI integration. Several compiler
+helpers select synchronous raw parsing above 4,096 source bytes. The larger
+profile uses the synchronous CLI and has no per-dispatch Engine contract.
+
+### Public staged compile gate
+
+The existing revision-2 [C entry points](../../include/brownie.h) remain
+synchronous. [SDK source admission](../../tools/embed-preview/main.fy)
+copies and authenticates the input rows, then builds a module index before
+the [private Engine](../../src/runtime_engine.fy) accepts a selected entry.
+In the body, [`complete_captured_operand`](../../src/compiler.fy) can copy
+a lexical environment and invoke raw reference, slice, record, or array
+argument lowering within one dispatch. The native call probe observes
+allocation requests and explicit bridge memory work. Generated Fairy
+assignments and synchronous parser work are outside those counters.
+
+The [native Engine replacement fixture](../../tools/runtime-engine/engine_step_tests.fy)
+interleaves an existing Instance with a compile, cancels the first candidate,
+and publishes the second. The old Instance returns 77 after its Program handle
+is released and a new Instance returns 88. The fixture also checks that
+cancellation returns the compile source charge.
+
+Before exposing a ticket API, stage or explicitly exclude these paths for the
+first supported profile. Admission must establish eligibility before a job
+becomes visible, and cancellation must release partially acquired source and
+candidate storage under the same work envelope. The synchronous API remains
+the supported [rule replacement path](../embedding/rule-replacement.md).
 
 ## Full remaining inventory
 
