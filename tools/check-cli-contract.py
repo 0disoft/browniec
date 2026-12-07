@@ -1499,8 +1499,19 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
                       'configured_project_byte_input': windows or linux_configured_isolation,
                       'unavailable_reason': None},
     }, report
+    profiles = invoke(exe, ['inspect', '--project-profiles', '--json'], 0, cwd=folder)
+    assert not profiles.stderr and profiles.stdout.endswith(b'\n') and len(profiles.stdout.splitlines()) == 1, profiles
+    assert json.loads(profiles.stdout) == {
+        'schema': 'browniec.project-profiles/v1', 'command': 'inspect',
+        'profiles': [
+            {'id': 'ordinary', 'option': None, 'source_files': 16, 'total_source_bytes': 4096},
+            {'id': 'expanded', 'option': '--project-32', 'source_files': 32, 'total_source_bytes': 4096},
+        ],
+    }, profiles
+    invoke(exe, ['inspect', '--project-profiles', '--json-v2'], 2, cwd=folder)
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
+    assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
     assert any(line.startswith(b'browniec run SOURCE ') for line in adapter_lines) == windows, help_text

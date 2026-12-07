@@ -39,6 +39,7 @@
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute with one registered parent-side process adapter | Windows, text or JSON and optional binary input and granted output |
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
 | browniec inspect SOURCE --limits --json | Report consumed and remaining compile capacity without executing | Implemented for the same public M1/M2 admission as check |
+| browniec inspect --project-profiles --json | Report selectable trusted project profiles and their source limits | Windows and Linux AMD64 |
 | browniec inspect --capabilities --json | Report static CLI mode availability and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
 
@@ -63,6 +64,13 @@ The default loader ceiling is 16, and both profiles accept up to 4096 total
 source bytes. The option supports `--entry-input`, `--source-manifest`, file
 input and stdin in the commands that already accept them. Configured,
 catalog-backed and isolated projects continue to use their existing profiles.
+
+Run `browniec inspect --project-profiles --json` to see the profiles available
+for ordinary trusted project check and run before supplying any files. The
+single `browniec.project-profiles/v1` stdout object lists each profile's
+`id`, selection `option` (JSON `null` for the default), `source_files` and
+`total_source_bytes`. Configured and isolated commands retain their separate
+contracts.
 
 `browniec inspect --capabilities --json` takes no source or project and emits
 one `browniec.capabilities/v1` object on stdout. `project.manifest_sources`

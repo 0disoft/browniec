@@ -168,15 +168,37 @@ fn i32 inspect_array_return(ref u8[] source,bool json,bool limits){
     return show(ref program.body,8,0,source.len,json,limits);
 }
 
-fn bool capabilities_request(usize argc){
-    if(argc!=4){return false;}
-    var u8[16] argument=[0;16];
-    let usize first=switch(process::arg(2,ref mut argument)){case .ok(n):{n}case .err(_):{return false;}};
+fn u8 report_request(usize argc){
+    if(argc!=4){return 0;}
+    var u8[32] argument=[0;32];
+    let usize first=switch(process::arg(2,ref mut argument)){case .ok(n):{n}case .err(_):{return 0;}};
     let ref u8[] first_view=ref argument;
-    if(!lexer::equal(first_view[..first],b"--capabilities")){return false;}
-    let usize last=switch(process::arg(3,ref mut argument)){case .ok(n):{n}case .err(_):{return false;}};
+    let u8 mode=if(lexer::equal(first_view[..first],b"--capabilities")){1}
+        else if(lexer::equal(first_view[..first],b"--project-profiles")){2}else{0};
+    if(mode==0){return 0;}
+    let usize last=switch(process::arg(3,ref mut argument)){case .ok(n):{n}case .err(_):{return 0;}};
     let ref u8[] last_view=ref argument;
-    return lexer::equal(last_view[..last],b"--json");
+    return if(lexer::equal(last_view[..last],b"--json")){mode}else{0};
+}
+
+fn Result<usize,Error> append_project_profile(ref mut bytes::Buffer out,ref u8[] name,ref u8[] option,usize files){
+    discard append(out,b"{\"id\":")?;
+    discard append(out,name)?;
+    discard append(out,b",\"option\":")?;
+    discard append(out,option)?;
+    discard property(out,b",\"source_files\":",files)?;
+    discard property(out,b",\"total_source_bytes\":",snapshots::source_limit())?;
+    return append(out,b"}");
+}
+
+fn Result<bytes::Buffer,Error> encode_project_profiles(){
+    var bytes::Buffer out=bytes::empty();
+    discard append(ref mut out,b"{\"schema\":\"browniec.project-profiles/v1\",\"command\":\"inspect\",\"profiles\":[")?;
+    discard append_project_profile(ref mut out,b"\"ordinary\"",b"null",loader::maximum_sources())?;
+    discard append(ref mut out,b",")?;
+    discard append_project_profile(ref mut out,b"\"expanded\"",b"\"--project-32\"",snapshots::expanded_file_limit())?;
+    discard append(ref mut out,b"]}\n")?;
+    return .ok(out);
 }
 
 fn Result<usize,Error> flag(ref mut bytes::Buffer out,ref u8[] key,bool enabled){
@@ -212,8 +234,11 @@ fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
 @effects(console,filesystem)
 pub fn i32 cli(bool windows){
     let usize argc=process::arg_count();var bool json=false;var bool ir_seen=false;var bool limits=false;var usize at=3;
-    if(capabilities_request(argc)){
-        let bytes::Buffer output=switch(encode_capabilities(windows)){case .ok(v):{v}case .err(_):{return 7;}};
+    let u8 report=report_request(argc);
+    if(report!=0){
+        let bytes::Buffer output=switch(if(report==1){encode_capabilities(windows)}else{encode_project_profiles()}){
+            case .ok(v):{v}case .err(_):{return 7;}
+        };
         return write(output);
     }
     if(argc<3){return failure(false,false,errors::make(10,0));}
