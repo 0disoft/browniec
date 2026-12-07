@@ -17,6 +17,7 @@ import metadata_budget as budget;
 // Mode 10 resolves the suffix of an authenticated constructor field value.
 // Mode 11 classifies grouped local, CALL, and literal constructor operands.
 // Mode 12 classifies record return heads, leaving the local suffix unread.
+// Mode 13 extends captured record heads with a bound subrecord path.
 pub struct Plan { usize groups; usize record; u8 kind; u8 tag; u8 suffix; }
 pub struct State { Plan result; lexer::State original; lexer::State look; lexer::State query; lexer::State field; lexer::State saved;
     tokens::State scan; names::State name; locations::State location; states::State state;
@@ -46,7 +47,7 @@ pub fn State grouped_child(lexer::State token,usize depth){
     w.depth=depth;
     return w;
 }
-fn bool argument_head(u8 mode){return mode==7 || mode==8 || mode==11 || mode==12;}
+fn bool argument_head(u8 mode){return mode==7 || mode==8 || mode==11 || mode==12 || mode==13;}
 pub fn Result<Plan,errors::Error> prepared(ref State w){if(!w.done){return .err(errors::make(5,w.original.begin));}return .ok(w.result);}
 fn Result<bool,errors::Error> finish(ref mut State w,bool valid){if(valid){w.result=Plan{.groups=w.groups,.record=w.record,.kind=w.kind,.tag=w.tag,.suffix=w.look.kind};}
     w.done=true;return .ok(true);}
@@ -116,7 +117,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
                 w.mode!=7 && signatures.return_records[w.target]==0){return finish(w,false);}
             w.kind=8;w.saved=s;return finish(w,true);
         }
-        if((w.mode==8 || w.mode==11 || w.mode==12) && s.kind==123){
+        if((w.mode==8 || w.mode==11 || w.mode==12 || w.mode==13) && s.kind==123){
             w.kind=7;w.saved=s;w.open=123;w.close=125;located(w,32,7);return .ok(false);
         }
         if(w.mode==11 || w.mode==12){
@@ -125,6 +126,13 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         }
         w.kind=if(array_binding(table,w.local)){4}else if(record_binding(table,w.local)){2}else{0};
         if(w.kind==0){return finish(w,false);}
+        if(w.mode==13 && w.kind==2){
+            let usize id=table.registers[w.local]-144;
+            if(id>=p.records.count || p.record_functions[id] as usize!=table.function){return .err(errors::make(3,w.original.begin));}
+            w.record=p.records.records[id] as usize;
+            w.phase=15;
+            return .ok(false);
+        }
         w.phase=22;return .ok(false);
     }
     if(w.phase==6 && w.mode==6){
@@ -162,8 +170,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(w.depth==0 && w.mode==1 && (w.kind==1 || w.kind==3)){w.atom_end=s.begin;}
         w.phase=if(w.depth==0){15}else{11};return .ok(false);
     }
-    if(w.phase==15){if((w.mode==1 || w.mode==9 || w.mode==10 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
-    if(w.phase==22 && (w.mode==7 || w.mode==8 || w.mode==9) && w.left==0){return finish(w,s.kind==44 || s.kind==41);}
+    if(w.phase==15){if((w.mode==1 || w.mode==9 || w.mode==10 || w.mode==13 || w.mode==6 && w.kind!=5) && w.tag==0 && s.kind==46){w.path_depth=0;w.phase=16;return .ok(false);}w.phase=22;return .ok(false);}
+    if(w.phase==22 && (w.mode==7 || w.mode==8 || w.mode==9 || w.mode==13) && w.left==0){return finish(w,s.kind==44 || s.kind==41);}
     if(w.phase==22 && w.mode==6){let bool valid=s.kind==59 && w.tag==0;return finish(w,valid);}
     if(w.phase==22){if(w.left==0){return finish(w,true);}if(s.kind!=41){
             if(w.mode==10){return .err(errors::make(2,s.begin));}return finish(w,false);}
@@ -188,9 +196,11 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref ir::Program p,ref 
         if(w.fields[level]>=p.records.layouts.fields[record] as usize){w.leaf_depth-=1;return .ok(false);}let usize slot=record*16+w.fields[level];let usize field=w.fields[level];w.fields[level]=field+1;
         if(p.records.layouts.kinds[slot]==0){if(w.leaves>=16){return .err(errors::make(4,w.original.begin));}w.leaves+=1;}
         else{if(w.leaf_depth>=16){return .err(errors::make(4,w.original.begin));}let usize next=w.leaf_depth;w.records[next]=p.records.layouts.types[slot] as usize;w.fields[next]=0;w.leaf_depth+=1;}return .ok(false);}
-    if(w.phase==20){if(w.scalar){if(s.kind==46){w.saved=s;next(w,21,false);return .ok(false);}w.phase=22;}
+    // No more fields can follow a scalar. Reuse the field token for the range
+    // delimiter so the original constructor or CALL opening stays available.
+    if(w.phase==20){if(w.scalar){if(s.kind==46){w.field=s;next(w,21,false);return .ok(false);}w.phase=22;}
         else{w.phase=if(s.kind==46){16}else{22};}return .ok(false);}
-    if(w.phase==21){if(s.kind!=46){return .err(errors::make(2,w.saved.begin));}w.look=w.saved;w.phase=22;return .ok(false);}
+    if(w.phase==21){if(s.kind!=46){return .err(errors::make(2,w.field.begin));}w.look=w.field;w.phase=22;return .ok(false);}
     return .err(errors::make(5,s.begin));
 }
 pub fn Result<Plan,errors::Error> inspect(ref u8[] source,lexer::State s,ref ir::Program p,ref locals::Table table,ref functions::Table signatures,u8 mode){

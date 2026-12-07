@@ -1076,7 +1076,8 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize batches=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
         let bool byte_scan=(stage>0 && stage<30) || stage==32 || stage==36 || stage==57;
-        assert(statement_visits(ref e,request,stage)==visits+if(byte_scan){16}else{1});
+        let usize next=statement_visits(ref e,request,stage);
+        assert(next==visits+if(byte_scan){16}else{1} || stage>=99 && next==0 && compile_state(progress.state)==6);
         assert(progress.batches==batches+1 && progress.program==0 && retained(ref e).program_bytes==0);
         assert(unsafe{probe_attempts()}==attempts);
         if(mode<2){assert(fuel==budget::unlimited());}else{assert(fuel<16000000 && fuel>0);}
@@ -2695,7 +2696,7 @@ fn Result<usize,u8> conditional_argument_steps(ref u8[] source,usize mode,u32 ch
         let usize prior=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
         steps+=1;
-        assert(compile_state(progress.state)==6 && progress.program==0 && steps<4096);
+        assert(compile_state(progress.state)==6 && progress.program==0 && steps<8192);
         assert(progress.batches>=prior && progress.batches<=prior+1);
     }
     let Heap held=heap();
@@ -2791,8 +2792,11 @@ fn Result<usize,u8> conditional_slot_oom(ref u8[] source,u32 checkpoint,i64 succ
     let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
     var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
     while(unsafe{bc_runtime_engine_test_conditional_in_expression(ref e as ptr void,checkpoint)}==0){
+        let usize prior=progress.batches;
         progress=compile_status(engine::step_compile(ref mut e,job))?;
-        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<4096);
+        // Earlier scalar record paths now meter the field lookup in this fixture.
+        assert(compile_state(progress.state)==6 && progress.program==0 && progress.batches<8192);
+        assert(progress.batches>=prior && progress.batches<=prior+1);
     }
     let usize attempts=unsafe{probe_attempts()};
     unsafe{bc_runtime_engine_test_fail(successful_allocations)};
@@ -3678,6 +3682,12 @@ pub fn void run(){
     assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){return b\"!MZ\"[(1+0+0+0)] as i32;}",98).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;fn usize lo(){return 1;}pub fn i32 chosen(){return ((b\"!MZ\"[lo()..]))[0+0] as i32;}",98).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){return ((text::bytes((\"!MZ\"))))[1+0] as i32;}",98).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32[2] make(i32 n){return [0,n];}pub fn i32 chosen(){return ((make(39+38)))[1+0];}",99).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;struct Price{i32 value;}fn Price make(i32 n){return Price{.value=n};}pub fn i32 chosen(){return ((make(39+38))).value;}",100).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;struct Price{i32 value;}fn Price make(Price p){return p;}pub fn i32 chosen(){let p=Price{.value=77};return ((make(((make(p)))))).value;}",100).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;struct Price{i32 value;}pub fn i32 chosen(){return ((Price{.value=(39+38)})).value;}",101).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 first(ref u8[] data){return data[0] as i32;}pub fn i32 chosen(){return first(ref (b\"!M\"[(1+0)..]));}",102).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;struct Price{i32 value;}struct Cart{Price item;}fn i32 charge(Price p){return p.value;}pub fn i32 chosen(){let cart=Cart{.item=Price{.value=77}};return charge(((cart).item));}",103).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);

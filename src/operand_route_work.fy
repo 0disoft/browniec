@@ -45,7 +45,8 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref locals::Table name
         if(s.kind!=2 && s.kind!=5){return finish(w,1);}w.begin=s.begin;w.end=s.end;next(w,11);return .ok(false);}
     if(phase==11){
         let bool projected=w.native_projection && (s.kind==91 || s.kind==46);
-        if(s.kind==123 || !w.group && s.kind!=40 && !projected){return finish(w,0);}
+        if(s.kind==123){let u8 lane=if(w.native_projection && !w.group){15}else{0};return finish(w,lane);}
+        if(!w.group && s.kind!=40 && !projected){return finish(w,0);}
         w.row=0;w.phase=20;return .ok(false);
     }
     if(phase==20){if(w.row==names.count){w.phase=30;w.row=0;return .ok(false);}let usize a=names.begins[w.row];let usize b=names.ends[w.row];
@@ -58,6 +59,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref locals::Table name
                 let bool projecting=w.native_projection && (s.kind==91 || s.kind==46);
                 let bool native=encoded>=128 && encoded<144 || encoded>=160 && encoded<176;
                 if(projecting && native){return finish(w,11);}
+                if(projecting && s.kind==46 && encoded>=144 && encoded<160){return finish(w,14);}
                 return finish(w,if(projecting && encoded>=192 && encoded<224){12}else{0});
             }
             if(encoded>=192){return finish(w,0);}
@@ -71,6 +73,10 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref locals::Table name
     if(phase==31){if(w.row==signatures.count){w.phase=40;return .ok(false);}let usize a=signatures.begins[w.row];let usize b=signatures.ends[w.row];
         if(b-a==w.end-w.begin){w.spelling=a;w.width=b-a;w.compared=0;w.phase=32;}else{w.row+=1;}return .ok(false);}
     if(phase==40){let usize target=w.target;if(w.group){if(target<16 && (signatures.return_lengths[target]!=0 || signatures.return_records[target]!=0)){return finish(w,0);}return finish(w,1);}
+        if(w.native_projection && target<16 &&
+            (signatures.return_lengths[target]!=0 || signatures.return_records[target]!=0)){
+            return finish(w,13);
+        }
         if(target==16 || signatures.return_types[target]==13 || references::result(signatures,target) || signatures.return_slice_elements[target]!=0 ||
             signatures.return_lengths[target]!=0 || signatures.return_records[target]!=0){return finish(w,0);}
         w.row=0;w.phase=41;return .ok(false);}

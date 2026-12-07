@@ -30,7 +30,7 @@ pub fn Declaration declaration(usize root,usize at,usize depth){
 pub fn void begin_projection(ref mut Declaration record,usize nominal,usize at){
     record.layout=leaves::begin(nominal,at);
 }
-fn Result<usize,errors::Error> advance_projection_request(ref mut ir::Program p,
+pub fn Result<usize,errors::Error> advance_projection_request(ref mut ir::Program p,
     ref mut Declaration record,ref mut copies::State copy,ref mut budget::State meter){
     let usize at=copy.at;
     if(copy.request==1){

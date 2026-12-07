@@ -2046,15 +2046,26 @@ For static ranges it saves the endpoint state before a child expression
 starts, publishes any live parent into its lexical suffix, and releases the
 owners one at a time after the range or read completes.
 
-The body-wide upper bound remains open. Grouped and direct byte-literal
-projections, some aggregate projections, and some captured arguments can
-still reach synchronous helpers through `complete_operand_in_environment`.
-The native probe checks that each body dispatch admits at most one batch and
-measures SDK allocation requests. Synchronous helper work inside a batch is
-outside that assertion.
-On the Windows development build with the default stack, this suite counted
-616,963 body calls. The largest dispatch requested 74,352 bytes in two SDK
-allocations. No request matched the eight-bank allocation.
+Grouped static byte operands and direct byte-literal indexing now use the
+expression driver. A direct literal keeps its existing OPEN order after
+evaluation of a scalar index. Temporary array CALL results retain their owner
+while the index is lowered. Scalar record projections stage CALL or constructor
+evaluation before selecting a field. Capture lowering stages grouped image
+arguments and record subobject arguments before advancing to the next argument.
+
+The Windows development run with the default stack measured 675,680 body
+calls. Its largest dispatch attempted two SDK allocations totaling 74,352
+bytes, with no eight-bank request. The new fixtures stop partway through the
+projection or capture, check cancellation and deadline cleanup, and then
+complete a separate run that returns 77.
+
+The native probe checks admission of at most one batch per body dispatch and
+measures SDK allocation requests. The body-wide upper bound remains open
+because the batch check excludes synchronous work. Examples include the
+`complete_operand_in_environment` fallback through `operand`, which still
+lowers `text::equal` with `static_equal`, and the conditional subrecord
+assignment fallback through `advance_conditional_record_value` and
+`record_value_into`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

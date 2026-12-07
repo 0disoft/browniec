@@ -9,6 +9,7 @@ import errors as errors;
 import metadata_budget as budget;
 import slice_result_dependency_work as dependencies;
 import reference_result_work as byte_results;
+import static_source as static_views;
 
 // Named operands and temporary array owners share endpoint and capture work.
 // Endpoint expressions park their range state when a child uses this bank.
@@ -33,7 +34,7 @@ fn bool word(ref u8[] source,ref lexer::State s,ref u8[] spelling){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],spelling);
 }
 pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref mut locals::Table names,ref mut State w,ref mut budget::State meter){
+    ref mut ir::Program p,ref mut locals::Table names,ref mut State w,bool image,ref mut budget::State meter){
     if(w.scanning){
         if(tokens::advance(source,ref mut w.scan,meter)?){
             w.look=tokens::prepared(ref w.scan)?;
@@ -46,6 +47,11 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         let bool done=capture::advance(source,ref mut look,p,names,ref mut w.capture,meter)?;
         w.look=look;
         if(!done){return .ok(false);}
+        if(image && w.capture.value==0 && w.capture.phase==3 && static_views::binding(names,w.capture.row)){
+            w.phase=8;
+            *s=w.name;
+            return .ok(true);
+        }
         if(w.capture.root!=16 || w.capture.parent!=16){
             let usize root=w.capture.root;
             let usize parent=w.capture.parent;
@@ -67,6 +73,7 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         next(w,look,2);return .ok(false);
     }
     if(w.phase==1 || w.phase==2){
+        if(image && (look.kind==3 || look.kind==4 || look.kind==40)){w.phase=8;*s=look;return .ok(true);}
         if(look.kind==91){w.phase=6;*s=look;return .ok(true);}
         if(look.kind!=2 && look.kind!=5){return .ok(true);}
         let u8 encoded=w.encoded;
@@ -77,6 +84,7 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
     }
     if(w.phase==3){
         if(look.kind==40){w.phase=7;return .ok(true);}
+        if(image && look.kind==58 && word(source,ref w.name,b"text")){w.phase=8;*s=w.name;return .ok(true);}
         if(w.name.kind!=2){return .ok(true);}
         if(look.kind!=91 && look.kind!=44 && look.kind!=41){return .ok(true);}
         w.look=w.name;

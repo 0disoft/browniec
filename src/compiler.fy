@@ -1557,6 +1557,23 @@ fn Result<usize,errors::Error> complete_operand_in_environment(ref u8[] source,r
     if(bank.step_record_conditionals && (lane==9 || lane==0 && s.kind==3 && signatures.literals.enabled)){
         return expression_work::static_primary(w,s.begin,s.kind==3);
     }
+    if(lane==14){
+        let usize at=s.begin;
+        let usize id=names.registers[route.local]-144;
+        if(id>=p.records.count || p.record_functions[id] as usize!=names.function){return .err(errors::make(3,at));}
+        let usize nominal=p.records.records[id] as usize;
+        *s=route.look;
+        return expression_work::record_projection(w,bank,*s,id,nominal,at);
+    }
+    if(lane==13 || bank.step_record_conditionals && (lane==6 || lane==7 && aggregate.result.kind==3)){
+        let usize groups=if(lane==13){0}else{aggregate.result.groups};
+        let u8 kind=if(lane==13){
+            if(signatures.return_lengths[target]!=0){126}else{127}
+        }else if(lane==7){126}
+        else if(aggregate.result.kind==3){127}
+        else if(aggregate.result.kind==2){128}else{123};
+        return expression_work::aggregate_projection(w,s.begin,groups,kind,lane==13);
+    }
     if(lane==8 || lane==7 && aggregate.result.kind==2){let usize groups=aggregate.result.groups;
         let usize binding=aggregate.local;let u8 expected=if(lane==8 && aggregate.result.suffix==91 && types::integer(context)){context}else{0};
         return expression_work::array_operand(w,bank,groups,expected,lane==8,binding,s.begin);}
