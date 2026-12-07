@@ -96,6 +96,34 @@ profiles. This exercised admission only for the larger inputs.
   peak working memory, validate the 16/32-source profiles, and preserve
   source identities and byte positions before enabling the option.
 
+### Isolated 16 KiB backing experiment
+
+An isolated Ubuntu WSL checkout of `8ebd427f` tried widening the loader,
+Snapshot and compiler context to 16 KiB. It used a 15-bit start plus an
+11-bit name length for compact spans and kept the alias target and export
+bits at their original offsets. The pinned Fairy C v0.9.0 rejected the
+wider mutable arrays during `fairyc check` before producing a Brownie
+executable. A standalone minimal program isolated the failure.
+
+```fairyc
+module main;
+
+fn i32 main() {
+    var u8[4097] data = [0; 4097];
+    data[0] = 1;
+    return data[0] as i32;
+}
+```
+
+`fairyc check` accepts this program with 4,096 elements and reports
+`E1008` at the assignment with 4,097, 8,192 or 16,384. A separate locked
+Linux AMD64 Clang low build passed with a 16,384-byte `std::bytes::Buffer`
+using `resize_zeroed` and a mutable view to write the last byte. This is
+a storage test. A larger Brownie profile still needs that storage wired
+through source acquisition, ownership and compile accounting. Several
+compiler helpers select synchronous raw parsing above 4,096 source bytes
+and need a bounded path before the larger profile can be measured.
+
 ## Full remaining inventory
 
 The inventory has 48 named IDs. L07 lexical compatibility is implemented;
