@@ -25,6 +25,8 @@ import reference_result_source as reference_results;
 import reference_result_work as byte_results;
 import reference_owner_work as byte_owners;
 import static_builders as views;
+import static_source as view_source;
+import literal_collection as literals;
 import slice_result_call_source as result_calls;
 import slice_result_dependency_work as dependencies;
 import lexer_work as tokens;
@@ -144,6 +146,15 @@ pub fn Result<usize,errors::Error> static_projection(ref mut State w,usize encod
     w.frames[i].operand_at=at;
     w.frames[i].kind=if(encoded<208){1}else{2};
     w.frames[i].slot=if(encoded<208){encoded-192}else{encoded-208};
+    w.waiting=false;
+    w.request=0;
+    return .ok(0);
+}
+pub fn Result<usize,errors::Error> static_primary(ref mut State w,usize at,bool literal){
+    if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}
+    let usize i=w.used-1;
+    w.frames[i].operand_at=at;
+    w.frames[i].phase=if(literal){146}else{129};
     w.waiting=false;
     w.request=0;
     return .ok(0);
@@ -909,6 +920,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
     if(phase==90){return finish_aggregate_argument_call(s,p,bank,w,meter);}
     if(phase==91 || phase==92){return advance_projected_argument(source,s,p,signatures,bank,w,meter);}
     if(phase>=108 && phase<=128){return advance_static_projection(source,s,p,names,signatures,bank,w,meter);}
+    if(phase>=129 && phase<=146){return advance_static_atom(source,s,p,names,signatures,bank,w,meter);}
     return advance_operand(source,s,p,names,signatures,bank,w,meter,caller);
 }
 
@@ -1130,6 +1142,130 @@ fn Result<bool,errors::Error> advance_native_projection(ref u8[] source,ref lexe
     return .ok(false);
 }
 
+// View-only child frames use the same range cursor as scalar projections.
+// Their result carries the lexical view encoding and its ownership bit.
+fn void static_view_value(ref mut State w,usize i,usize encoded,bool owned){
+    w.frames[i].kind=view_source::kind(encoded);
+    w.frames[i].slot=view_source::site(encoded);
+    w.frames[i].operation=if(owned){1}else{0};
+    w.frames[i].phase=108;
+}
+fn Result<bool,errors::Error> push_static_view(ref mut State w,Frame parent,usize i,usize at,usize depth,u8 phase){
+    if(w.used>=34){return .err(errors::make(4,at));}
+    let usize next=w.used;
+    w.frames[next]=frame(depth,255,0);
+    w.frames[next].phase=129;
+    w.frames[next].operand_at=at;
+    w.frames[next].environment=parent.environment;
+    w.frames[i].phase=phase;
+    w.used+=1;
+    return .ok(false);
+}
+fn Result<usize,errors::Error> open_literal(ref mut ir::Program p,ref literals::Index index,usize row,usize at){
+    return views::open(p,index.literals[row],index.kinds[row],index.lengths[row],at);
+}
+fn bool static_word(ref u8[] source,ref lexer::State s,ref u8[] expected){
+    return s.kind==2 && lexer::equal(source[s.begin..s.end],expected);
+}
+fn Result<bool,errors::Error> advance_static_atom(ref u8[] source,ref lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
+    ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    let usize i=w.used-1;
+    let Frame f=current(w);
+    if(f.phase==135){
+        var locals::Table active=locals::snapshot(names);
+        if(f.environment!=34){discard names_into(bank,f.environment,ref mut active)?;}
+        if(!routes::advance(source,ref active,signatures,ref mut bank.route,meter)?){return .ok(false);}
+        let usize local=bank.route.local;
+        let usize target=bank.route.target;
+        let lexer::State name=bank.route.start;
+        if(local==64 && s.kind==40 && reference_calls::result(signatures,target)){
+            if(w.used>=34){return .err(errors::make(4,f.operand_at));}
+            let calls::State child=calls::begin(ref active,*s,target,f.operand_at,f.depth);
+            let usize next=w.used;
+            save_call(w,bank,next,ref child);
+            w.frames[next]=frame(f.depth,1,0);
+            w.frames[next].slot=241;
+            w.frames[next].kind=46;
+            w.frames[next].phase=30;
+            w.frames[i].phase=145;
+            w.used+=1;
+        }else{
+            if(!signatures.literals.enabled){return .err(errors::make(4,name.begin));}
+            if(name.kind!=2 || !view_source::binding(ref active,local)){return .err(errors::make(3,name.begin));}
+            static_view_value(w,i,active.registers[local],false);
+        }
+        return .ok(false);
+    }
+    if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    if(f.phase==129){
+        if(f.depth>signatures.semantic_depth){return .err(errors::make(4,s.begin));}
+        if(static_word(source,s,b"ref")){return take(w,s,2,130);}
+        w.frames[i].phase=130;
+        return .ok(false);
+    }
+    if(f.phase==130 || f.phase==146){
+        if(s.kind==40){return take(w,s,40,131);}
+        if(s.kind==3 || s.kind==4){
+            if(!signatures.literals.enabled){return .err(errors::make(4,s.begin));}
+            let usize row=literals::find(ref signatures.literals,s.begin,s.end)?;
+            if(f.phase==146){
+                // Delay OPEN until a direct index is complete, as in literal_projection.
+                w.frames[i].arity=row+1;
+                w.frames[i].kind=1;
+            }else{
+                let usize site=open_literal(p,ref signatures.literals,row,s.begin)?;
+                static_view_value(w,i,site+if(s.kind==3){192}else{208},true);
+            }
+            return take(w,s,s.kind,108);
+        }
+        if(s.kind!=2 && s.kind!=5){return .err(errors::make(3,s.begin));}
+        bank.route=routes::known_call(*s,*s,f.depth);
+        return take(w,s,s.kind,134);
+    }
+    if(f.phase==131){return push_static_view(w,f,i,s.begin,f.depth+1,132);}
+    if(f.phase==132){return take(w,s,41,133);}
+    if(f.phase==133){
+        let usize value=w.value;
+        static_view_value(w,i,if(value>=224){value-32}else{value},value>=224);
+        return .ok(false);
+    }
+    if(f.phase==134){
+        if(s.kind==58 && static_word(source,ref bank.route.start,b"text")){
+            return take(w,s,58,136);
+        }
+        bank.route.look=*s;
+        w.frames[i].phase=135;
+        return .ok(false);
+    }
+    if(f.phase==136){return take(w,s,58,137);}
+    if(f.phase==137){
+        if(!static_word(source,s,b"bytes")){return .err(errors::make(2,s.begin));}
+        return take(w,s,2,138);
+    }
+    if(f.phase==138){return take(w,s,40,139);}
+    if(f.phase==139){return push_static_view(w,f,i,s.begin,f.depth+2,140);}
+    if(f.phase==140){
+        let usize value=w.value;
+        if(value<208 || (value>=224 && value<240)){return .err(errors::make(3,f.operand_at));}
+        w.frames[i].left=value;
+        return take(w,s,41,141);
+    }
+    if(f.phase==141){
+        let bool owned=f.left>=240;
+        let usize text=f.left-if(owned){240}else{208};
+        let usize site=views::bytes(p,text,f.operand_at)?;
+        if(owned){discard views::close(p,text,f.operand_at)?;}
+        static_view_value(w,i,192+site,true);
+        return .ok(false);
+    }
+    if(f.phase==145){
+        let usize value=w.value;
+        static_view_value(w,i,value,true);
+        return .ok(false);
+    }
+    return .err(errors::make(5,s.begin));
+}
 fn Result<bool,errors::Error> advance_static_projection(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
     ref mut Bank bank,ref mut State w,ref mut budget::State meter){
@@ -1180,6 +1316,19 @@ fn Result<bool,errors::Error> advance_static_projection(ref u8[] source,ref mut 
         return .ok(false);
     }
     if(f.phase==110){
+        if(f.minimum==255 && f.target==0){
+            let usize encoded=f.slot+if(f.kind==1){192}else{208};
+            w.value=encoded+if(f.operation==1){32}else{0};
+            w.used-=1;
+            return .ok(false);
+        }
+        if(f.arity!=0 && f.target!=0){
+            let usize site=open_literal(p,ref signatures.literals,f.arity-1,f.operand_at)?;
+            w.frames[i].arity=0;
+            static_view_value(w,i,192+site,true);
+            w.frames[i].phase=110;
+            return .ok(false);
+        }
         let usize at=if(f.target!=0){s.begin}else{f.operand_at};
         if(f.kind!=1){return .err(errors::make(3,at));}
         w.frames[i].at=at;
@@ -1243,7 +1392,7 @@ fn Result<bool,errors::Error> advance_static_projection(ref u8[] source,ref mut 
         }else{start_static_projection_release(bank,w,f,i,0);}
         return .ok(false);
     }
-    return advance_static_read(source,s,p,bank,w,f,i);
+    return advance_static_read(source,s,p,signatures,bank,w,f,i);
 }
 
 fn void start_static_projection_release(ref mut Bank bank,ref mut State w,Frame f,usize i,usize keep){
@@ -1279,7 +1428,7 @@ fn Result<bool,errors::Error> advance_static_projection_ownership(ref mut ir::Pr
 }
 
 fn Result<bool,errors::Error> advance_static_read(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref mut Bank bank,ref mut State w,Frame f,usize i){
+    ref mut ir::Program p,ref functions::Table signatures,ref mut Bank bank,ref mut State w,Frame f,usize i){
     if(f.phase==124){
         if(s.kind!=2 || !lexer::equal(source[s.begin..s.end],b"len")){return .err(errors::make(2,s.begin));}
         return take(w,s,2,128);
@@ -1300,10 +1449,11 @@ fn Result<bool,errors::Error> advance_static_read(ref u8[] source,ref mut lexer:
         return take(w,s,93,127);
     }
     if(f.phase!=127 && f.phase!=128){return .err(errors::make(5,s.begin));}
-    w.frames[i].left=views::scalar(p,f.slot,f.left,f.phase==128,f.at)?;
+    let usize site=if(f.arity!=0){open_literal(p,ref signatures.literals,f.arity-1,f.at)?}else{f.slot};
+    w.frames[i].left=views::scalar(p,site,f.left,f.phase==128,f.at)?;
     if(f.operation==1){start_static_projection_release(bank,w,f,i,0);}
     else{
-        if(f.operation==2){discard views::close(p,f.slot,f.at)?;}
+        if(f.operation==2 || f.arity!=0){discard views::close(p,site,f.at)?;}
         w.frames[i].phase=13;
     }
     return .ok(false);

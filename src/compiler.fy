@@ -1554,6 +1554,9 @@ fn Result<usize,errors::Error> complete_operand_in_environment(ref u8[] source,r
     if(lane==0 && s.kind==46 && bank.step_record_conditionals && !signatures.scalar_host_calls){
         return expression_work::tagged_primary(w,s.begin);
     }
+    if(bank.step_record_conditionals && (lane==9 || lane==0 && s.kind==3 && signatures.literals.enabled)){
+        return expression_work::static_primary(w,s.begin,s.kind==3);
+    }
     if(lane==8 || lane==7 && aggregate.result.kind==2){let usize groups=aggregate.result.groups;
         let usize binding=aggregate.local;let u8 expected=if(lane==8 && aggregate.result.suffix==91 && types::integer(context)){context}else{0};
         return expression_work::array_operand(w,bank,groups,expected,lane==8,binding,s.begin);}
