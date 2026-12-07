@@ -16,7 +16,7 @@ fn void table(ref raw::Table a,ref raw::Table b){
     i=0;while(i<128){assert(a.param_begins[i]==b.param_begins[i] && a.param_ends[i]==b.param_ends[i] && a.param_types[i]==b.param_types[i] &&
         a.param_lengths[i]==b.param_lengths[i] && a.param_arrays[i]==b.param_arrays[i] && a.param_records[i]==b.param_records[i] &&
         a.param_slices[i]==b.param_slices[i] && a.param_slice_elements[i]==b.param_slice_elements[i]);i+=1;}
-    i=0;while(i<64){assert(a.context.aliases[i]==b.context.aliases[i]);i+=1;}
+    i=0;while(i<64){assert(a.context.aliases[i]==b.context.aliases[i] && a.context.alias_targets[i]==b.context.alias_targets[i]);i+=1;}
     i=0;while(i<32){assert(a.context.records[i]==b.context.records[i]);i+=1;}
 }
 fn void same_result(Result<raw::Table,errors::Error> expected,Result<raw::Table,errors::Error> actual){

@@ -54,9 +54,7 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
         if(item.owner>=count || item.target>=count){return .err(invalid(item.alias));}
         let ref context::Table t=ref w.result.context;
         let usize base=if(item.owner==0){0}else{context::module_end(t,item.owner-1)};
-        let usize row=w.result.context.imports;
-        let u32 packed=context::word((base+item.alias.start)|((base+item.alias.end)<<13)|(item.target<<26),item.alias)?;
-        w.result.context.aliases[row]=packed;w.result.context.imports+=1;
+        discard context::add_alias(ref mut w.result.context,base+item.alias.start,base+item.alias.end,item.target,item.alias)?;
         w.row+=1;return .ok(false);
     }
     if(w.phase==4){
@@ -65,7 +63,7 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
         if(item.owner>=count){return .err(invalid(item.name));}
         let ref context::Table t=ref w.result.context;
         let usize base=if(item.owner==0){0}else{context::module_end(t,item.owner-1)};
-        let u32 packed=context::word((base+item.name.start)|((base+item.name.end)<<13)|if(item.exported){67108864}else{0},item.name)?;
+        let u32 packed=context::word(base+item.name.start,base+item.name.end,item.exported,item.name)?;
         if(item.kind==1){if(w.functions==16){return .err(invalid(item.name));}let usize row=w.functions;w.result.context.functions[row]=packed;w.functions+=1;}
         else{if(item.kind!=2 || w.records==32){return .err(invalid(item.name));}let usize row=w.records;w.result.context.records[row]=packed;w.records+=1;}
         w.row+=1;return .ok(false);
@@ -76,14 +74,14 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
         // zeros in unused rows, exactly as context::collect.
         if(w.row==t.imports){w.row=0;w.phase=6;return .ok(false);}
         let u32 item=t.aliases[w.row];
-        if((item as usize>>26)>=count || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
+        if(!context::alias_word(t,w.row) || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
         w.row+=1;return .ok(false);
     }
     if(w.phase==6 || w.phase==7){
         let usize rows=if(w.phase==6){w.functions}else{w.records};
         if(w.row==rows){w.row=0;if(w.phase==6){w.phase=7;}else{w.done=true;}return .ok(w.done);}
         let u32 item=if(w.phase==6){t.functions[w.row]}else{t.records[w.row]};
-        if((item>>27)!=0 || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
+        if(!context::symbol_word(item) || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
         w.row+=1;return .ok(false);
     }
     return .err(invalid(sources::no_source()));

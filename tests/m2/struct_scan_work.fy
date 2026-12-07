@@ -14,7 +14,7 @@ fn void table(ref raw::Table a,ref raw::Table b){
     var usize i=0;while(i<32){assert(a.begins[i]==b.begins[i] && a.ends[i]==b.ends[i] && a.bodies[i]==b.bodies[i] &&
         a.layouts.fields[i]==b.layouts.fields[i] && a.context.records[i]==b.context.records[i]);i+=1;}
     i=0;while(i<512){assert(a.layouts.kinds[i]==b.layouts.kinds[i] && a.layouts.types[i]==b.layouts.types[i]);i+=1;}
-    i=0;while(i<64){assert(a.context.aliases[i]==b.context.aliases[i]);i+=1;}
+    i=0;while(i<64){assert(a.context.aliases[i]==b.context.aliases[i] && a.context.alias_targets[i]==b.context.alias_targets[i]);i+=1;}
     i=0;while(i<16){assert(a.context.ends[i]==b.context.ends[i] && a.context.functions[i]==b.context.functions[i]);i+=1;}
 }
 fn void same_result(Result<raw::Table,errors::Error> expected,Result<raw::Table,errors::Error> actual){

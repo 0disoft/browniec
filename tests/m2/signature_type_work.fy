@@ -70,7 +70,7 @@ fn void same(ref u8[] source,ref context::Table scope,usize cursor,bool allow_vo
         case .err(e):{switch(actual){case .ok(_):{assert(false);}case .err(f):{assert(e.kind==f.kind && e.offset==f.offset);}};}};
 }
 fn void plain(ref u8[] source,bool nothing){let context::Table scope=context::empty();same(source,ref scope,0,nothing,32);}
-fn u32 word_span(usize a,usize b){var usize value=a|(b<<13);var u32 result=0;var u32 bit=1;
+fn u32 word_span(usize a,usize b){var usize value=a|(b<<15);var u32 result=0;var u32 bit=1;
     while(value!=0){if((value&1)!=0){result|=bit;}value>>=1;if(value!=0){bit<<=1;}}return result;}
 fn void nominal(ref u8[] source){var context::Table scope=context::empty();scope.modules=1;scope.ends[0]=word_span(source.len,0);
     scope.record_count=1;scope.records[0]=word_span(source.len-1,source.len);scope.imports=1;scope.aliases[0]=word_span(0,1);

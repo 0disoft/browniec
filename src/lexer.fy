@@ -85,7 +85,7 @@ fn Result<usize, errors::Error> line_comment(ref u8[] source, usize cursor) {
 
 fn Result<usize, errors::Error> scan(ref u8[] source, ref mut State s) {
     while (s.cursor < source.len) {
-        if (s.cursor == (s.context as usize & 8191) && bom(source, s.cursor)) { s.cursor += 3; continue; }
+        if (s.cursor == (scope_start(s.context)) && bom(source, s.cursor)) { s.cursor += 3; continue; }
         let u8 ch = source[s.cursor];
         if (bom(source, s.cursor)) { return .err(errors::make(1, s.cursor)); }
         if (ch == 0) { return .err(errors::make(1, s.cursor)); }
@@ -176,11 +176,16 @@ fn Result<usize, errors::Error> scan(ref u8[] source, ref mut State s) {
     return .ok(0);
 }
 
-// Original start/end offsets (13 bits each), scoped flag and text-alias flag.
+// Original start/end offsets (15 bits each), text-alias and scope flags.
+pub fn usize scope_start(u32 packed){return packed as usize&32767;}
+pub fn usize scope_end(u32 packed){return (packed as usize>>15)&32767;}
+pub fn bool scope_active(u32 packed){return (packed&2147483648)!=0;}
+pub fn bool has_text_alias(u32 packed){return (packed&1073741824)!=0;}
+pub fn usize scope_ceiling(){return 16384;}
 // This opt-in fence preserves file EOF/comments/BOM without rewriting bytes.
 pub fn Result<State,errors::Error> scoped(ref u8[] source,usize start,usize end,bool text_alias){
-    if(start>end || end>source.len || end>4096){return .err(errors::make(4,start));}
-    let usize bits=start | (end<<13) | 67108864 | if(text_alias){134217728}else{0};
+    if(start>end || end>source.len || end>scope_ceiling()){return .err(errors::make(4,start));}
+    let usize bits=start | (end<<15) | 2147483648 | if(text_alias){1073741824}else{0};
     var usize rest=bits;var u32 packed=0;var u32 power=1;
     while(rest!=0){if((rest&1)!=0){packed|=power;}rest>>=1;if(rest!=0){power<<=1;}}
     var State s=empty();s.cursor=start;s.context=packed;return .ok(s);
@@ -211,7 +216,7 @@ pub fn Result<bool,errors::Error> simple_with_budget(ref u8[] source,usize start
 }
 fn Result<usize,errors::Error> qualified(ref u8[] source,ref mut State s){
     let usize first=scan(source,s)?;
-    if(s.kind!=2 || (equal(source[s.begin..s.end],b"text") && (s.context&134217728)==0)){return .ok(first);}
+    if(s.kind!=2 || (equal(source[s.begin..s.end],b"text") && !has_text_alias(s.context))){return .ok(first);}
     var State look=snapshot(s);
     while(true){
         let usize colon=scan(source,ref mut look)?;if(look.kind!=58){return .ok(first);}
@@ -223,15 +228,15 @@ fn Result<usize,errors::Error> qualified(ref u8[] source,ref mut State s){
 }
 pub fn Result<usize, errors::Error> next_raw(ref u8[] source, ref mut State s) {
     if(s.context==0){return scan(source,s);}
-    let usize bits=s.context as usize;let usize start=bits&8191;let usize end=(bits>>13)&8191;
-    if((bits>>28)!=0 || (bits&67108864)==0 || start>end || end>source.len || s.cursor<start || s.cursor>end){return .err(errors::make(5,s.cursor));}
+    let usize start=scope_start(s.context);let usize end=scope_end(s.context);
+    if(!scope_active(s.context) || end>scope_ceiling() || start>end || end>source.len || s.cursor<start || s.cursor>end){return .err(errors::make(5,s.cursor));}
     return qualified(source[..end],s);
 }
 
 // Lowering-source token adapter; the raw scanner stays independent for parity.
 // Preserve the raw general scanner's historical behavior beyond this profile.
 pub fn Result<usize, errors::Error> next(ref u8[] source, ref mut State s){
-    if(source.len>4096){return next_raw(source,s);}return staged::next(source,s);
+    if(source.len>4096 && s.context==0){return next_raw(source,s);}return staged::next(source,s);
 }
 
 pub fn Result<usize,errors::Error> next_metered(ref u8[] source,ref mut State s,usize deadline,ref mut usize fuel){

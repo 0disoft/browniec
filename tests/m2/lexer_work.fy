@@ -107,3 +107,25 @@ fn bytes::Buffer large_source(u8 fill){
     assert(fuel==0 && token.kind==59 && token.begin==8192 &&
         token.end==8193 && token.cursor==8193 && token.tokens==1);
 }
+
+@test fn void both_lexers_stop_at_the_16_kib_exclusive_end(){
+    var bytes::Buffer backing=bytes::empty();
+    assert(bytes::resize_zeroed(ref mut backing,16385).is_ok);
+    let ref u8[] rule=b"\xef\xbb\xbftext::value // final comment";
+    let usize begin=16384-rule.len;
+    {
+        let ref mut u8[] data=bytes::view_mut(ref mut backing);
+        var usize i=0;while(i<rule.len){data[begin+i]=rule[i];i+=1;}
+        data[16384]=120;
+    }
+    let ref u8[] source=bytes::view(ref backing);
+    let raw::State scoped=switch(raw::scoped(source,begin,16384,true)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    trace(source,scoped);
+    var raw::State token=scoped;
+    assert(raw::next(source,ref mut token).is_ok && token.kind==5 &&
+        token.begin==begin+3 && token.end==begin+14);
+    assert(raw::next(source,ref mut token).is_ok && token.kind==0 && token.begin==16384);
+    assert(!raw::scoped(source,begin,16385,true).is_ok);
+}

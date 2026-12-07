@@ -85,11 +85,15 @@ profiles. This exercised admission only for the larger inputs.
 - [Snapshot and loader](../../src/source_snapshot.fy) define the fixed-width
   source backing and its bounds. [The CLI](../../src/cli_project.fy) feeds that
   ceiling into the anchored loader before selecting the entry.
-- [The compact source context](../../src/source_context.fy) packs two
-  13-bit absolute offsets with an alias target or export flag. Offset 8,192
-  would wrap under that representation. Encode wider spans before testing
-  16 KiB, including exclusive ends. Update the [metered lookup consumer](../../src/source_name_work.fy)
-  together with the raw path and compare cross-file diagnostics.
+- [The compact source context](../../src/source_context.fy) and the scoped
+  lexers encode 15-bit start and exclusive end offsets. Alias targets are
+  stored separately. Private raw and staged fixtures compare name resolution,
+  visibility, BOM and file EOF against buffers extending to 16,384 bytes.
+- Compiler lowering borrows the sealed source bytes from the active Index.
+  The [retention bridge](../../native/runtime-engine/bridge.inc) still copies
+  the inline Snapshot as plain bytes. A heap-backed Snapshot needs explicit
+  ownership transfer or deep copying there, with allocation accounting and
+  rollback. The whole-body compile allowance remains a prerequisite.
 - Keep the [worker frame](../../src/worker_project_wire.fy) on its current
   profile. The first larger profile covers trusted local check and run.
   Exercise real 10 KiB rules, report compile and verification p95 and

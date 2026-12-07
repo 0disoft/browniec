@@ -41,7 +41,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table t,r
     if(w.phase==7){if(w.row==t.imports){return absent(w);}let u32 item=t.aliases[w.row];
         let usize a=context::begin(item);let usize b=context::end(item);
         if(context::owner(t,a)==w.caller && b-a==w.qualifier_end-w.qualifier_begin){
-            w.candidate=item as usize>>26;w.spelling=a;w.width=b-a;w.compared=0;w.phase=8;
+            w.candidate=t.alias_targets[w.row] as usize;w.spelling=a;w.width=b-a;w.compared=0;w.phase=8;
         }else{w.row+=1;}return .ok(false);}
     if(w.phase==8||w.phase==10){let usize query=w.begin+if(w.phase==8){w.qualifier_begin}else{w.first};
         var usize stop=w.compared+64;if(stop>w.width){stop=w.width;}
@@ -53,7 +53,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref context::Table t,r
     }
     if(w.phase==9){let usize count=if(w.record){t.record_count}else{t.function_count};if(w.row==count){return absent(w);}
         let u32 item=if(w.record){t.records[w.row]}else{t.functions[w.row]};let usize a=context::begin(item);let usize b=context::end(item);
-        if(context::owner(t,a)==w.target && b-a==w.last-w.first){w.spelling=a;w.width=b-a;w.compared=0;w.exported=(item&67108864)!=0;w.phase=10;}
+        if(context::owner(t,a)==w.target && b-a==w.last-w.first){w.spelling=a;w.width=b-a;w.compared=0;w.exported=context::exported(item);w.phase=10;}
         else{w.row+=1;}return .ok(false);
     }
     return .err(errors::make(5,w.begin));

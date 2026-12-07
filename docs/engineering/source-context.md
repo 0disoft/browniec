@@ -9,20 +9,17 @@ connects them; public project loading remains open.
 
 ## Exact source bytes and compact lookup scratch
 
-`source_context::collect` reads the exact immutable Index and creates bounded
-copyable compiler scratch: up to 4096 original source bytes, 16 file ends,
-64 direct alias words, 16 function-name words and 32 record-name words. Files
-are copied in snapshot order without inserting separators, removing BOMs or
-renaming identifiers. Original file identity is implicit in the checked file
-ends. Declaration ordinals agree with the index's source/declaration order.
+The compiler keeps the selected Index alive and borrows its sealed source
+bytes in snapshot order. `source_context_work` records the exclusive end of
+each module and prepares 64 alias slots, 16 function-name slots and 32
+record-name slots. The raw collector still concatenates bytes as an
+independent comparison. Both retain BOMs, comments and original identifiers.
 
-Words encode 13-bit absolute start/end offsets and either one `pub` bit or a
-four-bit alias target. The four arrays contain 512 bytes of words, plus four
-usize counters (544 logical bytes on the 64-bit target). This is compiler scratch,
-not a complete compiler/process RAM measurement. It does not add VM frame, site,
-backing or runtime ticket storage. Numeric packing checks bounds before at most
-30 bit steps; no unsupported SDK narrowing operation or unchecked integer cast
-is used.
+Name words encode two 15-bit absolute offsets and an optional `pub` bit.
+Alias targets occupy a separate byte per row. This represents an exclusive
+end of 16,384 without limiting the width of a name. The file-fenced lexers
+use the same offset width in their own packed state. Existing trusted
+project admission remains 4,096 total source bytes.
 
 All metadata queries validate counts, file ends, word flags, target IDs, name
 bounds and same-file identifier spans before indexing. Query spans cannot cross

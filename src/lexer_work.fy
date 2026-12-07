@@ -70,7 +70,7 @@ fn Result<bool,errors::Error> step(ref u8[] source,ref mut Scan w){
     w.visits+=1;
     if(w.mode==0){
         let usize at=w.target.cursor;if(at==source.len){return start(source,w);}
-        if(at==(w.target.context as usize&8191) && bom(source,at)){w.target.cursor+=3;return .ok(false);}
+        if(at==raw::scope_start(w.target.context) && bom(source,at)){w.target.cursor+=3;return .ok(false);}
         let u8 ch=source[at];if(bom(source,at)||ch==0){return .err(errors::make(1,at));}
         if(ch==32||ch==9||ch==10){w.target.cursor+=1;return .ok(false);}
         if(ch==13){if(at+1<source.len && source[at+1]==10){w.target.cursor+=2;return .ok(false);}return .err(errors::make(1,at));}
@@ -116,15 +116,15 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mu
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(w.phase==0){if(!budget::admit(meter,4096,0)?){return .ok(false);}
         let raw::State current=token(ref w.scan);w.limit=source.len;
-        if(current.context!=0){let usize bits=current.context as usize;let usize start=bits&8191;let usize end=(bits>>13)&8191;
-            if((bits>>28)!=0 || (bits&67108864)==0 || start>end || end>source.len || current.cursor<start || current.cursor>end){return .err(errors::make(5,current.cursor));}
+        if(current.context!=0){let usize start=raw::scope_start(current.context);let usize end=raw::scope_end(current.context);
+            if(!raw::scope_active(current.context) || end>raw::scope_ceiling() || start>end || end>source.len || current.cursor<start || current.cursor>end){return .err(errors::make(5,current.cursor));}
             w.limit=end;}
         w.phase=1;return .ok(false);
     }
     let usize limit=w.limit;let bool done=scan(source[..limit],ref mut w.scan,meter)?;if(!done){return .ok(false);}
     let raw::State current=token(ref w.scan);
     if(w.phase==1){w.head=current;
-        if(current.context==0 || current.kind!=2 || (raw::equal(source[current.begin..current.end],b"text") && (current.context&134217728)==0)){w.done=true;return .ok(true);}
+        if(current.context==0 || current.kind!=2 || (raw::equal(source[current.begin..current.end],b"text") && !raw::has_text_alias(current.context))){w.done=true;return .ok(true);}
         reset(ref mut w.scan,current);w.phase=2;return .ok(false);
     }
     if(w.phase==2 || w.phase==3){if(current.kind!=58){w.done=true;return .ok(true);}

@@ -18,7 +18,7 @@ fn void compare(ref raw::Input a,ref work::Prepared b,ref u8[] data){
     assert(a.used==b.used);let ref raw::Table x=ref a.context;let ref raw::Table y=ref b.context;
     assert(x.modules==y.modules && x.imports==y.imports && x.function_count==y.function_count && x.record_count==y.record_count);
     assert(a.used==data.len);var usize i=0;while(i<data.len){assert(a.data[i]==data[i]);i+=1;}
-    i=0;while(i<64){assert(x.aliases[i]==y.aliases[i]);i+=1;}
+    i=0;while(i<64){assert(x.aliases[i]==y.aliases[i] && x.alias_targets[i]==y.alias_targets[i]);i+=1;}
     i=0;while(i<32){assert(x.records[i]==y.records[i]);i+=1;}
     i=0;while(i<16){assert(x.functions[i]==y.functions[i] && x.ends[i]==y.ends[i]);i+=1;}
 }

@@ -45,14 +45,14 @@ fn void plain(ref u8[] source){let raw::Table t=candidate(source.len-1);same(sou
     t.begins[1]=source.len-1;t.ends[1]=source.len;same(source,t);
     t=candidate(7);t.layouts.kinds[511]=9;same(b"i32 x;}R",t);
 }
-fn u32 word(usize a,usize b,usize extra){var usize value=a|(b<<13)|extra;var u32 result=0;var u32 bit=1;
+fn u32 word(usize a,usize b,usize extra){var usize value=a|(b<<15)|extra;var u32 result=0;var u32 bit=1;
     while(value!=0){if((value&1)!=0){result|=bit;}value>>=1;if(value!=0){bit<<=1;}}return result;}
 @test fn void scoped_alias_visibility_keeps_nominal_and_missing_type_diagnostics(){
     let ref u8[] source=b"m::P x;}R P";var raw::Table t=candidate(source.len-3);t.layouts.count=2;
     t.begins[1]=source.len-1;t.ends[1]=source.len;t.context.modules=2;
     t.context.ends[0]=word(source.len-1,0,0);t.context.ends[1]=word(source.len,0,0);
-    t.context.imports=1;t.context.aliases[0]=word(0,1,67108864);t.context.record_count=2;
-    t.context.records[0]=word(source.len-3,source.len-2,0);t.context.records[1]=word(source.len-1,source.len,67108864);same(source,t);
+    t.context.imports=1;t.context.aliases[0]=word(0,1,0);t.context.alias_targets[0]=1;t.context.record_count=2;
+    t.context.records[0]=word(source.len-3,source.len-2,0);t.context.records[1]=word(source.len-1,source.len,1073741824);same(source,t);
     t.context.records[1]=word(source.len-1,source.len,0);same(source,t);
     // Packed prefix is i32 although the actual candidate name is i32X.
     // Raw scoped lookup resolves it nominally; an unscoped shortcut must not.
