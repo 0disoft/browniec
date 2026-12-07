@@ -1,9 +1,9 @@
 {
   "schema": "browniec.toolchain/v2",
   "compiler": {
-    "version": "v0.1.0-preview.6",
-    "revision": "740fa587075c1714bee5744090096bf511bb49c5",
-    "tag": "v0.1.0-preview.6"
+    "version": "v0.9.0",
+    "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
+    "tag": "v0.9.0"
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
@@ -28,13 +28,13 @@
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8",
+      "sha256": "2baf5c84199e200c26616bb135f9cada73ffc2c501f7c0ab901073d359a7d914",
       "verification": "native-verified"
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "38c3c9570d49a89668ffeb866f7f675bc9832be73f0e635cdd47078061e04548",
-      "verification": "source-verified"
+      "sha256": "227226445c79063c944eb35edba93088d31eb0a92f7f83e0a02979b4ae9cd17a",
+      "verification": "native-verified"
     }
   }
 }

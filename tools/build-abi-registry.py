@@ -13,8 +13,6 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent.parent
-COMPILER = '3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8'
-REVISION = '740fa587075c1714bee5744090096bf511bb49c5'
 TRANSPORT = 'baa2bc3fdf42d3be54665bb0b6febcab1436ebb33547946cd5f25407f1f068ef'
 KERNEL = '26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755'
 RETENTION = '27818d7103de2c3c7bd05c8a5396b4496d795466a3b1ca0cc8c8fcb71c12a799'
@@ -92,12 +90,15 @@ def main():
         return result.stdout
 
     try:
-        need(sha(compiler.read_bytes()) == COMPILER, 'Pinned compiler mismatch')
-        version = run([compiler, '--version']).decode('utf-8')
-        need(REVISION in version and 'modified: false' in version and
-             'fairyc-language/20' in version and '0.0.0-stage0.88' in version, 'Compiler identity mismatch')
-        receipt['compiler'] = dict(sha256=COMPILER, revision=REVISION, version=version)
         inputs = {n: (ROOT / n).read_bytes() for n in FEATURES}
+        toolchain = json.loads(inputs['toolchain.json'])
+        compiler_sha = toolchain['platforms']['windows/amd64']['sha256']
+        revision = toolchain['compiler']['revision']
+        need(sha(compiler.read_bytes()) == compiler_sha, 'Pinned compiler mismatch')
+        version = run([compiler, '--version']).decode('utf-8')
+        need(f'revision: {revision}' in version.splitlines() and 'modified: false' in version and
+             'fairyc-language/20' in version and '0.0.0-stage0.88' in version, 'Compiler identity mismatch')
+        receipt['compiler'] = dict(sha256=compiler_sha, revision=revision, version=version)
         need(all(b'\r' not in b for b in inputs.values()), 'All feature inputs must retain LF')
         need(sha(inputs['src/abi_handles.fy']) == KERNEL and
              sha(inputs['tools/abi-registry/main.fy']) == RETENTION, 'Reviewed kernel/retention mismatch')
@@ -106,7 +107,8 @@ def main():
         contract = json.loads(inputs['tools/abi-registry/transport.json'])
         need(contract['schema'] == 'browniec.abi-registry-transport/v1' and
              contract['transportSha256'] == TRANSPORT and contract['kernelSha256'] == KERNEL and
-             contract['compilerSha256'] == COMPILER and contract['retentionSha256'] == RETENTION,
+             contract['compilerRevision'] == revision and contract['compilerSha256'] == compiler_sha and
+             contract['retentionSha256'] == RETENTION,
              'Reviewed transport manifest mismatch')
         receipt['inputs'] = [dict(path=n, sha256=sha(b), bytes=len(b)) for n, b in inputs.items()]
         frozen = output / 'inputs'
@@ -117,7 +119,7 @@ def main():
             data = path.read_bytes(); prior = json.loads(data)
             need(prior['schema'] == 'browniec.abi-handles-verification/v1' and
                  prior['status'] == 'passed' and prior['nativeGroups'] == 10 and
-                 prior['compilerSha256'] == COMPILER and prior['nativeReport']['passed'] == 10 and
+                 prior['compilerSha256'] == compiler_sha and prior['nativeReport']['passed'] == 10 and
                  prior['nativeReport']['failed'] == 0, 'Invalid prior native kernel receipt')
             hashes = {row['path']: row['sha256'] for row in prior['inputs']}
             need(hashes['src/abi_handles.fy'] == KERNEL and
@@ -195,7 +197,7 @@ def main():
                                 testControlsAbsent=True))
         need(all((ROOT / n).read_bytes() == b and (frozen / n).read_bytes() == b for n, b in inputs.items()),
              'Feature inputs changed during build')
-        need(sha(compiler.read_bytes()) == COMPILER and (project / 'fairy.lock').read_bytes() == lock_bytes and
+        need(sha(compiler.read_bytes()) == compiler_sha and (project / 'fairy.lock').read_bytes() == lock_bytes and
              sha((output / 'abi_registry_generated.c').read_bytes()) == TRANSPORT, 'Frozen build identity changed')
         receipt.update(status='passed', profiles=results, runtimeEnvironment='cleared; empty tool PATH',
                        kernelRerun=False, publicExports=False,

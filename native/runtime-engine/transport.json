@@ -1,7 +1,7 @@
 {
   "schema": "browniec.private-runtime-engine-transport/v1",
-  "compilerRevision": "740fa587075c1714bee5744090096bf511bb49c5",
-  "compilerSha256": "3e2e556e79fe2e35fd4279c070a8fbafa48db0c17665794daa599ffb9760caa8",
+  "compilerRevision": "abbc8637afc9783a1f8d173459c81456c633048f",
+  "compilerSha256": "2baf5c84199e200c26616bb135f9cada73ffc2c501f7c0ab901073d359a7d914",
   "transportSha256": "516d91a2a0fa65de2f46eb6510e06db9fe8380da4558ce778b42c1c947266fe4",
   "engineType": "fy_resource_55",
   "incomingType": "fy_resource_51",
@@ -1716,37 +1716,37 @@
   "runtimeInputs": [
     {
       "path": "internal/cruntime/stage0_scalar.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "e16bfdd17904754ceb9534c976910964c76e8b0c757f72ddf3b63de0d5548bbe"
     },
     {
       "path": "internal/cstdlib/stage0_system_heap.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "41e57f9748afb73731501ba2003b1a9213b728c0d2db6a31686b9d0489b76100"
     },
     {
       "path": "internal/cstdlib/stage0_buffer.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "27f049118af6e0d008428abd73bdf77dce5491b82617cdb65b9a06ac185edfa1"
     },
     {
       "path": "internal/cstdlib/stage0_vector_storage.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "80dddb6db91c79c495ef8bad6d31923fd242be13de9899ce3aaded85158bb17d"
     },
     {
       "path": "internal/cstdlib/stage0_text_view.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "cb468db0b4c8b54d12a146c41bcfb297f2a06d83a496a38942fb6e2bc7622b62"
     },
     {
       "path": "internal/cstdlib/stage0_windows_console.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "c070b518a8cb1a8eb0c6b170dd3083afd91149a3b076beb9f43bcfb05d2041e5"
     },
     {
       "path": "internal/cstdlib/stage0_windows_process_args.c",
-      "revision": "740fa587075c1714bee5744090096bf511bb49c5",
+      "revision": "abbc8637afc9783a1f8d173459c81456c633048f",
       "sha256": "f86225cdc8ecf5ebe0ba899557c3b117c50ccc0f02afea4cc0115f780bc40cd6"
     }
   ],

@@ -7,7 +7,7 @@ The upstream compiler supplies the private application bindings described
 below. Windows builds that request them use 512 KiB function-boundary
 partitions and link their declared companion C sources and libraries.
 Fairy C also provides generic syntax accounting. The [verified source
-recipe and checksums](#public-preview6-source-bootstrap) cover both platforms.
+recipe and checksums](#fairy-c-v090-source-bootstrap) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -227,7 +227,34 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
 
-## Public preview.6 source bootstrap
+## Fairy C v0.9.0 source bootstrap
+
+`toolchain.json` pins the [public v0.9.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.9.0)
+at `abbc8637afc9783a1f8d173459c81456c633048f`. The source recipe uses
+Go 1.27.1, `CGO_ENABLED=0`, `GOAMD64=v1`, and
+`-mod=readonly -trimpath -buildvcs=true` in the installer's isolated checkout.
+The compiler must report `compiler: v0.9.0`, `modified: false`, SDK
+`fairyc-sdk-stdlib/0` version `0.0.0-stage0.88`, language `fairyc-language/20`,
+and runtime ABI `fairyc-runtime/0`. The official archives use a separate
+build recipe and report a Go pseudo-version on the `compiler:` line. The
+installer authenticates the Brownie source-build binaries by digest and
+identity.
+
+| Source-build compiler | SHA-256 |
+| --- | --- |
+| Windows/AMD64 | `2baf5c84199e200c26616bb135f9cada73ffc2c501f7c0ab901073d359a7d914` |
+| Linux/AMD64 | `227226445c79063c944eb35edba93088d31eb0a92f7f83e0a02979b4ae9cd17a` |
+
+Run `python -B tools/setup-toolchain.py --from-source` to replace an older
+installation. `fairyc check --locked` passed at the root and in `probes/m0`
+on both hosts. The SDK content digest and dependency locks carry forward.
+The SDK build validates Fairy C runtime source digests against the pinned
+revision before compiling the C ABI transport.
+The Windows Engine transport re-emitted byte for byte. The Windows ABI
+registry and C SDK development tests passed, including two existing ABI
+revision 2 clients linked against the current library.
+
+## Historical public preview.6 source bootstrap
 
 The [public Fairy C release](https://github.com/0disoft/fairyc/releases/tag/v0.1.0-preview.6)
 tags commit `740fa587075c1714bee5744090096bf511bb49c5`. Upstream provides
