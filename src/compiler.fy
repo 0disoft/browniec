@@ -1570,6 +1570,12 @@ fn Result<usize,errors::Error> complete_operand_in_environment(ref u8[] source,r
         *s=route.look;
         return expression_work::static_intrinsic(w,at,lane==17);
     }
+    if(lane==18){
+        let usize at=s.begin;
+        *s=route.look;
+        expression_work::set_conditional_context(w,structure,result_type);
+        return expression_work::utf8_predicate(w,at);
+    }
     if(lane==13 || bank.step_record_conditionals && (lane==6 || lane==7 && aggregate.result.kind==3)){
         let usize groups=if(lane==13){0}else{aggregate.result.groups};
         let u8 kind=if(lane==13){
@@ -5414,10 +5420,13 @@ fn Result<bool,errors::Error> advance_module_scalar_condition(ref u8[] source,re
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
         let expression_work::Frame frame=expression_work::current(ref semantic.expression);
         let locals::Table active=scalar_condition_names(names,ref semantic.expression,bank)?;
-        pending.cursor=value_work::begin(ref active,frame.depth,frame.at,frame.operation);
-        pending.join=joins::empty(frame.context,false);
+        let bool utf8=expression_work::utf8_conditional_pending(ref semantic.expression);
+        let usize depth=frame.depth+if(utf8){frame.arity}else{0};
+        pending.cursor=value_work::begin(ref active,depth,frame.at,frame.operation);
+        pending.join=if(utf8){joins::array(10,0,false)}else{joins::empty(frame.context,false)};
         let bool metered=*fuel!=metadata_budget::unlimited();
         start_scalar_condition(pending,s,frame,metered);
+        if(utf8){pending.operand_phase=11;pending.operand_depth=depth;pending.operand_at=frame.operand_at;}
         return .ok(false);
     }
     if(advance_scalar_condition(source,s,p,signatures,flow,pending,child,scalar_bank,child_record,
@@ -5477,7 +5486,7 @@ fn Result<bool,errors::Error> advance_scalar_condition(ref u8[] source,ref mut l
         pending.operand_phase==3 && (pending.cursor.lexing || pending.operand_left!=0)){
         return advance_scalar_condition_groups(source,s,signatures,pending,meter,deadline,fuel);
     }
-    if(pending.operand_phase==2 && !pending.cursor.done){
+    if((pending.operand_phase==2 || pending.operand_phase==11) && !pending.cursor.done){
         if(pending.cursor.request==0 && !value_work::prepaid_pattern_check(ref pending.cursor)){
             discard metadata_budget::visit(fuel,deadline,s.begin)?;
         }
@@ -5492,6 +5501,11 @@ fn Result<bool,errors::Error> advance_scalar_condition(ref u8[] source,ref mut l
         return .ok(false);
     }
     let usize at=pending.operand_at;
+    if(pending.operand_phase==11){
+        if(value_work::prepared(ref pending.cursor)? || pending.join.kind!=2){return .err(errors::make(3,at));}
+        pending.cursor.value=joins::finish(p,ref pending.join,at)?;
+        return .ok(true);
+    }
     if(pending.operand_phase==2){
         if(value_work::prepared(ref pending.cursor)?){return .err(errors::make(3,at));}
         let usize joined=joins::finish(p,ref pending.join,at)?;
@@ -6942,14 +6956,17 @@ pub fn bool needs_conditional_level(ref BodyProgress progress,ref ConditionalArg
     let ref ConditionalLevel level=vec::at<ConditionalLevel>(ref slot.level,0);
     return nested_condition_requested(ref level.condition,ref level.child,ref level.record);
 }
-struct NestedConditionHead { locals::Table names; lexer::State token; usize depth; usize structure; u8 result; u8 context; bool scalar; bool metered; }
+struct NestedConditionHead { locals::Table names; lexer::State token; usize at; usize depth; usize structure; u8 result; u8 context; bool scalar; bool metered; bool utf8; }
 fn Result<NestedConditionHead,errors::Error> nested_condition_head(ref ConditionalArgument parent,
     ref semantic_work::State child,ref expression_work::Bank bank,ref record_work::Declaration record,ref lexer::State s){
     if(expression_work::scalar_conditional_pending(ref child.expression)){
         let expression_work::Frame frame=expression_work::current(ref child.expression);
         let locals::Table active=scalar_condition_names(ref parent.cursor.names,ref child.expression,bank)?;
-        return .ok(NestedConditionHead{.names=active,.token=*s,.depth=frame.depth,.structure=frame.at,
-            .result=frame.operation,.context=frame.context,.scalar=true,.metered=parent.operand_fuel && parent.operand_phase!=6 && child.kind!=13 && child.kind!=14});
+        let bool utf8=expression_work::utf8_conditional_pending(ref child.expression);
+        let usize depth=frame.depth+if(utf8){frame.arity}else{0};
+        let usize at=if(utf8){frame.operand_at}else{s.begin};
+        return .ok(NestedConditionHead{.names=active,.token=*s,.at=at,.depth=depth,.structure=frame.at,
+            .result=frame.operation,.context=frame.context,.scalar=true,.metered=parent.operand_fuel && parent.operand_phase!=6 && child.kind!=13 && child.kind!=14,.utf8=utf8});
     }
     var locals::Table active=locals::snapshot(ref parent.cursor.names);
     let bool captured=expression_work::record_conditional_pending(ref child.expression);
@@ -6959,11 +6976,11 @@ fn Result<NestedConditionHead,errors::Error> nested_condition_head(ref Condition
         let expression_work::Frame frame=expression_work::current(ref child.expression);
         let usize environment=if(frame.kind==123){frame.environment}else{child.expression.used-1};
         if(environment!=34){discard expression_work::names_into(bank,environment,ref mut active)?;}
-        return .ok(NestedConditionHead{.names=active,.token=token,.depth=bank.record.fields.depth+1+groups,
-            .structure=frame.at,.result=frame.operation,.context=0,.scalar=false,.metered=false});
+        return .ok(NestedConditionHead{.names=active,.token=token,.at=token.begin,.depth=bank.record.fields.depth+1+groups,
+            .structure=frame.at,.result=frame.operation,.context=0,.scalar=false,.metered=false,.utf8=false});
     }
-    return .ok(NestedConditionHead{.names=active,.token=token,.depth=record.fields.depth+1+groups,
-        .structure=parent.cursor.child_structure,.result=parent.cursor.result_type,.context=0,.scalar=false,.metered=false});
+    return .ok(NestedConditionHead{.names=active,.token=token,.at=token.begin,.depth=record.fields.depth+1+groups,
+        .structure=parent.cursor.child_structure,.result=parent.cursor.result_type,.context=0,.scalar=false,.metered=false,.utf8=false});
 }
 fn Result<bool,errors::Error> start_nested_condition(ref mut lexer::State s,ref mut BodyProgress progress,
     ref mut vec::Vec<ConditionalSlot> levels,ref NestedConditionHead head){
@@ -6971,11 +6988,11 @@ fn Result<bool,errors::Error> start_nested_condition(ref mut lexer::State s,ref 
     if(index>=conditional_level_capacity()){return .err(errors::make(4,head.token.begin));}
     if(index>=vec::len<ConditionalSlot>(levels)){return .err(errors::make(5,head.token.begin));}
     let value_work::State cursor=value_work::begin(ref head.names,head.depth,head.structure,head.result);
-    let joins::Join join=joins::empty(head.context,false);
-    let u8 phase=if(!head.scalar){0}else if(head.token.kind==40){1}else{2};
+    let joins::Join join=if(head.utf8){joins::array(10,0,false)}else{joins::empty(head.context,false)};
+    let u8 phase=if(!head.scalar){0}else if(head.utf8){11}else if(head.token.kind==40){1}else{2};
     let ref mut ConditionalSlot slot=vec::at_mut<ConditionalSlot>(levels,index);
     unsafe{seed_conditional_slot_raw(slot as ptr mut void,ref cursor as ptr void,ref join as ptr void,
-        head.token.begin,head.depth,head.structure,phase,if(head.metered){1}else{0})};
+        head.at,head.depth,head.structure,phase,if(head.metered){1}else{0})};
     *s=head.token;
     progress.conditional_depth=index+1;
     return .ok(false);

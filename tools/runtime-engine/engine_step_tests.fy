@@ -1057,7 +1057,7 @@ fn Result<usize,u8> pending_body_statement(u8 request,ref u8[] source,u8 stage){
         let usize start=100+mode*20000000;
         unsafe{bc_runtime_engine_test_set_clock(start)};
         let bool measured_output=stage>=92 && stage<=94;
-        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || measured_output;
+        let bool output=stage==45 || stage==46 || (stage>=62 && stage<=72) || measured_output || stage==107;
         let usize job=if(output){id(engine::begin_compile_output(ref mut e,selected(source)?,65536))}
             else{id(engine::begin_compile(ref mut e,selected(source)?,65536))};
         if(mode==2){unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};}
@@ -3690,6 +3690,12 @@ pub fn void run(){
     assert(pending_body_statement(2,b"module app;struct Price{i32 value;}struct Cart{Price item;}fn i32 charge(Price p){return p.value;}pub fn i32 chosen(){let cart=Cart{.item=Price{.value=77}};return charge(((cart).item));}",103).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){return text::bytes((\"!M\"))[1+0] as i32;}",98).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}pub fn i32 chosen(){return score(text::equal(ref (b\"!M\"[(1+0)..]),ref text::bytes((\"M\"))));}",104).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}pub fn i32 chosen(){return score(text::valid_utf8([255,195,169][1+0..(2+1)]));}",105).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}fn u8[3] make(u8 n){return [n,195,169];}pub fn i32 chosen(){let usize lo=1;return score(text::valid_utf8(((make(255)))[lo..3]));}",106).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}pub fn i32 chosen(){let u8[2] a=[65;2];let ref u8[] v=ref a;return score(text::valid_utf8(v));}",106).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}fn ref mut u8[] tail(ref mut u8[] a){return ref mut a;}pub fn i32 chosen(){var u8[2] a=[195;2];return score(!text::valid_utf8(tail(ref mut a[..])));}",107).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}pub fn i32 chosen(){let Option<i32> o=.none;return score(text::valid_utf8((switch(o){case .none:{[65]}case .some(_):{[255]}})));}",106).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 0;}return 1;}pub fn i32 chosen(){let Option<i32> o=.none;return score(text::valid_utf8([65;2][0+0..switch(o){case .some(v):{1}case .none:{return 77;}}]));}",105).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);

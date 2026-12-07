@@ -26,6 +26,7 @@ import reference_result_work as byte_results;
 import reference_owner_work as byte_owners;
 import static_builders as views;
 import static_source as view_source;
+import text_source as text;
 import literal_collection as literals;
 import slice_result_call_source as result_calls;
 import slice_result_dependency_work as dependencies;
@@ -169,6 +170,15 @@ pub fn Result<usize,errors::Error> static_intrinsic(ref mut State w,usize at,boo
     w.request=0;
     return .ok(0);
 }
+pub fn Result<usize,errors::Error> utf8_predicate(ref mut State w,usize at){
+    if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}
+    let usize i=w.used-1;
+    w.frames[i].operand_at=at;
+    w.frames[i].phase=166;
+    w.waiting=false;
+    w.request=0;
+    return .ok(0);
+}
 pub fn Result<usize,errors::Error> aggregate_projection(ref mut State w,usize at,usize groups,u8 kind,bool direct){
     if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}
     let usize i=w.used-1;
@@ -250,10 +260,21 @@ pub fn Result<usize,errors::Error> environment_into(ref State w,ref Bank bank,re
 pub fn bool conditional_pending(ref State w){return w.waiting && w.request==3 && current(w).phase==93;}
 pub fn bool record_conditional_pending(ref State w){return w.waiting && w.request==5;}
 pub fn bool scalar_conditional_pending(ref State w){return w.waiting && w.request==6;}
+pub fn bool utf8_conditional_pending(ref State w){return scalar_conditional_pending(w) && current(w).phase==187;}
 pub fn void defer_scalar_conditional(ref mut State w){w.request=6;}
 pub fn Result<usize,errors::Error> resume_scalar_conditional(ref mut State w,ref mut Bank bank,
     lexer::State token,usize value,u8 result_type){
     if(!scalar_conditional_pending(w)){return .err(errors::make(5,token.begin));}
+    if(utf8_conditional_pending(w)){
+        let usize i=w.used-1;
+        if(value<128 || value>=144){return .err(errors::make(3,token.begin));}
+        w.frames[i].slot=value;
+        w.frames[i].target=1;
+        w.frames[i].phase=171;
+        w.waiting=false;
+        w.request=0;
+        return .ok(0);
+    }
     w.request=1;
     return tail(w,bank,token,value,result_type);
 }
@@ -1038,6 +1059,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         return .ok(false);
     }
     if(phase>=157 && phase<=165){return advance_static_equal(s,p,names,bank,w,meter);}
+    if(phase>=166 && phase<=189){return advance_utf8(source,s,p,names,signatures,bank,w,meter);}
     return advance_operand(source,s,p,names,signatures,bank,w,meter,caller);
 }
 
@@ -1082,7 +1104,11 @@ fn Result<bool,errors::Error> advance_operand(ref u8[] source,ref mut lexer::Sta
         let bool done=array_values::advance_limited(source,s,p,ref active,ref mut a,ref mut bank.cells,ref mut w.cell_used,meter,signatures.semantic_depth)?;
         if(done){
             if(a.terminated || a.tail){w.value=a.value;w.used=0;w.done=true;return .ok(true);}
-            if(a.borrowed){
+            if(a.predicate){
+                w.frames[caller].slot=a.value;
+                w.frames[caller].target=1;
+                w.frames[caller].phase=171;
+            }else if(a.borrowed){
                 discard locals::declare(ref mut active,a.at,a.at,a.value,a.mutable)?;
                 save_environment(bank,caller,ref active);
                 slice_args::begin_range(ref mut bank.slice,*s,a.id,16,a.mutable,a.at);
@@ -1534,6 +1560,274 @@ fn Result<bool,errors::Error> advance_static_equal(ref mut lexer::State s,ref mu
     w.frames[i].phase=13;
     return .ok(false);
 }
+// Keep the original whole-array, immediate-range and computed-range builders.
+// Only the computed path publishes a temporary array for endpoint control flow.
+fn Result<bool,errors::Error> advance_utf8(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
+    ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    let usize i=w.used-1;
+    let Frame f=current(w);
+    let usize at=f.operand_at;
+    if(f.phase==170 || f.phase==178){
+        return advance_utf8_name(source,s,p,names,signatures,bank,w,meter,f,i);
+    }
+    if(f.phase==174){return advance_utf8_range_probe(source,bank,w,meter,i);}
+    if(f.phase==173){
+        var locals::Table active=locals::empty();
+        discard names_into(bank,i,ref mut active)?;
+        let bool done=dependencies::publish_advance(p,ref mut active,ref mut bank.slice.dependency,meter)?;
+        if(done){
+            discard locals::declare(ref mut active,at,at,f.slot,ir::exclusive(p,f.slot-160))?;
+            let usize rows=active.count;
+            w.frames[i].count=rows;
+            w.frames[i].phase=183;
+        }
+        save_environment(bank,i,ref active);
+        return .ok(false);
+    }
+    if(f.phase==188){
+        discard endpoints::advance(source,s,p,ref mut bank.slice.endpoints,meter)?;
+        if(bank.slice.endpoints.request==1){
+            if(w.used>=34){return .err(errors::make(4,s.begin));}
+            let slice_args::Parked parked=slice_args::park(ref bank.slice);
+            bank.parked_slices[i]=parked;
+            let usize next=w.used;
+            w.frames[next]=frame(f.depth+f.arity+1,1,12);
+            w.frames[next].environment=if(f.target==1){i}else{f.environment};
+            w.frames[i].phase=189;
+            w.used+=1;
+        }else if(bank.slice.endpoints.request==2){
+            w.frames[i].left=bank.slice.endpoints.lo;
+            w.frames[i].at=bank.slice.endpoints.hi;
+            w.frames[i].phase=183;
+        }
+        return .ok(false);
+    }
+    if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    if(f.phase==166){return take(w,s,2,167);}
+    if(f.phase==167){return take(w,s,40,168);}
+    if(f.phase==168){
+        if(f.depth>signatures.semantic_depth){return .err(errors::make(4,at));}
+        if(s.kind==40){
+            if(f.depth+f.arity>=signatures.semantic_depth){return .err(errors::make(4,s.begin));}
+            w.frames[i].arity=f.arity+1;
+            w.frames[i].jump=f.arity+1;
+            return take(w,s,40,168);
+        }
+        if(f.arity!=0 && (static_word(source,s,b"if") || static_word(source,s,b"switch"))){
+            w.frames[i].phase=187;
+            w.waiting=true;
+            w.request=6;
+            return .ok(false);
+        }
+        if(s.kind==91){
+            let usize start=w.cell_used;
+            let usize depth=f.depth+if(f.arity==0){1}else{f.arity};
+            let usize site_at=if(f.arity==0){s.begin}else{at};
+            bank.arrays[i]=array_values::predicate_literal(site_at,depth,start);
+            w.frames[i].phase=70;
+            return .ok(false);
+        }
+        if(s.kind!=2 && s.kind!=5){return .err(errors::make(3,s.begin));}
+        bank.route=routes::known_call(*s,*s,f.depth);
+        return take(w,s,s.kind,169);
+    }
+    if(f.phase==169 || f.phase==177){
+        bank.route.look=*s;
+        w.frames[i].phase=if(f.phase==169){170}else{178};
+        return .ok(false);
+    }
+    if(f.phase==171){
+        if(f.jump!=0){w.frames[i].jump=f.jump-1;return take(w,s,41,171);}
+        w.frames[i].operation=0;
+        if(s.kind==91 && f.slot<160){
+            bank.route.scan=tokens::begin(*s);
+            bank.route.phase=0;
+            w.frames[i].phase=174;
+        }else{w.frames[i].phase=183;}
+        return .ok(false);
+    }
+    if(f.phase==172){
+        let usize value=w.value;
+        w.frames[i].slot=value;
+        if(f.target==2){
+            var locals::Table active=locals::snapshot(names);
+            if(f.environment!=34){discard names_into(bank,f.environment,ref mut active)?;}
+            let usize rows=active.count;
+            save_environment(bank,i,ref active);
+            w.frames[i].jump=rows;
+            bank.slice.dependency=dependencies::publish_begin(value,at);
+            w.frames[i].phase=173;
+        }else{w.frames[i].phase=171;}
+        return .ok(false);
+    }
+    if(f.phase==175){
+        w.frames[i].operation=4;
+        w.frames[i].count=0;
+        return take(w,s,91,176);
+    }
+    if(f.phase==176){
+        let bool high=f.count!=0;
+        let u8 next=if(high){182}else{180};
+        if((!high && s.kind==46) || (high && s.kind==93)){
+            let usize value=if(high){p.arrays.lengths[f.slot-128]}else{0};
+            store_utf8_bound(w,f,i,value,false);
+            w.frames[i].phase=next;
+            return .ok(false);
+        }
+        if(s.kind==2){
+            w.frames[i].jump=s.begin;
+            bank.route=routes::known_call(*s,*s,f.depth);
+            return take(w,s,2,177);
+        }
+        let usize value=text::endpoint_literal(s)?;
+        store_utf8_bound(w,f,i,value,false);
+        return take(w,s,1,next);
+    }
+    if(f.phase==180){return take(w,s,46,181);}
+    if(f.phase==181){
+        w.frames[i].count=1;
+        return take(w,s,46,176);
+    }
+    if(f.phase==182){return take(w,s,93,183);}
+    if(f.phase==183){
+        if(f.target==0 && f.slot>=160 && s.kind!=41){return .err(errors::make(3,s.begin));}
+        return take(w,s,41,184);
+    }
+    if(f.phase==184){
+        let usize value=if(f.slot>=160){ir::slice_utf8(p,f.slot-160,at)?}
+            else if(f.operation==0){ir::array_utf8(p,f.slot-128,at)?}
+            else if(f.operation==8){ir::array_dynamic_utf8(p,f.slot-128,f.left,f.at,at)?}
+            else{
+                let text::Endpoint lo=text::Endpoint{.value=f.left,.dynamic=(f.operation&1)!=0};
+                let text::Endpoint hi=text::Endpoint{.value=f.at,.dynamic=(f.operation&2)!=0};
+                text::finish_range(p,f.slot-128,lo,hi,at)?
+            };
+        w.frames[i].left=value;
+        w.frames[i].phase=if(f.target!=0){185}else{13};
+        return .ok(false);
+    }
+    if(f.phase==185){
+        if(f.target==1){
+            discard ir::array_drop(p,f.slot-128,at)?;
+        }else if(f.count>f.jump){
+            let usize row=f.count-1;
+            var locals::Table active=locals::empty();
+            discard names_into(bank,i,ref mut active)?;
+            discard array_owners::release_at(ref active,p,row,at)?;
+            w.frames[i].count=row;
+            return .ok(false);
+        }
+        w.frames[i].phase=13;
+        return .ok(false);
+    }
+    if(f.phase==186){
+        if(f.target==1){
+            var locals::Table active=locals::snapshot(names);
+            if(f.environment!=34){discard names_into(bank,f.environment,ref mut active)?;}
+            discard locals::declare(ref mut active,at,at,f.slot,false)?;
+            save_environment(bank,i,ref active);
+        }
+        bank.slice.endpoints=endpoints::begin(*s,5,12,0,0,at);
+        bank.slice.endpoints.root=f.slot-128;
+        w.frames[i].operation=8;
+        w.frames[i].phase=188;
+        return .ok(false);
+    }
+    if(f.phase==189){
+        let slice_args::Parked saved=bank.parked_slices[i];
+        slice_args::unpark(ref mut bank.slice,saved,*s,w.value);
+        w.frames[i].phase=188;
+        return .ok(false);
+    }
+    return .err(errors::make(5,s.begin));
+}
+
+fn void store_utf8_bound(ref mut State w,Frame f,usize i,usize value,bool dynamic){
+    if(f.count==0){w.frames[i].left=value;}else{w.frames[i].at=value;}
+    if(dynamic){w.frames[i].operation=f.operation|if(f.count==0){1}else{2};}
+}
+
+fn Result<bool,errors::Error> advance_utf8_name(ref u8[] source,ref mut lexer::State s,
+    ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
+    ref mut Bank bank,ref mut State w,ref mut budget::State meter,Frame f,usize i){
+    var locals::Table active=locals::snapshot(names);
+    if(f.environment!=34){discard names_into(bank,f.environment,ref mut active)?;}
+    if(!routes::advance(source,ref active,signatures,ref mut bank.route,meter)?){return .ok(false);}
+    let usize local=bank.route.local;
+    if(f.phase==178){
+        let usize register=text::endpoint_binding(p,ref active,local,f.jump)?;
+        let usize value=text::read_endpoint(p,register,f.jump)?;
+        store_utf8_bound(w,f,i,value,true);
+        w.frames[i].phase=if(f.count==0){180}else{182};
+        return .ok(false);
+    }
+    let lexer::State name=bank.route.start;
+    if(s.kind!=40){
+        if(local==64){return .err(errors::make(3,name.begin));}
+        let usize slot=active.registers[local];
+        if(f.arity==0 && slot>=160 && slot<176){
+            w.frames[i].slot=slot;
+            w.frames[i].phase=183;
+            return .ok(false);
+        }
+        if((name.kind!=2 && f.arity==0) || slot<128 || slot>=144){return .err(errors::make(3,name.begin));}
+        let usize id=slot-128;
+        if(id>=p.arrays.count || p.arrays.elements[id]!=10 || p.array_functions[id] as usize!=active.function){
+            return .err(errors::make(3,if(f.arity==0){name.begin}else{f.operand_at}));
+        }
+        w.frames[i].slot=slot;
+        w.frames[i].phase=171;
+        return .ok(false);
+    }
+    let usize target=bank.route.target;
+    if(local!=64 || target>=signatures.count){return .err(errors::make(3,name.begin));}
+    let u8 borrowed=signatures.return_slice_elements[target];
+    let bool view=f.arity==0 && borrowed!=0;
+    let usize at=f.operand_at;
+    if(view){
+        if((borrowed&127)!=10){return .err(errors::make(3,name.begin));}
+    }else if(signatures.return_lengths[target]==0 || signatures.return_types[target]!=10){
+        let usize offset=if(f.arity==0 || signatures.return_lengths[target]==0){name.begin}else{at};
+        return .err(errors::make(3,offset));
+    }
+    let usize depth=f.depth+if(f.arity==0){1}else{f.arity};
+    let usize call_at=if(view || f.arity==0){name.begin}else{at};
+    let usize destination=if(view){if(reference_calls::result(signatures,target)){240}else{176}}
+        else{array_results::destination(signatures,target,10,signatures.return_lengths[target],false,p,active.function,name.begin)?};
+    if(depth>signatures.semantic_depth || w.used>=34){return .err(errors::make(4,call_at));}
+    let usize zero=if(view){ir::integer(p,0,12,call_at)?}else{0};
+    let calls::State call=calls::begin(ref active,*s,target,call_at,depth);
+    let usize next=w.used;
+    save_call(w,bank,next,ref call);
+    w.frames[next]=frame(depth,1,0);
+    w.frames[next].slot=destination+1;
+    w.frames[next].jump=zero;
+    w.frames[next].kind=46;
+    w.frames[next].phase=30;
+    w.frames[i].target=if(view){2}else{1};
+    w.frames[i].operand_at=if(view){call_at}else{at};
+    w.frames[i].phase=172;
+    w.used+=1;
+    return .ok(false);
+}
+
+// Probe only the tokens needed to distinguish constant and named endpoints.
+fn Result<bool,errors::Error> advance_utf8_range_probe(ref u8[] source,ref mut Bank bank,
+    ref mut State w,ref mut budget::State meter,usize i){
+    if(!tokens::advance(source,ref mut bank.route.scan,meter)?){return .ok(false);}
+    let lexer::State look=tokens::prepared(ref bank.route.scan)?;
+    let u8 step=bank.route.phase;
+    let bool endpoint=look.kind==1 || look.kind==2;
+    if((step<3 && look.kind==46) || ((step==0 || step==3) && endpoint)){
+        bank.route.phase=if(step==0 && !endpoint){2}else{step+1};
+        bank.route.scan=tokens::begin(look);
+    }else{
+        w.frames[i].phase=if(step>=3 && look.kind==93){175}else{186};
+    }
+    return .ok(false);
+}
+
 fn Result<bool,errors::Error> advance_static_projection(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,
     ref mut Bank bank,ref mut State w,ref mut budget::State meter){

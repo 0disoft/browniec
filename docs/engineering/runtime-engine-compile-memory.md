@@ -2062,12 +2062,27 @@ bytes, with no eight-bank request. The new fixtures stop partway through the
 projection or capture, check cancellation and deadline cleanup, and then
 complete a separate run that returns 77.
 
+`text::valid_utf8` uses the Engine expression cursor for array literals,
+array and slice names, returned owners, and grouped array joins. A bounded
+probe distinguishes immediate and named bounds from computed endpoints. The
+three array IR forms remain distinct. While a computed endpoint runs, the
+temporary array is present in its lexical cleanup environment. Returned
+native slice dependencies are published into that environment and released
+in reverse order, one row at a time.
+
+The Windows development and release suites each reached 695,128 body
+dispatches on the default stack. The new predicate probes stop at an endpoint
+or before the final IR instruction. The next dispatch admits one batch
+without an SDK allocation.
+They cover cancellation, deadline expiry, normal completion and lexical
+cleanup on an early return. Across the suite a body dispatch attempted at
+most two SDK allocations totaling 74,624 bytes.
+
 The native probe checks admission of at most one batch per body dispatch and
 measures SDK allocation requests. The body-wide upper bound remains open
-because the batch check excludes synchronous work. Examples include the
-`complete_operand_in_environment` fallback through `operand` for
-`text::valid_utf8` and the conditional subrecord assignment fallback through
-`advance_conditional_record_value` and `record_value_into`.
+because the batch check excludes synchronous work. The conditional subrecord
+assignment still has a fallback through `advance_conditional_record_value`
+and `record_value_into`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

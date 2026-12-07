@@ -75,13 +75,17 @@ pub fn Result<usize, errors::Error> predicate(ref u8[] source, ref mut lexer::St
         else { named_endpoint(source, s, p, table)? };
     let usize bracket = lexer::punctuation(source, s, 93)?;
     let usize close = lexer::punctuation(source, s, 41)?;
+    return finish_range(p,id,start,end,at);
+}
+
+pub fn Result<usize,errors::Error> finish_range(ref mut ir::Program p,usize id,Endpoint start,Endpoint end,usize at){
     if (!start.dynamic && !end.dynamic) { return ir::array_range_utf8(p, id, start.value, end.value, at); }
     let usize lo = endpoint_register(p, start, at)?;
     let usize hi = endpoint_register(p, end, at)?;
     return ir::array_dynamic_utf8(p, id, lo, hi, at);
 }
 
-struct Endpoint { usize value; bool dynamic; }
+pub struct Endpoint { usize value; bool dynamic; }
 // Only scalar names may be dynamic. No calls, casts or expressions execute here.
 fn Result<Endpoint, errors::Error> named_endpoint(ref u8[] source, ref mut lexer::State s,
     ref mut ir::Program p, ref locals::Table table) {
@@ -91,15 +95,23 @@ fn Result<Endpoint, errors::Error> named_endpoint(ref u8[] source, ref mut lexer
     }
     let usize at = s.begin;
     let usize index = locals::find(source, table, s.begin, s.end);
+    let usize register=endpoint_binding(p,table,index,at)?;
+    let usize advanced = lexer::next(source, s)?;
+    let usize value=read_endpoint(p,register,at)?;
+    return .ok(Endpoint { .value = value, .dynamic = true });
+}
+pub fn Result<usize,errors::Error> endpoint_binding(ref ir::Program p,ref locals::Table table,usize index,usize at){
     if (index >= table.count) { return .err(errors::make(3, at)); }
     let usize register = table.registers[index];
     if (register >= 128 || register >= p.registers || p.types[register] != 12 ||
         p.array_parameters[register] != 0 || p.record_parameters[register] != 0) {
         return .err(errors::make(3, at));
     }
-    let usize advanced = lexer::next(source, s)?;
-    let usize value = if (p.slots[register]) { ir::emit(p, 17, register, 0, at)? } else { register };
-    return .ok(Endpoint { .value = value, .dynamic = true });
+    return .ok(register);
+}
+pub fn Result<usize,errors::Error> read_endpoint(ref mut ir::Program p,usize register,usize at){
+    if(p.slots[register]){return ir::emit(p,17,register,0,at);}
+    return .ok(register);
 }
 fn Result<usize, errors::Error> endpoint_register(ref mut ir::Program p, Endpoint endpoint, usize at) {
     if (endpoint.dynamic) { return .ok(endpoint.value); }
@@ -108,8 +120,11 @@ fn Result<usize, errors::Error> endpoint_register(ref mut ir::Program p, Endpoin
 }
 // Literal endpoints permit zero but never the scanner's wrapped unsigned cells.
 fn Result<usize, errors::Error> endpoint(ref u8[] source, ref mut lexer::State s) {
-    if (s.kind != 1 || s.value < 0 || s.value > 4096) { return .err(errors::make(3, s.begin)); }
-    let usize value = cells::unpack(s.value, s.begin)?;
+    let usize value=endpoint_literal(s)?;
     let usize advanced = lexer::next(source, s)?;
     return .ok(value);
+}
+pub fn Result<usize,errors::Error> endpoint_literal(ref lexer::State s){
+    if (s.kind != 1 || s.value < 0 || s.value > 4096) { return .err(errors::make(3, s.begin)); }
+    return cells::unpack(s.value,s.begin);
 }

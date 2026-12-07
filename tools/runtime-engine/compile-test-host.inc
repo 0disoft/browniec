@@ -289,8 +289,8 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
-    if(phase>=95 && phase<=104) {
-        static const uint8_t phases[]={98,105,114,125,148,150,151,152,155,162};
+    if(phase>=95 && phase<=107) {
+        static const uint8_t phases[]={98,105,114,125,148,150,151,152,155,162,189,184,184};
         const uint8_t operand_phase=phases[phase-95];
         const int returning=candidate->f_4.f_2==20 && candidate->f_4.f_15.f_12==2;
         const uintptr_t used=candidate->f_4.f_15.f_3.f_4;

@@ -38,7 +38,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref locals::Table name
     if(phase==0){if(w.depth>32){return .err(errors::make(4,w.start.begin));}
         if(s.kind==45 || s.kind==33 || s.kind==126){return finish(w,2);}
         if(s.kind==40){w.group=true;w.phase=10;return .ok(false);}
-        if(w.native_projection && signatures.literals.enabled && word(source,ref s,b"text")){
+        if(w.native_projection && word(source,ref s,b"text")){
             next(w,7);return .ok(false);
         }
         if((s.kind!=2 && s.kind!=5) || locals::reserved(source[s.begin..s.end])){return finish(w,0);}
@@ -46,7 +46,9 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref locals::Table name
     if(phase==7){if(s.kind!=58){w.phase=11;return .ok(false);}next(w,8);return .ok(false);}
     if(phase==8){if(s.kind!=58){return .err(errors::make(2,s.begin));}next(w,9);return .ok(false);}
     if(phase==9){
-        let u8 lane=if(word(source,ref s,b"bytes")){16}else if(word(source,ref s,b"equal")){17}else{0};
+        let u8 lane=if(word(source,ref s,b"valid_utf8")){18}
+            else if(signatures.literals.enabled && word(source,ref s,b"bytes")){16}
+            else if(signatures.literals.enabled && word(source,ref s,b"equal")){17}else{0};
         return finish(w,lane);
     }
     if(phase==10){if(s.kind==40){if(w.groups>=32){return .err(errors::make(4,s.begin));}w.groups+=1;next(w,10);return .ok(false);}

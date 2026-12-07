@@ -16,12 +16,12 @@ pub struct Frame { usize at; usize depth; usize groups; usize left; usize bindin
     usize start; usize count; usize length; usize row; usize list_start; usize inner;
     usize value; usize child_depth; u8 expected; u8 element; u8 phase; u8 request;
     bool literal; bool repeated; bool owned; bool done; bool terminated; bool mutable; usize argument_length; bool borrowed;
-    bool tail; usize destination; }
+    bool tail; usize destination; bool predicate; }
 pub fn Frame begin(usize at,usize depth,usize groups,u8 expected,bool literal,usize binding,usize start){
     return Frame{.at=at,.depth=depth,.groups=groups,.left=0,.binding=binding,.id=16,.start=start,.count=0,.length=0,.row=0,
         .list_start=0,.inner=at,.value=0,.child_depth=depth+groups+1,.expected=expected,.element=expected,.phase=0,.request=0,
         .literal=literal,.repeated=false,.owned=literal,.done=false,.terminated=false,.mutable=false,.argument_length=0,.borrowed=false,
-        .tail=false,.destination=16};}
+        .tail=false,.destination=16,.predicate=false};}
 pub fn Frame declaration(usize at,usize depth,usize groups,bool repeated,bool mutable){
     var Frame f=begin(at,depth,groups,0,true,64,0);
     f.terminated=true;f.mutable=mutable;f.child_depth=depth+groups;
@@ -51,6 +51,13 @@ pub fn Frame temporary(usize at,usize depth,u8 encoded,usize start){
     var Frame f=argument(at,depth,0,encoded&127,0,start);
     f.borrowed=true;
     f.mutable=(encoded&128)!=0;
+    return f;
+}
+pub fn Frame predicate_literal(usize at,usize depth,usize start){
+    var Frame f=begin(at,depth,0,10,true,64,start);
+    f.child_depth=depth;
+    f.phase=1;
+    f.predicate=true;
     return f;
 }
 pub fn Frame conditional_tail(usize at,usize depth,usize groups,u8 element,usize length,bool mutable,usize destination){
@@ -118,6 +125,7 @@ pub fn Result<bool,errors::Error> advance_limited(ref u8[] source,ref lexer::Sta
     if(f.phase==21){if(f.id>=16 || f.id>=p.arrays.count || p.array_functions[f.id] as usize!=names.function){return .err(errors::make(3,f.at));}f.phase=22;return .ok(false);}
     if(f.phase==22){
         if(f.left!=0){f.left-=1;return take(s,f,41,22);}
+        if(f.predicate){f.phase=33;return .ok(false);}
         if(f.tail){if(s.kind!=125){return .err(errors::make(2,s.begin));}f.phase=33;return .ok(false);}
         if(f.terminated){
             if(f.repeated && f.groups==0){f.phase=33;return .ok(false);}
