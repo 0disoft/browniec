@@ -249,6 +249,7 @@ def main():
         contract.check_project_source_limit(exe, folder)
         contract.check_capabilities(exe, folder, linux_configured_isolation=args.configured_isolation)
         contract.check_option_preflight(exe, folder)
+        contract.check_test_project(exe, folder)
         reject_unsafe_paths(exe, folder)
         worker_lifecycle(exe, folder)
         configured_output(exe, folder)

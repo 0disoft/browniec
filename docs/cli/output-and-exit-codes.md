@@ -8,7 +8,7 @@
 | Code | Meaning |
 | --- | --- |
 | 0 | Normal check, inspection or run completion, including a nonzero guest i32 |
-| 1 | A `test-i32` row returned a value different from its expected i32 |
+| 1 | A `test-i32` or `test-project` row differed from its expected result |
 | 2 | Command or configuration shape error |
 | 3 | Source syntax, type, Flow, or compile-limit failure |
 | 4 | Policy, grant, entry, or host-binding rejection |

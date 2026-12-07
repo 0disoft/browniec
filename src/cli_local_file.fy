@@ -29,7 +29,12 @@ pub fn Result<File,errors::Error> open(usize argument,usize limit,u8 limit_kind)
     let usize length=switch(process::arg(argument,ref mut path)){
         case .ok(v):{v}case .err(_):{return .err(errors::absent(9,0));}
     };
-    let ref u8[] name=ref path[..length];
+    return open_path(ref path[..length],limit,limit_kind);
+}
+
+@effects(filesystem)
+pub fn Result<File,errors::Error> open_path(ref u8[] name,usize limit,u8 limit_kind){
+    let usize length=name.len;
     var u32 status=0;
     let ptr mut void address=unsafe{bc_cli_read_input(name as ptr u8,length,limit,ref mut status as ptr mut u32)};
     return adopt(address,status,limit_kind);

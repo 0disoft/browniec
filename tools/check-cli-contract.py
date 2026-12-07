@@ -1420,6 +1420,69 @@ def inspect_json(exe, source, *options, exit_code=0, schema='browniec.limits/v1'
     return obj
 
 
+def check_test_project(exe, folder):
+    project = folder / 'batch'
+    shutil.copytree(CONFIGURED, project)
+    fixture = folder / 'cases.tsv'
+    payload = folder / 'payload data.bin'
+    payload.write_bytes(b'A\x00\xff')
+    (folder / 'empty.bin').write_bytes(b'')
+    (project / 'app.brc').write_bytes(
+        b'module app; pub fn i32 transform(ref u8[] data){'
+        b'output::emit(ref data); return 77/(data[0] as i32);}'
+    )
+    args = ['test-project', project / 'project.json', fixture,
+            '--policy', project / 'policy.json', '--run', project / 'run.json']
+    fixture.write_bytes(b'file:payload data.bin\treturn\t1\t4100ff\r\n'
+                        b'file:empty.bin\terror\tbounds\n'
+                        b'stdin\treturn\t1\t4100ff')
+    result = invoke(exe, args, 0, cwd=folder, input_bytes=payload.read_bytes())
+    assert not result.stdout and result.stderr == b'test-project: 3 cases passed\n', result
+
+    for row, message in (
+        (b'file:payload data.bin\treturn\t3', b'expected return 3, got return 1'),
+        (b'file:payload data.bin\terror\tbounds', b'expected error bounds, got return 1'),
+        (b'file:empty.bin\treturn\t1', b'expected return 1, got error bounds'),
+        (b'file:payload data.bin\treturn\t1\t4110ff', b'output differs at byte 1'),
+        (b'file:payload data.bin\treturn\t1\t4100', b'output differs at byte 2'),
+    ):
+        fixture.write_bytes(b'file:empty.bin\terror\tbounds\n' + row +
+                            b'\nfile:must-not-open.bin\treturn\t1\n')
+        result = invoke(exe, args, 1, cwd=folder)
+        assert not result.stdout and result.stderr == b'test-project: row 2: ' + message + b'\n', result
+
+    fixture.write_bytes(b'file:missing.bin\terror\tinput_io\n')
+    result = invoke(exe, args, 7, cwd=folder)
+    assert b'test-project: row 1:' in result.stderr and b'input_io' in result.stderr, result
+
+    for content, number in (
+        (b'stdin\treturn\t1\nstdin\treturn\t1', 2),
+        (b'none\treturn\t2147483648', 1),
+        (b'none\treturn\t0\tAa', 1),
+        (b'none\terror\tunknown', 1),
+        (b'none\terror\tbounds\t', 1),
+        (b'none\treturn\t0\n' * 65, 65),
+    ):
+        fixture.write_bytes(content)
+        result = invoke(exe, [args[0], 'unopened.json', *args[2:]], 2, cwd=folder)
+        assert not result.stdout and f'test-project: row {number}:'.encode() in result.stderr, result
+    fixture.write_bytes(b'x' * 65537)
+    invoke(exe, args, 2, cwd=folder)
+    invoke(exe, [*args[:3], '--catalog', 'missing'], 2, cwd=folder)
+
+    _, host_args = make_host_project(folder / 'batch-host', bounded_transport=True)
+    host = ['test-project', host_args[2], fixture, *host_args[3:]]
+    fixture.write_bytes(b'none\treturn\t77\t\n' * 64)
+    result = invoke(exe, host, 0, cwd=folder)
+    assert not result.stdout and result.stderr == b'test-project: 64 cases passed\n', result
+    replies = host[-1]
+    replies.write_text(json.dumps(json.loads(replies.read_bytes()) | {'replies': []}), encoding='utf-8')
+    fixture.write_bytes(b'none\terror\tunavailable\n')
+    result = invoke(exe, host, 0, cwd=folder)
+    assert not result.stdout and result.stderr == b'test-project: 1 cases passed\n', result
+    print('PASS: project batches, binary file and stdin, fresh host instances, limits and first mismatch')
+
+
 def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     windows = os.name == 'nt'
     report = invoke(exe, ['inspect', '--capabilities', '--json'], 0, cwd=folder)
@@ -1438,6 +1501,9 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     }, report
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
+    assert (b'--host-adapter' in help_text.stdout) == windows, help_text
+    assert (b'browniec check SOURCE --isolated' in help_text.stdout) == windows, help_text
+    assert (b'browniec run SOURCE --isolated (--input FILE|--stdin)' in help_text.stdout) != windows, help_text
 
     # The new invocation needs neither a path nor a project. The same token
     # remains a source filename when the original IR grammar is selected.
@@ -1720,6 +1786,7 @@ def main():
         check_unframe_example(exe, Path(temp))
         check_capabilities(exe, Path(temp))
         check_option_preflight(exe, Path(temp))
+        check_test_project(exe, Path(temp))
         check_inspection_limits(exe, Path(temp))
         check_diagnostic(exe, source_zero, 3, 'lexical',
                          {'kind': 'source_byte', 'offset': 0}, b'browniec: lexical at byte 0')

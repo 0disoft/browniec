@@ -28,7 +28,7 @@ pub fn Result<input::Snapshot,errors::Error> read_with_limit(Selection selection
     return snapshot(files::view(ref file),limit);
 }
 
-fn Result<input::Snapshot,errors::Error> snapshot(ref u8[] data,usize limit){
+pub fn Result<input::Snapshot,errors::Error> snapshot(ref u8[] data,usize limit){
     // Host acquisition is outside guest Fuel. The VM charges its input work.
     var usize fuel=0;
     return switch(input::snapshot(data,limit,0,ref mut fuel)){

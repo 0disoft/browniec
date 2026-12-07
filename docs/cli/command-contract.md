@@ -16,6 +16,7 @@
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
+| browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows, two local catalog files, no guest or host execution |
 | browniec check --project FILE | Check an explicit source map and its named entry | Windows and Linux AMD64, zero-argument i32 entry, empty requirements |
@@ -104,6 +105,39 @@ Ordinary check/run use zero-argument i32
 With explicit guest input, `run SOURCE` selects the public shared-byte `main`
 entry in `module main`. On Linux, ordinary source and project input runs use a
 trusted child process. See [Linux worker behavior](configuration.md#linux-amd64-input-worker).
+
+## Configured project tests
+
+Run `browniec test-project PROJECT CASES --policy POLICY --run RUN` against a
+configured project. Supply `--catalog CATALOG --host-replies RESPONSES` together
+for a catalog-backed project. The normal policy, run configuration, project
+loader and catalog hash checks apply. The command runs locally and uses
+recorded replies for host calls.
+
+`CASES` is a UTF-8 file of 1–64 tab-separated rows with a 65,536-byte maximum.
+Use LF or CRLF, with no header or blank rows. Each row starts with `none`,
+`file:PATH`, or `stdin`. Relative payload paths use the invoking directory as
+their base. Only one row may consume stdin. The remaining two required
+fields are `return` and a signed decimal i32, or `error` and the diagnostic
+kind used by the CLI. A `return` row can add one field of lowercase hex bytes
+to compare exact emitted output. An omitted field skips output comparison.
+An empty field expects zero bytes.
+
+For example, these rows use tabs between fields.
+
+```text
+file:payload.bin	return	77	00ff
+stdin	return	77
+file:empty.bin	error	bounds
+```
+
+The command validates all rows, compiles once and uses a fresh instance with
+the configured limits for each row. It reports the first mismatch with its
+1-based row and, for byte output, the first differing byte offset starting at
+zero. Input acquisition, compilation and setup failures use the existing
+CLI error exit codes. A mismatch exits 1, and a passing batch exits 0 and
+reports the number of cases on stderr. Guest output stays in memory for
+comparison.
 
 ## Execution rules
 

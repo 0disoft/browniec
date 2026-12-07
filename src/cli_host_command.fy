@@ -91,7 +91,7 @@ fn i32 execute_project(render::Format format,bool running,ref mut engine::Engine
 }
 
 @effects(console)
-fn i32 project_failure(render::Format format,bool running,ref manifest::Project project,ref anchored::Root root,
+pub fn i32 project_failure(render::Format format,bool running,ref manifest::Project project,ref anchored::Root root,
     engine::Error failure_info){
     let errors::Error problem=if(failure_info.status==1){errors::absent(9,0)}else{engine_error(failure_info,true)};
     return located_failure(format,running,root,manifest::count(project),problem,failure_info.diagnostic.at);
@@ -156,7 +156,7 @@ fn Result<Option<engine::Output>,errors::Error> run_selected(ref mut engine::Eng
     if(unsafe{bc_cli_enable_cancel()}==0){return .err(errors::absent(5,0));}
     let usize instance=prepare_guest(owner,program,run,selection)?;
     var errors::Error problem=errors::absent(0,0);
-    let Option<engine::Output> publish=switch(complete(owner,instance,responses,executable)){
+    let Option<engine::Output> publish=switch(complete(owner,instance,responses,executable,true)){
         case .ok(v):{*value=v;switch(detach_output(owner,instance,emits)){
             case .ok(output):{output}case .err(e):{problem=e;.none}
         }}
@@ -192,13 +192,13 @@ fn Result<usize,errors::Error> prepare_guest(ref mut engine::Engine owner,usize 
     };
 }
 
-fn Result<i64,diagnostics::Error> complete(ref mut engine::Engine owner,usize instance,
-    Option<ref replies::Replies> responses,Option<ref adapters::Route> executable){
+pub fn Result<i64,diagnostics::Error> complete(ref mut engine::Engine owner,usize instance,
+    Option<ref replies::Replies> responses,Option<ref adapters::Route> executable,bool host){
     while(true){
-        let engine::Event event=switch(next(owner,instance,responses,executable)){
+        let engine::Event event=switch(if(host){next(owner,instance,responses,executable)}else{step(owner,instance)}){
             case .ok(v):{v}case .err(e):{return .err(diagnostics::absent(e));}
         };
-        if(event.kind==0){continue;}
+        if(event.kind==0 || (!host && event.kind==4)){continue;}
         if(event.kind==1){return .ok(event.value);}
         if(event.kind==3){return .err(diagnostics::absent(errors::absent(errors::cancelled_kind(),0)));}
         if(event.diagnostic.code.kind!=0){return .err(event.diagnostic);}
@@ -242,7 +242,7 @@ fn Result<engine::Event,errors::Error> step(ref mut engine::Engine owner,usize i
     return switch(action){case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,false))}};
 }
 
-fn errors::Error engine_error(engine::Error problem,bool compiling){
+pub fn errors::Error engine_error(engine::Error problem,bool compiling){
     if(problem.diagnostic.code.kind!=0){return problem.diagnostic.code;}
     return status_error(problem.status,compiling);
 }

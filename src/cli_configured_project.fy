@@ -205,7 +205,7 @@ fn i32 complete_isolated(render::Format format,Selection selected,ref manifest::
     return render::project_failure(format,true,outcome.value.error,ref snapshot,outcome.span,8);
 }
 
-fn usize input_ceiling(limits::RunLimits bounds){
+pub fn usize input_ceiling(limits::RunLimits bounds){
     let usize hard=input::hard_limit();
     let usize configured=if(bounds.input_bytes<bounds.memory_bytes){bounds.input_bytes}else{bounds.memory_bytes};
     return if(configured<hard){configured}else{hard};
@@ -278,7 +278,7 @@ fn bool dispose(ref mut engine::Engine owner,usize program,usize instance){
         engine::destroy(owner).is_ok;
 }
 
-fn errors::Error engine_error(engine::Error error,bool compiling,u8 profile){
+pub fn errors::Error engine_error(engine::Error error,bool compiling,u8 profile){
     if(error.diagnostic.code.kind!=0){return error.diagnostic.code;}
     if(error.status==5){return errors::absent(11,0);}
     if(error.status==6){return errors::absent(15,0);}
@@ -294,7 +294,7 @@ fn i32 failure(render::Format format,bool run,errors::Error error,u8 profile){
 }
 
 @effects(console)
-fn i32 project_failure(render::Format format,bool run,ref manifest::Project project,ref anchored::Root root,
+pub fn i32 project_failure(render::Format format,bool run,ref manifest::Project project,ref anchored::Root root,
     errors::Error error,sources::Span span,u8 profile){
     if(span.source>=manifest::count(project) || error.location!=0){return failure(format,run,error,profile);}
     let sources::Snapshot snapshot=switch(anchored::copy_collected(
