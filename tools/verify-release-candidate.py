@@ -11,9 +11,8 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-import tomllib
 
-from cli_package import CHECKSUMS, LEGAL_FILES, require_digest, sha256
+from cli_package import CHECKSUMS, LEGAL_FILES, release_identity_from_files, require_digest, sha256
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -44,14 +43,16 @@ def read_snapshots(directory, names):
 
 
 def check_candidate(directory, work, commit):
-    pin = json.loads(source_file(commit, "toolchain.json"))
-    manifest = tomllib.loads(source_file(commit, "fairy.toml").decode("utf-8"))
-    version = manifest["package"]["version"]
-    lock = sha256(source_file(commit, "fairy.lock"))
+    inputs = {name: source_file(commit, name) for name in ("toolchain.json", "fairy.toml", "fairy.lock")}
     legal = {name: source_file(commit, name) for name in LEGAL_FILES}
-    names = {system: (f"browniec-{version}-{system}-amd64-{commit[:8]}.zip",
-                      f"browniec-{version}-{system}-amd64-sdk.{extension}")
-             for system, extension in (("windows", "zip"), ("linux", "tar.gz"))}
+    identities = {}
+    names = {}
+    for system, extension in (("windows", "zip"), ("linux", "tar.gz")):
+        identity = release_identity_from_files(inputs.__getitem__, commit, f"{system}/amd64")
+        identities[system] = identity
+        version = identity["version"]
+        names[system] = (f"browniec-{version}-{system}-amd64-{commit[:8]}.zip",
+                         f"browniec-{version}-{system}-amd64-sdk.{extension}")
     snapshots = read_snapshots(directory, {name for pair in names.values() for name in pair})
 
     for system, (cli_name, sdk_name) in names.items():
@@ -69,11 +70,8 @@ def check_candidate(directory, work, commit):
             sdk_files = linux.read_verified(snapshots[sdk_name])
             sdk_info = json.loads(sdk_files[linux.RECEIPT])["release"]
             sdk_legal = {name: sdk_files[name] for name in LEGAL_FILES}
-        identity = {"version": version, "commit": commit, "target": target, "lockSha256": lock,
-                    "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},
-                    "sdk": pin["sdk"]}
         for metadata in (info, sdk_info):
-            if any(metadata.get(key) != value for key, value in identity.items()):
+            if any(metadata.get(key) != value for key, value in identities[system].items()):
                 raise ValueError(f"{target} archive does not match the expected release source")
         if sdk_legal != legal or any(files.get(name) != data for name, data in legal.items()):
             raise ValueError(f"{target} archive carries different licensing text")

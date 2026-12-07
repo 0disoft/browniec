@@ -1,5 +1,6 @@
 """Archive and process helpers shared by the native CLI packaging tools."""
 
+from collections.abc import Callable
 import ctypes
 import errno
 import hashlib
@@ -43,12 +44,16 @@ def json_bytes(value):
 
 
 def release_identity(source, commit, target):
-    pin = json.loads((source / "toolchain.json").read_bytes())
+    return release_identity_from_files(lambda name: (source / name).read_bytes(), commit, target)
+
+
+def release_identity_from_files(read: Callable[[str], bytes], commit: str, target: str):
+    pin = json.loads(read("toolchain.json"))
     return {
         "commit": commit,
-        "version": tomllib.loads((source / "fairy.toml").read_text(encoding="utf-8"))["package"]["version"],
+        "version": tomllib.loads(read("fairy.toml").decode("utf-8"))["package"]["version"],
         "target": target,
-        "lockSha256": sha256((source / "fairy.lock").read_bytes()),
+        "lockSha256": sha256(read("fairy.lock")),
         "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},
         "sdk": pin["sdk"],
     }
