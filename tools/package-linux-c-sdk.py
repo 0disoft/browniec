@@ -12,7 +12,7 @@ import struct
 import tarfile
 from tempfile import TemporaryDirectory
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums,
+from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, publish_archive,
                          require_digest, require_identity, sha256)
 
 
@@ -131,13 +131,7 @@ def main():
     destination = args.verify or args.output
     if args.sdk:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        stream = destination.open("xb")
-        try:
-            with stream:
-                stream.write(snapshot)
-        except BaseException:
-            destination.unlink(missing_ok=True)
-            raise
+        publish_archive(destination, snapshot)
     print(f"{sha256(snapshot)}  {destination}")
 
 

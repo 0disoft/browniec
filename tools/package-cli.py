@@ -12,7 +12,7 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, checksums, json_bytes, release_identity,
+from cli_package import (CHECKSUMS, LEGAL_FILES, checksums, json_bytes, publish_archive, release_identity,
                          require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
 
 
@@ -177,13 +177,7 @@ def main():
             output.mkdir(parents=True, exist_ok=True)
             name = f"browniec-{info['version']}-{system}-amd64-{info['commit'][:8]}.zip"
             archive = output / name
-            stream = archive.open("xb")
-            try:
-                with stream:
-                    stream.write(snapshot)
-            except BaseException:
-                archive.unlink(missing_ok=True)
-                raise
+            publish_archive(archive, snapshot)
         else:
             archive = args.verify
     print("PASS: installed CLI answer, ledger file and stdin, and shipping-rule batch", file=sys.stderr)

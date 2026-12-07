@@ -1,5 +1,7 @@
 """Archive and process helpers shared by the native CLI packaging tools."""
 
+import ctypes
+import errno
 import hashlib
 import json
 import os
@@ -7,6 +9,7 @@ from pathlib import Path
 import re
 import struct
 import subprocess
+from tempfile import TemporaryDirectory
 import tomllib
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
@@ -86,6 +89,30 @@ def write_archive(archive, files, executable=None):
                 member.create_system = 3
                 member.external_attr = 0o100755 << 16
             bundle.writestr(member, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+
+
+def publish_archive(destination: Path, snapshot: bytes) -> None:
+    with TemporaryDirectory(prefix=".browniec-archive-", dir=destination.parent) as temporary:
+        staged = Path(temporary) / destination.name
+        staged.write_bytes(snapshot)
+        if os.name == "nt":
+            staged.rename(destination)
+            return
+
+        # Linux rename() can replace an existing candidate. Use the no-replace
+        # operation when available, including on filesystems without hard links.
+        rename = getattr(ctypes.CDLL(None, use_errno=True), "renameat2", None)
+        if rename is not None:
+            rename.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint)
+            rename.restype = ctypes.c_int
+            current_directory, no_replace = -100, 1  # AT_FDCWD, RENAME_NOREPLACE
+            if rename(current_directory, os.fsencode(staged),
+                      current_directory, os.fsencode(destination), no_replace) == 0:
+                return
+            error = ctypes.get_errno()
+            if error not in (errno.ENOSYS, errno.EINVAL, errno.EOPNOTSUPP):
+                raise OSError(error, os.strerror(error), destination)
+        os.link(staged, destination)
 
 
 def runtime_environment(directory):
