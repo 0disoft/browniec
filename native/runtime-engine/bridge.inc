@@ -135,7 +135,7 @@ uint32_t bc_runtime_engine_begin_compile_proof(void *raw,uint32_t input){
      sizeof(bc_compile_proof),_Alignof(bc_compile_proof));
  if(status)return 2;
  bc_compile_proof *proof=work->f_9.f_0;
- memset(proof,0,sizeof(*proof));
+ /* The Fairy seed initializes every proof field before the vector becomes live. */
  B53(proof,input!=0,work->f_2!=0);
  work->f_9.f_3=1;
  return 0;
@@ -174,7 +174,6 @@ uint32_t bc_runtime_engine_begin_output_proof(void *raw,uint32_t input){
      sizeof(bc_compile_output_proof),_Alignof(bc_compile_output_proof));
  if(status)return 2;
  bc_compile_output_proof *proof=work->f_11.f_0;
- memset(proof,0,sizeof(*proof));
  B60(&proof->f_0,&proof->f_1,input!=0);
  work->f_11.f_3=1;
  return 0;
@@ -352,15 +351,24 @@ void bc_runtime_engine_exchange_compile_output(void *staging,void *outgoing){
  *source=*target;
  *target=previous;
 }
-uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,uint32_t references){
+#define BC_COMPILE_CANDIDATE_CLEAR_BYTES 4096
+uint32_t bc_runtime_engine_reserve_compile_candidate(void *raw,uintptr_t entry,uint32_t references,uintptr_t *cleared){
  bc_compile_candidates *storage=raw;
  const size_t size=sizeof(bc_compile_candidate),align=_Alignof(bc_compile_candidate);
- if(storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 ||
-     storage->f_4!=size || storage->f_5!=align)return 4;
- const uint32_t status=reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
- if(status)return status;
+ if(storage->f_3 || storage->f_4!=size || storage->f_5!=align || *cleared>size)return 4;
+ if(!storage->f_0){
+  if(storage->f_1 || storage->f_2 || *cleared)return 4;
+  const uint32_t status=reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+  if(status)return status;
+ }else if(storage->f_1!=size || storage->f_2!=align){return 4;}
  bc_compile_candidate *work=storage->f_0;
- memset(work,0,size);
+ if(*cleared<size){
+  const size_t remaining=size-*cleared;
+  const size_t length=remaining<BC_COMPILE_CANDIDATE_CLEAR_BYTES?remaining:BC_COMPILE_CANDIDATE_CLEAR_BYTES;
+  memset((unsigned char *)work+*cleared,0,length);
+  *cleared+=length;
+  return 0;
+ }
  /* These descriptors start empty. Their element types are pinned by the
     reviewed transport. Publication follows complete Fairy field seeding. */
  #define BC_INIT_CANDIDATE_VEC(field,element) \
@@ -382,11 +390,11 @@ uintptr_t bc_runtime_engine_compile_candidate_width(void){return sizeof(bc_compi
 void bc_runtime_engine_dispose_compile_candidate(void *raw){
  bc_compile_candidates *candidate=raw;
  if(!candidate->f_0)return;
- if(candidate->f_3!=1 || candidate->f_1!=sizeof(bc_compile_candidate) ||
+ if(candidate->f_3>1 || candidate->f_1!=sizeof(bc_compile_candidate) ||
      candidate->f_2!=_Alignof(bc_compile_candidate))abort();
  bc_compile_candidate *work=candidate->f_0;
  struct fy_std_system_heap_block_v0 block={work,candidate->f_1,candidate->f_2};
- B47(work->f_9,work->f_10,work->f_11,work->f_12,work->f_13,work->f_21);
+ if(candidate->f_3==1)B47(work->f_9,work->f_10,work->f_11,work->f_12,work->f_13,work->f_21);
  if(fy_std_system_heap_deallocate_v0(&block))abort();
  candidate->f_0=NULL;
  candidate->f_1=0;

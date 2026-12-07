@@ -87,6 +87,7 @@ struct CompileWork {
     output_programs::ExecutionPlan output_plan;
     output_ir::Reachability reachability;
     usize retained_bytes; usize retained_copy; images::FreezeWork freeze;
+    usize candidate_cleared;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -294,7 +295,7 @@ fn CompileWork empty_compile(usize next){
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
         .image=compile_types::image_work(),.list=lists::requirement_work(),.place=places::requirement_work(),
         .output_plan=output_programs::empty_plan(),.reachability=output_ir::reachability(),
-        .retained_bytes=0,.retained_copy=0,.freeze=images::freeze_work()};
+        .retained_bytes=0,.retained_copy=0,.freeze=images::freeze_work(),.candidate_cleared=0};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2027,15 +2028,21 @@ fn u32 stop_compile(ref mut Meta m,ref mut CompileWork job,ref mut vec::Vec<entr
     job.failure=failure;
     return 0;
 }
-fn u32 allocate_compile_candidate(ref mut Meta m,ref mut CompileWork job,usize selected,bool references,
+fn u32 initialize_compile_candidate(ref mut Meta m,ref mut CompileWork job,usize selected,bool references,
     ref mut vec::Vec<programs::Lowered> candidate){
-    let usize bytes=unsafe{compile_candidate_width_raw()};
-    if(bytes==0){return 7;}
-    if(!memory::prepare_compile(ref mut m.programs,bytes).is_ok){return 8;}
-    if(!programs::start_lowered(candidate,selected,references).is_ok){return 6;}
-    assert(vec::capacity<programs::Lowered>(candidate)==1);
-    assert(memory::hold_compile_candidate(ref mut m.programs,bytes).is_ok);
-    job.source_bytes+=bytes;
+    let bool reserving=vec::capacity<programs::Lowered>(candidate)==0;
+    let usize bytes=if(reserving){unsafe{compile_candidate_width_raw()}}else{0};
+    if(reserving){
+        if(bytes==0){return 7;}
+        if(!memory::prepare_compile(ref mut m.programs,bytes).is_ok){return 8;}
+    }
+    if(!programs::advance_lowered_storage(candidate,selected,references,ref mut job.candidate_cleared)){return 6;}
+    if(reserving){
+        assert(vec::capacity<programs::Lowered>(candidate)==1);
+        assert(memory::hold_compile_candidate(ref mut m.programs,bytes).is_ok);
+        job.source_bytes+=bytes;
+    }
+    job.batches+=1;
     return 0;
 }
 fn u32 advance_compile_literals_inner(ref mut Meta m,ref modules::Index index,ref source_work::State source,
@@ -2049,8 +2056,10 @@ fn u32 advance_compile_literals_inner(ref mut Meta m,ref modules::Index index,re
 fn u32 lower_compile_metadata(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     usize selected,bool references,ref mut vec::Vec<programs::Lowered> candidate){
     if(vec::len<programs::Lowered>(candidate)==0){
-        let u32 status=allocate_compile_candidate(m,job,selected,references,candidate);
+        let u32 status=initialize_compile_candidate(m,job,selected,references,candidate);
         if(status!=0){return failed(m,status);}
+        if(clock::expired(job.deadline)){return compile_timed_out(m);}
+        return 0;
     }
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     let bool collecting_literals=references && !job.literals.done;

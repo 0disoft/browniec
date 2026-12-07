@@ -2107,11 +2107,14 @@ selected target proof after its staged leaf copy. The independent Program
 verifier checks the resulting IR.
 
 The native probe checks admission of at most one batch per body dispatch and
-measures SDK allocation requests. Synchronous body work remains in
-`complete_expression_operand`, including the fallback from captured argument
-dispatch to `array_argument`, `record_argument` and reference acquisition.
-Conditional-arm record writes also still call the synchronous shape checker
-in `aggregate_place_ir.fy`. These paths leave the body-wide bound open.
+measures SDK allocation requests. Conditional-arm record writes use
+`destination_place_work` and `destination_record_work` to resume selection and
+copy proofs without draining catalog validation. Named reference acquisition
+in the stepped Engine also uses its incremental lookup to reject invalid local
+operands. Synchronous body work remains in `complete_expression_operand`,
+including fallback calls to `array_argument`, `record_argument` and reference
+acquisition when source classification cannot select a continuation. These
+fallbacks leave the body-wide bound open.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
@@ -2124,10 +2127,10 @@ success, cancellation, deadline expiry and injected allocation failures.
 
 | Boundary | Source limits and operation |
 | --- | --- |
-| Select and begin | `runtime_engine.fy::begin_selected_compile` and `begin_selected_input_compile` move one preselected entry through a temporary vector into an already reserved entry slot. Only the native begin is counted by the probe. Project begin calls the source loader and index synchronously before the ticket exists. |
+| Select and begin | `runtime_engine.fy::begin_selected_compile` and `begin_selected_input_compile` move one preselected entry through a temporary vector into an already reserved entry slot. The native begin reads the entry's owned allocation size and reserves it in the ledger without copying source bytes. Only the native begin is counted by the probe. Project begin calls the source loader and index synchronously before the ticket exists. |
 | Observe and step entry | `observe_compile` checks ownership and reads one job and one status. A live step dispatches one phase. A terminal step returns the recorded status. |
-| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 can allocate and clear one candidate and also advance literal or signature collection. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. Some specialized operand paths still run a synchronous parser. |
-| Proof and literal image | Phase 2 allocates and clears one ordinary or output proof. Phase 7 can allocate one image vector and at most 4,096 payload bytes. Literal copy advances use at most 256 payload bytes in `static_image.fy::advance_freeze`. |
+| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 reserves a single candidate backing, clears at most 4,096 bytes per step, then seeds the typed fields on a separate step. Each initialization step advances the batch counter without spending compiler Fuel. Literal or signature collection starts after initialization. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. Some specialized operand paths still run a synchronous parser. |
+| Proof and literal image | Phase 2 allocates one ordinary or output proof and initializes its typed fields. Phase 7 can allocate one image vector and at most 4,096 payload bytes. Literal copy advances use at most 256 payload bytes in `static_image.fy::advance_freeze`. |
 | Policy quotas and execution preparation | `check_pending_project_image` first checks at most 16 IR functions. Type advances in `compile_type_budget.fy` visit up to 16 register rows, four array visits or comparisons, or eight view sites. Later phases walk list/place requirements, at most two scans of eight entry formals, call captures and reachability. |
 | Retention and publication | A retention allocation requests two vector backings at most. Phase 16 copies at most 1,024 bytes. Phase 17 seals fixed fields and can assign the full output preparation record. Phase 18 moves one Program into its reserved slot and releases compile scratch. The Program is visible only at successful completion. |
 | Cancel, expire and detach | The cleanup paths can release up to 40 SDK blocks. This includes one proof, two image blocks, two unpublished retention blocks, the conditional directory and up to 32 levels, one candidate, and one selected Index. Detach resets one fixed-size compile record. Neither operation requests SDK allocations. |
@@ -2159,6 +2162,20 @@ size in one body call. The first conditional level and its directory alone
 request at most 74,184 bytes. The measured body totals are workload evidence.
 The per-profile receipt is `build/runtime-engine/20261205T214119820330Z/receipt.json`.
 
+The Windows AMD64 comparison for the v0.12 work uses the same fixture and
+pinned Fairy C v0.9.0. The candidate allocation is 209,032 bytes before and
+after splitting initialization in the development run. After the change,
+the development and optimized profiles reported identical maxima below.
+The maximum explicit clear on phase 1 dropped from 209,032 to 4,096 bytes.
+The phase 2 allocation maximum is 52,320 bytes. Its explicit clear dropped
+to zero because the typed seed writes every proof field. Phase 16 still
+copies at most 1,024 bytes. The phase 17 typed C assignment of `Preparation`
+has a fixed 2,248-byte size in the reviewed layout and is outside the explicit
+copy counter. The native probe observed two successful
+cancellations with a partially initialized candidate. The lifecycle fixtures
+check the charged and live heap bytes after cancellation, timeout and publication.
+Local receipt: `build/runtime-engine/20261207T224650691270Z/receipt.json`.
+
 The 4,096 allowance prices metadata stages. It does not cap allocation,
 copying, or execution time for the entire dispatch. The receipt covers
 explicit bridge copies and clears, including failure and teardown paths.
@@ -2167,18 +2184,24 @@ and filesystem latency are outside these counters. A uniform caller budget
 requires resumable lowering for the remaining semantic children and separately
 budgeted source admission for project and host-backed compilation.
 
-The catalog-free C start path also needs its own bound. In
+The synchronous C ABI admits at most 16 named source rows, up to 4,096 total
+payload bytes and 4,096 identity bytes, subject to the Engine's lower policy
+limits for row count and payload. In
 [the C embedding bridge](../../tools/embed-preview/main.fy),
-`source_snapshot` admits every host row and calls `source_snapshot::freeze`
-before the compile function reaches the Engine. The plain entry path then calls
+`source_snapshot` copies admitted bytes into its owned builder and calls
+`source_snapshot::freeze` before the compile function reaches the Engine.
+The source and identity ceilings describe input, separate from the inline
+Snapshot assignment and scratch used while validating and freezing it. The plain entry path then calls
 `module_index::build`, `module_index::match_source_names`, and
 `entries::select_i32` synchronously. The configured entry path delegates to
 `runtime_engine::compile_preview_output`, which also builds its index before
 selecting an entry. The private `begin_compile` entry point receives an
-already selected entry, so its current probe cannot establish the cost of
-beginning a compile from C source rows. Measure byte ownership and admission
-separately from lowering. Any admission deferred across calls must own the
-bytes it reads, and cancellation must release the partial snapshot and index.
+already selected entry. Its current probe cannot establish the cost of
+beginning a compile from C source rows. Any admission deferred across calls
+must own the bytes it reads, and cancellation must release the partial
+snapshot and index. Cancellation while candidate initialization is incomplete
+frees the backing and refunds the charge without invoking typed cleanup for
+an unpublished candidate.
 
 A public proposal can then add an owner-thread compile ticket with
 begin/advance/observe/cancel/release operations. Advance accepts a caller

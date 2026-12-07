@@ -54,6 +54,20 @@ diagnostic and public-pin artifacts were byte-identical, with SHA-256
 The optimized cold build still depends on the host completing the full C
 compile and link within the public compiler's 60-second deadline.
 
+For the v0.12 Engine initialization work, the locked development CLI and
+the Linux C SDK passed on Ubuntu 26.04.1 WSL2 with Clang 21.1.8. Two cold
+optimized builds hit the same shared deadline in partitions 15 and 16.
+The isolated 180-second diagnostic compiler populated a fresh ccache with
+33 cacheable compiles. The pinned Fairy C v0.9.0 then built with 33 direct
+hits and used 1.67 seconds for C compilation and linking. Both optimized
+executables had SHA-256
+`ad5a7536dfdf40cdc36cea0183264a1d3936579a94e271045d0f46c626cff681`.
+The development and pinned optimized CLIs passed `verify-linux-cli.py
+--configured-isolation`, `verify-interactive-cli.py`, and the 19 legacy CLI
+comparisons against the released v0.10.0 executable. The development SDK
+preserved all 12 versioned exports and returned 77 in all four old and
+new host/library combinations.
+
 At Brownie C `3e402e17`, the pinned Fairy C `v0.1.0-preview.6` built an
 optimized CLI using Clang 21.1.8 on Ubuntu 26.04.1 WSL2
 (`6.18.58.1-microsoft-standard-WSL2`, glibc 2.43). The complete CLI

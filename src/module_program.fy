@@ -76,7 +76,7 @@ pub fn Result<Program,diagnostics::Error> compile_prepared_until(ref entries::En
     if(references){return finish_references(selected,ref builder,ref code,image_limit,plan,deadline);}
     return finish_legacy(selected,ref code.body,plan,deadline);
 }
-@link_name("bc_runtime_engine_reserve_compile_candidate") unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage,usize entry,u32 references);
+@link_name("bc_runtime_engine_reserve_compile_candidate") unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage,usize entry,u32 references,ptr mut usize cleared);
 fn void seed_lowered(ref mut candidate::Program code,ref mut images::Builder literals,
     ref mut signature_scan::State signatures,ref mut compiler::BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,ref mut body_work::State cursor,
@@ -90,12 +90,9 @@ fn void seed_lowered(ref mut candidate::Program code,ref mut images::Builder lit
     *flow=loops::empty();
     *cursor=body_work::begin(0,false);
 }
-pub fn Result<usize,diagnostics::Error> start_lowered(ref mut vec::Vec<Lowered> storage,usize entry,bool references){
-    assert(vec::len<Lowered>(storage)==0 && vec::capacity<Lowered>(storage)==0);
-    if(unsafe{reserve_candidate_raw(storage as ptr mut void,entry,if(references){1}else{0})}!=0){
-        return .err(diagnostics::absent(errors::make(15,0)));
-    }
-    return .ok(0);
+pub fn bool advance_lowered_storage(ref mut vec::Vec<Lowered> storage,usize entry,bool references,ref mut usize cleared){
+    assert(vec::len<Lowered>(storage)==0);
+    return unsafe{reserve_candidate_raw(storage as ptr mut void,entry,if(references){1}else{0},cleared as ptr mut usize)}==0;
 }
 
 pub fn bool signatures_done(ref Lowered lowered){return lowered.signatures.done;}

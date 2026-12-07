@@ -783,8 +783,10 @@ def main():
             need(set(phases) == set(range(22)), 'Unexpected compile call metrics')
             need(all(phases[i]['calls'] for i in (*range(3), *range(6, 22))),
                  'Compile call evidence must exercise every live phase and terminal operation')
-            need(phases[1]['clearedBytes'] == compile_metrics['candidateBytes'] and
-                 phases[2]['clearedBytes'] == compile_metrics['outputProofBytes'] and
+            need(phases[1]['clearedBytes'] == compile_metrics['candidateClearChunkBytes'] == 4096 and
+                 compile_metrics['candidateBytes'] > compile_metrics['candidateClearChunkBytes'] and
+                 compile_metrics['partialCandidateCancels'] > 0 and
+                 phases[2]['requestedBytes'] == compile_metrics['outputProofBytes'] and phases[2]['clearedBytes'] == 0 and
                  phases[16]['copiedBytes'] == 1024 and phases[18]['frees'] > 0 and phases[20]['frees'] > 0,
                  'Missing candidate initialization, copy, publication or cancellation evidence')
             need(phases[6]['clearedBytes'] == compile_metrics['conditionalLevelBytes'] and

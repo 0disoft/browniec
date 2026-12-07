@@ -22,6 +22,7 @@ static size_t conditional_projection_calls,conditional_projection_bytes;
 static size_t conditional_record_calls,conditional_record_bytes;
 static size_t unmetered_control_calls,unmetered_control_bytes;
 static size_t nested_statement_calls,nested_statement_bytes;
+static size_t partial_candidate_cancels;
 static bool compile_measuring,compile_scalar_condition,compile_unmetered_control,compile_nested_statement;
 static bool compile_conditional_projection,compile_conditional_record;
 
@@ -112,9 +113,9 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     size_t allocations=0,bytes=0,frees=COMPILE_MAX_FREES,cleared=0,copied=0;
     switch(phase){
     case 1:
-        allocations=1;bytes=cleared=sizeof(bc_compile_candidate);break;
+        allocations=1;bytes=sizeof(bc_compile_candidate);cleared=BC_COMPILE_CANDIDATE_CLEAR_BYTES;break;
     case 2:
-        allocations=1;bytes=cleared=output?sizeof(bc_compile_output_proof):sizeof(bc_compile_proof);break;
+        allocations=1;bytes=output?sizeof(bc_compile_output_proof):sizeof(bc_compile_proof);break;
     case 6: {
         /* Synchronous semantic children can allocate and drop scratch here.
          * Only explicit bridge initialization and copy sizes have bounds. */
@@ -153,30 +154,47 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
         compile_nested_statement=work->f_16.f_8 && work->f_16.f_4 && !parked;
     }
     const uintptr_t batches=job->f_4;
+    const bool initializing=phase==1 && e->f_11.f_3==0;
+    const uintptr_t candidate_cleared=job->f_22;
     begin_compile_measurement(phase==6?COMPILE_BANK_REQUEST_BYTES:0);
     uint32_t status=bc_unmeasured_step_compile(owner,id);
+    if(initializing && job->f_1==1){
+        const size_t remaining=sizeof(bc_compile_candidate)-candidate_cleared;
+        const size_t amount=remaining<BC_COMPILE_CANDIDATE_CLEAR_BYTES?remaining:BC_COMPILE_CANDIDATE_CLEAR_BYTES;
+        assert(job->f_4==batches+1 && job->f_2==0);
+        assert(job->f_22==candidate_cleared+amount && compile_cleared==amount);
+        assert((e->f_11.f_3==1)==(remaining==0));
+    }
     if(phase==6){assert(job->f_4>=batches && job->f_4-batches<=1);}
     if(compile_scalar_condition || compile_unmetered_control || compile_nested_statement){assert(job->f_2==0);}
     end_compile_measurement(phase,allocations,bytes,frees,cleared,copied);
     return status;
 }
 uint32_t bc_runtime_engine_end_compile(void *owner,uintptr_t id,uint32_t detach){
+    const bc_engine *e=owner;
+    const bool partial=!detach && e->f_11.f_0 && e->f_11.f_3==0;
     begin_compile_measurement(0);
     uint32_t status=bc_unmeasured_end_compile(owner,id,detach);
+    if(partial && !status){
+        assert(!e->f_11.f_0 && e->f_11.f_3==0);
+        partial_candidate_cancels++;
+    }
     end_compile_measurement(detach?COMPILE_DETACH:COMPILE_CANCEL,0,0,detach?0:COMPILE_MAX_FREES,0,0);
     return status;
 }
 static void bc_write_compile_bounds(void){
     FILE *out=fopen("compile-call-bounds.json","wb");
     assert(out);
-    assert(fprintf(out,"{\"candidateBytes\":%zu,\"proofBytes\":%zu,\"outputProofBytes\":%zu,"
+    assert(fprintf(out,"{\"candidateBytes\":%zu,\"candidateClearChunkBytes\":%zu,\"partialCandidateCancels\":%zu,"
+        "\"proofBytes\":%zu,\"outputProofBytes\":%zu,"
         "\"conditionalLevelBytes\":%zu,\"conditionalDirectoryBytes\":%zu,\"bankRequestBytes\":%zu,"
         "\"scalarConditionCalls\":%zu,\"scalarConditionRequestedBytes\":%zu,"
         "\"conditionalProjectionCalls\":%zu,\"conditionalProjectionRequestedBytes\":%zu,"
         "\"conditionalRecordCalls\":%zu,\"conditionalRecordRequestedBytes\":%zu,"
         "\"unmeteredControlCalls\":%zu,\"unmeteredControlRequestedBytes\":%zu,"
         "\"nestedStatementCalls\":%zu,\"nestedStatementRequestedBytes\":%zu,\"phases\":[",
-        sizeof(bc_compile_candidate),sizeof(bc_compile_proof),sizeof(bc_compile_output_proof),
+        sizeof(bc_compile_candidate),(size_t)BC_COMPILE_CANDIDATE_CLEAR_BYTES,partial_candidate_cancels,
+        sizeof(bc_compile_proof),sizeof(bc_compile_output_proof),
         sizeof(bc_compile_conditional_level),32*sizeof(bc_compile_conditional_slot),COMPILE_BANK_REQUEST_BYTES,
         scalar_condition_calls,scalar_condition_bytes,conditional_projection_calls,conditional_projection_bytes,
         conditional_record_calls,conditional_record_bytes,unmetered_control_calls,unmetered_control_bytes,
