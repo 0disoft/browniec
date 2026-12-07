@@ -9,11 +9,19 @@ import slice_result_bindings as loans;
 import slice_result_call_ir as calls;
 import call_capture_plan as capture_plans;
 
+// Keep full-width range and generation fields. Store the byte-sized fields in
+// parallel banks so each of the 256 retained rows avoids native tail padding.
+pub struct SavedCapture { slices::Ticket ticket; usize ends; }
+pub struct SavedView { owners::Token root; usize length; usize start; usize end; }
+
 // Invocation-private bindings. Result identities never enter scalar registers.
 // Calls and prepared tickets are linear receipts; this object must not escape.
 pub struct Frames {
-    runtime::Capture[256] captures; owners::View[256] views;
-    slices::Ticket[256] issued; slices::Ticket[512] before;
+    SavedCapture[256] captures; SavedView[256] views;
+    bool[256] close_capture; bool[256] drop_capture; u8[256] view_element;
+    slices::Ticket[256] issued;
+    // A before snapshot compares each descriptor only with its own slot.
+    usize[512] before_generation; usize[32] before_present;
     u8[256] tags; usize[32] arities; usize[32] selected;
     usize[32] depths; usize[32] remaining; bool[32] active;
     owners::Token[512] tokens; records::State records; loans::State loans;
@@ -34,10 +42,28 @@ pub fn bool has_saved_frame(usize live,usize words,usize registers,usize frame){
     return has_register_frame(registers,frame) && live==registers/128 && has_static_frame(live,words,frame);
 }
 pub fn slices::Ticket none(){return slices::Ticket{.slot=16,.generation=0};}
+fn SavedCapture save_capture(runtime::Capture capture){
+    return SavedCapture{.ticket=capture.ticket,.ends=capture.ends};
+}
+fn runtime::Capture load_capture(ref Frames bindings,usize index){
+    let ref SavedCapture capture=ref bindings.captures[index];
+    return runtime::Capture{.ticket=capture.ticket,.ends=capture.ends,
+        .close=bindings.close_capture[index],.drop=bindings.drop_capture[index]};
+}
+fn SavedView save_view(owners::View view){
+    return SavedView{.root=view.root,.length=view.length,.start=view.start,.end=view.end};
+}
+fn owners::View load_view(ref Frames bindings,usize index){
+    let ref SavedView view=ref bindings.views[index];
+    return owners::View{.root=view.root,.length=view.length,.start=view.start,.end=view.end,
+        .element=bindings.view_element[index]};
+}
 pub fn Frames empty(ref runtime::State state){
     let ref slices::Pool pool=ref state.runtime.pool;
-    return Frames{.captures=[runtime::capture(none(),false,false);256],
-        .views=[pool.slots[0].view;256],.issued=[none();256],.before=[none();512],
+    return Frames{.captures=[save_capture(runtime::capture(none(),false,false));256],
+        .views=[save_view(pool.slots[0].view);256],.close_capture=[false;256],.drop_capture=[false;256],
+        .view_element=[pool.slots[0].view.element;256],.issued=[none();256],.before_generation=[0;512],
+        .before_present=[0;32],
         .tags=[0;256],.arities=[0;32],.selected=[0;32],.depths=[0;32],.remaining=[0;32],.active=[false;32],
         .records=records::empty(),.loans=loans::empty(),.tokens=[owners::Token{.slot=0,.generation=0};512],.sites=[none();512],.results=[none();32],
         .functions=[16;32],.continuations=[0;32],.maps=[32;32],
@@ -46,14 +72,15 @@ pub fn Frames empty(ref runtime::State state){
 // Native Core storage already exists; initialize fields directly rather than
 // returning/copying a whole Frames value through nested native stack frames.
 pub fn void initialize(ref mut Frames bindings,ref runtime::State state){
-    let runtime::Capture capture=runtime::capture(none(),false,false);
-    let owners::View view=state.runtime.pool.slots[0].view;let slices::Ticket missing=none();
+    let SavedCapture capture=save_capture(runtime::capture(none(),false,false));
+    let SavedView view=save_view(state.runtime.pool.slots[0].view);let slices::Ticket missing=none();
     var usize i=0;while(i<256){bindings.captures[i]=capture;bindings.views[i]=view;
+        bindings.close_capture[i]=false;bindings.drop_capture[i]=false;bindings.view_element[i]=state.runtime.pool.slots[0].view.element;
         bindings.issued[i]=missing;bindings.tags[i]=0;i+=1;}
-    i=0;while(i<512){bindings.before[i]=missing;bindings.sites[i]=missing;
+    i=0;while(i<512){bindings.before_generation[i]=0;bindings.sites[i]=missing;
         bindings.tokens[i]=owners::Token{.slot=0,.generation=0};i+=1;}
     i=0;while(i<32){bindings.arities[i]=0;bindings.selected[i]=0;bindings.depths[i]=0;
-        bindings.remaining[i]=0;bindings.active[i]=false;bindings.results[i]=missing;
+        bindings.remaining[i]=0;bindings.active[i]=false;bindings.results[i]=missing;bindings.before_present[i]=0;
         bindings.functions[i]=16;bindings.continuations[i]=0;bindings.maps[i]=32;
         bindings.destinations[i]=128;bindings.identities[i]=128;bindings.prepared[i]=false;i+=1;}
     bindings.records=records::empty();bindings.loans=loans::empty();bindings.frame=0;
@@ -66,12 +93,13 @@ pub fn void initialize_binding_slot(ref mut Frames bindings,usize index){
 pub fn void initialize_chunk(ref mut Frames bindings,usize chunk){
     assert(chunk<17);let slices::Ticket missing=none();
     if(chunk<8){var usize i=chunk*32;let usize end=i+32;
-        let owners::View view=owners::View{.root=owners::Token{.slot=16,.generation=0},.element=0,.length=0,.start=0,.end=0};
-        while(i<end){bindings.captures[i]=runtime::capture(missing,false,false);
+        let SavedView view=SavedView{.root=owners::Token{.slot=16,.generation=0},.length=0,.start=0,.end=0};
+        let SavedCapture capture=save_capture(runtime::capture(missing,false,false));
+        while(i<end){bindings.captures[i]=capture;
             bindings.views[i]=view;bindings.issued[i]=missing;i+=1;}return;
     }
     if(chunk<16){var usize i=(chunk-8)*64;let usize end=i+64;
-        while(i<end){bindings.before[i]=missing;bindings.sites[i]=missing;i+=1;}return;
+        while(i<end){bindings.sites[i]=missing;i+=1;}return;
     }
     var usize i=0;while(i<32){bindings.results[i]=missing;bindings.functions[i]=16;
         bindings.maps[i]=32;bindings.destinations[i]=128;bindings.identities[i]=128;i+=1;}
@@ -92,10 +120,25 @@ pub fn Result<usize,errors::Error> push(ref ir::Program p,ref mut Frames binding
     runtime::Call call,usize function,usize destination,usize map,usize continuation){
     let usize child=can_push(p,bindings,call,function,destination,map,continuation)?;
     var usize argument=0;while(argument<8){
-        bindings.captures[child*8+argument]=call.captures[argument];bindings.views[child*8+argument]=call.views[argument];
-        bindings.issued[child*8+argument]=call.issued[argument];bindings.tags[child*8+argument]=call.contract.tags[argument];argument+=1;
+        let usize index=child*8+argument;
+        bindings.captures[index]=save_capture(call.captures[argument]);
+        bindings.close_capture[index]=call.captures[argument].close;
+        bindings.drop_capture[index]=call.captures[argument].drop;
+        bindings.views[index]=save_view(call.views[argument]);
+        bindings.view_element[index]=call.views[argument].element;
+        bindings.issued[index]=call.issued[argument];bindings.tags[index]=call.contract.tags[argument];argument+=1;
     }
-    argument=0;while(argument<16){bindings.before[child*16+argument]=call.before[argument];argument+=1;}
+    var usize present=0;
+    let usize one=1;
+    argument=0;
+    while(argument<16){
+        if(call.before[argument].slot==argument){
+            bindings.before_generation[child*16+argument]=call.before[argument].generation;
+            present|=one<<argument;
+        }
+        argument+=1;
+    }
+    bindings.before_present[child]=present;
     bindings.arities[child]=call.contract.arity;bindings.selected[child]=call.contract.selected;
     bindings.depths[child]=call.depth;bindings.remaining[child]=call.remaining;bindings.active[child]=true;
     bindings.functions[child]=function;
@@ -187,12 +230,18 @@ fn Result<usize,errors::Error> prepare_parent(ref mut Frames bindings,usize pare
 pub fn runtime::Call current(ref Frames bindings){
     let usize f=bindings.frame;
     var runtime::Call call=runtime::Call{.captures=[runtime::capture(none(),false,false);8],
-        .views=[bindings.views[f*8];8],.issued=[none();8],.before=[none();16],
+        .views=[load_view(bindings,f*8);8],.issued=[none();8],.before=[none();16],
         .contract=runtime::Contract{.tags=[0;8],.arity=bindings.arities[f],.selected=bindings.selected[f]},
         .depth=bindings.depths[f],.frame=f-1,.remaining=bindings.remaining[f],.active=bindings.active[f]};
-    var usize i=0;while(i<8){call.captures[i]=bindings.captures[f*8+i];call.views[i]=bindings.views[f*8+i];
+    var usize i=0;while(i<8){call.captures[i]=load_capture(bindings,f*8+i);call.views[i]=load_view(bindings,f*8+i);
         call.issued[i]=bindings.issued[f*8+i];call.contract.tags[i]=bindings.tags[f*8+i];i+=1;}
-    i=0;while(i<16){call.before[i]=bindings.before[f*16+i];i+=1;}return call;
+    let usize present=bindings.before_present[f];let usize one=1;
+    i=0;
+    while(i<16){
+        if((present&(one<<i))!=0){call.before[i]=slices::Ticket{.slot=i,.generation=bindings.before_generation[f*16+i]};}
+        i+=1;
+    }
+    return call;
 }
 
 // Ordinary scalar/array return has no prepared borrowed destination.

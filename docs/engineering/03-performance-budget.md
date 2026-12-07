@@ -616,3 +616,31 @@ inputs kept their return values and consumed 380,332 Fuel in both builds.
 This metric tracks Engine-accounted memory. Setup p95 varied across launches.
 Local reports are in `build/v030-final/reuse-parent.txt` and
 `build/v030-final/reuse-candidate.txt`.
+
+## Compact pending call receipts
+
+The [pending frame store](../../src/slice_result_frames.fy) groups the
+byte-sized capture and view fields in parallel arrays. A prior descriptor
+snapshot stores its generation and a presence bit because each lookup
+compares the descriptor with its own slot. The runtime reconstructs a full
+receipt at handoff. Generations and range bounds retain their native width.
+The Engine charges the same stride returned by the native bridge and keeps
+its existing preparation, allocation rollback and cleanup paths.
+
+On Windows AMD64 with MSVC 14.52, the [C ABI benchmark](../../tools/bench-embed-reuse.c)
+was compiled at `/O2` and linked to development DLLs. Each process ran 201
+Instances. Three runs of the 45-byte empty-input rule produced the same
+accounted peak within each build. A 176-byte rule with a call loop also ran
+at quanta 1 and 64.
+
+| Workload | Previous peak | Candidate peak | Reduction | Fuel in each build |
+| --- | ---: | ---: | ---: | ---: |
+| Empty-input scalar | 129,288 B | 123,656 B | 4.36% | 345,090 |
+| Function-call loop | 172,368 B | 166,736 B | 3.27% | 5,850,394 |
+
+Two additional alternating runs reproduced both empty-input peaks. Their
+setup p95 ranged from 304 to 308 microseconds for the previous build and
+308 to 360 for the candidate. These timings do not establish a setup speedup.
+The 30% reduction target remains open. The runtime still retains its fixed
+receipt banks. A future Program-derived allocation needs to size those
+banks and account for the resulting ownership and admission costs.

@@ -16,18 +16,24 @@ fn slices::Ticket opened(ref mut runtime::State state,ref mut u8[] data,bool exc
     state.runtime.pool=pool;state.runtime.owners=table;return result;
 }
 fn Result<usize,errors::Error> forwarding(ref u8[] source,bool exclusive){
-    var u8[16] data=[0;16];var runtime::State state=runtime::empty(16);
-    let slices::Ticket parent=opened(ref mut state,ref mut data,exclusive);
     let ir::Program unit=compiler::inspect_slice_result_ir(source)?;
+    return forward_compiled(ref unit,exclusive);
+}
+
+fn Result<usize,errors::Error> forward_compiled(ref ir::Program unit,bool exclusive){
+    var u8[16] data=[0;16];var runtime::State state=runtime::empty(16);
+    state.runtime.pool.slots[0].generation=4294967296;
+    state.runtime.owners.slots[0].generation=4294967296;
+    let slices::Ticket parent=opened(ref mut state,ref mut data,exclusive);
     var frames::Frames stack=frames::empty(ref state);
-    let runtime::Contract outer=runtime::contract(ref unit,1)?;
+    let runtime::Contract outer=runtime::contract(unit,1)?;
     let runtime::Capture[1] args=[runtime::capture(parent,true,true)];
     let runtime::Call first=runtime::enter(ref mut state,outer,ref args,16,runtime::cost())?;
     assert(frames::push(ref unit.body,ref mut stack,first,1,128,32,0).is_ok);
     let usize parameter=unit.body.slice_parameters[unit.body.register_starts[1]] as usize-1;
     let slices::Ticket actual=stack.sites[16+parameter];
     let runtime::Capture[1] inner_args=[runtime::capture(actual,false,false)];
-    let runtime::Call inner=runtime::enter(ref mut state,runtime::contract(ref unit,0)?,ref inner_args,16,runtime::cost())?;
+    let runtime::Call inner=runtime::enter(ref mut state,runtime::contract(unit,0)?,ref inner_args,16,runtime::cost())?;
     var usize pc=unit.body.starts[1];while(unit.body.code[pc*8]!=64){pc+=1;}
     let usize destination=unit.body.code[pc*8+1] as usize;let usize map=unit.body.code[pc*8+3] as usize;
     assert(frames::push(ref unit.body,ref mut stack,inner,0,destination,map,pc+1).is_ok);
@@ -36,6 +42,14 @@ fn Result<usize,errors::Error> forwarding(ref u8[] source,bool exclusive){
     assert(frames::prepare(ref mut stack,7,selected).is_ok);
     assert(!frames::selected(ref stack,8).is_ok && frames::selected(ref stack,7)?==2);
     var runtime::Call call=frames::current(ref stack);
+    assert(call.captures[0].ticket.generation==inner.captures[0].ticket.generation);
+    assert(call.views[0].root.generation>4294967295 && call.views[0].root.generation==inner.views[0].root.generation);
+    var usize slot=0;
+    while(slot<16){
+        assert(call.before[slot].slot==inner.before[slot].slot &&
+            call.before[slot].generation==inner.before[slot].generation);
+        slot+=1;
+    }
     let runtime::Returned result=runtime::handoff(ref mut state,ref mut call,selected,16,runtime::handoff_cost())?;
     assert(frames::pop(ref unit.body,ref mut stack,result)?==pc+1);
     assert(stack.frame==1 && stack.prepared[1] && stack.identities[1]==destination);

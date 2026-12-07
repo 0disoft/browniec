@@ -128,10 +128,21 @@ fn void same_work(ref work::State a,ref work::State b){
 }
 fn void same_frames(ref frames::Frames a,ref frames::Frames b){
     assert(a.frame==b.frame);var usize i=0;
-    while(i<512){same_token(a.tokens[i],b.tokens[i]);same_ticket(a.sites[i],b.sites[i]);same_ticket(a.before[i],b.before[i]);i+=1;}
-    i=0;while(i<256){same_capture(a.captures[i],b.captures[i]);same_view(a.views[i],b.views[i]);same_ticket(a.issued[i],b.issued[i]);assert(a.tags[i]==b.tags[i]);i+=1;}
+    while(i<512){
+        same_token(a.tokens[i],b.tokens[i]);same_ticket(a.sites[i],b.sites[i]);
+        assert(a.before_generation[i]==b.before_generation[i]);i+=1;
+    }
+    i=0;while(i<256){
+        same_ticket(a.captures[i].ticket,b.captures[i].ticket);
+        assert(a.captures[i].ends==b.captures[i].ends && a.close_capture[i]==b.close_capture[i] &&
+            a.drop_capture[i]==b.drop_capture[i]);
+        same_token(a.views[i].root,b.views[i].root);
+        assert(a.views[i].length==b.views[i].length && a.views[i].start==b.views[i].start &&
+            a.views[i].end==b.views[i].end && a.view_element[i]==b.view_element[i]);
+        same_ticket(a.issued[i],b.issued[i]);assert(a.tags[i]==b.tags[i]);i+=1;
+    }
     i=0;while(i<32){same_ticket(a.results[i],b.results[i]);
-        assert(a.arities[i]==b.arities[i] && a.selected[i]==b.selected[i] && a.depths[i]==b.depths[i] && a.remaining[i]==b.remaining[i] && a.active[i]==b.active[i]);
+        assert(a.arities[i]==b.arities[i] && a.selected[i]==b.selected[i] && a.depths[i]==b.depths[i] && a.remaining[i]==b.remaining[i] && a.active[i]==b.active[i] && a.before_present[i]==b.before_present[i]);
         assert(a.functions[i]==b.functions[i] && a.continuations[i]==b.continuations[i] && a.maps[i]==b.maps[i] && a.destinations[i]==b.destinations[i] && a.identities[i]==b.identities[i] && a.prepared[i]==b.prepared[i]);i+=1;}
     i=0;while(i<16){same_token(a.records.tokens[i],b.records.tokens[i]);assert(a.records.locations[i]==b.records.locations[i]);i+=1;}
     i=0;while(i<47){let runtime::Held x=a.loans.held[i];let runtime::Held y=b.loans.held[i];
