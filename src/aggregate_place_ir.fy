@@ -71,6 +71,13 @@ pub fn Result<usize,errors::Error> store_record(ref mut ir::Program p,usize plac
     usize nominal,usize target_leaf,usize source_leaf,usize at){
     let copies::Plan shape=record_shape(p,root,nominal,target_leaf,at)?;if(place>=16){return .err(invalid(at));}
     let copies::Plan checked=copies::record_assignment(p,root,source,nominal,target_leaf,source_leaf,p.record_functions[root] as usize,at)?;
+    return emit_record_store(p,place,root,source,nominal,target_leaf,source_leaf,at);
+}
+// Source continuations call these encoders after staged proof. Loaded IR
+// still undergoes an independent check in the Program verifier.
+pub fn Result<usize,errors::Error> emit_record_store(ref mut ir::Program p,usize place,usize root,usize source,
+    usize nominal,usize target_leaf,usize source_leaf,usize at){
+    if(place>=16 || root>=16 || source>=16 || nominal>=32 || target_leaf>=128 || source_leaf>=128){return .err(invalid(at));}
     let u8 target=byte(target_leaf,at)?;let u8 node=byte(nominal,at)?;let u8 origin=byte(source_leaf,at)?;
     let usize pc=ir::raw(p,85,place,root,source,at)?;tail(p,pc,4,target,node,origin);return .ok(pc);
 }
@@ -89,7 +96,12 @@ pub fn Result<usize,errors::Error> replace_array(ref mut ir::Program p,usize pla
 }
 pub fn Result<usize,errors::Error> replace_record(ref mut ir::Program p,usize place,usize root,
     usize nominal,usize target_leaf,usize first,usize at){
-    let copies::Plan shape=record_shape(p,root,nominal,target_leaf,at)?;if(place>=16){return .err(invalid(at));}
+    let copies::Plan shape=record_shape(p,root,nominal,target_leaf,at)?;
+    return emit_record_replacement(p,place,root,nominal,target_leaf,first,at);
+}
+pub fn Result<usize,errors::Error> emit_record_replacement(ref mut ir::Program p,usize place,usize root,
+    usize nominal,usize target_leaf,usize first,usize at){
+    if(place>=16 || root>=16 || nominal>=32 || target_leaf>=128){return .err(invalid(at));}
     let u8 target=byte(target_leaf,at)?;let u8 node=byte(nominal,at)?;
     let usize pc=ir::raw(p,87,place,root,first,at)?;tail(p,pc,4,target,node,0);return .ok(pc);
 }

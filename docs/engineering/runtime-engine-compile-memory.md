@@ -2099,10 +2099,18 @@ groups, nominal types and terminators. A Windows AMD64 development run on the
 pinned Fairy C v0.9.0 toolchain covered 727,442 body dispatches and a maximum
 of two SDK allocations requesting a total of 74,920 bytes in one dispatch.
 
+On top-level replacements, the SELECT stage retains its immutable nominal
+layout plan. A local or returned record reuses that plan and validates the two
+copy ranges in separate continuations before STORE. A literal reuses the
+selected target proof after its staged leaf copy. The independent Program
+verifier checks the resulting IR.
+
 The native probe checks admission of at most one batch per body dispatch and
-measures SDK allocation requests. A body-wide bound still depends on removing
-synchronous work reachable from `complete_expression_operand` and accounting
-for record shape validation inside `aggregate_place_ir.fy`.
+measures SDK allocation requests. Synchronous body work remains in
+`complete_expression_operand`, including the fallback from captured argument
+dispatch to `array_argument`, `record_argument` and reference acquisition.
+Conditional-arm record writes also still call the synchronous shape checker
+in `aggregate_place_ir.fy`. These paths leave the body-wide bound open.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

@@ -304,6 +304,10 @@ uintptr_t bc_runtime_engine_test_initializer_probe_visits(const void *raw,uint8_
     const bc_compile_work *job=e->f_9.f_0;
     const bc_compile_candidate *candidate=e->f_11.f_0;
     assert(job->f_1==6);
+    if(phase==108) {
+        /* A selected record copy must validate its two ranges before STORE. */
+        return candidate->f_4.f_2==40 ? job->f_4+1 : 0;
+    }
     if(phase>=95 && phase<=107) {
         static const uint8_t phases[]={98,105,114,125,148,150,151,152,155,162,189,184,184};
         const uint8_t operand_phase=phases[phase-95];

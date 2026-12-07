@@ -8024,6 +8024,10 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
         if(advance_replacement_literal_copy(code,work,bank,meter)?){work.phase=35;}
         return .ok(false);
     }
+    if(work.phase==40){
+        if(destination_records::advance(code,ref mut scratch.destination,meter)?){work.phase=41;}
+        return .ok(false);
+    }
     if(work.phase==44){
         if(!aggregate_work::advance(source,code,names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
         let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
@@ -8040,12 +8044,21 @@ fn Result<bool,errors::Error> advance_record_replacement(ref u8[] source,ref fun
     let usize root=work.destination.root;
     if(work.semantic.value==16){
         let usize first=clone_work::prepared(ref bank.clone)?;
-        discard aggregate_stores::replace_record(code,names,place,root,target,first,at)?;
+        discard aggregate_stores::replace_selected_record(code,names,place,root,target,first,at)?;
         return .ok(true);
     }
-    let record_expressions::Value value=record_expressions::Value{.id=work.semantic.value,.owned=work.semantic.pending!=0,
-        .record=target.record,.ordinal=work.semantic.row,.tag=0,.slots=[0;16],.depth=0};
-    discard aggregate_stores::record(code,names,place,root,target,ref value,at,deadline,fuel)?;
+    let usize source_id=work.semantic.value;
+    let usize ordinal=work.semantic.row;
+    let bool owned=work.semantic.pending!=0;
+    if(work.phase==35){
+        if(owned && source_id==root){return .err(errors::make(3,at));}
+        discard destination_records::begin_store(code,ref mut scratch.destination,source_id,ordinal)?;
+        work.phase=40;
+        return .ok(false);
+    }
+    if(work.phase!=41){return .err(errors::make(5,at));}
+    discard destination_records::prepared(ref scratch.destination)?;
+    discard aggregate_stores::store_selected_record(code,names,place,root,target,source_id,ordinal,owned,at)?;
     return .ok(true);
 }
 

@@ -42,8 +42,25 @@ pub fn Result<usize,errors::Error> record(ref mut ir::Program p,ref mut locals::
         return replace_record(p,names,place,root,target,first,at);
     }
     let usize stored=stores::store_record(p,place,root,value.id,target.record,target.ordinal,value.ordinal,at)?;
-    let usize ended=places::end(p,names,place,at)?;
-    if(value.owned){let usize dropped=ir::record_drop(p,value.id,at)?;}return .ok(stored);
+    return finish_record_store(p,names,place,value.id,value.owned,at,stored);
+}
+
+pub fn Result<usize,errors::Error> store_selected_record(ref mut ir::Program p,ref mut locals::Table names,
+    usize place,usize root,records::Leaf target,usize source,usize ordinal,bool owned,usize at){
+    let usize stored=stores::emit_record_store(p,place,root,source,target.record,target.ordinal,ordinal,at)?;
+    return finish_record_store(p,names,place,source,owned,at,stored);
+}
+fn Result<usize,errors::Error> finish_record_store(ref mut ir::Program p,ref mut locals::Table names,
+    usize place,usize source,bool owned,usize at,usize stored){
+    discard places::end(p,names,place,at)?;
+    if(owned){discard ir::record_drop(p,source,at)?;}
+    return .ok(stored);
+}
+pub fn Result<usize,errors::Error> replace_selected_record(ref mut ir::Program p,ref mut locals::Table names,
+    usize place,usize root,records::Leaf target,usize first,usize at){
+    let usize stored=stores::emit_record_replacement(p,place,root,target.record,target.ordinal,first,at)?;
+    discard places::end(p,names,place,at)?;
+    return .ok(stored);
 }
 
 pub fn Result<usize,errors::Error> replace_record(ref mut ir::Program p,ref mut locals::Table names,

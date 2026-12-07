@@ -43,6 +43,17 @@ pub fn Result<bool,errors::Error> advance(ref ir::Program p,ref mut State w,ref 
         let usize started=copies::begin(ref mut w.copy,args)?;w.phase=13;return .ok(false);}
     return .err(errors::make(5,w.at));
 }
+// SELECT already validated the target and saved the layout plan. Appending
+// a source site during RHS lowering does not change those nominal layouts.
+pub fn Result<usize,errors::Error> begin_store(ref ir::Program p,ref mut State w,usize source,usize ordinal){
+    if(!w.done || w.kind!=4 || w.phase!=13 || p.function_count>16){return .err(invalid(w));}
+    let usize f=p.record_functions[w.root] as usize;
+    let copies::Arguments args=copies::Arguments{.destination=w.root,.source=source,.destination_function=f,.source_function=f,
+        .fresh=false,.same_frame=true,.subtree=true,.nominal=w.nominal,.destination_leaf=w.ordinal,.source_leaf=ordinal,.pc=w.at};
+    let usize started=copies::begin(ref mut w.copy,args)?;
+    w.done=false;
+    return .ok(started);
+}
 pub fn Result<u8,errors::Error> prepare(ref ir::Program p,u8 kind,usize root,usize nominal,usize ordinal,usize at){
     var State w=begin(kind,root,nominal,ordinal,at);var budget::State meter=budget::empty();
     while(!w.done){let usize allowance=budget::reset(ref mut meter,at)?;let bool done=advance(p,ref mut w,ref mut meter)?;}

@@ -3486,6 +3486,7 @@ fn void record_replacement_steps(ref Heap before){
     let ref u8[] child=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};let seed=Cart{.fee=0,.price=Price{.amount=38}};((cart).price)=((seed).price);return cart.price.amount+cart.fee;}";
     assert(pending_body_statement(1,root,56).is_ok);same_heap(before);
     assert(pending_body_statement(1,child,56).is_ok);same_heap(before);
+    assert(pending_body_statement(1,child,108).is_ok);same_heap(before);
 }
 
 fn void record_replacement_call_steps(ref Heap before){
