@@ -11,7 +11,7 @@ import vm as vm;
 import value_invocation as invocations;
 import module_entry as entries;
 import module_index as modules;
-import source_context as scopes;
+import source_context_work as collecting;
 import source_error as diagnostics;
 import source_snapshot as sources;
 
@@ -131,7 +131,7 @@ pub fn Result<programs::Program,diagnostics::Error> compile_project(ref entries:
     return compile_index(entries::index(entry),entries::selected(entry),false);
 }
 pub fn Result<programs::Program,diagnostics::Error> compile_index(ref modules::Index index,usize selected,bool has_input){
-    let scopes::Input combined=switch(scopes::collect(index)){
+    let collecting::Prepared combined=switch(collecting::collect(index)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}
     };
     let bool buffers=project_feature(index,true)?;

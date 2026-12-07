@@ -1,7 +1,7 @@
 # Compiler source stages
 
 The private source-lowering foundations now have explicit continuations. The
-owning compiler collects immutable module bytes through `source_context_work`;
+owning compiler prepares module metadata through `source_context_work` and borrows the immutable source bytes;
 ordinary lexer, literal-decoder, scoped-name and primitive/wrapper-type calls
 drain their corresponding continuations synchronously. The complete proof
 continues through the [preceding proof kernels](runtime-authority-metadata-stages.md#compiler-proof-stages).
@@ -18,7 +18,7 @@ in separate advances; unused credit cannot accumulate into a later scan.
 
 | Kernel | Work in one stage |
 | --- | --- |
-| `source_context_work` | Copy at most 64 immutable source bytes, pack one import/symbol row, or validate one sealed name of at most 64 bytes. |
+| `source_context_work` | Admit one file boundary, pack one import/symbol row, or validate one sealed name of at most 64 bytes. |
 | `source_features` | Advance one scoped lexer preparation or token stage, then classify the completed token and advance the file cursor if needed. |
 | `source_utf8_work` | Validate a scalar-aligned cut of at most 259 bytes. |
 | `literal_source_work` | Decode at most 16 scalar/escape transitions; raw and cooked UTF-8 checks use separate cuts. |
@@ -1000,11 +1000,13 @@ remain open.
 
 ## Resumable module source preparation
 
-One cursor now composes the source-context and syntax advances for timed
-module compilation. The caller keeps the selected Index alive. A context
-advance copies at most 64 source bytes or processes one metadata row. Once
-the context is ready, the next advance starts syntax classification against
-that same source buffer. Ordinary and output-only profiles classify syntax.
+One cursor composes the source-context and syntax advances for timed module
+compilation. The caller keeps the selected Index alive and borrows the
+initialized source bytes from its Snapshot. The cursor stores only the module
+layout and name tables and admits at most one file boundary or metadata row per
+advance. The raw collector remains a comparison oracle for the previous byte
+concatenation. Once the context is ready, the next advance starts syntax
+classification against the same borrowed bytes. Ordinary and output-only profiles classify syntax.
 The two input profiles finish after context collection because their
 signatures already select the retained lowering route.
 
@@ -1015,8 +1017,8 @@ interphase admission, and in-flight cancellation remain open.
 
 Windows development and /O2 passed the context-to-classifier handoff,
 ordinary/comment and retained-syntax selection, skipping classification for
-input profiles, spent allowance, and idempotent completion. Existing expiry
-tests still stop during source copy in all four profiles and during syntax
+input profiles, spent allowance, and idempotent completion. At that checkpoint, expiry
+tests stopped during source copy in all four profiles and during syntax
 classification in the two applicable profiles. Exit SDK allocations were
 zero. Local receipt: `build/runtime-engine/20261121T031432631535Z/receipt.json`.
 The locked /O2 CLI returned 77 and passed its contract suite on rerun after

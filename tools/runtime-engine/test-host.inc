@@ -264,20 +264,19 @@ void bc_runtime_engine_test_program_storage(const void *raw,uintptr_t bytes){
  control+=e->f_9.f_1+e->f_10.f_1+e->f_12.f_1;assert(bytes<=SIZE_MAX-control&&probe_live_bytes()==control+bytes);
 }
 static uintptr_t context_expiry;
-static size_t context_bytes;
+static size_t context_files;
 static int context_measuring;
 void bc_runtime_engine_test_expire_in_context(uintptr_t deadline){
  assert(host_clock_fixed&&deadline>host_clock_ticks&&!context_measuring);
- context_expiry=deadline;context_bytes=0;context_measuring=1;
+ context_expiry=deadline;context_files=0;context_measuring=1;
 }
-void bc_runtime_engine_test_context_copy(uintptr_t bytes){
+void bc_runtime_engine_test_context_file(void){
  if(!context_measuring)return;
- assert(bytes>0&&bytes<=64);
- if(context_bytes==0)bc_runtime_engine_test_set_clock(context_expiry);
- context_bytes+=bytes;
+ if(context_files==0)bc_runtime_engine_test_set_clock(context_expiry);
+ context_files++;
 }
-uintptr_t bc_runtime_engine_test_context_bytes(void){
- assert(context_measuring);context_measuring=0;return context_bytes;
+uintptr_t bc_runtime_engine_test_context_files(void){
+ assert(context_measuring);context_measuring=0;return context_files;
 }
 static uintptr_t feature_expiry;
 static uintptr_t feature_comment_bytes;

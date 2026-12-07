@@ -147,8 +147,9 @@ The native collector tested expired and future deadlines using the real OS
 clock in both profiles: `build/anchored-sources/20261120T231507642754Z/receipt.json`.
 
 All four module compile modes sample the same absolute deadline before each
-source-context advance. An advance copies up to 64 source bytes, packs
-one metadata row, checks one sealed name, or moves to the next phase. Expiry
+source-context advance. An advance admits one file boundary, packs a metadata
+row, checks a sealed name of up to 64 bytes, or moves to the next phase.
+Lowering borrows the initialized bytes from the selected Index. Expiry
 discards the incomplete context before signature or body lowering. The
 ordinary and output-only syntax classifier uses the staged source-context and
 token scanners with a deadline check before each advance and before observing a

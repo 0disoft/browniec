@@ -207,11 +207,11 @@ def source_copy(path):
     if path == ROOT / 'src/source_context_work.fy':
         text = path.read_text(encoding='utf-8')
         declaration = 'pub fn Result<bool,modules::Error> advance('
-        anchor = '        var usize stop=w.cursor+64;if(stop>w.length){stop=w.length;}'
-        need(text.count(declaration) == text.count(anchor) == 1, 'Source context copy probe anchor changed')
-        text = text.replace(declaration, 'unsafe extern C fn void bc_runtime_engine_test_context_copy(usize bytes);\n'
+        anchor = '        w.result.used=end;w.file+=1;return .ok(false);'
+        need(text.count(declaration) == text.count(anchor) == 1, 'Source context file probe anchor changed')
+        text = text.replace(declaration, 'unsafe extern C fn void bc_runtime_engine_test_context_file();\n'
                             + declaration, 1)
-        text = text.replace(anchor, anchor + '\n        unsafe{bc_runtime_engine_test_context_copy(stop-w.cursor)};', 1)
+        text = text.replace(anchor, '        unsafe{bc_runtime_engine_test_context_file()};\n' + anchor, 1)
         return path.name, text.encode('utf-8')
     if path == ROOT / 'src/literal_collection_work.fy':
         text = path.read_text(encoding='utf-8')

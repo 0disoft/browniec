@@ -7,6 +7,7 @@ import struct_layout_work as record_layout_work;
 import struct_scan_work as record_scan;
 import function_scan_work as signature_scan;
 import source_context as scopes;
+import source_context_work as collecting;
 import module_index as modules;
 
 import value_ir as values;
@@ -2559,8 +2560,8 @@ pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] sourc
     let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,input,true);
     return publish_candidate(ref unit,lowered);
 }
-pub fn Result<values::Program,errors::Error> compile_project(ref scopes::Input input,ref modules::Index index,usize selected,bool has_input,bool allocation_errors){
-    let ref u8[] source=ref input.data[..input.used];
+pub fn Result<values::Program,errors::Error> compile_project(ref collecting::Prepared input,ref modules::Index index,usize selected,bool has_input,bool allocation_errors){
+    let ref u8[] source=collecting::source(index);
     var values::Program unit=empty_candidate();
     {let structs::Table records=structs::scan_scoped(source,ref input.context)?;unit.catalog.records=records.layouts;}
     var signatures::Table table=signatures::scan_index_types(source,ref input.context,index,
@@ -2570,9 +2571,9 @@ pub fn Result<values::Program,errors::Error> compile_project(ref scopes::Input i
     let Result<usize,errors::Error> result=lower_table(ref mut meter,source,ref mut unit,ref mut table,allocation_errors,true);
     return publish_candidate(ref unit,result);
 }
-pub fn Result<values::Program,errors::Error> compile_project_observed(ref scopes::Input input,ref modules::Index index,
+pub fn Result<values::Program,errors::Error> compile_project_observed(ref collecting::Prepared input,ref modules::Index index,
     usize selected,bool has_input,bool allocation_errors,usize deadline,usize depth,usize working,ref mut usize peak,ref mut usize fuel){
-    let ref u8[] source=ref input.data[..input.used];
+    let ref u8[] source=collecting::source(index);
     var values::Program unit=empty_candidate();
     {let records=record_scan::scan_scoped_metered(source,ref input.context,deadline,depth,fuel)?;unit.catalog.records=records.layouts;}
     var signatures::Table table=signature_scan::scan_index_values(source,ref input.context,index,selected,has_input,ref mut unit.catalog,deadline,depth,fuel)?;

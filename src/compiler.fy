@@ -4967,8 +4967,8 @@ pub fn Result<usize,source_errors::Error> lower_project_host(ref module_index::I
     };
     var module_source::State work=module_source::begin(false);
     discard module_source::finish_metered(index,ref mut work,deadline,fuel)?;
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref collecting::Prepared input=ref work.context.result;
+    let ref u8[] source=collecting::source(index);
     return lower_project_host_body(source,ref input.context,index,selected,code,deadline,fuel);
 }
 fn Result<usize,source_errors::Error> lower_project_host_body(ref u8[] source,ref source_context::Table scope,
@@ -5235,8 +5235,8 @@ fn Result<bool,source_errors::Error> lower_modules_prepared_metered(ref module_e
     if(!work.done || !work.syntax.done){return .err(source_errors::absent(errors::absent(5,0)));}
     if(clock::expired(deadline)){return .err(source_errors::absent(errors::absent(errors::deadline_kind(),0)));}
     let ref module_index::Index index=module_entries::index(selected);
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref collecting::Prepared input=ref work.context.result;
+    let ref u8[] source=collecting::source(index);
     let ref source_context::Table scope=ref input.context;
     let bool references=work.syntax.result || output;
     let literal_collection::Index literals=if(references){module_literals_metered(builder,source,scope,index,deadline,fuel)?}
@@ -5246,8 +5246,8 @@ fn Result<bool,source_errors::Error> lower_modules_prepared_metered(ref module_e
 pub fn Result<bool,source_errors::Error> advance_module_literals(ref module_index::Index index,
     ref module_source::State work,ref mut static_images::Builder builder,ref mut literal_work::State literals,
     ref mut metadata_budget::State meter){
-    let ref source_context::Input input=ref work.context.result;
-    return switch(literal_work::advance_fresh(ref input.data[..input.used],ref input.context,builder,literals,meter)){
+    let ref collecting::Prepared input=ref work.context.result;
+    return switch(literal_work::advance_fresh(collecting::source(index),ref input.context,builder,literals,meter)){
         case .ok(v):{.ok(v)}case .err(e):{.err(module_literal_failure(e,index))}
     };
 }
@@ -5255,8 +5255,8 @@ fn Result<bool,source_errors::Error> lower_modules_literals_until(ref module_ent
     ref module_source::State work,ref literal_collection::Index literals,ref mut reference_ir::Program code,bool output,usize deadline,ref mut usize fuel){
     let ref module_index::Index index=module_entries::index(selected);
     let usize entry=module_entries::selected(selected);
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref collecting::Prepared input=ref work.context.result;
+    let ref u8[] source=collecting::source(index);
     let ref source_context::Table scope=ref input.context;
     let bool references=work.syntax.result || output;
     var functions::Table signatures=switch(signature_scan::scan_indexed_metered(source,scope,index,entry,references,false,deadline,fuel)){
@@ -5273,8 +5273,8 @@ fn Result<bool,source_errors::Error> lower_modules_literals_until(ref module_ent
 }
 pub fn Result<bool,source_errors::Error> advance_module_signatures(ref module_index::Index index,
     ref module_source::State work,ref mut signature_scan::State signatures,ref mut metadata_budget::State meter){
-    let ref source_context::Input input=ref work.context.result;
-    return switch(signature_scan::advance_indexed(ref input.data[..input.used],ref input.context,
+    let ref collecting::Prepared input=ref work.context.result;
+    return switch(signature_scan::advance_indexed(collecting::source(index),ref input.context,
         index,signatures,meter)){
         case .ok(v):{.ok(v)}case .err(e):{.err(input_module_error(index,e,16))}
     };
@@ -5282,8 +5282,8 @@ pub fn Result<bool,source_errors::Error> advance_module_signatures(ref module_in
 fn Result<bool,source_errors::Error> lower_modules_signatures_until(ref module_entries::Entry selected,
     ref module_source::State work,ref literal_collection::Index literals,ref mut functions::Table signatures,
     ref mut reference_ir::Program code,bool output,usize deadline){
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref module_index::Index index=module_entries::index(selected);
+    let ref u8[] source=collecting::source(index);
     let bool references=work.syntax.result || output;
     signatures.output=output;
     var usize active=16;
@@ -7205,8 +7205,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     if(!work.done || !scan.done || (references && !collection.done)){
         return .err(source_errors::absent(errors::absent(5,0)));
     }
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref u8[] source=collecting::source(index);
     let literal_collection::Index unused=literal_collection::empty();
     let ref literal_collection::Index literals=if(references){ref collection.result}else{ref unused};
     if(progress.phase==0){scan.result.output=output;}
@@ -8516,14 +8515,14 @@ fn Result<bool,errors::Error> advance_body_finish(ref functions::Table signature
 
 fn Result<bool,source_errors::Error> lower_modules_mode(ref module_entries::Entry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){
-    let source_context::Input input=switch(collecting::collect(module_entries::index(selected))){
+    let collecting::Prepared input=switch(collecting::collect(module_entries::index(selected))){
         case .ok(v):{v}case .err(e):{return .err(source_errors::Error{.code=errors::make(5,e.at.start),.at=e.at});}
     };
     return lower_modules_collected(ref input,selected,builder,code,output);
 }
-fn Result<bool,source_errors::Error> lower_modules_collected(ref source_context::Input input,ref module_entries::Entry selected,
+fn Result<bool,source_errors::Error> lower_modules_collected(ref collecting::Prepared input,ref module_entries::Entry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){
-    let ref u8[] data=ref input.data;let ref u8[] source=data[..input.used];
+    let ref u8[] source=collecting::source(module_entries::index(selected));
     let ref source_context::Table scope=ref input.context;
     let bool retained=switch(source_features::retained_scoped(source,scope)){
         case .ok(v):{v}case .err(e):{return .err(module_error(selected,e,16));}
@@ -8633,8 +8632,8 @@ fn Result<usize,source_errors::Error> lower_input_modules_prepared_metered(ref i
     if(!work.done || work.classify){return .err(source_errors::absent(errors::absent(5,0)));}
     if(clock::expired(deadline)){return .err(source_errors::absent(errors::absent(errors::deadline_kind(),0)));}
     let ref module_index::Index index=input_entries::index(selected);
-    let ref source_context::Input input=ref work.context.result;
-    let ref u8[] source=ref input.data[..input.used];
+    let ref collecting::Prepared input=ref work.context.result;
+    let ref u8[] source=collecting::source(index);
     let ref source_context::Table scope=ref input.context;
     let literal_collection::Index literals=module_literals_metered(builder,source,scope,index,deadline,fuel)?;
     var functions::Table signatures=switch(signature_scan::scan_indexed_metered(source,scope,index,input_entries::selected(selected),true,false,deadline,fuel)){
@@ -8681,15 +8680,15 @@ fn Result<bool,errors::Error> advance_synchronous_body(ref u8[] source,ref liter
 fn Result<usize,source_errors::Error> lower_input_modules_mode(ref input_entries::InputEntry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){
     let ref module_index::Index index=input_entries::index(selected);
-    let source_context::Input input=switch(collecting::collect(index)){
+    let collecting::Prepared input=switch(collecting::collect(index)){
         case .ok(v):{v}case .err(e):{return .err(source_errors::Error{.code=errors::make(5,e.at.start),.at=e.at});}
     };
     return lower_input_collected(ref input,selected,builder,code,output);
 }
-fn Result<usize,source_errors::Error> lower_input_collected(ref source_context::Input input,ref input_entries::InputEntry selected,
+fn Result<usize,source_errors::Error> lower_input_collected(ref collecting::Prepared input,ref input_entries::InputEntry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){
     let ref module_index::Index index=input_entries::index(selected);
-    let ref u8[] data=ref input.data;let ref u8[] source=data[..input.used];let ref source_context::Table scope=ref input.context;
+    let ref u8[] source=collecting::source(index);let ref source_context::Table scope=ref input.context;
     let literal_collection::Index literals=module_literals(builder,source,scope,index)?;
     var functions::Table signatures=switch(functions::scan_input_scoped(source,scope,selected)){
         case .ok(v):{v}case .err(e):{return .err(input_module_error(index,e,16));}

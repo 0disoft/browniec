@@ -1,6 +1,5 @@
 module module_source_work;
 import module_index as modules;
-import source_context as context;
 import source_context_work as collecting;
 import source_features as features;
 import source_error as diagnostics;
@@ -30,8 +29,8 @@ pub fn Result<bool,diagnostics::Error> advance(ref modules::Index index,ref mut 
         return .ok(work.done);
     }
     var features::State syntax=work.syntax;
-    let ref context::Input input=ref work.context.result;
-    let bool ready=switch(features::advance(ref input.data[..input.used],ref input.context,ref mut syntax,meter)){
+    let ref collecting::Prepared input=ref work.context.result;
+    let bool ready=switch(features::advance(collecting::source(index),ref input.context,ref mut syntax,meter)){
         case .ok(v):{v}
         case .err(e):{return .err(if(e.offset==0){diagnostics::absent(e)}else{diagnostics::map_unscoped(modules::snapshot(index),e)});}
     };

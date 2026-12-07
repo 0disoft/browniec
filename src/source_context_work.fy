@@ -6,22 +6,23 @@ import lexer as lexer;
 import metadata_budget as budget;
 
 // Private lowering scratch. The owner pins one immutable Index until done.
-// Each fresh stage copies <=64 bytes, packs one import/symbol, or checks one
-// <=64-byte sealed name. Fixed initial scratch construction is separate.
+// The parser borrows the original bytes from that Index. Each fresh stage
+// admits one file, packs one import/symbol, or checks one sealed name.
+pub struct Prepared { usize used; context::Table context; }
 pub struct State {
-    context::Input result; usize file; usize cursor; usize length;
+    Prepared result; usize file;
     usize row; usize functions; usize records; usize imports; usize symbols;
-    usize visits; u8 phase; bool done;
+    u8 phase; bool done;
 }
-pub fn State empty(){return State{.result=context::Input{.data=[0;4096],.used=0,.context=context::empty()},
-    .file=0,.cursor=0,.length=0,.row=0,.functions=0,.records=0,.imports=0,.symbols=0,
-    .visits=0,.phase=0,.done=false};}
+pub fn State empty(){return State{.result=Prepared{.used=0,.context=context::empty()},
+    .file=0,.row=0,.functions=0,.records=0,.imports=0,.symbols=0,
+    .phase=0,.done=false};}
+pub fn ref u8[] source(ref modules::Index index){return sources::payload(modules::snapshot(index));}
 fn modules::Error invalid(sources::Span at){return modules::Error{.kind=.Bounds,.at=at};}
-fn bool name(ref context::Input input,u32 item){
-    let ref context::Table t=ref input.context;let usize a=context::begin(item);let usize b=context::end(item);
-    let ref u8[] data=ref input.data;
+fn bool name(ref u8[] data,ref context::Table t,u32 item){
+    let usize a=context::begin(item);let usize b=context::end(item);
     // Index seals all declaration and alias spellings to at most 64 bytes.
-    return a<b && b<=input.used && b-a<=64 && context::owner(t,a)==context::owner(t,b-1) && lexer::simple(data[..input.used],a,b);
+    return a<b && b<=data.len && b-a<=64 && context::owner(t,a)==context::owner(t,b-1) && lexer::simple(data,a,b);
 }
 pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
@@ -35,24 +36,16 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
         w.phase=1;return .ok(false);
     }
     if(w.phase==1){
-        if(w.file==count){w.phase=3;w.row=0;return .ok(false);}
+        if(w.file==count){
+            if(w.result.used!=source(index).len){return .err(invalid(sources::no_source()));}
+            w.phase=3;w.row=0;return .ok(false);
+        }
         let sources::Span all=switch(sources::whole(modules::snapshot(index),w.file)){
             case .ok(v):{v}case .err(_):{return .err(invalid(sources::no_source()));}};
-        let ref u8[] source=switch(sources::view(modules::snapshot(index),all)){
-            case .ok(v):{v}case .err(_):{return .err(invalid(all));}};
-        if(source.len==0 || source.len>4096-w.result.used){return .err(invalid(all));}
-        w.cursor=0;w.length=source.len;w.phase=2;return .ok(false);
-    }
-    if(w.phase==2){
-        let sources::Span all=switch(sources::whole(modules::snapshot(index),w.file)){
-            case .ok(v):{v}case .err(_):{return .err(invalid(sources::no_source()));}};
-        let ref u8[] source=switch(sources::view(modules::snapshot(index),all)){
-            case .ok(v):{v}case .err(_):{return .err(invalid(all));}};
-        if(source.len!=w.length){return .err(invalid(all));}
-        var usize stop=w.cursor+64;if(stop>w.length){stop=w.length;}
-        while(w.cursor<stop){let usize position=w.result.used+w.cursor;let u8 value=source[w.cursor];w.result.data[position]=value;w.cursor+=1;w.visits+=1;}
-        if(w.cursor==w.length){w.result.used+=w.length;let usize file=w.file;let usize offset=w.result.used;context::set_module_end(ref mut w.result.context,file,offset);w.file+=1;w.phase=1;}
-        return .ok(false);
+        if(all.end==0 || all.end>sources::source_limit()-w.result.used){return .err(invalid(all));}
+        let usize file=w.file;let usize end=w.result.used+all.end;
+        context::set_module_end(ref mut w.result.context,file,end);
+        w.result.used=end;w.file+=1;return .ok(false);
     }
     if(w.phase==3){
         if(w.row==w.imports){w.row=0;w.phase=4;return .ok(false);}
@@ -79,23 +72,23 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
     }
     let ref context::Table t=ref w.result.context;
     if(w.phase==5){
-        // All ends were checked while copying; the table retains initialized
+        // All ends were checked against the backing; the table retains initialized
         // zeros in unused rows, exactly as context::collect.
         if(w.row==t.imports){w.row=0;w.phase=6;return .ok(false);}
         let u32 item=t.aliases[w.row];
-        if((item as usize>>26)>=count || !name(ref w.result,item)){return .err(invalid(sources::no_source()));}
+        if((item as usize>>26)>=count || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
         w.row+=1;return .ok(false);
     }
     if(w.phase==6 || w.phase==7){
         let usize rows=if(w.phase==6){w.functions}else{w.records};
         if(w.row==rows){w.row=0;if(w.phase==6){w.phase=7;}else{w.done=true;}return .ok(w.done);}
         let u32 item=if(w.phase==6){t.functions[w.row]}else{t.records[w.row]};
-        if((item>>27)!=0 || !name(ref w.result,item)){return .err(invalid(sources::no_source()));}
+        if((item>>27)!=0 || !name(source(index),t,item)){return .err(invalid(sources::no_source()));}
         w.row+=1;return .ok(false);
     }
     return .err(invalid(sources::no_source()));
 }
-pub fn Result<context::Input,modules::Error> prepared(ref State w){
+pub fn Result<Prepared,modules::Error> prepared(ref State w){
     if(!w.done){return .err(invalid(sources::no_source()));}return .ok(w.result);
 }
 
@@ -107,7 +100,7 @@ fn Result<bool,modules::Error> next_batch(ref modules::Index index,ref mut State
 }
 
 // Owning compiler compatibility adapter. No public Pending compile protocol.
-pub fn Result<context::Input,modules::Error> collect(ref modules::Index index){
+pub fn Result<Prepared,modules::Error> collect(ref modules::Index index){
     var State w=empty();var budget::State meter=budget::empty();
     while(!w.done){let bool done=next_batch(index,ref mut w,ref mut meter)?;}
     return prepared(ref w);

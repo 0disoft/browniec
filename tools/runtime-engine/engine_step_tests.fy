@@ -81,7 +81,7 @@ unsafe extern C fn void bc_runtime_engine_test_expire_in_plan(usize deadline,u8 
 unsafe extern C fn void bc_runtime_engine_test_plan_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_ordinary_proof(usize deadline,u8 phase);
 unsafe extern C fn void bc_runtime_engine_test_expire_in_context(usize deadline);
-unsafe extern C fn usize bc_runtime_engine_test_context_bytes();
+unsafe extern C fn usize bc_runtime_engine_test_context_files();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_feature_comment(usize deadline);
 unsafe extern C fn void bc_runtime_engine_test_feature_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_literal(usize deadline);
@@ -2390,7 +2390,7 @@ fn Result<usize,u8> compile_context_deadline(ref mut engine::Engine e,ref config
             else if(mode==2){engine::compile_input(e,selected_input(input)?,65536)}
             else{engine::compile(e,selected(ordinary)?,65536)};
         rejected_compile_deadline(result);
-        assert(unsafe{bc_runtime_engine_test_context_bytes()}==64);
+        assert(unsafe{bc_runtime_engine_test_context_files()}==1);
         assert(unsafe{bc_runtime_engine_test_proof_count()}==0);
         counts(e,0,0,0);same_heap(ref idle);
         assert(retained(e).program_bytes==0);
@@ -2421,14 +2421,14 @@ fn Result<usize,u8> resumable_module_source(){
                 handoff=true;
                 assert(!work.syntax.scanning && !work.syntax.done);
                 assert(work.done==(mode==3));
-                assert(work.context.visits==source.len);
+                assert(work.context.file==1 && work.context.result.used==source.len);
             }
             if(!work.done){
-                let usize visits=work.context.visits;
+                let usize admitted=work.context.file;
                 let usize cursor=work.syntax.token.scan.inner;
                 let usize file=work.syntax.file;
                 assert(module_source::advance(index,ref mut work,ref mut allowance).is_ok);
-                assert(!work.done && work.context.visits==visits && work.syntax.file==file);
+                assert(!work.done && work.context.file==admitted && work.syntax.file==file);
                 assert(work.syntax.token.scan.inner==cursor && allowance.stages==prior+1);
             }
         }
@@ -2575,10 +2575,10 @@ fn Result<usize,u8> compile_origin_deadline(ref mut engine::Engine e,ref configs
 
 fn Result<usize,u8> record_scan_publication_deadline(){
     let modules::Index index=indexed(b"module app;struct P{i32 x;}pub fn i32 chosen(){return 42;}")?;
-    let context::Input input=switch(collecting::collect(ref index)){
+    let collecting::Prepared input=switch(collecting::collect(ref index)){
         case .ok(v):{v}case .err(_):{return .err(10);}
     };
-    let ref u8[] source=ref input.data[..input.used];
+    let ref u8[] source=collecting::source(ref index);
     let ref context::Table scope=ref input.context;
     unsafe{bc_runtime_engine_test_set_clock(199)};
     switch(record_scan::scan_scoped_until(source,scope,200,16)){
