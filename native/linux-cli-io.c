@@ -38,25 +38,46 @@ bool bc_linux_path(const uint8_t *path, size_t length, char name[BC_LINUX_PATH_M
     return true;
 }
 
+static uint32_t wait_for_input(int fd, uintptr_t deadline) {
+    sigset_t interrupt, previous;
+    if (sigemptyset(&interrupt) || sigaddset(&interrupt, SIGINT) ||
+        sigprocmask(SIG_BLOCK, &interrupt, &previous)) return BC_LINUX_INPUT_IO;
+
+    uint32_t status = BC_LINUX_INPUT_OK;
+    while (!cancelled) {
+        struct timespec remaining;
+        const struct timespec *timeout = NULL;
+        if (deadline) {
+            const uintptr_t now = bc_runtime_engine_monotonic_ticks();
+            if (now >= deadline) { status = BC_LINUX_INPUT_DEADLINE; break; }
+            const uintptr_t ms = (deadline - now + TICKS_PER_MILLISECOND - 1) / TICKS_PER_MILLISECOND;
+            remaining.tv_sec = (time_t)(ms / 1000);
+            remaining.tv_nsec = (long)(ms % 1000) * 1000000L;
+            timeout = &remaining;
+        }
+        struct pollfd ready = {.fd = fd, .events = POLLIN};
+        /* Apply the original mask atomically with the wait so a pending SIGINT wakes it. */
+        const int polled = ppoll(&ready, 1, timeout, &previous);
+        if (polled < 0 && errno == EINTR) continue;
+        if (polled < 0 || (ready.revents & (POLLERR | POLLNVAL))) status = BC_LINUX_INPUT_IO;
+        else if (polled == 0) status = BC_LINUX_INPUT_DEADLINE;
+        break;
+    }
+    if (sigprocmask(SIG_SETMASK, &previous, NULL)) return BC_LINUX_INPUT_IO;
+    return cancelled ? BC_LINUX_INPUT_CANCELLED : status;
+}
+
 static uint32_t read_bytes(int fd, uint8_t *data, size_t limit, size_t *used, uintptr_t deadline, bool pipe) {
     size_t at = 0;
     for (;;) {
         if (cancelled) return BC_LINUX_INPUT_CANCELLED;
         if (pipe) {
-            int timeout = -1;
-            if (deadline) {
-                const uintptr_t now = bc_runtime_engine_monotonic_ticks();
-                if (now >= deadline) return BC_LINUX_INPUT_DEADLINE;
-                timeout = (int)((deadline - now + TICKS_PER_MILLISECOND - 1) / TICKS_PER_MILLISECOND);
-            }
-            struct pollfd ready = {.fd = fd, .events = POLLIN};
-            const int polled = poll(&ready, 1, timeout);
-            if (polled < 0 && errno == EINTR) continue;
-            if (polled < 0 || (ready.revents & (POLLERR | POLLNVAL))) return BC_LINUX_INPUT_IO;
-            if (polled == 0) return BC_LINUX_INPUT_DEADLINE;
+            const uint32_t status = wait_for_input(fd, deadline);
+            if (status) return status;
         }
         uint8_t extra;
         const ssize_t n = read(fd, at < limit ? data + at : &extra, at < limit ? limit - at : 1);
+        if (pipe && cancelled) return BC_LINUX_INPUT_CANCELLED;
         if (n < 0 && errno == EINTR) continue;
         if (n < 0) return BC_LINUX_INPUT_IO;
         if (n == 0) { *used = at; return BC_LINUX_INPUT_OK; }
