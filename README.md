@@ -75,7 +75,7 @@
 
 # Brownie C
 
-See the [v0.4.0 release notes](docs/ops/releases/v0.4.0.md) for supported
+See the [v0.10.0 release notes](docs/ops/releases/v0.10.0.md) for supported
 platforms, compatibility, and instructions for building and using the SDKs.
 
 ## Windows quick start
