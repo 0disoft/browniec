@@ -4,6 +4,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
 #include <signal.h>
 #include <string.h>
 #include <sys/prctl.h>
@@ -18,6 +19,7 @@ enum phase { SEND, READ_HEADER, READ_BODY, READ_EOF, REAP_READY };
 struct bc_adapter_process {
     pid_t child;
     int stream;
+    int exit_fd;
     enum phase phase;
     bc_adapter_state state;
     uintptr_t deadline;
@@ -113,6 +115,7 @@ uintptr_t bc_adapter_slot_start(void *owner, const void *engine, const uint8_t *
     bc_adapter_process *session = &process_storage;
     session->child = child;
     session->stream = pair[0];
+    session->exit_fd = -1;
     session->phase = SEND;
     session->state = BC_ADAPTER_PENDING;
     session->deadline = deadline;
@@ -145,6 +148,9 @@ static bc_adapter_state advance(bc_adapter_process *s) {
         if (n < 0 && retry()) return BC_ADAPTER_PENDING;
         if (n != 0) return BC_ADAPTER_FAILED;
         s->phase = REAP_READY;
+#ifdef SYS_pidfd_open
+        s->exit_fd = (int)syscall(SYS_pidfd_open, s->child, 0u);
+#endif
         return BC_ADAPTER_PENDING;
     }
     const bool sending = s->phase == SEND;
@@ -195,9 +201,20 @@ void bc_adapter_process_cancel(bc_adapter_process *s) {
 }
 
 void *bc_cli_adapter_slot(void) { return &cli_slot; }
-void bc_cli_adapter_wait(void) {
+static void pause_adapter(void) {
     const struct timespec interval = {.tv_nsec = 1000000L};
     nanosleep(&interval, NULL);
+}
+
+void bc_cli_adapter_wait(void) {
+    const bc_adapter_process *s = cli_slot.process;
+    if (!s || bc_cli_cancel_requested() || expired(s->deadline)) return;
+    struct pollfd ready = {
+        .fd = s->phase == REAP_READY ? s->exit_fd : s->stream,
+        .events = s->phase == SEND ? POLLOUT : POLLIN
+    };
+    // Keep the existing cancellation polling interval. Readiness can wake us sooner.
+    if (ready.fd < 0 || (poll(&ready, 1, 1) < 0 && errno != EINTR)) pause_adapter();
 }
 
 uint32_t bc_cli_adapter_reap(void) {
@@ -210,6 +227,8 @@ uint32_t bc_cli_adapter_reap(void) {
         (void)kill(-s->child, SIGKILL);
         close(s->stream);
         s->stream = -1;
+        if (s->exit_fd >= 0) close(s->exit_fd);
+        s->exit_fd = -1;
     }
     const uintptr_t started = bc_runtime_engine_monotonic_ticks();
     for (;;) {
@@ -222,6 +241,6 @@ uint32_t bc_cli_adapter_reap(void) {
         }
         if (done < 0 && errno != EINTR) return 0;
         if (bc_runtime_engine_monotonic_ticks() - started >= 10000000u) return 0;
-        bc_cli_adapter_wait();
+        pause_adapter();
     }
 }
