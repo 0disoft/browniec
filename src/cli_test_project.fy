@@ -180,7 +180,8 @@ fn i32 run_case(ref mut engine::Engine owner,usize program,ref runs::RunConfig r
     let usize instance=switch(prepare(owner,program,run,value,selected,host,tagged)){
         case .ok(v):{v}case .err(e):{return case_failure(row,hosts::engine_error(e,false));}
     };
-    let Outcome result=switch(hosts::complete(owner,instance,table,.none,host)){
+    let hosts::Dispatch dispatch=if(host){.Replay}else{.Pure};
+    let Outcome result=switch(hosts::complete(owner,instance,dispatch,table,.none)){
         case .ok(v):{Outcome{.value=v,.error=0}}
         case .err(e):{Outcome{.value=0,.error=e.code.kind}}
     };

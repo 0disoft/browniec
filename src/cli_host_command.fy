@@ -26,6 +26,12 @@ import runtime_run_config as runs;
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
 
+pub enum Dispatch { Pure; Replay; Process; }
+
+fn bool pure(Dispatch route){
+    return switch(route){case .Pure:{true}case .Replay:{false}case .Process:{false}};
+}
+
 @effects(console,filesystem)
 pub fn i32 execute(render::Format format,configured::Selection settings,usize catalog_file,usize reply_file,usize adapter_arg,bool project,
     binary::Selection selection){
@@ -117,11 +123,11 @@ fn i32 complete_command(render::Format format,bool running,ref mut engine::Engin
     var errors::Error problem=errors::absent(0,0);
     let Result<Option<engine::Output>,errors::Error> execution=switch(responses){
         case .some(table):{switch(executable){
-            case .none:{run_selected(owner,program,run,.some(ref table),.none,selection,settings,format,ref mut value,ref mut at)}
+            case .none:{run_selected(owner,program,run,.Replay,.some(ref table),.none,selection,settings,format,ref mut value,ref mut at)}
             case .some(_):{.err(errors::absent(10,0))}
         }}
         case .none:{switch(executable){
-            case .some(route):{run_selected(owner,program,run,.none,.some(ref route),selection,settings,format,ref mut value,ref mut at)}
+            case .some(route):{run_selected(owner,program,run,.Process,.none,.some(ref route),selection,settings,format,ref mut value,ref mut at)}
             case .none:{.ok(.none)}
         }}
     };
@@ -145,7 +151,7 @@ fn i32 complete_command(render::Format format,bool running,ref mut engine::Engin
 
 @effects(filesystem)
 fn Result<Option<engine::Output>,errors::Error> run_selected(ref mut engine::Engine owner,usize program,
-    ref runs::RunConfig run,Option<ref replies::Replies> responses,Option<ref adapters::Route> executable,
+    ref runs::RunConfig run,Dispatch route,Option<ref replies::Replies> responses,Option<ref adapters::Route> executable,
     binary::Selection selection,
     configured::Selection settings,render::Format format,ref mut i64 value,ref mut sources::Span at){
     let bool emits=switch(engine::host_program_emits(owner,program)){
@@ -156,7 +162,7 @@ fn Result<Option<engine::Output>,errors::Error> run_selected(ref mut engine::Eng
     if(unsafe{bc_cli_enable_cancel()}==0){return .err(errors::absent(5,0));}
     let usize instance=prepare_guest(owner,program,run,selection)?;
     var errors::Error problem=errors::absent(0,0);
-    let Option<engine::Output> publish=switch(complete(owner,instance,responses,executable,true)){
+    let Option<engine::Output> publish=switch(complete(owner,instance,route,responses,executable)){
         case .ok(v):{*value=v;switch(detach_output(owner,instance,emits)){
             case .ok(output):{output}case .err(e):{problem=e;.none}
         }}
@@ -192,13 +198,13 @@ fn Result<usize,errors::Error> prepare_guest(ref mut engine::Engine owner,usize 
     };
 }
 
-pub fn Result<i64,diagnostics::Error> complete(ref mut engine::Engine owner,usize instance,
-    Option<ref replies::Replies> responses,Option<ref adapters::Route> executable,bool host){
+pub fn Result<i64,diagnostics::Error> complete(ref mut engine::Engine owner,usize instance,Dispatch route,
+    Option<ref replies::Replies> responses,Option<ref adapters::Route> executable){
     while(true){
-        let engine::Event event=switch(if(host){next(owner,instance,responses,executable)}else{step(owner,instance)}){
+        let engine::Event event=switch(next(owner,instance,route,responses,executable)){
             case .ok(v):{v}case .err(e):{return .err(diagnostics::absent(e));}
         };
-        if(event.kind==0 || (!host && event.kind==4)){continue;}
+        if(event.kind==0 || (pure(route) && event.kind==4)){continue;}
         if(event.kind==1){return .ok(event.value);}
         if(event.kind==3){return .err(diagnostics::absent(errors::absent(errors::cancelled_kind(),0)));}
         if(event.diagnostic.code.kind!=0){return .err(event.diagnostic);}
@@ -207,15 +213,19 @@ pub fn Result<i64,diagnostics::Error> complete(ref mut engine::Engine owner,usiz
     return .err(diagnostics::absent(errors::absent(5,0)));
 }
 
-fn Result<engine::Event,errors::Error> next(ref mut engine::Engine owner,usize instance,
+fn Result<engine::Event,errors::Error> next(ref mut engine::Engine owner,usize instance,Dispatch route,
     Option<ref replies::Replies> responses,Option<ref adapters::Route> executable){
     let engine::Event state=step(owner,instance)?;
-    if(state.kind!=4){return .ok(state);}
+    if(state.kind!=4 || pure(route)){return .ok(state);}
     if(unsafe{bc_cli_cancel_requested()}!=0){return step(owner,instance);}
-    return switch(executable){
-        case .some(route):{child::dispatch(owner,instance,route)}
-        case .none:{switch(responses){
+    return switch(route){
+        case .Pure:{.ok(state)}
+        case .Replay:{switch(responses){
             case .some(table):{replay(owner,instance,table)}
+            case .none:{.err(errors::absent(11,0))}
+        }}
+        case .Process:{switch(executable){
+            case .some(process_route):{child::dispatch(owner,instance,process_route)}
             case .none:{.err(errors::absent(11,0))}
         }}
     };
