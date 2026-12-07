@@ -26,7 +26,7 @@ unsafe extern C fn u32 bc_project_worker_read(ptr mut u8 buffer,usize length);
 unsafe extern C fn void bc_project_worker_compile_begin();
 unsafe extern C fn void bc_project_worker_compile_end();
 unsafe extern C fn u32 bc_project_worker_host(ptr u8 request,usize request_length,
-    ptr mut u8 reply,usize capacity,ptr mut usize reply_length);
+    ptr mut u8 reply,usize capacity,ptr mut usize reply_length,usize deadline);
 unsafe extern C fn u32 bc_scalar_worker_finish(ptr u8 result,usize length);
 
 pub fn i32 execute(){
@@ -214,7 +214,7 @@ fn Result<engine::Event,engine::Error> exchange(ref mut engine::Engine owner,usi
     let ref u8[] packed=bytes::view(ref request);
     var usize length=0;
     let u32 status=unsafe{bc_project_worker_host(packed as ptr u8,packed.len,
-        bytes::view_mut(ref mut response) as ptr mut u8,cap,ref mut length as ptr mut usize)};
+        bytes::view_mut(ref mut response) as ptr mut u8,cap,ref mut length as ptr mut usize,info.deadline)};
     if(status==2){return engine::cancel_ready(owner,instance);}
     if(status!=1 || length==0 || length>cap){return .err(transport_error());}
     let ref u8[] reply=bytes::view(ref response);

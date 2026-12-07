@@ -94,7 +94,7 @@ static void deadline_after_eof(void) {
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
-typedef enum broker_case { CLEAN, REPEATED_REQUEST, ABNORMAL_RESULT } broker_case;
+typedef enum broker_case { CLEAN, REPEATED_REQUEST, ABNORMAL_RESULT, EXPIRED_REQUEST } broker_case;
 typedef struct broker_probe { broker_case mode; unsigned callbacks; } broker_probe;
 
 static size_t probe_reply(void *context, uint64_t call, const uint8_t *request, size_t length,
@@ -110,13 +110,14 @@ static int32_t probe_worker(void) {
     const broker_probe *probe = worker_broker->context;
     uint8_t request[5], reply[1];
     size_t length = 0;
+    const uint64_t deadline = probe->mode == EXPIRED_REQUEST ? monotonic_ms() : limit_after(0, 1500);
     if (bc_project_worker_begin() != sizeof(request) ||
         !bc_project_worker_read(request, sizeof(request)) ||
-        !bc_project_worker_host(request, sizeof(request), reply, sizeof(reply), &length) ||
+        !bc_project_worker_host(request, sizeof(request), reply, sizeof(reply), &length, deadline * TICKS_PER_MS) ||
         length != sizeof(reply)) return 4;
     if (probe->mode == REPEATED_REQUEST) {
         /* Send the same session's already-consumed request a second time. */
-        const bc_worker_frame old = broker_frame(worker_broker, BC_WORKER_HOST_REQUEST, 2, 1, sizeof(request));
+        const bc_worker_frame old = broker_frame(worker_broker, BC_WORKER_HOST_REQUEST, 2, deadline, sizeof(request));
         return send_frame(worker_socket, &old, request, NULL, NULL) ? 0 : 4;
     }
     if (!bc_scalar_worker_finish(reply, length)) return 4;
@@ -138,7 +139,7 @@ static void broker_exchange(broker_case mode, uint32_t expected) {
     put_le(configuration + 16, 4, 500);
     put_le(configuration + 20, 4, 2000);
     assert(bc_linux_worker_broker_begin(result, sizeof(result), &length, configuration, &broker) == expected);
-    assert(probe.callbacks == 1);
+    assert(probe.callbacks == (mode == EXPIRED_REQUEST ? 0u : 1u));
     assert(length == (expected == WORKER_RESULT ? sizeof(result) : SIZE_MAX));
     if (expected == WORKER_RESULT) assert(result[0] == 77);
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
@@ -162,5 +163,6 @@ int main(void) {
     broker_exchange(CLEAN, WORKER_RESULT);
     broker_exchange(REPEATED_REQUEST, WORKER_IO);
     broker_exchange(ABNORMAL_RESULT, WORKER_IO);
+    broker_exchange(EXPIRED_REQUEST, WORKER_DEADLINE);
     return 0;
 }

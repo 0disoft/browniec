@@ -132,7 +132,8 @@ uint32_t bc_project_worker_read(uint8_t *request, size_t length) {
 }
 
 uint32_t bc_project_worker_host(const uint8_t *request, size_t request_length,
-    uint8_t *reply, size_t reply_capacity, size_t *reply_length) {
+    uint8_t *reply, size_t reply_capacity, size_t *reply_length, size_t deadline_ticks) {
+    (void)deadline_ticks; /* The Windows broker controls this transport's deadline. */
     if (!start_read || !result_pipe || !next_call || host_cancelled || compile_cancelled ||
         !request || !request_length || request_length > BC_PROJECT_HOST_MAX ||
         !reply || !reply_capacity || reply_capacity > BC_PROJECT_HOST_MAX || !reply_length)

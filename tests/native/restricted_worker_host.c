@@ -328,11 +328,11 @@ static int production_peer(bool cancel) {
     uint8_t reply[long_request_bytes];
     size_t length = 123;
     if (cancel) {
-        if (bc_project_worker_host(&request, 1, reply, sizeof(reply), &length) != 2 || length != 123 ||
-            bc_project_worker_host(&request, 1, reply, sizeof(reply), &length) || length != 123) return 27;
+        if (bc_project_worker_host(&request, 1, reply, sizeof(reply), &length, 0) != 2 || length != 123 ||
+            bc_project_worker_host(&request, 1, reply, sizeof(reply), &length, 0) || length != 123) return 27;
     } else {
         for (uint8_t i = 1; i <= 2; ++i) {
-            if (bc_project_worker_host(&request, 1, reply, sizeof(reply), &length) != 1 ||
+            if (bc_project_worker_host(&request, 1, reply, sizeof(reply), &length, 0) != 1 ||
                 length != sizeof(reply) || reply[0] != 41 + i || reply[length - 1] != 255) return 28;
         }
     }

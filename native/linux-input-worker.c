@@ -26,6 +26,7 @@ enum { WORKER_UNAVAILABLE = 0, WORKER_CHILD = 1, WORKER_RESULT = 2,
 enum { RESULT_LIMIT = 256, CHECK_CANCEL_MS = 20, ISOLATED_WALL_MS = 5000,
        ISOLATED_MEMORY = 256 * 1024 * 1024, SETUP_FAILED = 126 };
 enum { PROJECT_RESULT_LIMIT = 1048576 + RESULT_LIMIT + 7, TICKS_PER_MS = 10000 };
+enum { HOST_REQUEST_DEADLINE_OFFSET = 24 };
 static int worker_socket = -1;
 static size_t worker_result_limit = RESULT_LIMIT;
 static const bc_linux_worker_broker *worker_broker;
@@ -264,10 +265,13 @@ static bool read_broker_result(int fd, uint8_t *result, size_t capacity, size_t 
             *length = frame.length;
             return true;
         }
-        expected = broker_frame(broker, BC_WORKER_HOST_REQUEST, call + 1, call, broker->request_limit);
-        if (call > broker->calls || !bc_worker_frame_preflight(raw, sizeof(raw), &expected, &frame) ||
-            frame.length < 4 || !transfer(fd, request, NULL, frame.length, limits, idle) ||
-            expired(*idle) || bc_cli_cancel_requested()) return false;
+        /* On this private request, sequence identifies the call and correlation carries its deadline. */
+        const uint64_t deadline = get_le(raw + HOST_REQUEST_DEADLINE_OFFSET, 8);
+        expected = broker_frame(broker, BC_WORKER_HOST_REQUEST, call + 1, deadline, broker->request_limit);
+        if (call > broker->calls || !deadline || !bc_worker_frame_preflight(raw, sizeof(raw), &expected, &frame) ||
+            frame.length < 4 || !transfer(fd, request, NULL, frame.length, limits, idle)) return false;
+        *idle = earlier(*idle, deadline);
+        if (expired(*idle) || bc_cli_cancel_requested()) return false;
         const size_t size = broker->respond(broker->context, call, request, frame.length,
             reply, broker->reply_limit, idle);
         if (!size || size > broker->reply_limit) return false;
@@ -420,12 +424,13 @@ uint32_t bc_project_worker_read(uint8_t *request, size_t length) {
 }
 
 uint32_t bc_project_worker_host(const uint8_t *request, size_t length, uint8_t *reply,
-    size_t capacity, size_t *used) {
+    size_t capacity, size_t *used, size_t deadline_ticks) {
     const bc_linux_worker_broker *broker = worker_broker;
     const uint64_t call = worker_sequence - 1;
     if (!broker || call > broker->calls || !request || length < 4 ||
         length > broker->request_limit || !reply || !capacity || !used) return 0;
-    const bc_worker_frame frame = broker_frame(broker, BC_WORKER_HOST_REQUEST, worker_sequence, call, length);
+    const uint64_t deadline = deadline_ticks / TICKS_PER_MS;
+    const bc_worker_frame frame = broker_frame(broker, BC_WORKER_HOST_REQUEST, worker_sequence, deadline, length);
     if (!send_frame(worker_socket, &frame, request, NULL, NULL)) return 0;
     uint8_t raw[BC_WORKER_FRAME_BYTES];
     bc_worker_frame parsed;
