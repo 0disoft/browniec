@@ -104,8 +104,10 @@ before forking. The child inherits both immutable snapshots. The file is
 closed before launch. The child runs the same retained or tagged Fairy VM
 used by the CLI and sends only the bounded scalar result over a socketpair.
 The broker checks EOF and successful `waitpid` before parsing and rendering
-the result. `SIGINT` stops publication, terminates and reaps the child. A
-parent-death signal terminates the child if its parent disappears. This path
+the result. It uses a parent-only `pidfd_open` exit notification once a
+result reaches EOF. If the notification is unavailable, the broker keeps
+the timed `waitpid` loop. `SIGINT` stops publication, terminates and reaps
+the child. A parent-death signal terminates the child if its parent disappears. This path
 executes trusted local programs with the parent's operating-system identity.
 Linux supports `browniec run SOURCE --isolated --input FILE` and the
 equivalent `--stdin` form for single-source byte entries. Source compilation

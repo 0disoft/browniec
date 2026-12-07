@@ -54,6 +54,34 @@ static void configured_exchange(size_t sent, bool clean, size_t memory, uint32_t
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
+static void reap_without_notification(void) {
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        const struct timespec pause = {.tv_nsec = 10000000};
+        nanosleep(&pause, NULL);
+        _exit(0);
+    }
+    assert(reap(child, -1, true, limit_after(0, 1000)) == WORKER_RESULT);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+}
+
+static void deadline_after_eof(void) {
+    uint8_t result = 0;
+    size_t length = SIZE_MAX;
+    const worker_limits limits = {.deadline = limit_after(0, 3000), .startup_ms = 1000,
+                                  .idle_ms = 1000, .shutdown_ms = 10};
+    const uint32_t state = begin_worker(&result, 1, &length, false, &limits);
+    if (state == WORKER_CHILD) {
+        const uint8_t value = 77;
+        assert(write(worker_socket, &value, 1) == 1);
+        assert(close(worker_socket) == 0);
+        for (;;) pause();
+    }
+    assert(state == WORKER_DEADLINE && length == SIZE_MAX);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+}
+
 int main(void) {
     exchange(1, 0, WORKER_RESULT);
     exchange(0, 0, WORKER_IO);
@@ -65,5 +93,7 @@ int main(void) {
     configured_exchange(513, true, ISOLATED_MEMORY, WORKER_IO);
     configured_exchange(512, false, ISOLATED_MEMORY, WORKER_IO);
     configured_exchange(512, true, 1, WORKER_UNAVAILABLE);
+    reap_without_notification();
+    deadline_after_eof();
     return 0;
 }

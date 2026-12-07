@@ -110,6 +110,12 @@ round trip measured 0.333/0.488 ms p50/p95 and the post-EOF window measured
 0.007/0.011 ms p50/p95. This fixture measures the worker transport boundary
 without guest compilation or execution.
 
+An Ubuntu 26.04.1 WSL2 comparison used the same GCC `-O2` benchmark before
+and after adding the parent-only exit notification. Each run sampled 41
+exchanges. The worker round-trip p95 fell from 20.77 ms to 0.93 ms. The
+post-EOF p95 fell from 20.25 ms to 0.10 ms. The native worker gate also
+checks reaping without notification and a shutdown deadline after EOF.
+
 ```sh
 gcc -std=c11 -O2 -Wall -Wextra -Werror -I. tools/bench-linux-worker.c \
     native/linux-input-worker.c -Wl,--wrap=waitpid -o build/bench-linux-worker

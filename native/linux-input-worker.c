@@ -144,7 +144,16 @@ static bool read_result(int fd, uint8_t *result, size_t capacity, size_t *length
     return false;
 }
 
-static uint32_t reap(pid_t worker, bool candidate, uint64_t deadline) {
+static int worker_exit_descriptor(pid_t worker) {
+#ifdef SYS_pidfd_open
+    return (int)syscall(SYS_pidfd_open, worker, 0u);
+#else
+    (void)worker;
+    return -1;
+#endif
+}
+
+static uint32_t reap(pid_t worker, int exit_fd, bool candidate, uint64_t deadline) {
     bool terminated = false;
     for (;;) {
         const bool stop = bc_cli_cancel_requested() || expired(deadline);
@@ -163,7 +172,16 @@ static uint32_t reap(pid_t worker, bool candidate, uint64_t deadline) {
             terminated = true;
             continue;
         }
-        const struct timespec interval = {.tv_nsec = wait_ms(deadline) * 1000000L};
+        const int timeout = wait_ms(deadline);
+        if (exit_fd >= 0) {
+            struct pollfd state = {.fd = exit_fd, .events = POLLIN};
+            const int ready = poll(&state, 1, timeout);
+            if (ready == 0 || (ready < 0 && errno == EINTR) ||
+                (ready > 0 && (state.revents & (POLLIN | POLLHUP)))) continue;
+            // Keep the existing timed wait if the exit notification fails.
+            exit_fd = -1;
+        }
+        const struct timespec interval = {.tv_nsec = timeout * 1000000L};
         nanosleep(&interval, NULL);
     }
 }
@@ -240,7 +258,12 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
     const bool read_timeout = expired(read_deadline);
     close(pair[0]);
     const uint64_t reap_deadline = configured ? limit_after(deadline, limits->shutdown_ms) : deadline;
-    const uint32_t status = reap(child, candidate || (setup_report && ready == 0), reap_deadline);
+    const bool report = candidate || (setup_report && ready == 0);
+    // Open the descriptor after EOF, in the parent. waitpid remains the only
+    // authority for the child's exit status and consumes the waitable child.
+    const int exit_fd = report ? worker_exit_descriptor(child) : -1;
+    const uint32_t status = reap(child, exit_fd, report, reap_deadline);
+    if (exit_fd >= 0) close(exit_fd);
     if (bc_cli_cancel_requested()) return WORKER_CANCELLED;
     if (read_timeout || expired(reap_deadline)) return WORKER_DEADLINE;
     if (status != WORKER_RESULT) return status;
