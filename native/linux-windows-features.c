@@ -5,18 +5,6 @@
 #define UNUSED __attribute__((unused))
 
 uint32_t bc_cli_windows_features(void) { return 0; }
-void *bc_cli_adapter_slot(void) { return NULL; }
-void bc_cli_adapter_wait(void) {}
-uint32_t bc_cli_adapter_reap(void) { return 1; }
-uint32_t bc_adapter_slot_admits(void *slot UNUSED, size_t request UNUSED, size_t reply UNUSED) { return 0; }
-void *bc_adapter_slot_process(void *slot UNUSED, const void *owner UNUSED, size_t generation UNUSED) { return NULL; }
-size_t bc_adapter_slot_start(void *slot UNUSED, const void *owner UNUSED, const uint8_t *path UNUSED,
-    size_t path_length UNUSED, const uint8_t *header UNUSED, const uint8_t *body UNUSED,
-    size_t body_length UNUSED, size_t reply_limit UNUSED, size_t deadline UNUSED) { return 0; }
-uint32_t bc_adapter_process_step(void *process UNUSED) { return 0; }
-const uint8_t *bc_adapter_process_frame(void *process UNUSED, size_t *length UNUSED) { return NULL; }
-int32_t bc_adapter_process_accept_body(void *process UNUSED, size_t length UNUSED) { return 0; }
-void bc_adapter_process_cancel(void *process UNUSED) {}
 
 uint32_t bc_scalar_broker_invoke(const uint8_t *profile UNUSED, size_t profile_length UNUSED,
     const uint8_t *source UNUSED, size_t source_length UNUSED, uint32_t operation UNUSED,

@@ -184,7 +184,9 @@ Windows development and /O2 passed the CLI contract. It checks return values
 duplicate rows, catalog binding, authority and Fuel. The owning Engine
 regression passed both profiles with zero live SDK allocations after teardown.
 
-## Windows process adapters
+<a id="windows-process-adapters"></a>
+
+## Process adapters
 
 Select one trusted adapter executable and its catalog import and revision
 explicitly:
@@ -193,9 +195,12 @@ explicitly:
     browniec run --project FILE --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
 
 `ID` is a decimal catalog import ID from 0 through 63. `REVISION` must exactly
-match the selected import's `adapter_revision`. `EXE` must be an absolute
-Windows drive path to an executable. The adapter runs with host authority
-and receives the [BCA1 frame](../engineering/host-exchange.md#detached-adapter-frames)
+match the selected import's `adapter_revision`. Windows accepts an absolute
+drive path for source and project runs. Linux AMD64 accepts an absolute path
+for trusted configured project runs. The Linux path requires a kernel with
+`close_range` support (Linux 5.9 or later). It starts the executable directly
+with stdin and stdout connected to the transport and stderr sent to
+`/dev/null`. The adapter runs with host authority and receives the [BCA1 frame](../engineering/host-exchange.md#detached-adapter-frames)
 on stdin. It writes a single reply to stdout and exits with code 0. A run
 admits one child at a time and starts a fresh child for each request to the
 selected import. Requests for any other import fail.
@@ -203,8 +208,12 @@ selected import. Requests for any other import fail.
 The catalog, policy, run configuration and grants still control admission.
 `--host-adapter` and `--host-replies` are mutually exclusive. Project input and
 output options and both JSON schemas work through the same host run path.
-Cancellation, expiry or invalid replies stop dispatch. Brownie C can discard
-unpublished guest output, but external effects may already have occurred.
+Cancellation, expiry or invalid replies stop dispatch. Brownie C discards
+unpublished guest output. External effects may already have occurred.
+The parent sends each claimed request once. On Linux it accepts a complete
+reply only after EOF and exit status zero, then cleans up the process group and
+reaps the adapter. Linux `--isolated` requires a different path and rejects
+`--host-adapter` before project acquisition.
 
 Locked Windows development and /O2 builds passed
 `tools/check-cli-contract.py --exe EXE --adapter-exe FIXTURE` with the
@@ -217,6 +226,9 @@ compiles the adapter fixture once in its full check scope and passes it to
 the CLI contract checker alongside the existing locked release binary.
 The local Engine receipt is
 `build/runtime-engine/20261120T155908271691Z/receipt.json`.
+The Linux CLI suite, `tools/verify-linux-cli.py EXE --configured-isolation`,
+covers both JSON versions, binding, reply size, exact EOF, child exit failure,
+descriptor isolation, cancellation, deadlines, and reaping.
 
 ## Host catalog digest
 
@@ -332,7 +344,7 @@ verifier checks the catalog digest and grants for every compiled host call.
 
 Check accepts text and both result schemas without creating an Instance or
 reading a reply file. Run accepts the same output formats and requires a reply
-file or an [explicit process adapter](#windows-process-adapters). The policy
+file or an [explicit process adapter](#process-adapters). The policy
 bounds source bytes, modules, tokens, nesting depth, functions, types,
 instructions and registers per function within the host dialect's native
 limits. The compile deadline starts before collecting source members. The

@@ -2,6 +2,7 @@
   "schema": "fairyc.linux-build/v1",
   "sources": [
     "native/linux-cli-io.c",
+    "native/linux-host-adapter-process.c",
     "native/linux-input-worker.c",
     "native/linux-project-sources.c",
     "native/linux-runtime-engine.c",

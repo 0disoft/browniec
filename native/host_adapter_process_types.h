@@ -6,6 +6,15 @@
 
 typedef struct bc_adapter_process bc_adapter_process;
 
+typedef enum bc_adapter_state {
+    BC_ADAPTER_PENDING = 0,
+    BC_ADAPTER_HEADER,
+    BC_ADAPTER_READY,
+    BC_ADAPTER_CANCELLED,
+    BC_ADAPTER_DEADLINE,
+    BC_ADAPTER_FAILED
+} bc_adapter_state;
+
 enum {
     BC_ADAPTER_HEADER_BYTES = 64,
     BC_ADAPTER_BODY_LIMIT = 4096,

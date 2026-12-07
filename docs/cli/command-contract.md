@@ -23,7 +23,7 @@
 | browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows and Linux AMD64, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE | Verify a project and its typed host imports | Windows and Linux AMD64, public i32 entry, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE or --stdin] | Run a project with typed precomputed host replies | Windows and Linux AMD64, public i32 entry with zero arguments or one shared byte slice, text or JSON |
-| browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Run a project using an explicitly registered executable | Windows, one catalog route, existing project I/O and result formats |
+| browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Run a project using an explicitly registered executable | Windows and Linux AMD64, one catalog route, existing project I/O and result formats |
 | browniec check --project FILE --policy FILE --run FILE | Verify source, entry and grants under an explicit policy without running guest code | Windows and Linux AMD64, shared-byte i32 entry, text or JSON |
 | browniec check --project FILE --policy FILE --run FILE --effective-config --json | Report the selected entry, admitted run limits and grant names after verification | Windows and Linux AMD64, trusted configured projects, stdout `browniec.effective-config/v1` on success |
 | browniec run --project FILE --policy FILE --run FILE [--output FILE or --output-text FILE] | Run the checked entry under explicit policy | Windows and Linux AMD64, shared-byte i32 entry, JSON result required, optional binary input and binary or UTF-8 output file |
@@ -71,7 +71,8 @@ is the project format limit. `project.ordinary_sources` and
 total byte ceilings. `byte_input` reports availability of file and stdin input
 by mode. `output` reports configured project file output and its grant
 requirement. `host` reports reply fixtures and the platform's process adapter
-availability. `isolation` shows support for `--isolated` and its input modes.
+availability. Linux reports process adapter support for trusted configured
+projects, and Windows also supports a single source. `isolation` shows support for `--isolated` and its input modes.
 `isolation.unavailable_reason` is `null` on both platforms. On Linux the
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and
@@ -96,7 +97,7 @@ output emission, compile/run deadlines and console cancellation during execution
 load an explicit catalog. [Single-source host runs](configuration.md#single-source-host-execution)
 add precomputed replies, run deadlines and console cancellation. [Project host runs](configuration.md#project-host-execution)
 apply the same reply contract to an anchored multi-module project.
-[Windows process adapters](configuration.md#windows-process-adapters) can supply
+[Process adapters](configuration.md#process-adapters) can supply
 replies for one explicitly selected import in either run mode. General Buffer
 delivery remains pending. Windows isolation supports [single files](configuration.md#restricted-single-file-execution)
 and [projects](configuration.md#restricted-project-execution) with the documented configuration options.

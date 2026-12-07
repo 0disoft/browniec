@@ -3,15 +3,6 @@
 
 #include "host_adapter_process_types.h"
 
-typedef enum bc_adapter_state {
-    BC_ADAPTER_PENDING = 0,
-    BC_ADAPTER_HEADER,
-    BC_ADAPTER_READY,
-    BC_ADAPTER_CANCELLED,
-    BC_ADAPTER_DEADLINE,
-    BC_ADAPTER_FAILED
-} bc_adapter_state;
-
 /* A trusted host selects an absolute drive path. The Windows adapter runs
    with host authority. It inherits only the private pipes and a NUL stderr.
    Deadline is absolute QueryInterruptTimePrecise ticks (100 ns), as in the

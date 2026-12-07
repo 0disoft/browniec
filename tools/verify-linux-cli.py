@@ -1,6 +1,7 @@
 """Run the Linux file, worker and result contract against an already built ELF."""
 
 import argparse
+import base64
 import importlib
 import json
 import os
@@ -9,6 +10,7 @@ import resource
 import shutil
 import signal
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 
@@ -231,6 +233,108 @@ def isolated_configured_output(exe, folder):
     print('PASS: Linux configured isolation, bounded binary and UTF-8 output, denial, trap, deadline and reap')
 
 
+def process_adapter(exe, folder):
+    check, _ = contract.make_host_project(folder / 'adapter-project', bounded_transport=True)
+    executable = folder / 'binary adapter'
+    fixture = contract.ROOT / 'tests/native/linux_adapter_fixture.py'
+    executable.write_bytes(os.fsencode(f'#!{sys.executable}\n') + fixture.read_bytes())
+    executable.chmod(0o700)
+    log = folder / 'adapter-starts'
+    log.touch()
+    policy, config_path = check[6], check[8]
+    config = json.loads(config_path.read_bytes())
+    args = ['run', *check[1:], '--host-adapter', '0', 'v1', executable]
+
+    def pids():
+        return [int(row) for row in log.read_text(encoding='ascii').splitlines()]
+
+    with open(os.devnull, 'rb') as sentinel:
+        fd = sentinel.fileno()
+
+        def environment(mode):
+            return os.environ | {'BC_ADAPTER_TEST_LOG': str(log), 'BC_ADAPTER_TEST_MODE': mode,
+                                 'BC_ADAPTER_TEST_FD': str(fd)}
+
+        def run(arguments, mode, code, *, error=None, value=None, launched=True, version=2,
+                input_bytes=None, expected_output=None):
+            before = pids()
+            result = subprocess.run([exe, *arguments, '--json' if version == 1 else '--json-v2'],
+                                    env=environment(mode), pass_fds=(fd,), cwd=folder, input=input_bytes,
+                                    capture_output=True, timeout=8)
+            assert result.returncode == code and not result.stderr, result
+            row = json.loads(result.stdout)
+            assert row['return_i32'] == value, row
+            assert row.get('output_b64') == expected_output, row
+            assert row['schema'] == f'browniec.result/v{version}', row
+            assert (row['error']['kind'] if row['error'] else None) == error, row
+            after = pids()
+            assert len(after) == len(before) + int(launched), (before, after, result)
+            if launched:
+                assert not Path(f'/proc/{after[-1]}').exists(), f'Unreaped adapter {after[-1]}'
+
+        for version in (1, 2):
+            run(args, 'success', 0, value=77, version=version)
+        for mode in ('correlation', 'binding', 'short', 'oversized', 'nonzero', 'duplicate'):
+            run(args, mode, 4, error='unavailable')
+
+        run([*args[:-1], executable.name], 'success', 4, error='unavailable', launched=False)
+        run([*args[:-1], folder / 'nonexistent'], 'success', 4, error='unavailable', launched=False)
+        run([*args[:-2], 'v2', executable], 'success', 4, error='unavailable', launched=False)
+        run([*args[:-3], '1', 'v1', executable], 'success', 4, error='unavailable', launched=False)
+        run([*args, '--isolated', '--stdin'], 'success', 4, error='unavailable', launched=False)
+        run([*args, '--host-replies', 'missing'], 'success', 4, error='unavailable', launched=False)
+        config_path.write_text(json.dumps(config | {'grants': []}), encoding='utf-8')
+        run(args, 'success', 4, error='unavailable', launched=False)
+
+        short = config['limits'] | {'deadline_ms': 250}
+        config_path.write_text(json.dumps(config | {'limits': short}), encoding='utf-8')
+        run(args, 'slow', 5, error='deadline')
+        ceiling = json.loads(policy.read_bytes())
+        cancel_limits = config['limits'] | {'deadline_ms': 5000}
+        config_path.write_text(json.dumps(config | {'limits': cancel_limits}), encoding='utf-8')
+        policy.write_text(json.dumps(ceiling | {'run': cancel_limits}), encoding='utf-8')
+        before = pids()
+        with subprocess.Popen([exe, *args, '--json-v2'], env=environment('cancel'), pass_fds=(fd,),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+            try:
+                until = monotonic() + 3
+                while pids() == before and process.poll() is None and monotonic() < until:
+                    sleep(0.005)
+                after = pids()
+                assert len(after) == len(before) + 1, after
+                process.send_signal(signal.SIGINT)
+                out, err = process.communicate(timeout=4)
+                row = json.loads(out)
+                assert process.returncode == 5 and not err and row['error']['kind'] == 'cancelled', (out, err)
+                assert pids() == after and not Path(f'/proc/{after[-1]}').exists(), after
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        project_path = check[2]
+        project_data = json.loads(project_path.read_bytes())
+        requirements = [*config['requires'], 'brownie.output.emit']
+        for path, data, extra in (
+            (project_path, project_data, {'requires': requirements}),
+            (policy, ceiling, {'capabilities': requirements}),
+            (config_path, config, {'requires': requirements, 'grants': requirements}),
+        ):
+            path.write_text(json.dumps(data | extra), encoding='utf-8')
+        (project_path.parent / 'app.brc').write_bytes(
+            b'module app; import helpers as service; pub fn i32 start(ref u8[] data){'
+            b'output::emit(ref data); return service::calculate()+35;}'
+        )
+        payload = b'A\x00\xff'
+        input_file = folder / 'adapter-input.bin'
+        input_file.write_bytes(payload)
+        encoded = base64.b64encode(payload).decode('ascii')
+        run([*args, '--input', input_file], 'success', 0, value=77, expected_output=encoded)
+        run([*args, '--stdin'], 'success', 0, value=77, input_bytes=payload, expected_output=encoded)
+        output = folder / 'adapter-unpublished.bin'
+        run([*args, '--stdin', '--output', output], 'duplicate', 4, error='unavailable', input_bytes=payload)
+        assert not output.exists(), output
+    print('PASS: Linux process adapter framing, authority, one-shot launch, deadline, cancellation and reap')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable', type=Path)
@@ -260,6 +364,7 @@ def main():
         replies = folder / 'host-replies.json'
         contract.check_host_reply_catalog_hash(exe, contract.make_host_run(catalog, replies), replies)
         contract.check_host_project(exe, *contract.make_host_project(folder / 'host-project'))
+        process_adapter(exe, folder)
         version = json.loads(contract.invoke(exe, ['--version', '--json'], 0).stdout)
         assert version['restricted_scalar'] is False and version['isolated_tagged_values'] is False
         for flags in (['--isolated'], ['--host-adapter', '1', '1', 'missing']):

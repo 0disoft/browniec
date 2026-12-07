@@ -42,7 +42,7 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
     if(r.expanded && (r.isolated || configuring || host || r.output)){return .err(10);}
     let bool linux_isolated=!windows && r.isolated;
     let bool linux_configured=linux_isolated && r.project && configured(r);
-    if(!windows && (r.adapter || linux_isolated &&
+    if(!windows && ((r.adapter && (!r.project || r.isolated || r.replies)) || linux_isolated &&
         (r.evaluate || !r.run || !r.input || host ||
          (!linux_configured && (r.project || configuring || r.output))))){return .err(11);}
     if(r.evaluate){return .ok(.Evaluate);}
@@ -75,7 +75,7 @@ fn Result<Route,u8> select_windows_worker(ref Request r,bool host,bool configuri
 pub struct Capabilities {
     bool ordinary_source_input; bool ordinary_project_input; bool configured_project_input;
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
-    bool replies; bool adapter; bool isolation; bool isolated_source_input; bool isolated_project_input;
+    bool replies; bool adapter; bool source_adapter; bool isolation; bool isolated_source_input; bool isolated_project_input;
 }
 
 // Probe the same selector with representative, fully specified option sets.
@@ -107,9 +107,11 @@ pub fn Capabilities capabilities(bool windows){
     let bool replies=select(windows,ref r).is_ok;
     r.replies=false;
     r.adapter=true;
+    let bool source_adapter=select(windows,ref r).is_ok;
+    r.project=true;
     let bool adapter=select(windows,ref r).is_ok;
     return Capabilities{.ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
         .configured_project_input=configured_project,.catalog_project_input=catalog_project,
-        .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,
+        .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,
         .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project};
 }

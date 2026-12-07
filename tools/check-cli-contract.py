@@ -1494,14 +1494,16 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'byte_input': {'ordinary_source': True, 'ordinary_project': True, 'configured_project': True,
                        'catalog_project': True, 'catalog_source': False},
         'output': {'configured_project_file': True, 'grant_required': True},
-        'host': {'replies': True, 'process_adapter': windows},
+        'host': {'replies': True, 'process_adapter': True},
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
                       'configured_project_byte_input': windows or linux_configured_isolation,
                       'unavailable_reason': None},
     }, report
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
-    assert (b'--host-adapter' in help_text.stdout) == windows, help_text
+    adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
+    assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
+    assert any(line.startswith(b'browniec run SOURCE ') for line in adapter_lines) == windows, help_text
     assert (b'browniec check SOURCE --isolated' in help_text.stdout) == windows, help_text
     assert (b'browniec run SOURCE --isolated (--input FILE|--stdin)' in help_text.stdout) != windows, help_text
 
