@@ -353,6 +353,7 @@ fn i32 invoke(ref u8[] manifest_bytes,ref manifest::Project project,ref sources:
             le::write_le(limits.host_calls,ref mut host[..4]);
             le::write_le(4+if(limits.host_request_bytes<cap){limits.host_request_bytes}else{cap},ref mut host[4..8]);
             le::write_le(1+if(limits.host_response_bytes<cap){limits.host_response_bytes}else{cap},ref mut host[8..12]);
+            if(bindings!=null){le::write_le(limits.deadline_ms,ref mut host[16..20]);}
         }
         case .none:{}
     };

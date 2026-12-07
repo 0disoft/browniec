@@ -71,7 +71,7 @@ static void deadline_after_eof(void) {
     size_t length = SIZE_MAX;
     const worker_limits limits = {.deadline = limit_after(0, 3000), .startup_ms = 1000,
                                   .idle_ms = 1000, .shutdown_ms = 10};
-    const uint32_t state = begin_worker(&result, 1, &length, false, &limits);
+    const uint32_t state = begin_worker(&result, 1, &length, false, &limits, NULL);
     if (state == WORKER_CHILD) {
         const uint8_t value = 77;
         assert(write(worker_socket, &value, 1) == 1);
@@ -79,6 +79,56 @@ static void deadline_after_eof(void) {
         for (;;) pause();
     }
     assert(state == WORKER_DEADLINE && length == SIZE_MAX);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+}
+
+typedef enum broker_case { CLEAN, REPEATED_REQUEST, ABNORMAL_RESULT } broker_case;
+typedef struct broker_probe { broker_case mode; unsigned callbacks; } broker_probe;
+
+static size_t probe_reply(void *context, uint64_t call, const uint8_t *request, size_t length,
+    uint8_t *reply, size_t capacity, uint64_t *deadline) {
+    broker_probe *probe = context;
+    assert(call == 1 && length == 5 && request[4] == 99 && capacity == 1 && !expired(*deadline));
+    ++probe->callbacks;
+    reply[0] = 77;
+    return 1;
+}
+
+static int32_t probe_worker(void) {
+    const broker_probe *probe = worker_broker->context;
+    uint8_t request[5], reply[1];
+    size_t length = 0;
+    if (bc_project_worker_begin() != sizeof(request) ||
+        !bc_project_worker_read(request, sizeof(request)) ||
+        !bc_project_worker_host(request, sizeof(request), reply, sizeof(reply), &length) ||
+        length != sizeof(reply)) return 4;
+    if (probe->mode == REPEATED_REQUEST) {
+        /* Send the same session's already-consumed request a second time. */
+        const bc_worker_frame old = broker_frame(worker_broker, BC_WORKER_HOST_REQUEST, 2, 1, sizeof(request));
+        return send_frame(worker_socket, &old, request, NULL, NULL) ? 0 : 4;
+    }
+    if (!bc_scalar_worker_finish(reply, length)) return 4;
+    return probe->mode == ABNORMAL_RESULT ? 4 : 0;
+}
+
+static void broker_exchange(broker_case mode, uint32_t expected) {
+    const uint8_t request[5] = {0, 0, 0, 0, 99};
+    uint8_t result[1] = {0}, configuration[28] = {0};
+    size_t length = SIZE_MAX;
+    broker_probe probe = {.mode = mode};
+    const bc_linux_worker_broker broker = {.request = request, .request_length = sizeof(request),
+        .calls = 2, .request_limit = sizeof(request), .reply_limit = sizeof(result), .nonce = {1},
+        .run_child = probe_worker, .respond = probe_reply, .context = &probe};
+    put_le(configuration, 4, ISOLATED_MEMORY);
+    put_le(configuration + 4, 4, 2000);
+    put_le(configuration + 8, 4, 1000);
+    put_le(configuration + 12, 4, 1000);
+    put_le(configuration + 16, 4, 500);
+    put_le(configuration + 20, 4, 2000);
+    assert(bc_linux_worker_broker_begin(result, sizeof(result), &length, configuration, &broker) == expected);
+    assert(probe.callbacks == 1);
+    assert(length == (expected == WORKER_RESULT ? sizeof(result) : SIZE_MAX));
+    if (expected == WORKER_RESULT) assert(result[0] == 77);
     assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
 }
 
@@ -95,5 +145,8 @@ int main(void) {
     configured_exchange(512, true, 1, WORKER_UNAVAILABLE);
     reap_without_notification();
     deadline_after_eof();
+    broker_exchange(CLEAN, WORKER_RESULT);
+    broker_exchange(REPEATED_REQUEST, WORKER_IO);
+    broker_exchange(ABNORMAL_RESULT, WORKER_IO);
     return 0;
 }

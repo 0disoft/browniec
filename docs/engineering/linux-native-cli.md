@@ -133,7 +133,7 @@ seconds from launch. A tighter inherited process limit still applies. Setup
 requires Linux `close_range` and seccomp filter support and fails closed with
 `unavailable`. An incomplete result or abnormal exit returns `worker_io`.
 Expiry of the broker deadline returns `deadline`. The result becomes visible
-only after EOF and clean child exit. Linux `worker`, `--host-adapter` and
+only after EOF and clean child exit. Direct Linux `worker` and
 unsupported isolated profiles return unavailable. Ordinary configured
 project execution and precomputed host replies use the in-process Engine.
 
@@ -151,6 +151,27 @@ readiness, result inactivity and post-EOF shutdown have separate policy
 limits inside the session deadline. The single-threaded worker's CPU
 allowance also caps its wall time. Guest execution uses the configured
 Engine limits. The five-second native ceiling still applies.
+
+The configured process-adapter route uses the same parent validation and
+project worker implementation as Windows. It forks with a frozen project
+request after policy and import authorization. A private socket carries
+revision-1 BCWK frames with per-session identity, consecutive sequence and
+correlation, and a bounded result. Only the brokered worker may receive on
+that socket. The parent checks the frame and the selected import before
+starting the adapter. Its reservation includes worst-case worker and
+adapter wire bytes, and the parent checks the adapter reply header before
+reading the body. It accepts the response only after exact EOF and exit 0,
+reaps the adapter, and closes the worker session on failure. The worker's
+result is published only after the response frame, clean exit and original
+source ranges are validated.
+
+Ubuntu WSL AMD64 with Clang 21.1.8 ran the locked low-profile CLI through
+`tools/verify-linux-cli.py --configured-isolation`. The adapter cases cover
+both result schemas, file and pipe input, policy and revision rejection,
+malformed or duplicate replies, nonzero adapter exit, deadline,
+cancellation, process reap and unpublished output. Windows AMD64 MSVC
+optimized passed the shared capability check and the existing direct and
+AppContainer adapter cases.
 
 Run `python3 -B tools/verify-linux-cli.py EXE --configured-isolation` to
 require this route and its capability flag alongside the existing Linux

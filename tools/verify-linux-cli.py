@@ -274,42 +274,48 @@ def process_adapter(exe, folder):
 
         for version in (1, 2):
             run(args, 'success', 0, value=77, version=version)
+            run([*args, '--isolated'], 'success', 0, value=77, version=version)
         for mode in ('correlation', 'binding', 'short', 'oversized', 'nonzero', 'duplicate'):
             run(args, mode, 4, error='unavailable')
+            run([*args, '--isolated'], mode, 4, error='unavailable')
 
         run([*args[:-1], executable.name], 'success', 4, error='unavailable', launched=False)
         run([*args[:-1], folder / 'nonexistent'], 'success', 4, error='unavailable', launched=False)
         run([*args[:-2], 'v2', executable], 'success', 4, error='unavailable', launched=False)
         run([*args[:-3], '1', 'v1', executable], 'success', 4, error='unavailable', launched=False)
-        run([*args, '--isolated', '--stdin'], 'success', 4, error='unavailable', launched=False)
+        run([*args[:-2], 'v2', executable, '--isolated'], 'success', 4, error='unavailable', launched=False)
+        run([*args, '--isolated', '--host-replies', 'missing'], 'success', 4, error='unavailable', launched=False)
         run([*args, '--host-replies', 'missing'], 'success', 4, error='unavailable', launched=False)
         config_path.write_text(json.dumps(config | {'grants': []}), encoding='utf-8')
         run(args, 'success', 4, error='unavailable', launched=False)
+        run([*args, '--isolated'], 'success', 4, error='unavailable', launched=False)
 
         short = config['limits'] | {'deadline_ms': 250}
         config_path.write_text(json.dumps(config | {'limits': short}), encoding='utf-8')
         run(args, 'slow', 5, error='deadline')
+        run([*args, '--isolated'], 'slow', 5, error='deadline')
         ceiling = json.loads(policy.read_bytes())
         cancel_limits = config['limits'] | {'deadline_ms': 5000}
         config_path.write_text(json.dumps(config | {'limits': cancel_limits}), encoding='utf-8')
         policy.write_text(json.dumps(ceiling | {'run': cancel_limits}), encoding='utf-8')
-        before = pids()
-        with subprocess.Popen([exe, *args, '--json-v2'], env=environment('cancel'), pass_fds=(fd,),
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
-            try:
-                until = monotonic() + 3
-                while pids() == before and process.poll() is None and monotonic() < until:
-                    sleep(0.005)
-                after = pids()
-                assert len(after) == len(before) + 1, after
-                process.send_signal(signal.SIGINT)
-                out, err = process.communicate(timeout=4)
-                row = json.loads(out)
-                assert process.returncode == 5 and not err and row['error']['kind'] == 'cancelled', (out, err)
-                assert pids() == after and not Path(f'/proc/{after[-1]}').exists(), after
-            finally:
-                if process.poll() is None:
-                    process.kill()
+        for route in (args, [*args, '--isolated']):
+            before = pids()
+            with subprocess.Popen([exe, *route, '--json-v2'], env=environment('cancel'), pass_fds=(fd,),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+                try:
+                    until = monotonic() + 3
+                    while pids() == before and process.poll() is None and monotonic() < until:
+                        sleep(0.005)
+                    after = pids()
+                    assert len(after) == len(before) + 1, after
+                    process.send_signal(signal.SIGINT)
+                    out, err = process.communicate(timeout=4)
+                    row = json.loads(out)
+                    assert process.returncode == 5 and not err and row['error']['kind'] == 'cancelled', (out, err)
+                    assert pids() == after and not Path(f'/proc/{after[-1]}').exists(), after
+                finally:
+                    if process.poll() is None:
+                        process.kill()
         project_path = check[2]
         project_data = json.loads(project_path.read_bytes())
         requirements = [*config['requires'], 'brownie.output.emit']
@@ -329,10 +335,14 @@ def process_adapter(exe, folder):
         encoded = base64.b64encode(payload).decode('ascii')
         run([*args, '--input', input_file], 'success', 0, value=77, expected_output=encoded)
         run([*args, '--stdin'], 'success', 0, value=77, input_bytes=payload, expected_output=encoded)
+        run([*args, '--isolated', '--input', input_file], 'success', 0, value=77, expected_output=encoded)
+        run([*args, '--isolated', '--stdin'], 'success', 0, value=77, input_bytes=payload, expected_output=encoded)
         output = folder / 'adapter-unpublished.bin'
         run([*args, '--stdin', '--output', output], 'duplicate', 4, error='unavailable', input_bytes=payload)
         assert not output.exists(), output
-    print('PASS: Linux process adapter framing, authority, one-shot launch, deadline, cancellation and reap')
+        run([*args, '--isolated', '--stdin', '--output', output], 'duplicate', 4, error='unavailable', input_bytes=payload)
+        assert not output.exists(), output
+    print('PASS: trusted and isolated Linux adapter framing, authority, one-shot launch, deadline, cancellation and reap')
 
 
 def main():

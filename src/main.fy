@@ -204,7 +204,7 @@ fn i32 main() {
             };
             if(isolated){broker::execute_eval(format,fuel,argument)}else{evaluate(argument,format,fuel)}
         }
-        case .WindowsConfiguredProject:{
+        case .BrokeredProject:{
             let project_broker::HostSelection host=project_broker::HostSelection{
                 .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_arg=adapter_arg,
                 .adapter_count=if(adapter_arg==0){0}else{1}};
@@ -230,6 +230,7 @@ fn i32 help(bool windows){
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.adapter && !io::write("browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
+    if(available.isolated_project_adapter && !io::write("browniec run --project FILE --isolated --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec run --project FILE --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("browniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec run SOURCE --isolated (--input FILE|--stdin) [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
@@ -238,7 +239,7 @@ fn i32 help(bool windows){
     if(available.isolated_source_input && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("Ordinary commands are for trusted local source. Windows --isolated supports single-file rules and bounded projects.\n").is_ok){return 7;}
-    if(available.isolated_source_input && !io::write("Ordinary commands are for trusted local source. Linux --isolated requires explicit binary input.\n").is_ok){return 7;}
+    if(available.isolated_source_input && !io::write("Ordinary commands are for trusted local source. Linux isolated byte-input routes require --input or --stdin.\n").is_ok){return 7;}
     if(!io::write("Literal/reference execution uses the canonical Fuel schedule; use --fuel 16000000 for larger programs.\n").is_ok){return 7;}
     return 0;
 }

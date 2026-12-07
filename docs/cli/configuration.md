@@ -193,6 +193,7 @@ explicitly:
 
     browniec run SOURCE --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
     browniec run --project FILE --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
+    browniec run --project FILE --isolated --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
 
 `ID` is a decimal catalog import ID from 0 through 63. `REVISION` must exactly
 match the selected import's `adapter_revision`. Windows accepts an absolute
@@ -212,8 +213,12 @@ Cancellation, expiry or invalid replies stop dispatch. Brownie C discards
 unpublished guest output. External effects may already have occurred.
 The parent sends each claimed request once. On Linux it accepts a complete
 reply only after EOF and exit status zero, then cleans up the process group and
-reaps the adapter. Linux `--isolated` requires a different path and rejects
-`--host-adapter` before project acquisition.
+reaps the adapter. On Linux AMD64, a configured project can combine
+`--isolated` with one explicit adapter. The worker receives frozen project
+and input snapshots. The parent keeps the executable and its admission
+policy, checks each message against the selected catalog, and reaps both
+processes. The existing 4 KiB source ceiling applies. This route accepts
+scalar entries and shared-byte entries with file or pipe input.
 
 Locked Windows development and /O2 builds passed
 `tools/check-cli-contract.py --exe EXE --adapter-exe FIXTURE` with the

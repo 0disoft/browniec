@@ -1,5 +1,7 @@
 #define _GNU_SOURCE
 #include "native/linux-cli-io.h"
+#include "native/linux-worker-broker.h"
+#include "native/restricted_worker_frame.c"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -26,6 +28,8 @@ enum { RESULT_LIMIT = 256, CHECK_CANCEL_MS = 20, ISOLATED_WALL_MS = 5000,
 enum { PROJECT_RESULT_LIMIT = 1048576 + RESULT_LIMIT + 7, TICKS_PER_MS = 10000 };
 static int worker_socket = -1;
 static size_t worker_result_limit = RESULT_LIMIT;
+static const bc_linux_worker_broker *worker_broker;
+static uint64_t worker_sequence = 2;
 
 static uint64_t monotonic_ms(void) {
     struct timespec now;
@@ -69,7 +73,7 @@ static bool lower_limit(int kind, rlim_t soft, rlim_t hard) {
 
 /* The VM takes only memory snapshots. No filesystem, process creation, or
    network syscalls are needed. Keep one descriptor for the result socket. */
-static bool isolate_worker(rlim_t memory) {
+static bool isolate_worker(rlim_t memory, bool brokered) {
     if (worker_socket != 3) {
         if (dup3(worker_socket, 3, O_CLOEXEC) < 0) return false;
         worker_socket = 3;
@@ -96,6 +100,11 @@ static bool isolate_worker(rlim_t memory) {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 3, 0, 1),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_ALLOW),
+        BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_recvfrom, 0, 4),
+        BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
+        BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, 3, 0, 1),
+        BPF_STMT(BPF_RET | BPF_K, brokered ? SECCOMP_RET_ALLOW : SECCOMP_RET_KILL_PROCESS),
         BPF_STMT(BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, __NR_close, 0, 4),
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, args[0])),
@@ -194,6 +203,79 @@ typedef struct worker_limits {
     rlim_t memory;
 } worker_limits;
 
+/* The parent uses bounded nonblocking I/O. The child can block on its only
+   socket because the parent can always close it and reap the child. */
+static bool transfer(int fd, uint8_t *read_into, const uint8_t *write_from, size_t length,
+    const worker_limits *limits, uint64_t *idle) {
+    while (length) {
+        if (limits && (bc_cli_cancel_requested() || expired(*idle))) return false;
+        const int flags = limits ? MSG_DONTWAIT : 0;
+        const ssize_t n = read_into ? recv(fd, read_into, length, flags) :
+            send(fd, write_from, length, flags | MSG_NOSIGNAL);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && limits && (errno == EAGAIN || errno == EWOULDBLOCK)) {
+            struct pollfd pending = {.fd = fd, .events = read_into ? POLLIN : POLLOUT};
+            const int ready = poll(&pending, 1, wait_ms(*idle));
+            if ((ready < 0 && errno != EINTR) ||
+                (ready > 0 && (pending.revents & (POLLERR | POLLNVAL)))) return false;
+            continue;
+        }
+        if (n <= 0) return false;
+        if (read_into) read_into += n;
+        else write_from += n;
+        length -= (size_t)n;
+        if (limits) *idle = limit_after(limits->deadline, limits->idle_ms);
+    }
+    return true;
+}
+
+static bc_worker_frame broker_frame(const bc_linux_worker_broker *broker,
+    bc_worker_frame_kind kind, uint64_t sequence, uint64_t correlation, size_t length) {
+    bc_worker_frame frame = {.kind = kind, .sequence = sequence, .correlation = correlation,
+        .length = (uint32_t)length};
+    memcpy(frame.nonce, broker->nonce, sizeof(frame.nonce));
+    return frame;
+}
+
+static bool send_frame(int fd, const bc_worker_frame *frame, const uint8_t *body,
+    const worker_limits *limits, uint64_t *idle) {
+    uint8_t raw[BC_WORKER_FRAME_BYTES];
+    return bc_worker_frame_encode(raw, frame) &&
+        transfer(fd, NULL, raw, sizeof(raw), limits, idle) &&
+        transfer(fd, NULL, body, frame->length, limits, idle);
+}
+
+static bool read_broker_result(int fd, uint8_t *result, size_t capacity, size_t *length,
+    const worker_limits *limits, uint64_t *idle, const bc_linux_worker_broker *broker) {
+    uint8_t raw[BC_WORKER_FRAME_BYTES], request[4100], reply[4097];
+    for (uint64_t call = 1; ; ++call) {
+        bc_worker_frame frame;
+        if (!transfer(fd, raw, NULL, sizeof(raw), limits, idle)) return false;
+        bc_worker_frame expected = broker_frame(broker, BC_WORKER_RESULT, call + 1, 0, capacity);
+        if (bc_worker_frame_preflight(raw, sizeof(raw), &expected, &frame)) {
+            if (!frame.length || !transfer(fd, result, NULL, frame.length, limits, idle)) return false;
+            uint8_t trailing;
+            ssize_t tail;
+            do {
+                if (!wait_readable(fd, *idle)) return false;
+                tail = recv(fd, &trailing, 1, MSG_DONTWAIT);
+            } while (tail < 0 && errno == EINTR);
+            if (tail != 0) return false;
+            *length = frame.length;
+            return true;
+        }
+        expected = broker_frame(broker, BC_WORKER_HOST_REQUEST, call + 1, call, broker->request_limit);
+        if (call > broker->calls || !bc_worker_frame_preflight(raw, sizeof(raw), &expected, &frame) ||
+            frame.length < 4 || !transfer(fd, request, NULL, frame.length, limits, idle) ||
+            expired(*idle) || bc_cli_cancel_requested()) return false;
+        const size_t size = broker->respond(broker->context, call, request, frame.length,
+            reply, broker->reply_limit, idle);
+        if (!size || size > broker->reply_limit) return false;
+        const bc_worker_frame response = broker_frame(broker, BC_WORKER_HOST_REPLY, call + 1, call, size);
+        if (!send_frame(fd, &response, reply, limits, idle)) return false;
+    }
+}
+
 static bool within_address_space(rlim_t memory) {
     const long page = sysconf(_SC_PAGESIZE);
     FILE *statm = fopen("/proc/self/statm", "r");
@@ -205,7 +287,7 @@ static bool within_address_space(rlim_t memory) {
 }
 
 static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, bool isolated,
-                             const worker_limits *limits) {
+                             const worker_limits *limits, const bc_linux_worker_broker *broker) {
     if (worker_socket >= 0 || !result || !length || !capacity || !bc_cli_enable_cancel())
         return WORKER_UNAVAILABLE;
     if (bc_cli_cancel_requested()) return WORKER_CANCELLED;
@@ -226,7 +308,7 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
         close(STDOUT_FILENO);
         close(STDERR_FILENO);
         if (isolated && ((configured && !within_address_space(limits->memory)) ||
-                         !isolate_worker(limits->memory))) {
+                         !isolate_worker(limits->memory, broker != NULL))) {
             /* Wake the result reader without letting EOF trigger early kill. */
             const uint8_t failed = 0;
             (void)send(worker_socket, &failed, sizeof(failed), MSG_NOSIGNAL);
@@ -237,6 +319,10 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
             if (send(worker_socket, &ready, sizeof(ready), MSG_NOSIGNAL) != sizeof(ready)) _exit(4);
         }
         worker_result_limit = capacity;
+        if (broker) {
+            worker_broker = broker;
+            _exit(broker->run_child());
+        }
         return WORKER_CHILD;
     }
     close(pair[1]);
@@ -254,7 +340,8 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
         if (ready == 1 && !expired(read_deadline)) read_deadline = limit_after(deadline, limits->idle_ms);
     }
     const bool candidate = (!configured || ready == 1) &&
-        read_result(pair[0], result, capacity, &received, deadline, limits->idle_ms, &read_deadline);
+        (broker ? read_broker_result(pair[0], result, capacity, &received, limits, &read_deadline, broker) :
+            read_result(pair[0], result, capacity, &received, deadline, limits->idle_ms, &read_deadline));
     const bool read_timeout = expired(read_deadline);
     close(pair[0]);
     const uint64_t reap_deadline = configured ? limit_after(deadline, limits->shutdown_ms) : deadline;
@@ -276,7 +363,7 @@ uint32_t bc_linux_input_worker_begin(uint8_t *result, size_t capacity, size_t *l
     if (capacity > RESULT_LIMIT) return WORKER_UNAVAILABLE;
     const worker_limits limits = {.deadline = isolated ? limit_after(0, ISOLATED_WALL_MS) : 0,
                                   .memory = ISOLATED_MEMORY};
-    return begin_worker(result, capacity, length, isolated != 0, &limits);
+    return begin_worker(result, capacity, length, isolated != 0, &limits, NULL);
 }
 
 /* Private Linux configured-project entry. Durations are milliseconds. The VM
@@ -292,7 +379,55 @@ uint32_t bc_linux_project_worker_begin(uint8_t *result, size_t capacity, size_t 
     const worker_limits limits = {.deadline = limit_after(deadline / TICKS_PER_MS, ms),
         .startup_ms = startup, .idle_ms = idle, .shutdown_ms = shutdown,
         .memory = memory < ISOLATED_MEMORY ? memory : ISOLATED_MEMORY};
-    return begin_worker(result, capacity, length, true, &limits);
+    return begin_worker(result, capacity, length, true, &limits, NULL);
+}
+
+uint32_t bc_linux_worker_broker_begin(uint8_t *result, size_t capacity, size_t *length,
+    const uint8_t *configuration, const bc_linux_worker_broker *broker) {
+    const size_t memory = get_le(configuration, 4), cpu = get_le(configuration + 4, 4);
+    const size_t startup = get_le(configuration + 8, 4), idle = get_le(configuration + 12, 4);
+    const size_t shutdown = get_le(configuration + 16, 4), session = get_le(configuration + 20, 4);
+    if (!memory || !cpu || !startup || !idle || !shutdown || !session) return WORKER_UNAVAILABLE;
+    const worker_limits limits = {.deadline = limit_after(0, earlier(earlier(ISOLATED_WALL_MS, cpu), session)),
+        .startup_ms = startup, .idle_ms = idle, .shutdown_ms = shutdown,
+        .memory = memory < ISOLATED_MEMORY ? memory : ISOLATED_MEMORY};
+    return begin_worker(result, capacity, length, true, &limits, broker);
+}
+
+size_t bc_project_worker_begin(void) {
+    return worker_broker ? worker_broker->request_length : 0;
+}
+
+uint32_t bc_project_worker_read(uint8_t *request, size_t length) {
+    if (!request || !worker_broker || length != worker_broker->request_length) return 0;
+    memcpy(request, worker_broker->request, length);
+    return 1;
+}
+
+uint32_t bc_project_worker_host(const uint8_t *request, size_t length, uint8_t *reply,
+    size_t capacity, size_t *used) {
+    const bc_linux_worker_broker *broker = worker_broker;
+    const uint64_t call = worker_sequence - 1;
+    if (!broker || call > broker->calls || !request || length < 4 ||
+        length > broker->request_limit || !reply || !capacity || !used) return 0;
+    const bc_worker_frame frame = broker_frame(broker, BC_WORKER_HOST_REQUEST, worker_sequence, call, length);
+    if (!send_frame(worker_socket, &frame, request, NULL, NULL)) return 0;
+    uint8_t raw[BC_WORKER_FRAME_BYTES];
+    bc_worker_frame parsed;
+    const size_t limit = capacity < broker->reply_limit ? capacity : broker->reply_limit;
+    const bc_worker_frame expected = broker_frame(broker, BC_WORKER_HOST_REPLY, worker_sequence, call, limit);
+    if (!transfer(worker_socket, raw, NULL, sizeof(raw), NULL, NULL) ||
+        !bc_worker_frame_preflight(raw, sizeof(raw), &expected, &parsed) || !parsed.length ||
+        !transfer(worker_socket, reply, NULL, parsed.length, NULL, NULL)) return 0;
+    *used = parsed.length;
+    ++worker_sequence;
+    return 1;
+}
+
+uint32_t bc_scalar_worker_finish(const uint8_t *result, size_t length) {
+    if (!worker_broker || !result || !length || length > worker_result_limit) return 0;
+    const bc_worker_frame frame = broker_frame(worker_broker, BC_WORKER_RESULT, worker_sequence, 0, length);
+    return send_frame(worker_socket, &frame, result, NULL, NULL);
 }
 
 uint32_t bc_linux_input_worker_finish(const uint8_t *data, size_t length) {

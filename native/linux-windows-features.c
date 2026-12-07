@@ -9,19 +9,6 @@ uint32_t bc_cli_windows_features(void) { return 0; }
 uint32_t bc_scalar_broker_invoke(const uint8_t *profile UNUSED, size_t profile_length UNUSED,
     const uint8_t *source UNUSED, size_t source_length UNUSED, uint32_t operation UNUSED,
     size_t fuel UNUSED, int64_t argument UNUSED, uint8_t *reply UNUSED, size_t *length UNUSED) { return 0; }
-uint32_t bc_project_broker_invoke(const uint8_t *request UNUSED, size_t request_length UNUSED,
-    uint32_t run UNUSED, const uint8_t *lengths UNUSED, size_t lengths_count UNUSED,
-    const uint8_t *configuration UNUSED, size_t config_size UNUSED, uint32_t output UNUSED,
-    size_t output_limit UNUSED, const uint8_t *host_limits UNUSED, const void *context UNUSED,
-    const void *routes UNUSED, size_t route_slots UNUSED, uint8_t *reply UNUSED,
-    size_t capacity UNUSED, size_t *reply_length UNUSED) { return 0; }
-void bc_project_broker_store_route(void *table UNUSED, size_t id UNUSED, const void *route UNUSED,
-    const uint8_t *path UNUSED, size_t length UNUSED, size_t capacity UNUSED) {}
 size_t bc_scalar_worker_start(uint8_t *request UNUSED, size_t capacity UNUSED) { return 0; }
-size_t bc_project_worker_begin(void) { return 0; }
-uint32_t bc_project_worker_read(uint8_t *request UNUSED, size_t length UNUSED) { return 0; }
-uint32_t bc_project_worker_host(const uint8_t *request UNUSED, size_t request_length UNUSED,
-    uint8_t *reply UNUSED, size_t capacity UNUSED, size_t *reply_length UNUSED) { return 0; }
 void bc_project_worker_compile_begin(void) {}
 void bc_project_worker_compile_end(void) {}
-uint32_t bc_scalar_worker_finish(const uint8_t *result UNUSED, size_t length UNUSED) { return 0; }

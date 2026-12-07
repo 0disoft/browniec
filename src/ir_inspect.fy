@@ -226,6 +226,7 @@ fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
     discard flag(ref mut out,b"},\"isolation\":{\"available\":",supported.isolation)?;
     discard flag(ref mut out,b",\"ordinary_byte_input\":",supported.isolated_source_input)?;
     discard flag(ref mut out,b",\"configured_project_byte_input\":",supported.isolated_project_input)?;
+    discard flag(ref mut out,b",\"project_process_adapter\":",supported.isolated_project_adapter)?;
     let usize reason=append(ref mut out,b",\"unavailable_reason\":null")?;
     let usize end=append(ref mut out,b"}}\n")?;
     return .ok(out);
