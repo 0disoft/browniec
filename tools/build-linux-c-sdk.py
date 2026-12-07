@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -13,10 +12,8 @@ import sys
 from tempfile import mkdtemp
 
 from cli_package import checked_release_source
-
-preview = import_module('build-embed-preview')
-ROOT = preview.ROOT
-TARGET = 'x86_64-linux-gnu'
+from embed_sdk_build import LINUX_TARGET as TARGET
+from embed_sdk_build import ROOT, prepare_engine, prepare_registry, verify_rule_replacement, write
 
 
 def digest(path):
@@ -49,7 +46,7 @@ def package_examples(sdk):
         run['requires'] = run['grants'] = [capability]
         if name == 'output':
             run['limits']['output_bytes'] = 2
-        preview.write(examples / f'run-{name}.json', json.dumps(run, separators=(',', ':')) + '\n')
+        write(examples / f'run-{name}.json', json.dumps(run, separators=(',', ':')) + '\n')
 
 
 def verify_sdk(cc, work, sdk):
@@ -69,7 +66,7 @@ def verify_sdk(cc, work, sdk):
         for arguments in cases:
             subprocess.run([exe, *arguments], cwd=tests, check=True, timeout=30)
         if name == 'sdk-host':
-            preview.verify_rule_replacement(exe, tests)
+            verify_rule_replacement(exe, tests)
 
 
 def main():
@@ -97,16 +94,16 @@ def main():
     (sdk / 'include').mkdir(parents=True)
     header = sdk / 'include/brownie.h'
     shutil.copyfile(ROOT / 'include/brownie.h', header)
-    preview.prepare_engine(compiler, work, contract, target=TARGET)
-    preview.prepare_registry(compiler, work, target=TARGET)
-    preview.write(work / 'runtime.c', runtime_source(repository, revision, contract['runtimeInputs']))
+    prepare_engine(compiler, work, contract, TARGET)
+    prepare_registry(compiler, work, TARGET)
+    write(work / 'runtime.c', runtime_source(repository, revision, contract['runtimeInputs']))
     names = ('preview', 'runtime', 'abi_registry', 'thread')
     flags = [args.cc, '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-pthread', '-ffunction-sections',
              '-fdata-sections', '-O0' if args.profile == 'development' else '-O2',
              *['-I' + str(path) for path in (ROOT, ROOT/'native', ROOT/'include',
                                             ROOT/'native/runtime-engine', work)]]
     sources = (work/'preview.c', work/'runtime.c', ROOT/'native/abi_registry.c', work/'thread.c')
-    preview.write(sources[-1], '#define BC_ABI_WAIT_FOR_METADATA\n#include "linux-abi-thread-identity.inc"\n')
+    write(sources[-1], '#define BC_ABI_WAIT_FOR_METADATA\n#include "linux-abi-thread-identity.inc"\n')
     objects = []
     for name, source in zip(names, sources):
         obj = work / (name + '.o')
@@ -124,7 +121,7 @@ def main():
     verify_sdk(args.cc, work, sdk)
     if release and release != checked_release_source(ROOT, 'linux/amd64'):
         raise RuntimeError('Linux SDK source changed during the build')
-    preview.write(sdk / 'receipt.json', json.dumps({
+    write(sdk / 'receipt.json', json.dumps({
         **({'release': release, 'cc': subprocess.check_output([args.cc, '--version'], text=True,
                                                                timeout=15).splitlines()[0]} if release else {}),
         'target': TARGET, 'profile': args.profile, 'abiRevision': 2, 'compilerRevision': revision,

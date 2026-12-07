@@ -2,84 +2,16 @@
 
 import argparse
 import hashlib
-import importlib.util
+from importlib import import_module
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import subprocess
 from tempfile import mkdtemp
 
 from cli_package import checked_release_source
-from runtime_engine_transport import bindings_header, project_layouts
-
-ROOT = Path(__file__).resolve().parents[1]
-
-
-def verify_rule_replacement(example, folder):
-    policy = json.loads((folder / 'policy.json').read_bytes())
-    policy['engine']['max_programs'] = 2
-    write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
-    subprocess.run([example, 'replace', 'policy-replace.json', 'run.json'],
-                   cwd=folder, check=True, timeout=30)
-WINDOWS_TARGET = 'x86_64-windows-msvc'
-
-
-def load_tool(name):
-    spec = importlib.util.spec_from_file_location(name, ROOT / 'tools' / (name + '.py'))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-def emit(compiler, project, destination, target=WINDOWS_TARGET):
-    subprocess.run([compiler, 'check'], cwd=project, check=True)
-    with destination.open('wb') as stream:
-        subprocess.run([compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked'],
-                       cwd=project, stdout=stream, check=True)
-    return destination.read_text(encoding='utf-8')
-
-
-def preview_bindings(source):
-    markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
-                         r'goto (fy_b_\d+);\s*\2:\n(?:    [^\n]+\n)*?    [^\n]*\b(fy_fn_\d+)\(', source)
-    if [int(number) for number, _, _ in markers] != list(range(1, 21)):
-        raise RuntimeError('Unrecognized scalar preview transport')
-    return ''.join(f'#define P{number} {symbol}\n' for number, _, symbol in markers)
-
-
-def write(path, content):
-    path.write_text(content, encoding='utf-8', newline='\n')
-
-
-def prepare_engine(compiler, out, contract, target=WINDOWS_TARGET):
-    engine = out / 'engine'
-    shutil.copytree(ROOT / 'src', engine / 'src')
-    shutil.copyfile(ROOT / 'tools/embed-preview/main.fy', engine / 'src/main.fy')
-    shutil.copyfile(ROOT / 'fairy.toml', engine / 'fairy.toml')
-    source = emit(compiler, engine, out / 'generated.c', target)
-    project_layouts(source, contract)
-    write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
-    write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
-          '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
-          '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
-          '#include "windows-value-invocation.c"\n#include "preview.inc"\n')
-
-
-def prepare_registry(compiler, out, target=WINDOWS_TARGET):
-    registry = out / 'registry'
-    (registry / 'src').mkdir(parents=True)
-    registry_tool = load_tool('build-abi-registry')
-    write(registry / 'fairy.toml', registry_tool.MANIFEST)
-    shutil.copyfile(ROOT / 'src/abi_handles.fy', registry / 'src/abi_handles.fy')
-    shutil.copyfile(ROOT / 'tools/abi-registry/main.fy', registry / 'src/main.fy')
-    generated = out / 'abi_registry_generated.c'
-    emit(compiler, registry, generated, target)
-    reviewed = json.loads((ROOT / 'tools/abi-registry/transport.json').read_bytes())
-    expected = reviewed['transportSha256'] if target == WINDOWS_TARGET else reviewed['linuxTransportSha256']
-    if hashlib.sha256(generated.read_bytes()).hexdigest() != expected:
-        raise RuntimeError('Review the Fairy registry transport before using it in the preview')
+from embed_sdk_build import ROOT, WINDOWS_TARGET, prepare_engine, prepare_registry, verify_rule_replacement, write
 
 
 def main():
@@ -113,8 +45,8 @@ def main():
         (headers / name).write_bytes(data)
         header_hashes[name] = hashlib.sha256(data).hexdigest()
 
-    prepare_engine(compiler, out, contract)
-    prepare_registry(compiler, out)
+    prepare_engine(compiler, out, contract, WINDOWS_TARGET)
+    prepare_registry(compiler, out, WINDOWS_TARGET)
 
     sdk = (ROOT / toolchain['source']['localRepository']).resolve()
     # Fairy C's Windows x64 runtime uses MSVC's 16-byte malloc alignment.
@@ -128,7 +60,7 @@ def main():
                        .replace('@TRAP_RECEIPT_WRITE@', ''))
     write(out / 'runtime.c', '\n'.join(runtime))
 
-    probe = load_tool('verify-runtime-store-probe')
+    probe = import_module('verify-runtime-store-probe')
     cl, env, _ = probe.native_environment(subprocess.check_output)
     includes = ['/I' + str(path) for path in (ROOT, ROOT/'native', headers,
                                              ROOT/'native/runtime-engine', out)]
