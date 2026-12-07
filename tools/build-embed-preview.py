@@ -15,6 +15,14 @@ from cli_package import checked_release_source
 from runtime_engine_transport import bindings_header, project_layouts
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def verify_rule_replacement(example, folder):
+    policy = json.loads((folder / 'policy.json').read_bytes())
+    policy['engine']['max_programs'] = 2
+    write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
+    subprocess.run([example, 'replace', 'policy-replace.json', 'run.json'],
+                   cwd=folder, check=True, timeout=30)
 WINDOWS_TARGET = 'x86_64-windows-msvc'
 
 
@@ -166,6 +174,10 @@ def main():
         host_run['requires'] = host_run['grants'] = host_policy['capabilities']
         write(folder/'run-host.json', json.dumps(host_run, separators=(',', ':')))
         subprocess.run([host], cwd=folder, check=True, timeout=30)
+        sample = folder / 'sdk-host.exe'
+        native(*flags, '/W4', '/WX', ROOT/'examples/embed/sdk-host.c', '/Fe' + str(sample),
+               '/link', folder/'brownie-preview.lib')
+        verify_rule_replacement(sample, folder)
         process_test = ROOT / 'tests/embed/preview_process_host.c'
         shutil.copyfile(dll, folder / 'brownie-preview-copy.dll')
         fixture = folder / 'incompatible-owner.dll'

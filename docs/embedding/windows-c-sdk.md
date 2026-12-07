@@ -26,6 +26,8 @@ grant only the capability used by their respective rule.
 
 ## Lifecycle and buffers
 
+For a persistent service, see [rule replacement](rule-replacement.md).
+
 1. Call `bc_get_abi_info_v2` and check the revision, pointer width and structure
    sizes before creating an Engine. Initialize the exact `struct_size` for
    diagnostic, entry-info and event outputs before passing them to the API.

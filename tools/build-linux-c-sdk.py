@@ -68,6 +68,8 @@ def verify_sdk(cc, work, sdk):
                         '-Wl,-rpath,' + str(sdk), '-o', exe], check=True, timeout=120)
         for arguments in cases:
             subprocess.run([exe, *arguments], cwd=tests, check=True, timeout=30)
+        if name == 'sdk-host':
+            preview.verify_rule_replacement(exe, tests)
 
 
 def main():
