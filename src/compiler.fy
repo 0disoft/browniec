@@ -1565,6 +1565,11 @@ fn Result<usize,errors::Error> complete_operand_in_environment(ref u8[] source,r
         *s=route.look;
         return expression_work::record_projection(w,bank,*s,id,nominal,at);
     }
+    if(lane==16 || lane==17){
+        let usize at=s.begin;
+        *s=route.look;
+        return expression_work::static_intrinsic(w,at,lane==17);
+    }
     if(lane==13 || bank.step_record_conditionals && (lane==6 || lane==7 && aggregate.result.kind==3)){
         let usize groups=if(lane==13){0}else{aggregate.result.groups};
         let u8 kind=if(lane==13){

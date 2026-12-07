@@ -159,6 +159,16 @@ pub fn Result<usize,errors::Error> static_primary(ref mut State w,usize at,bool 
     w.request=0;
     return .ok(0);
 }
+pub fn Result<usize,errors::Error> static_intrinsic(ref mut State w,usize at,bool equal){
+    if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}
+    let usize i=w.used-1;
+    w.frames[i].operand_at=at;
+    w.frames[i].kind=129;
+    w.frames[i].phase=if(equal){157}else{137};
+    w.waiting=false;
+    w.request=0;
+    return .ok(0);
+}
 pub fn Result<usize,errors::Error> aggregate_projection(ref mut State w,usize at,usize groups,u8 kind,bool direct){
     if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}
     let usize i=w.used-1;
@@ -1027,6 +1037,7 @@ pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut lexer::State s
         if(done){w.frames[caller].phase=74;}
         return .ok(false);
     }
+    if(phase>=157 && phase<=165){return advance_static_equal(s,p,names,bank,w,meter);}
     return advance_operand(source,s,p,names,signatures,bank,w,meter,caller);
 }
 
@@ -1452,7 +1463,7 @@ fn Result<bool,errors::Error> advance_static_atom(ref u8[] source,ref lexer::Sta
         return take(w,s,2,138);
     }
     if(f.phase==138){return take(w,s,40,139);}
-    if(f.phase==139){return push_static_view(w,f,i,s.begin,f.depth+2,140);}
+    if(f.phase==139){return push_static_view(w,f,i,s.begin,f.depth+if(f.kind==129){1}else{2},140);}
     if(f.phase==140){
         let usize value=w.value;
         if(value<208 || (value>=224 && value<240)){return .err(errors::make(3,f.operand_at));}
@@ -1473,6 +1484,55 @@ fn Result<bool,errors::Error> advance_static_atom(ref u8[] source,ref lexer::Sta
         return .ok(false);
     }
     return .err(errors::make(5,s.begin));
+}
+fn bool byte_view(usize value){return value>=192 && value<208 || value>=224 && value<240;}
+fn usize byte_site(usize value){return value-if(value>=224){224}else{192};}
+fn Result<bool,errors::Error> advance_static_equal(ref mut lexer::State s,ref mut ir::Program p,
+    ref locals::Table names,ref mut Bank bank,ref mut State w,ref mut budget::State meter){
+    if(!budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    let usize i=w.used-1;
+    let Frame f=current(w);
+    let usize at=f.operand_at;
+    if(f.phase==157){return take(w,s,2,158);}
+    if(f.phase==158){return take(w,s,40,159);}
+    if(f.phase==159){return push_static_view(w,f,i,s.begin,f.depth,160);}
+    if(f.phase==160){
+        let usize value=w.value;
+        if(!byte_view(value)){return .err(errors::make(3,at));}
+        w.frames[i].left=value;
+        if(value>=224){
+            var locals::Table active=locals::snapshot(names);
+            if(f.environment!=34){discard names_into(bank,f.environment,ref mut active)?;}
+            discard locals::declare(ref mut active,at,at,value-32,false)?;
+            save_environment(bank,i,ref active);
+        }
+        return take(w,s,44,161);
+    }
+    if(f.phase==161){
+        discard push_static_view(w,f,i,s.begin,f.depth,162)?;
+        if(f.left>=224){w.frames[i+1].environment=i;}
+        return .ok(false);
+    }
+    if(f.phase==162){
+        let usize value=w.value;
+        if(!byte_view(value)){return .err(errors::make(3,at));}
+        w.frames[i].slot=value;
+        return take(w,s,41,163);
+    }
+    if(f.phase==163){
+        w.frames[i].target=views::equal(p,byte_site(f.left),byte_site(f.slot),at)?;
+        w.frames[i].phase=164;
+        return .ok(false);
+    }
+    if(f.phase==164){
+        if(f.slot>=224){discard views::close(p,byte_site(f.slot),at)?;}
+        w.frames[i].phase=165;
+        return .ok(false);
+    }
+    if(f.left>=224){discard views::close(p,byte_site(f.left),at)?;}
+    w.frames[i].left=f.target;
+    w.frames[i].phase=13;
+    return .ok(false);
 }
 fn Result<bool,errors::Error> advance_static_projection(ref u8[] source,ref mut lexer::State s,
     ref mut ir::Program p,ref locals::Table names,ref functions::Table signatures,

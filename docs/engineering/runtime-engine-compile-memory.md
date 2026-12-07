@@ -2052,8 +2052,11 @@ evaluation of a scalar index. Temporary array CALL results retain their owner
 while the index is lowered. Scalar record projections stage CALL or constructor
 evaluation before selecting a field. Capture lowering stages grouped image
 arguments and record subobject arguments before advancing to the next argument.
+`text::bytes` and `text::equal` also use the byte-view cursor. Equality keeps
+an owned left view live during the right operand, then releases right and left
+in the original order after emitting the comparison.
 
-The Windows development run with the default stack measured 675,680 body
+The Windows development run with the default stack measured 679,342 body
 calls. Its largest dispatch attempted two SDK allocations totaling 74,352
 bytes, with no eight-bank request. The new fixtures stop partway through the
 projection or capture, check cancellation and deadline cleanup, and then
@@ -2062,10 +2065,9 @@ complete a separate run that returns 77.
 The native probe checks admission of at most one batch per body dispatch and
 measures SDK allocation requests. The body-wide upper bound remains open
 because the batch check excludes synchronous work. Examples include the
-`complete_operand_in_environment` fallback through `operand`, which still
-lowers `text::equal` with `static_equal`, and the conditional subrecord
-assignment fallback through `advance_conditional_record_value` and
-`record_value_into`.
+`complete_operand_in_environment` fallback through `operand` for
+`text::valid_utf8` and the conditional subrecord assignment fallback through
+`advance_conditional_record_value` and `record_value_into`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

@@ -3688,6 +3688,8 @@ pub fn void run(){
     assert(pending_body_statement(2,b"module app;struct Price{i32 value;}pub fn i32 chosen(){return ((Price{.value=(39+38)})).value;}",101).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;fn i32 first(ref u8[] data){return data[0] as i32;}pub fn i32 chosen(){return first(ref (b\"!M\"[(1+0)..]));}",102).is_ok);same_heap(ref before);
     assert(pending_body_statement(2,b"module app;struct Price{i32 value;}struct Cart{Price item;}fn i32 charge(Price p){return p.value;}pub fn i32 chosen(){let cart=Cart{.item=Price{.value=77}};return charge(((cart).item));}",103).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;pub fn i32 chosen(){return text::bytes((\"!M\"))[1+0] as i32;}",98).is_ok);same_heap(ref before);
+    assert(pending_body_statement(2,b"module app;fn i32 score(bool b){if(b){return 77;}return 0;}pub fn i32 chosen(){return score(text::equal(ref (b\"!M\"[(1+0)..]),ref text::bytes((\"M\"))));}",104).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let data=b\"ABC\";output::emit(ref data[(1+0+0+0+0+0)..(3+0+0+0+0+0)]);return 77;}",92).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){let u8[3] data=[65,66,67];let view=ref data[0..];output::emit(ref view[(1+0+0+0+0+0)..]);return 77;}",93).is_ok);same_heap(ref before);
     assert(pending_body_statement(1,b"module app;pub fn i32 chosen(){output::emit(ref (b\"ABC\")[(1+0+0+0+0+0)..]);return 77;}",92).is_ok);same_heap(ref before);
