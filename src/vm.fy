@@ -83,25 +83,32 @@ pub fn Result<i64, errors::Error> run(ref ir::Program p, usize fuel) {
 pub fn Result<i64,errors::Error> eval_i32(ref ir::Program p,i64 argument,usize fuel){
     if(argument< -2147483648 || argument>2147483647){return .err(errors::absent(10,0));}
     let usize checked=verifier::verify_eval_i32(p)?;
-    return eval_entry(p,argument,fuel);
+    return eval_entry(p,argument,fuel,.none);
 }
 
 pub struct EvalCase { i64 input; i64 expected; }
 pub struct EvalFailure { usize row; errors::Error error; i64 actual; }
 
-// Verify the immutable Program once. Each evaluation starts with new VM state.
+// Verify and plan the immutable Program once. Each evaluation starts with new VM state.
 pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases,usize fuel){
     switch(verifier::verify_eval_i32(p)){
         case .ok(_):{}
         case .err(e):{return .err(EvalFailure{.row=0,.error=e,.actual=0});}
     };
+    var Option<value_program::Scratch> scratch=.none;
     var usize i=0;
     while(i<cases.len){
         let i64 argument=cases[i].input;
         if(argument< -2147483648 || argument>2147483647){
             return .err(EvalFailure{.row=i+1,.error=errors::absent(10,0),.actual=0});
         }
-        let i64 value=switch(eval_entry(p,argument,fuel)){
+        if(i==0){
+            scratch=.some(switch(execution::plain_scratch(p)){
+                case .ok(v):{v}
+                case .err(e):{return .err(EvalFailure{.row=1,.error=e,.actual=0});}
+            });
+        }
+        let i64 value=switch(eval_entry(p,argument,fuel,scratch)){
             case .ok(v):{v}
             case .err(e):{return .err(EvalFailure{.row=i+1,.error=e,.actual=0});}
         };
@@ -113,12 +120,12 @@ pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases
     return .ok(i);
 }
 
-fn Result<i64,errors::Error> eval_entry(ref ir::Program p,i64 argument,usize fuel){
+fn Result<i64,errors::Error> eval_entry(ref ir::Program p,i64 argument,usize fuel,Option<value_program::Scratch> scratch){
     var array_vm::State arrays=array_vm::empty(0);
     var bytes::Buffer payload=bytes::empty();
     var slices::State loans=slices::empty();
     var borrowed::Frames frames=borrowed::empty();
-    return execution::execute_entry(p,fuel,ref mut arrays,ref mut payload,ref mut loans,ref mut frames,argument);
+    return execution::execute_entry(p,fuel,ref mut arrays,ref mut payload,ref mut loans,ref mut frames,argument,scratch);
 }
 // Private native typed-value entry. Retains the complete independent proof and
 // exact code/layout, then reuses ordinary aggregate/loan/place execution. Public

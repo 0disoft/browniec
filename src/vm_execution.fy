@@ -48,16 +48,19 @@ import mixed_call_vm as mixed_calls;
 // 32-frame receipt array. One inert native receipt supplies that empty view.
 pub fn Result<i64, errors::Error> execute(ref ir::Program p,usize fuel,
     ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames){
-    return execute_entry(p,fuel,arrays,payload,loans,borrowed_frames,0);
+    return execute_entry(p,fuel,arrays,payload,loans,borrowed_frames,0,.none);
 }
+// A supplied plan must come from plain_scratch on this exact immutable Program.
 pub fn Result<i64,errors::Error> execute_entry(ref ir::Program p,usize fuel,
-    ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames,i64 argument){
+    ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames,
+    i64 argument,Option<value_program::Scratch> scratch){
     var mutable::Frame[1] receipts=[mutable::empty();1];
     var canonical::State[1] authority=[canonical::empty();1];
     var canonical_calls::Bindings[1] call_sites=[canonical_calls::empty();1];
     var child_sites::Bindings[1] child_bindings=[child_sites::empty();1];
     let reborrows::Sites sites=reborrows::Sites{.parents=[16;16],.newer=[0;16],.count=0};
-    return core(p,fuel,arrays,payload,loans,borrowed_frames,ref mut receipts[..0],ref mut authority[..0],ref mut call_sites[..0],ref mut child_bindings[..0],ref sites,argument);
+    return core(p,fuel,arrays,payload,loans,borrowed_frames,ref mut receipts[..0],ref mut authority[..0],
+        ref mut call_sites[..0],ref mut child_bindings[..0],ref sites,argument,scratch);
 }
 // Private integration entry: caller owns 32 initialized, unique frame receipts,
 // has independently inspected the immutable Program, and calls mutable::finish
@@ -71,7 +74,7 @@ pub fn Result<i64, errors::Error> execute_mutable(ref ir::Program p,usize fuel,
     var canonical_calls::Bindings[1] call_sites=[canonical_calls::empty();1];
     var child_sites::Bindings[1] child_bindings=[child_sites::empty();1];
     let reborrows::Sites sites=reborrows::Sites{.parents=[16;16],.newer=[0;16],.count=0};
-    return core(p,fuel,arrays,payload,loans,borrowed_frames,receipts,ref mut authority[..0],ref mut call_sites[..0],ref mut child_bindings[..0],ref sites,0);
+    return core(p,fuel,arrays,payload,loans,borrowed_frames,receipts,ref mut authority[..0],ref mut call_sites[..0],ref mut child_bindings[..0],ref sites,0,.none);
 }
 // Native-only raw entry. Caller independently inspects immutable IR/Sites,
 // admits the canonical CALL subset and fresh unique context, then finishes every
@@ -81,7 +84,7 @@ pub fn Result<i64,errors::Error> execute_canonical(ref ir::Program p,ref reborro
     ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,ref mut child_sites::Bindings[] child_bindings){
     if(authority.len!=1 || call_sites.len!=1 || child_bindings.len!=1){return .err(errors::make(5,0));}
     var mutable::Frame[1] unused=[mutable::empty();1];
-    return core(p,fuel,arrays,payload,loans,frames,ref mut unused[..0],authority,call_sites,child_bindings,sites,0);
+    return core(p,fuel,arrays,payload,loans,frames,ref mut unused[..0],authority,call_sites,child_bindings,sites,0,.none);
 }
 fn bool mutable_function(ref ir::Program p,usize function){
     var usize i=0;while(i<p.arities[function]){let usize site=p.slice_parameters[p.register_starts[function]+i] as usize;
@@ -98,7 +101,7 @@ fn Result<usize,errors::Error> leave(ref ir::Program p,usize function,usize fram
 // Internal execution core: caller supplies an immutable independently inspected
 // Program and invocation-owned state. Public VM entry points still use verify.
 fn Result<i64, errors::Error> core(ref ir::Program p, usize fuel,
-    ref mut array_vm::State arrays, ref mut bytes::Buffer payload, ref mut slices::State loans, ref mut borrowed::Frames borrowed_frames, ref mut mutable::Frame[] receipts, ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,ref mut child_sites::Bindings[] child_bindings, ref reborrows::Sites sites,i64 argument) {
+    ref mut array_vm::State arrays, ref mut bytes::Buffer payload, ref mut slices::State loans, ref mut borrowed::Frames borrowed_frames, ref mut mutable::Frame[] receipts, ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,ref mut child_sites::Bindings[] child_bindings, ref reborrows::Sites sites,i64 argument,Option<value_program::Scratch> scratch_plan) {
     let value_program::Program admitted=value_program::absent();
     var vec::Vec<value_frames::State> states=vec::empty<value_frames::State>();
     var vec::Vec<value_roots::State> owners=vec::empty<value_roots::State>();
@@ -106,7 +109,7 @@ fn Result<i64, errors::Error> core(ref ir::Program p, usize fuel,
     var vec::Vec<bytes::Buffer> roots=vec::empty<bytes::Buffer>();var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
     var vec::Vec<value_views::Pool> view_pools=vec::empty<value_views::Pool>();
     return core_values(p,fuel,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,sites,
-        ref admitted,ref mut states,ref mut owners,ref mut data,ref mut scratch,ref mut roots,ref mut root_scratch,ref mut view_pools,
+        scratch_plan,ref admitted,ref mut states,ref mut owners,ref mut data,ref mut scratch,ref mut roots,ref mut root_scratch,ref mut view_pools,
         value_limits::Limits{.object=0,.instance=0,.engine=0},argument);
 }
 // Same canonical loop and ordinary transactions, with a separately retained
@@ -131,23 +134,38 @@ pub fn Result<i64,errors::Error> execute_values(ref value_program::Program retai
     };
     var mutable::Frame[1] unused=[mutable::empty();1];
     let Result<i64,errors::Error> outcome=core_values(ref value_program::code(retained).body,remaining,arrays,payload,loans,borrowed_frames,
-        ref mut unused[..0],authority,call_sites,child_bindings,value_program::loans(retained),retained,
+        ref mut unused[..0],authority,call_sites,child_bindings,value_program::loans(retained),
+        .some(*value_program::scratch(retained)),retained,
         ref mut states,ref mut owners,ref mut data,ref mut scratch,ref mut roots,ref mut root_scratch,ref mut view_pools,budget.values,0);
     return values::finish_views(ref mut states,ref mut owners,ref mut data,ref mut scratch,ref mut roots,ref mut root_scratch,ref mut view_pools,outcome);
 }
+fn Result<value_program::Scratch,errors::Error> scratch_requirement(ref ir::Program p,bool plain){
+    if(plain && reborrows::present(p)){return .err(errors::make(5,0));}
+    let lists::Requirement list=lists::requirement(p)?;
+    let places::Requirement place=places::requirement(p)?;
+    return .ok(value_program::Scratch{.list=list,.place=place});
+}
+
+pub fn Result<value_program::Scratch,errors::Error> plain_scratch(ref ir::Program p){
+    return scratch_requirement(p,true);
+}
+
 fn Result<i64,errors::Error> core_values(ref ir::Program p,usize fuel,
     ref mut array_vm::State arrays,ref mut bytes::Buffer payload,ref mut slices::State loans,ref mut borrowed::Frames borrowed_frames,
     ref mut mutable::Frame[] receipts,ref mut canonical::State[] authority,ref mut canonical_calls::Bindings[] call_sites,
-    ref mut child_sites::Bindings[] child_bindings,ref reborrows::Sites sites,ref value_program::Program admitted,
+    ref mut child_sites::Bindings[] child_bindings,ref reborrows::Sites sites,Option<value_program::Scratch> scratch,
+    ref value_program::Program admitted,
     ref mut vec::Vec<value_frames::State> value_states,ref mut vec::Vec<value_roots::State> owner_states,
     ref mut vec::Vec<bytes::Buffer> value_data,ref mut vec::Vec<bytes::Buffer> value_scratch,
     ref mut vec::Vec<bytes::Buffer> value_buffers,ref mut vec::Vec<bytes::Buffer> root_scratch,
     ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,i64 argument){
     if(authority.len>1 || call_sites.len!=authority.len || child_bindings.len!=authority.len){return .err(errors::make(5,0));}
-    if(authority.len==0 && reborrows::present(p)) { return .err(errors::make(5,0)); }
-    let bool typed=value_program::present(admitted);
-    let lists::Requirement list_plan=if(typed){value_program::scratch(admitted).list}else{lists::requirement(p)?};
-    let places::Requirement place_plan=if(typed){value_program::scratch(admitted).place}else{places::requirement(p)?};
+    let value_program::Scratch plan=switch(scratch){
+        case .some(v):{v}
+        case .none:{scratch_requirement(p,authority.len==0)?}
+    };
+    let lists::Requirement list_plan=plan.list;
+    let places::Requirement place_plan=plan.place;
     if(fuel<list_plan.cost+place_plan.cost){return .err(errors::make(8,0));}
     var vec::Vec<i64> list_cells=lists::prepare_values(ref list_plan)?;
     var bytes::Buffer list_scratch=lists::prepare_encoded(ref list_plan)?;
