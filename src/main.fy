@@ -1,6 +1,7 @@
 module main;
 
 import cli_input as input;
+import cli_routes as routes;
 import cli_test_i32 as test_i32;
 import cli_catalog_diff as catalog_diff;
 import cli_catalog_hash as catalog_hash;
@@ -36,22 +37,6 @@ unsafe extern C fn u32 bc_cli_windows_features();
 @effects(console)
 fn i32 fail(render::Format format, bool run, u8 kind) {
     return render::selected_outcome(format,run,true,0,errors::absent(kind,0),0);
-}
-
-fn bool configured_files(configured::Selection settings){
-    return settings.policy_file!=0 && settings.run_file!=0;
-}
-
-fn bool valid_configured_options(render::Format format,bool run,configured::Selection settings,bool fuel_seen){
-    return configured_files(settings) && !fuel_seen && (!run || !render::text_mode(format));
-}
-
-fn bool valid_host_options(render::Format format,bool run,configured::Selection settings,bool fuel_seen,
-    usize catalog_file,usize reply_file,usize adapter_arg){
-    let bool replies=reply_file!=0;
-    let bool adapter=adapter_arg!=0;
-    return catalog_file!=0 && configured_files(settings) && run==(replies || adapter) &&
-        !(replies && adapter) && !fuel_seen && (settings.output_file==0 || !render::text_mode(format));
 }
 
 @effects(console, filesystem)
@@ -101,7 +86,10 @@ fn i32 main() {
         return render::version("{\"schema\":\"browniec.version/v1\",\"profile\":\"brownie.m1-scalar/1\",\"array_profile\":\"brownie.m2-array-read/1\",\"array_write_profile\":\"brownie.m2-array-write/1\",\"array_copy_profile\":\"brownie.m2-array-copy/1\",\"array_element_list_declarations\":true,\"array_element_list_arguments\":true,\"array_element_list_returns\":true,\"array_element_list_temporary_borrows\":true,\"array_element_list_replacement\":true,\"array_literal_projections\":true,\"array_expression_projections\":true,\"array_grouped_values\":true,\"grouped_assignment_targets\":true,\"scalar_local_compound_assignment\":true,\"array_selected_place_assignment\":true,\"array_element_compound_assignment\":true,\"array_utf8_element_lists\":true,\"struct_read_profile\":\"brownie.m2-struct-read/1\",\"struct_write_profile\":\"brownie.m2-struct-write/1\",\"struct_selected_place_assignment\":true,\"struct_field_compound_assignment\":true,\"struct_copy_profile\":\"brownie.m2-struct-copy/1\",\"struct_nested_profile\":\"brownie.m2-struct-nested/1\",\"struct_child_binding_initializers\":true,\"struct_child_path_initializers\":true,\"struct_subrecord_initializers\":true,\"struct_subrecord_assignment\":true,\"struct_subrecord_assignment_atomic\":true,\"struct_constructor_assignment\":true,\"struct_subrecord_constructor_assignment\":true,\"struct_helper_locals\":true,\"struct_parameters\":true,\"struct_field_shorthand\":true,\"struct_results\":true,\"record_expression_projections\":true,\"record_grouped_values\":true,\"if_expressions\":true,\"array_if_expressions\":true,\"record_if_expressions\":true,\"array_switch_expressions\":true,\"record_switch_expressions\":true,\"constructor_join_inference\":true,\"void_functions\":true,\"result_is_ok\":true,\"explicit_discard\":true,\"array_utf8_predicate\":true,\"array_utf8_call_results\":true,\"array_utf8_literals\":true,\"array_utf8_ranges\":true,\"array_utf8_temporary_ranges\":true,\"array_utf8_open_ranges\":true,\"array_utf8_dynamic_ranges\":true,\"array_utf8_temporary_dynamic_ranges\":true,\"array_utf8_computed_ranges\":true,\"array_utf8_temporary_computed_ranges\":true,\"array_utf8_slices\":true,\"array_slice_length\":true,\"array_slice_index\":true,\"array_slice_sub\":true,\"array_slice_alias\":true,\"array_slice_parameters\":true,\"array_slice_scalar_elements\":true,\"array_slice_mutable\":true,\"slice_selected_place_assignment\":true,\"slice_element_compound_assignment\":true,\"array_slice_mutable_parameters\":true,\"array_slice_mutable_reborrow\":true,\"array_slice_reborrow_owned_arguments\":true,\"array_slice_reborrow_array_results\":true,\"array_slice_reborrow_record_results\":true,\"array_slice_array_arguments\":true,\"array_slice_array_range_arguments\":true,\"array_slice_named_range_arguments\":true,\"array_slice_temporary_arguments\":true,\"reference_profile\":\"brownie.m2-reference/1\",\"byte_literals\":true,\"text_literals\":true,\"immutable_byte_views\":true,\"shared_byte_parameters\":true,\"standalone_array_record_tags\":true,\"standalone_owned_buffer\":true,\"standalone_alloc_error\":true,\"standalone_nested_scalar_tags\":true,\"standalone_wide_scalar_tags\":true,\"standalone_array_slice_results\":true,\"shared_byte_results\":true,\"core\":true,\"restricted\":false",windows);
     }
     if (lexer::equal(command_view[..command_length], b"--help") && argc == 2) {
-        return if (io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\nbrowniec run --project FILE --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\nbrowniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\nbrowniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\nbrowniec test-i32 SOURCE CASES [--fuel N]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nOrdinary commands are for trusted local source. Windows --isolated supports single-file rules and bounded projects.\nLiteral/reference execution uses the canonical Fuel schedule; use --fuel 16000000 for larger programs.\n").is_ok) { 0 } else { 7 };
+        if (!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\nbrowniec run --project FILE --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\nbrowniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\nbrowniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\nbrowniec test-i32 SOURCE CASES [--fuel N]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nOrdinary commands are for trusted local source. Windows --isolated supports single-file rules and bounded projects.\nLiteral/reference execution uses the canonical Fuel schedule; use --fuel 16000000 for larger programs.\n").is_ok){return 7;}
+        let routes::Capabilities available=routes::capabilities(windows);
+        if(available.isolated_source_input && !io::write("Linux --isolated requires explicit --input FILE or --stdin for source runs and configured project runs.\n").is_ok){return 7;}
+        return 0;
     }
     if(lexer::equal(command_view[..command_length],b"test-i32")){return test_i32::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
@@ -202,70 +190,42 @@ fn i32 main() {
         else { return command_failure(format,run,eval,10); }
         at += 1;
     }
-    let bool configuring=settings.policy_file!=0 || settings.run_file!=0;
-    if((entry_input || source_manifest) && (isolated || catalog_file!=0 || configuring)){
-        return fail(format,run,10);
-    }
-    if(source_manifest && !render::legacy_json(format)){return fail(format,run,10);}
-    if(effective_config && (!render::legacy_json(format) || isolated || catalog_file!=0 ||
-        !configured_files(settings) || entry_input || source_manifest)){
-        return fail(format,run,10);
-    }
-    let bool has_input=project_input::specified(payload);
-    let bool host=catalog_file!=0 || reply_file!=0 || adapter_arg!=0;
-    if(expanded_project && (isolated || configuring || host || settings.output_file!=0)){
-        return fail(format,run,10);
-    }
-    let bool linux_isolated=!windows && isolated;
-    let bool linux_configured=linux_isolated && project && configured_files(settings);
-    if(!windows && (adapter_arg!=0 || linux_isolated &&
-        (eval || !run || !has_input || host ||
-         (!linux_configured && (project || configuring || settings.output_file!=0))))){
-        return command_failure(format,run,eval,11);
-    }
-    if(eval){
-        let i64 argument=switch(decimal_argument()){
-            case .ok(v):{v}case .err(_):{return command_failure(format,run,true,10);}
-        };
-        if(isolated){return broker::execute_eval(format,fuel,argument);}
-        return evaluate(argument,format,fuel);
-    }
-    if(windows && isolated){
-        let project_broker::HostSelection routes=project_broker::HostSelection{
-            .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_arg=adapter_arg,
-            .adapter_count=if(adapter_arg==0){0}else{1}};
-        if(host){
-            if(!project){return fail(format,run,11);}
-            if(!valid_host_options(format,run,settings,fuel_seen,catalog_file,reply_file,adapter_arg)){
-                return fail(format,run,10);
-            }
-            return project_broker::execute_configured(format,run,settings,payload,routes);
+    let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
+        .isolated=isolated,.fuel=fuel_seen,.expanded=expanded_project,.entry_input=entry_input,
+        .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
+        .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
+        .input=project_input::specified(payload),.output=settings.output_file!=0};
+    let routes::Route route=switch(routes::select(windows,ref request)){
+        case .ok(v):{v}case .err(kind):{return command_failure(format,run,eval,kind);}
+    };
+    return switch(route){
+        case .Evaluate:{
+            let i64 argument=switch(decimal_argument()){
+                case .ok(v):{v}case .err(_):{return command_failure(format,run,true,10);}
+            };
+            if(isolated){broker::execute_eval(format,fuel,argument)}else{evaluate(argument,format,fuel)}
         }
-        if(configuring){
-            if(!project){return fail(format,run,11);}
-            if(!valid_configured_options(format,run,settings,fuel_seen)){
-                return fail(format,run,10);
-            }
-            return project_broker::execute_configured(format,run,settings,payload,routes);
+        case .WindowsConfiguredProject:{
+            let project_broker::HostSelection host=project_broker::HostSelection{
+                .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_arg=adapter_arg,
+                .adapter_count=if(adapter_arg==0){0}else{1}};
+            project_broker::execute_configured(format,run,settings,payload,host)
         }
-        if(has_input || settings.output_file!=0){return fail(format,run,11);}
-        if(project){return project_broker::execute_managed(format,run,fuel);}
-        return broker::execute_managed(format,run,fuel);
-    }
-    if(host || (!project && configuring)){
-        if(!valid_host_options(format,run,settings,fuel_seen,catalog_file,reply_file,adapter_arg) || (!project && has_input)){
-            return fail(format,run,10);
-        }
-        return hosts::execute(format,settings,catalog_file,reply_file,adapter_arg,project,payload);
-    }
-    if(configuring){
-        if(!valid_configured_options(format,run,settings,fuel_seen)){
-            return fail(format,run,10);
-        }
-        return projects::execute_configured(format,run,settings,payload,effective_config,linux_configured);
-    }
-    if(settings.output_file!=0){return fail(format,run,10);}
-    if(project){return projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project);}
+        case .WindowsProject:{project_broker::execute_managed(format,run,fuel)}
+        case .WindowsSource:{broker::execute_managed(format,run,fuel)}
+        case .Host:{hosts::execute(format,settings,catalog_file,reply_file,adapter_arg,project,payload)}
+        case .ConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,false)}
+        case .EffectiveConfig:{projects::execute_configured(format,run,settings,payload,true,false)}
+        case .LinuxConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,true)}
+        case .Project:{projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project)}
+        case .Source:{execute_source(format,run,fuel,payload,false,false)}
+        case .SourceInput:{execute_source(format,run,fuel,payload,true,false)}
+        case .LinuxSourceInput:{execute_source(format,run,fuel,payload,true,true)}
+    };
+}
+
+@effects(console,filesystem)
+fn i32 execute_source(render::Format format,bool run,usize fuel,project_input::Selection payload,bool binary,bool isolated){
     let input::Source source = switch (input::read_source(2)) {
         case .ok(value): { value } case .err(e): { return render::selected_outcome(format,run,true,0,e,0); }
     };
@@ -273,8 +233,8 @@ fn i32 main() {
     let bool tagged=switch(wide_tags::selected(source_view[..source.length])){
         case .ok(v):{v}case .err(e):{return render::source_failure(format,run,false,e,source_view[..source.length]);}
     };
-    if(entry_input || has_input){
-        return source_input::execute(source_view[..source.length],format,run,fuel,payload,tagged,linux_isolated);
+    if(binary){
+        return source_input::execute(source_view[..source.length],format,run,fuel,payload,tagged,isolated);
     }
     if(tagged){return tagged_source(source_view[..source.length],format,run,fuel);}
     let bool retained=switch(features::retained(source_view[..source.length])){

@@ -1,0 +1,115 @@
+module cli_routes;
+
+import render as render;
+
+pub enum Route {
+    Evaluate; Source; SourceInput; LinuxSourceInput;
+    Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
+    Host; WindowsSource; WindowsProject; WindowsConfiguredProject;
+}
+
+// All options are already parsed. A route decision does not open files or
+// resolve grants. Those checks belong to the selected execution path.
+pub struct Request {
+    render::Format format;
+    bool run; bool evaluate; bool project; bool isolated;
+    bool fuel; bool expanded; bool entry_input; bool source_manifest; bool effective_config;
+    bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
+}
+
+pub fn Request request(){
+    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,
+        .fuel=false,.expanded=false,.entry_input=false,.source_manifest=false,.effective_config=false,
+        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
+}
+
+fn bool configured(ref Request r){return r.policy && r.run_file;}
+fn bool valid_configuration(ref Request r){
+    return configured(r) && !r.fuel && (!r.run || !render::text_mode(r.format));
+}
+fn bool valid_host(ref Request r){
+    return r.catalog && configured(r) && r.run==(r.replies || r.adapter) &&
+        !(r.replies && r.adapter) && !r.fuel && (!r.output || !render::text_mode(r.format));
+}
+
+pub fn Result<Route,u8> select(bool windows,ref Request r){
+    let bool configuring=r.policy || r.run_file;
+    let bool host=r.catalog || r.replies || r.adapter;
+    if((r.entry_input || r.source_manifest) && (r.isolated || r.catalog || configuring)){return .err(10);}
+    if(r.source_manifest && !render::legacy_json(r.format)){return .err(10);}
+    if(r.effective_config && (!render::legacy_json(r.format) || r.isolated || r.catalog ||
+        !configured(r) || r.entry_input || r.source_manifest)){return .err(10);}
+    if(r.expanded && (r.isolated || configuring || host || r.output)){return .err(10);}
+    let bool linux_isolated=!windows && r.isolated;
+    let bool linux_configured=linux_isolated && r.project && configured(r);
+    if(!windows && (r.adapter || linux_isolated &&
+        (r.evaluate || !r.run || !r.input || host ||
+         (!linux_configured && (r.project || configuring || r.output))))){return .err(11);}
+    if(r.evaluate){return .ok(.Evaluate);}
+    if(windows && r.isolated){return select_windows_worker(r,host,configuring);}
+    if(host || (!r.project && configuring)){
+        if(!valid_host(r) || (!r.project && r.input)){return .err(10);}
+        return .ok(.Host);
+    }
+    if(configuring){
+        if(!valid_configuration(r)){return .err(10);}
+        return .ok(if(r.effective_config){.EffectiveConfig}
+            else if(linux_configured){.LinuxConfiguredProject}else{.ConfiguredProject});
+    }
+    if(r.output){return .err(10);}
+    if(r.project){return .ok(.Project);}
+    if(linux_isolated){return .ok(.LinuxSourceInput);}
+    return .ok(if(r.entry_input || r.input){.SourceInput}else{.Source});
+}
+
+fn Result<Route,u8> select_windows_worker(ref Request r,bool host,bool configuring){
+    if(host || configuring){
+        if(!r.project){return .err(11);}
+        let bool valid=if(host){valid_host(r)}else{valid_configuration(r)};
+        return if(valid){.ok(.WindowsConfiguredProject)}else{.err(10)};
+    }
+    if(r.input || r.output){return .err(11);}
+    return .ok(if(r.project){.WindowsProject}else{.WindowsSource});
+}
+
+pub struct Capabilities {
+    bool ordinary_source_input; bool ordinary_project_input; bool configured_project_input;
+    bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
+    bool replies; bool adapter; bool isolation; bool isolated_source_input; bool isolated_project_input;
+}
+
+// Probe the same selector with representative, fully specified option sets.
+pub fn Capabilities capabilities(bool windows){
+    var Request r=request();
+    r.run=true;
+    r.input=true;
+    let bool ordinary_source=select(windows,ref r).is_ok;
+    r.isolated=true;
+    let bool isolated_source=select(windows,ref r).is_ok;
+    r.isolated=false;
+    r.project=true;
+    let bool ordinary_project=select(windows,ref r).is_ok;
+    r.policy=true;
+    r.run_file=true;
+    let bool configured_project=select(windows,ref r).is_ok;
+    r.isolated=true;
+    let bool isolated_project=select(windows,ref r).is_ok;
+    r.isolated=false;
+    r.output=true;
+    let bool output=select(windows,ref r).is_ok;
+    r.output=false;
+    r.catalog=true;
+    r.replies=true;
+    let bool catalog_project=select(windows,ref r).is_ok;
+    r.project=false;
+    let bool catalog_source=select(windows,ref r).is_ok;
+    r.input=false;
+    let bool replies=select(windows,ref r).is_ok;
+    r.replies=false;
+    r.adapter=true;
+    let bool adapter=select(windows,ref r).is_ok;
+    return Capabilities{.ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
+        .configured_project_input=configured_project,.catalog_project_input=catalog_project,
+        .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,
+        .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project};
+}

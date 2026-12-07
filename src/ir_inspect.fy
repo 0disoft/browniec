@@ -1,4 +1,6 @@
 module ir_inspect;
+
+import cli_routes as routes;
 import ir as ir;
 import compiler as compiler;
 import verifier as verifier;
@@ -177,22 +179,31 @@ fn bool capabilities_request(usize argc){
     return lexer::equal(last_view[..last],b"--json");
 }
 
+fn Result<usize,Error> flag(ref mut bytes::Buffer out,ref u8[] key,bool enabled){
+    discard append(out,key)?;
+    return append(out,if(enabled){b"true"}else{b"false"});
+}
+
 fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
+    let routes::Capabilities supported=routes::capabilities(windows);
     var bytes::Buffer out=bytes::empty();
     let usize header=append(ref mut out,b"{\"schema\":\"browniec.capabilities/v1\",\"command\":\"inspect\",\"platform\":")?;
     let usize platform=append(ref mut out,if(windows){b"\"windows\""}else{b"\"linux\""})?;
     let usize manifest_count=property(ref mut out,b",\"project\":{\"manifest_sources\":",manifest::source_limit())?;
     let usize ordinary_count=property(ref mut out,b",\"ordinary_sources\":",loader::maximum_sources())?;
     let usize ordinary_bytes=property(ref mut out,b",\"ordinary_source_bytes\":",snapshots::source_limit())?;
-    let usize input_modes=append(ref mut out,b"},\"byte_input\":{\"ordinary_source\":true,\"ordinary_project\":true,\"configured_project\":true,\"catalog_project\":true,\"catalog_source\":false}")?;
-    let usize output_modes=append(ref mut out,b",\"output\":{\"configured_project_file\":true,\"grant_required\":true}")?;
-    let ref u8[] supported=if(windows){b"true"}else{b"false"};
-    let usize host=append(ref mut out,b",\"host\":{\"replies\":true,\"process_adapter\":")?;
-    let usize adapter=append(ref mut out,supported)?;
-    let usize isolated=append(ref mut out,b"},\"isolation\":{\"available\":")?;
-    let usize available=append(ref mut out,b"true")?;
-    let usize ordinary=append(ref mut out,if(windows){b",\"ordinary_byte_input\":false"}else{b",\"ordinary_byte_input\":true"})?;
-    let usize configured=append(ref mut out,b",\"configured_project_byte_input\":true")?;
+    discard flag(ref mut out,b"},\"byte_input\":{\"ordinary_source\":",supported.ordinary_source_input)?;
+    discard flag(ref mut out,b",\"ordinary_project\":",supported.ordinary_project_input)?;
+    discard flag(ref mut out,b",\"configured_project\":",supported.configured_project_input)?;
+    discard flag(ref mut out,b",\"catalog_project\":",supported.catalog_project_input)?;
+    discard flag(ref mut out,b",\"catalog_source\":",supported.catalog_source_input)?;
+    discard flag(ref mut out,b"},\"output\":{\"configured_project_file\":",supported.configured_project_output)?;
+    discard flag(ref mut out,b",\"grant_required\":",true)?;
+    discard flag(ref mut out,b"},\"host\":{\"replies\":",supported.replies)?;
+    discard flag(ref mut out,b",\"process_adapter\":",supported.adapter)?;
+    discard flag(ref mut out,b"},\"isolation\":{\"available\":",supported.isolation)?;
+    discard flag(ref mut out,b",\"ordinary_byte_input\":",supported.isolated_source_input)?;
+    discard flag(ref mut out,b",\"configured_project_byte_input\":",supported.isolated_project_input)?;
     let usize reason=append(ref mut out,b",\"unavailable_reason\":null")?;
     let usize end=append(ref mut out,b"}}\n")?;
     return .ok(out);
