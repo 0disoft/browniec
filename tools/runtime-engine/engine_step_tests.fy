@@ -3526,6 +3526,39 @@ fn void conditional_arm_record_replacement_steps(ref Heap before){
     }
 }
 
+fn Result<usize,u8> rejected_conditional_record_replacement(ref u8[] source,u8 kind,ref u8[] token){
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    let engine::CompileStatus ready=prepare_compile_bounded(ref mut e,job,1024)?;
+    var engine::CompileStatus progress=begin_lowering(ref mut e,job,ready)?;
+    var usize steps=0;
+    while(compile_state(progress.state)==6){
+        let usize prior=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        steps+=1;
+        assert(progress.program==0 && progress.batches>=prior && progress.batches<=prior+1 && steps<8192);
+    }
+    let engine::Error failure=progress.failure;
+    let usize at=failure.diagnostic.at.start;
+    assert(compile_state(progress.state)==3 && failure.status==4 && failure.diagnostic.code.kind==kind);
+    assert(at<=source.len && token.len<=source.len-at && lexer::equal(source[at..at+token.len],token));
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    counts(ref mut e,0,0,0);same_heap(ref idle);close(ref mut e);
+    return .ok(0);
+}
+
+fn void rejected_conditional_record_replacement_steps(ref Heap before){
+    let ref u8[] bad_argument=b"module app;struct Price{i32 amount;}struct Cart{Price price;}fn Cart make(i32 n){return Cart{.price=Price{.amount=n}};}pub fn i32 chosen(){var cart=Cart{.price=Price{.amount=0}};let n=if(true){cart.price=((make(missing)).absent);77}else{0};return n;}";
+    let ref u8[] bad_field=b"module app;struct Price{i32 amount;}struct Cart{Price price;}pub fn i32 chosen(){var cart=Cart{.price=Price{.amount=0}};let n=if(true){cart.price=((Cart{.price=Price{.amount=missing}}).absent);77}else{0};return n;}";
+    let ref u8[] bad_group=b"module app;struct Price{i32 amount;}struct Cart{Price price;}pub fn i32 chosen(){var cart=Cart{.price=Price{.amount=0}};let n=if(true){cart.price=(Price{.amount=38}+77);77}else{0};return n;}";
+    let ref u8[] bad_type=b"module app;struct Price{i32 amount;}struct Cart{Price price;}pub fn i32 chosen(){var cart=Cart{.price=Price{.amount=0}};let n=if(true){cart.price=(if(true){38}else{39});77}else{0};return n;}";
+    assert(rejected_conditional_record_replacement(bad_argument,3,b"missing").is_ok);same_heap(before);
+    assert(rejected_conditional_record_replacement(bad_field,3,b"missing").is_ok);same_heap(before);
+    assert(rejected_conditional_record_replacement(bad_group,2,b"+77").is_ok);same_heap(before);
+    assert(rejected_conditional_record_replacement(bad_type,3,b"cart.price").is_ok);same_heap(before);
+}
+
 fn void conditional_initializer_steps(ref Heap before){
     let ref u8[] scalar=b"module app;fn i32 fee(i32 n){return n+1;}pub fn i32 chosen(){var n=((if(true){fee(37)}else{0}));n+=39;return n;}";
     let ref u8[] record=b"module app;struct Price{i32 amount;i32 fee;}pub fn i32 chosen(){let Option<i32> n=.some(37);var price=(switch(n){case .some(v):{Price{.amount=v,.fee=39}}case .none:{Price{.amount=0,.fee=0}}});price.amount+=1;return price.amount+price.fee;}";
@@ -3667,6 +3700,7 @@ pub fn void run(){
     record_replacement_literal_steps(ref before);
     record_replacement_conditional_steps(ref before);
     conditional_arm_record_replacement_steps(ref before);
+    rejected_conditional_record_replacement_steps(ref before);
     conditional_initializer_steps(ref before);
     inferred_slice_initializer_steps(ref before);
     inferred_returned_slice_initializer_steps(ref before);

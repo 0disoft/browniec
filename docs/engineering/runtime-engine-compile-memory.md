@@ -2090,11 +2090,15 @@ join checkpoints. A dispatch at each checkpoint admitted one batch and made
 zero allocation attempts. The suite covered 718,978 body dispatches, with
 at most two SDK allocations totaling 74,920 bytes in one body dispatch.
 
+The conditional-arm replacement cursor classifies the RHS head, evaluates it,
+and then checks the suffix. Diagnostic cases exercise malformed arguments,
+fields, and grouping through this same cursor. The top-level replacement
+driver still has a diagnostic fallback through `record_assignment_rhs`.
+
 The native probe checks admission of at most one batch per body dispatch and
 measures SDK allocation requests. A body-wide bound still depends on removing
-the synchronous diagnostic replay through `record_value_into`, auditing the
-remaining paths through `complete_expression_operand`, and accounting for
-record shape validation inside `aggregate_place_ir.fy`.
+that top-level diagnostic replay, auditing `complete_expression_operand`, and
+accounting for the record shape validation inside `aggregate_place_ir.fy`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

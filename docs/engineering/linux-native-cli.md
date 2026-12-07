@@ -44,6 +44,16 @@ deadline. The probe measured 30.00 seconds of C compilation and linking
 for the successful development build and 59.25 seconds to the last logged
 event for the optimized attempt.
 
+The optimized CLI following the worker and conditional replacement changes
+also passed the complete configured-isolation gate. An isolated diagnostic
+compiler with a 180-second partition deadline populated ccache 4.12.3. The
+public `v0.9.0` compiler then built with 31 direct cache hits out of 31
+cacheable calls and 2.37 seconds of C compilation and linking. The
+diagnostic and public-pin artifacts were byte-identical, with SHA-256
+`e98885420c1789995c6403950f476fea7d32f1c0a20a223fa84fec907cb18a6f`.
+The optimized cold build still depends on the host completing the full C
+compile and link within the public compiler's 60-second deadline.
+
 At Brownie C `3e402e17`, the pinned Fairy C `v0.1.0-preview.6` built an
 optimized CLI using Clang 21.1.8 on Ubuntu 26.04.1 WSL2
 (`6.18.58.1-microsoft-standard-WSL2`, glibc 2.43). The complete CLI
