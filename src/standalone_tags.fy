@@ -34,10 +34,10 @@ fn Result<bool,errors::Error> buffer_token(ref u8[] source,ref lexer::State s){
 // Only type positions in a declaration select this execution path. Narrow
 // tags retain their existing representation, diagnostics and Fuel schedule.
 pub fn Result<bool,errors::Error> selected(ref u8[] source){
-    return select_source(source,false,false,false);
+    return select_source(source,false,false,false,sources::source_limit());
 }
-fn Result<bool,errors::Error> select_source(ref u8[] source,bool bytes_import,bool brownie_import,bool buffer_only){
-    if(source.len>4096){return .err(errors::make(4,4096));}
+fn Result<bool,errors::Error> select_source(ref u8[] source,bool bytes_import,bool brownie_import,bool buffer_only,usize limit){
+    if(source.len>limit){return .err(errors::make(4,limit));}
     var lexer::State s=lexer::empty();var bool signature=false;var bool type_position=false;var u8 previous=0;
     while(true){
         discard lexer::next(source,ref mut s)?;
@@ -93,7 +93,7 @@ pub fn Result<programs::Program,errors::Error> compile(ref u8[] source){
     return compile_entry(source,false);
 }
 pub fn Result<programs::Program,errors::Error> compile_entry(ref u8[] source,bool input){
-    let values::Program unit=if(select_source(source,false,false,true)?){source_compiler::compile_buffer_entry(source,input)?}else{source_compiler::compile_entry(source,input)?};
+    let values::Program unit=if(select_source(source,false,false,true,sources::source_limit())?){source_compiler::compile_buffer_entry(source,input)?}else{source_compiler::compile_entry(source,input)?};
     return switch(programs::retain_entry(ref unit,input)){
         case .ok(p):{.ok(p)}case .err(e):{.err(e.code)}
     };
@@ -120,7 +120,7 @@ pub fn Result<bool,diagnostics::Error> project_feature(ref modules::Index index,
         let ref u8[] member=switch(sources::view(snapshot,span)){
             case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(5,0)));}
         };
-        let bool tagged=switch(select_source(member,bytes_import[id],brownie_import[id],buffer_only)){
+        let bool tagged=switch(select_source(member,bytes_import[id],brownie_import[id],buffer_only,sources::wide_limit())){
             case .ok(v):{v}case .err(e):{return .err(diagnostics::Error{.code=e,.at=sources::Span{.source=id,.start=e.offset,.end=e.offset}});}
         };
         if(tagged){return .ok(true);}id+=1;

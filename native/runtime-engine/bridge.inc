@@ -187,6 +187,7 @@ typedef __typeof__(((bc_engine_program *)0)->f_5) bc_output_program_vector;
 typedef __typeof__(((bc_compile_candidate *)0)->f_10) bc_output_image_vector;
 typedef __typeof__(((bc_output_program *)0)->f_0) bc_output_stored_vector;
 typedef __typeof__(((bc_output_stored *)0)->f_2) bc_output_image;
+typedef __typeof__(((bc_output_stored *)0)->f_0) bc_compile_source_snapshot;
 #define BC_OUTPUT_RETENTION_BYTES (sizeof(((bc_output_stored *)0)->f_0)+sizeof(((bc_output_stored *)0)->f_1))
 
 /* Only the two inline, heap-free fields may be written while Stored.len is zero. */
@@ -202,6 +203,10 @@ static bc_output_program *output_retention_owner(bc_output_program_vector *progr
 }
 static uint32_t copy_retention_fields(void *saved_snapshot,size_t source_size,void *saved_code,size_t code_size,
  const void *snapshot,const void *code,uintptr_t *copied){
+ /* Only the ordinary profile's empty backing can be copied as plain bytes.
+    Trusted wide CLI retention clones its allocation in Fairy C. */
+ const bc_compile_source_snapshot *owner=snapshot;
+ if(owner->f_1.f_0 || owner->f_1.f_1 || owner->f_1.f_2 || owner->f_1.f_3)return 2;
  const size_t total=source_size+code_size;
  if(*copied>=total)return 2;
  size_t offset=*copied,remaining;

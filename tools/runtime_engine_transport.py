@@ -135,7 +135,17 @@ def project_layouts(t, c, *, host_compile=True):
     assert arg(61,4)==arg(62,3)==field_type(c['sourceIndexStoredType'],0)==field_type(stored,0)
     assert arg(62,0)==field_type(stored,1)
     assert vector_element(c['compileProofImageType'])==field_type(stored,2)
-    assert_inline_types(t, [field_type(stored,0),field_type(stored,1)])
+    retained_snapshot=field_type(stored,0)
+    c['retentionSnapshotType']=retained_snapshot
+    c['retentionBufferType']=field_type(retained_snapshot,1)
+    snapshot_layout=(r'^typedef struct \{\n    (fy_struct_\d+) f_0;\n    '+
+                     re.escape(c['retentionBufferType'])+r' f_1;\n\} '+retained_snapshot+r';$')
+    assert re.search(snapshot_layout,t,re.M), retained_snapshot
+    buffer_layout=(r'^typedef struct \{\n    void \* f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n'
+                   r'    uintptr_t f_3;\n\} '+c['retentionBufferType']+r';$')
+    # The native copy admits the reviewed Buffer layout only when every field is empty.
+    assert re.search(buffer_layout,t,re.M), c['retentionBufferType']
+    assert_inline_types(t, [field_type(retained_snapshot,0),field_type(stored,1)])
     assert arg(61,5)==arg(50,4)
     assert arg(50,2)==arg(52,0)==arg(58,0)==c['compileProofType']
     assert arg(50,1)==c['compileProofImageType']
@@ -241,7 +251,9 @@ def project_layouts(t, c, *, host_compile=True):
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+';$',t,re.M).group()
     for key in ['compileConditionalTableType','compileConditionalSlotType','compileConditionalVectorType','compileConditionalLevelType']:
      c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+r';$',t,re.M).group()
-    assert len(c['reviewedLayouts'])==78+host_compile
+    for key in ('retentionSnapshotType','retentionBufferType'):
+     c['reviewedLayouts'][key]=re.search(r'^typedef struct \{\n[^}]*\} '+re.escape(c[key])+r';$',t,re.M).group()
+    assert len(c['reviewedLayouts'])==80+host_compile
 
 
 def bindings_header(contract):

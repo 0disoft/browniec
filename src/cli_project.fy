@@ -37,13 +37,13 @@ pub fn bool selected(){
 }
 @effects(console,filesystem)
 pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection selection,bool entry_input,bool show_sources,
-    bool expanded){
+    bool expanded,bool wide){
     var u8[3072] path=[0;3072];
     let usize size=switch(process::arg(3,ref mut path)){
         case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(10,0),0);}
     };
     let usize maximum=if(expanded){sources::expanded_file_limit()}else{loader::maximum_sources()};
-    let ProjectInput project=switch(acquire(ref path[..size],maximum)){
+    let ProjectInput project=switch(acquire(ref path[..size],maximum,wide)){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
     if(entry_input || binary::specified(selection)){
@@ -68,14 +68,15 @@ pub fn i32 execute_configured(render::Format format,bool run,configured::Selecti
     return configured::execute(format,run,settings,selection,ref project,ref mut root,effective_config,isolated);
 }
 
-fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum){
+fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bool wide){
     var bytes::Buffer data=bytes::empty();
     var anchored::Root root=open_manifest(path,ref mut data)?;
     let manifest::Project project=parse_manifest(ref root,bytes::view(ref data))?;
     if(manifest::requirements(ref project)!=0){return .err(errors::absent(11,0));}
     let usize count=manifest::count(ref project);
     if(count>maximum){return .err(errors::project_sources_limit(maximum,count));}
-    let sources::Snapshot snapshot=switch(loader::load_from_with_files(ref project,ref mut root,sources::source_limit(),0,maximum)){
+    let sources::Snapshot snapshot=switch(if(wide){loader::load_trusted(ref project,ref mut root,0)}
+        else{loader::load_from_with_files(ref project,ref mut root,sources::source_limit(),0,maximum)}){
         case .ok(v):{v}case .err(e):{return .err(errors::absent(acquisition_kind(e),0));}
     };
     return .ok(ProjectInput{.metadata=project,.snapshot=snapshot});
@@ -112,7 +113,10 @@ pub fn Result<manifest::Project,errors::Error> parse_manifest(ref anchored::Root
 fn i32 execute_project(ref ProjectInput project,render::Format format,bool run,usize fuel,bool show_sources){
     let ref sources::Snapshot snapshot=ref project.snapshot;
     // Keep the original bytes available if binding or compilation consumes its input.
-    let entries::Entry entry=switch(binding::select(ref project.metadata,sources::duplicate(snapshot))){
+    let sources::Snapshot owned=switch(sources::duplicate(snapshot)){
+        case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(15,0),0);}
+    };
+    let entries::Entry entry=switch(binding::select(ref project.metadata,owned)){
         case .ok(v):{v}
         case .err(e):{return binding_failure(format,run,snapshot,e);}
     };
@@ -162,7 +166,10 @@ fn i32 binding_failure(render::Format format,bool run,ref sources::Snapshot snap
 @effects(console,filesystem)
 fn i32 execute_with_input(ref ProjectInput project,render::Format format,bool run,usize fuel,binary::Selection selection,bool show_sources){
     let ref sources::Snapshot snapshot=ref project.snapshot;
-    let input_entries::InputEntry entry=switch(binding::select_input(ref project.metadata,sources::duplicate(snapshot))){
+    let sources::Snapshot owned=switch(sources::duplicate(snapshot)){
+        case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(15,0),0);}
+    };
+    let input_entries::InputEntry entry=switch(binding::select_input(ref project.metadata,owned)){
         case .ok(v):{v}case .err(e):{return binding_failure(format,run,snapshot,e);}
     };
     let ref modules::Index index=input_entries::index(ref entry);

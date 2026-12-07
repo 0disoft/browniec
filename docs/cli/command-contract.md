@@ -68,6 +68,14 @@ source bytes. The option supports `--entry-input`, `--source-manifest`, file
 input and stdin in the commands that already accept them. Configured,
 catalog-backed and isolated projects continue to use their existing profiles.
 
+`browniec check --project project.json --project-16k` and the corresponding
+`run` command accept up to 16 sources totaling 16,384 UTF-8 bytes on Windows
+and Linux AMD64. Use this opt-in profile with trusted local source and an
+empty `requires` list. It accepts `--entry-input`, `--source-manifest`, file
+input and stdin under the ordinary command rules. It cannot be combined with
+`--project-32`, configured authority, a host catalog or adapter, output
+publication, or an isolated worker. Other compiler and VM limits still apply.
+
 Run `browniec inspect --project-profiles --json` to see the profiles available
 for ordinary trusted project check and run before supplying any files. The
 single `browniec.project-profiles/v1` stdout object lists each profile's

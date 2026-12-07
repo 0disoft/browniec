@@ -4,6 +4,7 @@ import std::text as utf8;
 import std::num as num;
 import source_utf8_work as utf8_work;
 import metadata_budget as budget;
+import source_snapshot as sources;
 
 // Compiler-owned scratch only. Raw spans include the prefix and both quotes;
 // only data[..length] is payload. No view into this temporary may escape.
@@ -86,11 +87,11 @@ fn Result<bool,errors::Error> step(ref u8[] source,ref mut State w){
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(!budget::admit(meter,4096,w.begin)?){return .ok(false);}
-    if(w.phase==0){if(source.len>4096){return .err(limit(4096));}
+    if(w.phase==0){if(source.len>sources::wide_limit()){return .err(limit(sources::wide_limit()));}
         let u8 tag=kind(source,w.begin);if(tag==0){return .err(invalid(w.begin));}
         w.text=tag==4;w.cursor=w.begin+if(w.text){1}else{2};w.phase=1;return .ok(false);}
     if(w.phase==1){var usize steps=0;while(steps<16 && w.phase==1){let bool next=step(source,w)?;steps+=1;}return .ok(false);}
-    if(w.phase==2){let usize cursor=switch(utf8_work::chunk(source[w.begin..w.end],w.checked)){
+    if(w.phase==2){let usize cursor=switch(utf8_work::chunk_with_limit(source[w.begin..w.end],w.checked,sources::wide_limit())){
         case .ok(v):{v}case .err(_):{return .err(invalid(w.begin));}};
         w.checked=cursor;if(cursor==w.end-w.begin){w.phase=3;}return .ok(false);}
     if(w.phase==3){if(w.text && (!w.valid || w.continuation!=0)){return .err(invalid(w.begin));}w.done=true;return .ok(true);}

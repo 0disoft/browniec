@@ -294,7 +294,9 @@ fn Result<Program,diagnostics::Error> retain(ref entries::Entry selected,program
     let usize reserved=switch(vec::reserve<Stored>(ref mut stored,1)){
         case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::make(15,0)));}
     };
-    let sources::Snapshot retained=sources::duplicate(modules::snapshot(entries::index(selected)));
+    let sources::Snapshot retained=switch(sources::duplicate(modules::snapshot(entries::index(selected)))){
+        case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::make(15,0)));}
+    };
     let usize placed=switch(vec::push<Stored>(ref mut stored,Stored{.sources=retained,.code=code})){
         case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::make(15,0)));}
     };

@@ -11,7 +11,7 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-enum { DEFAULT_FILES = 16, MAX_FILES = 32, MAX_NAME = 240, MAX_SOURCE = 4096 };
+enum { DEFAULT_FILES = 16, MAX_FILES = 32, MAX_NAME = 240, MAX_SOURCE = 4096, TRUSTED_SOURCE = 16384 };
 enum { AS_OK = 0, AS_ARGUMENT = 1, AS_NAME = 2, AS_LIMIT = 3, AS_IO = 4,
        AS_ALLOCATION = 9, AS_DEADLINE = 11 };
 typedef struct {
@@ -26,6 +26,7 @@ typedef struct {
     bool attempted, ready;
     member members[MAX_FILES];
     uint8_t bytes[MAX_SOURCE];
+    uint8_t *wide;
 } project_sources;
 
 static int open_leaf(int dir, const char *path) {
@@ -50,6 +51,7 @@ void bc_asl_close(void *raw) {
     project_sources *owner = raw;
     if (!owner) return;
     if (owner->directory >= 0) close(owner->directory);
+    free(owner->wide);
     free(owner);
 }
 
@@ -113,18 +115,23 @@ uint32_t bc_asl_collect_until(void *raw, size_t limit, size_t deadline) {
     return bc_asl_collect_with_files(raw, limit, deadline, DEFAULT_FILES);
 }
 
-uint32_t bc_asl_collect_with_files(void *raw, size_t limit, size_t deadline, size_t files) {
-    project_sources *owner = raw;
-    if (!owner || owner->attempted || !owner->count || limit > MAX_SOURCE) return AS_ARGUMENT;
+static uint32_t collect(project_sources *owner, size_t limit, size_t deadline, size_t files) {
+    if (!owner || owner->attempted || !owner->count) return AS_ARGUMENT;
     if ((files != DEFAULT_FILES && files != MAX_FILES) || owner->count > files) return AS_LIMIT;
     owner->attempted = true;
+    uint8_t *data = owner->bytes;
+    if (limit > MAX_SOURCE) {
+        owner->wide = malloc(limit);
+        if (!owner->wide) return AS_ALLOCATION;
+        data = owner->wide;
+    }
     size_t offset = 0;
     uint32_t status = AS_OK;
     for (size_t i = 0; i < owner->count && !status; ++i) {
         if (deadline && bc_runtime_engine_monotonic_ticks() >= deadline) { status = AS_DEADLINE; break; }
         member *entry = &owner->members[i];
         entry->offset = offset;
-        status = read_member(owner->directory, entry->name, owner->bytes + offset, limit - offset,
+        status = read_member(owner->directory, entry->name, data + offset, limit - offset,
                              &entry->length, &entry->device, &entry->inode);
         for (size_t j = 0; !status && j < i; ++j)
             if (entry->device == owner->members[j].device && entry->inode == owner->members[j].inode)
@@ -138,6 +145,15 @@ uint32_t bc_asl_collect_with_files(void *raw, size_t limit, size_t deadline, siz
     return status;
 }
 
+uint32_t bc_asl_collect_with_files(void *raw, size_t limit, size_t deadline, size_t files) {
+    if (limit > MAX_SOURCE) return AS_ARGUMENT;
+    return collect(raw, limit, deadline, files);
+}
+
+uint32_t bc_asl_collect_trusted(void *raw, size_t deadline) {
+    return collect(raw, TRUSTED_SOURCE, deadline, DEFAULT_FILES);
+}
+
 uint32_t bc_asl_collect(void *raw, size_t limit) {
     return bc_asl_collect_until(raw, limit, 0);
 }
@@ -146,7 +162,8 @@ size_t bc_asl_copy(void *raw, size_t index, uint32_t part, uint8_t *out, size_t 
     project_sources *owner = raw;
     if (!owner || !owner->ready || index >= owner->count || part > 1) return SIZE_MAX;
     const member *entry = &owner->members[index];
-    const void *data = part ? (const void *)(owner->bytes + entry->offset) : (const void *)entry->name;
+    const uint8_t *payload = owner->wide ? owner->wide : owner->bytes;
+    const void *data = part ? (const void *)(payload + entry->offset) : (const void *)entry->name;
     const size_t used = part ? entry->length : strlen(entry->name);
     if (used > capacity || (!out && used)) return SIZE_MAX;
     if (used) memcpy(out, data, used);

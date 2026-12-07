@@ -106,6 +106,7 @@ fn i32 main() {
     var bool isolated = false;
     var bool interactive = false;
     var bool expanded_project = false;
+    var bool wide_project = false;
     var bool entry_input = false;
     var bool source_manifest = false;
     var bool effective_config = false;
@@ -132,6 +133,9 @@ fn i32 main() {
         }
         else if (project && !expanded_project && lexer::equal(view[..length], b"--project-32")) {
             expanded_project=true;
+        }
+        else if (project && !wide_project && lexer::equal(view[..length], b"--project-16k")) {
+            wide_project=true;
         }
         else if (!run && project && !effective_config && lexer::equal(view[..length], b"--effective-config")) {
             effective_config=true;
@@ -192,7 +196,7 @@ fn i32 main() {
         at += 1;
     }
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
-        .isolated=isolated,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.entry_input=entry_input,
+        .isolated=isolated,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
         .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
         .input=project_input::specified(payload),.output=settings.output_file!=0};
@@ -219,7 +223,7 @@ fn i32 main() {
         case .ConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,false)}
         case .EffectiveConfig:{projects::execute_configured(format,run,settings,payload,true,false)}
         case .LinuxConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,true)}
-        case .Project:{projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project)}
+        case .Project:{projects::execute(format,run,fuel,payload,entry_input,source_manifest,expanded_project,wide_project)}
         case .Source:{execute_source(format,run,fuel,payload,false,false)}
         case .SourceInput:{execute_source(format,run,fuel,payload,true,false)}
         case .LinuxSourceInput:{execute_source(format,run,fuel,payload,true,true)}
@@ -230,6 +234,7 @@ fn i32 main() {
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
     if(!io::write("browniec run SOURCE --interactive\n").is_ok){return 7;}
+    if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}

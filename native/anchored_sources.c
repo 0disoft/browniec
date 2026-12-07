@@ -18,7 +18,7 @@
 #define BC_AS_HANDLES (BC_AS_EXPANDED_FILES * (BC_AS_PATH/2u+1u))
 struct bc_as_root { HANDLE handles[BC_AS_ROOT_COMPONENTS+1u]; size_t count; bc_as_identity identity; };
 typedef struct bc_as_row { size_t start,length,name_length; uint8_t name[BC_AS_PATH]; bc_as_identity identity; } bc_as_row;
-struct bc_as_snapshot { size_t count,used; bc_as_row rows[BC_AS_EXPANDED_FILES]; uint8_t bytes[BC_AS_BYTES]; };
+struct bc_as_snapshot { size_t count,used; bc_as_row rows[BC_AS_EXPANDED_FILES]; uint8_t *bytes; };
 typedef struct bc_as_info { FILE_ATTRIBUTE_TAG_INFO tag; FILE_ID_INFO id; FILE_STANDARD_INFO standard; FILE_BASIC_INFO basic; } bc_as_info;
 #ifdef BC_ANCHORED_SOURCES_TEST
 static long allocations,fail_after=-1;
@@ -194,14 +194,15 @@ bc_as_status bc_as_collect_until(const bc_as_root *r,const bc_as_path *paths,siz
                                  uint64_t deadline,bc_as_snapshot **out,bc_as_error *e){
     return bc_as_collect_with_files(r,paths,count,budget,deadline,BC_AS_FILES,out,e);
 }
-bc_as_status bc_as_collect_with_files(const bc_as_root *r,const bc_as_path *paths,size_t count,
-    size_t budget,uint64_t deadline,size_t files,bc_as_snapshot **out,bc_as_error *e){
-    bc_as_snapshot stage,*published;HANDLE handles[BC_AS_HANDLES],leaves[BC_AS_EXPANDED_FILES];
+static bc_as_status collect(const bc_as_root *r,const bc_as_path *paths,size_t count,
+    size_t budget,uint64_t deadline,size_t files,size_t ceiling,bc_as_snapshot **out,bc_as_error *e){
+    bc_as_snapshot stage,*published=NULL;HANDLE handles[BC_AS_HANDLES],leaves[BC_AS_EXPANDED_FILES];
     bc_as_info before[BC_AS_EXPANDED_FILES],info;
     LONGLONG changes[BC_AS_HANDLES],root_changes[BC_AS_ROOT_COMPONENTS+1u];
     size_t held=0,i,j,at,start,n;bc_as_status s=BC_AS_OK;wchar_t name[BC_AS_PATH];HANDLE parent,h=NULL;DWORD got;uint8_t extra;
     if(!r||!paths||!out||*out||count==0){return fail(e,BC_AS_ARGUMENT,0,0,0);}
-    if((files!=BC_AS_FILES&&files!=BC_AS_EXPANDED_FILES)||count>files||budget>BC_AS_BYTES){return fail(e,BC_AS_LIMIT,0,0,0);}
+    if((files!=BC_AS_FILES&&files!=BC_AS_EXPANDED_FILES)||count>files||budget>ceiling){return fail(e,BC_AS_LIMIT,0,0,0);}
+    uint8_t inline_bytes[BC_AS_BYTES],*data=inline_bytes;
     memset(&stage,0,sizeof(stage));
     for(i=0;i<count;++i){if(!bc_as_member_path(paths[i].data,paths[i].length)){return fail(e,BC_AS_NAME,0,0,i);}
         stage.rows[i].name_length=paths[i].length;memcpy(stage.rows[i].name,paths[i].data,paths[i].length);
@@ -210,6 +211,11 @@ bc_as_status bc_as_collect_with_files(const bc_as_root *r,const bc_as_path *path
     }
     if(expired(deadline)){return fail(e,BC_AS_DEADLINE,0,0,0);}
     for(i=0;i<r->count;++i){s=inspect(r->handles[i],1,&info,e,i);if(s!=BC_AS_OK){return s;}root_changes[i]=info.basic.ChangeTime.QuadPart;}
+    if(budget>BC_AS_BYTES){
+        published=allocate(sizeof(*published)+budget);
+        if(!published){return fail(e,BC_AS_ALLOCATION,0,0,0);}
+        data=(uint8_t *)(published+1);
+    }
     for(i=0;i<count;++i){
         if(expired(deadline)){s=fail(e,BC_AS_DEADLINE,0,0,i);goto done;}
         const bc_as_row *row=&stage.rows[i];parent=r->handles[r->count-1];start=0;
@@ -227,7 +233,7 @@ bc_as_status bc_as_collect_with_files(const bc_as_root *r,const bc_as_path *path
         for(j=0;j<i;++j){if(same_id(stage.rows[j].identity,stage.rows[i].identity)){s=fail(e,BC_AS_IDENTITY,0,0,i);goto done;}}
         if((uint64_t)before[i].standard.EndOfFile.QuadPart>budget-stage.used){s=fail(e,BC_AS_LIMIT,0,0,i);goto done;}
         n=(size_t)before[i].standard.EndOfFile.QuadPart;stage.rows[i].start=stage.used;stage.rows[i].length=n;
-        j=0;while(j<n){if(!ReadFile(h,stage.bytes+stage.used+j,(DWORD)(n-j),&got,NULL)){s=fail(e,BC_AS_OS,GetLastError(),0,i);goto done;}
+        j=0;while(j<n){if(!ReadFile(h,data+stage.used+j,(DWORD)(n-j),&got,NULL)){s=fail(e,BC_AS_OS,GetLastError(),0,i);goto done;}
             if(got==0||got>n-j){s=fail(e,BC_AS_CHANGED,0,0,i);goto done;}j+=got;
         }
         if(!ReadFile(h,&extra,1,&got,NULL)){s=fail(e,BC_AS_OS,GetLastError(),0,i);goto done;}
@@ -245,10 +251,23 @@ bc_as_status bc_as_collect_with_files(const bc_as_root *r,const bc_as_path *path
     for(i=0;i<r->count;++i){s=inspect(r->handles[i],1,&info,e,i);if(s!=BC_AS_OK){goto done;}
         if(info.basic.ChangeTime.QuadPart!=root_changes[i]){s=fail(e,BC_AS_CHANGED,0,0,i);goto done;}}
     if(expired(deadline)){s=fail(e,BC_AS_DEADLINE,0,0,count);goto done;}
-    published=allocate(sizeof(*published));if(!published){s=fail(e,BC_AS_ALLOCATION,0,0,0);goto done;}
-    *published=stage;*out=published;
+    if(!published){
+        published=allocate(sizeof(*published)+stage.used);
+        if(!published){s=fail(e,BC_AS_ALLOCATION,0,0,0);goto done;}
+        if(stage.used)memcpy(published+1,data,stage.used);
+    }
+    *published=stage;published->bytes=(uint8_t *)(published+1);*out=published;published=NULL;
 done:
+    if(published)release(published);
     while(held){CloseHandle(handles[--held]);}return s;
+}
+bc_as_status bc_as_collect_with_files(const bc_as_root *r,const bc_as_path *paths,size_t count,
+    size_t budget,uint64_t deadline,size_t files,bc_as_snapshot **out,bc_as_error *e){
+    return collect(r,paths,count,budget,deadline,files,BC_AS_BYTES,out,e);
+}
+bc_as_status bc_as_collect_trusted(const bc_as_root *r,const bc_as_path *paths,size_t count,
+    uint64_t deadline,bc_as_snapshot **out,bc_as_error *e){
+    return collect(r,paths,count,BC_AS_TRUSTED_BYTES,deadline,BC_AS_FILES,BC_AS_TRUSTED_BYTES,out,e);
 }
 size_t bc_as_count(const bc_as_snapshot *s){return s?s->count:0;}
 size_t bc_as_size(const bc_as_snapshot *s){return s?s->used:0;}

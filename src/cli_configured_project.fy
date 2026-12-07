@@ -126,8 +126,12 @@ fn Result<bytes::Buffer,wire::Error> isolated_result(ref manifest::Project proje
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
         case .ok(v):{v}case .err(e):{return isolated_error(e,false,output);}
     };
+    let sources::Snapshot owned=switch(sources::duplicate(snapshot)){
+        case .ok(v):{v}case .err(_):{return isolated_error(engine::Error{.status=6,
+            .diagnostic=diagnostics::absent(errors::make(15,0))},true,output);}
+    };
     let usize program=switch(engine::compile_project_snapshot_output(
-        ref mut owner,project,sources::duplicate(snapshot),run,images::metadata_charge()+images::byte_limit())){
+        ref mut owner,project,owned,run,images::metadata_charge()+images::byte_limit())){
         case .ok(v):{v}case .err(e):{return isolated_error(e,true,output);}
     };
     let usize instance=switch(engine::prepare_granted_instance(ref mut owner,program,run,input)){

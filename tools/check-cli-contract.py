@@ -1507,6 +1507,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'profiles': [
             {'id': 'ordinary', 'option': None, 'source_files': 16, 'total_source_bytes': 4096},
             {'id': 'expanded', 'option': '--project-32', 'source_files': 32, 'total_source_bytes': 4096},
+            {'id': 'trusted-16k', 'option': '--project-16k', 'source_files': 16, 'total_source_bytes': 16384},
         ],
     }, profiles
     invoke(exe, ['inspect', '--project-profiles', '--json-v2'], 2, cwd=folder)

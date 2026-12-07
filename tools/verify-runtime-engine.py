@@ -592,6 +592,8 @@ def main():
         layout_types['compileConditionalSlotType']=contract['compileConditionalSlotType']
         layout_types['compileConditionalVectorType']=contract['compileConditionalVectorType']
         layout_types['compileConditionalLevelType']=contract['compileConditionalLevelType']
+        for key in ('retentionSnapshotType', 'retentionBufferType'):
+            layout_types[key] = contract[key]
         need(set(layout_types) == set(contract['reviewedLayouts']), 'Reviewed layout set changed')
         cached_field=re.search(rf'\b(fy_struct_\d+) f_{OUTPUT_PREPARATION_FIELD};',contract['reviewedLayouts']['output_stored'])
         need(cached_field is not None and cached_field.group(1)==contract['preparationType'],

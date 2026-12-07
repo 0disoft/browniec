@@ -1,5 +1,6 @@
 module anchored_source_loader;
 import source_snapshot as sources;
+import std::bytes as bytes;
 
 // Native adapter. No Fairy resource layout crosses the C boundary.
 unsafe extern C fn ptr mut void bc_asl_open(ptr u8 root,usize length);
@@ -7,6 +8,7 @@ unsafe extern C fn ptr mut void bc_asl_open_project(ptr u8 path,usize length,ptr
     usize capacity,ptr mut usize used,ptr mut u32 status);
 unsafe extern C fn u32 bc_asl_member(ptr mut void owner,ptr u8 name,usize length);
 unsafe extern C fn u32 bc_asl_collect_with_files(ptr mut void owner,usize source_bytes,usize deadline,usize files);
+unsafe extern C fn u32 bc_asl_collect_trusted(ptr mut void owner,usize deadline);
 unsafe extern C fn usize bc_asl_copy(ptr mut void owner,usize index,u32 part,ptr mut u8 out,usize capacity);
 unsafe extern C fn void bc_asl_close(ptr mut void owner);
 pub resource Root { ptr mut void owner; usize manifest_bytes; cleanup { unsafe {bc_asl_close(this.owner)}; } }
@@ -66,15 +68,49 @@ pub fn Result<sources::Snapshot,Error> load_from_with_files(ref mut Root owner,r
 }
 fn Result<sources::Snapshot,Error> collect(ref mut Root owner,ref u8[] names,ref usize[] ends,
                                           usize source_bytes,usize name_bytes,usize deadline,usize files){
+    discard register(owner,names,ends)?;
+    let u32 status=unsafe {bc_asl_collect_with_files(owner.owner,source_bytes,deadline,files)};
+    if(status!=0){return .err(collect_error(status));}
+    return copy_with_files(owner,ends.len,source_bytes,name_bytes,files);
+}
+fn Result<usize,Error> register(ref mut Root owner,ref u8[] names,ref usize[] ends){
     var usize begin=0;var usize i=0;
     while(i<ends.len){
         let ref u8[] name=names[begin..ends[i]];
         if(unsafe {bc_asl_member(owner.owner,name as ptr u8,name.len)}!=0){return .err(.Native);}
         begin=ends[i];i+=1;
     }
-    let u32 status=unsafe {bc_asl_collect_with_files(owner.owner,source_bytes,deadline,files)};
-    if(status!=0){return .err(if(status==3){.Limit}else if(status==11){.Deadline}else{.Native});}
-    return copy_with_files(owner,ends.len,source_bytes,name_bytes,files);
+    return .ok(i);
+}
+fn Error collect_error(u32 status){return if(status==3){.Limit}else if(status==11){.Deadline}else{.Native};}
+pub fn Result<sources::Snapshot,Error> load_trusted(ref mut Root owner,ref u8[] names,ref usize[] ends,
+    usize name_bytes,usize deadline){
+    if(!valid(names,ends,sources::source_limit(),name_bytes,sources::file_limit())){return .err(.Request);}
+    discard register(owner,names,ends)?;
+    let u32 status=unsafe{bc_asl_collect_trusted(owner.owner,deadline)};
+    if(status!=0){return .err(collect_error(status));}
+    var sources::Builder builder=switch(sources::wide_builder(name_bytes)){
+        case .ok(v):{v}case .err(_):{return .err(.Admission);}
+    };
+    var bytes::Buffer data=bytes::empty();
+    let usize limit=sources::wide_limit();
+    if(!bytes::resize_zeroed(ref mut data,limit).is_ok){return .err(.Admission);}
+    var u8[240] name=[0;240];var usize i=0;
+    while(i<ends.len){
+        let usize at=sources::source_bytes(ref builder);
+        let usize length=unsafe{bc_asl_copy(owner.owner,i,0,ref mut name[..] as ptr mut u8,240)};
+        if(length==0 || length>240){return .err(.Native);}
+        let usize copied=copy_payload(owner,i,at,ref mut data);
+        if(copied>limit-at){return .err(.Native);}
+        if(!sources::record_wide(ref mut builder,ref data,ref name[..length],copied).is_ok){return .err(.Admission);}
+        i+=1;
+    }
+    return switch(sources::freeze_wide(ref builder,data)){case .ok(v):{.ok(v)}case .err(_):{.err(.Admission)}};
+}
+fn usize copy_payload(ref Root owner,usize row,usize at,ref mut bytes::Buffer data){
+    let ref mut u8[] target=bytes::view_mut(data);
+    let usize length=target.len-at;
+    return unsafe{bc_asl_copy(owner.owner,row,1,target[at..target.len] as ptr mut u8,length)};
 }
 
 // Copies the bounded, already acquired bytes for source diagnostics.

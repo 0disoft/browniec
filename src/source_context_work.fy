@@ -42,7 +42,7 @@ pub fn Result<bool,modules::Error> advance(ref modules::Index index,ref mut Stat
         }
         let sources::Span all=switch(sources::whole(modules::snapshot(index),w.file)){
             case .ok(v):{v}case .err(_):{return .err(invalid(sources::no_source()));}};
-        if(all.end==0 || all.end>sources::source_limit()-w.result.used){return .err(invalid(all));}
+        if(all.end==0 || all.end>context::source_ceiling()-w.result.used){return .err(invalid(all));}
         let usize file=w.file;let usize end=w.result.used+all.end;
         context::set_module_end(ref mut w.result.context,file,end);
         w.result.used=end;w.file+=1;return .ok(false);

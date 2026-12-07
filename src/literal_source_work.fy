@@ -85,16 +85,19 @@ fn Result<bool,errors::Error> step(ref u8[] source,ref mut State w){
     w.result.length=length;w.cursor=at;return .ok(false);
 }
 pub fn Result<bool,errors::Error> advance(ref u8[] source,ref mut State w,ref mut budget::State meter){
+    return advance_with_limit(source,w,meter,4096);
+}
+pub fn Result<bool,errors::Error> advance_with_limit(ref u8[] source,ref mut State w,ref mut budget::State meter,usize limit){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
     if(!budget::admit(meter,4096,w.result.begin)?){return .ok(false);}
     if(w.phase==0){
-        if(source.len>4096){return .err(limit(4096));}
+        if(source.len>limit){return .err(errors::make(4,limit));}
         let usize begin=w.result.begin;let u8 tag=kind(source,begin);if(tag==0){return .err(invalid(begin));}
         w.result.text=tag==4;w.cursor=begin+if(tag==4){1}else{2};w.phase=1;return .ok(false);
     }
     if(w.phase==1){var usize steps=0;while(steps<16 && w.phase==1){let bool next=step(source,w)?;steps+=1;}return .ok(false);}
     if(w.phase==2){let usize begin=w.result.begin;let usize end=w.result.end;
-        let usize cursor=switch(utf8_work::chunk(source[begin..end],w.checked)){
+        let usize cursor=switch(utf8_work::chunk_with_limit(source[begin..end],w.checked,limit)){
             case .ok(v):{v}case .err(_):{return .err(invalid(begin));}};
         w.checked=cursor;if(cursor==end-begin){w.checked=0;if(w.result.text){w.phase=3;}else{w.done=true;}}return .ok(w.done);
     }

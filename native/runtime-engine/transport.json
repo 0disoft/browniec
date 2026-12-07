@@ -2,74 +2,74 @@
   "schema": "browniec.private-runtime-engine-transport/v1",
   "compilerRevision": "abbc8637afc9783a1f8d173459c81456c633048f",
   "compilerSha256": "760078dae29e7fb817896daaedf69b5d4cb14d6583a9f41e760a7c876e52e735",
-  "transportSha256": "c887651d2ffa258eb22211a58730ed95a602d38806dacf78a99acd4b8119f6b2",
+  "transportSha256": "67637446627faf0a276853ef6e2d31edef7dc66cd1c1fefb0025b2064bc10872",
   "engineType": "fy_resource_55",
   "incomingType": "fy_resource_51",
   "bindings": {
-    "58": "fy_fn_2978",
-    "61": "fy_fn_2998",
-    "62": "fy_fn_3021",
-    "60": "fy_fn_3237",
-    "47": "fy_fn_3068",
-    "50": "fy_fn_3057",
-    "53": "fy_fn_3088",
-    "52": "fy_fn_3061",
-    "59": "fy_fn_3054",
-    "65": "fy_fn_3087",
-    "49": "fy_fn_3757",
-    "54": "fy_fn_3769",
-    "55": "fy_fn_4046",
-    "56": "fy_fn_3861",
-    "57": "fy_fn_4003",
-    "48": "fy_fn_3758",
-    "40": "fy_fn_3991",
-    "39": "fy_fn_3943",
-    "41": "fy_fn_3855",
-    "63": "fy_fn_4034",
-    "20": "fy_fn_3886",
-    "1": "fy_fn_3781",
-    "2": "fy_fn_3776",
-    "3": "fy_fn_3862",
-    "8": "fy_fn_3905",
-    "4": "fy_fn_3810",
-    "5": "fy_fn_3853",
-    "21": "fy_fn_3819",
-    "6": "fy_fn_4010",
-    "7": "fy_fn_4007",
-    "9": "fy_fn_3812",
-    "23": "fy_fn_3889",
-    "10": "fy_fn_3865",
-    "11": "fy_fn_3888",
-    "12": "fy_fn_4006",
-    "13": "fy_fn_3817",
-    "14": "fy_fn_3814",
-    "15": "fy_fn_3917",
-    "24": "fy_fn_3918",
-    "16": "fy_fn_4059",
-    "17": "fy_fn_4008",
-    "22": "fy_fn_3893",
-    "25": "fy_fn_3956",
-    "30": "fy_fn_3915",
-    "37": "fy_fn_4009",
-    "38": "fy_fn_3966",
-    "42": "fy_fn_4045",
-    "44": "fy_fn_3767",
-    "45": "fy_fn_3860",
-    "43": "fy_fn_4004",
-    "46": "fy_fn_4005",
-    "66": "fy_fn_793",
-    "19": "fy_fn_3863",
-    "31": "fy_fn_4051",
-    "33": "fy_fn_3789",
-    "32": "fy_fn_3803",
-    "36": "fy_fn_3802",
-    "34": "fy_fn_4174",
-    "26": "fy_fn_4169",
-    "27": "fy_fn_4173",
-    "35": "fy_fn_4170",
-    "29": "fy_fn_4605",
-    "28": "fy_fn_4617",
-    "64": "fy_fn_5345"
+    "58": "fy_fn_2982",
+    "61": "fy_fn_3002",
+    "62": "fy_fn_3025",
+    "60": "fy_fn_3241",
+    "47": "fy_fn_3072",
+    "50": "fy_fn_3061",
+    "53": "fy_fn_3092",
+    "52": "fy_fn_3065",
+    "59": "fy_fn_3058",
+    "65": "fy_fn_3091",
+    "49": "fy_fn_3761",
+    "54": "fy_fn_3773",
+    "55": "fy_fn_4050",
+    "56": "fy_fn_3865",
+    "57": "fy_fn_4007",
+    "48": "fy_fn_3762",
+    "40": "fy_fn_3995",
+    "39": "fy_fn_3947",
+    "41": "fy_fn_3859",
+    "63": "fy_fn_4038",
+    "20": "fy_fn_3890",
+    "1": "fy_fn_3785",
+    "2": "fy_fn_3780",
+    "3": "fy_fn_3866",
+    "8": "fy_fn_3909",
+    "4": "fy_fn_3814",
+    "5": "fy_fn_3857",
+    "21": "fy_fn_3823",
+    "6": "fy_fn_4014",
+    "7": "fy_fn_4011",
+    "9": "fy_fn_3816",
+    "23": "fy_fn_3893",
+    "10": "fy_fn_3869",
+    "11": "fy_fn_3892",
+    "12": "fy_fn_4010",
+    "13": "fy_fn_3821",
+    "14": "fy_fn_3818",
+    "15": "fy_fn_3921",
+    "24": "fy_fn_3922",
+    "16": "fy_fn_4063",
+    "17": "fy_fn_4012",
+    "22": "fy_fn_3897",
+    "25": "fy_fn_3960",
+    "30": "fy_fn_3919",
+    "37": "fy_fn_4013",
+    "38": "fy_fn_3970",
+    "42": "fy_fn_4049",
+    "44": "fy_fn_3771",
+    "45": "fy_fn_3864",
+    "43": "fy_fn_4008",
+    "46": "fy_fn_4009",
+    "66": "fy_fn_795",
+    "19": "fy_fn_3867",
+    "31": "fy_fn_4055",
+    "33": "fy_fn_3793",
+    "32": "fy_fn_3807",
+    "36": "fy_fn_3806",
+    "34": "fy_fn_4178",
+    "26": "fy_fn_4173",
+    "27": "fy_fn_4177",
+    "35": "fy_fn_4174",
+    "29": "fy_fn_4609",
+    "28": "fy_fn_4621",
+    "64": "fy_fn_5356"
   },
   "sourceInputs": [
     {
@@ -114,7 +114,7 @@
     },
     {
       "path": "src/anchored_source_loader.fy",
-      "sha256": "5dbcddb4ccb39d6baad99fefb8ef1e796f6c09e70e324fc597f53149bfb14390"
+      "sha256": "b7fd51a9ed618fbd859e1bd1029fb52c67ffead465adff29a7bb5a1177b13f65"
     },
     {
       "path": "src/argument_name_work.fy",
@@ -474,7 +474,7 @@
     },
     {
       "path": "src/literal_collection_work.fy",
-      "sha256": "6c760f0a57535b111991ba0e37dde14f00b2e2c5400e175f811b8c3782015c87"
+      "sha256": "91f0bd9a6254f666c796214ff92b6c5cbb4bd402656d7300947533b0943f3387"
     },
     {
       "path": "src/literal_intern_work.fy",
@@ -482,15 +482,15 @@
     },
     {
       "path": "src/literal_scan_work.fy",
-      "sha256": "956eebd85df152e90c31b5db2bca6630708d075e0333d45c2e22d075001c9967"
+      "sha256": "4193b6c98cfeab925a588474179566a1cd4db820ef9827719db0b72d268f591a"
     },
     {
       "path": "src/literal_source.fy",
-      "sha256": "5668493e425cf3e655a86b8c1c05b7d73553bf2ab09e7fb05ff1bf186b0135cc"
+      "sha256": "3a8338ce940b9b6bf0164bac5312d9b308f4df7b7c0185064e669c7b0b16960a"
     },
     {
       "path": "src/literal_source_work.fy",
-      "sha256": "96eabe26c42f1d6816c3c3d6a7010004c069d7165482ca91b0a68cfc3415d816"
+      "sha256": "d0217e3d608075b57adfdd4045149c60ef47d9e450a40b2eaa7d731e7fa0697d"
     },
     {
       "path": "src/local_inference.fy",
@@ -530,7 +530,7 @@
     },
     {
       "path": "src/module_input_program.fy",
-      "sha256": "718df4ef06b5936b0488d4b24917fafd8942d2fb8916c8aa72514d5699411eec"
+      "sha256": "3c381c5a204e5d436dd3b1049a39148ba87fa928fcf05075116e730e53fa489c"
     },
     {
       "path": "src/module_output_program.fy",
@@ -538,7 +538,7 @@
     },
     {
       "path": "src/module_program.fy",
-      "sha256": "dff927a14624def7aa41dbb1dad52c16102bdf371df84a2aa99340b9e67f0171"
+      "sha256": "ba828cbdbe47ee191f0e887392e7afe265b0fb3b88880d15f48cb1857c87462a"
     },
     {
       "path": "src/module_source_work.fy",
@@ -706,7 +706,7 @@
     },
     {
       "path": "src/project_source_loader.fy",
-      "sha256": "3f973f0bb226b29fa5c278968acc0c2f3284fbb8aea1e53a6ec6960ab6ad0626"
+      "sha256": "792d3fad875bb8bfd2052d33a373b84a94cc59800fa7cbcc55cff6d13ec262de"
     },
     {
       "path": "src/project_sources.fy",
@@ -1146,7 +1146,7 @@
     },
     {
       "path": "src/source_context.fy",
-      "sha256": "ddc94c7105fcc61f6779ccc72e7bcf488bc3f85f179dd8c0bb201bda0e8cdf92"
+      "sha256": "7ea5ee001b53b39df6ab1c2ca0f68148fa81c62e2bdebc31487978c412e31438"
     },
     {
       "path": "src/source_context_check_work.fy",
@@ -1154,7 +1154,7 @@
     },
     {
       "path": "src/source_context_work.fy",
-      "sha256": "d3b08dbb9804a9747214df35912a6b5a68d308685f9c5c991b99bd85c252b345"
+      "sha256": "c216a894b74050e6b9483251e77130fb5d037d77152ed722ff7d25d67f5dc317"
     },
     {
       "path": "src/source_error.fy",
@@ -1170,7 +1170,7 @@
     },
     {
       "path": "src/source_snapshot.fy",
-      "sha256": "8f18bfa50d117f2b2300d1e58936021cb205c5a3ba27854f208238c10cc302b9"
+      "sha256": "73017e98ef0308b39ab2669fdf8034a1607c6b53782712b759342bbcc11dd39c"
     },
     {
       "path": "src/source_state_work.fy",
@@ -1178,11 +1178,11 @@
     },
     {
       "path": "src/source_utf8_work.fy",
-      "sha256": "8845eb3d87e6713c2b0d8b8183f3d810eae89bf77d527658faa20c59d3b4c45a"
+      "sha256": "19567f0dad677179ee7330a482d46aab8c75d3684e449396b8d3d2a4878f21c3"
     },
     {
       "path": "src/standalone_tags.fy",
-      "sha256": "e7d906ec775d1cb90b6171a73be532a6aafc21ae6cefdc5761395d2c05649f35"
+      "sha256": "173e3576f519d4354323e205c5e5e28658c2afe36128d136cbfd2cd63ed7225b"
     },
     {
       "path": "src/static_builders.fy",
@@ -1634,7 +1634,7 @@
     },
     {
       "path": "tools/runtime-engine/engine_compile_tests.fy",
-      "sha256": "eb5974a8d000aabbed659afdd8310a11bd7c5859ef871960b38a0aadb082da82"
+      "sha256": "2e41582905ef5b1901637c83aa9b5a91122b747f3aaf566ac66f42b623457106"
     },
     {
       "path": "tools/runtime-engine/engine_control_tests.fy",
@@ -1698,7 +1698,7 @@
     },
     {
       "path": "tools/runtime-engine/engine_step_tests.fy",
-      "sha256": "e263aa7652083087390359c141933c92539ca510ce7fa3fc8ce98cee58ab98ff"
+      "sha256": "1ed40527d6ea221a5f0f2e3ac5a9631c8257af5a4d2c95df04ddc468559a6f9a"
     },
     {
       "path": "tools/runtime-engine/engine_struct_work_tests.fy",
@@ -1752,72 +1752,72 @@
   ],
   "inputEntryType": "fy_resource_53",
   "snapshotType": "fy_resource_43",
-  "snapshotVectorType": "fy_resource_90",
+  "snapshotVectorType": "fy_resource_91",
   "reviewedDeclarations": {
-    "58": "static uint32_t fy_fn_2978(const fy_struct_289 * fy_l_32335, fy_resource_33 * fy_l_32336);",
-    "61": "static uint32_t fy_fn_2998(const fy_struct_298 * fy_l_32469, const fy_resource_31 * fy_l_32470, fy_struct_297 * fy_l_32471, fy_struct_298 * fy_l_32472, const fy_resource_18 * fy_l_32473, fy_struct_245 * fy_l_32474, fy_struct_256 * fy_l_32475, uintptr_t * fy_l_32476);",
-    "62": "static uint32_t fy_fn_3021(const fy_struct_298 * fy_l_32479, fy_resource_31 * fy_l_32480, const fy_struct_299 * fy_l_32481, const fy_resource_18 * fy_l_32482, uintptr_t fy_l_32483, uintptr_t fy_l_32484, fy_resource_54 * fy_l_32485, fy_struct_256 * fy_l_32486, const fy_struct_261 * fy_l_32487, int32_t fy_l_32488);",
-    "60": "static void fy_fn_3237(fy_struct_297 * fy_l_33831, fy_struct_298 * fy_l_33832, int32_t fy_l_33833);",
-    "47": "static void fy_fn_3068(fy_resource_30 fy_l_32821, fy_resource_31 fy_l_32822, fy_resource_32 fy_l_32823, fy_resource_33 fy_l_32824, fy_resource_34 fy_l_32825, fy_resource_35 fy_l_32826);",
-    "50": "static uint32_t fy_fn_3057(const fy_struct_298 * fy_l_32797, const fy_resource_31 * fy_l_32798, fy_struct_289 * fy_l_32799, const fy_resource_16 * fy_l_32800, fy_struct_245 * fy_l_32801, fy_struct_256 * fy_l_32802);",
-    "53": "static void fy_fn_3088(fy_struct_289 * fy_l_32774, int32_t fy_l_32775, int32_t fy_l_32776);",
-    "52": "static uint32_t fy_fn_3061(const fy_struct_289 * fy_l_32810, fy_resource_34 * fy_l_32811);",
-    "59": "static uint32_t fy_fn_3054(const fy_struct_415 * fy_l_32788, fy_resource_31 * fy_l_32789, fy_struct_332 * fy_l_32790, uintptr_t fy_l_32791, uintptr_t fy_l_32792, uintptr_t * fy_l_32793, fy_struct_256 * fy_l_32794);",
-    "65": "static void fy_fn_3087(fy_struct_298 * fy_l_32740, fy_struct_415 * fy_l_32741, fy_struct_205 * fy_l_32742, fy_struct_133 * fy_l_32743, fy_struct_7 * fy_l_32744, fy_struct_99 * fy_l_32745, fy_struct_244 * fy_l_32746, fy_struct_56 * fy_l_32747, uintptr_t fy_l_32748, int32_t fy_l_32749);",
-    "49": "static uint32_t fy_fn_3757(fy_struct_345 * fy_l_38907, const fy_resource_16 * fy_l_38908, const fy_struct_268 * fy_l_38909, int32_t fy_l_38910, int32_t fy_l_38911, const fy_struct_240 * fy_l_38912, fy_struct_205 * fy_l_38913, fy_struct_298 * fy_l_38914, fy_struct_133 * fy_l_38915, fy_struct_7 * fy_l_38916, fy_struct_99 * fy_l_38917, fy_struct_244 * fy_l_38918, fy_struct_56 * fy_l_38919, fy_struct_169 * fy_l_38920, fy_struct_158 * fy_l_38921, fy_struct_151 * fy_l_38922, fy_struct_115 * fy_l_38923, fy_struct_169 * fy_l_38924, fy_struct_158 * fy_l_38925, fy_struct_56 * fy_l_38926, fy_struct_245 * fy_l_38927, uintptr_t fy_l_38928, uintptr_t * fy_l_38929, fy_resource_35 * fy_l_38930, uintptr_t * fy_l_38931, uintptr_t fy_l_38932, uintptr_t fy_l_38933, fy_struct_171 * fy_l_38934);",
-    "54": "static uint32_t fy_fn_3769(fy_struct_345 * fy_l_39137, fy_resource_50 * fy_l_39138, fy_resource_53 * fy_l_39139, fy_resource_53 * fy_l_39140, uintptr_t fy_l_39141, uintptr_t fy_l_39142, uint32_t fy_l_39143);",
-    "55": "static uint32_t fy_fn_4046(fy_struct_345 * fy_l_39160, fy_resource_45 * fy_l_39161, fy_resource_50 * fy_l_39162, fy_resource_53 * fy_l_39163, fy_resource_52 * fy_l_39164, fy_resource_54 * fy_l_39165, const fy_resource_49 * fy_l_39166, uintptr_t fy_l_39167);",
-    "56": "static uint32_t fy_fn_3861(fy_struct_345 * fy_l_39233, fy_resource_50 * fy_l_39234, fy_resource_53 * fy_l_39235, fy_resource_52 * fy_l_39236, fy_resource_54 * fy_l_39237, uintptr_t fy_l_39238, int32_t fy_l_39239);",
-    "57": "static fy_resource_53 fy_fn_4003(fy_resource_53 fy_l_39241);",
-    "48": "static uint32_t fy_fn_3758(fy_struct_345 * fy_l_38886, const fy_resource_16 * fy_l_38887, const fy_struct_268 * fy_l_38888, fy_struct_240 * fy_l_38889, fy_struct_415 * fy_l_38890, fy_struct_205 * fy_l_38891, fy_struct_245 * fy_l_38892, int32_t fy_l_38893);",
-    "40": "static uint32_t fy_fn_3991(fy_struct_345 * fy_l_39543, const fy_resource_45 * fy_l_39544, fy_resource_46 * fy_l_39545, fy_resource_48 * fy_l_39546, fy_resource_48 * fy_l_39547, uintptr_t fy_l_39548, uintptr_t fy_l_39549, uintptr_t fy_l_39550, uint8_t fy_l_39551, fy_byte_slice fy_l_39552, uintptr_t fy_l_39553, uintptr_t fy_l_39554);",
-    "39": "static uint32_t fy_fn_3943(fy_struct_345 * fy_l_39410, fy_resource_45 * fy_l_39411, fy_resource_46 * fy_l_39412, fy_resource_48 * fy_l_39413, const fy_resource_49 * fy_l_39414, const fy_resource_69 * fy_l_39415, uintptr_t fy_l_39416, uintptr_t fy_l_39417, fy_byte_slice fy_l_39418, uintptr_t fy_l_39419);",
-    "41": "static uint32_t fy_fn_3855(fy_resource_57 * fy_l_39460, uint32_t fy_l_39461, uintptr_t fy_l_39462, uintptr_t fy_l_39463, uintptr_t fy_l_39464, uint8_t fy_l_39465, fy_byte_slice fy_l_39466, fy_struct_338 * fy_l_39467, uintptr_t fy_l_39468);",
-    "63": "static fy_resource_57 fy_fn_4034(fy_resource_57 fy_l_39489, fy_struct_259 * fy_l_39490, fy_resource_25 * fy_l_39491, uint32_t * fy_l_39492);",
-    "20": "static uintptr_t fy_fn_3886(const fy_resource_20 * fy_l_38729);",
-    "1": "static uint32_t fy_fn_3781(fy_struct_345 * fy_l_38693, uintptr_t fy_l_38694, uintptr_t fy_l_38695);",
-    "2": "static uint32_t fy_fn_3776(fy_struct_345 * fy_l_38696, uintptr_t fy_l_38697, uintptr_t fy_l_38698, int32_t fy_l_38699);",
-    "3": "static uint32_t fy_fn_3862(fy_struct_345 * fy_l_38707, fy_resource_50 * fy_l_38708, fy_resource_51 * fy_l_38709, fy_resource_53 * fy_l_38710, fy_resource_52 * fy_l_38711, fy_resource_54 * fy_l_38712, uintptr_t fy_l_38713, uintptr_t fy_l_38714, uintptr_t fy_l_38715);",
-    "8": "static uint32_t fy_fn_3905(fy_struct_345 * fy_l_40161, fy_resource_45 * fy_l_40162, fy_resource_45 * fy_l_40163, fy_resource_46 * fy_l_40164, fy_resource_47 * fy_l_40165, fy_resource_47 * fy_l_40166, fy_resource_48 * fy_l_40167, fy_resource_48 * fy_l_40168, fy_resource_50 * fy_l_40169, fy_resource_51 * fy_l_40170, fy_resource_53 * fy_l_40171, fy_resource_52 * fy_l_40172, fy_resource_54 * fy_l_40173, uintptr_t fy_l_40174, uintptr_t fy_l_40175, uint32_t fy_l_40176, uintptr_t fy_l_40177, uintptr_t fy_l_40178);",
-    "4": "static uint32_t fy_fn_3810(fy_struct_345 * fy_l_38848, fy_resource_45 * fy_l_38849, fy_resource_51 * fy_l_38850, uintptr_t fy_l_38851, uintptr_t fy_l_38852);",
-    "5": "static uint32_t fy_fn_3853(fy_struct_345 * fy_l_40148, fy_resource_45 * fy_l_40149, fy_resource_45 * fy_l_40150, fy_resource_46 * fy_l_40151, fy_resource_47 * fy_l_40152, fy_resource_47 * fy_l_40153, fy_resource_48 * fy_l_40154, fy_resource_48 * fy_l_40155, uint32_t fy_l_40156, uintptr_t fy_l_40157, uintptr_t fy_l_40158, uintptr_t fy_l_40159, fy_byte_slice fy_l_40160);",
-    "21": "static uint32_t fy_fn_3819(fy_struct_345 * fy_l_38740, const fy_resource_45 * fy_l_38741, uint32_t fy_l_38742, uintptr_t fy_l_38743, uintptr_t fy_l_38744);",
-    "6": "static fy_resource_45 fy_fn_4010(fy_resource_45 fy_l_40181);",
-    "7": "static fy_resource_46 fy_fn_4007(fy_resource_46 fy_l_40182);",
-    "9": "static uint32_t fy_fn_3812(fy_struct_345 * fy_l_39280, fy_resource_45 * fy_l_39281, fy_resource_53 * fy_l_39282, uintptr_t fy_l_39283, uintptr_t fy_l_39284);",
-    "23": "static uint32_t fy_fn_3889(fy_struct_345 * fy_l_38776, const fy_resource_45 * fy_l_38777, fy_resource_46 * fy_l_38778, uintptr_t fy_l_38779, uintptr_t fy_l_38780, const fy_resource_43 * fy_l_38781, uint32_t fy_l_38782, uintptr_t fy_l_38783, uint32_t fy_l_38784, uintptr_t fy_l_38785, const fy_resource_47 * fy_l_38786, const fy_resource_48 * fy_l_38787);",
-    "10": "static uint32_t fy_fn_3865(fy_struct_345 * fy_l_40081, const fy_resource_45 * fy_l_40082, fy_resource_46 * fy_l_40083, const fy_resource_47 * fy_l_40084, uintptr_t fy_l_40085, const fy_resource_43 * fy_l_40086, const fy_resource_48 * fy_l_40087);",
-    "11": "static uint32_t fy_fn_3888(fy_struct_345 * fy_l_39657, fy_resource_45 * fy_l_39658, fy_resource_46 * fy_l_39659, fy_resource_47 * fy_l_39660, fy_resource_90 * fy_l_39661, uintptr_t fy_l_39662, uintptr_t fy_l_39663, const fy_resource_48 * fy_l_39664);",
-    "12": "static fy_resource_47 fy_fn_4006(fy_resource_47 fy_l_40183);",
-    "13": "static uint32_t fy_fn_3817(fy_struct_345 * fy_l_39316, fy_resource_45 * fy_l_39317, fy_resource_51 * fy_l_39318, uintptr_t fy_l_39319, uintptr_t fy_l_39320, const fy_resource_49 * fy_l_39321);",
-    "14": "static uint32_t fy_fn_3814(fy_struct_345 * fy_l_39333, fy_resource_45 * fy_l_39334, fy_resource_53 * fy_l_39335, uintptr_t fy_l_39336, uint32_t fy_l_39337, uintptr_t fy_l_39338, const fy_resource_49 * fy_l_39339);",
-    "15": "static uint32_t fy_fn_3917(fy_struct_345 * fy_l_39558, fy_resource_45 * fy_l_39559, fy_resource_46 * fy_l_39560, fy_resource_47 * fy_l_39561, fy_resource_90 * fy_l_39562, uintptr_t fy_l_39563, uintptr_t fy_l_39564, uintptr_t fy_l_39565, uint32_t fy_l_39566, uintptr_t fy_l_39567, const fy_resource_48 * fy_l_39568);",
-    "24": "static uint32_t fy_fn_3918(fy_struct_345 * fy_l_39622, fy_resource_46 * fy_l_39623, const fy_resource_48 * fy_l_39624, uintptr_t fy_l_39625, uintptr_t fy_l_39626, const fy_resource_45 * fy_l_39627);",
-    "16": "static uint32_t fy_fn_4059(fy_struct_345 * fy_l_39630, fy_resource_46 * fy_l_39631, fy_resource_48 * fy_l_39632, fy_resource_48 * fy_l_39633, uintptr_t fy_l_39634, fy_resource_48 * fy_l_39635, const fy_resource_45 * fy_l_39636);",
-    "17": "static fy_resource_48 fy_fn_4008(fy_resource_48 fy_l_40184);",
-    "22": "static uintptr_t fy_fn_3893(const fy_struct_339 * fy_l_38726);",
-    "25": "static uintptr_t fy_fn_3956(const fy_resource_63 * fy_l_38727);",
-    "30": "static uintptr_t fy_fn_3915(const fy_resource_59 * fy_l_40186);",
-    "37": "static fy_resource_49 fy_fn_4009(fy_resource_49 fy_l_40185);",
-    "38": "static uint32_t fy_fn_3966(fy_struct_345 * fy_l_39399, fy_resource_45 * fy_l_39400, fy_resource_60 fy_l_39401, uintptr_t fy_l_39402, uintptr_t fy_l_39403, uintptr_t fy_l_39404, fy_resource_62 fy_l_39405, uintptr_t fy_l_39406, fy_struct_334 fy_l_39407);",
-    "42": "static uint32_t fy_fn_4045(fy_struct_345 * fy_l_39103, fy_resource_45 * fy_l_39104, fy_resource_50 * fy_l_39105, fy_resource_51 * fy_l_39106, fy_resource_52 * fy_l_39107, fy_resource_54 * fy_l_39108, uintptr_t fy_l_39109);",
-    "44": "static uint32_t fy_fn_3767(fy_struct_345 * fy_l_39123, fy_resource_50 * fy_l_39124, fy_resource_51 * fy_l_39125, fy_resource_51 * fy_l_39126, uintptr_t fy_l_39127, uintptr_t fy_l_39128, int32_t fy_l_39129);",
-    "45": "static uint32_t fy_fn_3860(fy_struct_345 * fy_l_39242, fy_resource_50 * fy_l_39243, fy_resource_51 * fy_l_39244, fy_resource_52 * fy_l_39245, fy_resource_54 * fy_l_39246, uintptr_t fy_l_39247, int32_t fy_l_39248);",
-    "43": "static fy_resource_51 fy_fn_4004(fy_resource_51 fy_l_39250);",
-    "46": "static fy_resource_50 fy_fn_4005(fy_resource_50 fy_l_39253);",
-    "66": "static uint32_t fy_fn_793(fy_byte_slice fy_l_19637, fy_struct_7 * fy_l_19638, fy_struct_234 * fy_l_19639, const fy_struct_201 * fy_l_19640, fy_struct_244 * fy_l_19641, fy_struct_133 * fy_l_19642, fy_struct_151 * fy_l_19643, fy_struct_115 * fy_l_19644, fy_struct_169 * fy_l_19645, fy_struct_158 * fy_l_19646, fy_struct_56 * fy_l_19647, fy_struct_245 * fy_l_19648, uintptr_t fy_l_19649, uintptr_t * fy_l_19650, fy_struct_199 * fy_l_19651);",
-    "19": "static uintptr_t fy_fn_3863(const fy_resource_17 * fy_l_38728);",
-    "31": "static uint32_t fy_fn_4051(fy_resource_56 * fy_l_39882, fy_struct_259 * fy_l_39883, fy_resource_25 * fy_l_39884, const fy_resource_28 * fy_l_39885, const fy_resource_43 * fy_l_39886, uintptr_t fy_l_39887, uintptr_t fy_l_39888);",
-    "33": "static uint32_t fy_fn_3789(fy_resource_56 * fy_l_39903, uintptr_t fy_l_39904);",
-    "32": "static fy_resource_56 fy_fn_3803(fy_resource_56 fy_l_39900);",
-    "36": "static fy_resource_25 fy_fn_3802(fy_resource_25 fy_l_39901, int32_t fy_l_39902);",
-    "34": "static uint32_t fy_fn_4174(const fy_resource_28 * fy_l_40909, const fy_resource_43 * fy_l_40910, fy_struct_398 * fy_l_40911, fy_resource_4 * fy_l_40912, fy_resource_4 * fy_l_40913, fy_resource_70 * fy_l_40914, fy_resource_4 * fy_l_40915, fy_resource_71 * fy_l_40916, fy_resource_14 * fy_l_40917, fy_resource_66 * fy_l_40918, uintptr_t fy_l_40919);",
-    "26": "static uint32_t fy_fn_4169(const fy_resource_28 * fy_l_40831, const fy_resource_43 * fy_l_40832, fy_struct_398 * fy_l_40833, fy_struct_394 * fy_l_40834, fy_struct_396 * fy_l_40835, fy_mut_usize_slice fy_l_40836, fy_mut_u32_slice fy_l_40837, fy_mut_i64_slice fy_l_40838, fy_struct_97 * fy_l_40839, fy_mut_struct_slice fy_l_40840, fy_resource_4 * fy_l_40841, fy_resource_70 * fy_l_40842, fy_resource_4 * fy_l_40843, fy_resource_71 * fy_l_40844, fy_resource_14 * fy_l_40845, fy_resource_66 * fy_l_40846, uint32_t fy_l_40847, uintptr_t fy_l_40848);",
-    "27": "static uint32_t fy_fn_4173(fy_struct_398 * fy_l_40955, fy_struct_396 * fy_l_40956, const fy_resource_4 * fy_l_40957, fy_resource_71 * fy_l_40958, fy_resource_66 * fy_l_40959, fy_resource_25 * fy_l_40960, uint32_t fy_l_40961, fy_struct_96 * fy_l_40962);",
-    "35": "static uint32_t fy_fn_4170(fy_struct_398 * fy_l_40923, fy_struct_397 * fy_l_40924, uintptr_t fy_l_40925);",
-    "29": "static void fy_fn_4605(const fy_resource_72 * fy_l_45148, fy_struct_397 * fy_l_45149, const fy_struct_396 * fy_l_45150, fy_mut_struct_slice fy_l_45151);",
-    "28": "static uintptr_t fy_fn_4617(const fy_resource_72 * fy_l_45152, const fy_struct_397 * fy_l_45153, const fy_struct_81 * fy_l_45154);",
-    "64": "static void fy_fn_5345(const fy_resource_62 * fy_l_52138, fy_struct_477 * fy_l_52139, const fy_struct_62 * fy_l_52140, fy_resource_75 * fy_l_52141, fy_resource_4 * fy_l_52142, fy_resource_76 * fy_l_52143, fy_resource_77 * fy_l_52144, fy_resource_78 * fy_l_52145, fy_resource_79 * fy_l_52146, fy_resource_80 * fy_l_52147, fy_resource_81 * fy_l_52148, fy_resource_70 * fy_l_52149, fy_resource_71 * fy_l_52150, fy_resource_71 * fy_l_52151, fy_resource_71 * fy_l_52152, fy_resource_70 * fy_l_52153, fy_resource_4 * fy_l_52154, fy_resource_71 * fy_l_52155, fy_resource_82 * fy_l_52156, fy_resource_83 * fy_l_52157, fy_resource_84 * fy_l_52158, fy_resource_84 * fy_l_52159, fy_resource_84 * fy_l_52160, fy_resource_84 * fy_l_52161, fy_resource_85 * fy_l_52162, fy_struct_462 * fy_l_52163, uintptr_t fy_l_52164, uintptr_t fy_l_52165, uintptr_t fy_l_52166, uint32_t fy_l_52167, const void * fy_l_52168, fy_struct_461 * fy_l_52169);"
+    "58": "static uint32_t fy_fn_2982(const fy_struct_289 * fy_l_32407, fy_resource_33 * fy_l_32408);",
+    "61": "static uint32_t fy_fn_3002(const fy_struct_298 * fy_l_32543, const fy_resource_31 * fy_l_32544, fy_struct_297 * fy_l_32545, fy_struct_298 * fy_l_32546, const fy_resource_18 * fy_l_32547, fy_struct_245 * fy_l_32548, fy_struct_256 * fy_l_32549, uintptr_t * fy_l_32550);",
+    "62": "static uint32_t fy_fn_3025(const fy_struct_298 * fy_l_32553, fy_resource_31 * fy_l_32554, const fy_struct_299 * fy_l_32555, const fy_resource_18 * fy_l_32556, uintptr_t fy_l_32557, uintptr_t fy_l_32558, fy_resource_54 * fy_l_32559, fy_struct_256 * fy_l_32560, const fy_struct_261 * fy_l_32561, int32_t fy_l_32562);",
+    "60": "static void fy_fn_3241(fy_struct_297 * fy_l_33907, fy_struct_298 * fy_l_33908, int32_t fy_l_33909);",
+    "47": "static void fy_fn_3072(fy_resource_30 fy_l_32895, fy_resource_31 fy_l_32896, fy_resource_32 fy_l_32897, fy_resource_33 fy_l_32898, fy_resource_34 fy_l_32899, fy_resource_35 fy_l_32900);",
+    "50": "static uint32_t fy_fn_3061(const fy_struct_298 * fy_l_32871, const fy_resource_31 * fy_l_32872, fy_struct_289 * fy_l_32873, const fy_resource_16 * fy_l_32874, fy_struct_245 * fy_l_32875, fy_struct_256 * fy_l_32876);",
+    "53": "static void fy_fn_3092(fy_struct_289 * fy_l_32848, int32_t fy_l_32849, int32_t fy_l_32850);",
+    "52": "static uint32_t fy_fn_3065(const fy_struct_289 * fy_l_32884, fy_resource_34 * fy_l_32885);",
+    "59": "static uint32_t fy_fn_3058(const fy_struct_415 * fy_l_32862, fy_resource_31 * fy_l_32863, fy_struct_332 * fy_l_32864, uintptr_t fy_l_32865, uintptr_t fy_l_32866, uintptr_t * fy_l_32867, fy_struct_256 * fy_l_32868);",
+    "65": "static void fy_fn_3091(fy_struct_298 * fy_l_32814, fy_struct_415 * fy_l_32815, fy_struct_205 * fy_l_32816, fy_struct_133 * fy_l_32817, fy_struct_7 * fy_l_32818, fy_struct_99 * fy_l_32819, fy_struct_244 * fy_l_32820, fy_struct_56 * fy_l_32821, uintptr_t fy_l_32822, int32_t fy_l_32823);",
+    "49": "static uint32_t fy_fn_3761(fy_struct_345 * fy_l_38989, const fy_resource_16 * fy_l_38990, const fy_struct_268 * fy_l_38991, int32_t fy_l_38992, int32_t fy_l_38993, const fy_struct_240 * fy_l_38994, fy_struct_205 * fy_l_38995, fy_struct_298 * fy_l_38996, fy_struct_133 * fy_l_38997, fy_struct_7 * fy_l_38998, fy_struct_99 * fy_l_38999, fy_struct_244 * fy_l_39000, fy_struct_56 * fy_l_39001, fy_struct_169 * fy_l_39002, fy_struct_158 * fy_l_39003, fy_struct_151 * fy_l_39004, fy_struct_115 * fy_l_39005, fy_struct_169 * fy_l_39006, fy_struct_158 * fy_l_39007, fy_struct_56 * fy_l_39008, fy_struct_245 * fy_l_39009, uintptr_t fy_l_39010, uintptr_t * fy_l_39011, fy_resource_35 * fy_l_39012, uintptr_t * fy_l_39013, uintptr_t fy_l_39014, uintptr_t fy_l_39015, fy_struct_171 * fy_l_39016);",
+    "54": "static uint32_t fy_fn_3773(fy_struct_345 * fy_l_39219, fy_resource_50 * fy_l_39220, fy_resource_53 * fy_l_39221, fy_resource_53 * fy_l_39222, uintptr_t fy_l_39223, uintptr_t fy_l_39224, uint32_t fy_l_39225);",
+    "55": "static uint32_t fy_fn_4050(fy_struct_345 * fy_l_39242, fy_resource_45 * fy_l_39243, fy_resource_50 * fy_l_39244, fy_resource_53 * fy_l_39245, fy_resource_52 * fy_l_39246, fy_resource_54 * fy_l_39247, const fy_resource_49 * fy_l_39248, uintptr_t fy_l_39249);",
+    "56": "static uint32_t fy_fn_3865(fy_struct_345 * fy_l_39315, fy_resource_50 * fy_l_39316, fy_resource_53 * fy_l_39317, fy_resource_52 * fy_l_39318, fy_resource_54 * fy_l_39319, uintptr_t fy_l_39320, int32_t fy_l_39321);",
+    "57": "static fy_resource_53 fy_fn_4007(fy_resource_53 fy_l_39323);",
+    "48": "static uint32_t fy_fn_3762(fy_struct_345 * fy_l_38968, const fy_resource_16 * fy_l_38969, const fy_struct_268 * fy_l_38970, fy_struct_240 * fy_l_38971, fy_struct_415 * fy_l_38972, fy_struct_205 * fy_l_38973, fy_struct_245 * fy_l_38974, int32_t fy_l_38975);",
+    "40": "static uint32_t fy_fn_3995(fy_struct_345 * fy_l_39625, const fy_resource_45 * fy_l_39626, fy_resource_46 * fy_l_39627, fy_resource_48 * fy_l_39628, fy_resource_48 * fy_l_39629, uintptr_t fy_l_39630, uintptr_t fy_l_39631, uintptr_t fy_l_39632, uint8_t fy_l_39633, fy_byte_slice fy_l_39634, uintptr_t fy_l_39635, uintptr_t fy_l_39636);",
+    "39": "static uint32_t fy_fn_3947(fy_struct_345 * fy_l_39492, fy_resource_45 * fy_l_39493, fy_resource_46 * fy_l_39494, fy_resource_48 * fy_l_39495, const fy_resource_49 * fy_l_39496, const fy_resource_69 * fy_l_39497, uintptr_t fy_l_39498, uintptr_t fy_l_39499, fy_byte_slice fy_l_39500, uintptr_t fy_l_39501);",
+    "41": "static uint32_t fy_fn_3859(fy_resource_57 * fy_l_39542, uint32_t fy_l_39543, uintptr_t fy_l_39544, uintptr_t fy_l_39545, uintptr_t fy_l_39546, uint8_t fy_l_39547, fy_byte_slice fy_l_39548, fy_struct_338 * fy_l_39549, uintptr_t fy_l_39550);",
+    "63": "static fy_resource_57 fy_fn_4038(fy_resource_57 fy_l_39571, fy_struct_259 * fy_l_39572, fy_resource_25 * fy_l_39573, uint32_t * fy_l_39574);",
+    "20": "static uintptr_t fy_fn_3890(const fy_resource_20 * fy_l_38811);",
+    "1": "static uint32_t fy_fn_3785(fy_struct_345 * fy_l_38775, uintptr_t fy_l_38776, uintptr_t fy_l_38777);",
+    "2": "static uint32_t fy_fn_3780(fy_struct_345 * fy_l_38778, uintptr_t fy_l_38779, uintptr_t fy_l_38780, int32_t fy_l_38781);",
+    "3": "static uint32_t fy_fn_3866(fy_struct_345 * fy_l_38789, fy_resource_50 * fy_l_38790, fy_resource_51 * fy_l_38791, fy_resource_53 * fy_l_38792, fy_resource_52 * fy_l_38793, fy_resource_54 * fy_l_38794, uintptr_t fy_l_38795, uintptr_t fy_l_38796, uintptr_t fy_l_38797);",
+    "8": "static uint32_t fy_fn_3909(fy_struct_345 * fy_l_40243, fy_resource_45 * fy_l_40244, fy_resource_45 * fy_l_40245, fy_resource_46 * fy_l_40246, fy_resource_47 * fy_l_40247, fy_resource_47 * fy_l_40248, fy_resource_48 * fy_l_40249, fy_resource_48 * fy_l_40250, fy_resource_50 * fy_l_40251, fy_resource_51 * fy_l_40252, fy_resource_53 * fy_l_40253, fy_resource_52 * fy_l_40254, fy_resource_54 * fy_l_40255, uintptr_t fy_l_40256, uintptr_t fy_l_40257, uint32_t fy_l_40258, uintptr_t fy_l_40259, uintptr_t fy_l_40260);",
+    "4": "static uint32_t fy_fn_3814(fy_struct_345 * fy_l_38930, fy_resource_45 * fy_l_38931, fy_resource_51 * fy_l_38932, uintptr_t fy_l_38933, uintptr_t fy_l_38934);",
+    "5": "static uint32_t fy_fn_3857(fy_struct_345 * fy_l_40230, fy_resource_45 * fy_l_40231, fy_resource_45 * fy_l_40232, fy_resource_46 * fy_l_40233, fy_resource_47 * fy_l_40234, fy_resource_47 * fy_l_40235, fy_resource_48 * fy_l_40236, fy_resource_48 * fy_l_40237, uint32_t fy_l_40238, uintptr_t fy_l_40239, uintptr_t fy_l_40240, uintptr_t fy_l_40241, fy_byte_slice fy_l_40242);",
+    "21": "static uint32_t fy_fn_3823(fy_struct_345 * fy_l_38822, const fy_resource_45 * fy_l_38823, uint32_t fy_l_38824, uintptr_t fy_l_38825, uintptr_t fy_l_38826);",
+    "6": "static fy_resource_45 fy_fn_4014(fy_resource_45 fy_l_40263);",
+    "7": "static fy_resource_46 fy_fn_4011(fy_resource_46 fy_l_40264);",
+    "9": "static uint32_t fy_fn_3816(fy_struct_345 * fy_l_39362, fy_resource_45 * fy_l_39363, fy_resource_53 * fy_l_39364, uintptr_t fy_l_39365, uintptr_t fy_l_39366);",
+    "23": "static uint32_t fy_fn_3893(fy_struct_345 * fy_l_38858, const fy_resource_45 * fy_l_38859, fy_resource_46 * fy_l_38860, uintptr_t fy_l_38861, uintptr_t fy_l_38862, const fy_resource_43 * fy_l_38863, uint32_t fy_l_38864, uintptr_t fy_l_38865, uint32_t fy_l_38866, uintptr_t fy_l_38867, const fy_resource_47 * fy_l_38868, const fy_resource_48 * fy_l_38869);",
+    "10": "static uint32_t fy_fn_3869(fy_struct_345 * fy_l_40163, const fy_resource_45 * fy_l_40164, fy_resource_46 * fy_l_40165, const fy_resource_47 * fy_l_40166, uintptr_t fy_l_40167, const fy_resource_43 * fy_l_40168, const fy_resource_48 * fy_l_40169);",
+    "11": "static uint32_t fy_fn_3892(fy_struct_345 * fy_l_39739, fy_resource_45 * fy_l_39740, fy_resource_46 * fy_l_39741, fy_resource_47 * fy_l_39742, fy_resource_91 * fy_l_39743, uintptr_t fy_l_39744, uintptr_t fy_l_39745, const fy_resource_48 * fy_l_39746);",
+    "12": "static fy_resource_47 fy_fn_4010(fy_resource_47 fy_l_40265);",
+    "13": "static uint32_t fy_fn_3821(fy_struct_345 * fy_l_39398, fy_resource_45 * fy_l_39399, fy_resource_51 * fy_l_39400, uintptr_t fy_l_39401, uintptr_t fy_l_39402, const fy_resource_49 * fy_l_39403);",
+    "14": "static uint32_t fy_fn_3818(fy_struct_345 * fy_l_39415, fy_resource_45 * fy_l_39416, fy_resource_53 * fy_l_39417, uintptr_t fy_l_39418, uint32_t fy_l_39419, uintptr_t fy_l_39420, const fy_resource_49 * fy_l_39421);",
+    "15": "static uint32_t fy_fn_3921(fy_struct_345 * fy_l_39640, fy_resource_45 * fy_l_39641, fy_resource_46 * fy_l_39642, fy_resource_47 * fy_l_39643, fy_resource_91 * fy_l_39644, uintptr_t fy_l_39645, uintptr_t fy_l_39646, uintptr_t fy_l_39647, uint32_t fy_l_39648, uintptr_t fy_l_39649, const fy_resource_48 * fy_l_39650);",
+    "24": "static uint32_t fy_fn_3922(fy_struct_345 * fy_l_39704, fy_resource_46 * fy_l_39705, const fy_resource_48 * fy_l_39706, uintptr_t fy_l_39707, uintptr_t fy_l_39708, const fy_resource_45 * fy_l_39709);",
+    "16": "static uint32_t fy_fn_4063(fy_struct_345 * fy_l_39712, fy_resource_46 * fy_l_39713, fy_resource_48 * fy_l_39714, fy_resource_48 * fy_l_39715, uintptr_t fy_l_39716, fy_resource_48 * fy_l_39717, const fy_resource_45 * fy_l_39718);",
+    "17": "static fy_resource_48 fy_fn_4012(fy_resource_48 fy_l_40266);",
+    "22": "static uintptr_t fy_fn_3897(const fy_struct_339 * fy_l_38808);",
+    "25": "static uintptr_t fy_fn_3960(const fy_resource_63 * fy_l_38809);",
+    "30": "static uintptr_t fy_fn_3919(const fy_resource_59 * fy_l_40268);",
+    "37": "static fy_resource_49 fy_fn_4013(fy_resource_49 fy_l_40267);",
+    "38": "static uint32_t fy_fn_3970(fy_struct_345 * fy_l_39481, fy_resource_45 * fy_l_39482, fy_resource_60 fy_l_39483, uintptr_t fy_l_39484, uintptr_t fy_l_39485, uintptr_t fy_l_39486, fy_resource_62 fy_l_39487, uintptr_t fy_l_39488, fy_struct_334 fy_l_39489);",
+    "42": "static uint32_t fy_fn_4049(fy_struct_345 * fy_l_39185, fy_resource_45 * fy_l_39186, fy_resource_50 * fy_l_39187, fy_resource_51 * fy_l_39188, fy_resource_52 * fy_l_39189, fy_resource_54 * fy_l_39190, uintptr_t fy_l_39191);",
+    "44": "static uint32_t fy_fn_3771(fy_struct_345 * fy_l_39205, fy_resource_50 * fy_l_39206, fy_resource_51 * fy_l_39207, fy_resource_51 * fy_l_39208, uintptr_t fy_l_39209, uintptr_t fy_l_39210, int32_t fy_l_39211);",
+    "45": "static uint32_t fy_fn_3864(fy_struct_345 * fy_l_39324, fy_resource_50 * fy_l_39325, fy_resource_51 * fy_l_39326, fy_resource_52 * fy_l_39327, fy_resource_54 * fy_l_39328, uintptr_t fy_l_39329, int32_t fy_l_39330);",
+    "43": "static fy_resource_51 fy_fn_4008(fy_resource_51 fy_l_39332);",
+    "46": "static fy_resource_50 fy_fn_4009(fy_resource_50 fy_l_39335);",
+    "66": "static uint32_t fy_fn_795(fy_byte_slice fy_l_19683, fy_struct_7 * fy_l_19684, fy_struct_234 * fy_l_19685, const fy_struct_201 * fy_l_19686, fy_struct_244 * fy_l_19687, fy_struct_133 * fy_l_19688, fy_struct_151 * fy_l_19689, fy_struct_115 * fy_l_19690, fy_struct_169 * fy_l_19691, fy_struct_158 * fy_l_19692, fy_struct_56 * fy_l_19693, fy_struct_245 * fy_l_19694, uintptr_t fy_l_19695, uintptr_t * fy_l_19696, fy_struct_199 * fy_l_19697);",
+    "19": "static uintptr_t fy_fn_3867(const fy_resource_17 * fy_l_38810);",
+    "31": "static uint32_t fy_fn_4055(fy_resource_56 * fy_l_39964, fy_struct_259 * fy_l_39965, fy_resource_25 * fy_l_39966, const fy_resource_28 * fy_l_39967, const fy_resource_43 * fy_l_39968, uintptr_t fy_l_39969, uintptr_t fy_l_39970);",
+    "33": "static uint32_t fy_fn_3793(fy_resource_56 * fy_l_39985, uintptr_t fy_l_39986);",
+    "32": "static fy_resource_56 fy_fn_3807(fy_resource_56 fy_l_39982);",
+    "36": "static fy_resource_25 fy_fn_3806(fy_resource_25 fy_l_39983, int32_t fy_l_39984);",
+    "34": "static uint32_t fy_fn_4178(const fy_resource_28 * fy_l_40991, const fy_resource_43 * fy_l_40992, fy_struct_398 * fy_l_40993, fy_resource_4 * fy_l_40994, fy_resource_4 * fy_l_40995, fy_resource_70 * fy_l_40996, fy_resource_4 * fy_l_40997, fy_resource_71 * fy_l_40998, fy_resource_14 * fy_l_40999, fy_resource_66 * fy_l_41000, uintptr_t fy_l_41001);",
+    "26": "static uint32_t fy_fn_4173(const fy_resource_28 * fy_l_40913, const fy_resource_43 * fy_l_40914, fy_struct_398 * fy_l_40915, fy_struct_394 * fy_l_40916, fy_struct_396 * fy_l_40917, fy_mut_usize_slice fy_l_40918, fy_mut_u32_slice fy_l_40919, fy_mut_i64_slice fy_l_40920, fy_struct_97 * fy_l_40921, fy_mut_struct_slice fy_l_40922, fy_resource_4 * fy_l_40923, fy_resource_70 * fy_l_40924, fy_resource_4 * fy_l_40925, fy_resource_71 * fy_l_40926, fy_resource_14 * fy_l_40927, fy_resource_66 * fy_l_40928, uint32_t fy_l_40929, uintptr_t fy_l_40930);",
+    "27": "static uint32_t fy_fn_4177(fy_struct_398 * fy_l_41037, fy_struct_396 * fy_l_41038, const fy_resource_4 * fy_l_41039, fy_resource_71 * fy_l_41040, fy_resource_66 * fy_l_41041, fy_resource_25 * fy_l_41042, uint32_t fy_l_41043, fy_struct_96 * fy_l_41044);",
+    "35": "static uint32_t fy_fn_4174(fy_struct_398 * fy_l_41005, fy_struct_397 * fy_l_41006, uintptr_t fy_l_41007);",
+    "29": "static void fy_fn_4609(const fy_resource_72 * fy_l_45230, fy_struct_397 * fy_l_45231, const fy_struct_396 * fy_l_45232, fy_mut_struct_slice fy_l_45233);",
+    "28": "static uintptr_t fy_fn_4621(const fy_resource_72 * fy_l_45234, const fy_struct_397 * fy_l_45235, const fy_struct_81 * fy_l_45236);",
+    "64": "static void fy_fn_5356(const fy_resource_62 * fy_l_52253, fy_struct_477 * fy_l_52254, const fy_struct_62 * fy_l_52255, fy_resource_75 * fy_l_52256, fy_resource_4 * fy_l_52257, fy_resource_76 * fy_l_52258, fy_resource_77 * fy_l_52259, fy_resource_78 * fy_l_52260, fy_resource_79 * fy_l_52261, fy_resource_80 * fy_l_52262, fy_resource_81 * fy_l_52263, fy_resource_70 * fy_l_52264, fy_resource_71 * fy_l_52265, fy_resource_71 * fy_l_52266, fy_resource_71 * fy_l_52267, fy_resource_70 * fy_l_52268, fy_resource_4 * fy_l_52269, fy_resource_71 * fy_l_52270, fy_resource_82 * fy_l_52271, fy_resource_83 * fy_l_52272, fy_resource_84 * fy_l_52273, fy_resource_84 * fy_l_52274, fy_resource_84 * fy_l_52275, fy_resource_84 * fy_l_52276, fy_resource_85 * fy_l_52277, fy_struct_462 * fy_l_52278, uintptr_t fy_l_52279, uintptr_t fy_l_52280, uintptr_t fy_l_52281, uint32_t fy_l_52282, const void * fy_l_52283, fy_struct_461 * fy_l_52284);"
   },
   "outputVectorType": "fy_resource_48",
   "outputType": "fy_resource_59",
@@ -1835,7 +1835,7 @@
     "sourceIndexStoredType": "typedef struct {\n    fy_resource_18 f_0;\n    fy_struct_254 f_1;\n    uintptr_t f_2;\n} fy_resource_19;",
     "programVectorType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n    uintptr_t f_4;\n    uintptr_t f_5;\n} fy_resource_45;",
     "snapshotType": "typedef struct {\n    fy_resource_4 f_0;\n    uintptr_t f_1;\n} fy_resource_43;",
-    "snapshotVectorType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n    uintptr_t f_4;\n    uintptr_t f_5;\n} fy_resource_90;",
+    "snapshotVectorType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n    uintptr_t f_4;\n    uintptr_t f_5;\n} fy_resource_91;",
     "machineType": "typedef struct {\n    fy_resource_4 f_0;\n    fy_resource_4 f_1;\n    fy_resource_70 f_2;\n    fy_resource_4 f_3;\n    fy_resource_71 f_4;\n    fy_resource_14 f_5;\n    fy_resource_66 f_6;\n    fy_struct_398 f_7;\n} fy_resource_72;",
     "coreType": "typedef struct {\n    fy_struct_394 f_0;\n    fy_struct_396 f_1;\n    fy_struct_97 f_2;\n} fy_struct_397;",
     "executionType": "typedef struct {\n    fy_struct_259 f_0;\n    fy_resource_25 f_1;\n} fy_resource_26;",
@@ -1903,7 +1903,9 @@
     "compileConditionalTableType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n    uintptr_t f_4;\n    uintptr_t f_5;\n} fy_resource_35;",
     "compileConditionalSlotType": "typedef struct {\n    fy_resource_2 f_0;\n} fy_resource_3;",
     "compileConditionalVectorType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n    uintptr_t f_4;\n    uintptr_t f_5;\n} fy_resource_2;",
-    "compileConditionalLevelType": "typedef struct {\n    fy_struct_151 f_0;\n    fy_struct_115 f_1;\n    fy_struct_169 f_2;\n    fy_struct_158 f_3;\n    fy_struct_56 f_4;\n} fy_struct_170;"
+    "compileConditionalLevelType": "typedef struct {\n    fy_struct_151 f_0;\n    fy_struct_115 f_1;\n    fy_struct_169 f_2;\n    fy_struct_158 f_3;\n    fy_struct_56 f_4;\n} fy_struct_170;",
+    "retentionSnapshotType": "typedef struct {\n    fy_struct_409 f_0;\n    fy_resource_4 f_1;\n} fy_resource_18;",
+    "retentionBufferType": "typedef struct {\n    void * f_0;\n    uintptr_t f_1;\n    uintptr_t f_2;\n    uintptr_t f_3;\n} fy_resource_4;"
   },
   "programVariants": {
     "ordinary": {
@@ -2003,5 +2005,7 @@
   "compileConditionalVectorType": "fy_resource_2",
   "compileConditionalLevelType": "fy_struct_170",
   "compileConditionalTableType": "fy_resource_35",
-  "compileConditionalSlotType": "fy_resource_3"
+  "compileConditionalSlotType": "fy_resource_3",
+  "retentionSnapshotType": "fy_resource_18",
+  "retentionBufferType": "fy_resource_4"
 }

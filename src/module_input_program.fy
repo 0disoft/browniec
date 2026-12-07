@@ -83,7 +83,9 @@ fn Result<Program,diagnostics::Error> finish(ref entries::InputEntry selected,re
 fn Result<Program,diagnostics::Error> retain(ref entries::InputEntry selected,ref candidates::Program code,images::Image image){
     var vec::Vec<Stored> stored=vec::empty<Stored>();
     if(!vec::reserve<Stored>(ref mut stored,1).is_ok){return .err(diagnostics::absent(errors::make(15,0)));}
-    let sources::Snapshot snapshot=sources::duplicate(modules::snapshot(entries::index(selected)));
+    let sources::Snapshot snapshot=switch(sources::duplicate(modules::snapshot(entries::index(selected)))){
+        case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::make(15,0)));}
+    };
     if(!vec::push<Stored>(ref mut stored,Stored{.sources=snapshot,.code=*code,.image=image}).is_ok){
         return .err(diagnostics::absent(errors::make(15,0)));
     }

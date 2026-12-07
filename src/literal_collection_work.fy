@@ -98,10 +98,11 @@ pub fn Result<bool,literals::Error> advance_fresh(ref u8[] input,ref context::Ta
 fn Result<bool,literals::Error> advance_scan(ref u8[] input,ref context::Table scope,
     ref mut images::Builder candidate,ref mut State w,ref mut budget::State meter){
     if(w.done){return .ok(true);}if(meter.last!=0){return .ok(false);}
+    let usize limit=if(scope.modules==0){4096}else{context::source_ceiling()};
     if(w.phase==0 && scope.modules!=0){let bool done=switch(checking::advance(input,scope,ref mut w.check,meter)){
             case .ok(v):{v}case .err(e):{return .err(source_error(e));}};
         if(done){if(!w.check.result){return .err(source(5,0));}w.phase=1;}return .ok(false);}
-    if(w.phase==2){let bool done=switch(utf8::advance(input,ref mut w.utf8,meter)){
+    if(w.phase==2){let bool done=switch(utf8::advance_with_limit(input,ref mut w.utf8,meter,limit)){
             case .ok(v):{v}case .err(_):{return .err(source(1,0));}};
         if(done){w.phase=3;}return .ok(false);}
     if(w.waiting){let Result<bool,errors::Error> result=tokens::advance(input,ref mut w.scan,meter);
@@ -110,7 +111,7 @@ fn Result<bool,literals::Error> advance_scan(ref u8[] input,ref context::Table s
     if(w.phase==7){let bool done=switch(states::advance(input,scope,ref mut w.state,meter)){
             case .ok(v):{v}case .err(e):{return .err(source_error(e));}};
         if(done){w.token=switch(states::prepared(ref w.state)){case .ok(v):{v}case .err(e):{return .err(source_error(e));}};next(w,8);}return .ok(false);}
-    if(w.phase==10){let usize end=w.end;let bool done=switch(decoding::advance(input[..end],ref mut w.decoded,meter)){
+    if(w.phase==10){let usize end=w.end;let bool done=switch(decoding::advance_with_limit(input[..end],ref mut w.decoded,meter,limit)){
             case .ok(v):{v}case .err(e):{return .err(source_error(e));}};
         if(done){let bool text=w.decoded.result.text;w.intern=interning::begin(text);w.phase=11;}return .ok(false);}
     if(w.phase==11){var interning::State frame=w.intern;let usize length=w.decoded.result.length;
@@ -122,7 +123,7 @@ fn Result<bool,literals::Error> advance_scan(ref u8[] input,ref context::Table s
     let bool admitted=switch(budget::admit(meter,4096,0)){case .ok(v):{v}case .err(e):{return .err(source_error(e));}};
     if(!admitted){return .ok(false);}
     if(w.phase==0){w.phase=1;return .ok(false);}
-    if(w.phase==1){if(input.len>4096){return .err(source(4,4096));}w.phase=2;return .ok(false);}
+    if(w.phase==1){if(input.len>limit){return .err(source(4,limit));}w.phase=2;return .ok(false);}
     if(w.phase==6){let usize count=if(scope.modules==0){1}else{scope.modules};
         if(w.file==count){w.result.enabled=true;w.done=true;return .ok(true);}
         w.end=if(scope.modules==0){input.len}else{context::module_end(scope,w.file)};w.state=states::begin(w.base);w.phase=7;return .ok(false);}

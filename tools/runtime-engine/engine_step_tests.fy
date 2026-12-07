@@ -153,7 +153,7 @@ fn memory::Observation retained(ref engine::Engine e){return switch(engine::prog
 fn void ledger(ref engine::Engine e,usize current){
     let live::Observation l=instance(e);let memory::Observation m=retained(e);
     assert(l.current==current && current<=l.peak && l.peak<=l.instances_limit && !l.closed);
-    assert(m.external_bytes==current && m.tracked_bytes==m.control_bytes+m.program_bytes+current);
+    assert(m.external_bytes==current && m.tracked_bytes==m.control_bytes+m.program_bytes+current+m.compile_source_bytes);
     assert(m.tracked_bytes<=m.tracked_peak && m.tracked_peak<=m.engine_limit && !m.closed);
 }
 fn void unchanged(ref engine::Engine e,live::Observation l,memory::Observation m){
@@ -613,6 +613,50 @@ fn Result<usize,u8> pending_compile_lifecycle(){
     assert(result.kind==1 && result.value==77);
     destroy(ref mut e,i);release(ref mut e,completed.program);
     same_heap(ref idle);close(ref mut e);return .ok(0);
+}
+fn Result<usize,u8> replace_rule_during_pending_compile(){
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let ref u8[] old_rule=b"module app;pub fn i32 chosen(ref u8[] input){return input[0] as i32;}";
+    let ref u8[] new_rule=b"module app;pub fn i32 chosen(ref u8[] input){return input[0] as i32+11;}";
+    let usize old_program=compiled(ref mut e,old_rule,true)?;
+    let usize old_instance=bound(ref mut e,old_program,b"M",16000000,9)?;
+    discard prepare(ref mut e,old_instance,old_program,9);
+
+    let usize cancelled=id(engine::begin_compile_input_output(ref mut e,selected_input(new_rule)?,65536));
+    let engine::CompileStatus first=compile_status(engine::step_compile(ref mut e,cancelled))?;
+    let usize held_source=retained(ref e).compile_source_bytes;
+    assert(held_source>0);
+    let engine::Event old_step=tick(ref mut e,old_instance,1);
+    assert(old_step.kind==4);
+    assert(retained(ref e).compile_source_bytes==held_source);
+    let engine::CompileStatus unchanged=compile_status(engine::observe_compile(ref e,cancelled))?;
+    assert(first.batches==unchanged.batches && compile_state(first.state)==compile_state(unchanged.state));
+    let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,cancelled))?;
+    assert(compile_state(stopped.state)==4 && stopped.program==0);
+    assert(engine::detach_compile(ref mut e,cancelled).is_ok);
+    assert(retained(ref e).compile_source_bytes==0);
+    counts(ref mut e,1,1,1);
+
+    let usize candidate=id(engine::begin_compile_input_output(ref mut e,selected_input(new_rule)?,65536));
+    let engine::CompileStatus prepared=prepare_compile(ref mut e,candidate)?;
+    let engine::CompileStatus lowered=lower_compile(ref mut e,candidate,prepared)?;
+    let engine::CompileStatus proving=start_proof(ref mut e,candidate,lowered)?;
+    let engine::CompileStatus completed=drain_proof(ref mut e,candidate,proving)?;
+    assert(compile_state(completed.state)==2 && completed.program!=0 && completed.program!=old_program);
+    assert(engine::detach_compile(ref mut e,candidate).is_ok);
+    release(ref mut e,old_program);
+
+    let usize new_instance=bound(ref mut e,completed.program,b"M",16000000,9)?;
+    let engine::Event new_result=event(engine::execute_once(ref mut e,new_instance));
+    let engine::Event old_result=finish(ref mut e,old_instance,7);
+    assert(new_result.kind==1 && new_result.value==88 && old_result.kind==1 && old_result.value==77);
+    destroy(ref mut e,old_instance);
+    destroy(ref mut e,new_instance);
+    release(ref mut e,completed.program);
+    same_heap(ref idle);
+    close(ref mut e);
+    return .ok(0);
 }
 fn Result<usize,u8> pending_compile_candidate_cleanup(){
     var engine::Engine e=created()?;
@@ -3686,6 +3730,7 @@ pub fn void run(){
     assert(configured_compile_deadline().is_ok);same_heap(ref before);
     conditional_argument_cases(ref before);
     assert(pending_compile_lifecycle().is_ok);same_heap(ref before);
+    assert(replace_rule_during_pending_compile().is_ok);same_heap(ref before);
     assert(pending_compile_candidate_cleanup().is_ok);same_heap(ref before);
     assert(pending_compile_deadline().is_ok);same_heap(ref before);
     assert(pending_input_compile_lifecycle().is_ok);same_heap(ref before);

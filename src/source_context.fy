@@ -17,7 +17,7 @@ pub struct Input { u8[4096] data; usize used; Table context; }
 pub fn Table empty(){return Table{.ends=[0;16],.aliases=[0;64],.functions=[0;16],.records=[0;32],
     .modules=0,.imports=0,.function_count=0,.record_count=0,.alias_targets=[0;64]};}
 fn modules::Error error(sources::Span at){return modules::Error{.kind=.Bounds,.at=at};}
-pub fn usize source_ceiling(){return 16384;}
+pub fn usize source_ceiling(){return sources::wide_limit();}
 pub fn Result<u32,modules::Error> word(usize start,usize end,bool exported,sources::Span at){
     if(start>end || end>source_ceiling()){return .err(error(at));}
     return .ok(sources::packed_word(start | (end<<15) | if(exported){1073741824}else{0}));

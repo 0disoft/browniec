@@ -13,13 +13,13 @@ pub enum Route {
 pub struct Request {
     render::Format format;
     bool run; bool evaluate; bool project; bool isolated; bool interactive;
-    bool fuel; bool expanded; bool entry_input; bool source_manifest; bool effective_config;
+    bool fuel; bool expanded; bool wide; bool entry_input; bool source_manifest; bool effective_config;
     bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
 }
 
 pub fn Request request(){
     return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.interactive=false,
-        .fuel=false,.expanded=false,.entry_input=false,.source_manifest=false,.effective_config=false,
+        .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
 }
 
@@ -45,6 +45,7 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
     if(r.effective_config && (!render::legacy_json(r.format) || r.isolated || r.catalog ||
         !configured(r) || r.entry_input || r.source_manifest)){return .err(10);}
     if(r.expanded && (r.isolated || configuring || host || r.output)){return .err(10);}
+    if(r.wide && (!r.project || r.expanded || r.isolated || configuring || host || r.output)){return .err(10);}
     let bool linux_isolated=!windows && r.isolated;
     let bool linux_configured=linux_isolated && r.project && configured(r);
     if(linux_configured && r.run && r.adapter && valid_host(r)){return .ok(.BrokeredProject);}

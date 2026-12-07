@@ -13,8 +13,9 @@ pub struct Builder {
     usize[32] ends; usize[32] name_ends;
     usize used; usize names_used; usize count; usize source_limit; usize name_limit;
 }
-pub resource Snapshot { Builder sources; cleanup { } }
+pub resource Snapshot { Builder sources; bytes::Buffer wide; cleanup { } }
 pub fn usize source_limit(){return 4096;}
+pub fn usize wide_limit(){return 16384;}
 pub fn usize name_limit(){return 4096;}
 pub fn usize file_limit(){return 16;}
 pub fn usize expanded_file_limit(){return 32;}
@@ -29,9 +30,16 @@ pub fn u32 packed_word(usize value){
 }
 pub fn Result<Builder,Error> builder(usize source_bytes,usize name_bytes){
     if(source_bytes>source_limit() || name_bytes>name_limit()){return .err(.Limit);}
-    return .ok(Builder{.data=[0;4096],.names=[0;4096],.ends=[0;32],
+    return .ok(empty_builder(source_bytes,name_bytes));
+}
+pub fn Result<Builder,Error> wide_builder(usize name_bytes){
+    if(name_bytes>name_limit()){return .err(.Limit);}
+    return .ok(empty_builder(wide_limit(),name_bytes));
+}
+fn Builder empty_builder(usize source_bytes,usize name_bytes){
+    return Builder{.data=[0;4096],.names=[0;4096],.ends=[0;32],
         .name_ends=[0;32],.used=0,.names_used=0,.count=0,
-        .source_limit=source_bytes,.name_limit=name_bytes});
+        .source_limit=source_bytes,.name_limit=name_bytes};
 }
 fn bool identity(ref u8[] name){
     if(name.len==0 || name.len>identity_limit() || !text::validate_utf8(name).is_ok){return false;}
@@ -40,9 +48,9 @@ fn bool identity(ref u8[] name){
 }
 // Copyable compiler scratch is never admitted authority. Authenticate packed
 // ranges before indexing/subtracting even when a native caller forged fields.
-fn Result<usize,Error> shape(ref Builder b,usize files){
+fn Result<usize,Error> shape(ref Builder b,usize files,usize limit){
     if((files!=file_limit() && files!=expanded_file_limit()) ||
-        b.source_limit>source_limit() || b.name_limit>name_limit() || b.count>files ||
+        b.source_limit>limit || b.name_limit>name_limit() || b.count>files ||
         b.used>b.source_limit || b.names_used>b.name_limit){return .err(.State);}
     var usize end=0;var usize name_end=0;var usize i=0;
     while(i<expanded_file_limit()){
@@ -66,7 +74,20 @@ pub fn Result<usize,Error> add(ref mut Builder b,ref u8[] name,ref u8[] source){
     return add_with_files(b,name,source,file_limit());
 }
 pub fn Result<usize,Error> add_with_files(ref mut Builder b,ref u8[] name,ref u8[] source,usize files){
-    let usize valid=shape(b,files)?;
+    discard check_row(b,name,source,files,source_limit())?;
+    let usize offset=b.used;
+    var usize i=0;while(i<source.len){b.data[offset+i]=source[i];i+=1;}
+    return .ok(record_row(b,name,source.len));
+}
+// The loader writes into the uncommitted suffix of its owning buffer.
+pub fn Result<usize,Error> record_wide(ref mut Builder b,ref bytes::Buffer data,ref u8[] name,usize length){
+    let ref u8[] payload=bytes::view(data);
+    if(b.source_limit!=wide_limit() || b.used>payload.len || length>payload.len-b.used){return .err(.Limit);}
+    discard check_row(b,name,payload[b.used..b.used+length],file_limit(),wide_limit())?;
+    return .ok(record_row(b,name,length));
+}
+fn Result<usize,Error> check_row(ref Builder b,ref u8[] name,ref u8[] source,usize files,usize limit){
+    discard shape(b,files,limit)?;
     if(b.count==files || source.len>b.source_limit-b.used ||
         name.len>b.name_limit-b.names_used){return .err(.Limit);}
     if(!identity(name)){return .err(.Name);}
@@ -77,12 +98,15 @@ pub fn Result<usize,Error> add_with_files(ref mut Builder b,ref u8[] name,ref u8
         if(bytes::equal(names[start(ref b.name_ends,i)..b.name_ends[i]],name)){return .err(.Duplicate);}
         i+=1;
     }
-    let usize id=b.count;let usize source_begin=b.used;let usize begin=b.names_used;
-    i=0;while(i<source.len){b.data[source_begin+i]=source[i];i+=1;}
-    i=0;while(i<name.len){b.names[begin+i]=name[i];i+=1;}
-    b.ends[id]=source_begin+source.len;b.name_ends[id]=begin+name.len;
-    b.used=source_begin+source.len;b.names_used=begin+name.len;b.count=id+1;
-    return .ok(id);
+    return .ok(0);
+}
+fn usize record_row(ref mut Builder b,ref u8[] name,usize length){
+    let usize id=b.count;let usize begin=b.names_used;
+    let usize end=b.used+length;
+    var usize i=0;while(i<name.len){b.names[begin+i]=name[i];i+=1;}
+    b.ends[id]=end;b.name_ends[id]=begin+name.len;
+    b.used=end;b.names_used=begin+name.len;b.count=id+1;
+    return id;
 }
 // Independently authenticate all caller-mutable scratch before taking a private
 // value snapshot. No mutable view or reference into the original builder escapes.
@@ -90,8 +114,18 @@ pub fn Result<Snapshot,Error> freeze(ref Builder b){
     return freeze_with_files(b,file_limit());
 }
 pub fn Result<Snapshot,Error> freeze_with_files(ref Builder b,usize files){
-    let usize count=shape(b,files)?;var usize i=0;
-    let ref u8[] names=ref b.names;let ref u8[] data=ref b.data;
+    discard validate(b,ref b.data,files,source_limit())?;
+    return .ok(Snapshot{.sources=*b,.wide=bytes::empty()});
+}
+pub fn Result<Snapshot,Error> freeze_wide(ref Builder b,bytes::Buffer data){
+    if(b.source_limit!=wide_limit()){return .err(.State);}
+    discard validate(b,bytes::view(ref data),file_limit(),wide_limit())?;
+    return .ok(Snapshot{.sources=*b,.wide=data});
+}
+fn Result<usize,Error> validate(ref Builder b,ref u8[] data,usize files,usize limit){
+    let usize count=shape(b,files,limit)?;var usize i=0;
+    if(b.used>data.len){return .err(.Bounds);}
+    let ref u8[] names=ref b.names;
     while(i<count){
         let ref u8[] name=names[start(ref b.name_ends,i)..b.name_ends[i]];
         if(!identity(name)){return .err(.Name);}
@@ -101,14 +135,15 @@ pub fn Result<Snapshot,Error> freeze_with_files(ref Builder b,usize files){
             j+=1;
         }i+=1;
     }
-    return .ok(Snapshot{.sources=*b});
+    return .ok(count);
 }
 fn ref Builder sources(ref Snapshot p){return ref p.sources;}
 pub fn usize count(ref Snapshot p){return sources(p).count;}
 pub fn usize snapshot_bytes(ref Snapshot p){return sources(p).used;}
 // Contiguous original source bytes, sealed in the same order as whole().
 pub fn ref u8[] payload(ref Snapshot p){
-    let ref Builder b=sources(p);let ref u8[] data=ref b.data;
+    let ref Builder b=sources(p);
+    let ref u8[] data=if(b.source_limit==wide_limit()){bytes::view(ref p.wide)}else{ref b.data};
     return data[..b.used];
 }
 // Initialized payload/name bytes only, excluding fixed native storage/metadata.
@@ -132,8 +167,7 @@ fn Result<usize,Error> selected(ref Snapshot p,Span span){
     return .ok(begin+span.start);
 }
 pub fn Result<ref u8[],Error> view(ref Snapshot p,Span span){
-    let usize begin=selected(p,span)?;let ref Builder b=sources(p);
-    let ref u8[] data=ref b.data;
+    let usize begin=selected(p,span)?;let ref u8[] data=payload(p);
     return .ok(data[begin..begin+span.end-span.start]);
 }
 pub fn Result<Span,Error> subspan(ref Snapshot p,Span parent,usize start,usize end){
@@ -150,11 +184,14 @@ pub fn Position prefix_position(ref u8[] prefix){
 // Positions count original UTF-8 bytes, not Unicode scalars. LF completes a
 // line break; CR in CRLF remains part of the previous line until that LF.
 pub fn Result<Position,Error> position(ref Snapshot p,Span span){
-    let usize begin=selected(p,span)?;let ref Builder b=sources(p);
-    let ref u8[] data=ref b.data;
+    let usize begin=selected(p,span)?;let ref Builder b=sources(p);let ref u8[] data=payload(p);
     return .ok(prefix_position(data[start(ref b.ends,span.source)..begin]));
 }
 
 // Explicit immutable copy, preserving original identities/bytes without retaining
 // a module index's compiler-only binding tables or borrowing its resource fields.
-pub fn Snapshot duplicate(ref Snapshot snapshot){return Snapshot{.sources=*sources(snapshot)};}
+pub fn Result<Snapshot,bytes::BufferError> duplicate(ref Snapshot snapshot){
+    let ref Builder b=sources(snapshot);
+    let bytes::Buffer wide=if(b.source_limit==wide_limit()){bytes::copy(payload(snapshot))?}else{bytes::empty()};
+    return .ok(Snapshot{.sources=*b,.wide=wide});
+}

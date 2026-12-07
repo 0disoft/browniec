@@ -4,6 +4,7 @@ import std::text as utf8;
 import std::num as num;
 import static_image as images;
 import literal_source_work as staged;
+import source_snapshot as sources;
 
 // Compiler-owned scratch only. Raw spans include the prefix and both quotes;
 // only data[..length] is payload. No view into this temporary may escape.
@@ -51,8 +52,8 @@ fn Result<usize,errors::Error> scalar(ref mut u8[] data,usize used,usize value,u
 }
 // Private staging may contain partial bytes on error. Callers publish nothing
 // until this returns successfully, including complete source/cooked UTF-8 checks.
-fn Result<Token,errors::Error> read(ref u8[] source,usize begin,ref mut u8[] data){
-    if(source.len>4096){return .err(limit(4096));}
+fn Result<Token,errors::Error> read(ref u8[] source,usize begin,ref mut u8[] data,usize ceiling){
+    if(source.len>ceiling){return .err(limit(ceiling));}
     let u8 tag=kind(source,begin);if(tag==0){return .err(invalid(begin));}
     let bool text=tag==4;var usize at=begin+if(text){1}else{2};var usize used=0;
     while(at<source.len){
@@ -98,12 +99,12 @@ fn Result<Token,errors::Error> read(ref u8[] source,usize begin,ref mut u8[] dat
 }
 // Lexing needs only the raw end. Keep decoded scratch out of lexer::State.
 pub fn Result<usize,errors::Error> scan(ref u8[] source,usize begin){
-    var u8[4096] data=[0;4096];let Token token=read(source,begin,ref mut data)?;
+    var u8[4096] data=[0;4096];let Token token=read(source,begin,ref mut data,sources::wide_limit())?;
     return .ok(token.end);
 }
 pub fn Result<Decoded,errors::Error> decode_raw(ref u8[] source,usize begin){
     var Decoded decoded=Decoded{.data=[0;4096],.begin=begin,.end=begin,.length=0,.text=false};
-    let Token token=read(source,begin,ref mut decoded.data)?;
+    let Token token=read(source,begin,ref mut decoded.data,sources::source_limit())?;
     decoded.end=token.end;decoded.length=token.length;decoded.text=token.text;
     return .ok(decoded);
 }
