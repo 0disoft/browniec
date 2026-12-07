@@ -901,8 +901,9 @@ fn Result<bool,errors::Error> advance_slice_argument(ref u8[] source,ref mut lex
         return .ok(false);
     }
     if(phase==79){
-        let bool image=bank.step_record_conditionals && reference_calls::parameter(signatures,bank.calls[caller].parameter);
-        if(!slice_args::advance_source(source,s,p,ref mut active,ref mut bank.slice,image,meter)?){return .ok(false);}
+        let bool strict=bank.step_record_conditionals;
+        let bool image=strict && reference_calls::parameter(signatures,bank.calls[caller].parameter);
+        if(!slice_args::advance_source(source,s,p,ref mut active,ref mut bank.slice,image,strict,meter)?){return .ok(false);}
         if(bank.slice.phase==8){
             let Frame parent=current(w);
             w.frames[caller].left=bank.slice.original.begin;

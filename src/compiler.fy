@@ -5366,6 +5366,7 @@ pub struct ConditionalArgument {
     usize operand_depth; usize operand_structure; bool operand_fuel;
     PostRewind control_post; lexer::State control_tail; u8 control_post_phase;
     aggregate_leaves::State record_leaves;
+    destinations::State record_place; destination_records::State record_proof;
 }
 
 pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
@@ -5374,7 +5375,8 @@ pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
         .record_rhs=record_expressions::Value{.id=16,.owned=false,.record=0,.ordinal=0,.tag=0,.slots=[0;16],.depth=0},
         .control_active=false,.operand_at=0,.operand_groups=0,.operand_left=0,.operand_phase=0,.operand_depth=0,.operand_structure=0,.operand_fuel=false,
         .control_post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
-        .control_tail=lexer::empty(),.control_post_phase=0,.record_leaves=aggregate_leaves::begin(0,0)};
+        .control_tail=lexer::empty(),.control_post_phase=0,.record_leaves=aggregate_leaves::begin(0,0),
+        .record_place=destinations::begin(0,0,0,0,0),.record_proof=destination_records::begin(0,0,0,0,0)};
 }
 
 fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref mut lexer::State s,
@@ -6557,6 +6559,9 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
     if(child.phase==13 || child.phase==14){
         return advance_conditional_record_path(source,s,p,signatures,pending,child,meter,deadline,fuel);
     }
+    if(child.phase==15 || child.phase==16){
+        return advance_conditional_record_select(s,p,signatures,pending,child,bank,meter);
+    }
     if(child.phase==9){
         if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,ref mut child.expression,bank,
             meter,pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
@@ -6577,14 +6582,16 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
     discard metadata_budget::visit(fuel,deadline,s.begin)?;
     if(child.phase==12){
         if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-        if(child.kind>=8 && pending.store.tag==0){
-            let ScalarStore store=pending.store;
-            let usize place=places::record_value(p,ref mut pending.cursor.names,store.slot,child.begin,child.target,child.at)?;
-            child.pending=place;
-            if(child.depth>signatures.semantic_depth){return .err(errors::make(4,child.at));}
-            bank.aggregate=aggregate_work::grouped_child(*s,child.depth);
-            child.phase=18;
-            child.lexing=false;
+        if(child.kind>=8){
+            let u8 kind=if(pending.store.tag==0){4}else{2};
+            let usize root=pending.store.slot;
+            let usize nominal=if(kind==4){child.begin}else{0};
+            if(pending.store.operation!=0 && !types::integer(pending.store.tag)){
+                return .err(errors::make(3,pending.store.operation_at));
+            }
+            pending.record_place=destinations::begin(kind,root,child.target,nominal,child.at);
+            pending.record_proof=destination_records::begin(kind,root,nominal,child.target,child.at);
+            child.phase=15;
             return .ok(false);
         }
         return select_conditional_place(p,pending,child);
@@ -6619,6 +6626,40 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
     }else if(phase==10){
         return prepare_conditional_index_operator(s,p,pending,child,next,false);
     }else{child.phase=12;}
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_conditional_record_select(ref lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref mut ConditionalArgument pending,ref mut semantic_work::State child,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter){
+    if(child.phase==15 && pending.record_place.request!=0){
+        if(destination_records::advance(p,ref mut pending.record_proof,meter)?){
+            discard destinations::resume(ref mut pending.record_place)?;
+        }
+        return .ok(false);
+    }
+    if(child.phase==15){
+        var destinations::State selected=pending.record_place;
+        let bool done=destinations::advance(p,ref mut pending.cursor.names,ref mut selected,meter)?;
+        pending.record_place=selected;
+        if(done){child.phase=16;}
+        return .ok(false);
+    }
+    if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
+    let usize place=destinations::prepared(ref pending.record_place)?;
+    child.pending=place;
+    let ScalarStore store=pending.store;
+    if(store.tag==0){
+        if(child.depth>signatures.semantic_depth){return .err(errors::make(4,child.at));}
+        bank.aggregate=aggregate_work::grouped_child(*s,child.depth);
+        child.phase=18;
+        child.lexing=false;
+    }else{
+        child.value=if(store.operation==0){128}
+            else{record_places::read_prepared(p,place,ref pending.record_proof,store.operation_at)?};
+        child.expression=expression_work::begin(child.depth,1,store.tag);
+        child.phase=2;
+    }
     return .ok(false);
 }
 
@@ -6707,7 +6748,12 @@ fn Result<bool,errors::Error> advance_conditional_record_value(ref u8[] source,r
     ref mut ir::Program p,ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,
     ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
-    discard metadata_budget::visit(fuel,deadline,s.begin)?;
+    if(child.phase==31){
+        if(destination_records::advance(p,ref mut pending.record_proof,meter)?){child.phase=32;}
+        return .ok(false);
+    }
+    // This step only continues the shape proof charged by phase 21.
+    if(child.phase!=32){discard metadata_budget::visit(fuel,deadline,s.begin)?;}
     if(child.phase==23 || child.phase==24){
         return advance_conditional_record_operand(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel);
     }
@@ -6738,16 +6784,24 @@ fn Result<bool,errors::Error> advance_conditional_record_value(ref u8[] source,r
         return .ok(false);
     }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-    if(child.phase==21 || child.phase==29){
+    if(child.phase==21 || child.phase==29 || child.phase==32){
         let usize root=pending.store.slot;let usize at=child.at;
         let record_values::Leaf target=record_values::Leaf{.ordinal=child.target,.tag=0,.record=child.begin};
         if(child.phase==29){
             let usize first=clone_work::prepared(ref bank.clone)?;
-            discard aggregate_stores::replace_record(p,ref mut pending.cursor.names,child.pending,root,target,first,at)?;
+            discard aggregate_stores::replace_selected_record(p,ref mut pending.cursor.names,child.pending,root,target,first,at)?;
             return .ok(true);
         }
         let record_expressions::Value value=pending.record_rhs;
-        discard aggregate_stores::record(p,ref mut pending.cursor.names,child.pending,root,target,ref value,at,deadline,fuel)?;
+        if(child.phase==21){
+            if(value.owned && (value.id==root || value.id==16)){return .err(errors::make(3,at));}
+            discard destination_records::begin_store(p,ref mut pending.record_proof,value.id,value.ordinal)?;
+            child.phase=31;
+            return .ok(false);
+        }
+        discard destination_records::prepared(ref pending.record_proof)?;
+        discard aggregate_stores::store_selected_record(p,ref mut pending.cursor.names,child.pending,root,target,
+            value.id,value.ordinal,value.owned,at)?;
         return .ok(true);
     }
     if(child.phase==19){
@@ -6853,12 +6907,10 @@ fn Result<bool,errors::Error> select_conditional_place(ref mut ir::Program p,
     ref mut ConditionalArgument pending,ref mut semantic_work::State child){
     let ScalarStore store=pending.store;
     if(store.operation!=0 && !types::integer(store.tag)){return .err(errors::make(3,store.operation_at));}
-    let usize place=if(child.kind>=8){places::record(p,ref mut pending.cursor.names,store.slot,child.target,store.at)?}
-        else if(child.mutable){places::slice(p,ref mut pending.cursor.names,store.slot,child.target,store.at)?}
+    let usize place=if(child.mutable){places::slice(p,ref mut pending.cursor.names,store.slot,child.target,store.at)?}
         else{places::select(p,ref mut pending.cursor.names,store.slot,child.target,child.begin)?};
     child.pending=place;
     child.value=if(store.operation==0){128}
-        else if(child.kind>=8){record_places::read(p,place,store.slot,child.target,store.operation_at)?}
         else if(child.mutable){slice_places::read(p,place,store.slot,store.operation_at)?}
         else{ir::place_read(p,place,store.slot,store.operation_at)?};
     child.expression=expression_work::begin(child.depth,1,store.tag);
@@ -6871,7 +6923,7 @@ fn Result<usize,errors::Error> finish_conditional_place_store(ref mut ir::Progra
     let ScalarStore store=pending.store;
     let usize value=if(store.operation==0){operand}else{ir::emit(p,store.operation,child.value,operand,store.operation_at)?};
     let usize place=child.pending;
-    if(child.kind>=8){discard record_places::store(p,place,store.slot,child.target,value,store.operation_at)?;}
+    if(child.kind>=8){discard record_places::store_prepared(p,place,ref pending.record_proof,value,store.operation_at)?;}
     else if(child.mutable){discard slice_places::store(p,place,store.slot,value,store.operation_at)?;}
     else{discard ir::place_store(p,place,store.slot,value,store.operation_at)?;}
     return places::end(p,ref mut pending.cursor.names,place,store.operation_at);

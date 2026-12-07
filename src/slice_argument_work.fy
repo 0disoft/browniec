@@ -34,7 +34,7 @@ fn bool word(ref u8[] source,ref lexer::State s,ref u8[] spelling){
     return s.kind==2 && lexer::equal(source[s.begin..s.end],spelling);
 }
 pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::State s,
-    ref mut ir::Program p,ref mut locals::Table names,ref mut State w,bool image,ref mut budget::State meter){
+    ref mut ir::Program p,ref mut locals::Table names,ref mut State w,bool image,bool strict,ref mut budget::State meter){
     if(w.scanning){
         if(tokens::advance(source,ref mut w.scan,meter)?){
             w.look=tokens::prepared(ref w.scan)?;
@@ -60,6 +60,7 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
             begin_range(w,look,root,parent,exclusive,at);
         }
         if(w.phase==5 || w.capture.value!=0){*s=w.look;}
+        else if(strict){return .err(errors::make(3,w.name.begin));}
         return .ok(true);
     }
     if(!budget::admit(meter,4096,w.original.begin)?){return .ok(false);}
@@ -69,13 +70,13 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
         next(w,look,1);return .ok(false);
     }
     if(w.phase==1 && (w.encoded&128)!=0){
-        if(!word(source,ref look,b"mut")){return .ok(true);}
+        if(!word(source,ref look,b"mut")){return if(strict){.err(errors::make(2,look.begin))}else{.ok(true)};}
         next(w,look,2);return .ok(false);
     }
     if(w.phase==1 || w.phase==2){
         if(image && (look.kind==3 || look.kind==4 || look.kind==40)){w.phase=8;*s=look;return .ok(true);}
         if(look.kind==91){w.phase=6;*s=look;return .ok(true);}
-        if(look.kind!=2 && look.kind!=5){return .ok(true);}
+        if(look.kind!=2 && look.kind!=5){return if(strict){.err(errors::make(3,look.begin))}else{.ok(true)};}
         let u8 encoded=w.encoded;
         let usize at=w.original.begin;
         w.name=look;
@@ -85,8 +86,8 @@ pub fn Result<bool,errors::Error> advance_source(ref u8[] source,ref mut lexer::
     if(w.phase==3){
         if(look.kind==40){w.phase=7;return .ok(true);}
         if(image && look.kind==58 && word(source,ref w.name,b"text")){w.phase=8;*s=w.name;return .ok(true);}
-        if(w.name.kind!=2){return .ok(true);}
-        if(look.kind!=91 && look.kind!=44 && look.kind!=41){return .ok(true);}
+        if(w.name.kind!=2){return if(strict){.err(errors::make(3,w.name.begin))}else{.ok(true)};}
+        if(!strict && look.kind!=91 && look.kind!=44 && look.kind!=41){return .ok(true);}
         w.look=w.name;
         w.phase=4;return .ok(false);
     }
