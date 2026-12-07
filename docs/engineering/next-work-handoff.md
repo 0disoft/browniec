@@ -72,6 +72,30 @@ constructors. Do not restore the full parser Table in every proof State. The
 historical stash `39f1c91dcaa8edef5194f8d37b75069d20ce92a0` contains superseded
 cache/layout drafts; do not apply it wholesale.
 
+## Larger trusted projects
+
+The proposed 16 KiB profile depends on a verified compile work and memory
+budget. The ordinary and `--project-32` profiles still have a 4 KiB total
+source limit. Native Windows AMD64 MSVC optimized and Ubuntu WSL AMD64 Clang
+low builds of `8ebd427f` checked a three-module cross-module rule and returned
+77 at 4,096 bytes. Adding whitespace to reach 4,097, 10,240, or 16,384 bytes
+produced `compile_limit` (exit 3) with `--json-v2` for both commands and both
+profiles. This exercised admission only for the larger inputs.
+
+- [Snapshot and loader](../../src/source_snapshot.fy) define the fixed-width
+  source backing and its bounds. [The CLI](../../src/cli_project.fy) feeds that
+  ceiling into the anchored loader before selecting the entry.
+- [The compact source context](../../src/source_context.fy) packs two
+  13-bit absolute offsets with an alias target or export flag. Offset 8,192
+  would wrap under that representation. Encode wider spans before testing
+  16 KiB, including exclusive ends. Update the [metered lookup consumer](../../src/source_name_work.fy)
+  together with the raw path and compare cross-file diagnostics.
+- Keep the [worker frame](../../src/worker_project_wire.fy) on its current
+  profile. The first larger profile covers trusted local check and run.
+  Exercise real 10 KiB rules, report compile and verification p95 and
+  peak working memory, validate the 16/32-source profiles, and preserve
+  source identities and byte positions before enabling the option.
+
 ## Full remaining inventory
 
 The inventory has 48 named IDs. L07 lexical compatibility is implemented;
