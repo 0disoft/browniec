@@ -2078,11 +2078,23 @@ They cover cancellation, deadline expiry, normal completion and lexical
 cleanup on an early return. Across the suite a body dispatch attempted at
 most two SDK allocations totaling 74,624 bytes.
 
+`compiler.fy::advance_conditional_record_value` now resumes captured calls,
+projected literals and record-valued nested conditions within conditional-arm
+assignments. The selected destination is kept until the RHS and terminator are
+checked. Literal replacements load the staged values one leaf per advance.
+`advance_module_bodies` handles each body request before it can reach the
+synchronous `complete_body_child_metered` compatibility driver.
+
+The Windows development suite covered the new CALL, literal copy and nested
+join checkpoints. A dispatch at each checkpoint admitted one batch and made
+zero allocation attempts. The suite covered 718,978 body dispatches, with
+at most two SDK allocations totaling 74,920 bytes in one body dispatch.
+
 The native probe checks admission of at most one batch per body dispatch and
-measures SDK allocation requests. The body-wide upper bound remains open
-because the batch check excludes synchronous work. The conditional subrecord
-assignment still has a fallback through `advance_conditional_record_value`
-and `record_value_into`.
+measures SDK allocation requests. A body-wide bound still depends on removing
+the synchronous diagnostic replay through `record_value_into`, auditing the
+remaining paths through `complete_expression_operand`, and accounting for
+record shape validation inside `aggregate_place_ir.fy`.
 
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK

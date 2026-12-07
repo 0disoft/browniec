@@ -46,6 +46,21 @@ uint32_t bc_runtime_engine_test_conditional_in_expression(const void *raw, uint3
         return level->f_0.f_2 && level->f_3.f_5==12;
     }
     if(!candidate->f_16.f_2)return 0;
+    if(expression_kind==36){
+        const uint8_t kind=candidate->f_17.f_12;
+        if(!candidate->f_16.f_4 || (kind!=8 && kind!=9) || candidate->f_17.f_13!=26 ||
+           candidate->f_4.f_16!=1 || candidate->f_21.f_3!=1)return 0;
+        const bc_compile_conditional_slot *slots=candidate->f_21.f_0;
+        const bc_compile_conditional_level *level=slots[0].f_0.f_0;
+        return level->f_0.f_2 && level->f_0.f_0.f_6==1 && level->f_0.f_0.f_0.data[0].f_13==6;
+    }
+    if(expression_kind==34 || expression_kind==35){
+        const uint8_t kind=candidate->f_17.f_12;
+        const uint8_t phase=candidate->f_17.f_13;
+        if(!candidate->f_16.f_4 || (kind!=8 && kind!=9))return 0;
+        if(expression_kind==34)return phase==23;
+        return phase==28 && candidate->f_18.f_13.f_8!=0;
+    }
     if(expression_kind==16){
         const uintptr_t used=candidate->f_20.f_3;
         if(!candidate->f_16.f_8 || used<2 || candidate->f_20.f_7)return 0;

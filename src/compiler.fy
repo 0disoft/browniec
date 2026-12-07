@@ -5365,6 +5365,7 @@ pub struct ConditionalArgument {
     usize operand_at; usize operand_groups; usize operand_left; u8 operand_phase;
     usize operand_depth; usize operand_structure; bool operand_fuel;
     PostRewind control_post; lexer::State control_tail; u8 control_post_phase;
+    aggregate_leaves::State record_leaves;
 }
 
 pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
@@ -5373,7 +5374,7 @@ pub fn ConditionalArgument empty_conditional_argument(ref locals::Table names){
         .record_rhs=record_expressions::Value{.id=16,.owned=false,.record=0,.ordinal=0,.tag=0,.slots=[0;16],.depth=0},
         .control_active=false,.operand_at=0,.operand_groups=0,.operand_left=0,.operand_phase=0,.operand_depth=0,.operand_structure=0,.operand_fuel=false,
         .control_post=PostRewind{.code=0,.registers=0,.constants=0,.binding=0,.calls=0},
-        .control_tail=lexer::empty(),.control_post_phase=0};
+        .control_tail=lexer::empty(),.control_post_phase=0,.record_leaves=aggregate_leaves::begin(0,0)};
 }
 
 fn Result<bool,errors::Error> advance_conditional_argument(ref u8[] source,ref mut lexer::State s,
@@ -6582,6 +6583,7 @@ fn Result<bool,errors::Error> advance_conditional_place_target(ref u8[] source,r
             child.pending=place;
             bank.aggregate=aggregate_work::begin(*s,1);
             child.phase=18;
+            child.lexing=false;
             return .ok(false);
         }
         return select_conditional_place(p,pending,child);
@@ -6705,6 +6707,9 @@ fn Result<bool,errors::Error> advance_conditional_record_value(ref u8[] source,r
     ref mut semantic_work::State child,ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,
     usize deadline,ref mut usize fuel){
     discard metadata_budget::visit(fuel,deadline,s.begin)?;
+    if(child.phase==23 || child.phase==24){
+        return advance_conditional_record_operand(source,s,p,signatures,flow,pending,child,bank,meter,deadline,fuel);
+    }
     if(child.phase==18){
         switch(aggregate_work::advance(source,p,ref pending.cursor.names,signatures,ref mut bank.aggregate,meter)){
             case .ok(done):{if(done){child.phase=19;}}
@@ -6715,24 +6720,55 @@ fn Result<bool,errors::Error> advance_conditional_record_value(ref u8[] source,r
     if(child.phase==20){
         if(lexer_work::advance(source,ref mut child.token,meter)?){
             *s=lexer_work::prepared(ref child.token)?;
-            child.phase=21;
+            child.phase=if(pending.record_rhs.id==16 && child.lexing){28}else{21};
         }
         return .ok(false);
     }
+    if(child.phase==25){
+        switch(aggregate_work::advance(source,p,ref pending.cursor.names,signatures,ref mut bank.aggregate,meter)){
+            case .ok(done):{if(done){child.phase=if(bank.aggregate.result.kind==9){26}else{22};}}
+            case .err(_):{child.phase=22;}
+        };
+        return .ok(false);
+    }
+    if(child.phase==27){
+        if(!aggregate_work::advance(source,p,ref pending.cursor.names,signatures,ref mut bank.aggregate,meter)?){return .ok(false);}
+        let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
+        pending.record_rhs=record_expressions::Value{.id=bank.clone.source,.owned=true,.record=part.record,.ordinal=part.ordinal,
+            .tag=part.tag,.slots=[0;16],.depth=child.depth};
+        let lexer::State end=bank.aggregate.look;
+        *s=end;
+        return prepare_conditional_record_end(s,pending,child);
+    }
+    if(child.phase==28){
+        if(advance_literal_copy(p,ref mut pending.record_leaves,bank,meter)?){child.phase=29;}
+        return .ok(false);
+    }
     if(!metadata_budget::admit(meter,4096,s.begin)?){return .ok(false);}
-    if(child.phase==21){
+    if(child.phase==21 || child.phase==29){
         let usize root=pending.store.slot;let usize at=child.at;
         let record_values::Leaf target=record_values::Leaf{.ordinal=child.target,.tag=0,.record=child.begin};
+        if(child.phase==29){
+            let usize first=clone_work::prepared(ref bank.clone)?;
+            discard aggregate_stores::replace_record(p,ref mut pending.cursor.names,child.pending,root,target,first,at)?;
+            return .ok(true);
+        }
         let record_expressions::Value value=pending.record_rhs;
         discard aggregate_stores::record(p,ref mut pending.cursor.names,child.pending,root,target,ref value,at,deadline,fuel)?;
         return .ok(true);
     }
     if(child.phase==19){
         let aggregate_work::Plan plan=aggregate_work::prepared(ref bank.aggregate)?;
-        if(plan.kind!=2 || child.depth>signatures.semantic_depth || plan.groups>signatures.semantic_depth-child.depth || plan.suffix!=59){
+        if(plan.kind==0 && child.depth<=signatures.semantic_depth){
+            bank.aggregate=aggregate_work::grouped_child(*s,child.depth);
+            child.phase=25;
+            return .ok(false);
+        }
+        if(child.depth>signatures.semantic_depth || plan.groups>signatures.semantic_depth-child.depth || plan.suffix!=59){
             child.phase=22;
             return .ok(false);
         }
+        if(plan.kind==1 || plan.kind==3){return start_conditional_record_operand(s,p,signatures,pending,child,bank,plan);}
         let usize id=pending.cursor.names.registers[bank.aggregate.local]-144;
         let usize ordinal=bank.aggregate.ordinal;
         pending.record_rhs=record_expressions::Value{.id=id,.owned=false,.record=plan.record,.ordinal=ordinal,.tag=plan.tag,
@@ -6745,11 +6781,67 @@ fn Result<bool,errors::Error> advance_conditional_record_value(ref u8[] source,r
             result,structure,flow,16,deadline,fuel)?;
         pending.record_rhs=value;
     }
+    return prepare_conditional_record_end(s,pending,child);
+}
+
+fn Result<bool,errors::Error> prepare_conditional_record_end(ref lexer::State s,ref ConditionalArgument pending,
+    ref mut semantic_work::State child){
     if(pending.record_rhs.tag!=0 || pending.record_rhs.record!=child.begin){return .err(errors::make(3,child.at));}
     if(s.kind!=59){return .err(errors::make(2,s.begin));}
     child.token=lexer_work::begin(*s);
     child.phase=20;
     return .ok(false);
+}
+
+fn Result<bool,errors::Error> start_conditional_record_operand(ref mut lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref mut ConditionalArgument pending,ref mut semantic_work::State child,
+    ref mut expression_work::Bank bank,aggregate_work::Plan plan){
+    let usize depth=child.depth+plan.groups;
+    let usize at=child.at;
+    pending.record_rhs=record_expressions::Value{.id=16,.owned=false,.record=plan.record,.ordinal=bank.aggregate.ordinal,
+        .tag=plan.tag,.slots=[0;16],.depth=depth};
+    child.expression=expression_work::begin(depth,1,0);
+    if(plan.kind==1){
+        let usize base=child.depth;
+        discard expression_work::start_record_field_literal(s,bank,ref mut child.expression,base,at,34)?;
+        child.phase=24;
+        return .ok(false);
+    }
+    let usize target=bank.aggregate.target;
+    let usize nominal=signatures.return_records[target] as usize-1;
+    let usize id=record_results::destination(signatures,target,nominal,false,p,pending.cursor.names.function,bank.aggregate.call_name)?;
+    pending.record_rhs.id=id;
+    pending.record_rhs.owned=true;
+    child.token=lexer_work::begin(bank.aggregate.look);
+    child.row=bank.aggregate.atom_end;
+    let lexer::State open=bank.aggregate.saved;
+    *s=open;
+    expression_work::captured_declaration(ref mut child.expression,bank,ref pending.cursor.names,open,target,144+id,at,depth,true);
+    child.phase=23;
+    return .ok(false);
+}
+
+fn Result<bool,errors::Error> advance_conditional_record_operand(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    ref functions::Table signatures,ref mut loops::State flow,ref mut ConditionalArgument pending,ref mut semantic_work::State child,
+    ref mut expression_work::Bank bank,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    if(!advance_body_operand(source,signatures,p,s,ref pending.cursor.names,flow,ref mut child.expression,bank,meter,
+        pending.cursor.result_type,pending.cursor.child_structure,deadline,fuel)?){return .ok(false);}
+    let usize value=expression_work::prepared(ref child.expression)?;
+    if(child.phase==23){
+        if(value!=144+pending.record_rhs.id || s.begin!=child.row){return .err(errors::make(5,child.at));}
+        let lexer::State end=child.token.head;
+        *s=end;
+    }else{
+        if(value!=16){return .err(errors::make(5,child.at));}
+        let record_values::Leaf part=expression_work::child_projection(ref bank.aggregate)?;
+        pending.record_rhs.record=part.record;
+        pending.record_rhs.ordinal=part.ordinal;
+        pending.record_rhs.tag=part.tag;
+        pending.record_leaves=aggregate_leaves::begin(part.record,child.at);
+        bank.clone=clone_work::begin(6,16,part.record,part.ordinal,0,0,false,false,child.at,child.at);
+        child.lexing=true;
+    }
+    return prepare_conditional_record_end(s,pending,child);
 }
 
 fn Result<bool,errors::Error> prepare_conditional_index_operator(ref mut lexer::State s,ref ir::Program p,
@@ -6942,7 +7034,8 @@ pub fn Result<ConditionalSlot,u8> reserve_conditional_level(){
 }
 fn bool nested_condition_requested(ref ConditionalArgument parent,ref semantic_work::State child,
     ref record_work::Declaration record){
-    return parent.active && (record.child_phase==12 || expression_work::record_conditional_pending(ref child.expression) ||
+    return parent.active && (child.phase==26 && (child.kind==8 || child.kind==9) ||
+        record.child_phase==12 || expression_work::record_conditional_pending(ref child.expression) ||
         expression_work::scalar_conditional_pending(ref child.expression));
 }
 pub fn bool needs_conditional_level(ref BodyProgress progress,ref ConditionalArgument parent,
@@ -6972,6 +7065,10 @@ fn Result<NestedConditionHead,errors::Error> nested_condition_head(ref Condition
     let bool captured=expression_work::record_conditional_pending(ref child.expression);
     let usize groups=bank.aggregate.result.groups;
     let lexer::State token=bank.aggregate.look;
+    if(child.phase==26 && (child.kind==8 || child.kind==9)){
+        return .ok(NestedConditionHead{.names=active,.token=token,.at=child.at,.depth=child.depth+groups,
+            .structure=parent.cursor.child_structure,.result=parent.cursor.result_type,.context=0,.scalar=false,.metered=false,.utf8=false});
+    }
     if(captured){
         let expression_work::Frame frame=expression_work::current(ref child.expression);
         let usize environment=if(frame.kind==123){frame.environment}else{child.expression.used-1};
@@ -7013,11 +7110,14 @@ fn Result<bool,errors::Error> resume_nested_record(ref lexer::State s,ref ir::Pr
     ref mut expression_work::Bank bank,ref mut record_work::Declaration record){
     let usize id=progress.conditional_result;
     let bool captured=expression_work::record_conditional_pending(ref child.expression);
-    let usize at=if(captured){bank.record.fields.at}else{record.fields.at};
+    let bool replacement=child.phase==26 && (child.kind==8 || child.kind==9);
+    let usize at=if(replacement){child.at}else if(captured){bank.record.fields.at}else{record.fields.at};
     let usize groups=bank.aggregate.result.groups;
     bank.clone.source=id;
     bank.aggregate=aggregate_work::child_projection(*s,p.records.records[id] as usize,at,groups);
-    if(captured){
+    if(replacement){
+        child.phase=27;
+    }else if(captured){
         bank.record.child_phase=3;
         bank.record.child_owned=true;
         child.expression.waiting=false;
@@ -7204,7 +7304,7 @@ pub fn Result<bool,source_errors::Error> advance_module_bodies(ref module_index:
     }else if(cursor.request==1 || cursor.request==6){
         advance_module_rejected_statement(source,token,names,ref scan.result,progress,cursor,meter,deadline,fuel)
     }else{
-        advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,deadline,fuel)
+        advance_module_body(source,references,literals,ref mut scan.result,code,progress,token,names,flow,cursor,meter,false,deadline,fuel)
     }){
         case .ok(v):{.ok(v)}case .err(e):{.err(input_module_error(index,e,progress.active))}
     };
@@ -7412,7 +7512,7 @@ fn Result<bool,errors::Error> advance_rejected_statement(ref u8[] source,ref lex
 fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool references,ref literal_collection::Index literals,
     ref mut functions::Table signatures,ref mut reference_ir::Program code,ref mut BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,
-    ref mut body_work::State cursor,ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel){
+    ref mut body_work::State cursor,ref mut metadata_budget::State meter,bool synchronous,usize deadline,ref mut usize fuel){
     if(progress.phase==3){return .ok(true);}
     let usize f=progress.function;
     if(progress.phase==0){
@@ -7430,6 +7530,9 @@ fn Result<bool,errors::Error> advance_module_body(ref u8[] source,bool reference
     if(cursor.done){
         return advance_body_finish(signatures,ref mut code.body,progress,names,token,cursor,meter);
     }
+    // Every Engine request is dispatched by advance_module_bodies. The raw
+    // child driver belongs to the synchronous compatibility adapter below.
+    if(!synchronous && cursor.request!=0){return .err(errors::make(5,token.begin));}
     if(cursor.request==8){
         return advance_module_post(source,signatures,ref mut code.body,progress,token,names,flow,cursor,meter,deadline,fuel);
     }
@@ -8596,7 +8699,7 @@ fn Result<bool,errors::Error> advance_synchronous_body(ref u8[] source,ref liter
         let lexer::State post=lexer_work::prepared(ref cursor.token)?;
         return lower_post_synchronously(source,signatures,ref mut code.body,progress,names,flow,cursor,post,deadline,fuel);
     }
-    return advance_module_body(source,true,literals,signatures,code,progress,token,names,flow,cursor,meter,deadline,fuel);
+    return advance_module_body(source,true,literals,signatures,code,progress,token,names,flow,cursor,meter,true,deadline,fuel);
 }
 fn Result<usize,source_errors::Error> lower_input_modules_mode(ref input_entries::InputEntry selected,
     ref mut static_images::Builder builder,ref mut reference_ir::Program code,bool output){

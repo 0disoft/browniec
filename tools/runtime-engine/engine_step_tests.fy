@@ -3513,6 +3513,19 @@ fn void record_replacement_conditional_steps(ref Heap before){
     }
 }
 
+fn void conditional_arm_record_replacement_steps(ref Heap before){
+    let ref u8[] captured=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}fn Cart make(i32 n){return Cart{.fee=0,.price=Price{.amount=n}};}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};let n=if(true){cart.price=((make(cart.fee-1)).price);cart.price.amount}else{0};return cart.fee+n;}";
+    let ref u8[] literal=b"module app;struct Price{i32 amount;i32 tax;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=7,.price=Price{.amount=30,.tax=10}};let n=if(true){((cart).price)=((Cart{.fee=99,.price=Price{.amount=cart.price.amount+20,.tax=20}}).price);cart.price.amount+cart.price.tax}else{0};return cart.fee+n;}";
+    let ref u8[] nested=b"module app;struct Price{i32 amount;}struct Cart{i32 fee;Price price;}pub fn i32 chosen(){var cart=Cart{.fee=39,.price=Price{.amount=0}};let n=if(true){cart.price=((if(true){Cart{.fee=0,.price=Price{.amount=38}}}else{cart}).price);cart.price.amount}else{0};return cart.fee+n;}";
+    var usize mode=0;
+    while(mode<3){
+        assert(conditional_argument_steps(captured,mode,35).is_ok);same_heap(before);
+        assert(conditional_argument_steps(literal,mode,36).is_ok);same_heap(before);
+        assert(conditional_argument_steps(nested,mode,37).is_ok);same_heap(before);
+        mode+=1;
+    }
+}
+
 fn void conditional_initializer_steps(ref Heap before){
     let ref u8[] scalar=b"module app;fn i32 fee(i32 n){return n+1;}pub fn i32 chosen(){var n=((if(true){fee(37)}else{0}));n+=39;return n;}";
     let ref u8[] record=b"module app;struct Price{i32 amount;i32 fee;}pub fn i32 chosen(){let Option<i32> n=.some(37);var price=(switch(n){case .some(v):{Price{.amount=v,.fee=39}}case .none:{Price{.amount=0,.fee=0}}});price.amount+=1;return price.amount+price.fee;}";
@@ -3653,6 +3666,7 @@ pub fn void run(){
     record_replacement_call_steps(ref before);
     record_replacement_literal_steps(ref before);
     record_replacement_conditional_steps(ref before);
+    conditional_arm_record_replacement_steps(ref before);
     conditional_initializer_steps(ref before);
     inferred_slice_initializer_steps(ref before);
     inferred_returned_slice_initializer_steps(ref before);
