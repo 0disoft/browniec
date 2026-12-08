@@ -29,12 +29,19 @@
 
 enum {PREVIEW_SOURCE_LIMIT=16};
 enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY,
-    STAGED_SCALAR_PROJECT_V2, STAGED_SCALAR_PROJECT_BODY_V2};
-static bool metered_scalar_project(unsigned mode){
-    return mode==STAGED_SCALAR_PROJECT_V2 || mode==STAGED_SCALAR_PROJECT_BODY_V2;
+    STAGED_SCALAR_PROJECT_V2, STAGED_SCALAR_PROJECT_BODY_V2, STAGED_SCALAR_PROJECT_V3, STAGED_SCALAR_PROJECT_BODY_V3};
+static unsigned scalar_project_revision(unsigned mode){
+    switch(mode){
+    case STAGED_SCALAR_PROJECT: case STAGED_SCALAR_PROJECT_BODY: return 1;
+    case STAGED_SCALAR_PROJECT_V2: case STAGED_SCALAR_PROJECT_BODY_V2: return 2;
+    case STAGED_SCALAR_PROJECT_V3: case STAGED_SCALAR_PROJECT_BODY_V3: return 3;
+    default: return 0;
+    }
 }
-static bool staged_scalar_project(unsigned mode){
-    return mode==STAGED_SCALAR_PROJECT || mode==STAGED_SCALAR_PROJECT_BODY || metered_scalar_project(mode);
+static bool metered_scalar_project(unsigned mode){return scalar_project_revision(mode)>=2;}
+static bool staged_scalar_project(unsigned mode){return scalar_project_revision(mode)!=0;}
+static bool preparing_scalar_project(unsigned mode){
+    return mode==STAGED_SCALAR_PROJECT || mode==STAGED_SCALAR_PROJECT_V2 || mode==STAGED_SCALAR_PROJECT_V3;
 }
 typedef struct preview_engine {
     bc_engine engine;

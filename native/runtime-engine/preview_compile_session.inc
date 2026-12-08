@@ -44,7 +44,7 @@ typedef struct preview_preparation {
     size_t charge;
 } preview_preparation;
 
-enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED, SESSION_SCALAR_PROJECT, SESSION_SCALAR_PROJECT_V2};
+enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED, SESSION_SCALAR_PROJECT, SESSION_SCALAR_PROJECT_V2, SESSION_SCALAR_PROJECT_V3};
 enum {SCALAR_PROJECT_SOURCE_LIMIT=4};
 
 static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,size_t count,size_t total,
@@ -81,7 +81,7 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
     preview_engine *owner=NULL;
     size_t index=SIZE_MAX,start=0,end=0;
     const size_t file_limit=P25(), total_limit=profile!=SESSION_SOURCE?P27():file_limit;
-    const bool scalar=profile==SESSION_SCALAR_PROJECT || profile==SESSION_SCALAR_PROJECT_V2;
+    const bool scalar=profile==SESSION_SCALAR_PROJECT || profile==SESSION_SCALAR_PROJECT_V2 || profile==SESSION_SCALAR_PROJECT_V3;
     if(!token || !rows || !count || !module.data || !module.len || !function.data || !function.len){
         status=BC_BAD_ARGUMENT;
     }else if(count>(scalar?SCALAR_PROJECT_SOURCE_LIMIT:PREVIEW_SOURCE_LIMIT) ||
@@ -121,7 +121,8 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
                 if(status==BC_OK){
                     owner->staged_program=program;
                     owner->staged_token=identity;
-                    owner->staged_mode=profile==SESSION_SCALAR_PROJECT_V2?STAGED_SCALAR_PROJECT_V2:
+                    owner->staged_mode=profile==SESSION_SCALAR_PROJECT_V3?STAGED_SCALAR_PROJECT_V3:
+                        profile==SESSION_SCALAR_PROJECT_V2?STAGED_SCALAR_PROJECT_V2:
                         profile==SESSION_SCALAR_PROJECT?STAGED_SCALAR_PROJECT:
                         profile==SESSION_DEFERRED?STAGED_DEFERRED:STAGED_IMMEDIATE;
                     owner->staged_source_count=(uint8_t)count;

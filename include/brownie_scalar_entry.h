@@ -95,6 +95,17 @@ typedef bc_scalar_project_compile_session_api bc_scalar_project_compile_session_
 BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v2(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_project_compile_session_api_v2 *out);
 
+#define BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V3 3u
+#define BC_SCALAR_PROJECT_MAX_FUNCTIONS_PER_FILE 2u
+#define BC_SCALAR_PROJECT_MAX_CALL_FRAMES 8u
+typedef bc_scalar_project_compile_session_api bc_scalar_project_compile_session_api_v3;
+
+/* Revision 3 admits one optional private i32 helper after each public
+   function. Local and imported terminal calls use one scalar argument.
+   The whole project's call graph must be acyclic. */
+BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v3(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_project_compile_session_api_v3 *out);
+
 #ifdef __cplusplus
 }
 #endif

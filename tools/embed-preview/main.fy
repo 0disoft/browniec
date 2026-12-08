@@ -408,6 +408,7 @@ fn i32 main(){
                         return 0;
                     }
                     unsafe{bc_embed_binding(41)};discard engine::advance_scalar_project(ref mut state,ref snapshot);
+                    unsafe{bc_embed_binding(57)};discard engine::advance_scalar_project_with_helpers(ref mut state,ref snapshot);
                     unsafe{bc_embed_binding(42)};
                     switch(index_scalar_project(ref mut owner,ref state,snapshot,source,1,source,1)){
                         case .ok(candidate):{
@@ -429,6 +430,7 @@ fn i32 main(){
                                     var compiler::EvalBody body=prepared;
                                     unsafe{bc_embed_binding(43)};discard engine::lower_staged_scalar_project(index,
                                         ref mut code,ref mut body,deadline,ref mut fuel);
+                                    unsafe{bc_embed_binding(58)};discard engine::verify_staged_scalar_project_with_helpers(ref owner,index,ref unit,deadline,ref mut fuel);
                                     unsafe{bc_embed_binding(44)};
                                     switch(engine::verify_staged_scalar_project(ref owner,index,ref unit,deadline,ref mut fuel)){
                                         case .ok(proof):{

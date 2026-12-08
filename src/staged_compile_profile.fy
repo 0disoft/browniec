@@ -97,6 +97,10 @@ fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::Stat
         discard punctuation(source,token,59)?;
     }
     discard word(source,token,b"pub")?;
+    return project_function(source,token,scalar);
+}
+
+fn Result<bool,errors::Error> project_function(ref u8[] source,ref mut lexer::State token,bool scalar){
     discard word(source,token,b"fn")?;
     discard word(source,token,b"i32")?;
     discard identifier(source,token)?;
@@ -127,6 +131,10 @@ fn Result<usize,errors::Error> qualified_call(ref u8[] source,ref mut lexer::Sta
     discard punctuation(source,token,58)?;
     discard punctuation(source,token,58)?;
     discard identifier(source,token)?;
+    return call_argument(source,token,scalar);
+}
+
+fn Result<usize,errors::Error> call_argument(ref u8[] source,ref mut lexer::State token,bool scalar){
     discard punctuation(source,token,40)?;
     if(scalar){
         if(token.kind==2){discard identifier(source,token)?;}
@@ -164,7 +172,8 @@ pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
 }
 
 // Call modes: 0 disallows calls, 1 accepts byte-project nullary calls,
-// and 2 accepts scalar-project calls with one flat i32 operand.
+// 2 accepts qualified calls with one flat i32 operand, and 3 accepts
+// the same operand in qualified and local calls.
 fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State token,bool input,u8 call,usize digits){
     if(token.kind!=2){
         discard signed_literal(source,token,digits)?;
@@ -175,7 +184,10 @@ fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State tok
     if(index && token.kind==91){
         discard byte_input(source,token)?;
     }else if(call!=0 && token.kind==58){
-        discard qualified_call(source,token,call==2)?;
+        discard qualified_call(source,token,call>=2)?;
+        return .ok(true);
+    }else if(call==3 && token.kind==40){
+        discard call_argument(source,token,true)?;
         return .ok(true);
     }
     return .ok(false);
@@ -216,6 +228,17 @@ pub fn Result<usize,errors::Error> admit_scalar_project_file(ref u8[] source){
     return rule_body(source,ref mut token,false,2,b"i32");
 }
 
+pub fn Result<usize,errors::Error> admit_scalar_project_with_helpers(ref u8[] source){
+    var lexer::State token=lexer::empty();
+    discard project_header(source,ref mut token,true)?;
+    discard rule_function_body(source,ref mut token,false,3,b"i32")?;
+    if(token.kind==0){return .ok(1);}
+    discard project_function(source,ref mut token,true)?;
+    discard rule_function_body(source,ref mut token,false,3,b"i32")?;
+    if(token.kind!=0){return .err(errors::make(5,token.begin));}
+    return .ok(2);
+}
+
 pub fn Result<usize,errors::Error> admit_eval_i32(ref u8[] source){
     return admit_eval(source,b"i32");
 }
@@ -241,6 +264,12 @@ fn Result<usize,errors::Error> admit_eval(ref u8[] source,ref u8[] kind){
 }
 
 fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State token,bool input,u8 call,ref u8[] kind){
+    let usize locals=rule_function_body(source,token,input,call,kind)?;
+    if(token.kind!=0){return .err(errors::make(5,token.begin));}
+    return .ok(locals);
+}
+
+fn Result<usize,errors::Error> rule_function_body(ref u8[] source,ref mut lexer::State token,bool input,u8 call,ref u8[] kind){
     let usize digits=if(lexer::equal(kind,b"i64")){19}else{10};
     var usize locals=0;
     while(at_word(source,token,b"let")){
@@ -269,6 +298,5 @@ fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State to
         discard rule_return(source,token,input,false,call,digits)?;
     }
     discard punctuation(source,token,125)?;
-    if(token.kind!=0){return .err(errors::make(5,token.begin));}
     return .ok(locals);
 }

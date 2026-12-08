@@ -247,3 +247,19 @@ The Engine's absolute compile deadline applies across the session.
 Finished scanner state becomes eligible for body lowering only after the
 same signature validation used by revision 1. Failure or cancellation
 releases the private scratch and leaves existing Programs live.
+
+### Scalar projects with private helpers
+
+`bc_get_scalar_project_compile_session_api_v3` keeps the v2 preparation
+stages and the four-file, 16 KiB project limits. Each module declares its
+public `i32 → i32` function first and can then declare one private helper
+with the same signature. Terminal return expressions can use either a
+local call such as `adjust(x)` or a public imported call such as
+`tax::apply(x)`. Their arguments are single atoms. The host still selects
+a public entry and uses the i32 scalar entry table to run it.
+
+The verifier rejects cyclic calls throughout the project, including
+private functions. The file and declaration limits and acyclic call graph
+bound execution to eight simultaneous call frames. Revisions 1, 2 and 3
+use distinct session tokens. Failure and cancellation release the
+candidate, with diagnostics mapped to the caller's source order.

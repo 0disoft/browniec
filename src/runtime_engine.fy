@@ -584,20 +584,24 @@ pub fn ProjectPreparationWork project_preparation_work(ref ProjectPreparation p,
     }
     if(p.scan.names<count){return ProjectPreparationWork{.phase=4,.metadata=1,.reads=256,.copies=0};}
     // The selected signature is fenced to one file; the entry lookup compares
-    // at most one function per admitted file against its supplied name.
+    // at most two functions per admitted file against its supplied name.
     return ProjectPreparationWork{.phase=5,.metadata=metadata_budget::limit(),
         .reads=64*staged_profile::source_bytes()+4096,.copies=0};
 }
 
 pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
-    return advance_project_preparation(p,snapshot,false);
+    return advance_project_preparation(p,snapshot,0);
 }
 
 pub fn Result<usize,Error> advance_scalar_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
-    return advance_project_preparation(p,snapshot,true);
+    return advance_project_preparation(p,snapshot,1);
 }
 
-fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,bool scalar){
+pub fn Result<usize,Error> advance_scalar_project_with_helpers(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
+    return advance_project_preparation(p,snapshot,2);
+}
+
+fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,u8 profile){
     if(clock::expired(p.deadline)){return .err(compile_timeout());}
     if(p.checked<sources::count(snapshot)){
         let sources::Span whole=switch(sources::whole(snapshot,p.checked)){
@@ -606,7 +610,8 @@ fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,
         let ref u8[] source=switch(sources::view(snapshot,whole)){
             case .ok(v):{v}case .err(_):{return .err(error(7));}
         };
-        let Result<usize,errors::Error> admitted=if(scalar){staged_profile::admit_scalar_project_file(source)}else{
+        let Result<usize,errors::Error> admitted=if(profile==2){staged_profile::admit_scalar_project_with_helpers(source)}
+        else if(profile==1){staged_profile::admit_scalar_project_file(source)}else{
             switch(staged_profile::admit_rule_file(source)){case .ok(_):{.ok(0)}case .err(e):{.err(e)}}
         };
         switch(admitted){
@@ -1130,6 +1135,15 @@ pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project(ref 
     discard check_value_image(e,unit,deadline,fuel)?;
     return switch(value_programs::prove_eval_i32(unit,deadline,fuel)){
         case .ok(proof):{.ok(proof)}case .err(reason):{.err(project_eval_error(index,reason.code))}
+    };
+}
+
+pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project_with_helpers(ref Engine e,ref modules::Index index,
+    ref value_ir::Program unit,usize deadline,ref mut usize fuel){
+    let value_programs::EvalProof proof=verify_staged_scalar_project(e,index,unit,deadline,fuel)?;
+    return switch(verifier::verify_scalar_project_graph(ref unit.body,deadline,fuel)){
+        case .ok(_):{.ok(proof)}
+        case .err(reason):{.err(project_eval_error(index,reason))}
     };
 }
 

@@ -629,6 +629,58 @@ pub fn Result<reborrows::Sites,errors::Error> inspect_eval_scalar(ref ir::Progra
     return .ok(loans);
 }
 // Scalar host admission checks catalog types before invoking this CFG proof.
+// Scalar project v3 shares the ordinary IR proof. This extra pass is over
+// independently verified code with at most eight functions and 256 opcodes.
+pub fn Result<usize,errors::Error> verify_scalar_project_graph(ref ir::Program p,usize deadline,ref mut usize fuel){
+    if(p.function_count>8){return .err(errors::absent(5,0));}
+    var usize[8] reach=[0;8];
+    let usize bit=1;
+    var usize owner=0;
+    while(owner<p.function_count){
+        var usize pc=p.starts[owner];
+        while(pc<p.ends[owner]){
+            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+            discard budget::charge(fuel,1,p.offsets[pc])?;
+            if(p.code[pc*8]==9 || p.code[pc*8]==78){
+                reach[owner]|=bit<<(p.code[pc*8+2] as usize);
+            }
+            pc+=1;
+        }
+        owner+=1;
+    }
+    var usize via=0;
+    while(via<p.function_count){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::charge(fuel,p.function_count,0)?;
+        let usize paths=reach[via];
+        owner=0;
+        while(owner<p.function_count){
+            if((reach[owner]&(bit<<via))!=0){reach[owner]|=paths;}
+            owner+=1;
+        }
+        via+=1;
+    }
+    // An acyclic graph with eight functions has at most eight live frames.
+    // Report the first source-ordered call edge belonging to a cycle.
+    owner=0;
+    while(owner<p.function_count){
+        if((reach[owner]&(bit<<owner))!=0){
+            var usize pc=p.starts[owner];
+            while(pc<p.ends[owner]){
+                if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+                discard budget::charge(fuel,1,p.offsets[pc])?;
+                if(p.code[pc*8]==9 || p.code[pc*8]==78){
+                    let usize callee=p.code[pc*8+2] as usize;
+                    if((reach[callee]&(bit<<owner))!=0){return .err(errors::make(3,p.offsets[pc]));}
+                }
+                pc+=1;
+            }
+        }
+        owner+=1;
+    }
+    return .ok(p.function_count);
+}
+
 pub fn Result<usize,errors::Error> inspect_host_metered(ref ir::Program p,bool typed,usize deadline,ref mut usize fuel){
     if(!typed){
         discard verify_sites_metered(p,deadline,fuel)?;

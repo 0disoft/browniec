@@ -398,6 +398,107 @@ static void scalar_i64(bc_slice policy, const bc_scalar_entry_api *narrow) {
 }
 #endif
 
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V3
+static uint32_t project_v3_finish(const bc_scalar_project_compile_session_api_v3 *api, bc_handle engine,
+    uint64_t token, bc_compile_progress *progress, bc_diagnostic *diagnostic) {
+    bc_compile_step_work work = {.struct_size = sizeof(work)};
+    unsigned context = 0, signatures = 0;
+    for (unsigned batch = 0; batch < 12000; ++batch) {
+        const uint32_t status = api->step(engine, token, progress, &work, diagnostic);
+        if (work.phase == BC_SCALAR_PROJECT_COMPILE_CONTEXT || work.phase == BC_SCALAR_PROJECT_COMPILE_SIGNATURES) {
+            assert(work.metadata_bound == 4096 && work.preparation_read_bytes_bound == 4096);
+            context += work.phase == BC_SCALAR_PROJECT_COMPILE_CONTEXT;
+            signatures += work.phase == BC_SCALAR_PROJECT_COMPILE_SIGNATURES;
+        }
+        if (progress->kind == BC_COMPILE_READY) {
+            assert(status == BC_OK && context && signatures && progress->program);
+            return status;
+        }
+        if (status != BC_OK) {
+            assert(progress->kind == BC_COMPILE_FAILED && !progress->program);
+            return status;
+        }
+        assert(progress->kind == BC_COMPILE_PENDING && !progress->program);
+    }
+    assert(!"Scalar project v3 failed to finish");
+    return BC_INTERNAL_ERROR;
+}
+
+static void scalar_project_v3(bc_slice policy, const bc_scalar_entry_api *entry) {
+    bc_scalar_project_compile_session_api_v3 api = {0};
+    bc_scalar_project_compile_session_api_v2 v2 = {0};
+    assert(bc_get_scalar_project_compile_session_api_v3(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
+    assert(bc_get_scalar_project_compile_session_api_v3(3, sizeof(api)-1, &api) == BC_ABI_MISMATCH && !api.revision);
+    assert(bc_get_scalar_project_compile_session_api_v3(3, sizeof(api), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_project_compile_session_api_v3(3, sizeof(api), &api) == BC_OK && api.revision == 3);
+    assert(api.max_source_files == 4 && api.max_file_bytes == 4096 && api.max_source_bytes == 16384);
+    assert(bc_get_scalar_project_compile_session_api_v2(2, sizeof(v2), &v2) == BC_OK);
+    const bc_source rows[] = {
+        {text("a"), text("module a; import b as m; pub fn i32 run(i32 x){return local(x);}"
+                         "fn i32 local(i32 x){return m::work(x);}")},
+        {text("b"), text("module b; import c as m; pub fn i32 work(i32 x){return local(x);}"
+                         "fn i32 local(i32 x){return m::work(x);}")},
+        {text("c"), text("module c; import d as m; pub fn i32 work(i32 x){return local(x);}"
+                         "fn i32 local(i32 x){return m::work(x);}")},
+        {text("d"), text("module d; pub fn i32 work(i32 x){return local(x);}"
+                         "fn i32 local(i32 x){return x+1;}")},
+    };
+    bc_handle engine = 0, original = 0, instance = 0;
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_compile_step_work work = {.struct_size = sizeof(work)};
+    uint64_t token = 0;
+    const bc_slice scope = text("a"), name = text("run");
+    assert(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic) == BC_OK);
+    assert(v2.begin(engine, rows, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&v2, engine, token, &progress, &diagnostic) == BC_POLICY_ERROR);
+    assert(!progress.program && diagnostic.source_index == 0);
+    assert(api.begin(engine, rows, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(v2.cancel(engine, token) == BC_INVALID_HANDLE);
+    assert(v2.step(engine, token, &progress, &work, &diagnostic) == BC_INVALID_HANDLE);
+    assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_OK && progress.kind == BC_COMPILE_PENDING);
+    assert(api.cancel(engine, token) == BC_OK && api.cancel(engine, token) == BC_INVALID_HANDLE);
+    assert(api.begin(engine, rows, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == BC_OK);
+    original = progress.program;
+
+    char buffer[1024];
+    bc_slice run = config_entry(buffer, sizeof(buffer), "a", "run", 256, 1000);
+    assert(entry->instance_create(engine, original, 76, run, &instance, &diagnostic) == BC_OK);
+    const bc_event fine = drive(instance);
+    assert(fine.kind == BC_DONE && fine.return_i32 == 77 && fine.fuel_used > 8);
+    assert(bc_instance_destroy(instance) == BC_OK);
+
+    const bc_source invalid[] = {
+        {scope, text("module a; pub fn i32 run(i32 x){return run(x);}")},
+        {scope, text("module a; pub fn i32 run(i32 x){return local(x);}fn i32 local(i32 x){return run(x);}")},
+        {scope, text("module a; pub fn i32 run(i32 x){return x;}fn i32 p(i32 x){return x;}fn i32 q(i32 x){return x;}")},
+        {scope, text("module a; pub fn i32 run(i32 x){return x;}pub fn i32 local(i32 x){return x;}")},
+    };
+    for (size_t i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
+        assert(api.begin(engine, &invalid[i], 1, scope, name, &token, &diagnostic) == BC_OK);
+        const uint32_t expected = i < 2 ? BC_COMPILE_ERROR : BC_POLICY_ERROR;
+        assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == expected);
+        assert(diagnostic.source_index == 0 && diagnostic.byte_start > 0 && diagnostic.byte_end > diagnostic.byte_start);
+    }
+    assert(api.begin(engine, rows, 4, scope, text("local"), &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == BC_COMPILE_ERROR);
+    const bc_source hidden[] = {
+        {scope, text("module a; import b as m; pub fn i32 run(i32 x){return m::local(x);}")},
+        rows[1], rows[2], rows[3],
+    };
+    assert(api.begin(engine, hidden, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == BC_COMPILE_ERROR);
+    assert(diagnostic.source_index == 0 && diagnostic.byte_start > 0);
+    assert(entry->instance_create(engine, original, INT32_MAX, run, &instance, &diagnostic) == BC_OK);
+    const bc_event trap = drive(instance);
+    assert(trap.kind == BC_TRAP && trap.trap_code == 6 && trap.diagnostic.source_index == 3);
+    assert(bc_instance_destroy(instance) == BC_OK && bc_program_release(engine, original) == BC_OK &&
+           bc_engine_destroy(engine) == BC_OK);
+    puts("PASS scalar project v3: eight frames, private helpers, visibility, cycles, diagnostic and cancellation");
+}
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -501,6 +602,9 @@ int main(void) {
 #endif
 #ifdef BC_SCALAR_I64_ENTRY_REVISION
     scalar_i64(ceiling, &api);
+#endif
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V3
+    scalar_project_v3(ceiling, &api);
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;
