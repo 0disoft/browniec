@@ -29,15 +29,20 @@ static bc_slice read_policy(uint8_t *buffer, size_t capacity) {
     return (bc_slice){buffer, size};
 }
 
-static bc_slice config(char *buffer, size_t capacity, unsigned fuel, unsigned deadline) {
+static bc_slice config_entry(char *buffer, size_t capacity, const char *module, const char *function,
+                            unsigned fuel, unsigned deadline) {
     const int written = snprintf(buffer, capacity,
-        "{\"schema\":\"brownie.run/0.3\",\"entry\":{\"module\":\"main\",\"function\":\"evaluate\"},"
+        "{\"schema\":\"brownie.run/0.3\",\"entry\":{\"module\":\"%s\",\"function\":\"%s\"},"
         "\"requires\":[],\"grants\":[],\"limits\":{\"memory_bytes\":16777216,\"object_bytes\":4194304,"
         "\"call_frames\":32,\"input_bytes\":0,\"output_bytes\":0,\"host_request_bytes\":1,"
         "\"host_response_bytes\":1,\"host_calls\":0,\"owner_entries\":1,\"descriptor_entries\":1,"
-        "\"fuel\":%u,\"deadline_ms\":%u}}", fuel, deadline);
+        "\"fuel\":%u,\"deadline_ms\":%u}}", module, function, fuel, deadline);
     assert(written > 0 && (size_t)written < capacity);
     return text(buffer);
+}
+
+static bc_slice config(char *buffer, size_t capacity, unsigned fuel, unsigned deadline) {
+    return config_entry(buffer, capacity, "main", "evaluate", fuel, deadline);
 }
 
 static bc_event drive(bc_handle instance) {
@@ -152,6 +157,126 @@ static void staged_scalar(bc_slice policy, const bc_scalar_entry_api *entry, bc_
 }
 #endif
 
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION
+static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *entry, bc_slice legacy_run) {
+    bc_scalar_project_compile_session_api api = {0};
+    assert(bc_get_scalar_project_compile_session_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
+    assert(bc_get_scalar_project_compile_session_api_v1(1, sizeof(api)-1, &api) == BC_ABI_MISMATCH && !api.revision);
+    assert(bc_get_scalar_project_compile_session_api_v1(1, sizeof(api), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_project_compile_session_api_v1(1, sizeof(api), &api) == BC_OK && api.revision == 1);
+    assert(api.struct_size == sizeof(api) && api.max_source_files == 4 &&
+           api.max_file_bytes == 4096 && api.max_source_bytes == 16384 && !api.reserved);
+
+    static const char *const names[] = {"bridge", "score", "math", "other"};
+    static const char *const rules[] = {
+        "module bridge; import math as m; pub fn i32 convert(i32 n){return m::bump(n);}",
+        ("module score; import bridge as b; pub fn i32 points(i32 x){"
+         "let i32 local=x+0;if(local>=0){return b::convert(local);}else{return local-1;}}"),
+        "module math; pub fn i32 bump(i32 n){return n+1;}",
+        "module other; pub fn i32 scale(i32 n){return n*2;}",
+    };
+    uint8_t snapshots[4][4096];
+    bc_source rows[4];
+    for (unsigned i = 0; i < 4; ++i) {
+        memset(snapshots[i], ' ', sizeof(snapshots[i]));
+        memcpy(snapshots[i], rules[i], strlen(rules[i]));
+        rows[i] = (bc_source){text(names[i]), {snapshots[i], sizeof(snapshots[i])}};
+    }
+    char module[] = "score", function[] = "points", run_buffer[1024];
+    const bc_slice run = config_entry(run_buffer, sizeof(run_buffer), module, function, 256, 1000);
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_handle engine = 0, original = 0, instance = 0, program = 0;
+    assert(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic) == BC_OK);
+    assert(entry->compile(engine, text("module main; fn i32 evaluate(i32 x){return x;}"), &original, &diagnostic) == BC_OK);
+    assert(entry->instance_create(engine, original, 31, legacy_run, &instance, &diagnostic) == BC_OK);
+    uint64_t token = 0, busy = 0;
+    assert(api.begin(engine, rows, 5, text(module), text(function), &token, &diagnostic) == BC_RESOURCE_LIMIT && !token);
+    ++rows[2].source_utf8.len;
+    assert(api.begin(engine, rows, 4, text(module), text(function), &token, &diagnostic) == BC_RESOURCE_LIMIT && !token);
+    --rows[2].source_utf8.len;
+    assert(api.begin(engine, rows, 4, text(module), text(function), &token, &diagnostic) == BC_OK && token);
+    assert(api.begin(engine, rows, 4, text(module), text(function), &busy, &diagnostic) == BC_BUSY && !busy);
+    memset(snapshots, 0, sizeof(snapshots));
+    memset(module, 0, sizeof(module));
+    memset(function, 0, sizeof(function));
+
+    bc_compile_session_api byte_api = {0};
+    bc_scalar_compile_session_api single = {0};
+    assert(bc_get_compile_session_api_v1(1, sizeof(byte_api), &byte_api) == BC_OK);
+    assert(bc_get_scalar_compile_session_api_v1(1, sizeof(single), &single) == BC_OK);
+    assert(byte_api.cancel(engine, token) == BC_INVALID_HANDLE && single.cancel(engine, token) == BC_INVALID_HANDLE);
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    const bc_compile_step_work blank = {.struct_size = sizeof(bc_compile_step_work)};
+    unsigned first[BC_COMPILE_CLEANUP+1] = {0}, count[BC_COMPILE_CLEANUP+1] = {0};
+    for (unsigned step = 0; step < 48; ++step) {
+        bc_compile_step_work work = blank;
+        const uint32_t status = api.step(engine, token, &progress, &work, &diagnostic);
+        if (status != BC_OK) {
+            fprintf(stderr, "scalar project step %u phase %u status %u source %u byte %u %s\n",
+                    step, work.phase, status, diagnostic.source_index, diagnostic.byte_start, diagnostic.message);
+        }
+        assert(status == BC_OK && work.phase > 0 && work.phase < BC_COMPILE_CLEANUP);
+        assert(work.elapsed_ns < 1000000000 && work.heap_requests < 16 && work.heap_requested_bytes < 4194304);
+        if (!count[work.phase]++) first[work.phase] = step;
+        assert(progress.batches == step+1);
+        if (progress.kind == BC_COMPILE_READY) {program = progress.program; break;}
+        assert(progress.kind == BC_COMPILE_PENDING && !progress.program);
+        if (step == 0) {
+            assert(entry->compile(engine, text(rules[0]), &program, &diagnostic) == BC_BUSY && !program);
+            const bc_event event = drive(instance);
+            assert(event.kind == BC_DONE && event.return_i32 == 31 && bc_instance_destroy(instance) == BC_OK);
+        }
+    }
+    assert(program && count[BC_PROJECT_COMPILE_ELIGIBILITY] == 4 && count[BC_PROJECT_COMPILE_INDEX] == 4 &&
+           count[BC_PROJECT_COMPILE_IMPORTS] == 2 && count[BC_PROJECT_COMPILE_SOURCE_NAMES] == 4 &&
+           count[BC_PROJECT_COMPILE_ENTRY] == 1 && count[BC_COMPILE_INITIALIZE] == 1 && count[BC_COMPILE_BODY] >= 12 &&
+           count[BC_COMPILE_VERIFY] == 1 && count[BC_COMPILE_PUBLISH] == 1);
+    assert(api.cancel(engine, token) == BC_INVALID_HANDLE);
+    bc_scalar_entry_info info = {.struct_size = sizeof(info)};
+    assert(entry->entry_info(engine, program, &info, &diagnostic) == BC_OK && info.parameter_kind == BC_SCALAR_I32);
+    assert(entry->instance_create(engine, program, 9, legacy_run, &instance, &diagnostic) == BC_POLICY_ERROR && !instance);
+    assert(bc_instance_create(engine, program, (bc_slice){0}, run, &instance, &diagnostic) == BC_BAD_ARGUMENT && !instance);
+    const int32_t inputs[] = {9, -9, INT32_MAX};
+    for (unsigned i = 0; i < 3; ++i) {
+        assert(entry->instance_create(engine, program, inputs[i], run, &instance, &diagnostic) == BC_OK);
+        const bc_event event = drive(instance);
+        if (i < 2) assert(event.kind == BC_DONE && event.return_i32 == (i == 0 ? 10 : -10));
+        else assert(event.kind == BC_TRAP && event.trap_code == 6 && event.diagnostic.source_index == 2 &&
+                    event.diagnostic.byte_start == (uint32_t)(strchr(rules[2], '+')-rules[2]));
+        assert(bc_instance_destroy(instance) == BC_OK);
+    }
+
+    for (unsigned i = 0; i < 4; ++i) rows[i].source_utf8 = text(rules[i]);
+    for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
+        if (!count[phase]) continue;
+        assert(api.begin(engine, rows, 4, text("score"), text("points"), &token, &diagnostic) == BC_OK);
+        for (unsigned i = 0; i < first[phase]; ++i) {
+            bc_compile_step_work work = blank;
+            assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_OK && progress.kind == BC_COMPILE_PENDING);
+        }
+        assert(api.cancel(engine, token) == BC_OK && api.cancel(engine, token) == BC_INVALID_HANDLE);
+    }
+
+    const char *bad = "module math; pub fn i32 bump(i32 n){return missing;}";
+    rows[2].source_utf8 = text(bad);
+    assert(api.begin(engine, rows, 4, text("score"), text("points"), &token, &diagnostic) == BC_OK);
+    uint32_t status = BC_OK;
+    for (unsigned i = 0; i < 48 && status == BC_OK; ++i) {
+        bc_compile_step_work work = blank;
+        status = api.step(engine, token, &progress, &work, &diagnostic);
+    }
+    assert(status == BC_COMPILE_ERROR && progress.kind == BC_COMPILE_FAILED && !progress.program &&
+           diagnostic.source_index == 2 && diagnostic.byte_start == (uint32_t)(strstr(bad,"missing")-bad));
+    assert(api.cancel(engine, token) == BC_INVALID_HANDLE);
+    assert(entry->instance_create(engine, program, 12, run, &instance, &diagnostic) == BC_OK);
+    const bc_event kept = drive(instance);
+    assert(kept.kind == BC_DONE && kept.return_i32 == 13 && bc_instance_destroy(instance) == BC_OK);
+    assert(bc_program_release(engine, program) == BC_OK && bc_program_release(engine, original) == BC_OK &&
+           bc_engine_destroy(engine) == BC_OK);
+    puts("PASS staged scalar project: four owned sources, selected entry, helper spans, measurements, cancellation and rollback");
+}
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -246,6 +371,9 @@ int main(void) {
     assert(bc_engine_destroy(engine) == BC_OK && bc_engine_destroy(unrelated) == BC_OK);
 #ifdef BC_SCALAR_COMPILE_SESSION_REVISION
     staged_scalar(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000));
+#endif
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION
+    staged_scalar_project(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000));
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;

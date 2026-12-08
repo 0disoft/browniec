@@ -43,6 +43,22 @@ typedef struct bc_scalar_compile_session_api {
 BC_API uint32_t BC_CALL bc_get_scalar_compile_session_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_compile_session_api *out);
 
+#define BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION 1u
+typedef struct bc_scalar_project_compile_session_api {
+    uint32_t struct_size, revision, max_source_bytes, max_source_files, max_file_bytes, reserved;
+    uint32_t (BC_CALL *begin)(bc_handle engine, const bc_source *sources, uint32_t count,
+        bc_slice module, bc_slice function, uint64_t *session, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle engine, uint64_t session, bc_compile_progress *progress,
+        bc_compile_step_work *work, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *cancel)(bc_handle engine, uint64_t session);
+} bc_scalar_project_compile_session_api;
+
+/* Optional pure i32 project profile. Every source contains one public i32
+   function taking one i32. The host selects the entry and uses the ABI 2
+   scalar entry table to create instances of the resulting Program. */
+BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_project_compile_session_api *out);
+
 #ifdef __cplusplus
 }
 #endif

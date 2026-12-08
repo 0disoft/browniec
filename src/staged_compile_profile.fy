@@ -71,7 +71,16 @@ fn Result<usize,errors::Error> identifier(ref u8[] source,ref mut lexer::State t
     return lexer::next(source,token);
 }
 
-fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::State token){
+fn Result<usize,errors::Error> project_parameters(ref u8[] source,ref mut lexer::State token){
+    if(token.kind==41){return .ok(0);}
+    discard word(source,token,b"ref")?;
+    discard word(source,token,b"u8")?;
+    discard punctuation(source,token,91)?;
+    discard punctuation(source,token,93)?;
+    return word(source,token,b"data");
+}
+
+fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::State token,bool scalar){
     if(source.len>source_bytes()){return .err(errors::make(4,source_bytes()));}
     discard lexer::next(source,token)?;
     discard word(source,token,b"module")?;
@@ -90,13 +99,10 @@ fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::Stat
     discard identifier(source,token)?;
     discard punctuation(source,token,40)?;
     let bool input=token.kind!=41;
-    if(input){
-        discard word(source,token,b"ref")?;
-        discard word(source,token,b"u8")?;
-        discard punctuation(source,token,91)?;
-        discard punctuation(source,token,93)?;
-        discard word(source,token,b"data")?;
-    }
+    if(scalar){
+        discard word(source,token,b"i32")?;
+        discard identifier(source,token)?;
+    }else{discard project_parameters(source,token)?;}
     discard punctuation(source,token,41)?;
     discard punctuation(source,token,123)?;
     return .ok(input);
@@ -114,18 +120,27 @@ fn Result<usize,errors::Error> byte_input(ref u8[] source,ref mut lexer::State t
     return word(source,token,b"i32");
 }
 
-fn Result<usize,errors::Error> qualified_call(ref u8[] source,ref mut lexer::State token){
+fn Result<usize,errors::Error> qualified_call(ref u8[] source,ref mut lexer::State token,bool scalar){
     discard punctuation(source,token,58)?;
     discard punctuation(source,token,58)?;
     discard identifier(source,token)?;
     discard punctuation(source,token,40)?;
+    if(scalar){
+        if(token.kind==2){discard identifier(source,token)?;}
+        else{discard signed_literal(source,token)?;}
+    }
     return punctuation(source,token,41);
+}
+
+fn Result<usize,errors::Error> signed_literal(ref u8[] source,ref mut lexer::State token){
+    if(token.kind==45){discard punctuation(source,token,45)?;}
+    return literal(source,token);
 }
 
 // Revision 1 retains its single-return admission and diagnostic positions.
 pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
     var lexer::State token=lexer::empty();
-    let bool input=project_header(source,ref mut token)?;
+    let bool input=project_header(source,ref mut token,false)?;
     discard word(source,ref mut token,b"return")?;
     if(token.kind==2){
         let bool index=input && lexer::equal(source[token.begin..token.end],b"data");
@@ -133,7 +148,7 @@ pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
         if(index && token.kind==91){
             discard byte_input(source,ref mut token)?;
         }else{
-            discard qualified_call(source,ref mut token)?;
+            discard qualified_call(source,ref mut token,false)?;
         }
     }else{
         if(token.kind==45){discard punctuation(source,ref mut token,45)?;}
@@ -145,34 +160,35 @@ pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
     return .ok(input);
 }
 
-fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State token,bool input,bool allow_call){
+// Call modes: 0 disallows calls, 1 accepts byte-project nullary calls,
+// and 2 accepts scalar-project calls with one flat i32 operand.
+fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State token,bool input,u8 call){
     if(token.kind!=2){
-        if(token.kind==45){discard punctuation(source,token,45)?;}
-        discard literal(source,token)?;
+        discard signed_literal(source,token)?;
         return .ok(false);
     }
     let bool index=input && lexer::equal(source[token.begin..token.end],b"data");
     discard identifier(source,token)?;
     if(index && token.kind==91){
         discard byte_input(source,token)?;
-    }else if(allow_call && token.kind==58){
-        discard qualified_call(source,token)?;
+    }else if(call!=0 && token.kind==58){
+        discard qualified_call(source,token,call==2)?;
         return .ok(true);
     }
     return .ok(false);
 }
 
-fn Result<usize,errors::Error> rule_expression(ref u8[] source,ref mut lexer::State token,bool input,bool allow_call){
+fn Result<usize,errors::Error> rule_expression(ref u8[] source,ref mut lexer::State token,bool input,u8 allow_call){
     let bool call=rule_atom(source,token,input,allow_call)?;
     let u8 op=token.kind;
     if(!call && (op==43 || op==45 || op==42 || op==47)){
         discard punctuation(source,token,op)?;
-        discard rule_atom(source,token,input,false)?;
+        discard rule_atom(source,token,input,0)?;
     }
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State token,bool input,bool block,bool call){
+fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State token,bool input,bool block,u8 call){
     if(block){discard punctuation(source,token,123)?;}
     discard word(source,token,b"return")?;
     discard rule_expression(source,token,input,call)?;
@@ -186,9 +202,15 @@ fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State 
 // general expression, block, call-argument or capture recursion is admitted.
 pub fn Result<bool,errors::Error> admit_rule_file(ref u8[] source){
     var lexer::State token=lexer::empty();
-    let bool input=project_header(source,ref mut token)?;
-    discard rule_body(source,ref mut token,input,true)?;
+    let bool input=project_header(source,ref mut token,false)?;
+    discard rule_body(source,ref mut token,input,1)?;
     return .ok(input);
+}
+
+pub fn Result<usize,errors::Error> admit_scalar_project_file(ref u8[] source){
+    var lexer::State token=lexer::empty();
+    discard project_header(source,ref mut token,true)?;
+    return rule_body(source,ref mut token,false,2);
 }
 
 pub fn Result<usize,errors::Error> admit_eval_i32(ref u8[] source){
@@ -206,10 +228,10 @@ pub fn Result<usize,errors::Error> admit_eval_i32(ref u8[] source){
     discard identifier(source,ref mut token)?;
     discard punctuation(source,ref mut token,41)?;
     discard punctuation(source,ref mut token,123)?;
-    return rule_body(source,ref mut token,false,false);
+    return rule_body(source,ref mut token,false,0);
 }
 
-fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State token,bool input,bool call){
+fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State token,bool input,u8 call){
     var usize locals=0;
     while(at_word(source,token,b"let")){
         if(locals==8){return .err(errors::make(5,token.begin));}
@@ -217,18 +239,18 @@ fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State to
         discard word(source,token,b"i32")?;
         discard identifier(source,token)?;
         discard punctuation(source,token,61)?;
-        discard rule_expression(source,token,input,false)?;
+        discard rule_expression(source,token,input,0)?;
         discard punctuation(source,token,59)?;
         locals+=1;
     }
     if(at_word(source,token,b"if")){
         discard word(source,token,b"if")?;
         discard punctuation(source,token,40)?;
-        discard rule_atom(source,token,input,false)?;
+        discard rule_atom(source,token,input,0)?;
         let u8 op=token.kind;
         if(op!=60 && op!=62 && (op<128 || op>131)){return .err(errors::make(5,token.begin));}
         discard punctuation(source,token,op)?;
-        discard rule_atom(source,token,input,false)?;
+        discard rule_atom(source,token,input,0)?;
         discard punctuation(source,token,41)?;
         discard rule_return(source,token,input,true,call)?;
         discard word(source,token,b"else")?;

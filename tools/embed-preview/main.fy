@@ -16,6 +16,7 @@ import host_exchange as host;
 import staged_compile_profile as staged_profile;
 import compiler as compiler;
 import ir as ir;
+import value_ir as value_ir;
 import std::bytes as bytes;
 
 unsafe extern C fn void bc_embed_binding(u32 id);
@@ -312,6 +313,16 @@ fn Result<bool,engine::Error> lower_scalar_session(ref mut ir::Program unit,ref 
     return engine::lower_staged_eval_i32(unit,work,data,deadline,remaining);
 }
 
+fn Result<engine::StagedProjectEval,engine::Error> index_scalar_project(ref mut engine::Engine owner,
+    ref engine::ProjectPreparation prepared,sources::Snapshot snapshot,ptr u8 module_name,usize module_len,
+    ptr u8 function,usize function_len){
+    let ref u8[] scope=unsafe{byte_slice::from_raw_parts(ref module_len,module_name,module_len)};
+    let ref u8[] name=unsafe{byte_slice::from_raw_parts(ref function_len,function,function_len)};
+    return engine::index_staged_scalar_project(owner,prepared,snapshot,scope,name);
+}
+
+fn usize drop_scalar_project(engine::StagedProjectEval work){return 0;}
+
 // Retain only the generated bindings. The DLL never invokes this root driver.
 fn i32 main(){
     engine::retain_native_bindings();
@@ -376,7 +387,41 @@ fn i32 main(){
                     var engine::ProjectPreparation state=v;
                     unsafe{bc_embed_binding(30)};discard engine::project_preparation_work(ref state,ref snapshot);
                     unsafe{bc_embed_binding(31)};discard engine::advance_preview_project(ref mut state,ref snapshot);
-                    unsafe{bc_embed_binding(32)};discard lower_project(ref mut owner,ref state,snapshot,source,1,source,1);
+                    if(source!=null){
+                        unsafe{bc_embed_binding(32)};discard lower_project(ref mut owner,ref state,snapshot,source,1,source,1);
+                        return 0;
+                    }
+                    unsafe{bc_embed_binding(41)};discard engine::advance_scalar_project(ref mut state,ref snapshot);
+                    unsafe{bc_embed_binding(42)};
+                    switch(index_scalar_project(ref mut owner,ref state,snapshot,source,1,source,1)){
+                        case .ok(candidate):{
+                            unsafe{bc_embed_binding(48)};let value_ir::Program unit=engine::empty_eval_unit();
+                            let ref modules::Index index=engine::staged_project_index(ref candidate);
+                            let usize selected=engine::staged_project_symbol(ref candidate);
+                            let usize deadline=engine::staged_project_deadline(ref candidate);
+                            var ir::Program code=unit.body;
+                            var usize fuel=0;
+                            unsafe{bc_embed_binding(47)};
+                            switch(engine::prepare_staged_scalar_project(ref candidate,ref mut code,ref mut fuel)){
+                                case .ok(prepared):{
+                                    var compiler::EvalBody body=prepared;
+                                    unsafe{bc_embed_binding(43)};discard engine::lower_staged_scalar_project(index,
+                                        ref mut code,ref mut body,deadline,ref mut fuel);
+                                    unsafe{bc_embed_binding(44)};
+                                    switch(engine::verify_staged_scalar_project(ref owner,index,ref unit,deadline,ref mut fuel)){
+                                        case .ok(proof):{
+                                            unsafe{bc_embed_binding(45)};discard engine::publish_staged_scalar_project(ref mut owner,
+                                                index,selected,ref unit,proof,deadline,ref mut fuel);
+                                        }
+                                        case .err(_):{}
+                                    };
+                                }
+                                case .err(_):{}
+                            };
+                            unsafe{bc_embed_binding(46)};discard drop_scalar_project(candidate);
+                        }
+                        case .err(_):{}
+                    };
                 }
                 case .err(_):{unsafe{bc_embed_binding(33)};discard drop_project_snapshot(snapshot);}
             };

@@ -262,3 +262,227 @@ uint32_t BC_CALL bc_get_scalar_compile_session_api_v1(uint32_t revision,uint32_t
     return local_scalar_session_api(out);
 #endif
 }
+
+typedef __typeof__(P42((bc_engine *)NULL,NULL,((preview_preparation *)NULL)->snapshot,NULL,0,NULL,0).p_0)
+    staged_project_eval;
+
+typedef struct preview_scalar_project {
+    staged_project_eval candidate;
+    __typeof__(P48()) unit;
+    __typeof__(P47((const staged_project_eval *)NULL,NULL,NULL).p_0) body;
+    __typeof__(P39((const bc_engine *)NULL,NULL,0,0,NULL).p_0) proof;
+    size_t charge, fuel;
+    uint32_t phase;
+} preview_scalar_project;
+
+static uint32_t BC_CALL scalar_project_begin(bc_handle engine,const bc_source *rows,uint32_t count,
+    bc_slice module,bc_slice function,uint64_t *token,bc_diagnostic *diagnostic){
+    return begin_session(engine,rows,count,module,function,token,diagnostic,SESSION_SCALAR_PROJECT);
+}
+
+static uint32_t enter_scalar_project(bc_handle engine,uint64_t token,bc_abi_registry_admission *admission,
+    preview_engine **owner){
+    uint32_t status=enter_session(engine,token,admission,owner);
+    if(status==BC_OK && !staged_scalar_project((*owner)->staged_mode)){
+        leave_preview(admission);
+        return BC_INVALID_HANDLE;
+    }
+    return status;
+}
+
+static void discard_scalar_project(preview_engine *owner){
+    if(owner->staged_mode==STAGED_SCALAR_PROJECT){
+        if(owner->staged_preparation){discard_preparation(owner);}
+    }else{
+        preview_scalar_project *work=owner->staged_scalar_project;
+        P46(work->candidate);
+        free_control(owner,work,work->charge);
+        owner->staged_scalar_project=NULL;
+    }
+    clear_session(owner);
+}
+
+static uint32_t BC_CALL scalar_project_cancel(bc_handle engine,uint64_t token){
+    if(!token){return BC_BAD_ARGUMENT;}
+    bc_abi_registry_admission admission;
+    preview_engine *owner;
+    uint32_t status=enter_scalar_project(engine,token,&admission,&owner);
+    if(status==BC_OK){
+        preview_child *candidate=owner->staged_program;
+        discard_scalar_project(owner);
+        free_program(candidate);
+        leave_preview(&admission);
+    }
+    return status;
+}
+
+static uint32_t prepare_scalar_project(preview_engine *owner,bc_compile_step_work *work,staged_scalar_error *failure){
+    preview_preparation *prepared=owner->staged_preparation;
+    const __typeof__(P30(&prepared->state,&prepared->snapshot)) report=P30(&prepared->state,&prepared->snapshot);
+    work->phase=report.f_0;
+    work->metadata_bound=(uint32_t)report.f_1;
+    work->preparation_read_bytes_bound=(uint32_t)report.f_2;
+    work->preparation_copy_bytes_bound=(uint32_t)report.f_3;
+    if(work->phase!=BC_PROJECT_COMPILE_ENTRY){
+        const __typeof__(P41(&prepared->state,&prepared->snapshot)) advanced=P41(&prepared->state,&prepared->snapshot);
+        if(advanced.tag==FY_RESULT_OK){return BC_OK;}
+        *failure=advanced.p_1;
+        return preview_status(failure->f_0);
+    }
+    const size_t bytes=prepared->charge-sizeof(*prepared);
+    /* The scalar profile prepares the signatures in a separate call. */
+    work->metadata_bound=0;
+    work->preparation_read_bytes_bound=0;
+    uint32_t status;
+    preview_scalar_project *next=allocate_control(owner,sizeof(*next),false,&status);
+    if(!next){return status;}
+    /* The called Fairy function consumes the snapshot even on failure. Its
+       charge stays held across the transition to the indexed candidate. */
+    owner->staged_preparation=NULL;
+    refund_control(owner,sizeof(*prepared));
+    next->charge=sizeof(*next)+bytes;
+    const bc_slice module=owner->staged_program->program.module,function=owner->staged_program->program.function;
+    const __typeof__(P42(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,function.data,function.len))
+        indexed=P42(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,function.data,function.len);
+    preview_free(prepared);
+    if(indexed.tag!=FY_RESULT_OK){
+        *failure=indexed.p_1;
+        free_control(owner,next,next->charge);
+        return preview_status(failure->f_0);
+    }
+    next->candidate=indexed.p_0;
+    work->bridge_copied_bytes+=sizeof(next->candidate);
+    next->phase=BC_COMPILE_INITIALIZE;
+    owner->staged_scalar_project=next;
+    owner->staged_mode=STAGED_SCALAR_PROJECT_BODY;
+    return BC_OK;
+}
+
+static uint32_t initialize_scalar_project(preview_scalar_project *pending,bc_compile_step_work *work,
+    staged_scalar_error *failure){
+    pending->unit=P48();
+    work->bridge_copied_bytes+=sizeof(pending->unit);
+    const __typeof__(P47(&pending->candidate,&pending->unit.f_0,&pending->fuel)) prepared=
+        P47(&pending->candidate,&pending->unit.f_0,&pending->fuel);
+    if(prepared.tag!=FY_RESULT_OK){*failure=prepared.p_1;return preview_status(failure->f_0);}
+    pending->body=prepared.p_0;
+    work->bridge_copied_bytes+=sizeof(pending->body);
+    pending->phase=BC_COMPILE_BODY;
+    return BC_OK;
+}
+
+static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_work *work,
+    uintptr_t *published,staged_scalar_error *failure){
+    if(owner->staged_mode==STAGED_SCALAR_PROJECT){return prepare_scalar_project(owner,work,failure);}
+    preview_scalar_project *pending=owner->staged_scalar_project;
+    staged_project_eval *candidate=&pending->candidate;
+    const uintptr_t deadline=candidate->f_2;
+    uintptr_t *fuel=&pending->fuel;
+    work->phase=pending->phase;
+    if(work->phase==BC_COMPILE_INITIALIZE){return initialize_scalar_project(pending,work,failure);}
+    if(work->phase==BC_COMPILE_BODY){
+        __typeof__(P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel)) advanced=
+            P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel);
+        if(advanced.tag!=FY_RESULT_OK){*failure=advanced.p_1;}
+        else{
+            if(advanced.p_0){pending->phase=BC_COMPILE_VERIFY;}
+            return BC_OK;
+        }
+    }else if(work->phase==BC_COMPILE_VERIFY){
+        __typeof__(P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel)) verified=
+            P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel);
+        if(verified.tag!=FY_RESULT_OK){*failure=verified.p_1;}
+        else{
+            pending->proof=verified.p_0;
+            work->bridge_copied_bytes+=sizeof(pending->proof);
+            pending->phase=BC_COMPILE_PUBLISH;
+            return BC_OK;
+        }
+    }else{
+        __typeof__(P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel)) sealed=
+            P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel);
+        if(sealed.tag!=FY_RESULT_OK){*failure=sealed.p_1;}
+        else{
+            *published=sealed.p_0;
+            if(!*published){preview_invariant();}
+            return BC_OK;
+        }
+    }
+    return preview_status(failure->f_0);
+}
+
+static uint32_t BC_CALL scalar_project_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+    bc_compile_step_work *out,bc_diagnostic *diagnostic){
+    if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
+    if(!token || !progress || progress->struct_size!=sizeof(*progress) || !out || out->struct_size!=sizeof(*out)){
+        return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
+    }
+    bc_abi_registry_admission admission;
+    preview_engine *owner;
+    uint32_t status=enter_scalar_project(engine,token,&admission,&owner);
+    if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
+    const size_t count=owner->staged_source_count;
+    bc_source rows[SCALAR_PROJECT_SOURCE_LIMIT]={0};
+    for(size_t row=0;row<count;++row){rows[row].source_utf8.len=owner->staged_source_sizes[row];}
+    bc_compile_step_work work={.struct_size=sizeof(work)};
+    bc_compile_progress next={.struct_size=sizeof(next),.kind=BC_COMPILE_PENDING,
+        .batches=++owner->staged_preparation_batches};
+    const uint64_t start=bc_sdk_compile_clock();
+    bc_sdk_compile_measure(&work);
+    staged_scalar_error failure={0};
+    uintptr_t published=0;
+    status=advance_scalar_project(owner,&work,&published,&failure);
+    size_t index=SIZE_MAX,from=0,to=0;
+    if(status!=BC_OK || published){
+        preview_child *program=owner->staged_program;
+        discard_scalar_project(owner);
+        if(status==BC_OK){
+            program->id=published;
+            program->program.scalar_entry=true;
+            program->program.capabilities=(bc_slice){no_capabilities,sizeof(no_capabilities)-1};
+            status=bc_abi_registry_insert(&admission,PROGRAM_HANDLE,(uintptr_t)program,&next.program);
+            if(status==BC_OK){++owner->children;}
+            else if(P7(&owner->engine,program->id).tag!=FY_RESULT_OK){preview_invariant();}
+        }else if(failure.f_0){
+            index=failure.f_1.f_1.f_0;from=failure.f_1.f_1.f_1;to=failure.f_1.f_1.f_2;
+        }
+        next.kind=status==BC_OK?BC_COMPILE_READY:BC_COMPILE_FAILED;
+        if(status!=BC_OK){free_program(program);}
+    }
+    finish_measurement(&work,start);
+    *progress=next;
+    *out=work;
+    leave_preview(&admission);
+    return compile_diagnostic(diagnostic,status,rows,count,index,from,to);
+}
+
+static uint32_t BC_CALL local_scalar_project_api(bc_scalar_project_compile_session_api *out){
+    *out=(bc_scalar_project_compile_session_api){.struct_size=sizeof(*out),
+        .revision=BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION,.max_source_bytes=(uint32_t)P27(),
+        .max_source_files=SCALAR_PROJECT_SOURCE_LIMIT,.max_file_bytes=(uint32_t)P25(),
+        .begin=scalar_project_begin,.step=scalar_project_step,.cancel=scalar_project_cancel};
+    return BC_OK;
+}
+
+#ifdef _WIN32
+__declspec(dllexport) uint32_t BC_CALL bc_private_scalar_project_compile_session_owner_v1(bc_scalar_project_compile_session_api *out){
+    return local_scalar_project_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_scalar_project_compile_session_api_v1")
+#endif
+
+uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v1(uint32_t revision,uint32_t capacity,
+    bc_scalar_project_compile_session_api *out){
+    if(revision!=BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_scalar_project_compile_session_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_scalar_project_compile_session_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_scalar_project_api(out);
+#endif
+}

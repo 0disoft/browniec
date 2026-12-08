@@ -4950,7 +4950,7 @@ pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Pr
 
 pub struct EvalBody {
     functions::Table signatures; locals::Table table; lexer::State cursor;
-    bool terminal;
+    usize function; bool terminal; bool needs_bind;
 }
 
 // The staged profile admits one scalar function and flat expressions before
@@ -4962,22 +4962,63 @@ pub fn Result<EvalBody,errors::Error> begin_eval_body(ref u8[] source,ref mut ir
     if(signatures.count!=1){return .err(errors::make(5,0));}
     let literal_collection::Index literals=literal_collection::empty();
     discard prepare_lowering(source,false,false,false,ref literals,ref mut signatures,p,0,deadline)?;
-    discard metadata_budget::prepay(fuel,signatures.bodies[0])?;
+    var EvalBody body=new_eval_body(signatures);
+    discard bind_eval_body(source,p,ref mut body,fuel)?;
+    return .ok(body);
+}
+
+pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::Index index,usize selected,
+    ref mut ir::Program p,usize deadline,ref mut usize fuel){
+    var module_source::State work=module_source::begin(false);
+    switch(module_source::finish_metered(index,ref mut work,deadline,fuel)){
+        case .ok(_):{}case .err(e):{return .err(e.code);}
+    };
+    let ref u8[] source=collecting::source(index);
+    let functions::Table signatures=signature_scan::scan_indexed_metered(source,ref work.context.result.context,
+        index,selected,false,false,deadline,fuel)?;
+    var usize f=0;
+    while(f<signatures.count){
+        let usize parameter=f*8;
+        if(signatures.arities[f]!=1 || signatures.param_types[parameter]!=1 || signatures.param_lengths[parameter]!=0 ||
+           signatures.param_records[parameter]!=0 || signatures.param_slices[parameter] ||
+           signatures.return_types[f]!=1 || signatures.return_lengths[f]!=0 || signatures.return_records[f]!=0 ||
+           signatures.return_slice_elements[f]!=0){return .err(errors::make(3,signatures.begins[f]));}
+        f+=1;
+    }
+    // Eligibility excluded aggregate declarations and values. Seed only the
+    // scalar IR header, avoiding the general record/aggregate scratch frame.
+    seed_lowering_types(ref signatures,p,false,false);
+    return .ok(new_eval_body(signatures));
+}
+
+fn EvalBody new_eval_body(functions::Table signatures){
+    return EvalBody{.signatures=signatures,.table=locals::empty(),.cursor=lexer::empty(),.function=0,
+        .terminal=false,.needs_bind=true};
+}
+
+fn Result<usize,errors::Error> bind_eval_body(ref u8[] source,ref mut ir::Program p,ref mut EvalBody body,ref mut usize fuel){
+    let usize f=body.function;
+    let ref functions::Table signatures=ref body.signatures;
+    discard metadata_budget::prepay(fuel,signatures.bodies[f])?;
     var locals::Table table=locals::empty();
-    discard bind_body(ref signatures,0,p,ref mut table)?;
-    var lexer::State cursor=source_context::state(source,ref signatures.context,signatures.bodies[0])?;
+    discard bind_body(signatures,f,p,ref mut table)?;
+    var lexer::State cursor=source_context::state(source,ref signatures.context,signatures.bodies[f])?;
     discard lexer::next(source,ref mut cursor)?;
-    return .ok(EvalBody{.signatures=signatures,.table=table,.cursor=cursor,.terminal=false});
+    body.table=table;body.cursor=cursor;body.terminal=false;body.needs_bind=false;
+    return .ok(0);
 }
 
 pub fn Result<bool,errors::Error> advance_eval_body(ref u8[] source,ref mut ir::Program p,
     ref mut EvalBody body,usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    if(body.needs_bind){discard bind_eval_body(source,p,body,fuel)?;return .ok(false);}
+    let usize f=body.function;
     var locals::Table table=body.table;
     var lexer::State cursor=body.cursor;
     let bool terminal=body.terminal;
     if(cursor.kind==125){
-        discard finish_body(ref body.signatures,0,p,ref mut table,ref cursor,terminal)?;
+        discard finish_body(ref body.signatures,f,p,ref mut table,ref cursor,terminal)?;
+        if(f+1<body.signatures.count){body.function=f+1;body.needs_bind=true;return .ok(false);}
         var usize active=16;
         discard finish_lowering(p,ref body.signatures,false,ref mut active)?;
         return .ok(true);
@@ -4985,7 +5026,7 @@ pub fn Result<bool,errors::Error> advance_eval_body(ref u8[] source,ref mut ir::
     if(terminal || cursor.kind==0){return .err(errors::make(2,cursor.begin));}
     discard metadata_budget::prepay(fuel,cursor.begin)?;
     var loops::State flow=loops::empty();
-    let u8 result=record_results::context(p,0);
+    let u8 result=record_results::context(p,f);
     let bool done=control(source,ref mut cursor,p,ref mut table,ref body.signatures,
         result,0,0,ref mut flow,deadline,fuel)?;
     body.table=table;body.cursor=cursor;body.terminal=done;

@@ -589,6 +589,14 @@ pub fn ProjectPreparationWork project_preparation_work(ref ProjectPreparation p,
 }
 
 pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
+    return advance_project_preparation(p,snapshot,false);
+}
+
+pub fn Result<usize,Error> advance_scalar_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
+    return advance_project_preparation(p,snapshot,true);
+}
+
+fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,bool scalar){
     if(clock::expired(p.deadline)){return .err(compile_timeout());}
     if(p.checked<sources::count(snapshot)){
         let sources::Span whole=switch(sources::whole(snapshot,p.checked)){
@@ -597,7 +605,10 @@ pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,
         let ref u8[] source=switch(sources::view(snapshot,whole)){
             case .ok(v):{v}case .err(_):{return .err(error(7));}
         };
-        switch(staged_profile::admit_rule_file(source)){
+        let Result<usize,errors::Error> admitted=if(scalar){staged_profile::admit_scalar_project_file(source)}else{
+            switch(staged_profile::admit_rule_file(source)){case .ok(_):{.ok(0)}case .err(e):{.err(e)}}
+        };
+        switch(admitted){
             case .ok(_):{}case .err(e):{return .err(project_profile_error(e,p.checked,source.len));}
         };
         p.checked+=1;
@@ -1029,12 +1040,77 @@ fn Result<usize,Error> admit_eval_work(ref mut Engine e){
     return record_value_peak(e,work);
 }
 
-fn value_ir::Program empty_eval_unit(){
+pub fn value_ir::Program empty_eval_unit(){
     return value_ir::Program{.body=ir::empty(),.catalog=value_properties::empty(),
         .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
 }
 
 pub struct StagedEval { value_ir::Program unit; compiler::EvalBody body; usize fuel; usize deadline; }
+
+pub resource StagedProjectEval { modules::Index index; usize selected; usize deadline; cleanup {} }
+pub fn ref modules::Index staged_project_index(ref StagedProjectEval candidate){return ref candidate.index;}
+pub fn usize staged_project_symbol(ref StagedProjectEval candidate){return candidate.selected;}
+pub fn usize staged_project_deadline(ref StagedProjectEval candidate){return candidate.deadline;}
+
+pub fn Result<StagedProjectEval,Error> index_staged_scalar_project(ref mut Engine e,ref ProjectPreparation prepared,
+    sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name){
+    if(project_preparation_work(prepared,ref snapshot).phase!=5){return .err(error(7));}
+    let usize deadline=prepared.deadline;
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    discard admit_eval_work(e)?;
+    var modules::Index index=switch(modules::seal_project_scan(snapshot,ref prepared.scan)){
+        case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
+    };
+    let usize available=modules::compile_fuel(ref index);
+    let usize selected=switch(modules::bind_entry(ref mut index,module_name,function_name,deadline,available)){
+        case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
+    };
+    return .ok(StagedProjectEval{.index=index,.selected=selected,.deadline=deadline});
+}
+
+pub fn Result<compiler::EvalBody,Error> prepare_staged_scalar_project(ref StagedProjectEval candidate,
+    ref mut ir::Program unit,ref mut usize fuel){
+    if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
+    let ref modules::Index index=ref candidate.index;
+    *fuel=modules::compile_fuel(index);
+    return switch(compiler::begin_indexed_eval_body(index,candidate.selected,unit,candidate.deadline,fuel)){
+        case .ok(v):{.ok(v)}case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<bool,Error> lower_staged_scalar_project(ref modules::Index index,ref mut ir::Program unit,
+    ref mut compiler::EvalBody body,usize deadline,ref mut usize fuel){
+    return switch(compiler::advance_eval_body(sources::payload(modules::snapshot(index)),unit,body,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project(ref Engine e,ref modules::Index index,
+    ref value_ir::Program unit,usize deadline,ref mut usize fuel){
+    discard check_value_image(e,unit,deadline,fuel)?;
+    return switch(value_programs::prove_eval_i32(unit,deadline,fuel)){
+        case .ok(proof):{.ok(proof)}case .err(reason):{.err(project_eval_error(index,reason.code))}
+    };
+}
+
+pub fn Result<usize,Error> publish_staged_scalar_project(ref mut Engine e,ref modules::Index index,usize selected,
+    ref value_ir::Program unit,value_programs::EvalProof proof,usize deadline,ref mut usize fuel){
+    let EntryBinding entry=switch(bind_symbol(index,selected)){
+        case .ok(v):{v}case .err(status):{return .err(error(status));}
+    };
+    let usize publication=preflight_value_publication(e,deadline)?;
+    let value_programs::Program retained=switch(value_programs::retain_proved_eval_i32(unit,proof,deadline,publication,fuel)){
+        case .ok(v):{v}case .err(reason):{return .err(project_eval_error(index,reason.code));}
+    };
+    return publish_values(e,retained,deadline,entry);
+}
+
+fn Error project_eval_error(ref modules::Index index,errors::Error cause){
+    if(cause.kind==errors::deadline_kind()){return compile_timeout();}
+    let Error classified=value_source_error(cause);
+    return Error{.status=classified.status,.diagnostic=if(cause.location!=0){classified.diagnostic}
+        else{diagnostics::map_unscoped(modules::snapshot(index),cause)}};
+}
 
 pub fn Result<StagedEval,Error> index_staged_eval_i32(ref mut Engine e,ref u8[] source,usize deadline){
     if(clock::expired(deadline)){return .err(compile_timeout());}

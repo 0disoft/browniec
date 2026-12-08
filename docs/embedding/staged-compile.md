@@ -176,3 +176,34 @@ token and releases its reservations. Existing Instances can run between
 steps. Use `bc_scalar_entry_api::entry_info` and `instance_create` with the
 new Program, and use the ordinary ABI 2 functions to step Instances or
 release the Program. The synchronous scalar `compile` retains its grammar.
+## Scalar projects
+
+Use `bc_get_scalar_project_compile_session_api_v1` from
+`brownie_scalar_entry.h` to compile a pure `i32` rule split across modules.
+Pass up to four named sources, with at most 4,096 bytes per file and 16,384
+bytes total, and select a `module::function` by passing the two names.
+The SDK snapshots the source and entry names at `begin`. The run configuration
+must name the same entry and declare no capabilities. Use the existing scalar
+entry API for typed instance creation and the ordinary ABI 2 lifecycle for
+programs, instances, stepping and cancellation.
+
+Each source declares one module and one public `fn i32` taking exactly one
+`i32` argument. A file can import one other module under an alias. Module
+names and aliases are single identifiers. The body
+accepts up to eight immutable `i32` locals, flat arithmetic and a return or a
+flat `if`/`else` with terminal returns. A terminal return may call an imported
+function with one integer literal, parameter or local as its argument.
+
+Eligibility and indexing visit one file at a time. Import and name checks
+advance by row. Entry binding and signature initialization use separate calls.
+Body calls bind parameters, lower one statement, or seal one
+function. The final calls independently verify and then publish the Program.
+`bc_compile_step_work` uses the same units as the measured byte project API.
+The scalar entry and signature stages report heap work, bridge copies and
+elapsed time. These measurements are observations. The preparation bound
+fields are zero for those stages.
+
+Compilation shares the Engine's pending slot with the earlier APIs. Existing
+instances can still run while a candidate is pending. A failed or cancelled
+candidate does not publish a handle. Located diagnostics use the caller's
+source order and byte offsets within the corresponding file.

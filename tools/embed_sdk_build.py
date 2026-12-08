@@ -41,7 +41,7 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
 def preview_bindings(source: str) -> str:
     markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
                          r'goto (fy_b_\d+);', source)
-    if sorted(int(number) for number, _ in markers) != list(range(1, 41)):
+    if sorted(int(number) for number, _ in markers) != list(range(1, 49)):
         raise RuntimeError('Unrecognized scalar preview transport')
     # Block labels repeat across functions. All markers must be in the same
     # owner, but branch targets can be emitted out of marker order.

@@ -44,7 +44,8 @@ typedef struct preview_preparation {
     size_t charge;
 } preview_preparation;
 
-enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED};
+enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED, SESSION_SCALAR_PROJECT};
+enum {SCALAR_PROJECT_SOURCE_LIMIT=4};
 
 static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,size_t count,size_t total,
                                   size_t *index,size_t *start,size_t *end){
@@ -82,7 +83,8 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
     const size_t file_limit=P25(), total_limit=profile!=SESSION_SOURCE?P27():file_limit;
     if(!token || !rows || !count || !module.data || !module.len || !function.data || !function.len){
         status=BC_BAD_ARGUMENT;
-    }else if(count>PREVIEW_SOURCE_LIMIT || module.len>128 || function.len>64){status=BC_RESOURCE_LIMIT;}
+    }else if(count>(profile==SESSION_SCALAR_PROJECT?SCALAR_PROJECT_SOURCE_LIMIT:PREVIEW_SOURCE_LIMIT) ||
+             module.len>128 || function.len>64){status=BC_RESOURCE_LIMIT;}
     size_t total=0;
     for(size_t i=0;status==BC_OK && i<count;++i){
         const bc_source row=rows[i];
@@ -101,7 +103,7 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
         else{
             preview_child *program=new_program(owner,module,function,&status);
             if(program){
-                if(profile==SESSION_DEFERRED){
+                if(profile==SESSION_DEFERRED || profile==SESSION_SCALAR_PROJECT){
                     status=begin_preparation(owner,rows,count,total,&index,&start,&end);
                 }else{
                     __typeof__(P21(&owner->engine,rows)) started=profile==SESSION_PROJECT?
@@ -118,7 +120,8 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
                 if(status==BC_OK){
                     owner->staged_program=program;
                     owner->staged_token=identity;
-                    owner->staged_mode=profile==SESSION_DEFERRED?STAGED_DEFERRED:STAGED_IMMEDIATE;
+                    owner->staged_mode=profile==SESSION_SCALAR_PROJECT?STAGED_SCALAR_PROJECT:
+                        profile==SESSION_DEFERRED?STAGED_DEFERRED:STAGED_IMMEDIATE;
                     owner->staged_source_count=(uint8_t)count;
                     for(size_t i=0;i<count;++i){owner->staged_source_sizes[i]=(uint16_t)rows[i].source_utf8.len;}
                     *token=identity;
@@ -204,7 +207,8 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
-    if(owner->staged_mode==STAGED_SCALAR || (owner->staged_mode==STAGED_DEFERRED)!=(work!=NULL)){
+    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) ||
+       (owner->staged_mode==STAGED_DEFERRED)!=(work!=NULL)){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,SIZE_MAX,0,0);
     }
@@ -284,7 +288,9 @@ static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return status;}
-    if(owner->staged_mode==STAGED_SCALAR){leave_preview(&admission);return BC_INVALID_HANDLE;}
+    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode)){
+        leave_preview(&admission);return BC_INVALID_HANDLE;
+    }
     preview_child *program=owner->staged_program;
     if(owner->staged_preparation){
         discard_preparation(owner);

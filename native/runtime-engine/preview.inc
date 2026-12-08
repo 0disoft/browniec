@@ -28,7 +28,8 @@
 #endif
 
 enum {PREVIEW_SOURCE_LIMIT=16};
-enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR};
+enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY};
+static bool staged_scalar_project(unsigned mode){return mode==STAGED_SCALAR_PROJECT || mode==STAGED_SCALAR_PROJECT_BODY;}
 typedef struct preview_engine {
     bc_engine engine;
     size_t children;
@@ -40,6 +41,7 @@ typedef struct preview_engine {
     union {
         struct preview_preparation *staged_preparation;
         struct preview_scalar_compile *staged_scalar;
+        struct preview_scalar_project *staged_scalar_project;
     };
     uint64_t staged_preparation_batches;
     uint8_t staged_mode;
@@ -338,7 +340,7 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,index,0,0);
     }
-    if(owner->staged_mode==STAGED_SCALAR || owner->staged_preparation){
+    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) || owner->staged_preparation){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_BUSY,NULL,0,index,0,0);
     }
