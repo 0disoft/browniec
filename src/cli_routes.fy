@@ -8,18 +8,28 @@ pub enum Route {
     Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
     Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
+pub enum Isolation { None; ConfiguredProject; ProjectReplay; }
+
+pub fn ref u8[] isolation_name(Isolation profile){
+    switch(profile){
+        case .None:{return b"";}
+        case .ConfiguredProject:{return b"configured-project";}
+        case .ProjectReplay:{return b"configured-project-replay";}
+    };
+    return b"";
+}
 
 // All options are already parsed. A route decision does not open files or
 // resolve grants. Those checks belong to the selected execution path.
 pub struct Request {
     render::Format format;
-    bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool interactive;
+    bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool replay_isolation; bool interactive;
     bool fuel; bool expanded; bool wide; bool entry_input; bool source_manifest; bool effective_config;
     bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
 }
 
 pub fn Request request(){
-    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.interactive=false,
+    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.replay_isolation=false,.interactive=false,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
 }
@@ -53,9 +63,14 @@ pub fn u8 rejection_kind(Rejection reason){
 pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool configuring=r.policy || r.run_file;
     let bool host=r.catalog || r.replies || r.adapter;
-    if(r.common_isolation){
-        if(!r.run || !r.project || !r.input || !valid_configuration(r) || host || r.evaluate ||
+    let bool replay=r.replay_isolation;
+    let bool pure=r.common_isolation;
+    if(replay || pure){
+        if(!r.run || !r.project || !valid_configuration(r) || r.evaluate ||
            r.isolated || r.interactive || r.entry_input || r.source_manifest || r.effective_config || r.expanded || r.wide){
+            return .err(.CommonIsolationOptions);
+        }
+        if(pure && (!r.input || host || replay) || replay && (!valid_host(r) || !r.replies)){
             return .err(.CommonIsolationOptions);
         }
         return .ok(.BrokeredProject);
@@ -145,11 +160,11 @@ pub struct Capabilities {
     bool ordinary_source_input; bool ordinary_project_input; bool configured_project_input;
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
-    bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project;
+    bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project; bool isolated_project_replay;
 }
 
 pub fn bool interactive_available(bool windows){
-    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.interactive=true,
+    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.replay_isolation=false,.interactive=true,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
     return select(windows,ref r).is_ok;
@@ -175,6 +190,13 @@ pub fn Capabilities capabilities(bool windows){
     r.common_isolation=true;
     let bool common_project=select(windows,ref r).is_ok;
     r.common_isolation=false;
+    r.replay_isolation=true;
+    r.catalog=true;
+    r.replies=true;
+    let bool isolated_replay=select(windows,ref r).is_ok;
+    r.replay_isolation=false;
+    r.catalog=false;
+    r.replies=false;
     r.output=true;
     let bool output=select(windows,ref r).is_ok;
     r.output=false;
@@ -197,5 +219,5 @@ pub fn Capabilities capabilities(bool windows){
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,
         .isolated_project_adapter=isolated_adapter,
         .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project,
-        .common_isolated_project=common_project};
+        .common_isolated_project=common_project,.isolated_project_replay=isolated_replay};
 }

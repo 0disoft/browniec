@@ -130,7 +130,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     var render::Format format = .Text;
     var bool fuel_seen = false;
     var bool isolated = false;
-    var bool common_isolation = false;
+    var routes::Isolation isolation_profile = .None;
     var bool interactive = false;
     var usize timeout_ms = 0;
     var bool expanded_project = false;
@@ -214,14 +214,15 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
             if (fuel > meter::cli_limit()) { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             fuel_seen = true;
         } else if (!isolated && lexer::equal(view[..length], b"--isolated")) { isolated=true; }
-        else if (!common_isolation && at+1<argc && lexer::equal(view[..length],b"--isolation-profile")) {
+        else if (routes::isolation_name(isolation_profile).len==0 && at+1<argc && lexer::equal(view[..length],b"--isolation-profile")) {
             at+=1;
-            var u8[18] name=[0;18];
+            var u8[25] name=[0;25];
             let usize size=switch(process::arg(at,ref mut name)){
                 case .ok(v):{v}case .err(_):{return source_failure(explain,windows,format,run,eval,.IsolationProfile,at-first);}
             };
-            if(!lexer::equal(ref name[..size],b"configured-project")){return source_failure(explain,windows,format,run,eval,.IsolationProfile,at-first);}
-            common_isolation=true;
+            if(lexer::equal(ref name[..size],routes::isolation_name(.ConfiguredProject))){isolation_profile=.ConfiguredProject;}
+            else if(lexer::equal(ref name[..size],routes::isolation_name(.ProjectReplay))){isolation_profile=.ProjectReplay;}
+            else{return source_failure(explain,windows,format,run,eval,.IsolationProfile,at-first);}
         }
         else if (run && !eval && !interactive && lexer::equal(view[..length], b"--interactive")) { interactive=true; }
         else if (run && !eval && timeout_ms==0 && at+1<argc && lexer::equal(view[..length], b"--timeout-ms")) {
@@ -235,7 +236,9 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     }
     if(timeout_ms!=0 && !interactive){return source_failure(explain,windows,format,run,eval,.InteractiveOptions,0);}
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
-        .isolated=isolated,.common_isolation=common_isolation,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
+        .isolated=isolated,.common_isolation=switch(isolation_profile){case .ConfiguredProject:{true}case .None:{false}case .ProjectReplay:{false}},
+        .replay_isolation=switch(isolation_profile){case .ProjectReplay:{true}case .None:{false}case .ConfiguredProject:{false}},
+        .interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
         .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
         .input=project_input::specified(payload),.output=settings.output_file!=0};
@@ -279,6 +282,7 @@ fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
     if(!io::write("browniec inspect --route -- COMMAND [ARGUMENTS ...]\n").is_ok){return 7;}
     if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
+    if(available.isolated_project_replay && !io::write("browniec run --project FILE --isolation-profile configured-project-replay --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec run --project FILE --interactive [--timeout-ms N]\nbrowniec console check (SOURCE|--project FILE)\nbrowniec console test (SOURCE|--project FILE) INPUT EXPECTED\nbrowniec console run (SOURCE|--project FILE) [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}

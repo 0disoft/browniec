@@ -7,11 +7,12 @@ import hashlib
 import json
 import os
 import re
+import signal
 from pathlib import Path
 import shutil
 import subprocess
 import sys
-from time import monotonic
+from time import monotonic, sleep
 from tempfile import TemporaryDirectory
 import tomllib
 from unittest.mock import patch
@@ -718,6 +719,150 @@ def check_common_isolation(exe, folder):
     assert outcome['return_i32'] is None and 'output_b64' not in outcome and not sink.exists(), outcome
     assert not list(project.glob('.browniec-*'))
     print('PASS: common configured project worker, grants before input, binary publication, trap and deadline')
+
+
+def check_isolated_replay(exe, folder):
+    root = folder / 'common-isolated-replay'
+    check, run = make_host_project(root, bounded_transport=True)
+    arguments = [*run, '--isolation-profile', 'configured-project-replay']
+    project, policy, config, replies = check[2], check[6], check[8], run[-1]
+    manifest, limits, settings, fixture = (json.loads(path.read_bytes()) for path in (project, policy, config, replies))
+
+    def write(path, data):
+        path.write_text(json.dumps(data), encoding='utf-8')
+
+    limits['worker'].update(startup_ms=8000, io_idle_ms=3000, shutdown_grace_ms=1000, session_ms=15000)
+    write(policy, limits)
+    assert check_json(exe, arguments, 0, version=2, value=77, profile='brownie.m2-reference/1') is None
+    for extra in (['--isolated'], ['--host-adapter', '0', 'v1', 'missing']):
+        assert check_json(exe, [*arguments, *extra], 2, version=2)['kind'] == 'usage'
+
+    output = root / 'result.bin'
+    output.write_bytes(b'previous')
+    caps = [*settings['requires'], 'brownie.output.emit']
+    write(project, manifest | {'requires': caps})
+    write(policy, limits | {'capabilities': caps})
+    settings |= {'requires': caps, 'grants': caps}
+    write(config, settings)
+    source = root / 'app.brc'
+    source.write_bytes(b'module app; import helpers as h; pub fn i32 start(ref u8[] data){'
+                       b'output::emit(ref data); let i32 n=h::calculate(); output::emit(b"!"); return n+35;}')
+    command = [*arguments, '--stdin', '--output', output]
+    write(config, settings | {'grants': ['brownie.output.emit']})
+    error = check_json(exe, [*arguments, '--input', root/'never-open', '--output', output], 4, version=2)
+    assert error['kind'] == 'unavailable' and output.read_bytes() == b'previous', error
+    write(config, settings)
+    wrong = fixture['replies'][0] | {'request_hex': fixture['replies'][0]['request_hex'][:-8] + '2a000000'}
+    write(replies, fixture | {'replies': [wrong]})
+    assert check_json(exe, command, 4, version=2, input_bytes=b'A\x00')['kind'] == 'unavailable'
+    assert output.read_bytes() == b'previous'
+    write(replies, fixture | {'catalog_sha256': '0' * 64})
+    assert check_json(exe, command, 2, version=2, input_bytes=b'A\x00')['kind'] == 'usage'
+    assert output.read_bytes() == b'previous'
+    write(replies, fixture)
+    output.unlink()
+    assert check_json(exe, command, 0, version=2, value=77,
+                      profile='brownie.m2-reference/1', input_bytes=b'A\x00') is None
+    assert output.read_bytes() == b'A\x00!' and not list(root.glob('.browniec-*'))
+    source.write_bytes(b'module app; import helpers as h; pub fn i32 start(ref u8[] data){'
+                       b'output::emit(ref data); let i32 n=h::calculate();'
+                       b'var i32 i=0;while(i<100000000){i+=1;}return n+35;}')
+    limits['run']['fuel'] = settings['limits']['fuel'] = 16_000_000
+    write(policy, limits | {'capabilities': caps})
+    write(config, settings)
+    payload = root / 'input.bin'
+    payload.write_bytes(b'A\x00')
+    cancelled = root / 'cancelled.bin'
+    args = [exe, *arguments, '--input', payload, '--output', cancelled, '--json-v2']
+    if os.name == 'nt':
+        code = ('import runpy,sys; '
+                'runpy.run_path(sys.argv[1])["cancel_replay_worker"](sys.argv[2:])')
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        subprocess.run([sys.executable, '-B', '-c', code, __file__, *map(str,args)], startupinfo=startup,
+                       creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=15)
+    else:
+        cancel_replay_worker(args)
+    assert not cancelled.exists() and not list(root.glob('.browniec-*'))
+    print('PASS: common isolated replay, reply binding, authority before input, cancellation/reap, and atomic output')
+
+
+def windows_children(parent):
+    import ctypes
+    from ctypes import wintypes
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+
+    class Entry(ctypes.Structure):
+        _fields_ = [('size', wintypes.DWORD), ('usage', wintypes.DWORD), ('process', wintypes.DWORD),
+                    ('heap', ctypes.c_size_t), ('module', wintypes.DWORD), ('threads', wintypes.DWORD),
+                    ('parent', wintypes.DWORD), ('priority', wintypes.LONG), ('flags', wintypes.DWORD),
+                    ('executable', wintypes.WCHAR * 260)]
+
+    snapshot = kernel.CreateToolhelp32Snapshot
+    snapshot.argtypes = [wintypes.DWORD, wintypes.DWORD]
+    snapshot.restype = wintypes.HANDLE
+    handle = snapshot(2, 0)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        entry = Entry()
+        entry.size = ctypes.sizeof(entry)
+        first, following = kernel.Process32FirstW, kernel.Process32NextW
+        for operation in (first, following):
+            operation.argtypes = [wintypes.HANDLE, ctypes.POINTER(Entry)]
+        found = first(handle, ctypes.byref(entry))
+        result = []
+        while found:
+            if entry.parent == parent:
+                result.append(entry.process)
+            found = following(handle, ctypes.byref(entry))
+        return result
+    finally:
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle(handle)
+
+
+def cancel_replay_worker(args):
+    windows = os.name == 'nt'
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                          creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0) as parent:
+        worker = None
+        try:
+            until = monotonic() + 8
+            while parent.poll() is None and monotonic() < until:
+                if windows:
+                    children = windows_children(parent.pid)
+                else:
+                    children = [int(pid) for pid in
+                                Path(f'/proc/{parent.pid}/task/{parent.pid}/children').read_text().split()]
+                if children:
+                    assert len(children) == 1, children
+                    if windows:
+                        import _winapi
+                        worker = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, children[0])
+                    else:
+                        worker = Path(f'/proc/{children[0]}')
+                    break
+                sleep(0.005 if windows else 0.0002)
+            if worker is None:
+                out, err = parent.communicate(timeout=2)
+                raise AssertionError(('The isolated replay worker did not start', parent.returncode, out, err))
+            parent.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+            out, err = parent.communicate(timeout=5)
+            assert parent.returncode == 5 and not err, (parent.returncode,out,err)
+            row = json.loads(out)
+            assert row['error'] == {'kind': 'cancelled', 'location': {'kind': 'none'}}, row
+            assert row['return_i32'] is None and 'output_b64' not in row, row
+            if windows:
+                assert _winapi.WaitForSingleObject(worker, 0) == _winapi.WAIT_OBJECT_0
+            else:
+                assert not worker.exists(), worker
+        finally:
+            if parent.poll() is None:
+                parent.kill()
+            if windows and worker is not None:
+                _winapi.CloseHandle(worker)
 
 
 def check_console_cancellation(exe, args, ready, destination, profile='brownie.m1-scalar/1'):
@@ -1541,6 +1686,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
                       'configured_project_byte_input': windows or linux_configured_isolation,
                       'common_configured_project': True,
+                      'configured_project_replay': True,
                       'project_process_adapter': True,
                       'unavailable_reason': None},
     }, report
@@ -1621,6 +1767,8 @@ def check_route_preflight(exe, folder):
     project = ['--project', missing]
     settings = ['--policy', missing, '--run', missing]
     isolation = ['--isolation-profile', 'configured-project']
+    replay = ['--isolation-profile', 'configured-project-replay']
+    host = ['--catalog', missing, '--host-replies', missing]
 
     def inspect(args, status=0):
         ran = invoke(exe, ['inspect', '--route', '--', *args], status,
@@ -1637,6 +1785,8 @@ def check_route_preflight(exe, folder):
          'run', 'project', 'trusted-16k', None, 16, 16384),
         (['run', *project, *settings, *isolation, '--input', missing, '--output', output, '--json-v2'],
          'run', 'brokered-project', 'ordinary', 'configured-project', 16, 4096),
+        (['run', *project, *settings, *replay, *host, '--json-v2'],
+         'run', 'brokered-project', 'ordinary', 'configured-project-replay', 16, 4096),
         (['run', missing, '--interactive'], 'run', 'console', None, None, 1, 4096),
         (['console', 'check', *project], 'console-check', 'console', 'ordinary', None, 16, 4096),
         (['console', 'test', *project, missing, missing], 'console-test', 'console', 'ordinary', None, 16, 4096),
@@ -1653,6 +1803,8 @@ def check_route_preflight(exe, folder):
     rejections = (
         (['run', *project, '--project-32', '--project-16k'], 2, 'project_16k_options', None),
         (['run', *project, *settings, *isolation, '--stdin', '--catalog', missing],
+         2, 'configured_project_isolation_options', None),
+        (['run', *project, *settings, *replay, '--stdin', '--json-v2'],
          2, 'configured_project_isolation_options', None),
         (['run', missing, '--interactive', '--json-v2'], 2, 'interactive_options', None),
         (['run', missing, '--timeout-ms', '20'], 2, 'interactive_options', None),
@@ -1922,6 +2074,7 @@ def main():
         check_effective_config(exe, Path(temp))
         check_configured_output(exe, Path(temp))
         check_common_isolation(exe, Path(temp))
+        check_isolated_replay(exe, Path(temp))
         check_unframe_example(exe, Path(temp))
         check_capabilities(exe, Path(temp))
         check_option_preflight(exe, Path(temp))

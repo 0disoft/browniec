@@ -111,6 +111,22 @@ The profile accepts only the configured project limits (16 sources and
 4,096 bytes at most) and uses the manifest's entry. Existing `--isolated`
 commands and catalog-backed execution keep their own options and profiles.
 
+```sh
+browniec run --project project.json --isolation-profile configured-project-replay \
+  --policy policy.json --run run.json --catalog catalog.json \
+  --host-replies replies.json --json-v2
+```
+
+`configured-project-replay` adds catalog-backed replay to the common
+Windows and Linux AMD64 isolation route. The parent validates the fixture
+against the catalog, checks declarations and grants, and matches each
+worker call to a precomputed reply. The worker receives the typed reply
+through its bounded host frame. File and stdin input are optional, and the
+normal output grant and sink rules apply. A failed run, including a missing
+match, leaves the output destination untouched. Select this profile with
+`--host-replies`, a catalog, policy, run configuration and a JSON result
+format. Its source limits are the same as `configured-project`.
+
 Ordinary check and run support `--project-32` on both platforms. For example,
 `browniec run --project project.json --project-32` accepts up to 32 sources.
 The default loader ceiling is 16, and both profiles accept up to 4096 total

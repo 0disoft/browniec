@@ -70,8 +70,8 @@ fn Result<usize,bytes::BufferError> append_profile(ref mut bytes::Buffer out,ref
 pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes::Request request){
     let routes::SourceLimits limits=routes::source_limits(request);
     let ref u8[] scope=if(request.project){b"project"}else{b"source"};
-    let ref u8[] isolation=if(request.common_isolation){b"\"configured-project\""}
-        else if(request.isolated){b"\"legacy\""}else{b"null"};
+    let ref u8[] isolation=routes::isolation_name(if(request.replay_isolation){.ProjectReplay}
+        else if(request.common_isolation){.ConfiguredProject}else{.None});
     var bytes::Buffer out=bytes::empty();
     if(!start(ref mut out,windows) ||
         !bytes::append(ref mut out,b"\",\"status\":\"accepted\",\"command\":\"").is_ok ||
@@ -81,7 +81,7 @@ pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes:
         !bytes::append(ref mut out,b"\",\"source_kind\":\"").is_ok ||
         !bytes::append(ref mut out,scope).is_ok ||
         !bytes::append(ref mut out,b"\",\"isolation_profile\":").is_ok ||
-        !bytes::append(ref mut out,isolation).is_ok ||
+        !append_isolation(ref mut out,isolation,request.isolated).is_ok ||
         !append_profile(ref mut out,request).is_ok ||
         !bytes::append(ref mut out,b",\"limits\":{\"source_files\":").is_ok ||
         !bytes::append_usize(ref mut out,limits.files).is_ok ||
@@ -89,6 +89,13 @@ pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes:
         !bytes::append_usize(ref mut out,limits.bytes).is_ok ||
         !bytes::append(ref mut out,b"}}\n").is_ok){return 7;}
     return write(ref out,0);
+}
+
+fn Result<usize,bytes::BufferError> append_isolation(ref mut bytes::Buffer out,ref u8[] profile,bool legacy){
+    if(profile.len==0){return bytes::append(out,if(legacy){b"\"legacy\""}else{b"null"});}
+    discard bytes::append(out,b"\"")?;
+    discard bytes::append(out,profile)?;
+    return bytes::append(out,b"\"");
 }
 
 @effects(console)

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #define worker_entry fy_private_fn_776f726b65725f70726f6a6563745f636f6d6d616e643a3a65786563757465
+#define replay_reply fy_private_fn_776f726b65725f70726f6a6563745f62726f6b65723a3a726573706f6e645f686f7374
 #define request_header fy_private_fn_776f726b65725f70726f6a6563745f62726f6b65723a3a70726f636573735f686561646572
 #define decode_reply fy_private_fn_776f726b65725f70726f6a6563745f62726f6b65723a3a70726f636573735f7265706c79
 typedef fy_private_type_686f73745f70726f636573735f616461707465723a3a526f757465 project_route;
@@ -43,7 +44,7 @@ void bc_project_broker_store_route(void *table, size_t id, const void *route, co
     row[3] = capacity;
 }
 
-static size_t respond(void *context, uint64_t call, const uint8_t *request, size_t length,
+static size_t respond_process(void *context, uint64_t call, const uint8_t *request, size_t length,
     uint8_t *reply, size_t capacity, uint64_t *idle_deadline) {
     process_route *route = context;
     if (read_u32(request) != route->id) return 0;
@@ -77,13 +78,20 @@ static size_t respond(void *context, uint64_t call, const uint8_t *request, size
     return bc_cli_adapter_reap() ? accepted : 0;
 }
 
+static size_t respond_replay(void *context, uint64_t call, const uint8_t *request, size_t length,
+    uint8_t *reply, size_t capacity, uint64_t *idle_deadline) {
+    (void)call;
+    (void)idle_deadline;
+    return replay_reply(context, request, length, reply, capacity);
+}
+
 uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length, uint32_t run,
     const uint8_t *lengths, size_t lengths_count, const uint8_t *configuration, size_t config_size,
     uint32_t output, size_t output_limit, const uint8_t *host_limits, const void *context,
     const void *route_table, size_t route_slots, uint8_t *reply, size_t capacity, size_t *reply_length) {
     if (!request || request_length < 21 || request_length > BC_PROJECT_START_MAX || run != 1 ||
         !lengths || !lengths_count || lengths_count > 32 || lengths_count % 2 ||
-        !configuration || config_size != 28 || !host_limits || context ||
+        !configuration || config_size != 28 || !host_limits ||
         output > 1 || (!output && output_limit) || output_limit > BC_PROJECT_OUTPUT_MAX ||
         !reply || !reply_length || capacity != BC_PROJECT_RESULT_BASE + (output ? 3 + output_limit : 0))
         return 0;
@@ -91,12 +99,28 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     bc_linux_worker_broker broker = {.request = request, .request_length = request_length,
         .run_child = worker_entry};
     if (request[0] == 6) {
-        if (route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
+        if (context || route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
             getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
         const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
         return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
     }
-    if (request_length < 25 || (request[0] != 8 && request[0] != 9) || !route_table || !route_slots) return 0;
+    if (request_length < 25 || (request[0] != 8 && request[0] != 9) ||
+        ((route_table != NULL) != (route_slots != 0)) || ((context != NULL) == (route_table != NULL))) return 0;
+    broker.calls = read_u32(host_limits);
+    broker.request_limit = read_u32(host_limits + 4);
+    broker.reply_limit = read_u32(host_limits + 8);
+    if (broker.calls > 65535 || broker.request_limit < 4 || broker.request_limit > 4100 ||
+        !broker.reply_limit || broker.reply_limit > 4097) return 0;
+    if (context) {
+        const size_t fixed = 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1;
+        const size_t per_call = 2 * BC_WORKER_FRAME_BYTES + broker.request_limit + broker.reply_limit;
+        if (fixed > transport || broker.calls > (transport - fixed) / per_call ||
+            getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
+        broker.context = (void *)context;
+        broker.respond = respond_replay;
+        const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
+        return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
+    }
     const uintptr_t *routes = route_table;
     process_route route = {0};
     for (uint32_t id = 0; id < ROUTES; ++id) {
@@ -110,13 +134,8 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     }
     route.timeout_ms = read_u32(host_limits + 16);
     if (!route.route || !route.timeout_ms) return 0;
-    broker.calls = read_u32(host_limits);
-    broker.request_limit = read_u32(host_limits + 4);
-    broker.reply_limit = read_u32(host_limits + 8);
     broker.context = &route;
-    broker.respond = respond;
-    if (broker.calls > 65535 || broker.request_limit < 4 || broker.request_limit > 4100 ||
-        !broker.reply_limit || broker.reply_limit > 4097) return 0;
+    broker.respond = respond_process;
     const size_t fixed = 1 + request_length + BC_WORKER_FRAME_BYTES + capacity;
     const size_t per_call = 2 * (BC_WORKER_FRAME_BYTES + BC_ADAPTER_HEADER_BYTES) +
         2 * (broker.request_limit + broker.reply_limit) - 4;
