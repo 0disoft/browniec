@@ -54,6 +54,104 @@ static bc_event drive(bc_handle instance) {
     return event;
 }
 
+#ifdef BC_SCALAR_COMPILE_SESSION_REVISION
+static void staged_scalar(bc_slice policy, const bc_scalar_entry_api *entry, bc_slice run) {
+    bc_scalar_compile_session_api api = {0};
+    assert(bc_get_scalar_compile_session_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_compile_session_api_v1(1, sizeof(api)-1, &api) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_compile_session_api_v1(1, sizeof(api), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_compile_session_api_v1(1, sizeof(api), &api) == BC_OK);
+    assert(api.revision == 1 && api.struct_size == sizeof(api) && api.max_source_bytes == 4096 && !api.reserved);
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_handle engine = 0, original = 0, next = 0, old_instance = 0;
+    assert(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic) == BC_OK);
+    const char *rule = "module main; fn i32 evaluate(i32 x){let i32 a=x+5;"
+                       "if(a>=0){return a*2;}else{return a-2;}}";
+    assert(entry->compile(engine, text(rule), &original, &diagnostic) == BC_OK);
+    assert(entry->instance_create(engine, original, 7, run, &old_instance, &diagnostic) == BC_OK);
+    uint8_t source[4097];
+    memset(source, ' ', sizeof(source));
+    memcpy(source, rule, strlen(rule));
+    uint64_t token = 0;
+    assert(api.begin(engine, (bc_slice){source, sizeof(source)}, &token, &diagnostic) == BC_RESOURCE_LIMIT && !token);
+    assert(api.begin(engine, (bc_slice){source, sizeof(source)-1}, &token, &diagnostic) == BC_OK && token);
+    memset(source, 0, sizeof(source));
+    uint64_t busy = 0;
+    assert(api.begin(engine, text(rule), &busy, &diagnostic) == BC_BUSY && !busy);
+    assert(entry->compile(engine, text(rule), &next, &diagnostic) == BC_BUSY && !next);
+    bc_compile_session_api legacy = {0};
+    assert(bc_get_compile_session_api_v1(1, sizeof(legacy), &legacy) == BC_OK);
+    assert(legacy.cancel(engine, token) == BC_INVALID_HANDLE);
+    const bc_compile_step_work empty_work = {.struct_size = sizeof(bc_compile_step_work)};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_event old_event = {.struct_size = sizeof(old_event)};
+    unsigned counts[BC_COMPILE_CLEANUP+1] = {0};
+    unsigned first[BC_COMPILE_CLEANUP+1] = {0};
+    for (unsigned i = 0; i < 32; ++i) {
+        bc_compile_step_work work = empty_work;
+        assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_OK);
+        assert(work.phase == BC_PROJECT_COMPILE_INDEX || work.phase == BC_COMPILE_BODY ||
+               work.phase == BC_COMPILE_VERIFY || work.phase == BC_COMPILE_PUBLISH);
+        if (!counts[work.phase]++) first[work.phase] = i;
+        assert(progress.batches == i+1);
+        if (old_event.kind != BC_DONE) assert(bc_step(old_instance, 1, &old_event) == BC_OK);
+        if (progress.kind == BC_COMPILE_READY) {next = progress.program; break;}
+        assert(progress.kind == BC_COMPILE_PENDING && !progress.program);
+    }
+    assert(next && counts[BC_PROJECT_COMPILE_INDEX] == 1 && counts[BC_COMPILE_BODY] >= 3 &&
+           counts[BC_COMPILE_VERIFY] == 1 && counts[BC_COMPILE_PUBLISH] == 1);
+    assert(api.cancel(engine, token) == BC_INVALID_HANDLE);
+    for (unsigned i = 0; old_event.kind != BC_DONE && i < 32; ++i) {
+        assert(bc_step(old_instance, 1, &old_event) == BC_OK);
+    }
+    assert(old_event.kind == BC_DONE && old_event.return_i32 == 24);
+    assert(bc_instance_destroy(old_instance) == BC_OK);
+    bc_scalar_entry_info info = {.struct_size = sizeof(info)};
+    assert(entry->entry_info(engine, next, &info, &diagnostic) == BC_OK && info.parameter_kind == BC_SCALAR_I32);
+    const int32_t operands[] = {7, -8, INT32_MAX};
+    for (unsigned i = 0; i < sizeof(operands)/sizeof(operands[0]); ++i) {
+        bc_handle a = 0, b = 0;
+        assert(entry->instance_create(engine, original, operands[i], run, &a, &diagnostic) == BC_OK);
+        assert(entry->instance_create(engine, next, operands[i], run, &b, &diagnostic) == BC_OK);
+        const bc_event before = drive(a), after = drive(b);
+        assert(before.kind == after.kind && before.return_i32 == after.return_i32 && before.fuel_used == after.fuel_used &&
+               before.trap_code == after.trap_code && before.diagnostic.byte_start == after.diagnostic.byte_start &&
+               before.diagnostic.byte_end == after.diagnostic.byte_end);
+        assert(bc_instance_destroy(a) == BC_OK && bc_instance_destroy(b) == BC_OK);
+    }
+    assert(bc_program_release(engine, next) == BC_OK);
+    for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
+        if (!counts[phase]) continue;
+        assert(api.begin(engine, text(rule), &token, &diagnostic) == BC_OK);
+        for (unsigned i = 0; i < first[phase]; ++i) {
+            bc_compile_step_work work = empty_work;
+            assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_OK);
+            assert(progress.kind == BC_COMPILE_PENDING && !progress.program);
+        }
+        assert(api.cancel(engine, token) == BC_OK && api.cancel(engine, token) == BC_INVALID_HANDLE);
+    }
+    const bc_slice invalid = text("module main; fn i32 evaluate(i32 x){return missing;}");
+    bc_diagnostic expected = {.struct_size = sizeof(expected)};
+    uint32_t status = entry->compile(engine, invalid, &next, &expected);
+    assert(status == BC_COMPILE_ERROR && !next);
+    assert(api.begin(engine, invalid, &token, &diagnostic) == BC_OK);
+    for (unsigned i = 0; i < 3; ++i) {
+        bc_compile_step_work work = empty_work;
+        status = api.step(engine, token, &progress, &work, &diagnostic);
+        if (status != BC_OK) break;
+    }
+    assert(status == BC_COMPILE_ERROR && progress.kind == BC_COMPILE_FAILED && !progress.program &&
+           diagnostic.source_index == expected.source_index && diagnostic.byte_start == expected.byte_start &&
+           diagnostic.byte_end == expected.byte_end && api.cancel(engine, token) == BC_INVALID_HANDLE);
+    assert(entry->instance_create(engine, original, 7, run, &old_instance, &diagnostic) == BC_OK);
+    const bc_event kept = drive(old_instance);
+    assert(kept.kind == BC_DONE && kept.return_i32 == 24);
+    assert(bc_instance_destroy(old_instance) == BC_OK);
+    assert(bc_program_release(engine, original) == BC_OK && bc_engine_destroy(engine) == BC_OK);
+    puts("PASS staged i32 entry: snapshot, statement steps, matching diagnostics and Fuel, cancellation and replacement");
+}
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -146,6 +244,9 @@ int main(void) {
 
     assert(bc_program_release(engine, program) == BC_OK);
     assert(bc_engine_destroy(engine) == BC_OK && bc_engine_destroy(unrelated) == BC_OK);
+#ifdef BC_SCALAR_COMPILE_SESSION_REVISION
+    staged_scalar(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000));
+#endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;
 }

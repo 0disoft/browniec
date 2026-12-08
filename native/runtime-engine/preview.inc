@@ -28,6 +28,7 @@
 #endif
 
 enum {PREVIEW_SOURCE_LIMIT=16};
+enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR};
 typedef struct preview_engine {
     bc_engine engine;
     size_t children;
@@ -36,9 +37,12 @@ typedef struct preview_engine {
     uint64_t staged_token;
     uint16_t staged_source_sizes[PREVIEW_SOURCE_LIMIT];
     uint8_t staged_source_count;
-    struct preview_preparation *staged_preparation;
+    union {
+        struct preview_preparation *staged_preparation;
+        struct preview_scalar_compile *staged_scalar;
+    };
     uint64_t staged_preparation_batches;
-    bool staged_deferred;
+    uint8_t staged_mode;
 } preview_engine;
 
 static const uint8_t emit_capability[]="brownie.output.emit";
@@ -334,7 +338,7 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,index,0,0);
     }
-    if(owner->staged_preparation){
+    if(owner->staged_mode==STAGED_SCALAR || owner->staged_preparation){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_BUSY,NULL,0,index,0,0);
     }

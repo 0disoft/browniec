@@ -2,6 +2,7 @@
 #ifndef BROWNIE_SCALAR_ENTRY_H
 #define BROWNIE_SCALAR_ENTRY_H
 #include "brownie.h"
+#include "brownie_compile_session.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -27,6 +28,20 @@ typedef struct bc_scalar_entry_api {
    The entry is always module main, evaluate(i32) returning i32. */
 BC_API uint32_t BC_CALL bc_get_scalar_entry_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_entry_api *out);
+
+#define BC_SCALAR_COMPILE_SESSION_REVISION 1u
+typedef struct bc_scalar_compile_session_api {
+    uint32_t struct_size, revision, max_source_bytes, reserved;
+    uint32_t (BC_CALL *begin)(bc_handle engine, bc_slice source, uint64_t *session, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle engine, uint64_t session, bc_compile_progress *progress,
+        bc_compile_step_work *work, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *cancel)(bc_handle engine, uint64_t session);
+} bc_scalar_compile_session_api;
+
+/* Optional, bounded main::evaluate(i32) compiler. A ready Program is used
+   with bc_scalar_entry_api and released through the ordinary ABI 2 API. */
+BC_API uint32_t BC_CALL bc_get_scalar_compile_session_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_compile_session_api *out);
 
 #ifdef __cplusplus
 }

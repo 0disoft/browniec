@@ -4947,6 +4947,50 @@ pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Pr
     if(p.arrays.count!=0 || p.records.count!=0){return .err(errors::make(3,signatures.begins[signatures.entry]));}
     return .ok(p.count);
 }
+
+pub struct EvalBody {
+    functions::Table signatures; locals::Table table; lexer::State cursor;
+    bool terminal;
+}
+
+// The staged profile admits one scalar function and flat expressions before
+// entering here. Keep the existing signature, binding and statement lowering.
+pub fn Result<EvalBody,errors::Error> begin_eval_body(ref u8[] source,ref mut ir::Program p,usize deadline,ref mut usize fuel){
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let ref str valid=switch(text::validate_utf8(source)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
+    var functions::Table signatures=signature_scan::scan_eval_metered(source,deadline,fuel)?;
+    if(signatures.count!=1){return .err(errors::make(5,0));}
+    let literal_collection::Index literals=literal_collection::empty();
+    discard prepare_lowering(source,false,false,false,ref literals,ref mut signatures,p,0,deadline)?;
+    discard metadata_budget::prepay(fuel,signatures.bodies[0])?;
+    var locals::Table table=locals::empty();
+    discard bind_body(ref signatures,0,p,ref mut table)?;
+    var lexer::State cursor=source_context::state(source,ref signatures.context,signatures.bodies[0])?;
+    discard lexer::next(source,ref mut cursor)?;
+    return .ok(EvalBody{.signatures=signatures,.table=table,.cursor=cursor,.terminal=false});
+}
+
+pub fn Result<bool,errors::Error> advance_eval_body(ref u8[] source,ref mut ir::Program p,
+    ref mut EvalBody body,usize deadline,ref mut usize fuel){
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    var locals::Table table=body.table;
+    var lexer::State cursor=body.cursor;
+    let bool terminal=body.terminal;
+    if(cursor.kind==125){
+        discard finish_body(ref body.signatures,0,p,ref mut table,ref cursor,terminal)?;
+        var usize active=16;
+        discard finish_lowering(p,ref body.signatures,false,ref mut active)?;
+        return .ok(true);
+    }
+    if(terminal || cursor.kind==0){return .err(errors::make(2,cursor.begin));}
+    discard metadata_budget::prepay(fuel,cursor.begin)?;
+    var loops::State flow=loops::empty();
+    let u8 result=record_results::context(p,0);
+    let bool done=control(source,ref mut cursor,p,ref mut table,ref body.signatures,
+        result,0,0,ref mut flow,deadline,fuel)?;
+    body.table=table;body.cursor=cursor;body.terminal=done;
+    return .ok(false);
+}
 // Private candidate only. The Engine still verifies and binds the catalog digest
 // and Policy through the existing host Program admission.
 pub fn Result<usize,errors::Error> lower_scalar_host(ref u8[] source,ref host_catalog::Catalog imports,ref mut ir::Program code){

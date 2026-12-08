@@ -14,6 +14,8 @@ import runtime_policy as policies;
 import host_catalog as catalog;
 import host_exchange as host;
 import staged_compile_profile as staged_profile;
+import compiler as compiler;
+import ir as ir;
 import std::bytes as bytes;
 
 unsafe extern C fn void bc_embed_binding(u32 id);
@@ -295,6 +297,21 @@ fn Result<engine::ScalarPreparation,engine::Error> prepare_scalar_entry(ref mut 
     return engine::prepare_eval_i32(owner,program,bytes,options);
 }
 
+fn Result<usize,engine::Error> begin_scalar_session(ref engine::Engine owner,ptr u8 source,usize length){
+    let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
+    return engine::begin_staged_eval_i32(owner,data);
+}
+fn Result<engine::StagedEval,engine::Error> index_scalar_session(ref mut engine::Engine owner,
+    ptr u8 source,usize length,usize deadline){
+    let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
+    return engine::index_staged_eval_i32(owner,data,deadline);
+}
+fn Result<bool,engine::Error> lower_scalar_session(ref mut ir::Program unit,ref mut compiler::EvalBody work,
+    ptr u8 source,usize length,usize deadline,ref mut usize remaining){
+    let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
+    return engine::lower_staged_eval_i32(unit,work,data,deadline,remaining);
+}
+
 // Retain only the generated bindings. The DLL never invokes this root driver.
 fn i32 main(){
     engine::retain_native_bindings();
@@ -303,6 +320,26 @@ fn i32 main(){
     let ptr u8 source=unsafe{bc_embed_witness_source()};
     unsafe{bc_embed_binding(34)};discard compile_scalar_entry(ref mut owner,source,1);
     unsafe{bc_embed_binding(35)};discard prepare_scalar_entry(ref mut owner,1,source,1,source,1);
+    unsafe{bc_embed_binding(36)};discard begin_scalar_session(ref owner,source,1);
+    unsafe{bc_embed_binding(37)};
+    switch(index_scalar_session(ref mut owner,source,1,0)){
+        case .ok(state):{
+            var ir::Program unit=state.unit.body;
+            var compiler::EvalBody body=state.body;
+            var usize remaining=state.fuel;
+            unsafe{bc_embed_binding(38)};
+            discard lower_scalar_session(ref mut unit,ref mut body,source,1,0,ref mut remaining);
+            unsafe{bc_embed_binding(39)};
+            switch(engine::verify_staged_eval_i32(ref owner,ref state.unit,1,0,ref mut remaining)){
+                case .ok(proof):{
+                    unsafe{bc_embed_binding(40)};
+                    discard engine::publish_staged_eval_i32(ref mut owner,ref state.unit,proof,1,0,ref mut remaining);
+                }
+                case .err(_):{}
+            };
+        }
+        case .err(_):{}
+    };
     unsafe{bc_embed_binding(2)};discard compile(ref mut owner,null,1,true,source,1,source,1);
     unsafe{bc_embed_binding(3)};discard instance(ref mut owner,1,1);
     unsafe{bc_embed_binding(4)};discard step(ref mut owner,1,1);

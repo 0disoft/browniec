@@ -8,6 +8,8 @@ import vm as vm;
 import std::bytes as bytes;
 import static_image as static_images;
 import literal_collection as literal_collection;
+import runtime_clock as clock;
+import staged_compile_profile as staged_profile;
 
 fn void same(ref ir::Program a,ref ir::Program b){
     {var usize i=0;while(i<2048){assert(a.code[i]==b.code[i]);i+=1;}}
@@ -46,6 +48,27 @@ fn void same(ref ir::Program a,ref ir::Program b){
     var usize i=0;while(i<16){assert(a.arrays.elements[i]==b.arrays.elements[i] && a.arrays.lengths[i]==b.arrays.lengths[i] && a.arrays.mutable[i]==b.arrays.mutable[i]);assert(a.records.records[i]==b.records.records[i] && a.records.mutable[i]==b.records.mutable[i]);i+=1;}
     i=0;while(i<32){assert(a.records.layouts.fields[i]==b.records.layouts.fields[i]);i+=1;}
     i=0;while(i<512){assert(a.records.layouts.kinds[i]==b.records.layouts.kinds[i] && a.records.layouts.types[i]==b.records.layouts.types[i]);i+=1;}
+}
+
+@test fn void staged_eval_i32_matches_synchronous_ir_and_compile_fuel(){
+    let ref u8[] source=b"module main;fn i32 evaluate(i32 x){let i32 a=x+5;let i32 b=a-2;let i32 c=b*2;let i32 d=c/2;let i32 e=d+2;let i32 f=e-3;let i32 g=f*3;let i32 h=g/3;if(h>=0){return h*2;}else{return h-2;}}";
+    assert(staged_profile::admit_eval_i32(source).is_ok);
+    let usize deadline=clock::now()+100000000;
+    var ir::Program raw=ir::empty();var usize raw_fuel=1000000;
+    assert(compiler::lower_eval_i32(source,ref mut raw,deadline,ref mut raw_fuel).is_ok);
+    var ir::Program staged=ir::empty();var usize staged_fuel=1000000;
+    var compiler::EvalBody work=switch(compiler::begin_eval_body(source,ref mut staged,deadline,ref mut staged_fuel)){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    var bool done=false;var usize calls=0;
+    while(!done && calls<12){
+        done=switch(compiler::advance_eval_body(source,ref mut staged,ref mut work,deadline,ref mut staged_fuel)){
+            case .ok(v):{v}case .err(_):{assert(false);false}
+        };
+        calls+=1;
+    }
+    assert(done && calls==10 && raw_fuel==staged_fuel);
+    same(ref raw,ref staged);
 }
 fn void compare(ref u8[] source,bool success){compare_candidate(source,success,false);}
 fn void captured(ref u8[] source,bool success){compare_candidate(source,success,true);}

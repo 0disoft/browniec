@@ -1016,18 +1016,73 @@ fn Error value_source_error(errors::Error e){
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 
+pub fn Result<usize,Error> begin_staged_eval_i32(ref Engine e,ref u8[] source){
+    discard admit_value_source(e,source)?;
+    discard configured_compile_limits(e)?;
+    return value_compile_deadline(e,0);
+}
+
+fn Result<usize,Error> admit_eval_work(ref mut Engine e){
+    let value_programs::Program empty=value_programs::absent();
+    let usize work=unsafe{compile_fact_raw(ref empty as ptr void,2,0)};
+    if(work==0 || work>value_working(e)){return .err(error(8));}
+    return record_value_peak(e,work);
+}
+
+fn value_ir::Program empty_eval_unit(){
+    return value_ir::Program{.body=ir::empty(),.catalog=value_properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+}
+
+pub struct StagedEval { value_ir::Program unit; compiler::EvalBody body; usize fuel; usize deadline; }
+
+pub fn Result<StagedEval,Error> index_staged_eval_i32(ref mut Engine e,ref u8[] source,usize deadline){
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    switch(staged_profile::admit_eval_i32(source)){
+        case .ok(_):{}
+        case .err(reason):{return .err(project_profile_error(reason,0,source.len));}
+    };
+    discard admit_eval_work(e)?;
+    var usize fuel=value_compile_fuel(e,source,deadline)?;
+    var value_ir::Program unit=empty_eval_unit();
+    let compiler::EvalBody body=switch(compiler::begin_eval_body(source,ref mut unit.body,deadline,ref mut fuel)){
+        case .ok(v):{v}case .err(reason):{return .err(scalar_compile_error(reason,source.len));}
+    };
+    return .ok(StagedEval{.unit=unit,.body=body,.fuel=fuel,.deadline=deadline});
+}
+
+pub fn Result<bool,Error> lower_staged_eval_i32(ref mut ir::Program unit,ref mut compiler::EvalBody body,
+    ref u8[] source,usize deadline,ref mut usize fuel){
+    return switch(compiler::advance_eval_body(source,unit,body,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(reason):{.err(scalar_compile_error(reason,source.len))}
+    };
+}
+
+pub fn Result<value_programs::EvalProof,Error> verify_staged_eval_i32(ref Engine e,ref value_ir::Program unit,
+    usize length,usize deadline,ref mut usize fuel){
+    discard check_value_image(e,unit,deadline,fuel)?;
+    return switch(value_programs::prove_eval_i32(unit,deadline,fuel)){
+        case .ok(proof):{.ok(proof)}case .err(reason):{.err(scalar_compile_error(reason.code,length))}
+    };
+}
+
+pub fn Result<usize,Error> publish_staged_eval_i32(ref mut Engine e,ref value_ir::Program unit,
+    value_programs::EvalProof proof,usize length,usize deadline,ref mut usize fuel){
+    let usize publication=preflight_value_publication(e,deadline)?;
+    let value_programs::Program retained=switch(value_programs::retain_proved_eval_i32(unit,proof,deadline,publication,fuel)){
+        case .ok(v):{v}case .err(reason):{return .err(scalar_compile_error(reason.code,length));}
+    };
+    return publish_eval_i32(e,retained,deadline,length);
+}
+
 // Admit the CLI's independently verified scalar entry as an Engine-owned Program.
 pub fn Result<usize,Error> compile_eval_i32(ref mut Engine e,ref u8[] source){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
     discard configured_compile_limits(e)?;
-    let value_programs::Program empty=value_programs::absent();
-    let usize work=unsafe{compile_fact_raw(ref empty as ptr void,2,0)};
-    if(work==0 || work>value_working(e)){return .err(error(8));}
-    discard record_value_peak(e,work)?;
+    discard admit_eval_work(e)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    var value_ir::Program unit=value_ir::Program{.body=ir::empty(),.catalog=value_properties::empty(),
-        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    var value_ir::Program unit=empty_eval_unit();
     switch(compiler::lower_eval_i32(source,ref mut unit.body,deadline,ref mut fuel)){
         case .ok(_):{}
         case .err(e):{return .err(scalar_compile_error(e,source.len));}
@@ -1037,13 +1092,17 @@ pub fn Result<usize,Error> compile_eval_i32(ref mut Engine e,ref u8[] source){
     let value_programs::Program retained=switch(value_programs::retain_eval_i32(ref unit,deadline,publication,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(scalar_compile_error(e.code,source.len));}
     };
+    return publish_eval_i32(e,retained,deadline,source.len);
+}
+
+fn Result<usize,Error> publish_eval_i32(ref mut Engine e,value_programs::Program retained,usize deadline,usize length){
     var u8[128] scope=[0;128];
     scope[0]=109;scope[1]=97;scope[2]=105;scope[3]=110;
     var u8[64] function=[0;64];
     let ref u8[] name=b"evaluate";
     var usize i=0;while(i<name.len){function[i]=name[i];i+=1;}
     let EntryBinding entry=EntryBinding{.scope=scope,.function=function,.scope_len=4,.function_len=8,
-        .emits=false,.requires_output=false,.source_map=host_program::single_source(source.len)};
+        .emits=false,.requires_output=false,.source_map=host_program::single_source(length)};
     return publish_values(e,retained,deadline,entry);
 }
 fn Error scalar_compile_error(errors::Error failure,usize length){

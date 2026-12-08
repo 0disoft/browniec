@@ -118,7 +118,7 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
                 if(status==BC_OK){
                     owner->staged_program=program;
                     owner->staged_token=identity;
-                    owner->staged_deferred=profile==SESSION_DEFERRED;
+                    owner->staged_mode=profile==SESSION_DEFERRED?STAGED_DEFERRED:STAGED_IMMEDIATE;
                     owner->staged_source_count=(uint8_t)count;
                     for(size_t i=0;i<count;++i){owner->staged_source_sizes[i]=(uint16_t)rows[i].source_utf8.len;}
                     *token=identity;
@@ -149,7 +149,7 @@ static void clear_session(preview_engine *owner){
     owner->staged_program=NULL;
     owner->staged_token=0;
     owner->staged_source_count=0;
-    owner->staged_deferred=false;
+    owner->staged_mode=STAGED_IMMEDIATE;
     owner->staged_preparation_batches=0;
 }
 
@@ -204,7 +204,7 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
-    if(owner->staged_deferred!=(work!=NULL)){
+    if(owner->staged_mode==STAGED_SCALAR || (owner->staged_mode==STAGED_DEFERRED)!=(work!=NULL)){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,SIZE_MAX,0,0);
     }
@@ -284,6 +284,7 @@ static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return status;}
+    if(owner->staged_mode==STAGED_SCALAR){leave_preview(&admission);return BC_INVALID_HANDLE;}
     preview_child *program=owner->staged_program;
     if(owner->staged_preparation){
         discard_preparation(owner);

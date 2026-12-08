@@ -70,6 +70,13 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
 }
 pub fn Result<Program,Error> retain_eval_i32(ref values::Program unit,usize deadline,
     usize publication_work,ref mut usize fuel){
+    let EvalProof proof=prove_eval_i32(unit,deadline,fuel)?;
+    return retain_proved_eval_i32(unit,proof,deadline,publication_work,fuel);
+}
+
+pub struct EvalProof { reborrows::Sites loans; }
+
+pub fn Result<EvalProof,Error> prove_eval_i32(ref values::Program unit,usize deadline,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     if(body.arrays.count!=0 || body.records.count!=0){
         return .err(Error{.layout=false,.code=errors::make(5,0)});
@@ -77,10 +84,16 @@ pub fn Result<Program,Error> retain_eval_i32(ref values::Program unit,usize dead
     let reborrows::Sites loans=switch(verifier::inspect_eval_i32(body,deadline,fuel)){
         case .ok(v):{v}case .err(e):{return .err(Error{.layout=false,.code=e});}
     };
+    return .ok(EvalProof{.loans=loans});
+}
+
+pub fn Result<Program,Error> retain_proved_eval_i32(ref values::Program unit,EvalProof proof,usize deadline,
+    usize publication_work,ref mut usize fuel){
+    let ref ir::Program body=ref unit.body;
     let Scratch scratch=prepare_scratch(body,deadline,fuel)?;
     return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count,deadline,fuel)){
-        case .ok(layout):{seal(unit,layout,loans,scratch,true,deadline,publication_work,fuel)}
+        case .ok(layout):{seal(unit,layout,proof.loans,scratch,true,deadline,publication_work,fuel)}
         case .err(e):{.err(frame_error(e))}
     };
 }

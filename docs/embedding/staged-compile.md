@@ -156,3 +156,23 @@ eight locals, two terminal arms and a cross-module call. It checks per-call
 limits and cancels before each reached phase. The check covers the admitted
 project profile and the named fixture. General Engine compilation can still
 reach lowering paths outside this profile.
+
+## Single-source `i32` rules
+
+Resolve `bc_get_scalar_compile_session_api_v1` from
+[brownie_scalar_entry.h](../../include/brownie_scalar_entry.h) to compile a
+single `main::evaluate(i32)` function in stages. The source ceiling is
+4,096 bytes. The grammar admits up to eight immutable `i32` locals, one flat
+arithmetic operation per expression, and either a return or a flat
+comparison with a return in each arm. Atoms are signed decimal literals or
+local names, including the parameter. A function cannot import or call other
+functions in this profile.
+
+`begin` copies the source and starts the policy deadline. Each `step` indexes
+the source, lowers one statement, completes the independent verifier or
+publishes the retained Program. The work report marks these stages. Only a
+ready step returns a Program. A failed or cancelled candidate consumes the
+token and releases its reservations. Existing Instances can run between
+steps. Use `bc_scalar_entry_api::entry_info` and `instance_create` with the
+new Program, and use the ordinary ABI 2 functions to step Instances or
+release the Program. The synchronous scalar `compile` retains its grammar.
