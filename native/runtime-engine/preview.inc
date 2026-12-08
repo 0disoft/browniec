@@ -35,6 +35,9 @@ typedef struct preview_engine {
     uint64_t staged_token;
     uint16_t staged_source_sizes[PREVIEW_SOURCE_LIMIT];
     uint8_t staged_source_count;
+    struct preview_preparation *staged_preparation;
+    uint64_t staged_preparation_batches;
+    bool staged_deferred;
 } preview_engine;
 
 static const uint8_t emit_capability[]="brownie.output.emit";
@@ -328,6 +331,10 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
     if(owner->revision!=revision){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,index,0,0);
+    }
+    if(owner->staged_preparation){
+        leave_preview(&admission);
+        return compile_diagnostic(diagnostic,BC_BUSY,NULL,0,index,0,0);
     }
     preview_child *program=new_program(owner,module,function,&status);
     if(!program){

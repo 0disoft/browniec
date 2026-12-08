@@ -38,15 +38,48 @@ static uint32_t enter_session(bc_handle engine,uint64_t token,bc_abi_registry_ad
     return BC_OK;
 }
 
+typedef struct preview_preparation {
+    __typeof__(P28((bc_engine *)NULL,NULL,0,0).p_0) snapshot;
+    __typeof__(P29((bc_engine *)NULL,0,0).p_0) state;
+    size_t charge;
+} preview_preparation;
+
+enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED};
+
+static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,size_t count,size_t total,
+                                  size_t *index,size_t *start,size_t *end){
+    __typeof__(P29(&owner->engine,count,total)) configured=P29(&owner->engine,count,total);
+    if(configured.tag!=FY_RESULT_OK){return preview_status(configured.p_1.f_0);}
+    /* The only dynamic data retained here is the copied wide source buffer.
+       Charge the storage before taking ownership from caller memory. */
+    const size_t charge=sizeof(preview_preparation)+total;
+    uint32_t status=preview_status(P19(&owner->engine,charge));
+    if(status!=BC_OK){return status;}
+    preview_preparation *prepared=preview_allocate(sizeof(*prepared),false);
+    if(!prepared){refund_control(owner,charge);return BC_ALLOCATION_ERROR;}
+    __typeof__(P28(&owner->engine,rows,count,total)) copied=P28(&owner->engine,rows,count,total);
+    if(copied.tag!=FY_RESULT_OK){
+        status=preview_status(copied.p_1.f_0);
+        *index=copied.p_1.f_1.f_1.f_0;
+        *start=copied.p_1.f_1.f_1.f_1;
+        *end=copied.p_1.f_1.f_1.f_2;
+        free_control(owner,prepared,charge);
+        return status;
+    }
+    *prepared=(preview_preparation){.snapshot=copied.p_0,.state=configured.p_0,.charge=charge};
+    owner->staged_preparation=prepared;
+    return BC_OK;
+}
+
 static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t count,bc_slice module,bc_slice function,
-                              uint64_t *token,bc_diagnostic *diagnostic,bool project){
+                              uint64_t *token,bc_diagnostic *diagnostic,unsigned profile){
     if(token){*token=0;}
     if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
     uint32_t status=BC_OK;
     bc_abi_registry_admission admission;
     preview_engine *owner=NULL;
     size_t index=SIZE_MAX,start=0,end=0;
-    const size_t file_limit=P25(), total_limit=project?P27():file_limit;
+    const size_t file_limit=P25(), total_limit=profile!=SESSION_SOURCE?P27():file_limit;
     if(!token || !rows || !count || !module.data || !module.len || !function.data || !function.len){
         status=BC_BAD_ARGUMENT;
     }else if(count>PREVIEW_SOURCE_LIMIT || module.len>128 || function.len>64){status=BC_RESOURCE_LIMIT;}
@@ -68,23 +101,28 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
         else{
             preview_child *program=new_program(owner,module,function,&status);
             if(program){
-                __typeof__(P21(&owner->engine,rows)) started=project?
-                    P26(&owner->engine,rows,count,total,program->program.module.data,module.len,
-                        program->program.function.data,function.len):P21(&owner->engine,rows);
-                if(started.tag==FY_RESULT_OK){
-                    program->id=started.p_0;
+                if(profile==SESSION_DEFERRED){
+                    status=begin_preparation(owner,rows,count,total,&index,&start,&end);
+                }else{
+                    __typeof__(P21(&owner->engine,rows)) started=profile==SESSION_PROJECT?
+                        P26(&owner->engine,rows,count,total,program->program.module.data,module.len,
+                            program->program.function.data,function.len):P21(&owner->engine,rows);
+                    if(started.tag==FY_RESULT_OK){program->id=started.p_0;}
+                    else{
+                        status=preview_status(started.p_1.f_0);
+                        index=started.p_1.f_1.f_1.f_0;
+                        start=started.p_1.f_1.f_1.f_1;
+                        end=started.p_1.f_1.f_1.f_2;
+                    }
+                }
+                if(status==BC_OK){
                     owner->staged_program=program;
                     owner->staged_token=identity;
+                    owner->staged_deferred=profile==SESSION_DEFERRED;
                     owner->staged_source_count=(uint8_t)count;
                     for(size_t i=0;i<count;++i){owner->staged_source_sizes[i]=(uint16_t)rows[i].source_utf8.len;}
                     *token=identity;
-                }else{
-                    status=preview_status(started.p_1.f_0);
-                    index=started.p_1.f_1.f_1.f_0;
-                    start=started.p_1.f_1.f_1.f_1;
-                    end=started.p_1.f_1.f_1.f_2;
-                    free_program(program);
-                }
+                }else{free_program(program);}
             }
         }
     }
@@ -94,22 +132,70 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
 
 static uint32_t BC_CALL session_begin(bc_handle engine,bc_slice source,uint64_t *token,bc_diagnostic *diagnostic){
     const bc_source row={main_name,source};
-    return begin_session(engine,&row,1,main_name,main_name,token,diagnostic,false);
+    return begin_session(engine,&row,1,main_name,main_name,token,diagnostic,SESSION_SOURCE);
 }
 
 static uint32_t BC_CALL project_session_begin(bc_handle engine,const bc_source *rows,uint32_t count,
     bc_slice module,bc_slice function,uint64_t *token,bc_diagnostic *diagnostic){
-    return begin_session(engine,rows,count,module,function,token,diagnostic,true);
+    return begin_session(engine,rows,count,module,function,token,diagnostic,SESSION_PROJECT);
+}
+
+static uint32_t BC_CALL deferred_session_begin(bc_handle engine,const bc_source *rows,uint32_t count,
+    bc_slice module,bc_slice function,uint64_t *token,bc_diagnostic *diagnostic){
+    return begin_session(engine,rows,count,module,function,token,diagnostic,SESSION_DEFERRED);
 }
 
 static void clear_session(preview_engine *owner){
     owner->staged_program=NULL;
     owner->staged_token=0;
     owner->staged_source_count=0;
+    owner->staged_deferred=false;
+    owner->staged_preparation_batches=0;
 }
 
-static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
-                                    bc_diagnostic *diagnostic){
+static void discard_preparation(preview_engine *owner){
+    preview_preparation *prepared=owner->staged_preparation;
+    P33(prepared->snapshot);
+    owner->staged_preparation=NULL;
+    free_control(owner,prepared,prepared->charge);
+}
+
+static uint32_t step_preparation(preview_engine *owner,bc_compile_progress *progress,bc_project_compile_work *work,
+                                 size_t *index,size_t *start,size_t *end){
+    preview_preparation *prepared=owner->staged_preparation;
+    preview_child *program=owner->staged_program;
+    __typeof__(P30(&prepared->state,&prepared->snapshot)) report=P30(&prepared->state,&prepared->snapshot);
+    *work=(bc_project_compile_work){.struct_size=sizeof(*work),.phase=report.f_0,
+        .metadata_bound=(uint32_t)report.f_1,.read_bytes_bound=(uint32_t)report.f_2,.copied_bytes_bound=(uint32_t)report.f_3};
+    *progress=(bc_compile_progress){.struct_size=sizeof(*progress),.kind=BC_COMPILE_PENDING,
+        .batches=++owner->staged_preparation_batches};
+    __typeof__(P31(&prepared->state,&prepared->snapshot)) result;
+    if(report.f_0==BC_PROJECT_COMPILE_ENTRY){
+        /* Transfer the buffer to the ordinary compile ledger under the same
+           owner admission. The typed Fairy call consumes it even on failure. */
+        owner->staged_preparation=NULL;
+        refund_control(owner,prepared->charge);
+        const bc_slice module=program->program.module,function=program->program.function;
+        result=P32(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,
+                   function.data,function.len);
+        if(result.tag==FY_RESULT_OK){program->id=result.p_0;}
+        preview_free(prepared);
+    }else{
+        result=P31(&prepared->state,&prepared->snapshot);
+    }
+    if(result.tag==FY_RESULT_OK){return BC_OK;}
+    if(owner->staged_preparation){discard_preparation(owner);}
+    *index=result.p_1.f_1.f_1.f_0;
+    *start=result.p_1.f_1.f_1.f_1;
+    *end=result.p_1.f_1.f_1.f_2;
+    progress->kind=BC_COMPILE_FAILED;
+    clear_session(owner);
+    free_program(program);
+    return preview_status(result.p_1.f_0);
+}
+
+static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+                                  bc_project_compile_work *work,bc_diagnostic *diagnostic){
     if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
     if(!progress || progress->struct_size!=sizeof(*progress) || !token){
         return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
@@ -118,17 +204,29 @@ static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
+    if(owner->staged_deferred!=(work!=NULL)){
+        leave_preview(&admission);
+        return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,SIZE_MAX,0,0);
+    }
     preview_child *program=owner->staged_program;
     bc_source rows[PREVIEW_SOURCE_LIMIT]={0};
     const size_t count=owner->staged_source_count;
     for(size_t i=0;i<count;++i){rows[i].source_utf8.len=owner->staged_source_sizes[i];}
     size_t index=SIZE_MAX,start=0,end=0;
+    if(owner->staged_preparation){
+        status=step_preparation(owner,progress,work,&index,&start,&end);
+        leave_preview(&admission);
+        return compile_diagnostic(diagnostic,status,rows,count,index,start,end);
+    }
     __typeof__(P22(&owner->engine,program->id)) stepped=P22(&owner->engine,program->id);
     if(stepped.tag!=FY_RESULT_OK){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,preview_status(stepped.p_1.f_0),rows,count,index,start,end);
     }
-    bc_compile_progress next={.struct_size=sizeof(next),.kind=BC_COMPILE_PENDING,.batches=stepped.p_0.f_1};
+    bc_compile_progress next={.struct_size=sizeof(next),.kind=BC_COMPILE_PENDING,
+        .batches=owner->staged_preparation_batches+stepped.p_0.f_1};
+    if(work){*work=(bc_project_compile_work){.struct_size=sizeof(*work),.phase=BC_PROJECT_COMPILE_LOWER,
+        .metadata_bound=4096};}
     if(stepped.p_0.f_0){
         clear_session(owner);
         program->id=stepped.p_0.f_2;
@@ -155,6 +253,20 @@ static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_
     return compile_diagnostic(diagnostic,status,rows,count,index,start,end);
 }
 
+static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+                                    bc_diagnostic *diagnostic){
+    return session_step_impl(engine,token,progress,NULL,diagnostic);
+}
+
+static uint32_t BC_CALL deferred_session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+                                             bc_project_compile_work *work,bc_diagnostic *diagnostic){
+    if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
+    if(!work || work->struct_size!=sizeof(*work)){
+        return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
+    }
+    return session_step_impl(engine,token,progress,work,diagnostic);
+}
+
 static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
     if(!token){return BC_BAD_ARGUMENT;}
     bc_abi_registry_admission admission;
@@ -162,6 +274,13 @@ static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return status;}
     preview_child *program=owner->staged_program;
+    if(owner->staged_preparation){
+        discard_preparation(owner);
+        clear_session(owner);
+        free_program(program);
+        leave_preview(&admission);
+        return BC_OK;
+    }
     __typeof__(P23(&owner->engine,program->id)) stopped=P23(&owner->engine,program->id);
     if(stopped.tag==FY_RESULT_OK){
         clear_session(owner);
@@ -184,6 +303,13 @@ static uint32_t BC_CALL local_project_api(bc_project_compile_session_api *out){
     return BC_OK;
 }
 
+static uint32_t BC_CALL local_deferred_api(bc_project_compile_session_api_v2 *out){
+    *out=(bc_project_compile_session_api_v2){.struct_size=sizeof(*out),.revision=BC_PROJECT_COMPILE_SESSION_REVISION_V2,
+        .max_source_bytes=(uint32_t)P27(),.max_source_files=PREVIEW_SOURCE_LIMIT,.max_file_bytes=(uint32_t)P25(),
+        .begin=deferred_session_begin,.step=deferred_session_step,.cancel=session_cancel};
+    return BC_OK;
+}
+
 #ifdef _WIN32
 /* The legacy Windows owner table keeps its original layout and protocol.
  * An earlier elected owner can serve ABI 2 calls while the extension is absent. */
@@ -195,6 +321,10 @@ __declspec(dllexport) uint32_t BC_CALL bc_private_project_compile_session_owner_
     return local_project_api(out);
 }
 #pragma comment(linker, "/EXPORT:bc_get_project_compile_session_api_v1")
+__declspec(dllexport) uint32_t BC_CALL bc_private_project_compile_session_owner_v2(bc_project_compile_session_api_v2 *out){
+    return local_deferred_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_project_compile_session_api_v2")
 static uint32_t session_owner_module(HMODULE *module){
     const bc_preview_dispatch *owner;
     const uint32_t status=get_process_owner(&owner);
@@ -231,5 +361,20 @@ uint32_t BC_CALL bc_get_project_compile_session_api_v1(uint32_t revision,uint32_
     return query?query(out):BC_ABI_MISMATCH;
 #else
     return local_project_api(out);
+#endif
+}
+
+uint32_t BC_CALL bc_get_project_compile_session_api_v2(uint32_t revision,uint32_t capacity,bc_project_compile_session_api_v2 *out){
+    if(revision!=BC_PROJECT_COMPILE_SESSION_REVISION_V2 || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_project_compile_session_api_v2 *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_project_compile_session_owner_v2");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_deferred_api(out);
 #endif
 }

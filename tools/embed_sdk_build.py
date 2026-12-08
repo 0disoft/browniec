@@ -33,10 +33,21 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
 
 def preview_bindings(source: str) -> str:
     markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
-                         r'goto (fy_b_\d+);\s*\2:\n(?:    [^\n]+\n)*?    [^\n]*\b(fy_fn_\d+)\(', source)
-    if [int(number) for number, _, _ in markers] != list(range(1, 28)):
+                         r'goto (fy_b_\d+);', source)
+    if sorted(int(number) for number, _ in markers) != list(range(1, 34)):
         raise RuntimeError('Unrecognized scalar preview transport')
-    return ''.join(f'#define P{number} {symbol}\n' for number, _, symbol in markers)
+    # Block labels repeat across functions. All markers must be in the same
+    # owner, but branch targets can be emitted out of marker order.
+    first = source.index('bc_embed_binding(UINT32_C(')
+    owner = source[source.rfind('\n}', 0, first):source.index('\n}', first)]
+    blocks = dict(re.findall(r'^(fy_b_\d+):\n((?:    [^\n]*\n)+)', owner, re.MULTILINE))
+    result = []
+    for number, label in markers:
+        calls = re.findall(r'\b(fy_fn_\d+)\(', blocks.get(label, ''))
+        if len(calls) != 1:
+            raise RuntimeError(f'Unrecognized scalar preview binding P{number}')
+        result.append(f'#define P{number} {calls[0]}\n')
+    return ''.join(result)
 
 
 def prepare_engine(compiler: Path, out: Path, contract, target: str) -> None:
@@ -67,7 +78,7 @@ def prepare_registry(compiler: Path, out: Path, target: str) -> None:
         raise RuntimeError('Review the Fairy registry transport before using it in the preview')
 
 
-def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project=True) -> None:
+def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project=True, deferred=True) -> None:
     policy = json.loads((folder / 'policy.json').read_bytes())
     policy['engine']['max_programs'] = 2
     write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
@@ -82,15 +93,20 @@ def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project
     print(result.stdout.decode().strip(), flush=True)
     if project:
         run = json.loads((folder / 'run.json').read_bytes())
-        verify_staged_project(example, folder, policy, run)
+        verify_staged_project(example, folder, policy, run, deferred=deferred)
 
 
-def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None) -> None:
+def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None, deferred=False) -> None:
     # Stage admission prepays compiler Fuel. The padded 16 KiB case takes
     # more stages than the default policy allows.
     policy['compile']['fuel'] = 100_000_000
+    if deferred:
+        write(folder / 'run-original-session.json', json.dumps(run, separators=(',', ':')))
     run['entry'] = {'module': 'app', 'function': 'solve'}
     write(folder / 'policy-project-session.json', json.dumps(policy, separators=(',', ':')))
     write(folder / 'run-project-session.json', json.dumps(run, separators=(',', ':')))
     subprocess.run([example, 'staged-project', 'policy-project-session.json', 'run-project-session.json'],
                    cwd=folder, env=env, check=True, timeout=30)
+    if deferred:
+        subprocess.run([example, 'staged-deferred', 'policy-project-session.json', 'run-project-session.json',
+                        'run-original-session.json'], cwd=folder, env=env, check=True, timeout=30)

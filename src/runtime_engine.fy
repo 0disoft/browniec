@@ -544,6 +544,90 @@ fn Error preview_binding_error(modules::Error reason){
         .diagnostic=failure.diagnostic};
 }
 
+fn Error project_profile_error(errors::Error e,usize row,usize length){
+    let usize end=if(e.offset<length){e.offset+1}else{e.offset};
+    let sources::Span at=sources::Span{.source=row,.start=e.offset,.end=end};
+    return Error{.status=if(e.kind==4){8}else if(e.kind==5){5}else{4},
+        .diagnostic=diagnostics::Error{.code=e,.at=at}};
+}
+
+pub struct ProjectPreparation { modules::ProjectScan scan; usize checked; usize deadline; }
+pub struct ProjectPreparationWork { u32 phase; usize metadata; usize reads; usize copies; }
+
+// The adapter owns and accounts for this private preparation until it moves
+// into an ordinary compile job. No guest syntax is read during registration.
+pub fn Result<ProjectPreparation,Error> prepare_preview_project(ref mut Engine e,usize count,usize total){
+    discard unsafe{compile_preflight(e,3,null)}?;
+    if(compile_attached(e)){return .err(error(3));}
+    let policy_limits::CompileLimits limits=configured_compile_limits(e)?;
+    if(count==0 || count>source_module_limit(e) || total>sources::wide_limit() || total>limits.source_bytes){
+        return .err(error(8));
+    }
+    let usize deadline=compile_deadline(e,0)?;
+    return .ok(ProjectPreparation{.scan=modules::project_scan(limits.tokens,limits.depth,
+        limits.fuel,deadline,limits.functions,limits.types),.checked=0,.deadline=deadline});
+}
+
+pub fn ProjectPreparationWork project_preparation_work(ref ProjectPreparation p,ref sources::Snapshot snapshot){
+    let usize count=sources::count(snapshot);
+    if(p.checked<count || p.scan.row<count){
+        let bool eligibility=p.checked<count;
+        let usize row=if(eligibility){p.checked}else{p.scan.row};
+        let usize length=switch(sources::whole(snapshot,row)){case .ok(v):{v.end}case .err(_):{0}};
+        return ProjectPreparationWork{.phase=if(eligibility){1}else{2},.metadata=metadata_budget::limit(),
+            .reads=64*length+4096,.copies=if(eligibility){0}else{256}};
+    }
+    if(p.scan.imports<modules::scanned_imports(ref p.scan)){
+        return ProjectPreparationWork{.phase=3,.metadata=count,.reads=256*count,.copies=0};
+    }
+    if(p.scan.names<count){return ProjectPreparationWork{.phase=4,.metadata=1,.reads=256,.copies=0};}
+    // The selected signature is fenced to one file; the entry lookup compares
+    // at most one function per admitted file against its supplied name.
+    return ProjectPreparationWork{.phase=5,.metadata=metadata_budget::limit(),
+        .reads=64*staged_profile::source_bytes()+4096,.copies=0};
+}
+
+pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
+    if(clock::expired(p.deadline)){return .err(compile_timeout());}
+    if(p.checked<sources::count(snapshot)){
+        let sources::Span whole=switch(sources::whole(snapshot,p.checked)){
+            case .ok(v):{v}case .err(_):{return .err(error(7));}
+        };
+        let ref u8[] source=switch(sources::view(snapshot,whole)){
+            case .ok(v):{v}case .err(_):{return .err(error(7));}
+        };
+        switch(staged_profile::admit_project_file(source)){
+            case .ok(_):{}case .err(e):{return .err(project_profile_error(e,p.checked,source.len));}
+        };
+        p.checked+=1;
+    }else{
+        switch(modules::advance_project_scan(snapshot,ref mut p.scan)){
+            case .ok(_):{}case .err(reason):{return .err(preview_binding_error(reason));}
+        };
+    }
+    if(clock::expired(p.deadline)){return .err(compile_timeout());}
+    return .ok(0);
+}
+
+pub fn Result<usize,Error> lower_prepared_preview_project(ref mut Engine e,ref ProjectPreparation prepared,
+    sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name,usize image_limit){
+    if(project_preparation_work(prepared,ref snapshot).phase!=5){return .err(error(7));}
+    if(clock::expired(prepared.deadline)){return .err(compile_timeout());}
+    let usize deadline=prepared.deadline;
+    discard prepare_pending_project(e)?;
+    var modules::Index index=switch(modules::seal_project_scan(snapshot,ref prepared.scan)){
+        case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
+    };
+    let usize fuel=modules::compile_fuel(ref index);
+    let usize entry=switch(modules::bind_entry(ref mut index,module_name,function_name,deadline,fuel)){
+        case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
+    };
+    let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,entry)){
+        case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
+    };
+    return begin_selected_input_compile(e,selected,image_limit,2,deadline);
+}
+
 pub fn Result<usize,Error> begin_preview_staged_project(ref mut Engine e,sources::Snapshot snapshot,
     ref u8[] module_name,ref u8[] function_name,usize image_limit){
     let u32 access=unsafe{control_access_raw(e as ptr void)};
@@ -568,12 +652,7 @@ pub fn Result<usize,Error> begin_preview_staged_project(ref mut Engine e,sources
         };
         switch(staged_profile::admit_project_file(source)){
             case .ok(_):{}
-            case .err(e):{
-                let usize end=if(e.offset<source.len){e.offset+1}else{e.offset};
-                let sources::Span at=sources::Span{.source=row,.start=e.offset,.end=end};
-                return .err(Error{.status=if(e.kind==4){8}else if(e.kind==5){5}else{4},
-                    .diagnostic=diagnostics::Error{.code=e,.at=at}});
-            }
+            case .err(e):{return .err(project_profile_error(e,row,source.len));}
         };
         row+=1;
     }

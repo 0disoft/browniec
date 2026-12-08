@@ -19,3 +19,6 @@ BROWNIE_COMPILE_SESSION_1 {
 BROWNIE_PROJECT_COMPILE_SESSION_1 {
     global: bc_get_project_compile_session_api_v1;
 } BROWNIE_COMPILE_SESSION_1;
+BROWNIE_PROJECT_COMPILE_SESSION_2 {
+    global: bc_get_project_compile_session_api_v2;
+} BROWNIE_PROJECT_COMPILE_SESSION_1;

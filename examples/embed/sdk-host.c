@@ -179,6 +179,7 @@ cleanup:
 
 typedef uint32_t (BC_CALL *compile_query)(uint32_t, uint32_t, bc_compile_session_api *);
 typedef uint32_t (BC_CALL *project_compile_query)(uint32_t, uint32_t, bc_project_compile_session_api *);
+typedef uint32_t (BC_CALL *deferred_compile_query)(uint32_t, uint32_t, bc_project_compile_session_api_v2 *);
 typedef uint32_t (BC_CALL *compile_step)(bc_handle, uint64_t, bc_compile_progress *, bc_diagnostic *);
 #ifdef _WIN32
 static FARPROC find_session_api(const char *name) {
@@ -379,12 +380,116 @@ cleanup:
     return passed;
 }
 
+static int staged_deferred(const char *policy_path, const char *run_path, const char *old_run_path) {
+    const deferred_compile_query query =
+        (deferred_compile_query)find_session_api("bc_get_project_compile_session_api_v2");
+    const project_compile_query legacy =
+        (project_compile_query)find_session_api("bc_get_project_compile_session_api_v1");
+    bc_project_compile_session_api_v2 api = {0};
+    bc_project_compile_session_api v1 = {0};
+    if (!query || !legacy || query(1, sizeof(api), NULL) != BC_ABI_MISMATCH ||
+        query(2, sizeof(api)-1, NULL) != BC_ABI_MISMATCH ||
+        query(2, sizeof(api), NULL) != BC_BAD_ARGUMENT ||
+        query(2, sizeof(api), &api) != BC_OK || legacy(1, sizeof(v1), &v1) != BC_OK ||
+        api.struct_size != sizeof(api) || api.revision != 2 || api.reserved ||
+        api.max_source_bytes != 16384 || api.max_source_files != 16 || api.max_file_bytes != 4096 ||
+        !api.begin || !api.step || !api.cancel) return 0;
+
+    uint8_t policy_bytes[4096], run_bytes[4096], old_run_bytes[4096], main_bytes[4096];
+    const bc_slice policy = read_fixture(policy_path, policy_bytes, sizeof(policy_bytes));
+    const bc_slice run = read_fixture(run_path, run_bytes, sizeof(run_bytes));
+    const bc_slice old_run = read_fixture(old_run_path, old_run_bytes, sizeof(old_run_bytes));
+    const bc_slice module = TEXT("app"), function = TEXT("solve");
+    const bc_slice first = TEXT("module main;pub fn i32 main(){return 77;}");
+    const bc_slice second = TEXT("module app;import lib as rule;pub fn i32 solve(ref u8[] data){return rule::value();}");
+    const bc_slice helper = TEXT("module lib;pub fn i32 value(){return 88;}");
+    const bc_slice rejected = TEXT("module lib;pub fn i32 value(){while(false){}return 88;}");
+    const uint8_t input = 1;
+    bc_source rows[] = {{module, {main_bytes, sizeof(main_bytes)}}, {TEXT("lib"), helper}};
+    const bc_diagnostic empty_diagnostic = {.struct_size = sizeof(bc_diagnostic)};
+    bc_diagnostic diagnostic = empty_diagnostic, legacy_diagnostic = empty_diagnostic;
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_project_compile_work work = {.struct_size = sizeof(work)};
+    bc_handle engine = 0, active = 0, candidate = 0, instance = 0;
+    uint64_t job = 0, legacy_job = 0;
+    int passed = 0;
+    if (!report(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "create deferred engine", &diagnostic) ||
+        !report(load_rule(engine, first, &active), "load active rule", NULL)) goto cleanup;
+    memset(main_bytes, ' ', sizeof(main_bytes));
+    memcpy(main_bytes, second.data, second.len);
+    rows[1].source_utf8 = rejected;
+    if (!expect_status(v1.begin(engine, rows, 2, module, function, &legacy_job, &legacy_diagnostic),
+                       BC_POLICY_ERROR, "eligibility rejected by v1 begin") || legacy_job ||
+        !report(api.begin(engine, rows, 2, module, function, &job, &diagnostic), "register syntax for later check", &diagnostic) ||
+        !report(api.step(engine, job, &progress, &work, &diagnostic), "first eligibility", &diagnostic) ||
+        work.phase != BC_PROJECT_COMPILE_ELIGIBILITY || progress.kind != BC_COMPILE_PENDING) goto cleanup;
+    uint32_t status = api.step(engine, job, &progress, &work, &diagnostic);
+    if (progress.kind == BC_COMPILE_FAILED) job = 0;
+    if (!expect_status(status, BC_POLICY_ERROR, "eligibility rejected by v2 step") || job || progress.program ||
+        diagnostic.source_index != legacy_diagnostic.source_index ||
+        diagnostic.byte_start != legacy_diagnostic.byte_start || diagnostic.byte_end != legacy_diagnostic.byte_end)
+        goto cleanup;
+
+    rows[1].source_utf8 = helper;
+    for (unsigned phase = BC_PROJECT_COMPILE_ELIGIBILITY; phase <= BC_PROJECT_COMPILE_LOWER; ++phase) {
+        if (!report(api.begin(engine, rows, 2, module, function, &job, &diagnostic), "register cancellable project", &diagnostic))
+            goto cleanup;
+        for (unsigned step = 0;; ++step) {
+            if (step == 12 || !report(api.step(engine, job, &progress, &work, &diagnostic), "step to cancellation phase", &diagnostic) ||
+                progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
+            if (work.phase == phase) break;
+        }
+        if (!report(api.cancel(engine, job), "cancel prepared project", NULL) ||
+            !expect_status(api.step(engine, job, &progress, &work, &diagnostic), BC_INVALID_HANDLE, "cancelled token is stale"))
+            goto cleanup;
+        job = 0;
+    }
+
+    if (!report(api.begin(engine, rows, 2, module, function, &job, &diagnostic), "register final deferred project", &diagnostic))
+        goto cleanup;
+    memset(main_bytes, 0, sizeof(main_bytes));
+    memset(rows, 0, sizeof(rows));
+    uint32_t stages = 0;
+    progress.batches = 0;
+    for (unsigned i = 0; i < 16384; ++i) {
+        const uint64_t previous = progress.batches;
+        status = api.step(engine, job, &progress, &work, &diagnostic);
+        if (progress.kind == BC_COMPILE_FAILED) job = 0;
+        if (!report(status, "step deferred project", &diagnostic) || progress.batches < previous ||
+            progress.batches - previous > 1 || work.phase < 1 || work.phase > BC_PROJECT_COMPILE_LOWER ||
+            !work.metadata_bound || work.metadata_bound > 4096 || work.read_bytes_bound > 266240 ||
+            work.copied_bytes_bound > 256 || work.reserved) goto cleanup;
+        stages |= 1u << (work.phase-1u);
+        if (progress.kind == BC_COMPILE_READY) {candidate = progress.program; job = 0; break;}
+        if (progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
+    }
+    if (!candidate || stages != 63 ||
+        !report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &instance, &diagnostic),
+                "execute staged cross-module rule", &diagnostic) || !drive_rule(instance, BC_DONE, 88)) goto cleanup;
+    if (!report(bc_instance_destroy(instance), "destroy candidate invocation", NULL)) goto cleanup;
+    instance = 0;
+    if (!report(bc_instance_create(engine, active, (bc_slice){0}, old_run, &instance, &diagnostic),
+                "run original program after cancellations", &diagnostic) || !drive_rule(instance, BC_DONE, 77)) goto cleanup;
+    passed = 1;
+cleanup:
+    if (job) passed &= report(api.cancel(engine, job), "cancel remaining deferred job", NULL);
+    if (legacy_job) passed &= report(v1.cancel(engine, legacy_job), "cancel unexpected v1 job", NULL);
+    if (instance) passed &= report(bc_instance_destroy(instance), "destroy deferred invocation", NULL);
+    if (candidate) passed &= report(bc_program_release(engine, candidate), "release deferred candidate", NULL);
+    if (active) passed &= report(bc_program_release(engine, active), "release original program", NULL);
+    if (engine) passed &= report(bc_engine_destroy(engine), "destroy deferred engine", NULL);
+    if (passed) puts("PASS deferred project: bounds, six phases, cancellation, snapshot, and v1 error timing");
+    return passed;
+}
+
 int main(int argc, char **argv) {
     const int replace = argc == 4 && !strcmp(argv[1], "replace");
     const int staged = argc == 4 && !strcmp(argv[1], "staged");
     const int project = argc == 4 && !strcmp(argv[1], "staged-project");
-    if (!replace && !staged && !project && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
-        fputs("usage: sdk-host bytes|host or sdk-host replace|staged|staged-project POLICY RUN\n", stderr);
+    const int deferred = argc == 5 && !strcmp(argv[1], "staged-deferred");
+    if (!replace && !staged && !project && !deferred && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
+        fputs("usage: sdk-host bytes|host or sdk-host replace|staged|staged-project POLICY RUN\n"
+              "       sdk-host staged-deferred POLICY PROJECT_RUN ORIGINAL_RUN\n", stderr);
         return EXIT_FAILURE;
     }
     bc_abi_info abi = {0};
@@ -396,6 +501,7 @@ int main(int argc, char **argv) {
     if (replace) return replace_rule(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (staged) return staged_replace(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (project) return staged_project(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (deferred) return staged_deferred(argv[2], argv[3], argv[4]) ? EXIT_SUCCESS : EXIT_FAILURE;
     const int host = !strcmp(argv[1], "host");
     uint8_t policy_bytes[4096], run_bytes[4096];
     const bc_slice policy = read_fixture(host ? "examples/policy-host.json" : "examples/policy-output.json",

@@ -73,3 +73,30 @@ The compiler still applies the Engine policy's Fuel and deadline. The padded
 16 KiB example uses `100_000_000` compile Fuel to exercise the size limit.
 After proof succeeds, the Program takes ownership of the retained source
 buffer. Cancellation or compile failure releases it with the candidate.
+
+## Deferred project preparation
+
+Resolve `bc_get_project_compile_session_api_v2` to opt into deferred
+preparation. Initialize `bc_compile_progress`, `bc_project_compile_work` and
+`bc_diagnostic` to their exact structure sizes. The selected entry has the
+same byte-input signature and the same size ceilings as the v1 project API.
+The v1 query keeps its original structures, eligibility and error timing.
+
+`begin` validates the transport limits and snapshots caller-owned UTF-8
+source and names. `step` runs eligibility checks and indexing one file at
+a time, binds one import or supplied module name at a time, and selects
+the entry before driving the existing compiler. Syntax and binding failures
+consume the token from `step` and retain the original row and byte span.
+Step and cancel continue to use the Engine owner thread.
+
+The work report identifies the phase that ran and gives conservative bounds
+on logical metadata visits and source or binding bytes read and copied.
+Each scan is fenced to one 4,096-byte file and each import compares up to
+16 module names. Registration owns the one-time source copy. A lower-phase
+report carries the Engine's 4,096-unit dispatch budget and sets both
+preparation byte fields to zero. The counters measure compiler work bounds
+independently of wall time and allocator latency.
+
+Cancellation or failure returns the reservations and leaves previously
+published Programs and their Instances available. The Engine allows a single
+compile candidate during deferred preparation.

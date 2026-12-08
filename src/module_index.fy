@@ -16,12 +16,12 @@ pub struct Error { Failure kind; sources::Span at; }
 pub struct Module { sources::Span path; usize begin; usize end; }
 pub struct Import { usize owner; usize target; sources::Span alias; sources::Span path; usize begin; usize end; }
 pub struct Symbol { usize owner; u8 kind; bool exported; sources::Span name; sources::Span definition; }
-struct ScanBudget { usize remaining; usize deadline; usize functions; usize records; }
+pub struct ScanBudget { usize remaining; usize deadline; usize functions; usize records; }
 struct Path { sources::Span at; usize begin; usize end; }
 // Offsets are bounded by the 4 KiB source and normalized-name pools.
 // Narrowing the five words here keeps 32 rows in the old 640-byte table.
-struct ModuleRow { u32 source; u32 start; u32 stop; u32 begin; u32 end; }
-struct Table {
+pub struct ModuleRow { u32 source; u32 start; u32 stop; u32 begin; u32 end; }
+pub struct Table {
     u8[4096] names; usize used;
     ModuleRow[32] modules; Import[64] imports; Symbol[48] symbols;
     usize count; usize import_count; usize symbol_count; usize functions; usize records;
@@ -29,6 +29,10 @@ struct Table {
 // Large immutable binding data stays behind one private typed owner.
 resource Stored { sources::Snapshot sources; Table table; usize semantic_depth; cleanup { } }
 pub resource Index { vec::Vec<Stored> stored; usize fuel; cleanup { } }
+pub struct ProjectScan {
+    usize row; usize tokens; usize imports; usize names; usize token_limit; usize nesting_limit;
+    ScanBudget fuel; Table table;
+}
 fn Error error(Failure kind,sources::Span at){return Error{.kind=kind,.at=at};}
 pub fn bool declaration_limit(Failure reason){
     return switch(reason){
@@ -173,38 +177,49 @@ fn Result<usize,Error> file(ref u8[] source,usize id,ref mut Table t,bool host,u
     }
     return .ok(s.tokens);
 }
+fn Result<usize,Error> scan_member(ref sources::Snapshot snapshot,ref mut Table t,usize id,bool host,
+    usize tokens,usize token_limit,usize nesting_limit,ref mut ScanBudget fuel){
+    if(clock::expired(fuel.deadline)){return .err(timed_out());}
+    let sources::Span all=switch(sources::whole(snapshot,id)){case .ok(v):{v}case .err(_):{return .err(error(.Bounds,sources::no_source()));}};
+    let ref u8[] source=switch(sources::view(snapshot,all)){case .ok(v):{v}case .err(_):{return .err(error(.Bounds,all));}};
+    // Prepay the full member before scanning whitespace, comments or literals.
+    if(source.len>fuel.remaining){return .err(error(.Limit,span(id,0,0)));}
+    fuel.remaining-=source.len;
+    let usize scanned=file(source,id,t,host,nesting_limit,fuel)?;
+    let usize used=scanned-1;
+    if(used>token_limit-tokens || (!host && scanned>1024-tokens-id)){
+        return .err(error(.Limit,span(id,source.len,source.len)));
+    }
+    return .ok(tokens+used);
+}
+fn Result<Import,Error> bind_import(ref Table t,usize i,bool host,usize deadline){
+    if(clock::expired(deadline)){return .err(timed_out());}
+    let ref u8[] names=ref t.names;
+    var Import candidate=t.imports[i];var usize id=0;
+    while(id<t.count){
+        let Module m=expand(t.modules[id]);
+        if(bytes::equal(names[candidate.begin..candidate.end],names[m.begin..m.end])){candidate.target=id;return .ok(candidate);}
+        id+=1;
+    }
+    if(host && candidate.end-candidate.begin>6 && bytes::equal(names[candidate.begin..candidate.begin+6],b"host::")){
+        return .ok(candidate);
+    }
+    return .err(error(.Missing,candidate.path));
+}
 fn Result<usize,Error> prepare(ref sources::Snapshot snapshot,ref mut Table t,bool host,usize token_limit,usize nesting_limit,ScanBudget initial){
     var ScanBudget fuel=initial;
-    let usize deadline=fuel.deadline;
     let usize count=sources::count(snapshot);if(count==0){return .err(error(.Missing,sources::no_source()));}
     var usize id=0;var usize tokens=0;
     while(id<count){
-        if(clock::expired(deadline)){return .err(timed_out());}
-        let sources::Span all=switch(sources::whole(snapshot,id)){case .ok(v):{v}case .err(_):{return .err(error(.Bounds,sources::no_source()));}};
-        let ref u8[] source=switch(sources::view(snapshot,all)){case .ok(v):{v}case .err(_):{return .err(error(.Bounds,all));}};
-        // Prepay the full member before scanning whitespace, comments or literals.
-        if(source.len>fuel.remaining){return .err(error(.Limit,span(id,0,0)));}
-        fuel.remaining-=source.len;
-        let usize scanned=file(source,id,t,host,nesting_limit,ref mut fuel)?;
-        let usize used=scanned-1;
-        if(used>token_limit-tokens || (!host && scanned>1024-tokens-id)){
-            return .err(error(.Limit,span(id,source.len,source.len)));
-        }
-        tokens+=used;id+=1;
+        tokens=scan_member(snapshot,t,id,host,tokens,token_limit,nesting_limit,ref mut fuel)?;
+        id+=1;
     }
-    var Import[64] bound=t.imports;
-    let ref u8[] names=ref t.names;
-    var usize i=0;while(i<t.import_count){
-        if(clock::expired(deadline)){return .err(timed_out());}
-        let Import candidate=t.imports[i];var usize target=no_module();id=0;
-        while(id<t.count){let Module m=expand(t.modules[id]);if(bytes::equal(names[candidate.begin..candidate.end],names[m.begin..m.end])){target=id;break;}id+=1;}
-        if(target==no_module() && !(host && candidate.end-candidate.begin>6 &&
-            bytes::equal(names[candidate.begin..candidate.begin+6],b"host::"))){
-            return .err(error(.Missing,candidate.path));
-        }
-        bound[i]=Import{.owner=candidate.owner,.target=target,.alias=candidate.alias,.path=candidate.path,.begin=candidate.begin,.end=candidate.end};i+=1;
+    var usize i=0;
+    while(i<t.import_count){
+        let Import bound=bind_import(t,i,host,fuel.deadline)?;
+        t.imports[i]=bound;
+        i+=1;
     }
-    t.imports=bound;
     return .ok(if(initial.remaining==budget::unlimited()){initial.remaining}else{fuel.remaining});
 }
 pub fn Result<Index,Error> build(sources::Snapshot snapshot){
@@ -220,6 +235,9 @@ pub fn Result<Index,Error> build_limited(sources::Snapshot snapshot,bool host,
     let usize tokens=if(token_limit<1024){token_limit}else{1024};
     var Table t=empty();let usize remaining=prepare(ref snapshot,ref mut t,host,tokens,nesting_limit,initial)?;
     if(clock::expired(deadline)){return .err(timed_out());}
+    return store(snapshot,t,remaining,nesting_limit,deadline);
+}
+fn Result<Index,Error> store(sources::Snapshot snapshot,Table t,usize remaining,usize nesting_limit,usize deadline){
     var vec::Vec<Stored> stored=vec::empty<Stored>();
     let usize capacity=switch(vec::reserve<Stored>(ref mut stored,1)){
         case .ok(v):{v}case .err(_):{return .err(error(.Allocation,sources::no_source()));}
@@ -231,6 +249,47 @@ pub fn Result<Index,Error> build_limited(sources::Snapshot snapshot,bool host,
     };
     if(clock::expired(deadline)){return .err(timed_out());}
     return .ok(Index{.stored=stored,.fuel=remaining});
+}
+pub fn ProjectScan project_scan(usize tokens,usize depth,usize fuel,usize deadline,usize functions,usize records){
+    return ProjectScan{.row=0,.tokens=0,.imports=0,.names=0,.token_limit=if(tokens<1024){tokens}else{1024},
+        .nesting_limit=depth,.fuel=ScanBudget{.remaining=fuel,.deadline=deadline,.functions=functions,.records=records},
+        .table=empty()};
+}
+pub fn usize scanned_imports(ref ProjectScan scan){return scan.table.import_count;}
+// The optional project profile admits one declaration and import per file
+// before this driver starts. Each call scans one file or binds one row.
+pub fn Result<usize,Error> advance_project_scan(ref sources::Snapshot snapshot,ref mut ProjectScan scan){
+    if(scan.row<sources::count(snapshot)){
+        let usize row=scan.row;let usize tokens=scan.tokens;
+        let usize token_limit=scan.token_limit;let usize nesting_limit=scan.nesting_limit;
+        var ScanBudget fuel=scan.fuel;
+        let usize consumed=scan_member(snapshot,ref mut scan.table,row,false,tokens,token_limit,nesting_limit,ref mut fuel)?;
+        scan.tokens=consumed;
+        scan.fuel=fuel;
+        scan.row+=1;
+        return .ok(0);
+    }
+    if(scan.imports<scan.table.import_count){
+        let usize row=scan.imports;
+        let Import bound=bind_import(ref scan.table,row,false,scan.fuel.deadline)?;
+        scan.table.imports[row]=bound;
+        scan.imports+=1;
+        return .ok(0);
+    }
+    if(scan.names<scan.table.count){
+        var usize remaining=scan.fuel.remaining;
+        discard match_name(snapshot,ref scan.table,scan.names,scan.fuel.deadline,ref mut remaining)?;
+        scan.fuel.remaining=remaining;
+        scan.names+=1;
+        return .ok(0);
+    }
+    return .err(error(.Bounds,sources::no_source()));
+}
+pub fn Result<Index,Error> seal_project_scan(sources::Snapshot snapshot,ref ProjectScan scan){
+    if(scan.names!=sources::count(ref snapshot) || scan.imports!=scan.table.import_count){
+        return .err(error(.Bounds,sources::no_source()));
+    }
+    return store(snapshot,scan.table,scan.fuel.remaining,scan.nesting_limit,scan.fuel.deadline);
 }
 fn ref Stored stored(ref Index p){return vec::at<Stored>(ref p.stored,0);}
 pub fn usize compile_fuel(ref Index p){return p.fuel;}
@@ -270,21 +329,25 @@ pub fn Result<usize,Error> binding_visit(ref mut usize fuel,usize deadline,sourc
     };
 }
 fn Result<usize,Error> match_source_names_metered(ref Index p,usize deadline,ref mut usize fuel){
-    let ref sources::Snapshot input=snapshot(p);
     let usize count=count(p);
     var usize row=0;
     while(row<count){
-        let Module declared=module_at(p,row)?;
-        discard binding_visit(fuel,deadline,declared.path)?;
-        let ref u8[] actual=module_name(p,row)?;
-        let ref u8[] supplied=switch(sources::name(input,row)){
-            case .ok(v):{v}case .err(_):{return .err(error(.Bounds,declared.path));}
-        };
-        if(!bytes::equal(actual,supplied)){return .err(error(.Kind,declared.path));}
+        discard match_name(snapshot(p),table(p),row,deadline,fuel)?;
         row+=1;
     }
     if(clock::expired(deadline)){return .err(timed_out());}
     return .ok(count);
+}
+fn Result<usize,Error> match_name(ref sources::Snapshot snapshot,ref Table t,usize row,usize deadline,ref mut usize fuel){
+    let Module declared=expand(t.modules[row]);
+    discard binding_visit(fuel,deadline,declared.path)?;
+    let ref u8[] names=ref t.names;
+    let ref u8[] actual=names[declared.begin..declared.end];
+    let ref u8[] supplied=switch(sources::name(snapshot,row)){
+        case .ok(v):{v}case .err(_):{return .err(error(.Bounds,declared.path));}
+    };
+    if(!bytes::equal(actual,supplied)){return .err(error(.Kind,declared.path));}
+    return .ok(row);
 }
 pub fn Result<usize,Error> find(ref Index p,ref u8[] path){
     var usize fuel=budget::unlimited();

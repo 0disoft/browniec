@@ -185,7 +185,8 @@ def smoke_sdk(directory):
             policy["engine"]["max_programs"] = 2
             run = json.loads((directory / "examples/run-staged.json").read_bytes())
             with TemporaryDirectory(prefix="browniec-sdk-project-") as work:
-                verify_staged_project(host, Path(work), policy, run, env=runtime_environment(directory))
+                verify_staged_project(host, Path(work), policy, run, env=runtime_environment(directory),
+                                      deferred=b"BC_PROJECT_COMPILE_SESSION_REVISION_V2" in session.read_bytes())
 
 
 def verify_candidate(archive, destination, profile, expected_embed):

@@ -70,8 +70,9 @@ def verify_sdk(cc, work, sdk):
         if name == 'sdk-host':
             session = sdk / 'include/brownie_compile_session.h'
             staged = session.is_file()
-            project = staged and b'BC_PROJECT_COMPILE_SESSION_REVISION' in session.read_bytes()
-            verify_rule_replacement(exe, tests, staged=staged, project=project)
+            header = session.read_bytes() if staged else b''
+            verify_rule_replacement(exe, tests, staged=staged, project=b'BC_PROJECT_COMPILE_SESSION_REVISION' in header,
+                                    deferred=b'BC_PROJECT_COMPILE_SESSION_REVISION_V2' in header)
 
 
 def main():

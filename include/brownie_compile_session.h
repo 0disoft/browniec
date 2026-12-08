@@ -43,6 +43,31 @@ typedef struct bc_project_compile_session_api {
 BC_API uint32_t BC_CALL bc_get_project_compile_session_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_project_compile_session_api *out);
 
+#define BC_PROJECT_COMPILE_SESSION_REVISION_V2 2u
+enum bc_project_compile_phase {
+    BC_PROJECT_COMPILE_ELIGIBILITY=1, BC_PROJECT_COMPILE_INDEX=2,
+    BC_PROJECT_COMPILE_IMPORTS=3, BC_PROJECT_COMPILE_SOURCE_NAMES=4,
+    BC_PROJECT_COMPILE_ENTRY=5, BC_PROJECT_COMPILE_LOWER=6
+};
+typedef struct bc_project_compile_work {
+    uint32_t struct_size, phase;
+    uint32_t metadata_bound, read_bytes_bound, copied_bytes_bound, reserved;
+} bc_project_compile_work;
+
+typedef struct bc_project_compile_session_api_v2 {
+    uint32_t struct_size, revision, max_source_bytes, max_source_files, max_file_bytes, reserved;
+    uint32_t (BC_CALL *begin)(bc_handle engine, const bc_source *sources, uint32_t count,
+        bc_slice module, bc_slice function, uint64_t *session, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle engine, uint64_t session, bc_compile_progress *progress,
+        bc_project_compile_work *work, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *cancel)(bc_handle engine, uint64_t session);
+} bc_project_compile_session_api_v2;
+
+/* Revision 2 defers eligibility and binding to step. The work output supplies
+   a bound for the preparation phase performed by that call. */
+BC_API uint32_t BC_CALL bc_get_project_compile_session_api_v2(uint32_t requested_revision,
+    uint32_t out_capacity, bc_project_compile_session_api_v2 *out);
+
 #ifdef __cplusplus
 }
 #endif

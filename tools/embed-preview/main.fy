@@ -255,6 +255,16 @@ fn Result<usize,engine::Error> begin_staged_project(ref mut engine::Engine owner
     return engine::begin_preview_staged_project(owner,snapshot,module_name,function_name,images::metadata_charge()+images::byte_limit());
 }
 
+fn Result<usize,engine::Error> lower_project(ref mut engine::Engine owner,ref engine::ProjectPreparation state,
+    sources::Snapshot snapshot,ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+    return engine::lower_prepared_preview_project(owner,state,snapshot,module_name,function_name,
+        images::metadata_charge()+images::byte_limit());
+}
+
+fn usize drop_project_snapshot(sources::Snapshot snapshot){return sources::snapshot_bytes(ref snapshot);}
+
 struct StagedProgress { bool terminal; usize batches; usize program; engine::Error failure; }
 fn Result<StagedProgress,engine::Error> step_staged(ref mut engine::Engine owner,usize job){
     let engine::CompileStatus progress=engine::step_compile(owner,job)?;
@@ -306,5 +316,22 @@ fn i32 main(){
     unsafe{bc_embed_binding(25)};discard staged_profile::source_bytes();
     unsafe{bc_embed_binding(26)};discard begin_staged_project(ref mut owner,null,1,1,source,1,source,1);
     unsafe{bc_embed_binding(27)};discard sources::wide_limit();
+    unsafe{bc_embed_binding(28)};discard staged_project_snapshot(ref owner,null,1,1);
+    unsafe{bc_embed_binding(29)};discard engine::prepare_preview_project(ref mut owner,1,1);
+    // The C adapter calls these only with the owning value from binding 28.
+    switch(staged_project_snapshot(ref owner,null,1,1)){
+        case .ok(snapshot):{
+            switch(engine::prepare_preview_project(ref mut owner,1,1)){
+                case .ok(v):{
+                    var engine::ProjectPreparation state=v;
+                    unsafe{bc_embed_binding(30)};discard engine::project_preparation_work(ref state,ref snapshot);
+                    unsafe{bc_embed_binding(31)};discard engine::advance_preview_project(ref mut state,ref snapshot);
+                    unsafe{bc_embed_binding(32)};discard lower_project(ref mut owner,ref state,snapshot,source,1,source,1);
+                }
+                case .err(_):{unsafe{bc_embed_binding(33)};discard drop_project_snapshot(snapshot);}
+            };
+        }
+        case .err(_):{}
+    };
     return 0;
 }
