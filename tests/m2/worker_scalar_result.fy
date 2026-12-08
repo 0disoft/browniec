@@ -72,9 +72,9 @@ fn void strict_scalar_result_contract(){
 
 @test
 fn void project_output_requires_an_authorized_successful_frame(){
-    let project::Outcome passed=project::Outcome{.value=worker::completed(77),.profile=8,.span=sources::no_source()};
+    let project::Outcome passed=project::Outcome{.value=worker::completed(77),.profile=8,.compile_failure=false,.span=sources::no_source()};
     let project::Outcome failed=project::Outcome{
-        .value=worker::failed(errors::absent(20,0)),.profile=8,.span=sources::no_source()};
+        .value=worker::failed(errors::absent(20,0)),.profile=8,.compile_failure=false,.span=sources::no_source()};
     let ref u8[] lengths=b"\x09\x00";
     let bytes::Buffer frame=switch(project::encode_output(passed,b"\x00\xFF")){
         case .ok(buffer):{buffer}case .err(_):{assert(false);bytes::empty()}

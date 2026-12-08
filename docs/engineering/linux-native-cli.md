@@ -372,3 +372,37 @@ namespaces and an empty tool search path, the input worker returned 255
 for `00 ff`. A missing file reported `input_io` and exited 7. This
 covers clean runtime execution using the tested kernel and glibc.
 Other distributions, older glibc and distribution packages remain unverified.
+
+
+## Isolated project batch request packing
+
+The parent keeps one request frame in `cli_test_project::isolated_rows`.
+`worker_project_wire::pack_case` uses the regular project encoder for the
+first case. Later cases replace the input tag, length and bytes. The broker
+still sends a complete frame to a new worker, which validates and compiles
+under the original per-case limits.
+
+A Windows AMD64 MSVC release request-packing probe compared
+`worker_project_wire::pack` and `pack_case` directly on 10,000 requests,
+using one source member, a three-byte case payload and 48,000 bytes of
+whitespace in each of the manifest, policy and run documents. The median
+of five loops was 91.19 ms with full packing and 1.95 ms with reuse,
+measured with `QueryUnbiasedInterruptTime`. The probe excludes process
+startup, transport, worker compilation and guest execution. In a separate
+64-case CLI run with a 145,962-byte invariant body, the new path avoids
+9,195,606 bytes of repeated parent-side serialization. The same bytes
+still cross worker transport.
+
+Three alternating 64-case runs of the v0.24 and v0.25 Clang optimized
+binaries on Ubuntu 26.04.1 WSL2 yielded 1.04 s and 1.02 s median wall
+times for the padded fixture, with overlapping ranges. A single Windows
+16-case batch per build showed median startup around 0.59 to 0.81 s per
+worker across the regular and padded fixtures. These wall times do not
+isolate packing from startup, transport, compilation or guest execution.
+
+The native `worker_project_wire` regression compares the complete frames and
+source-length tables for ordinary and hosted requests, including absent,
+empty, growing and shrinking inputs. The Windows isolated batch checks in
+`tools/check-cli-contract.py` and Linux
+`tools/verify-linux-cli.py --configured-isolation` exercise the actual
+broker, per-case replies, first failure and cleanup.

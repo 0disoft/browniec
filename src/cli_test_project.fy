@@ -229,6 +229,8 @@ fn i32 isolated_rows(bool report,broker::Selection selected,ref u8[] worker,ref 
     };
     if(unsafe{bc_cli_enable_cancel()}==0){return report_error(report,0,"prepare",errors::absent(5,0));}
     let usize count=vec::len<cases::Case>(rows);
+    var bytes::Buffer frame=bytes::empty();
+    var wire::BatchLayout batch=wire::empty_batch();
     var usize i=0;
     while(i<count){
         let usize row=i+1;
@@ -241,13 +243,13 @@ fn i32 isolated_rows(bool report,broker::Selection selected,ref u8[] worker,ref 
                     let replies::Replies local=switch(replies::read_path(cases::view(data,item.fixture),v,digest)){
                         case .ok(v):{v}case .err(e):{return report_error(report,row,"fixture",e);}
                     };
-                    isolated_case(report,raw,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,
+                    isolated_case(report,ref mut frame,ref mut batch,raw,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,
                         imports,data,item,row,run,binding,.some(ref local))
                 }
                 case .none:{report_error(report,row,"fixture",errors::absent(10,0))}
             };
         }else{
-            code=isolated_case(report,raw,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,
+            code=isolated_case(report,ref mut frame,ref mut batch,raw,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,
                 imports,data,item,row,run,binding,table);
         }
         if(code!=0){return code;}
@@ -257,7 +259,7 @@ fn i32 isolated_rows(bool report,broker::Selection selected,ref u8[] worker,ref 
 }
 
 @effects(console,filesystem)
-fn i32 isolated_case(bool report,ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,broker::Selection selected,
+fn i32 isolated_case(bool report,ref mut bytes::Buffer frame,ref mut wire::BatchLayout batch,ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,broker::Selection selected,
     ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,ref u8[] imports,ref u8[] data,
     ref cases::Case item,usize row,ref runs::RunConfig run,Option<ref catalog::Catalog> binding,
     Option<ref replies::Replies> table){
@@ -266,7 +268,7 @@ fn i32 isolated_case(bool report,ref u8[] raw,ref manifest::Project project,ref 
     let input::Snapshot payload=switch(read_payload(data,item,selected.input_limit,selected.input_deadline_ms)){
         case .ok(v):{v}case .err(e):{return report_error(report,row,"input",e);}
     };
-    let broker::Reply reply=switch(broker::invoke_case(raw,project,snapshot,selected,worker,policy_bytes,run_bytes,
+    let broker::Reply reply=switch(broker::invoke_case(frame,batch,raw,project,snapshot,selected,worker,policy_bytes,run_bytes,
         imports,run,binding,table,input_selected,input::view(ref payload))){
         case .ok(v):{v}case .err(e):{return report_error(report,row,"worker",e);}
     };

@@ -68,9 +68,17 @@ pub fn Result<Header,Error> header(ref u8[] wire){
         .policy_end=manifest_end+policy,.run_end=run_end,.catalog_end=run_end+catalog_size});
 }
 
-// The parent fixes the file order to the decoded manifest rows before copying.
 pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project project,
     ref sources::Snapshot snapshot,bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,ref u8[] payload,ref mut u8[] lengths){
+    var bytes::Buffer frame=bytes::empty();
+    discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,ref mut frame)?;
+    return .ok(frame);
+}
+
+// The parent fixes the file order to the decoded manifest rows before copying.
+fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,
+    bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,
+    ref u8[] payload,ref mut u8[] lengths,ref mut bytes::Buffer wire){
     let usize count=manifest::count(project);
     if(count==0 || count>sources::file_limit() || count!=sources::count(snapshot) ||
        lengths.len!=2*count || raw.len==0 || raw.len>json::byte_limit() ||
@@ -92,12 +100,10 @@ pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project proje
     le::write_le(payload.len,ref mut prefix[17..21]);
     le::write_le(imports.len,ref mut prefix[21..25]);
     let usize size=start+raw.len+policy.len+request.len+imports.len+2*count+sources::snapshot_bytes(snapshot)+payload.len;
-    var bytes::Buffer wire=switch(bytes::with_capacity(size)){
-        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
-    };
-    if(!bytes::append(ref mut wire,ref prefix[..start]).is_ok || !bytes::append(ref mut wire,raw).is_ok ||
-       !bytes::append(ref mut wire,policy).is_ok || !bytes::append(ref mut wire,request).is_ok ||
-       !bytes::append(ref mut wire,imports).is_ok){
+    if(!bytes::reserve(wire,size).is_ok || !bytes::clear(wire).is_ok ||
+       !bytes::append(wire,ref prefix[..start]).is_ok || !bytes::append(wire,raw).is_ok ||
+       !bytes::append(wire,policy).is_ok || !bytes::append(wire,request).is_ok ||
+       !bytes::append(wire,imports).is_ok){
         return .err(.Allocation);
     }
     var usize i=0;
@@ -109,16 +115,59 @@ pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project proje
         le::write_le(span.end,lengths[2*i..2*i+2]);
         i+=1;
     }
-    if(!bytes::append(ref mut wire,lengths).is_ok){return .err(.Allocation);}
+    if(!bytes::append(wire,lengths).is_ok){return .err(.Allocation);}
     i=0;
     while(i<count){
         let sources::Span span=switch(sources::whole(snapshot,i)){case .ok(v):{v}case .err(_):{return .err(.Shape);}};
         let ref u8[] file=switch(sources::view(snapshot,span)){case .ok(v):{v}case .err(_):{return .err(.Shape);}};
-        if(!bytes::append(ref mut wire,file).is_ok){return .err(.Allocation);}
+        if(!bytes::append(wire,file).is_ok){return .err(.Allocation);}
         i+=1;
     }
-    if(!bytes::append(ref mut wire,payload).is_ok){return .err(.Allocation);}
-    return .ok(wire);
+    if(!bytes::append(wire,payload).is_ok){return .err(.Allocation);}
+    return .ok(size);
+}
+
+// An isolated batch pins the validated manifest, configuration and snapshot.
+// Only the input tag, input length and input tail are replaced between workers.
+pub struct BatchLayout { u8[32] lengths; usize lengths_count; usize fixed_end; bool hosted; }
+
+pub fn BatchLayout empty_batch(){
+    return BatchLayout{.lengths=[0;32],.lengths_count=0,.fixed_end=0,.hosted=false};
+}
+
+pub fn ref u8[] batch_lengths(ref BatchLayout batch){return ref batch.lengths[..batch.lengths_count];}
+
+pub fn Result<usize,Error> pack_case(ref mut bytes::Buffer frame,ref mut BatchLayout batch,ref u8[] raw,ref manifest::Project project,
+    ref sources::Snapshot snapshot,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,
+    bool has_input,ref u8[] payload){
+    let bool hosted=imports.len!=0;
+    if(policy.len==0 || (!has_input && (!hosted || payload.len!=0)) || payload.len>input::hard_limit()){
+        return .err(.Shape);
+    }
+    if(batch.fixed_end!=0){return replace_case(frame,batch,hosted,has_input,payload);}
+    var u8[32] lengths=[0;32];
+    let usize count=manifest::count(project);
+    if(count>sources::file_limit()){return .err(.Shape);}
+    let usize length_bytes=2*count;
+    let usize size=pack_into(raw,project,snapshot,true,fuel,policy,request,imports,has_input,payload,
+        ref mut lengths[..length_bytes],frame)?;
+    batch.lengths=lengths;
+    batch.lengths_count=length_bytes;
+    batch.fixed_end=size-payload.len;
+    batch.hosted=hosted;
+    return .ok(size);
+}
+
+fn Result<usize,Error> replace_case(ref mut bytes::Buffer backing,ref mut BatchLayout batch,bool hosted,bool has_input,ref u8[] payload){
+    if(batch.hosted!=hosted){return .err(.Shape);}
+    let usize size=batch.fixed_end+payload.len;
+    if(!bytes::reserve(backing,size).is_ok ||
+       !bytes::truncate(backing,batch.fixed_end).is_ok ||
+       !bytes::append(backing,payload).is_ok){return .err(.Allocation);}
+    let ref mut u8[] frame=bytes::view_mut(backing);
+    frame[0]=if(hosted){if(has_input){9}else{8}}else{6};
+    le::write_le(payload.len,frame[17..21]);
+    return .ok(size);
 }
 
 pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Project project){

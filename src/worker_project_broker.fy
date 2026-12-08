@@ -358,12 +358,20 @@ fn i32 invoke(ref u8[] manifest_bytes,ref manifest::Project project,ref sources:
     };
 }
 
-pub fn Result<Reply,errors::Error> invoke_case(ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,
-    Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
-    ref u8[] imports,ref runs::RunConfig run,Option<ref catalog::Catalog> binding,
-    Option<ref replies::Replies> responses,bool has_input,ref u8[] payload){
-    return invoke_worker(raw,project,snapshot,selected,worker,policy_bytes,run_bytes,imports,
-        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0,has_input,payload);
+pub fn Result<Reply,errors::Error> invoke_case(ref mut bytes::Buffer frame,ref mut wire::BatchLayout batch,ref u8[] raw,
+    ref manifest::Project project,ref sources::Snapshot snapshot,Selection selected,ref u8[] worker,
+    ref u8[] policy_bytes,ref u8[] run_bytes,ref u8[] imports,ref runs::RunConfig run,
+    Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,bool has_input,ref u8[] payload){
+    switch(wire::pack_case(frame,batch,raw,project,snapshot,selected.fuel,policy_bytes,run_bytes,imports,has_input,payload)){
+        case .ok(_):{}
+        case .err(e):{return .err(pack_failure(e));}
+    };
+    return invoke_packed(bytes::view(frame),wire::batch_lengths(batch),selected,worker,
+        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0);
+}
+
+fn errors::Error pack_failure(wire::Error error){
+    return errors::absent(switch(error){case .Shape:{11}case .Limit:{4}case .Allocation:{15}},0);
 }
 
 fn Result<Reply,errors::Error> invoke_worker(ref u8[] manifest_bytes,ref manifest::Project project,ref sources::Snapshot snapshot,
@@ -376,10 +384,16 @@ fn Result<Reply,errors::Error> invoke_worker(ref u8[] manifest_bytes,ref manifes
     let bytes::Buffer request=switch(wire::pack(manifest_bytes,project,snapshot,run,
         selected.fuel,policy_bytes,run_bytes,imports,has_input,payload,ref mut limits[..limit_bytes])){
         case .ok(v):{v}
-        case .err(e):{return .err(errors::absent(switch(e){case .Shape:{11}case .Limit:{4}case .Allocation:{15}},0));}
+        case .err(e):{return .err(pack_failure(e));}
     };
-    let ref u8[] input=bytes::view(ref request);
-    let ref u8[] bounds=ref limits[..limit_bytes];
+    return invoke_packed(bytes::view(ref request),ref limits[..limit_bytes],
+        selected,worker,host_run,binding,responses,bindings,route_slots);
+}
+
+fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Selection selected,ref u8[] worker,
+    Option<ref runs::RunConfig> host_run,Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,
+    ptr void bindings,usize route_slots){
+    let bool run=selected.run;
     let bool output=run && selected.output;
     let usize capacity=wire::reply_capacity(output,selected.output_limit);
     var bytes::Buffer reply=switch(bytes::with_capacity(capacity)){
