@@ -293,3 +293,18 @@ Poll the revision-4 table until publication. Create and step instances with
 still bind the run configuration. Release Programs and destroy Instances
 through ABI 2. The i32 and i64 tables reject each other's Programs, and a
 session token belongs to its originating compile table.
+
+### Native bridge copy measurement
+
+The metered scalar project paths initialize the body cursor in its existing
+candidate storage. The validated function table is copied there once. The
+cursor itself no longer returns by value across the native bridge.
+
+On Windows AMD64 with the development C SDK, a C ABI client compiled and
+published a project with four 4 KiB sources and an eight-frame call chain
+through both revisions 3 and 4. Summed `bridge_copied_bytes` fell from 37,832
+to 29,632 for each revision. Summed `heap_requested_bytes` stayed at 379,584
+and the smallest policy `engine.control_bytes` that admitted publication
+stayed at 309,020. The bridge counter covers explicit native bridge copies.
+The measurements do not count all compiler-generated copies or establish an
+elapsed-time improvement.

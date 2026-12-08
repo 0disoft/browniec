@@ -566,11 +566,9 @@ static uint32_t advance_metered_scalar_preparation(preview_engine *owner,bc_comp
     pending->unit=P48();
     work->bridge_copied_bytes+=sizeof(pending->unit);
     const bool wide=scalar_project_revision(owner->staged_mode)==4;
-    const __typeof__(P53(candidate,&metadata->signatures,&pending->unit.f_0,wide)) result=
-        P53(candidate,&metadata->signatures,&pending->unit.f_0,wide);
+    const __typeof__(P53(candidate,&metadata->signatures,&pending->unit.f_0,&pending->body,wide)) result=
+        P53(candidate,&metadata->signatures,&pending->unit.f_0,&pending->body,wide);
     if(result.tag!=FY_RESULT_OK){*failure=result.p_1;return preview_status(failure->f_0);}
-    pending->body=result.p_0;
-    work->bridge_copied_bytes+=sizeof(pending->body);
     free_control(owner,metadata,sizeof(*metadata));
     measured->metadata=NULL;
     pending->phase=BC_COMPILE_BODY;

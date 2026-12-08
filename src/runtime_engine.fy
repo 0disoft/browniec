@@ -1111,14 +1111,14 @@ pub fn Result<bool,Error> advance_scalar_project_signatures(ref StagedProjectEva
     };
 }
 
-pub fn Result<compiler::EvalBody,Error> finish_scalar_project_signatures(ref StagedProjectEval candidate,
-    ref signature_scan::State signatures,ref mut ir::Program unit,bool wide){
+pub fn Result<usize,Error> finish_scalar_project_signatures(ref StagedProjectEval candidate,
+    ref signature_scan::State signatures,ref mut ir::Program unit,ref mut compiler::EvalBody body,bool wide){
     if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
     let ref modules::Index index=ref candidate.index;
-    let functions::Table table=switch(signature_scan::prepared(signatures)){
+    let ref functions::Table table=switch(signature_scan::prepared_view(signatures)){
         case .ok(v):{v}case .err(e):{return .err(project_eval_error(index,e));}
     };
-    return switch(compiler::finish_indexed_eval_body(table,unit,if(wide){9}else{1})){
+    return switch(compiler::finish_indexed_eval_body_into(table,unit,body,if(wide){9}else{1})){
         case .ok(v):{.ok(v)}case .err(e):{.err(project_eval_error(index,e))}
     };
 }

@@ -28,8 +28,13 @@ pub fn State single(bool returns){return seed(0,0,returns);}
 pub fn State indexed(usize selected,bool returns){return seed(1,selected,returns);}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}
 fn void next(ref mut State w,u8 phase){let lexer::State current=w.token;w.scan=tokens::begin(current);w.resume=phase;w.waiting=true;}
+pub fn Result<ref raw::Table,errors::Error> prepared_view(ref State w){
+    if(!w.done){return .err(errors::make(5,0));}
+    return .ok(ref w.result);
+}
 pub fn Result<raw::Table,errors::Error> prepared(ref State w){
-    if(!w.done){return .err(errors::make(5,0));}return .ok(w.result);
+    let ref raw::Table result=prepared_view(w)?;
+    return .ok(*result);
 }
 fn Result<bool,errors::Error> child(ref u8[] source,ref mut State w,ref mut budget::State meter){
     if(w.waiting){let Result<bool,errors::Error> result=tokens::advance(source,ref mut w.scan,meter);

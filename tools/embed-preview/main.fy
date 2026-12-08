@@ -424,12 +424,13 @@ fn i32 main(){
                             unsafe{bc_embed_binding(50)};discard engine::advance_scalar_project_context(ref candidate,ref mut context,ref mut fuel);
                             unsafe{bc_embed_binding(51)};var function_scan::State signatures=function_scan::indexed(selected,false);
                             unsafe{bc_embed_binding(52)};discard engine::advance_scalar_project_signatures(ref candidate,ref context,ref mut signatures,ref mut fuel);
-                            unsafe{bc_embed_binding(53)};discard engine::finish_scalar_project_signatures(ref candidate,ref signatures,ref mut code,true);
                             unsafe{bc_embed_binding(54)};discard modules::compile_fuel(index);
                             unsafe{bc_embed_binding(47)};
                             switch(engine::prepare_staged_scalar_project(ref candidate,ref mut code,ref mut fuel)){
                                 case .ok(prepared):{
                                     var compiler::EvalBody body=prepared;
+                                    unsafe{bc_embed_binding(53)};discard engine::finish_scalar_project_signatures(
+                                        ref candidate,ref signatures,ref mut code,ref mut body,true);
                                     unsafe{bc_embed_binding(43)};discard engine::lower_staged_scalar_project(index,
                                         ref mut code,ref mut body,deadline,ref mut fuel,true);
                                     unsafe{bc_embed_binding(58)};

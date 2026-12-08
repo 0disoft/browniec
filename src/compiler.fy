@@ -4998,7 +4998,29 @@ pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::
     return finish_indexed_eval_body(signatures,p,1);
 }
 
-pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p,u8 tag){
+fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p,u8 tag){
+    discard seed_indexed_eval_header(ref signatures,p,tag)?;
+    return .ok(new_eval_body(signatures));
+}
+
+pub fn Result<usize,errors::Error> finish_indexed_eval_body_into(ref functions::Table signatures,ref mut ir::Program p,
+    ref mut EvalBody body,u8 tag){
+    discard seed_indexed_eval_header(signatures,p,tag)?;
+    // Copy the immutable table directly from validated scan storage to the
+    // live body. The rest of the cursor is initialized in place.
+    body.signatures=*signatures;
+    body.table=locals::empty();
+    body.cursor=lexer::empty();
+    body.function=0;
+    body.terminal=false;
+    body.needs_bind=true;
+    body.branch_stage=0;
+    body.branch=0;
+    body.branch_at=0;
+    return .ok(0);
+}
+
+fn Result<usize,errors::Error> seed_indexed_eval_header(ref functions::Table signatures,ref mut ir::Program p,u8 tag){
     var usize f=0;
     while(f<signatures.count){
         let usize parameter=f*8;
@@ -5010,8 +5032,8 @@ pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table 
     }
     // Eligibility excluded aggregate declarations and values. Seed only the
     // scalar IR header, avoiding the general record/aggregate scratch frame.
-    seed_lowering_types(ref signatures,p,false,false);
-    return .ok(new_eval_body(signatures));
+    seed_lowering_types(signatures,p,false,false);
+    return .ok(0);
 }
 
 fn EvalBody new_eval_body(functions::Table signatures){
