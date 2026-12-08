@@ -302,19 +302,53 @@ fn Result<bytes::Buffer,bytes::BufferError> project_message(ref u8[] path,errors
     return .ok(output);
 }
 
+fn Result<sources::Position,sources::Error> project_position(ref sources::Snapshot snapshot,sources::Span span){
+    let sources::Position position=sources::position(snapshot,span)?;
+    let ref u8[] path=sources::name(snapshot,span.source)?;
+    if(!names::member_path(path)){return .err(.Bounds);}
+    return .ok(position);
+}
+
+pub fn Result<bytes::Buffer,bytes::BufferError> project_check_json(errors::Error error,u8 profile,
+    Option<ref sources::Snapshot> input,sources::Span span){
+    var errors::Error diagnostic=error;
+    var ref u8[] path=b"";
+    var sources::Span at=sources::no_source();
+    var Positions positions=no_positions();
+    switch(input){
+        case .some(snapshot):{
+            if(error.kind!=0 && span.source!=sources::no_source().source && error.location!=errors::instruction_location()){
+                // Use the project renderer's canonical source location.
+                diagnostic=errors::absent(error.kind,0);
+                switch(project_position(snapshot,span)){
+                    case .ok(position):{
+                        switch(sources::name(snapshot,span.source)){
+                            case .ok(name):{
+                                diagnostic=errors::make(error.kind,span.start);path=name;at=span;positions.primary=position;
+                            }
+                            case .err(_):{}
+                        };
+                    }
+                    case .err(_):{}
+                };
+            }
+        }
+        case .none:{}
+    };
+    return encode(.JsonV2,false,false,error.kind!=0,0,diagnostic,profile,path,at,positions,false,b"");
+}
+
 @effects(console)
 pub fn i32 project_failure(Format format,bool run,errors::Error error,ref sources::Snapshot snapshot,
     sources::Span span,u8 arrays){
     if(error.location==errors::instruction_location()){return selected_outcome(format,run,true,0,error,arrays);}
     let errors::Error absent=errors::absent(error.kind,0);
-    let sources::Position position=switch(sources::position(snapshot,span)){
+    let sources::Position position=switch(project_position(snapshot,span)){
         case .ok(v):{v}case .err(_):{return selected_outcome(format,run,true,0,absent,arrays);}
     };
     let ref u8[] path=switch(sources::name(snapshot,span.source)){
         case .ok(v):{v}case .err(_):{return selected_outcome(format,run,true,0,absent,arrays);}
     };
-    // Canonical member spellings exclude delimiters, terminal controls and newlines.
-    if(!names::member_path(path)){return selected_outcome(format,run,true,0,absent,arrays);}
     let errors::Error located=errors::make(error.kind,span.start);
     if(v2(format)){
         var Positions positions=no_positions();positions.primary=position;

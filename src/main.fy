@@ -31,6 +31,7 @@ import cli_source_input as source_input;
 import cli_configured_project as configured;
 import cli_host_command as hosts;
 import cli_console as console;
+import cli_check_session as check_session;
 import worker_scalar_command as worker;
 import worker_scalar_broker as broker;
 import worker_project_command as project_worker;
@@ -53,6 +54,10 @@ fn i32 main() {
     };
     let ref u8[] command_view = ref command;
     let bool windows=unsafe{bc_cli_windows_features()}!=0;
+    if(lexer::equal(command_view[..command_length],b"check-session")){
+        if(argc!=4 || !projects::selected(2)){return fail(.Text,false,10);}
+        return check_session::execute();
+    }
     if(lexer::equal(command_view[..command_length],b"worker")){
         if(argc!=2 || !windows){return 4;}
         return worker::execute();
@@ -282,6 +287,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
 @effects(console)
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
+    if(!io::write("browniec check-session --project FILE\n").is_ok){return 7;}
     if(!io::write("browniec inspect --route -- COMMAND [ARGUMENTS ...]\n").is_ok){return 7;}
     if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_project_replay && !io::write("browniec run --project FILE --isolation-profile configured-project-replay --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}

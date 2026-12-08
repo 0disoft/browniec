@@ -25,7 +25,7 @@ import cli_routes as routes;
 import std::bytes as bytes;
 import std::process as process;
 
-resource ProjectInput {
+pub resource ProjectInput {
     manifest::Project metadata;
     sources::Snapshot snapshot;
     cleanup { }
@@ -36,6 +36,55 @@ pub fn bool selected(usize argument){
     let usize size=switch(process::arg(argument,ref mut flag)){case .ok(v):{v}case .err(_):{return false;}};
     return size==9 && bytes::equal(ref flag,b"--project");
 }
+pub struct Check { errors::Error error; sources::Span at; u8 profile; }
+
+pub fn Check check_error(errors::Error error){
+    return Check{.error=error,.at=sources::no_source(),.profile=0};
+}
+fn Check checked(u8 profile){
+    return Check{.error=errors::absent(0,0),.at=sources::no_source(),.profile=profile};
+}
+fn Check located(diagnostics::Error error){
+    return project_error(error.code,error.at);
+}
+fn Check project_error(errors::Error code,sources::Span at){
+    if(at.source==sources::no_source().source && code.location!=errors::instruction_location()){
+        return check_error(errors::absent(code.kind,0));
+    }
+    return Check{.error=code,.at=at,.profile=0};
+}
+pub fn ref sources::Snapshot snapshot(ref ProjectInput project){return ref project.snapshot;}
+
+pub fn bool same_input(ref ProjectInput a,ref ProjectInput b){
+    let ref manifest::Project left=ref a.metadata;
+    let ref manifest::Project right=ref b.metadata;
+    if(manifest::count(left)!=manifest::count(right) ||
+        !bytes::equal(manifest::name(left),manifest::name(right)) ||
+        !bytes::equal(manifest::entry_module(left),manifest::entry_module(right)) ||
+        !bytes::equal(manifest::entry_function(left),manifest::entry_function(right))){return false;}
+    var usize i=0;
+    while(i<manifest::count(left)){
+        if(!same_member(a,b,i)){return false;}
+        i+=1;
+    }
+    return true;
+}
+fn bool same_member(ref ProjectInput a,ref ProjectInput b,usize i){
+    let ref u8[] am=switch(manifest::module_name(ref a.metadata,i)){case .ok(v):{v}case .err(_):{return false;}};
+    let ref u8[] bm=switch(manifest::module_name(ref b.metadata,i)){case .ok(v):{v}case .err(_):{return false;}};
+    if(!bytes::equal(am,bm)){return false;}
+    let ref u8[] an=switch(sources::name(ref a.snapshot,i)){case .ok(v):{v}case .err(_):{return false;}};
+    let ref u8[] bn=switch(sources::name(ref b.snapshot,i)){case .ok(v):{v}case .err(_):{return false;}};
+    if(!bytes::equal(an,bn)){return false;}
+    let ref u8[] av=switch(sources::whole(ref a.snapshot,i)){case .ok(span):{
+        switch(sources::view(ref a.snapshot,span)){case .ok(v):{v}case .err(_):{return false;}}
+    }case .err(_):{return false;}};
+    let ref u8[] bv=switch(sources::whole(ref b.snapshot,i)){case .ok(span):{
+        switch(sources::view(ref b.snapshot,span)){case .ok(v):{v}case .err(_):{return false;}}
+    }case .err(_):{return false;}};
+    return bytes::equal(av,bv);
+}
+
 @effects(console,filesystem)
 pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection selection,bool entry_input,bool show_sources,
     bool expanded,bool wide){
@@ -47,6 +96,12 @@ pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection s
     let ProjectInput project=switch(acquire(ref path[..size],bounds.files,wide)){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
+    if(!run && !show_sources){
+        let Check result=check(ref project,entry_input || binary::specified(selection));
+        if(result.error.kind==0){return render::selected_outcome(format,false,false,0,result.error,result.profile);}
+        if(result.at.source==sources::no_source().source){return failure(format,false,result.error,result.profile);}
+        return render::project_failure(format,false,result.error,ref project.snapshot,result.at,result.profile);
+    }
     if(entry_input || binary::specified(selection)){
         return execute_with_input(ref project,format,run,fuel,selection,show_sources);
     }
@@ -69,7 +124,7 @@ pub fn i32 execute_configured(render::Format format,bool run,configured::Selecti
     return configured::execute(format,run,settings,selection,ref project,ref mut root,effective_config,isolated);
 }
 
-fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bool wide){
+pub fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bool wide){
     var bytes::Buffer data=bytes::empty();
     var anchored::Root root=open_manifest(path,ref mut data)?;
     let manifest::Project project=parse_manifest(ref root,bytes::view(ref data))?;
@@ -81,6 +136,43 @@ fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bool w
         case .ok(v):{v}case .err(e):{return .err(errors::absent(acquisition_kind(e),0));}
     };
     return .ok(ProjectInput{.metadata=project,.snapshot=snapshot});
+}
+
+pub fn Check check(ref ProjectInput project,bool entry_input){
+    let sources::Snapshot owned=switch(sources::duplicate(ref project.snapshot)){
+        case .ok(v):{v}case .err(_):{return check_error(errors::absent(15,0));}
+    };
+    if(entry_input){
+        let input_entries::InputEntry entry=switch(binding::select_input(ref project.metadata,owned)){
+            case .ok(v):{v}case .err(e):{return project_error(diagnostics::binding(e),e.at);}
+        };
+        let ref modules::Index index=input_entries::index(ref entry);
+        let bool tagged=switch(tags::project_feature(index,false)){
+            case .ok(v):{v}case .err(e):{return located(e);}
+        };
+        if(tagged){
+            return switch(tags::compile_index(index,input_entries::selected(ref entry),true)){
+                case .ok(_):{checked(9)}case .err(e):{located(e)}
+            };
+        }
+        return switch(input_programs::compile(entry,images::metadata_charge()+images::byte_limit())){
+            case .ok(_):{checked(8)}case .err(e):{located(e)}
+        };
+    }
+    let entries::Entry entry=switch(binding::select(ref project.metadata,owned)){
+        case .ok(v):{v}case .err(e):{return project_error(diagnostics::binding(e),e.at);}
+    };
+    let bool tagged=switch(tags::selected_project(ref entry)){
+        case .ok(v):{v}case .err(e):{return located(e);}
+    };
+    if(tagged){
+        return switch(tags::compile_project(ref entry)){
+            case .ok(_):{checked(9)}case .err(e):{located(e)}
+        };
+    }
+    return switch(programs::compile(entry,images::metadata_charge()+images::byte_limit())){
+        case .ok(v):{checked(programs::profile(ref v))}case .err(e):{located(e)}
+    };
 }
 
 pub fn u8 acquisition_kind(loader::Error error){

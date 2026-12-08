@@ -15,6 +15,7 @@ browniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]
 browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]
 browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]
 browniec check --project FILE [--json|--json-v2]
+browniec check-session --project FILE
 browniec check --project FILE --policy FILE --run FILE [--json|--json-v2]
 browniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]
 browniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]
@@ -27,6 +28,9 @@ SOURCE is one local UTF-8 code file, at most 4096 bytes. With explicit binary gu
 input, Windows selects `pub fn i32 main(ref u8[] data)` in `module main`. Otherwise
 the entry is zero-argument `fn i32 main`. Fuel defaults to 256 and accepts 0..16000000; aggregate runs need an
 explicit larger budget, usually `--fuel 100000` or `--fuel 1000000`.
+
+The local JSON Lines check session accepts repeated project checks over one process.
+See the [check-session protocol](command-contract.md#trusted-project-check-session).
 
 The public frontend/VM supports six scalars, branches/loops, shallow i32/bool tags,
 explicit widening, fixed scalar arrays, nominal scalar/nested records, aggregate

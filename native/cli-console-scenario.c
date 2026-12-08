@@ -1,5 +1,10 @@
 #include "native/cli-console.h"
 #include <string.h>
+#include <stdio.h>
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 /* This state belongs to one synchronous CLI command. The terminal and the C
  * SDK never install a scenario. Neither file is opened by the guest. */
@@ -62,4 +67,29 @@ uint32_t bc_cli_scenario_end(size_t *offset) {
         return 2;
     }
     return 0;
+}
+
+uint32_t bc_cli_check_session_open(void) {
+#ifdef _WIN32
+    return _setmode(_fileno(stdin), _O_BINARY) != -1 &&
+           _setmode(_fileno(stdout), _O_BINARY) != -1;
+#else
+    return 1;
+#endif
+}
+
+static uint32_t check_session_next(void *context, uint8_t *byte) {
+    (void)context;
+    const int value = fgetc(stdin);
+    if (value == EOF) return ferror(stdin) ? BC_CONSOLE_IO : BC_CONSOLE_EOF;
+    *byte = (uint8_t)value;
+    return BC_CONSOLE_OK;
+}
+
+uint32_t bc_cli_check_session_read(uint8_t *data, size_t capacity, size_t *length) {
+    return bc_console_line(check_session_next, NULL, data, capacity, length);
+}
+
+uint32_t bc_cli_check_session_write(const uint8_t *data, size_t length) {
+    return fwrite(data, 1, length, stdout) == length && fflush(stdout) == 0;
 }

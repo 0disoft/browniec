@@ -289,3 +289,25 @@ price formulas, full-arity CALL rationale and verification scope.
 IR inspection is read-only diagnostic output, not reloadable bytecode. It exposes
 no new source/capability admission. See [the exact contract](../engineering/inspect-ir.md)
 for output bounds, fields, source limits and verified Windows cases.
+
+## Trusted project check session
+
+`browniec check-session --project FILE` reads UTF-8 JSON Lines from stdin and
+flushes one JSON response to stdout per request. EOF ends the session successfully.
+Run this command with trusted local projects and inputs. The manifest path is
+fixed at startup and all members are acquired using the ordinary project loader.
+
+Each line is an object of at most 256 bytes before the line ending. `{}`
+selects the ordinary profile. Optional `profile` values are `"ordinary"`,
+`"expanded"`, and `"trusted-16k"`. The optional boolean `entry_input`
+selects the same entry signature as one-shot `check --entry-input`. Unknown
+or duplicate fields, invalid JSON, and overlong lines return a usage result.
+A project failure also returns a response and the next line is still accepted.
+
+Responses use `browniec.check-session/v1` with `exit_code`, the ordinary
+`browniec.result/v2` check object in `result`, and `cache`. A `hit` reuses
+the last compiled result from this process. A `miss` checks a freshly loaded
+snapshot. A `bypass` reports request or acquisition failure. A hit requires the
+same profile, entry mode, manifest binding, and exact ordered member paths and
+bytes. Each request reopens the manifest and source members. There is one
+retained result and no cache files.
