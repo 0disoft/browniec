@@ -74,66 +74,142 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
     return complete_command(format,running,ref mut owner,program,ref run,responses,executable,selection,settings,.none,0,false);
 }
 
+struct ConsoleOptions { usize source_arg; usize timeout_ms; bool running; bool scripted; }
+
 @effects(console,filesystem)
-pub fn i32 execute_console(usize timeout_ms){
-    return console_source(2,true,timeout_ms,false);
+pub fn i32 execute_console(usize timeout_ms,bool project){
+    let ConsoleOptions options=ConsoleOptions{.source_arg=if(project){3}else{2},
+        .timeout_ms=timeout_ms,.running=true,.scripted=false};
+    return if(project){console_project(options)}else{console_source(options)};
+}
+
+fn bool console_flag(usize argument,ref u8[] flag){
+    var u8[12] data=[0;12];
+    let usize size=switch(process::arg(argument,ref mut data)){
+        case .ok(n):{n}case .err(_):{return false;}
+    };
+    return lexer::equal(ref data[..size],flag);
 }
 
 @effects(console,filesystem)
 pub fn i32 console_command(usize argc){
-    if(argc!=4 && argc!=6){return failure(.Text,false,errors::absent(10,0));}
-    var u8[5] action=[0;5];
-    let usize length=switch(process::arg(2,ref mut action)){
-        case .ok(n):{n}case .err(_):{return failure(.Text,false,errors::absent(10,0));}
+    let errors::Error usage=errors::absent(10,0);
+    if(argc<4 || argc>7){return failure(.Text,false,usage);}
+    let bool project=console_flag(3,b"--project");
+    let usize arg=if(project){4}else{3};
+    let bool scripted=console_flag(2,b"test");
+    let bool checking=console_flag(2,b"check");
+    let bool live=console_flag(2,b"run");
+    let usize expected=arg+1;
+    var usize timeout=0;
+    if(live && argc==expected+2 && console_flag(expected,b"--timeout-ms")){
+        timeout=switch(console::timeout_argument(expected+1)){
+            case .ok(v):{v}case .err(e):{return failure(.Text,false,e);}
+        };
+    }else if(!((checking || live) && argc==expected || scripted && argc==expected+2)){
+        return failure(.Text,false,usage);
+    }
+    let ConsoleOptions options=ConsoleOptions{.source_arg=arg,.timeout_ms=timeout,.running=!checking,.scripted=scripted};
+    return if(project){console_project(options)}else{console_source(options)};
+}
+
+fn Result<engine::Engine,errors::Error> console_owner(policies::Policy ceiling){
+    return switch(engine::create_with_policy(ceiling)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,true))}
     };
-    if(argc==4 && lexer::equal(ref action[..length],b"check")){return console_source(3,false,0,false);}
-    if(argc==6 && lexer::equal(ref action[..length],b"test")){return console_source(3,true,0,true);}
-    return failure(.Text,false,errors::absent(10,0));
+}
+
+fn Result<u32[8],errors::Error> console_digest(ref catalog::Catalog imports){
+    return switch(catalog::digest(imports)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(configuration::catalog_failure(e))}
+    };
 }
 
 @effects(console,filesystem)
-fn i32 console_source(usize source_arg,bool running,usize timeout_ms,bool scripted){
-    let policies::Policy ceiling=switch(console::policy()){
-        case .ok(v):{v}case .err(e):{return failure(.Text,running,e);}
+fn i32 console_source(ConsoleOptions options){
+    let policies::Policy ceiling=switch(console::policy(false)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
-    let runs::RunConfig run=switch(console::run(ref ceiling,timeout_ms)){
-        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+    let runs::RunConfig run=switch(console::run(ref ceiling,options.timeout_ms,b"main",b"main")){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
     let catalog::Catalog imports=switch(console::imports()){
-        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
-    let u32[8] digest=switch(catalog::digest(ref imports)){
-        case .ok(v):{v}case .err(e):{return failure(.Text,true,configuration::catalog_failure(e));}
+    let u32[8] digest=switch(console_digest(ref imports)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
-    var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return failure(.Text,running,engine_error(e,true));}
+    var engine::Engine owner=switch(console_owner(ceiling)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
-    let usize program=switch(compile_source(ref mut owner,ref run,imports,ref digest,source_arg)){
-        case .ok(v):{v}case .err(e):{return failure(.Text,running,e);}
+    let usize program=switch(compile_source(ref mut owner,ref run,imports,ref digest,options.source_arg)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
     };
-    if(!running){
-        let errors::Error check=switch(engine::host_program_emits(ref owner,program)){
-            case .ok(emits):{errors::absent(if(emits){10}else{0},0)}
-            case .err(e):{engine_error(e,true)}
-        };
-        if(!engine::release_program(ref mut owner,program).is_ok || !engine::destroy(ref mut owner).is_ok){
-            return failure(.Text,false,errors::absent(5,0));
+    return console_ready(options,ref mut owner,program,ref run,.none,0);
+}
+
+@effects(console,filesystem)
+fn i32 console_project(ConsoleOptions options){
+    var u8[3072] path=[0;3072];
+    let usize size=switch(process::arg(options.source_arg,ref mut path)){
+        case .ok(v):{v}case .err(_):{return failure(.Text,options.running,errors::absent(10,0));}
+    };
+    var bytes::Buffer data=bytes::empty();
+    var anchored::Root root=switch(projects::open_manifest(ref path[..size],ref mut data)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let manifest::Project project=switch(projects::parse_manifest(ref root,bytes::view(ref data))){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let policies::Policy ceiling=switch(console::policy(true)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let runs::RunConfig run=switch(console::run(ref ceiling,options.timeout_ms,manifest::entry_module(ref project),manifest::entry_function(ref project))){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let catalog::Catalog imports=switch(console::imports()){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let u32[8] digest=switch(console_digest(ref imports)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    var engine::Engine owner=switch(console_owner(ceiling)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,options.running,e);}
+    };
+    let usize program=switch(engine::compile_anchored_project_host(ref mut owner,ref project,ref mut root,imports,ref digest,ref run)){
+        case .ok(v):{v}case .err(e):{return project_failure(.Text,options.running,ref project,ref root,e);}
+    };
+    return console_ready(options,ref mut owner,program,ref run,.some(ref root),manifest::count(ref project));
+}
+
+@effects(console,filesystem)
+fn i32 console_ready(ConsoleOptions options,ref mut engine::Engine owner,usize program,ref runs::RunConfig run,
+    Option<ref anchored::Root> root,usize count){
+    let bool running=options.running;
+    let bool scripted=options.scripted;
+    let errors::Error check=switch(engine::preview_host_entry(owner,program)){
+        case .ok(entry):{errors::absent(if(entry.input || entry.emits){10}else{0},0)}
+        case .err(e):{engine_error(e,true)}
+    };
+    if(!running || check.kind!=0){
+        if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
+            return failure(.Text,running,errors::absent(5,0));
         }
-        return render::selected_outcome(.Text,false,check.kind!=0,0,check,0);
+        return render::selected_outcome(.Text,running,check.kind!=0,0,check,0);
     }
     if(scripted){
-        switch(console::begin_scenario(4,5)){
+        switch(console::begin_scenario(options.source_arg+1,options.source_arg+2)){
             case .ok(_):{}
             case .err(e):{
-                discard engine::release_program(ref mut owner,program);
-                discard engine::destroy(ref mut owner);
+                discard engine::release_program(owner,program);
+                discard engine::destroy(owner);
                 return failure(.Text,true,e);
             }
         };
     }
     let binary::Selection selection=binary::Selection{.argument=0,.stdin=false};
     let configured::Selection settings=configured::Selection{.policy_file=0,.run_file=0,.output_file=0,.output_text=false};
-    let i32 result=complete_command(.Text,true,ref mut owner,program,ref run,.none,.none,selection,settings,.none,0,true);
+    let i32 result=complete_command(.Text,true,owner,program,run,.none,.none,selection,settings,root,count,true);
     if(!scripted){return result;}
     var usize offset=0;
     let u32 comparison=console::end_scenario(ref mut offset);

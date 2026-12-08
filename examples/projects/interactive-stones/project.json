@@ -1,0 +1,21 @@
+{
+  "schema": "brownie.project/0.3",
+  "name": "interactive-stones",
+  "entry": {
+    "module": "stones",
+    "function": "play"
+  },
+  "sources": [
+    {
+      "module": "stones",
+      "path": "stones.brc"
+    },
+    {
+      "module": "rules",
+      "path": "rules.brc"
+    }
+  ],
+  "requires": [
+    "console.interactive"
+  ]
+}

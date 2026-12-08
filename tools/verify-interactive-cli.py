@@ -14,6 +14,7 @@ from time import monotonic
 
 ROOT = Path(__file__).resolve().parents[1]
 GAME = ROOT / 'examples/take-stones.brc'
+PROJECT = ROOT / 'examples/projects/interactive-stones/project.json'
 INTRO = b'Take the last stone to win.\n'
 PROMPT = b' left. Take 1-3 (0 quits): '
 TIMEOUT = 8
@@ -56,8 +57,10 @@ class Conversation:
 @contextmanager
 def start(exe, source, *, group=False, timeout=TIMEOUT, options=()):
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if group and os.name == 'nt' else 0
+    args = (['console', 'run', '--project', PROJECT, *options] if source == PROJECT
+            else ['run', source, *options, '--interactive'])
     with TemporaryFile() as diagnostics:
-        with subprocess.Popen([exe, 'run', source, *options, '--interactive'], stdin=subprocess.PIPE,
+        with subprocess.Popen([exe, *args], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=diagnostics, bufsize=0,
                               creationflags=flags) as process:
             session = Conversation(process, timeout)
@@ -75,8 +78,8 @@ def read_diagnostics(stream):
     return stream.read()
 
 
-def play(exe, first, reply, left, last, outcome):
-    with start(exe, GAME) as (session, diagnostics):
+def play(exe, first, reply, left, last, outcome, source=GAME):
+    with start(exe, source) as (session, diagnostics):
         # Both prompts and the ending must arrive with the stdin writer open.
         session.expect(INTRO + b'7' + PROMPT)
         session.send(first)
@@ -167,8 +170,8 @@ def closed_output(exe, folder):
                 process.wait(timeout=TIMEOUT)
 
 
-def cancellation(exe):
-    with start(exe, GAME, group=True) as (session, diagnostics):
+def cancellation(exe, source):
+    with start(exe, source, group=True) as (session, diagnostics):
         session.expect(INTRO + b'7' + PROMPT)
         interrupt = signal.CTRL_BREAK_EVENT if os.name == 'nt' else signal.SIGINT
         session.process.send_signal(interrupt)
@@ -176,13 +179,13 @@ def cancellation(exe):
         assert b'cancelled' in read_diagnostics(diagnostics)
 
 
-def explicit_timeout(exe):
-    with start(exe, GAME, options=('--timeout-ms', '2000')) as (session, diagnostics):
+def explicit_timeout(exe, source):
+    with start(exe, source, options=('--timeout-ms', '2000')) as (session, diagnostics):
         session.expect(INTRO + b'7' + PROMPT)
         session.send(b'3')
         session.finish(5)
         assert b'deadline' in read_diagnostics(diagnostics)
-    with start(exe, GAME, options=('--timeout-ms', '4294967295')) as (session, diagnostics):
+    with start(exe, source, options=('--timeout-ms', '4294967295')) as (session, diagnostics):
         session.expect(INTRO + b'7' + PROMPT)
         session.send(b'0\n')
         session.expect(b'\nGoodbye.\n')
@@ -192,7 +195,7 @@ def explicit_timeout(exe):
 
 def wait_past_old_deadline(exe):
     wait = 61
-    with start(exe, GAME, timeout=wait + TIMEOUT) as (session, diagnostics):
+    with start(exe, PROJECT, timeout=wait + TIMEOUT) as (session, diagnostics):
         session.expect(INTRO + b'7' + PROMPT)
         session.send(b'3\n')
         session.expect(b'Computer takes 1.\n3' + PROMPT)
@@ -234,7 +237,7 @@ def preflight(exe, missing):
         result = subprocess.run([exe, command, missing, *options], stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=TIMEOUT)
         assert result.returncode == 2, (command, options, result)
-    result = subprocess.run([exe, 'run', '--project', missing, '--interactive'],
+    result = subprocess.run([exe, 'run', '--project', missing, '--interactive', '--project-16k'],
                             stdin=subprocess.DEVNULL, capture_output=True, timeout=TIMEOUT)
     assert result.returncode == 2, result
     result = subprocess.run([exe, 'run', GAME], input=b'3\n3\n',
@@ -251,10 +254,12 @@ def main():
     options = parser.parse_args()
     exe = options.executable.resolve(strict=True)
     if options.cancel_child:
-        cancellation(exe)
+        for source in (GAME, PROJECT):
+            cancellation(exe, source)
         return
 
     play(exe, b'3\r\n', b'1', b'3', b'3\n', b'You win!\n')
+    play(exe, b'3\r\n', b'1', b'3', b'3\n', b'You win!\n', PROJECT)
     play(exe, b'1\n', b'2', b'4', b'1\n', b'Computer takes 3.\nComputer wins!\n')
     with TemporaryDirectory(prefix='brownie-console-') as temp:
         folder = Path(temp)
@@ -270,8 +275,10 @@ def main():
         subprocess.run([sys.executable, '-B', __file__, exe, '--cancel-child'], startupinfo=startup,
                        creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=TIMEOUT + 5)
     else:
-        cancellation(exe)
-    explicit_timeout(exe)
+        for source in (GAME, PROJECT):
+            cancellation(exe, source)
+    for source in (GAME, PROJECT):
+        explicit_timeout(exe, source)
     print('PASS live prompts, game endings, typed I/O, EOF, closed output, cancellation and explicit timeout')
     if options.long_wait:
         wait_past_old_deadline(exe)

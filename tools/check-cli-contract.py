@@ -1562,7 +1562,8 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'schema': 'browniec.release/v1', 'version': package_version,
         'capabilities': json.loads(report.stdout), 'project_profiles': json.loads(profiles.stdout)['profiles'],
         'interactive_console': True,
-        'console_commands': ['check', 'test'],
+        'console_commands': ['check', 'test', 'run'],
+        'console_projects': True,
         'c_sdk': {'abi_revision': 2, 'separate_package': True, 'trusted_host_only': True},
     }, release
     invoke(exe, ['inspect', '--release', '--json-v2'], 2, cwd=folder)

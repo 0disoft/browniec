@@ -28,6 +28,7 @@ import cli_project_input as project_input;
 import cli_source_input as source_input;
 import cli_configured_project as configured;
 import cli_host_command as hosts;
+import cli_console as console;
 import worker_scalar_command as worker;
 import worker_scalar_broker as broker;
 import worker_project_command as project_worker;
@@ -201,11 +202,7 @@ fn i32 main() {
         else if (run && !eval && !interactive && lexer::equal(view[..length], b"--interactive")) { interactive=true; }
         else if (run && !eval && timeout_ms==0 && at+1<argc && lexer::equal(view[..length], b"--timeout-ms")) {
             at+=1;
-            let i64 parsed=switch(parse_decimal_argument(at)){
-                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
-            };
-            if(parsed<1 || parsed>4294967295){return command_failure(format,run,eval,10);}
-            timeout_ms=switch(num::usize_from_i64(parsed)){
+            timeout_ms=switch(console::timeout_argument(at)){
                 case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
             };
         }
@@ -237,7 +234,7 @@ fn i32 main() {
         case .WindowsProject:{project_broker::execute_managed(format,run,fuel)}
         case .WindowsSource:{broker::execute_managed(format,run,fuel)}
         case .Host:{hosts::execute(format,settings,catalog_file,reply_file,adapter_arg,project,payload)}
-        case .Interactive:{hosts::execute_console(timeout_ms)}
+        case .Interactive:{hosts::execute_console(timeout_ms,project)}
         case .ConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,false)}
         case .EffectiveConfig:{projects::execute_configured(format,run,settings,payload,true,false)}
         case .LinuxConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,true)}
@@ -253,7 +250,7 @@ fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
     if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
-    if(!io::write("browniec console check SOURCE\nbrowniec console test SOURCE INPUT EXPECTED\n").is_ok){return 7;}
+    if(!io::write("browniec run --project FILE --interactive [--timeout-ms N]\nbrowniec console check (SOURCE|--project FILE)\nbrowniec console test (SOURCE|--project FILE) INPUT EXPECTED\nbrowniec console run (SOURCE|--project FILE) [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}

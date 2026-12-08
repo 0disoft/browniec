@@ -9,7 +9,10 @@ import host_wire as wire;
 import runtime_engine as engine;
 import runtime_policy as policies;
 import runtime_run_config as runs;
+import project_names as names;
+import std::bytes as bytes;
 import std::num as num;
+import std::process as process;
 import std::text as utf8;
 
 unsafe extern C fn u32 bc_cli_console_read(ptr mut u8 data,usize capacity,ptr mut usize length,usize deadline);
@@ -28,11 +31,47 @@ pub fn Result<catalog::Catalog,errors::Error> imports(){
         case .ok(v):{.ok(v)}case .err(e):{.err(config::catalog_failure(e))}
     };
 }
-pub fn Result<policies::Policy,errors::Error> policy(){
-    return config::parse_policy(b"{\"schema\":\"brownie.policy/0.3\",\"compile\":{\"source_bytes\":4096,\"modules\":1,\"depth\":128,\"tokens\":2048,\"functions\":16,\"types\":4096,\"instructions\":262144,\"registers_per_function\":1024,\"working_bytes\":67108864,\"fuel\":10000000,\"deadline_ms\":5000,\"diagnostics\":32},\"engine\":{\"memory_bytes\":134217728,\"control_bytes\":1048576,\"program_bytes\":8388608,\"total_program_bytes\":67108864,\"instances_bytes\":67108864,\"max_programs\":1,\"max_instances\":1,\"max_compiles\":1},\"run\":{\"memory_bytes\":16777216,\"object_bytes\":4194304,\"call_frames\":128,\"input_bytes\":1048576,\"output_bytes\":1048576,\"host_request_bytes\":1048576,\"host_response_bytes\":1048576,\"host_calls\":256,\"owner_entries\":16384,\"descriptor_entries\":16384,\"fuel\":10000000,\"deadline_ms\":60000},\"worker\":{\"memory_bytes\":201326592,\"user_cpu_time_ms\":5000,\"max_processes\":1,\"transport_bytes\":4194304,\"startup_ms\":2000,\"io_idle_ms\":1000,\"shutdown_grace_ms\":250,\"session_ms\":65000},\"capabilities\":[\"console.interactive\"]}");
+pub fn Result<policies::Policy,errors::Error> policy(bool project){
+    var bytes::Buffer data=bytes::empty();
+    let ref u8[] modules=if(project){b"16"}else{b"1"};
+    // Project lowering meters each additional module and guest function.
+    let ref u8[] fuel=if(project){b"100000000"}else{b"10000000"};
+    if(!bytes::append(ref mut data,b"{\"schema\":\"brownie.policy/0.3\",\"compile\":{\"source_bytes\":4096,\"modules\":").is_ok ||
+        !bytes::append(ref mut data,modules).is_ok ||
+        !bytes::append(ref mut data,b",\"depth\":128,\"tokens\":2048,\"functions\":16,\"types\":4096,\"instructions\":262144,\"registers_per_function\":1024,\"working_bytes\":67108864,\"fuel\":").is_ok ||
+        !bytes::append(ref mut data,fuel).is_ok ||
+        !bytes::append(ref mut data,b",\"deadline_ms\":5000,\"diagnostics\":32},\"engine\":{\"memory_bytes\":134217728,\"control_bytes\":1048576,\"program_bytes\":8388608,\"total_program_bytes\":67108864,\"instances_bytes\":67108864,\"max_programs\":1,\"max_instances\":1,\"max_compiles\":1},\"run\":{\"memory_bytes\":16777216,\"object_bytes\":4194304,\"call_frames\":128,\"input_bytes\":1048576,\"output_bytes\":1048576,\"host_request_bytes\":1048576,\"host_response_bytes\":1048576,\"host_calls\":256,\"owner_entries\":16384,\"descriptor_entries\":16384,\"fuel\":10000000,\"deadline_ms\":60000},\"worker\":{\"memory_bytes\":201326592,\"user_cpu_time_ms\":5000,\"max_processes\":1,\"transport_bytes\":4194304,\"startup_ms\":2000,\"io_idle_ms\":1000,\"shutdown_grace_ms\":250,\"session_ms\":65000},\"capabilities\":[\"console.interactive\"]}").is_ok){
+        return .err(errors::absent(15,0));
+    }
+    return config::parse_policy(bytes::view(ref data));
 }
-pub fn Result<runs::RunConfig,errors::Error> run(ref policies::Policy ceiling,usize timeout_ms){
-    return config::parse_console_run(b"{\"schema\":\"brownie.run/0.3\",\"entry\":{\"module\":\"main\",\"function\":\"main\"},\"requires\":[\"console.interactive\"],\"grants\":[\"console.interactive\"],\"limits\":{\"memory_bytes\":16777216,\"object_bytes\":4194304,\"call_frames\":128,\"input_bytes\":1048576,\"output_bytes\":1048576,\"host_request_bytes\":1048576,\"host_response_bytes\":1048576,\"host_calls\":256,\"owner_entries\":16384,\"descriptor_entries\":16384,\"fuel\":10000000,\"deadline_ms\":60000}}",ceiling,timeout_ms);
+pub fn Result<runs::RunConfig,errors::Error> run(ref policies::Policy ceiling,usize timeout_ms,
+    ref u8[] scope,ref u8[] entry){
+    if(!names::module_name(scope) || !names::function_name(entry)){return .err(errors::absent(10,0));}
+    var bytes::Buffer data=bytes::empty();
+    if(!bytes::append(ref mut data,b"{\"schema\":\"brownie.run/0.3\",\"entry\":{\"module\":\"").is_ok ||
+        !bytes::append(ref mut data,scope).is_ok ||
+        !bytes::append(ref mut data,b"\",\"function\":\"").is_ok ||
+        !bytes::append(ref mut data,entry).is_ok ||
+        !bytes::append(ref mut data,b"\"},\"requires\":[\"console.interactive\"],\"grants\":[\"console.interactive\"],\"limits\":{\"memory_bytes\":16777216,\"object_bytes\":4194304,\"call_frames\":128,\"input_bytes\":1048576,\"output_bytes\":1048576,\"host_request_bytes\":1048576,\"host_response_bytes\":1048576,\"host_calls\":256,\"owner_entries\":16384,\"descriptor_entries\":16384,\"fuel\":10000000,\"deadline_ms\":60000}}").is_ok){
+        return .err(errors::absent(15,0));
+    }
+    return config::parse_console_run(bytes::view(ref data),ceiling,timeout_ms);
+}
+
+pub fn Result<usize,errors::Error> timeout_argument(usize argument){
+    let errors::Error usage=errors::absent(10,0);
+    var u8[20] raw=[0;20];
+    let usize size=switch(process::arg(argument,ref mut raw)){
+        case .ok(n):{n}case .err(_):{return .err(usage);}
+    };
+    let i64 value=switch(num::parse_i64_decimal(ref raw[..size])){
+        case .ok(n):{n}case .err(_):{return .err(usage);}
+    };
+    if(value<1 || value>4294967295){return .err(usage);}
+    return switch(num::usize_from_i64(value)){
+        case .ok(n):{.ok(n)}case .err(_):{.err(usage)}
+    };
 }
 
 fn adapter::Error invalid(){return adapter::Error{.status=1};}

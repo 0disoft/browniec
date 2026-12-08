@@ -50,7 +50,10 @@ The implemented grammar is `browniec check SOURCE [--json|--json-v2]` and
 `browniec inspect SOURCE --limits --json`, plus `--version [--json]` and `--help`.
 Interactive runs use `browniec run SOURCE --interactive` and the console contract linked above.
 Use `browniec console check SOURCE` for compile-only validation with the same
-catalog, or `browniec console test SOURCE INPUT EXPECTED` to check a scripted run.
+catalog, `browniec console test SOURCE INPUT EXPECTED` to check a scripted run,
+or `browniec console run SOURCE [--timeout-ms N]` to play live. Replace SOURCE
+with `--project FILE` for a console project. The `--interactive` flag also
+works with `browniec run --project FILE`.
 
 `browniec inspect --release --json` reports `browniec.release/v1` without
 reading a project or running guest code. It includes the package version,

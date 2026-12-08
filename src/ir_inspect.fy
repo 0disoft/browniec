@@ -258,7 +258,7 @@ fn Result<bytes::Buffer,Error> encode_release(bool windows){
     discard append(ref mut out,b",\"project_profiles\":")?;
     discard append_project_profiles(ref mut out)?;
     discard flag(ref mut out,b",\"interactive_console\":",routes::interactive_available(windows))?;
-    discard append(ref mut out,b",\"console_commands\":[\"check\",\"test\"]")?;
+    discard append(ref mut out,b",\"console_commands\":[\"check\",\"test\",\"run\"],\"console_projects\":true")?;
     discard property(ref mut out,b",\"c_sdk\":{\"abi_revision\":",abi::revision() as usize)?;
     discard append(ref mut out,b",\"separate_package\":true,\"trusted_host_only\":true}}\n")?;
     return .ok(out);

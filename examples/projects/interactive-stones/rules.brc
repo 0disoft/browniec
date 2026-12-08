@@ -1,0 +1,7 @@
+module rules;
+
+pub fn i32 computer(i32 stones) {
+    if (stones == 2 || stones == 6) { return 2; }
+    if (stones == 3) { return 3; }
+    return 1;
+}

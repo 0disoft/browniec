@@ -15,9 +15,24 @@ to leave. The game lives in a single Brownie C source file.
 Use `module main` with an entry of `fn i32 main()` and
 `import host::console as console;`. The executable supplies the catalog and
 grants the console capability for the selected run. Use this mode with trusted
-local source. The program uses Brownie C's single-source host dialect and its
-compiler limits. The option accepts one source and uses text mode. Other run
-options, including projects, sandboxed workers, and JSON output, are incompatible.
+local source. Console execution uses text mode, with the built-in console as
+its only capability. Sandboxed workers, JSON output, and external host
+configuration are incompatible with the console commands.
+
+A [two-file version of the game](../../examples/projects/interactive-stones/project.json)
+keeps the computer's moves in a separate guest module. The project manifest
+names the entry function, lists relative source paths, and must require
+exactly `console.interactive`. The entry must be a visible `i32` function
+with no parameters. The ordinary host project compiler allows up to 16
+sources and 4,096 bytes of source in total.
+
+```sh
+browniec console run --project examples/projects/interactive-stones/project.json
+browniec run --project examples/projects/interactive-stones/project.json --interactive
+```
+
+Both forms accept `--timeout-ms N`. Use `browniec console run SOURCE` for
+a single source.
 
 | Call | Successful result |
 | --- | --- |
@@ -63,6 +78,9 @@ unconsumed input offset, on stderr. Offsets are zero-based. An output mismatch
 takes precedence when both differ. Compile, runtime and file errors retain
 their usual diagnostic exit codes. The command never reads terminal input,
 and the compared guest output stays off stdout.
+
+The check and test commands also accept `--project FILE` in place of SOURCE.
+They use the same manifest, capability checks, and compiler as live play.
 
 Run `python -B tools/verify-console-scenarios.py build/browniec` to verify the
 commands against a native build. Use `build/browniec.exe` on Windows.

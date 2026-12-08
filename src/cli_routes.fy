@@ -43,8 +43,9 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
         return .ok(.BrokeredProject);
     }
     if(r.interactive){
-        if(!r.run || r.evaluate || r.project || r.isolated || !render::text_mode(r.format) ||
-            r.fuel || r.input || r.output || configuring || host){return .err(10);}
+        if(!r.run || r.evaluate || r.isolated || !render::text_mode(r.format) ||
+            r.fuel || r.input || r.output || configuring || host || r.expanded || r.wide ||
+            r.entry_input || r.source_manifest || r.effective_config){return .err(10);}
         return .ok(.Interactive);
     }
     if((r.entry_input || r.source_manifest) && (r.isolated || r.catalog || configuring)){return .err(10);}
