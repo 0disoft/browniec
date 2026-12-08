@@ -4925,14 +4925,27 @@ pub fn Result<ir::Program,errors::Error> compile(ref u8[] source){
     return .ok(p);
 }
 pub fn Result<ir::Program,errors::Error> compile_eval_i32(ref u8[] source){
+    var ir::Program p=ir::empty();
+    var usize fuel=metadata_budget::unlimited();
+    discard lower_eval_i32(source,ref mut p,0,ref mut fuel)?;
+    return .ok(p);
+}
+pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Program p,usize deadline,ref mut usize fuel){
     if(source.len>4096){return .err(errors::make(4,4096));}
     let ref str valid=switch(text::validate_utf8(source)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
-    var functions::Table signatures=signature_scan::scan_eval(source)?;
+    var functions::Table signatures=signature_scan::scan_eval_metered(source,deadline,fuel)?;
     let literal_collection::Index literals=literal_collection::empty();
-    var ir::Program p=ir::empty();var usize active=16;
-    let usize lowered=lower_prepared(source,false,false,false,ref literals,ref mut signatures,ref mut p,ref mut active,0)?;
+    var usize active=16;
+    discard prepare_lowering(source,false,false,false,ref literals,ref mut signatures,p,0,deadline)?;
+    var usize f=0;
+    while(f<signatures.count){
+        discard locate_body(source,ref mut signatures,f,ref mut active)?;
+        discard lower_body_metered(source,ref signatures,f,p,deadline==0,deadline,fuel)?;
+        f+=1;
+    }
+    discard finish_lowering(p,ref signatures,false,ref mut active)?;
     if(p.arrays.count!=0 || p.records.count!=0){return .err(errors::make(3,signatures.begins[signatures.entry]));}
-    return .ok(p);
+    return .ok(p.count);
 }
 // Private candidate only. The Engine still verifies and binds the catalog digest
 // and Policy through the existing host Program admission.

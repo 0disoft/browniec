@@ -60,6 +60,8 @@ def verify_sdk(cc, work, sdk):
     clients = ((sdk / 'examples/sdk-host.c', 'sdk-host', [('bytes',), ('host',)]),
                (ROOT / 'tests/embed/compatibility_host.c', 'compatibility-host', [()]),
                (ROOT / 'tests/embed/linux_sdk_host.c', 'linux-sdk-host', [()]))
+    if (sdk / 'include/brownie_scalar_entry.h').is_file():
+        clients += ((ROOT / 'tests/embed/scalar_entry_host.c', 'scalar-entry-host', [()]),)
     for source, name, cases in clients:
         exe = tests / name
         subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pthread',
@@ -102,6 +104,8 @@ def main():
     shutil.copyfile(ROOT / 'include/brownie.h', header)
     session_header = sdk / 'include/brownie_compile_session.h'
     shutil.copyfile(ROOT / 'include/brownie_compile_session.h', session_header)
+    scalar_header = sdk / 'include/brownie_scalar_entry.h'
+    shutil.copyfile(ROOT / 'include/brownie_scalar_entry.h', scalar_header)
     prepare_engine(compiler, work, contract, TARGET)
     prepare_registry(compiler, work, TARGET)
     write(work / 'runtime.c', runtime_source(repository, revision, contract['runtimeInputs']))
@@ -135,6 +139,7 @@ def main():
         'target': TARGET, 'profile': args.profile, 'abiRevision': 2, 'compilerRevision': revision,
         'compilerSha256': digest(compiler), 'librarySha256': digest(library),
         'headerSha256': digest(header), 'sessionHeaderSha256': digest(session_header),
+        'scalarHeaderSha256': digest(scalar_header),
     }, indent=2) + '\n')
 
 

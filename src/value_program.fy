@@ -16,7 +16,7 @@ pub struct Scratch { lists::Requirement list; places::Requirement place; }
 // Private fields seal one independently proved code/layout/loan snapshot. The
 // resource is single-owned; its only projections are immutable borrows.
 resource Snapshot {
-    values::Program code; frames::Plan layout; reborrows::Sites loans; Scratch scratch;
+    values::Program code; frames::Plan layout; reborrows::Sites loans; Scratch scratch; bool scalar_entry;
     cleanup { }
 }
 // A single heap-owned snapshot keeps owning return values small on the native
@@ -64,9 +64,28 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
     let Scratch scratch=prepare_scratch(body,deadline,fuel)?;
     return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count,deadline,fuel)){
-        case .ok(layout):{seal(unit,layout,loans,scratch,deadline,publication_work,fuel)}
+        case .ok(layout):{seal(unit,layout,loans,scratch,false,deadline,publication_work,fuel)}
         case .err(e):{.err(frame_error(e))}
     };
+}
+pub fn Result<Program,Error> retain_eval_i32(ref values::Program unit,usize deadline,
+    usize publication_work,ref mut usize fuel){
+    let ref ir::Program body=ref unit.body;
+    if(body.arrays.count!=0 || body.records.count!=0){
+        return .err(Error{.layout=false,.code=errors::make(5,0)});
+    }
+    let reborrows::Sites loans=switch(verifier::inspect_eval_i32(body,deadline,fuel)){
+        case .ok(v):{v}case .err(e):{return .err(Error{.layout=false,.code=e});}
+    };
+    let Scratch scratch=prepare_scratch(body,deadline,fuel)?;
+    return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
+        ref unit.functions,body.function_count,deadline,fuel)){
+        case .ok(layout):{seal(unit,layout,loans,scratch,true,deadline,publication_work,fuel)}
+        case .err(e):{.err(frame_error(e))}
+    };
+}
+pub fn bool scalar_entry(ref Program p){
+    return present(p) && vec::at<Snapshot>(ref p.snapshots,0).scalar_entry;
 }
 fn Result<Scratch,Error> prepare_scratch(ref ir::Program body,usize deadline,ref mut usize fuel){
     let lists::Requirement list=switch(lists::requirement_with_compile_fuel(body,deadline,fuel)){
@@ -87,7 +106,7 @@ fn Error frame_error(frames::Error e){
     };
 }
 fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,
-    Scratch scratch,usize deadline,usize publication_work,ref mut usize fuel){
+    Scratch scratch,bool scalar_entry,usize deadline,usize publication_work,ref mut usize fuel){
     discard check_deadline(deadline)?;
     switch(budget::charge(fuel,publication_work,0)){
         case .ok(_):{}case .err(e):{return .err(Error{.layout=false,.code=e});}
@@ -97,7 +116,7 @@ fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,rebor
         return .err(Error{.layout=false,.code=errors::make(15,0)});
     }
     discard check_deadline(deadline)?;
-    switch(vec::push<Snapshot>(ref mut snapshots,Snapshot{.code=*unit,.layout=layout,.loans=loans,.scratch=scratch})){
+    switch(vec::push<Snapshot>(ref mut snapshots,Snapshot{.code=*unit,.layout=layout,.loans=loans,.scratch=scratch,.scalar_entry=scalar_entry})){
         case .ok(_):{}case .err(_):{return .err(Error{.layout=false,.code=errors::make(15,0)});}
     };
     discard check_deadline(deadline)?;
@@ -109,7 +128,7 @@ pub fn ref values::Program code(ref Program p){
 pub fn bool accepts_input(ref Program p){
     if(!present(p)){return false;}
     let ref ir::Program body=ref code(p).body;
-    return body.arities[body.entry]==1;
+    return !scalar_entry(p) && body.arities[body.entry]==1;
 }
 pub fn ref frames::Plan layout(ref Program p){
     let ref Snapshot snapshot=vec::at<Snapshot>(ref p.snapshots,0);return ref snapshot.layout;

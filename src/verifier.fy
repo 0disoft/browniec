@@ -614,11 +614,16 @@ pub fn Result<usize,errors::Error> verify_until(ref ir::Program p,usize deadline
     let reborrows::Sites sites=verify_sites_until(p,deadline)?;return .ok(p.count);
 }
 pub fn Result<usize,errors::Error> verify_eval_i32(ref ir::Program p){
+    var usize fuel=budget::unlimited();
+    discard inspect_eval_i32(p,0,ref mut fuel)?;
+    return .ok(p.count);
+}
+pub fn Result<reborrows::Sites,errors::Error> inspect_eval_i32(ref ir::Program p,usize deadline,ref mut usize fuel){
     let statics::Sites sites=statics::empty();
     let value_ir::Sites values=value_ir::empty();
-    let reborrows::Sites loans=validate_values_mode(p,false,4,ref sites,ref values,2,false,0)?;
-    let usize calls=executable_calls(p,ref loans)?;
-    return .ok(p.count);
+    let reborrows::Sites loans=validate_values_metered(p,false,4,ref sites,ref values,2,false,deadline,fuel)?;
+    discard executable_calls_until(p,ref loans,deadline)?;
+    return .ok(loans);
 }
 // Scalar host admission checks catalog types before invoking this CFG proof.
 pub fn Result<usize,errors::Error> inspect_host_metered(ref ir::Program p,bool typed,usize deadline,ref mut usize fuel){

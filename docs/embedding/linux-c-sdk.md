@@ -53,3 +53,6 @@ multithreaded process, `exec` before using the SDK.
 The Linux ELF export table contains the public revision 2 functions and the
 optional compile session query. The
 Windows SDK also offers Windows-specific preview functions in `brownie_preview.h`.
+
+SDK v0.20.0 adds the optional [typed i32 entry](scalar-entry.md) in
+`include/brownie_scalar_entry.h`.

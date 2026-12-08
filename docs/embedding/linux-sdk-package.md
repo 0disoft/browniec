@@ -24,3 +24,6 @@ OS thread and use the run limits to bound guest execution.
 `receipt.json` identifies the source revision, build profile, and Fairy C pin.
 `SHA256SUMS.txt` covers regular files. Check the separate archive digest before
 extraction. See `LICENSE` and `THIRD_PARTY_NOTICES.md` for licensing.
+
+SDK v0.20.0 adds the optional typed i32 entry in
+`include/brownie_scalar_entry.h`.

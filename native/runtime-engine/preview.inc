@@ -7,6 +7,7 @@
 #define BC_ABI_BOOTSTRAP_INTERNAL
 #include "brownie_preview.h"
 #include "brownie_compile_session.h"
+#include "brownie_scalar_entry.h"
 #include "abi_bootstrap_layout.h"
 #include "abi_registry.h"
 #include <stdbool.h>
@@ -53,6 +54,7 @@ typedef struct preview_child {
         struct {
             uint32_t input_kind;
             bool catalog_backed;
+            bool scalar_entry;
             bc_slice capabilities;
             bc_slice module;
             bc_slice function;
@@ -318,7 +320,7 @@ static uint32_t validate_compile_sources(const bc_source *sources,size_t count,b
 
 static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_source *sources,size_t count,
                                  bc_slice catalog,bc_slice module,bc_slice function,bc_handle *out,
-                                 bc_diagnostic *diagnostic){
+                                 bc_diagnostic *diagnostic,bool scalar_entry){
     size_t index=SIZE_MAX,start=0,end=0;
     const bool has_entry=module.data && module.len && function.data && function.len;
     uint32_t status=out && has_entry?validate_compile_sources(sources,count,catalog):BC_BAD_ARGUMENT;
@@ -343,7 +345,19 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
     }
     module=program->program.module;
     function=program->program.function;
-    if(catalog.len){
+    if(scalar_entry){
+        const bc_slice source=sources[0].source_utf8;
+        __typeof__(P34(&owner->engine, source.data, source.len)) compiled=P34(&owner->engine, source.data, source.len);
+        if(compiled.tag==FY_RESULT_OK){
+            program->id=compiled.p_0;
+            program->program.scalar_entry=true;
+        }else{
+            status=compiled.p_1.f_0;
+            index=compiled.p_1.f_1.f_1.f_0;
+            start=compiled.p_1.f_1.f_1.f_1;
+            end=compiled.p_1.f_1.f_1.f_2;
+        }
+    }else if(catalog.len){
         __typeof__(P14(&owner->engine,sources,count,catalog.data,catalog.len,
                       module.data,module.len,function.data,function.len)) compiled=
             P14(&owner->engine,sources,count,catalog.data,catalog.len,module.data,module.len,function.data,function.len);
@@ -387,14 +401,14 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
 
 static uint32_t BC_CALL owner_bc_preview_compile(bc_handle engine,bc_slice source,bc_handle *out){
     const bc_source row={main_name,source};
-    return compile_program(engine,BC_PREVIEW_REVISION,&row,1,(bc_slice){0},main_name,main_name,out,NULL);
+    return compile_program(engine,BC_PREVIEW_REVISION,&row,1,(bc_slice){0},main_name,main_name,out,NULL,false);
 }
 
 static uint32_t BC_CALL owner_bc_preview_compile_entry(bc_handle engine,const bc_source *sources,uint32_t source_count,
     bc_slice catalog,bc_slice module,bc_slice function,bc_handle *out,bc_diagnostic *diagnostic){
     if(out){*out=0;}
     if(!diagnostic||diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
-    return compile_program(engine,BC_ABI_REVISION,sources,source_count,catalog,module,function,out,diagnostic);
+    return compile_program(engine,BC_ABI_REVISION,sources,source_count,catalog,module,function,out,diagnostic,false);
 }
 
 static uint32_t BC_CALL owner_bc_compile(bc_handle engine,const bc_source *sources,uint32_t source_count,
@@ -420,7 +434,7 @@ static uint32_t BC_CALL owner_bc_program_entry_info(bc_handle engine,bc_handle p
     if(code->owner->revision!=BC_ABI_REVISION){
         status=BC_INVALID_HANDLE;
         message="Invalid revision-2 Program handle";
-    }else if(!same_name(module,code->program.module)||!same_name(function,code->program.function)){
+    }else if(code->program.scalar_entry || !same_name(module,code->program.module)||!same_name(function,code->program.function)){
         status=BC_BAD_ARGUMENT;
         message="Entry does not match the compiled Program";
     }else{
@@ -447,13 +461,14 @@ static uint32_t preparation_status(void *cancel_event){
 }
 
 static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revision,uint64_t fuel,
-                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out){
+                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out,bool scalar_entry){
     bc_abi_registry_admission admission;
     uint32_t status=bc_abi_registry_enter(program,PROGRAM_HANDLE,engine,&admission);
     if(status!=BC_OK){return status;}
     preview_child *code=(preview_child *)(uintptr_t)admission.object;
     preview_engine *owner=code->owner;
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
+    if(code->program.scalar_entry!=scalar_entry){leave_preview(&admission);return BC_BAD_ARGUMENT;}
     status=preparation_status(cancel_event);
     if(status!=BC_OK){leave_preview(&admission);return status;}
     preview_run *instance=allocate_control(owner,sizeof(*instance),true,&status);
@@ -462,7 +477,8 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     if(revision==BC_ABI_REVISION){
         const bc_slice module=code->program.module,function=code->program.function;
         __typeof__(P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,false,
-                      module.data,module.len,function.data,function.len)) prepared=
+                      module.data,module.len,function.data,function.len)) prepared=scalar_entry?
+            P35(&owner->engine,code->id,input.data,input.len,config.data,config.len):
             P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,code->program.catalog_backed,
                 module.data,module.len,function.data,function.len);
         if(prepared.tag==FY_RESULT_OK){
@@ -494,7 +510,7 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
 static uint32_t BC_CALL owner_bc_preview_instance_create(bc_handle engine,bc_handle program,uint64_t fuel,bc_handle *out){
     if(!out){return BC_BAD_ARGUMENT;}
     if(fuel>BC_PREVIEW_MAX_FUEL){return BC_RESOURCE_LIMIT;}
-    return create_instance(engine,program,BC_PREVIEW_REVISION,fuel,(bc_slice){0},(bc_slice){0},NULL,out);
+    return create_instance(engine,program,BC_PREVIEW_REVISION,fuel,(bc_slice){0},(bc_slice){0},NULL,out,false);
 }
 
 static uint32_t BC_CALL owner_bc_preview_instance_create_cancellable(bc_handle engine,bc_handle program,
@@ -510,7 +526,7 @@ static uint32_t BC_CALL owner_bc_preview_instance_create_cancellable(bc_handle e
         status=BC_RESOURCE_LIMIT;
         message="Run configuration exceeds the byte limit";
     }else{
-        status=create_instance(engine,program,BC_ABI_REVISION,0,input,config,cancel_event,out);
+        status=create_instance(engine,program,BC_ABI_REVISION,0,input,config,cancel_event,out,false);
         message=status==BC_OK?"":status==BC_RUN_TERMINATED?
             "Instance preparation cancelled":"Instance preparation failed";
     }
@@ -803,3 +819,4 @@ static uint32_t BC_CALL owner_bc_engine_destroy(bc_handle engine){
 #undef BC_REVISION_TWO_ONLY
 #endif
 #include "preview_compile_session.inc"
+#include "preview_scalar_entry.inc"

@@ -69,3 +69,6 @@ their build receipt and compiles and runs the examples against the extracted
 DLL. Verify a recorded ZIP digest with `--verify ZIP --sha256 DIGEST`.
 Use the same `--embed PROFILE_DIR --sdk` arguments to repeat the native tests
 against an existing ZIP.
+
+SDK v0.20.0 adds the optional typed i32 entry in
+`include/brownie_scalar_entry.h`.

@@ -55,6 +55,7 @@ import value_invocation as value_invocations;
 import buffer_growth as value_growth;
 import compile_type_budget as compile_types;
 import value_ir as value_ir;
+import value_properties as value_properties;
 import module_source_work as source_work;
 import standalone_tags as tagged;
 import literal_collection_work as literal_work;
@@ -1015,6 +1016,44 @@ fn Error value_source_error(errors::Error e){
     return Error{.status=4,.diagnostic=diagnostics::absent(e)};
 }
 
+// Admit the CLI's independently verified scalar entry as an Engine-owned Program.
+pub fn Result<usize,Error> compile_eval_i32(ref mut Engine e,ref u8[] source){
+    discard admit_value_source(e,source)?;
+    let usize deadline=value_compile_deadline(e,0)?;
+    discard configured_compile_limits(e)?;
+    let value_programs::Program empty=value_programs::absent();
+    let usize work=unsafe{compile_fact_raw(ref empty as ptr void,2,0)};
+    if(work==0 || work>value_working(e)){return .err(error(8));}
+    discard record_value_peak(e,work)?;
+    var usize fuel=value_compile_fuel(e,source,deadline)?;
+    var value_ir::Program unit=value_ir::Program{.body=ir::empty(),.catalog=value_properties::empty(),
+        .types=[0;16],.functions=[0;16],.parameters=[0;128],.results=[0;16]};
+    switch(compiler::lower_eval_i32(source,ref mut unit.body,deadline,ref mut fuel)){
+        case .ok(_):{}
+        case .err(e):{return .err(scalar_compile_error(e,source.len));}
+    };
+    discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
+    let usize publication=preflight_value_publication(e,deadline)?;
+    let value_programs::Program retained=switch(value_programs::retain_eval_i32(ref unit,deadline,publication,ref mut fuel)){
+        case .ok(v):{v}case .err(e):{return .err(scalar_compile_error(e.code,source.len));}
+    };
+    var u8[128] scope=[0;128];
+    scope[0]=109;scope[1]=97;scope[2]=105;scope[3]=110;
+    var u8[64] function=[0;64];
+    let ref u8[] name=b"evaluate";
+    var usize i=0;while(i<name.len){function[i]=name[i];i+=1;}
+    let EntryBinding entry=EntryBinding{.scope=scope,.function=function,.scope_len=4,.function_len=8,
+        .emits=false,.requires_output=false,.source_map=host_program::single_source(source.len)};
+    return publish_values(e,retained,deadline,entry);
+}
+fn Error scalar_compile_error(errors::Error failure,usize length){
+    let Error result=value_source_error(failure);
+    let host_program::SourceMap map=host_program::single_source(length);
+    if(failure.location!=0){return result;}
+    return Error{.status=result.status,.diagnostic=diagnostics::Error{
+        .code=failure,.at=host_program::offset_span(ref map,failure.offset)}};
+}
+
 pub fn Result<usize,Error> compile_values(ref mut Engine e,ref u8[] source){
     return compile_value_entry(e,source,false,0);
 }
@@ -1175,6 +1214,7 @@ pub fn Result<PreviewEntry,Error> preview_entry(ref Engine e,usize id){
     };
     let ref Program retained=vec::at<Program>(ref e.programs,pi);
     if(value_programs::present(ref retained.values)){
+        if(value_programs::scalar_entry(ref retained.values)){return .err(error(1));}
         return .ok(PreviewEntry{.accepts_input=value_programs::accepts_input(ref retained.values),.emits=false,.tagged=true});
     }
     if(vec::len<output_programs::Program>(ref retained.output)!=1){return .err(error(1));}
@@ -1521,6 +1561,13 @@ pub fn Result<ScalarPreparation,Error> prepare_host_preview(ref mut Engine e,usi
     let policy_limits::RunLimits limits=run_config::run_limits(ref run);
     let usize id=prepare_host(e,program,ref run,input,0)?;
     return preview_host_prepared(e,id,limits);
+}
+pub fn Result<ScalarPreparation,Error> prepare_eval_i32(ref mut Engine e,usize program,ref u8[] input,ref u8[] configuration){
+    let run_config::RunConfig run=parse_scalar_run(e,configuration)?;
+    let policy_limits::RunLimits limits=run_config::run_limits(ref run);
+    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,ref run as ptr void,input as ptr u8,input.len,2)};
+    let usize id=result(e,status)?;
+    return prepared_value(e,id,limits);
 }
 fn Result<ScalarPreparation,Error> preview_host_prepared(ref Engine e,usize id,policy_limits::RunLimits limits){
     let usize ii=switch(instance_index(ref e.instances,id)){
@@ -3744,7 +3791,7 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     ref mut vec::Vec<Output> owners,ref policy::Policy ceiling,ref run_config::RunConfig run,
     usize code,usize selected,ref u8[] input){
     if(!run_config::narrowed_to(run,ceiling) || run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
-    if(selected>1 || (selected==0 && input.len!=0)){return failed(m,1);}
+    if(selected>2 || (selected==0 && input.len!=0) || (selected==2 && input.len!=4)){return failed(m,1);}
     let usize pi=switch(program_index(programs,code,true)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let ref Program program=vec::at<Program>(programs,pi);
     if(program_variants(program)!=1){return contain_execution_fault(m,programs,instances,owners);}
@@ -3753,12 +3800,13 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     let ref u8[] function=if(binding.function_len==0){b"main"}else{ref binding.function[..binding.function_len]};
     if(!bytes::equal(scope,run_config::module_name(run)) || !bytes::equal(function,run_config::function_name(run))){return failed(m,5);}
     let bool has_input=selected==1;
-    if(!value_programs::present(ref program.values) ||
+    let bool scalar=selected==2;
+    if(!value_programs::present(ref program.values) || value_programs::scalar_entry(ref program.values)!=scalar ||
         value_programs::accepts_input(ref program.values)!=has_input){return failed(m,1);}
     let policy_limits::RunLimits run_limits=run_config::run_limits(run);
     // These fixed pools have no runtime-selected table caps.
-    if(run_limits.fuel>m.limits.fuel || input.len>run_limits.input_bytes ||
-        run_limits.call_frames<32 || run_limits.owner_entries<32 || run_limits.descriptor_entries<48 ||
+    if(run_limits.fuel>m.limits.fuel || (has_input && input.len>run_limits.input_bytes) ||
+        run_limits.call_frames<32 || (!scalar && (run_limits.owner_entries<32 || run_limits.descriptor_entries<48)) ||
         vec::len<Instance>(instances)>=m.limits.instances || m.next==0){return failed(m,8);}
     if(!payload_ledger_intact(m) || vec::len<Instance>(instances)>=vec::capacity<Instance>(instances) ||
         vec::len<Output>(owners)>=vec::capacity<Output>(owners)){

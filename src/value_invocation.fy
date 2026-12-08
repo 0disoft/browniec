@@ -115,7 +115,7 @@ pub fn Result<usize,errors::Error> fixed_reservation(ref programs::Program progr
         vector_bytes(unsafe{ref empty_i64 as ptr void},4096)+3*vector_bytes(unsafe{ref empty_usize as ptr void},32)+vector_bytes(unsafe{ref empty_i64 as ptr void},list.length)+list.bytes+
         vector_bytes(unsafe{ref empty_usize as ptr void},place_words(place))+vector_bytes(unsafe{ref empty_frames_State as ptr void},1)+vector_bytes(unsafe{ref empty_roots_State as ptr void},1)+
         vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},32)+vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},1)+2*vector_bytes(unsafe{ref empty_bytes_Buffer as ptr void},16)+
-        vector_bytes(unsafe{ref empty_views_Pool as ptr void},if(view_runtime::present(body)){1}else{0});
+        vector_bytes(unsafe{ref empty_views_Pool as ptr void},if(!programs::scalar_entry(program) && view_runtime::present(body)){1}else{0});
     return .ok(fixed+owner_vector_bytes());
 }
 
@@ -150,7 +150,9 @@ pub fn Result<Preparation,errors::Error> plan_entry(ref programs::Program progra
     let ref ir::Program body=ref programs::code(program).body;
     let bool aggregates=body.arrays.count!=0 || body.records.count!=0;
     let usize arena=if(aggregates){array_limit}else{0};
-    let values::EntryBudget entry=values::entry_budget(program,arena,limits,18446744073709551615)?;
+    let values::EntryBudget entry=if(programs::scalar_entry(program)){
+        values::EntryBudget{.budget=values::Budget{.values=limits,.initial=0},.minimum=0}
+    }else{values::entry_budget(program,arena,limits,18446744073709551615)?};
     return .ok(Preparation{.program=unsafe{body as ptr void},.fuel=fuel,.arena=arena,
         .array_work=if(aggregates){1+arena}else{0},.input_length=input_length,.entry=entry,.has_input=has_input,.admitted=false});
 }
@@ -212,7 +214,8 @@ fn Result<vec::Vec<records::State>,errors::Error> prepare_record_state(){
 pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     Preparation plan,ref u8[] input,usize deadline,ref mut bool cleanup_failed){
     if(!plan.admitted || !matches(program,ref plan)){return .err(errors::make(5,0));}
-    if(input.len!=plan.input_length){return .err(errors::make(5,0));}
+    let bool scalar=programs::scalar_entry(program);
+    if(input.len!=(if(scalar){4}else{plan.input_length})){return .err(errors::make(5,0));}
     let bool has_input=plan.has_input;
     let ref ir::Program body=ref programs::code(program).body;
     let usize arena=plan.arena;
@@ -232,7 +235,12 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let vec::Vec<records::State> record_state=prepare_record_state()?;
     discard check_prepare_deadline(deadline)?;
     let lists::Requirement bank=lists::Requirement{.length=4096,.bytes=32768,.cost=0};
-    let vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
+    var vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
+    if(scalar){
+        let i64 bits=(input[0] as i64)+(input[1] as i64)*256+(input[2] as i64)*65536+(input[3] as i64)*16777216;
+        let ref mut i64[] values=vec::view_mut_i64(ref mut registers);
+        values[body.register_starts[body.entry]]=if(bits>2147483647){bits-4294967296}else{bits};
+    }
     let vec::Vec<usize> return_pcs=frame_words(0)?;
     let vec::Vec<usize> return_dsts=frame_words(0)?;
     let vec::Vec<usize> functions=frame_words(body.entry)?;
@@ -246,17 +254,17 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     var vec::Vec<bytes::Buffer> root_data=vec::empty<bytes::Buffer>();
     var vec::Vec<bytes::Buffer> root_scratch=vec::empty<bytes::Buffer>();
     discard check_prepare_deadline(deadline)?;
-    var usize remaining=values::setup(program,ref mut frame_state,ref mut root_state,ref mut frame_data,
-        ref mut frame_scratch,ref mut root_data,ref mut root_scratch,limits,fuel-preparation)?;
+    var usize remaining=if(scalar){fuel}else{values::setup(program,ref mut frame_state,ref mut root_state,ref mut frame_data,
+        ref mut frame_scratch,ref mut root_data,ref mut root_scratch,limits,fuel-preparation)?};
     var vec::Vec<views::Pool> pool=vec::empty<views::Pool>();
-    let Option<errors::Error> input_failure=switch(open_views(program,has_input,input,ref mut pool,ref frame_state,
+    let Option<errors::Error> input_failure=if(scalar){.none}else{switch(open_views(program,has_input,input,ref mut pool,ref frame_state,
         ref mut root_state,ref mut root_data,ref mut root_scratch,limits,ref mut remaining,deadline)){
         case .ok(bound):{
             if(bound && check_prepare_deadline(deadline).is_ok){.none}
             else{.some(errors::absent(errors::deadline_kind(),0))}
         }
         case .err(e):{.some(values::failure(e,0))}
-    };
+    }};
     switch(input_failure){case .some(e):{
         let Result<i64,errors::Error> prepared_cleanup=values::finish_views(ref mut frame_state,ref mut root_state,ref mut frame_data,
             ref mut frame_scratch,ref mut root_data,ref mut root_scratch,ref mut pool,.ok(0));
@@ -341,6 +349,13 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     if(cursor.done || !programs::present(program)){*result=outcome(4,0,errors::make(5,0));return;}
     let ref ir::Program body=ref programs::code(program).body;
     if(unsafe{(body as ptr void)!=saved_program}){*result=outcome(4,0,errors::make(5,0));return;}
+    if(programs::scalar_entry(program)){
+        // No host, aggregate, or borrowed-value authority exists in the eval proof.
+        *result=drive_scalar(program,cursor,*limits,arrays,payload,loans,borrows,records,registers,
+            return_pcs,return_dsts,functions,list_cells,list_scratch,place_state,frames,roots,
+            frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance,deadline);
+        return;
+    }
     let ref mut arrays::State arena=vec::at_mut<arrays::State>(arrays,0);
     let ref mut slices::State loan=vec::at_mut<slices::State>(loans,0);
     let ref mut borrowed::Frames borrowed_frames=vec::at_mut<borrowed::Frames>(borrows,0);
@@ -521,6 +536,41 @@ pub fn void retain_native_binding(){
         ref mut return_pcs,ref mut return_dsts,ref mut functions,ref mut list_cells,ref mut list_scratch,
         ref mut place_state,ref mut frames,ref mut roots,ref mut frame_data,ref mut frame_scratch,
         ref mut root_data,ref mut root_scratch,ref mut views,ref mut stopping,4097,0,0,0,null,ref mut result);
+}
+
+fn Outcome drive_scalar(ref programs::Program program,ref mut execution::Cursor cursor,growth::Limits limits,
+    ref mut vec::Vec<arrays::State> arrays,ref mut bytes::Buffer payload,ref mut vec::Vec<slices::State> loans,
+    ref mut vec::Vec<borrowed::Frames> borrows,ref mut vec::Vec<records::State> records,
+    ref mut vec::Vec<i64> registers,ref mut vec::Vec<usize> return_pcs,ref mut vec::Vec<usize> return_dsts,
+    ref mut vec::Vec<usize> functions,ref mut vec::Vec<i64> list_cells,ref mut bytes::Buffer list_scratch,
+    ref mut vec::Vec<usize> place_state,ref mut vec::Vec<frames::State> frames,ref mut vec::Vec<roots::State> roots,
+    ref mut vec::Vec<bytes::Buffer> frame_data,ref mut vec::Vec<bytes::Buffer> frame_scratch,
+    ref mut vec::Vec<bytes::Buffer> root_data,ref mut vec::Vec<bytes::Buffer> root_scratch,
+    ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,usize deadline){
+    if(deadline!=0 && clock::expired(deadline)){return timeout();}
+    if(visits==0){return outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
+    let programs::Program plain=programs::absent();
+    var mutable::Frame[1] unused=[mutable::empty();1];
+    var authority::State[1] no_authority=[authority::empty();1];
+    var calls::Bindings[1] no_calls=[calls::empty();1];
+    var children::Bindings[1] no_children=[children::empty();1];
+    let ref ir::Program body=ref programs::code(program).body;
+    let Result<Option<i64>,errors::Error> advanced=execution::run_batch(body,vec::at_mut<arrays::State>(arrays,0),payload,
+        vec::at_mut<slices::State>(loans,0),vec::at_mut<borrowed::Frames>(borrows,0),ref mut unused[..0],
+        ref mut no_authority[..0],ref mut no_calls[..0],ref mut no_children[..0],programs::loans(program),
+        list_cells,list_scratch,place_state,ref plain,frames,roots,frame_data,frame_scratch,root_data,root_scratch,
+        views,limits,vec::at_mut<records::State>(records,0),vec::view_mut_i64(registers),vec::view_mut_usize(return_pcs),
+        vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance,deadline);
+    return switch(advanced){
+        case .err(e):{outcome(2,0,e)}
+        case .ok(progress):{
+            if(deadline!=0 && clock::expired(deadline)){return timeout();}
+            switch(progress){
+                case .none:{outcome(0,0,errors::absent(0,0))}
+                case .some(value):{outcome(1,value,errors::absent(0,0))}
+            }
+        }
+    };
 }
 
 fn Result<Option<i64>,errors::Error> dispatch(ref programs::Program program,ref mut execution::Cursor cursor,

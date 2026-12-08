@@ -40,7 +40,7 @@ def main():
         fixtures.append(f'static const uint8_t {name}_fixture[] = {{{literals}, 0}};\n')
     write(out / 'tagged_input_fixtures.h', ''.join(fixtures))
     header_hashes = {}
-    for name in ('brownie.h', 'brownie_preview.h', 'brownie_compile_session.h'):
+    for name in ('brownie.h', 'brownie_preview.h', 'brownie_compile_session.h', 'brownie_scalar_entry.h'):
         data = (ROOT / 'include' / name).read_bytes()
         (headers / name).write_bytes(data)
         header_hashes[name] = hashlib.sha256(data).hexdigest()
@@ -107,6 +107,10 @@ def main():
         host_run['requires'] = host_run['grants'] = host_policy['capabilities']
         write(folder/'run-host.json', json.dumps(host_run, separators=(',', ':')))
         subprocess.run([host], cwd=folder, check=True, timeout=30)
+        scalar_host = folder / 'scalar-entry-host.exe'
+        native(*flags, '/W4', '/WX', ROOT/'tests/embed/scalar_entry_host.c', '/Fe' + str(scalar_host),
+               '/link', folder/'brownie-preview.lib')
+        subprocess.run([scalar_host], cwd=folder, check=True, timeout=30)
         sample = folder / 'sdk-host.exe'
         native(*flags, '/W4', '/WX', ROOT/'examples/embed/sdk-host.c', '/Fe' + str(sample),
                '/link', folder/'brownie-preview.lib')

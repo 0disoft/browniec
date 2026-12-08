@@ -284,12 +284,25 @@ fn Result<usize,engine::Error> cancel_staged(ref mut engine::Engine owner,usize 
     return .ok(0);
 }
 
+fn Result<usize,engine::Error> compile_scalar_entry(ref mut engine::Engine owner,ptr u8 source,usize length){
+    let ref u8[] bytes=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
+    return engine::compile_eval_i32(owner,bytes);
+}
+fn Result<engine::ScalarPreparation,engine::Error> prepare_scalar_entry(ref mut engine::Engine owner,usize program,
+    ptr u8 input,usize length,ptr u8 config,usize config_length){
+    let ref u8[] bytes=unsafe{byte_slice::from_raw_parts(ref length,input,length)};
+    let ref u8[] options=unsafe{byte_slice::from_raw_parts(ref config_length,config,config_length)};
+    return engine::prepare_eval_i32(owner,program,bytes,options);
+}
+
 // Retain only the generated bindings. The DLL never invokes this root driver.
 fn i32 main(){
     engine::retain_native_bindings();
     unsafe{bc_embed_binding(1)};
     var engine::Engine owner=switch(create()){case .ok(v):{v}case .err(_):{return 1;}};
     let ptr u8 source=unsafe{bc_embed_witness_source()};
+    unsafe{bc_embed_binding(34)};discard compile_scalar_entry(ref mut owner,source,1);
+    unsafe{bc_embed_binding(35)};discard prepare_scalar_entry(ref mut owner,1,source,1,source,1);
     unsafe{bc_embed_binding(2)};discard compile(ref mut owner,null,1,true,source,1,source,1);
     unsafe{bc_embed_binding(3)};discard instance(ref mut owner,1,1);
     unsafe{bc_embed_binding(4)};discard step(ref mut owner,1,1);

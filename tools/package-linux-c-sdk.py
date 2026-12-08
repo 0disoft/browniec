@@ -21,10 +21,11 @@ LIBRARY = "libbrownie.so.2"
 LINK = "libbrownie.so"
 HEADER = "include/brownie.h"
 SESSION_HEADER = "include/brownie_compile_session.h"
+SCALAR_HEADER = "include/brownie_scalar_entry.h"
 README = "README.md"
 RECEIPT = "receipt.json"
 SESSION_FILES = {SESSION_HEADER, "examples/policy-staged.json", "examples/run-staged.json"}
-SDK_FILES = SESSION_FILES | {LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
+SDK_FILES = SESSION_FILES | {SCALAR_HEADER, LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
     "sdk-host.c", "policy-output.json", "run-output.json", "policy-host.json", "run-host.json"))}
 FILES = SDK_FILES | LEGAL_FILES | {README}
 
@@ -38,6 +39,7 @@ def require_receipt(files):
             or receipt["compilerRevision"] != release["compiler"]["revision"]
             or receipt["librarySha256"] != sha256(files[LIBRARY])
             or receipt["headerSha256"] != sha256(files[HEADER])
+            or receipt.get("scalarHeaderSha256") != (sha256(files[SCALAR_HEADER]) if SCALAR_HEADER in files else None)
             or receipt.get("sessionHeaderSha256") != (sha256(files[SESSION_HEADER]) if SESSION_HEADER in files else None)):
         raise ValueError("Linux SDK build receipt does not match the archive")
     elf = files[LIBRARY]
@@ -76,7 +78,7 @@ def read_verified(snapshot):
         members = archive.getmembers()
         names = FILES | {CHECKSUMS, LINK}
         actual = {member.name for member in members}
-        if len(members) != len(actual) or actual not in (names, names - SESSION_FILES):
+        if len(members) != len(actual) or actual not in (names, names - {SCALAR_HEADER}, names - {SCALAR_HEADER} - SESSION_FILES):
             raise ValueError("Unexpected Linux SDK archive entries")
         files = {}
         for member in members:

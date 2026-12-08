@@ -109,10 +109,15 @@ fn Result<usize,errors::Error> eval_entry(ref u8[] source,ref raw::Table table){
     }
     return .err(errors::make(3,source.len));
 }
-pub fn Result<raw::Table,errors::Error> scan_eval(ref u8[] source){
+pub fn Result<raw::Table,errors::Error> scan_eval_metered(ref u8[] source,usize deadline,ref mut usize fuel){
     var State w=seed(2,0,false);
     var budget::State meter=budget::empty();
-    while(!w.done){let usize allowance=budget::reset(ref mut meter,0)?;let bool done=advance_single(source,ref mut w,ref mut meter)?;}
+    while(!w.done){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::reset(ref mut meter,0)?;
+        discard advance_single(source,ref mut w,ref mut meter)?;
+        discard budget::charge(fuel,1,w.token.begin)?;
+    }
     return prepared(ref w);
 }
 

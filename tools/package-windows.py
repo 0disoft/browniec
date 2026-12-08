@@ -19,9 +19,11 @@ from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksu
 ROOT = Path(__file__).resolve().parents[1]
 CLI_FILES = {"browniec.exe", "examples/answer.brc"}
 SESSION_HEADER = "brownie_compile_session.h"
+SCALAR_HEADER = "brownie_scalar_entry.h"
+SCALAR_HEADER_PATH = f"embed/include/{SCALAR_HEADER}"
 SESSION_HEADER_PATH = f"embed/include/{SESSION_HEADER}"
 SESSION_FIXTURES = {"embed/examples/policy-staged.json", "embed/examples/run-staged.json"}
-EMBED_HEADERS = ("brownie.h", "brownie_preview.h", SESSION_HEADER)
+EMBED_HEADERS = ("brownie.h", "brownie_preview.h", SESSION_HEADER, SCALAR_HEADER)
 EMBED_FILES = {"embed/brownie-preview.dll", "embed/brownie-preview.lib",
                *(f"embed/include/{name}" for name in EMBED_HEADERS)}
 SDK_FIXTURES = ("policy-output.json", "run-output.json", "policy-host.json", "run-host.json")
@@ -37,8 +39,9 @@ def unpack_verified(archive, destination, expected_embed):
         members = bundle.namelist()
         names = set(members) - {CHECKSUMS}
         modern = (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES, RELEASE_FILES)
-        earlier = tuple(entries - {SESSION_HEADER_PATH} - SESSION_FIXTURES for entries in modern)
-        if len(members) != len(names) + 1 or CHECKSUMS not in members or names not in (*modern, *earlier):
+        staged = tuple(entries - {SCALAR_HEADER_PATH} for entries in modern)
+        earlier = tuple(entries - {SESSION_HEADER_PATH} - SESSION_FIXTURES for entries in staged)
+        if len(members) != len(names) + 1 or CHECKSUMS not in members or names not in (*modern, *staged, *earlier):
             raise ValueError("Unexpected Windows candidate ZIP entries")
         files = {name: bundle.read(name) for name in names}
         if checksums(files) != bundle.read(CHECKSUMS):
@@ -100,7 +103,7 @@ def embed_files(profile):
         raise ValueError("Embedding import library does not match its build receipt")
     files = {"embed/brownie-preview.dll": dll, "embed/brownie-preview.lib": library}
     for name in EMBED_HEADERS:
-        if name == SESSION_HEADER and name not in receipt["headerSha256"]:
+        if name in (SESSION_HEADER, SCALAR_HEADER) and name not in receipt["headerSha256"]:
             continue
         header = (profile.parent / "include" / name).read_bytes()
         if receipt["headerSha256"].get(name) != sha256(header):
