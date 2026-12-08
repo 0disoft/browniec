@@ -22,7 +22,6 @@ import program_image as programs;
 import static_image as images;
 import fuel as meter;
 import std::process as process;
-import std::num as num;
 import std::io as io;
 import ir_inspect as inspect;
 import cli_project as projects;
@@ -96,9 +95,6 @@ fn i32 main() {
     if (lexer::equal(command_view[..command_length], b"--help") && argc == 2) {
         return help(windows);
     }
-    if(lexer::equal(command_view[..command_length],b"test-i32")){return scalar_rules::test(argc,false);}
-    if(lexer::equal(command_view[..command_length],b"test-i64")){return scalar_rules::test(argc,true);}
-    if(lexer::equal(command_view[..command_length],b"eval-i64")){return scalar_rules::eval_i64(argc);}
     if(lexer::equal(command_view[..command_length],b"test-project")){return test_project::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-hash")){return catalog_hash::cli(argc);}
@@ -127,10 +123,13 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     let usize command_length=switch(process::arg(first,ref mut command)){
         case .ok(n):{n}case .err(_):{return source_failure(explain,windows,.Text,false,false,.Command,0);}
     };
-    let ref u8[] command_view=ref command;
-    let bool eval=lexer::equal(command_view[..command_length],b"eval-i32");
-    let bool run = eval || lexer::equal(command_view[..command_length], b"run");
-    if (!run && !lexer::equal(command_view[..command_length], b"check")) {
+    let ref u8[] command_name=ref command[..command_length];
+    if(lexer::equal(command_name,b"test-i32")){return scalar_rules::test(argc,first,explain,windows,false);}
+    if(lexer::equal(command_name,b"test-i64")){return scalar_rules::test(argc,first,explain,windows,true);}
+    if(lexer::equal(command_name,b"eval-i64")){return scalar_rules::eval_i64(argc,first,explain,windows);}
+    let bool eval=lexer::equal(command_name,b"eval-i32");
+    let bool run = eval || lexer::equal(command_name, b"run");
+    if (!run && !lexer::equal(command_name, b"check")) {
         return source_failure(explain,windows,.Text,false,false,.Command,0);
     }
     if(argc<first+2){return source_failure(explain,windows,.Text,run,false,.MissingSource,1);}
@@ -213,14 +212,9 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         }
         else if (lexer::equal(view[..length], b"--fuel") && run && !fuel_seen && at + 1 < argc) {
             at += 1;
-            let i64 parsed = switch (parse_decimal_argument(at)) {
+            fuel = switch (scalar_rules::parse_fuel(at)) {
                 case .ok(n): { n } case .err(_): { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             };
-            if (parsed < 0) { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
-            fuel = switch (num::usize_from_i64(parsed)) {
-                case .ok(n): { n } case .err(_): { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
-            };
-            if (fuel > meter::cli_limit()) { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             fuel_seen = true;
         } else if (!isolated && lexer::equal(view[..length], b"--isolated")) { isolated=true; }
         else if (routes::isolation_name(isolation_profile).len==0 && at+1<argc && lexer::equal(view[..length],b"--isolation-profile")) {
@@ -254,16 +248,16 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     let routes::Route route=switch(routes::resolve(windows,ref request)){
         case .ok(v):{v}case .err(reason):{return source_failure(explain,windows,format,run,eval,reason,0);}
     };
+    let i64 argument=if(eval){
+        switch(scalar_rules::eval_argument(first+2,false)){
+            case .ok(v):{v}case .err(_):{return source_failure(explain,windows,format,run,true,.EvalArgument,2);}
+        }
+    }else{0};
     if(explain){
-        if(eval && !decimal_argument(first+2).is_ok){return route_report::reject(windows,.EvalArgument,2);}
-        let ref u8[] name=if(eval){b"eval-i32"}else if(run){b"run"}else{b"check"};
-        return route_report::approve(windows,name,route,ref request);
+        return route_report::approve(windows,command_name,route,ref request);
     }
     return switch(route){
         case .Evaluate:{
-            let i64 argument=switch(decimal_argument(first+2)){
-                case .ok(v):{v}case .err(_):{return command_failure(format,run,true,10);}
-            };
             if(isolated){broker::execute_eval(format,fuel,argument)}else{evaluate(argument,format,fuel)}
         }
         case .BrokeredProject:{
@@ -305,8 +299,8 @@ fn i32 help(bool windows){
     if(!available.isolated_source_input && available.isolation && !io::write("browniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec run SOURCE --isolated (--input FILE|--stdin) [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.isolated_source_input && available.isolated_project_input && !io::write("browniec run --project FILE --isolated --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
-    if(!available.isolated_source_input && available.isolation && !io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
-    if(available.isolated_source_input && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
+    if(routes::scalar_isolation(windows,.EvalI32) && !io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
+    if(!routes::scalar_isolation(windows,.EvalI32) && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec eval-i64 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\nbrowniec test-i64 SOURCE CASES [--fuel N]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\nbrowniec inspect --release --json\n").is_ok){return 7;}
     if(!io::write("browniec host-fixture CATALOG TYPED_FILE\nbrowniec test-project PROJECT CASES --cases-v2 --policy FILE --run FILE [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}
@@ -400,21 +394,6 @@ fn i32 retained_source(ref u8[] source,render::Format format,bool run,usize fuel
 fn i32 command_failure(render::Format format,bool run,bool eval,u8 kind){
     if(eval){return render::eval_outcome(format,true,0,errors::absent(kind,0));}
     return fail(format,run,kind);
-}
-fn Result<i64,errors::Error> decimal_argument(usize argument){
-    let i64 value=parse_decimal_argument(argument)?;
-    if(value< -2147483648 || value>2147483647){return .err(errors::absent(10,0));}
-    return .ok(value);
-}
-fn Result<i64,errors::Error> parse_decimal_argument(usize index){
-    var u8[20] raw=[0;20];
-    let usize size=switch(process::arg(index,ref mut raw)){
-        case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
-    };
-    let ref u8[] number=ref raw;
-    return switch(num::parse_i64_decimal(number[..size])){
-        case .ok(v):{.ok(v)}case .err(_):{.err(errors::absent(10,0))}
-    };
 }
 @effects(console,filesystem)
 fn i32 evaluate(i64 argument,render::Format format,usize fuel){

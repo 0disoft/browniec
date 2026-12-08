@@ -1731,6 +1731,40 @@ were unavailable. That result is design-package evidence only.
 The package contains 29 .brc examples and 32 acceptance cases recorded as not
 executed. None proves parser, compiler, verifier, VM, allocator, ABI, or sandbox behavior.
 
+## v0.30.0 scalar CLI route inspection
+
+With Fairy C v0.29.0 and SDK stage0.88, root and M0 locked checks passed
+on Windows AMD64 and Ubuntu 26.04.1 WSL2 AMD64. MSVC 14.52.37025 and Clang
+21.1.8 built the development and optimized CLIs on their respective hosts.
+The optimized WSL build passed after retrying a native partition deadline
+with the isolated object cache.
+
+The optimized builds passed `tools/check-cli-contract.py` with the Windows
+adapter fixture and `tools/verify-linux-cli.py --configured-isolation` on WSL.
+Both development builds passed the focused capability, route preflight, and
+local and isolated i64 checks. Each platform and profile also matched 106
+legacy scalar invocations against the compiler-pinned v0.29.0 baseline, with
+identical exit code, stdout, and stderr. The previously observed Windows
+development stack overflow on the configured host-project check remains
+reproducible on the same fixture. The optimized check passes.
+
+The optimized C SDK checks ran against newly built Windows and Linux libraries.
+The release verifier's compatibility checks compared 19 existing CLI calls
+and the capability and version reports against each local v0.28.0 and v0.29.0
+release candidate. The same checks compared all four old and new host/library
+pairings per baseline and OS. Each host returned 77. Public headers matched
+byte for byte, and all 45 Windows and 34 Linux ABI 2 exports were preserved.
+The installed i64 entry and staged scalar project tables also passed on both
+platforms. Private Engine review changed the transport digest and reproduced
+all 64 typed bindings and 81 reviewed layouts.
+
+| Optimized artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 CLI | `63b27404cc16eab78bd56ace30103ddbef986d563fb5e56c16a4e51a4586cc00` |
+| Linux AMD64 CLI | `127708595a161dfa231f99a8356c0e95675eb8c9c586c86ed8335c9633008628` |
+| Windows AMD64 C SDK DLL | `86ba663810689a1c00b35cbea6f9958a1dc1547a2dc35c3bacba9d3bd81bb678` |
+| Linux AMD64 C SDK shared library | `671be0d73b7c23147b665d58d34c392dc30a0931b541306a88b22759d397ae30` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on

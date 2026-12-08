@@ -8,7 +8,7 @@
 | Code | Meaning |
 | --- | --- |
 | 0 | Normal check, inspection or run completion, including a nonzero guest i32 |
-| 1 | A `test-i32` or `test-project` row differed from its expected result |
+| 1 | A `test-i32`, `test-i64`, or `test-project` row differed from its expected result |
 | 2 | Command or configuration shape error |
 | 3 | Source syntax, type, Flow, or compile-limit failure |
 | 4 | Policy, grant, entry, or host-binding rejection |
@@ -30,10 +30,10 @@ failure is an internal code 6, not a guest trap. The direct-call slice adds
 frame_limit as a guest quota error (code 5). The source-array slice adds
 array_limit, bounds, and allocation errors, all with exit code 5.
 
-`test-i32` writes text to stderr. Success reports the case count. A mismatch
-reports the one-based row, expected result and actual result. A guest failure
-reports the row and the same diagnostic and exit code as `eval-i32`. Invalid
-case rows and batch allowance violations use exit 2.
+`test-i32` and `test-i64` write text to stderr. Success reports the case count.
+A mismatch reports the one-based row, expected result and actual result. A guest
+failure reports the row and the same diagnostic and exit code as the corresponding
+eval command. Invalid case rows and batch allowance violations use exit 2.
 
 `catalog-hash FILE` writes 64 lowercase hexadecimal digits followed by LF
 to stdout on success. Invalid arguments or catalogs exit 2. File and output

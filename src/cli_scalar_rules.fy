@@ -2,6 +2,8 @@ module cli_scalar_rules;
 
 import cli_input as input;
 import cli_local_file as files;
+import cli_route_report as report;
+import cli_routes as routes;
 import compiler as compiler;
 import errors as errors;
 import fuel as meter;
@@ -52,25 +54,36 @@ fn Result<usize,usize> parse_cases(ref u8[] data,ref mut vm::EvalCase[] cases,bo
     return .ok(row);
 }
 
-fn Result<usize,usize> fuel_argument(usize argc){
-    if(argc==4){return .ok(meter::cli_default());}
-    if(argc!=6){return .err(0);}
-    var u8[6] flag=[0;6];
-    let usize size=switch(process::arg(4,ref mut flag)){
-        case .ok(v):{v} case .err(_):{return .err(0);}
-    };
-    let ref u8[] option=ref flag;
-    if(!lexer::equal(option[..size],b"--fuel")){return .err(0);}
-    return parse_fuel(5);
+struct ArgumentFailure { routes::Rejection reason; usize argument; bool json; }
+struct Evaluation { usize fuel; i64 value; bool isolated; bool json; }
+
+fn ArgumentFailure rejection(routes::Rejection reason,usize argument,bool json){
+    return ArgumentFailure{.reason=reason,.argument=argument,.json=json};
 }
 
-fn Result<usize,usize> parse_fuel(usize index){
+fn Result<usize,ArgumentFailure> batch_fuel(usize argc,usize first){
+    let usize option=first+3;
+    if(argc<first+2){return .err(rejection(.MissingSource,1,false));}
+    if(argc<option){return .err(rejection(.MissingCases,2,false));}
+    if(argc==option){return .ok(meter::cli_default());}
+    if(!report::requested(option,b"--fuel") || argc==option+1){return .err(rejection(.Flag,3,false));}
+    let usize fuel=switch(parse_fuel(option+1)){
+        case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,4,false));}
+    };
+    if(argc>option+2){return .err(rejection(.Flag,5,false));}
+    return .ok(fuel);
+}
+
+pub fn Result<i64,usize> eval_argument(usize index,bool wide){
     var u8[20] raw=[0;20];
     let usize count=switch(process::arg(index,ref mut raw)){
         case .ok(v):{v} case .err(_):{return .err(0);}
     };
-    let ref u8[] number=ref raw;
-    let i64 n=decimal(number[..count],false)?;
+    return decimal(ref raw[..count],wide);
+}
+
+pub fn Result<usize,usize> parse_fuel(usize index){
+    let i64 n=eval_argument(index,false)?;
     let usize fuel=switch(num::usize_from_i64(n)){
         case .ok(v):{v} case .err(_):{return .err(0);}
     };
@@ -88,10 +101,17 @@ fn bool row_prefix(usize row,bool wide){
 fn i32 fail(errors::Error e){return render::eval_outcome(.Text,true,0,e);}
 
 @effects(console,filesystem)
-pub fn i32 test(usize argc,bool wide){
+pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
     let errors::Error usage=errors::absent(10,0);
-    let usize fuel=switch(fuel_argument(argc)){case .ok(v):{v} case .err(_):{return fail(usage);}};
-    let files::File file=switch(files::open(3,if(wide){43000}else{34000},usage.kind)){
+    let usize fuel=switch(batch_fuel(argc,first)){
+        case .ok(v):{v}
+        case .err(e):{return if(explain){report::reject(windows,e.reason,e.argument)}else{fail(usage)};}
+    };
+    if(explain){
+        let routes::Request request=routes::request();
+        return report::approve_named(windows,if(wide){b"test-i64"}else{b"test-i32"},b"scalar-test",ref request);
+    }
+    let files::File file=switch(files::open(first+2,if(wide){43000}else{34000},usage.kind)){
         case .ok(v):{v} case .err(e):{return fail(e);}
     };
     var vm::EvalCase[1000] cases=[vm::EvalCase{.input=0,.expected=0};1000];
@@ -101,12 +121,12 @@ pub fn i32 test(usize argc,bool wide){
     };
     if(fuel>meter::cli_limit()/count){return fail(usage);}
     let ref vm::EvalCase[] rows=ref cases;
-    return run_cases(rows[..count],fuel,wide);
+    return run_cases(first+1,rows[..count],fuel,wide);
 }
 
 @effects(console,filesystem)
-fn i32 run_cases(ref vm::EvalCase[] cases,usize fuel,bool wide){
-    let input::Source source=switch(input::read_source(2)){
+fn i32 run_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel,bool wide){
+    let input::Source source=switch(input::read_source(source_arg)){
         case .ok(v):{v} case .err(e):{return fail(e);}
     };
     let ref u8[] view=ref source.data;
@@ -135,43 +155,61 @@ fn i32 run_cases(ref vm::EvalCase[] cases,usize fuel,bool wide){
     };
 }
 
-@effects(console,filesystem)
-pub fn i32 eval_i64(usize argc){
-    let errors::Error usage=errors::absent(10,0);
+fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
+    if(argc<first+2){return .err(rejection(.MissingSource,1,false));}
+    if(argc<first+3){return .err(rejection(.MissingScalarValue,2,false));}
     var bool json=false;
     var bool fuel_seen=false;
     var bool isolated=false;
     var usize fuel=meter::cli_default();
-    var usize next=4;
+    var usize next=first+3;
     while(next<argc){
         var u8[16] option=[0;16];
         let usize size=switch(process::arg(next,ref mut option)){
-            case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
+            case .ok(v):{v}case .err(_):{return .err(rejection(.Flag,next-first,json));}
         };
         let ref u8[] name=ref option[..size];
         if(!json && (lexer::equal(name,b"--json") || lexer::equal(name,b"--json-v2"))){json=true;next+=1;}
         else if(!isolated && lexer::equal(name,b"--isolated")){isolated=true;next+=1;}
         else if(!fuel_seen && lexer::equal(name,b"--fuel") && next+1<argc){
             fuel=switch(parse_fuel(next+1)){
-                case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
+                case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,next+1-first,json));}
             };
             fuel_seen=true;next+=2;
-        }else{return render::eval_i64_outcome(json,0,usage);}
+        }else{return .err(rejection(.Flag,next-first,json));}
     }
-    if(argc<4){return render::eval_i64_outcome(json,0,usage);}
-    var u8[20] raw=[0;20];
-    let usize size=switch(process::arg(3,ref mut raw)){
-        case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
+    let i64 value=switch(eval_argument(first+2,true)){
+        case .ok(v):{v}case .err(_):{return .err(rejection(.EvalI64Argument,2,json));}
     };
-    let i64 input_value=switch(decimal(ref raw[..size],true)){
-        case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
-    };
-    return run_i64(input_value,fuel,json,isolated);
+    return .ok(Evaluation{.fuel=fuel,.value=value,.isolated=isolated,.json=json});
 }
 
 @effects(console,filesystem)
-fn i32 run_i64(i64 argument,usize fuel,bool json,bool isolated){
-    let input::Source source=switch(input::read_source(2)){
+pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
+    let Evaluation selected=switch(evaluation(argc,first)){
+        case .ok(v):{v}
+        case .err(e):{
+            if(explain){return report::reject(windows,e.reason,e.argument);}
+            return render::eval_i64_outcome(e.json,0,errors::absent(routes::rejection_kind(e.reason),0));
+        }
+    };
+    if(selected.isolated && !routes::scalar_isolation(windows,.EvalI64)){
+        if(explain){return report::reject(windows,.PlatformOptions,0);}
+        return render::eval_i64_outcome(selected.json,0,errors::absent(11,0));
+    }
+    if(explain){
+        var routes::Request request=routes::request();
+        request.isolated=selected.isolated;
+        let ref u8[] route=if(!selected.isolated){b"evaluate"}
+            else if(windows){b"windows-scalar-worker"}else{b"linux-scalar-worker"};
+        return report::approve_named(windows,b"eval-i64",route,ref request);
+    }
+    return run_i64(first+1,selected.value,selected.fuel,selected.json,selected.isolated);
+}
+
+@effects(console,filesystem)
+fn i32 run_i64(usize source_arg,i64 argument,usize fuel,bool json,bool isolated){
+    let input::Source source=switch(input::read_source(source_arg)){
         case .ok(v):{v}case .err(e):{return render::eval_i64_outcome(json,0,e);}
     };
     let ref u8[] data=ref source.data;

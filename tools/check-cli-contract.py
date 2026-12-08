@@ -1959,7 +1959,8 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
                       'common_configured_project': True,
                       'configured_project_replay': True,
                       'project_process_adapter': True,
-                      'eval_i64': True,
+                      'eval_i64': True, 'eval_i32': windows,
+                      'test_i32': False, 'test_i64': False,
                       'unavailable_reason': None},
     }, report
     profiles = invoke(exe, ['inspect', '--project-profiles', '--json'], 0, cwd=folder)
@@ -1990,6 +1991,11 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
     assert b'--isolation-profile configured-project' in help_text.stdout, help_text
+    eval_i32_help = b'browniec eval-i32 SOURCE N [--isolated]'
+    assert (eval_i32_help in help_text.stdout) == windows, help_text
+    assert b'browniec eval-i64 SOURCE N [--isolated]' in help_text.stdout, help_text
+    for width in (b'i32', b'i64'):
+        assert b'browniec test-' + width + b' SOURCE CASES [--fuel N]\n' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
     assert any(line.startswith(b'browniec run --project FILE --isolated ') for line in adapter_lines), help_text
@@ -2067,7 +2073,17 @@ def check_route_preflight(exe, folder):
         (['console', 'test', *project, missing, missing], 'console-test', 'console', 'ordinary', None, 16, 4096),
         (['console', 'run', missing, '--timeout-ms', '20'], 'console-run', 'console', None, None, 1, 4096),
         (['eval-i32', missing, '2147483647'], 'eval-i32', 'evaluate', None, None, 1, 4096),
+        (['eval-i64', missing, str(I64_VECTORS[0]), '--json-v2', '--fuel', '0'],
+         'eval-i64', 'evaluate', None, None, 1, 4096),
+        (['eval-i64', missing, str(I64_VECTORS[1]), '--isolated'],
+         'eval-i64', f'{platform}-scalar-worker', None, 'legacy', 1, 4096),
+        (['test-i32', missing, missing], 'test-i32', 'scalar-test', None, None, 1, 4096),
+        (['test-i64', missing, missing, '--fuel', '16000000'],
+         'test-i64', 'scalar-test', None, None, 1, 4096),
     )
+    isolated_i32 = ['eval-i32', missing, '1', '--isolated', '--json-v2']
+    if platform == 'windows':
+        cases += ((isolated_i32, 'eval-i32', 'evaluate', None, 'legacy', 1, 4096),)
     for args, command, route, profile, worker, files, byte_limit in cases:
         assert inspect(args) == {
             **header, 'status': 'accepted', 'command': command, 'route': route,
@@ -2098,6 +2114,19 @@ def check_route_preflight(exe, folder):
         (['check-session', *project, '--cache-entries', '2', '--cache-entries', '3'],
          2, 'invalid_or_conflicting_option', 5),
         (['eval-i32', missing, '2147483648'], 2, 'invalid_i32', 2),
+        (['eval-i64'], 2, 'missing_source', 1),
+        (['eval-i64', missing], 2, 'missing_scalar_value', 2),
+        (['eval-i64', missing, str(I64_VECTORS[1] + 1)], 2, 'invalid_i64', 2),
+        (['eval-i64', missing, 'bad', '--json-v2', '--fuel', '-1'], 2, 'invalid_fuel', 5),
+        (['eval-i64', missing, 'bad', '--unknown', '--json'], 2, 'invalid_or_conflicting_option', 3),
+        (['eval-i64', missing, '1', '--isolated', '--isolated'], 2, 'invalid_or_conflicting_option', 4),
+        (['eval-i64', missing, '1', '--json', '--json-v2'], 2, 'invalid_or_conflicting_option', 4),
+        (['test-i32'], 2, 'missing_source', 1),
+        (['test-i64', missing], 2, 'missing_cases', 2),
+        (['test-i32', missing, missing, '--fuel'], 2, 'invalid_or_conflicting_option', 3),
+        (['test-i64', missing, missing, '--fuel', '16000001'], 2, 'invalid_fuel', 4),
+        (['test-i32', missing, missing, '--fuel', '1', '--fuel', '2'], 2, 'invalid_or_conflicting_option', 5),
+        (['test-i64', missing, missing, '--isolated'], 2, 'invalid_or_conflicting_option', 3),
         (['console', 'run', *project, '--timeout-ms', '0'], 2, 'invalid_timeout', 5),
         (['run', *project, '--isolated', '--input', missing], 4, 'unavailable_on_platform', None),
     )
@@ -2108,6 +2137,29 @@ def check_route_preflight(exe, folder):
         }, args
         if args[0] == 'check-session':
             invoke(exe, args, status, cwd=folder, stdin=subprocess.DEVNULL)
+
+    direct_i32 = check_json(exe, isolated_i32[:-1], 7 if platform == 'windows' else 4, version=2)
+    assert direct_i32['kind'] == ('input_io' if platform == 'windows' else 'unavailable'), direct_i32
+    if platform != 'windows':
+        assert inspect(isolated_i32, 4) == {
+            **header, 'status': 'rejected',
+            'error': {'kind': 'unavailable', 'reason': 'unavailable_on_platform', 'argument': None},
+        }
+
+    text_failures = (
+        ['eval-i64', missing, 'bad', '--unknown', '--json'],
+        ['test-i32', missing, missing, '--fuel'],
+        ['test-i64', missing, missing, '--fuel', '16000001'],
+        ['test-i64', missing, missing, '--isolated'],
+    )
+    for args in text_failures:
+        ran = invoke(exe, args, 2, cwd=folder)
+        assert not ran.stdout and ran.stderr == b'browniec: usage\n', ran
+    ran = invoke(exe, ['eval-i64', missing, 'bad', '--json-v2', '--fuel', '-1'], 2, cwd=folder)
+    assert not ran.stderr and json.loads(ran.stdout) == {
+        'schema': 'browniec.scalar-result/v1', 'command': 'eval-i64', 'status': 'error',
+        'return_i64': None, 'error': {'kind': 'usage', 'location': {'kind': 'none'}},
+    }, ran
 
     with subprocess.Popen([exe, 'inspect', '--route', '--', 'check-session', *project],
                           cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

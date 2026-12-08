@@ -9,6 +9,14 @@ pub enum Route {
     Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
 pub enum Isolation { None; ConfiguredProject; ProjectReplay; }
+pub enum ScalarRule { EvalI32; EvalI64; TestI32; TestI64; }
+
+pub fn bool scalar_isolation(bool windows,ScalarRule rule){
+    return switch(rule){
+        case .EvalI32:{windows}case .EvalI64:{true}
+        case .TestI32:{false}case .TestI64:{false}
+    };
+}
 
 pub fn ref u8[] isolation_name(Isolation profile){
     switch(profile){
@@ -44,7 +52,8 @@ fn bool valid_host(ref Request r){
 }
 
 pub enum Rejection {
-    Command; MissingSource; Flag; Fuel; Timeout; IsolationProfile; EvalArgument; ConsoleOptions;
+    Command; MissingSource; MissingScalarValue; MissingCases; Flag; Fuel; Timeout; IsolationProfile;
+    EvalArgument; EvalI64Argument; ConsoleOptions;
     CommonIsolationOptions; InteractiveOptions; EntryOptions; SourceManifestFormat;
     EffectiveConfigOptions; ExpandedOptions; WideOptions; PlatformOptions;
     HostOptions; ConfigurationOptions; OutputOptions;
@@ -52,8 +61,9 @@ pub enum Rejection {
 pub fn u8 rejection_kind(Rejection reason){
     return switch(reason){
         case .PlatformOptions:{11}
-        case .Command:{10}case .MissingSource:{10}case .Flag:{10}case .Fuel:{10}
-        case .Timeout:{10}case .IsolationProfile:{10}case .EvalArgument:{10}case .ConsoleOptions:{10}
+        case .Command:{10}case .MissingSource:{10}case .MissingScalarValue:{10}case .MissingCases:{10}
+        case .Flag:{10}case .Fuel:{10}case .Timeout:{10}case .IsolationProfile:{10}
+        case .EvalArgument:{10}case .EvalI64Argument:{10}case .ConsoleOptions:{10}
         case .CommonIsolationOptions:{10}case .InteractiveOptions:{10}case .EntryOptions:{10}
         case .SourceManifestFormat:{10}case .EffectiveConfigOptions:{10}case .ExpandedOptions:{10}
         case .WideOptions:{10}case .HostOptions:{10}case .ConfigurationOptions:{10}case .OutputOptions:{10}
@@ -90,8 +100,9 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool linux_isolated=!windows && r.isolated;
     let bool linux_configured=linux_isolated && r.project && configured(r);
     if(linux_configured && r.run && r.adapter && valid_host(r)){return .ok(.BrokeredProject);}
+    if(r.evaluate && r.isolated && !scalar_isolation(windows,.EvalI32)){return .err(.PlatformOptions);}
     if(!windows && ((r.adapter && (!r.project || r.isolated || r.replies)) || linux_isolated &&
-        (r.evaluate || !r.run || !r.input || host ||
+        (!r.run || !r.input || host ||
          (!linux_configured && (r.project || configuring || r.output))))){return .err(.PlatformOptions);}
     if(r.evaluate){return .ok(.Evaluate);}
     if(windows && r.isolated){return select_windows_worker(r,host,configuring);}

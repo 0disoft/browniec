@@ -31,9 +31,11 @@ fn ref u8[] name(routes::Route route){
 fn ref u8[] reason_name(routes::Rejection reason){
     switch(reason){
         case .Command:{return b"command";}case .MissingSource:{return b"missing_source";}
+        case .MissingScalarValue:{return b"missing_scalar_value";}case .MissingCases:{return b"missing_cases";}
         case .Flag:{return b"invalid_or_conflicting_option";}case .Fuel:{return b"invalid_fuel";}
         case .Timeout:{return b"invalid_timeout";}case .IsolationProfile:{return b"unknown_isolation_profile";}
-        case .EvalArgument:{return b"invalid_i32";}case .ConsoleOptions:{return b"console_options";}
+        case .EvalArgument:{return b"invalid_i32";}case .EvalI64Argument:{return b"invalid_i64";}
+        case .ConsoleOptions:{return b"console_options";}
         case .CommonIsolationOptions:{return b"configured_project_isolation_options";}
         case .InteractiveOptions:{return b"interactive_options";}case .EntryOptions:{return b"entry_options";}
         case .SourceManifestFormat:{return b"source_manifest_requires_json";}

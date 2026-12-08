@@ -16,9 +16,9 @@
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Execute typed host calls using an explicitly registered executable | Windows, one catalog route, text or JSON |
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
-| browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
+| browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows and Linux AMD64, trusted source, one compile and verification per batch |
 | browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Local or opt-in isolated worker on Windows and Linux AMD64 |
-| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Local or opt-in isolated worker on Windows and Linux AMD64 |
+| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Windows and Linux AMD64, trusted local batch |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
@@ -61,12 +61,15 @@ with `--project FILE` for a console project. The `--interactive` flag also
 works with `browniec run --project FILE`.
 
 `browniec inspect --route -- COMMAND ARGUMENTS` accepts `check`, `run`,
-`eval-i32`, and `console check|test|run`. It uses the native option parser
-and reports the selected route without opening a source, manifest, policy,
-input, output, or adapter. For example:
+`check-session`, `eval-i32`, `eval-i64`, `test-i32`, `test-i64`, and
+`console check|test|run`. It uses the native option parser and reports the
+selected route without opening a source, cases file, manifest, policy, input,
+output, or adapter. For example:
 
 ```sh
 browniec inspect --route -- run --project project.json --project-16k --stdin --json-v2
+browniec inspect --route -- eval-i64 rule.brc 9007199254740993 --isolated
+browniec inspect --route -- test-i64 rule.brc cases.csv --fuel 12000
 ```
 
 Stdout contains one `browniec.route/v1` JSON object regardless of the nested
@@ -77,8 +80,13 @@ route reports an error kind and a reason with exit code 2 for invalid syntax
 or configuration options and 4 for an unavailable platform route. An error
 tied to a single argument gives its one-based position after the command.
 Errors concerning the whole command use JSON `null`. Acceptance confirms
-the command's options. File access, grant validation and execution happen when
-the command itself runs.
+the command's options. Scalar preflight checks option syntax, declared Fuel,
+and the signed input to an eval command. Trusted evals report `evaluate`,
+scalar batches report `scalar-test`, and isolated i64 eval reports
+`windows-scalar-worker` or `linux-scalar-worker`. The plain `--isolated` flag
+is recorded as `"legacy"` in `isolation_profile`. File access, CSV contents
+and batch Fuel validation, grant checks, and execution happen when the
+command itself runs.
 
 `browniec inspect --release --json` reports `browniec.release/v1` without
 reading a project or running guest code. It includes the package version,
@@ -161,7 +169,10 @@ total byte ceilings. `byte_input` reports availability of file and stdin input
 by mode. `output` reports configured project file output and its grant
 requirement. `host` reports reply fixtures and the platform's process adapter
 availability. Linux reports process adapter support for trusted configured
-projects, and Windows also supports a single source. `isolation` shows support for `--isolated` and its input modes.
+projects, and Windows also supports a single source. `isolation` shows
+support for `--isolated` and its input modes. `isolation.eval_i32` is Windows
+only, `isolation.eval_i64` is available on both platforms, and
+`isolation.test_i32` and `isolation.test_i64` are both false.
 `isolation.unavailable_reason` is `null` on both platforms. On Linux the
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and
@@ -210,8 +221,8 @@ conditional. It admits no imports or host calls.
   a null result and a diagnostic kind and location.
 - `browniec test-i64 SOURCE CASES [--fuel N]` accepts 1–1,000 unquoted
   `input,expected` pairs with LF or CRLF lines. It verifies the rule once,
-  starts a fresh invocation for each row, and stops at the first trap or
-  mismatch. A mismatch returns 1 and identifies the row, expected value and
+  starts a fresh local invocation for each row, and stops at the first trap
+  or mismatch. A mismatch returns 1 and identifies the row, expected value and
   actual value. Input is checked before reading the source file.
 
 The 64-bit commands use the ordinary Fuel default and ceiling. Batch
