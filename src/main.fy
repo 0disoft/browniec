@@ -3,7 +3,7 @@ module main;
 import cli_input as input;
 import cli_routes as routes;
 import cli_route_report as route_report;
-import cli_test_i32 as test_i32;
+import cli_scalar_rules as scalar_rules;
 import cli_test_project as test_project;
 import cli_catalog_diff as catalog_diff;
 import cli_catalog_hash as catalog_hash;
@@ -96,7 +96,9 @@ fn i32 main() {
     if (lexer::equal(command_view[..command_length], b"--help") && argc == 2) {
         return help(windows);
     }
-    if(lexer::equal(command_view[..command_length],b"test-i32")){return test_i32::cli(argc);}
+    if(lexer::equal(command_view[..command_length],b"test-i32")){return scalar_rules::test(argc,false);}
+    if(lexer::equal(command_view[..command_length],b"test-i64")){return scalar_rules::test(argc,true);}
+    if(lexer::equal(command_view[..command_length],b"eval-i64")){return scalar_rules::eval_i64(argc);}
     if(lexer::equal(command_view[..command_length],b"test-project")){return test_project::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-hash")){return catalog_hash::cli(argc);}
@@ -305,6 +307,7 @@ fn i32 help(bool windows){
     if(available.isolated_source_input && available.isolated_project_input && !io::write("browniec run --project FILE --isolated --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
+    if(!io::write("browniec eval-i64 SOURCE N [--fuel N] [--json|--json-v2]\nbrowniec test-i64 SOURCE CASES [--fuel N]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\nbrowniec inspect --release --json\n").is_ok){return 7;}
     if(!io::write("browniec host-fixture CATALOG TYPED_FILE\nbrowniec test-project PROJECT CASES --cases-v2 --policy FILE --run FILE [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}
     if(available.common_isolated_project && !io::write("browniec test-project PROJECT CASES --isolated --policy FILE --run FILE [--cases-v2] [--report-json] [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}

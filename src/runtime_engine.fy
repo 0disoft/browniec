@@ -1275,11 +1275,6 @@ fn Result<usize,Error> compile_eval_scalar(ref mut Engine e,ref u8[] source,u8 t
     discard configured_compile_limits(e)?;
     discard admit_eval_work(e)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
-    if(tag==9){
-        switch(staged_profile::admit_eval_i64(source)){
-            case .ok(_):{}case .err(failure):{return .err(scalar_compile_error(failure,source.len));}
-        };
-    }
     var value_ir::Program unit=empty_eval_unit();
     switch(compiler::lower_eval_scalar(source,ref mut unit.body,tag,deadline,ref mut fuel)){
         case .ok(_):{}

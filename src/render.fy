@@ -193,6 +193,36 @@ pub fn i32 selected_outcome(Format format, bool run, bool failed, i64 value, err
 pub fn i32 eval_outcome(Format format,bool failed,i64 value,errors::Error error){
     return command_outcome(format,true,true,failed,value,error,0,no_positions());
 }
+fn Result<bytes::Buffer,bytes::BufferError> encode_i64_outcome(i64 value,errors::Error error){
+    var bytes::Buffer output=bytes::with_capacity(256)?;
+    discard bytes::append(ref mut output,b"{\"schema\":\"browniec.scalar-result/v1\",\"command\":\"eval-i64\",")?;
+    if(error.kind==0){
+        discard bytes::append(ref mut output,b"\"status\":\"completed\",\"return_i64\":\"")?;
+        discard bytes::append_i64(ref mut output,value)?;
+        discard bytes::append(ref mut output,b"\",\"error\":null}\n")?;
+    }else{
+        discard bytes::append(ref mut output,b"\"status\":\"error\",\"return_i64\":null,\"error\":{\"kind\":\"")?;
+        discard bytes::append(ref mut output,text::as_bytes(kind(error.kind)))?;
+        let sources::Span span=sources::Span{.source=0,.start=0,.end=0};
+        discard encode_location(ref mut output,.JsonV2,error,b"",span,no_positions().primary)?;
+        discard bytes::append(ref mut output,b"}}\n")?;
+    }
+    return .ok(output);
+}
+
+@effects(console)
+pub fn i32 eval_i64_outcome(bool json,i64 value,errors::Error error){
+    if(json){
+        let bytes::Buffer output=switch(encode_i64_outcome(value,error)){
+            case .ok(v):{v}case .err(_):{return 7;}
+        };
+        return write_result(ref output,if(error.kind==0){0}else{exit_code(error.kind)});
+    }
+    if(error.kind!=0){return eval_outcome(.Text,true,0,error);}
+    return if(io::write_stderr("return_i64=").is_ok && io::write_stderr_i64(value).is_ok &&
+        io::write_stderr("\n").is_ok){0}else{7};
+}
+
 @effects(console)
 pub fn i32 source_failure(Format format,bool run,bool eval,errors::Error error,ref u8[] source){
     var Positions positions=no_positions();

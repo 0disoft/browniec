@@ -362,6 +362,7 @@ def main():
         contract.check_project_input_entry(exe, folder)
         contract.check_project_source_limit(exe, folder)
         contract.check_capabilities(exe, folder, linux_configured_isolation=args.configured_isolation)
+        contract.check_scalar_i64(exe, folder)
         contract.check_option_preflight(exe, folder)
         contract.check_route_preflight(exe, folder)
         contract.check_test_project(exe, folder)

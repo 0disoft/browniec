@@ -96,6 +96,7 @@ import argument_source_work as argument_work;
 import argument_name_work as argument_names;
 import semantic_source_work as semantic_work;
 import metadata_budget as metadata_budget;
+import staged_compile_profile as scalar_profile;
 import aggregate_probe_work as aggregate_work;
 import aggregate_copy_source_work as clone_work;
 import value_syntax_work as syntax_work;
@@ -4931,9 +4932,15 @@ pub fn Result<ir::Program,errors::Error> compile(ref u8[] source){
     return .ok(p);
 }
 pub fn Result<ir::Program,errors::Error> compile_eval_i32(ref u8[] source){
+    return compile_scalar_eval(source,1);
+}
+pub fn Result<ir::Program,errors::Error> compile_eval_i64(ref u8[] source){
+    return compile_scalar_eval(source,9);
+}
+fn Result<ir::Program,errors::Error> compile_scalar_eval(ref u8[] source,u8 tag){
     var ir::Program p=ir::empty();
     var usize fuel=metadata_budget::unlimited();
-    discard lower_eval_i32(source,ref mut p,0,ref mut fuel)?;
+    discard lower_eval_scalar(source,ref mut p,tag,0,ref mut fuel)?;
     return .ok(p);
 }
 pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Program p,usize deadline,ref mut usize fuel){
@@ -4941,6 +4948,7 @@ pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Pr
 }
 
 pub fn Result<usize,errors::Error> lower_eval_scalar(ref u8[] source,ref mut ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
+    if(tag==9){discard scalar_profile::admit_eval_i64(source)?;}
     if(source.len>4096){return .err(errors::make(4,4096));}
     let ref str valid=switch(text::validate_utf8(source)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
     var functions::Table signatures=signature_scan::scan_eval_scalar(source,tag,deadline,fuel)?;

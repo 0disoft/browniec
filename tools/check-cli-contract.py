@@ -2265,6 +2265,51 @@ def check_test_i32(exe, directory, identity, shipping):
     print('PASS: test-i32 batch, bounded CSV and Fuel, mismatches and guest diagnostics')
 
 
+def check_scalar_i64(exe, folder):
+    source = folder / 'scalar-i64.brc'
+    prefix = b'module main; fn i64 evaluate(i64 x){'
+    source.write_bytes(prefix + b'return x;}')
+    minimum, maximum = -(1 << 63), (1 << 63) - 1
+    schema = 'browniec.scalar-result/v1'
+    for option, value in (('--json', minimum), ('--json-v2', maximum), ('--json', 9007199254740993)):
+        ran = invoke(exe, ['eval-i64', source, value, option], 0)
+        assert not ran.stderr
+        assert json.loads(ran.stdout) == {
+            'schema': schema, 'command': 'eval-i64', 'status': 'completed',
+            'return_i64': str(value), 'error': None,
+        }
+    ran = invoke(exe, ['eval-i64', source, minimum], 0)
+    assert not ran.stdout and ran.stderr.rstrip() == f'return_i64={minimum}'.encode()
+    ran = invoke(exe, ['eval-i64', folder / 'missing.brc', maximum + 1, '--json'], 2)
+    assert json.loads(ran.stdout)['error']['kind'] == 'usage'
+    invoke(exe, ['eval-i64', folder / 'missing.brc', 1, '--isolated'], 2)
+
+    source.write_bytes(prefix + b'return x+1;}')
+    for flags, value, kind in (([], maximum, 'overflow'), (['--fuel', '0'], 1, 'fuel')):
+        ran = invoke(exe, ['eval-i64', source, value, '--json', *flags], 5)
+        payload = json.loads(ran.stdout)
+        assert payload['schema'] == schema and payload['status'] == 'error'
+        assert payload['return_i64'] is None and payload['error']['kind'] == kind
+        if kind == 'overflow':
+            location = payload['error']['location']
+            assert location['kind'] == 'source_byte'
+            assert location['offset'] == len(prefix + b'return x'), location
+
+    source.write_bytes(prefix + b'return x;}')
+    cases = folder / 'scalar-i64.csv'
+    args = ['test-i64', source, cases]
+    for data, status, expected in (
+        (f'{minimum},{minimum}\r\n{maximum},{maximum}'.encode(), 0, b'test-i64: 2 cases passed'),
+        (f'1,1\n{maximum},0\n'.encode(), 1, f'test-i64: row 2: expected 0, got {maximum}'.encode()),
+        (f'{maximum + 1},0\n'.encode(), 2, b'test-i64: row 1: browniec: usage'),
+        (b'1,1\n' * 1001, 2, b'test-i64: row 1001: browniec: usage'),
+    ):
+        cases.write_bytes(data)
+        ran = invoke(exe, args, status)
+        assert not ran.stdout and ran.stderr.rstrip() == expected
+    print('PASS: eval-i64 exact decimal results and trap locations, test-i64 batch and input limits')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
@@ -2273,11 +2318,17 @@ def main():
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
     parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog write comparisons')
     parser.add_argument('--catalog-hash-only', action='store_true', help='Test canonical catalog digests')
+    parser.add_argument('--scalar-i64-only', action='store_true', help='Test trusted 64-bit rules')
     parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
     adapter = settings.adapter_exe.resolve(strict=True) if settings.adapter_exe else None
     print(f'CLI SHA-256: {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+
+    if settings.scalar_i64_only:
+        with TemporaryDirectory(prefix='browniec-i64-') as temp:
+            check_scalar_i64(exe, Path(temp))
+        return
 
     if settings.project_source_limit_only:
         with TemporaryDirectory(prefix='browniec-project-limit-') as temp:
@@ -2367,6 +2418,7 @@ def main():
         assert type(fuel['byte_offset']) is int and fuel['byte_offset'] >= 0, fuel
         print('PASS: eval-i32 shipping and i32 boundaries (0), invalid input (2), Fuel exhaustion (5)')
         check_test_i32(exe, Path(temp), identity, shipping)
+        check_scalar_i64(exe, Path(temp))
 
 
 if __name__ == '__main__':

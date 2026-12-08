@@ -17,6 +17,8 @@
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
+| browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Trusted local source on Windows and Linux AMD64 |
+| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Trusted local source on Windows and Linux AMD64 |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
@@ -193,6 +195,27 @@ Ordinary check/run use zero-argument i32
 With explicit guest input, `run SOURCE` selects the public shared-byte `main`
 entry in `module main`. On Linux, ordinary source and project input runs use a
 trusted child process. See [Linux worker behavior](configuration.md#linux-amd64-input-worker).
+
+### Signed 64-bit rules
+
+Use a single source of at most 4 KiB with
+`module main; fn i64 evaluate(i64 x) { return x; }`. The rule supports up to
+eight immutable scalar locals, checked flat arithmetic, and one terminal
+conditional. It admits no imports or host calls.
+
+- `browniec eval-i64 SOURCE N [--fuel N] [--json|--json-v2]` accepts the full
+  signed 64-bit decimal range. Text output writes `return_i64=N` to stderr.
+  Both JSON flags select `browniec.scalar-result/v1`. A completed evaluation
+  puts the exact decimal value in the string `return_i64`. An error carries
+  a null result and a diagnostic kind and location.
+- `browniec test-i64 SOURCE CASES [--fuel N]` accepts 1–1,000 unquoted
+  `input,expected` pairs with LF or CRLF lines. It verifies the rule once,
+  starts a fresh invocation for each row, and stops at the first trap or
+  mismatch. A mismatch returns 1 and identifies the row, expected value and
+  actual value. Input is checked before reading the source file.
+
+The 64-bit commands use the ordinary Fuel default and ceiling. Batch
+admission also applies the existing total Fuel ceiling across all rows.
 
 ## Configured project tests
 

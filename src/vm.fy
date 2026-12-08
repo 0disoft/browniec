@@ -1,6 +1,7 @@
 module vm;
 import ir as ir;
 import errors as errors;
+import metadata_budget as compile_budget;
 import verifier as verifier;
 import array_vm as array_vm;
 import array_list_vm as list_values;
@@ -86,12 +87,29 @@ pub fn Result<i64,errors::Error> eval_i32(ref ir::Program p,i64 argument,usize f
     return eval_entry(p,argument,fuel,.none);
 }
 
+pub fn Result<i64,errors::Error> eval_i64(ref ir::Program p,i64 argument,usize fuel){
+    discard verify_wide_eval(p)?;
+    return eval_entry(p,argument,fuel,.none);
+}
+fn Result<usize,errors::Error> verify_wide_eval(ref ir::Program p){
+    var usize fuel=compile_budget::unlimited();
+    discard verifier::inspect_eval_scalar(p,9,0,ref mut fuel)?;
+    return .ok(p.count);
+}
+
 pub struct EvalCase { i64 input; i64 expected; }
 pub struct EvalFailure { usize row; errors::Error error; i64 actual; }
 
 // Verify and plan the immutable Program once. Each evaluation starts with new VM state.
 pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases,usize fuel){
-    switch(verifier::verify_eval_i32(p)){
+    return test_scalar(p,cases,fuel,false);
+}
+pub fn Result<usize,EvalFailure> test_i64(ref ir::Program p,ref EvalCase[] cases,usize fuel){
+    return test_scalar(p,cases,fuel,true);
+}
+fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,usize fuel,bool wide){
+    let Result<usize,errors::Error> checked=if(wide){verify_wide_eval(p)}else{verifier::verify_eval_i32(p)};
+    switch(checked){
         case .ok(_):{}
         case .err(e):{return .err(EvalFailure{.row=0,.error=e,.actual=0});}
     };
@@ -99,7 +117,7 @@ pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases
     var usize i=0;
     while(i<cases.len){
         let i64 argument=cases[i].input;
-        if(argument< -2147483648 || argument>2147483647){
+        if(!wide && (argument< -2147483648 || argument>2147483647)){
             return .err(EvalFailure{.row=i+1,.error=errors::absent(10,0),.actual=0});
         }
         if(i==0){
