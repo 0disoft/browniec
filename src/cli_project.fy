@@ -54,6 +54,9 @@ fn Check project_error(errors::Error code,sources::Span at){
     return Check{.error=code,.at=at,.profile=0};
 }
 pub fn ref sources::Snapshot snapshot(ref ProjectInput project){return ref project.snapshot;}
+pub fn usize retained_buffer_bytes(ref ProjectInput project){
+    return manifest::string_capacity(ref project.metadata)+sources::wide_capacity(ref project.snapshot);
+}
 
 pub fn bool same_input(ref ProjectInput a,ref ProjectInput b){
     let ref manifest::Project left=ref a.metadata;

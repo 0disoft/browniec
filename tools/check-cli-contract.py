@@ -1868,6 +1868,8 @@ def check_route_preflight(exe, folder):
         (['check', missing, '--entry-input'], 'check', 'source-input', None, None, 1, 4096),
         (['check', *project], 'check', 'project', 'ordinary', None, 16, 4096),
         (['check-session', *project], 'check-session', 'check-session', 'ordinary', None, 16, 4096),
+        (['check-session', *project, '--cache-entries', '4'],
+         'check-session', 'check-session', 'ordinary', None, 16, 4096),
         (['check', *project, '--project-32'], 'check', 'project', 'expanded', None, 32, 4096),
         (['run', *project, '--project-16k', '--stdin', '--json-v2'],
          'run', 'project', 'trusted-16k', None, 16, 16384),
@@ -1904,6 +1906,12 @@ def check_route_preflight(exe, folder):
         (['check-session', missing], 2, 'invalid_or_conflicting_option', 1),
         (['check-session', '--project'], 2, 'missing_source', 2),
         (['check-session', *project, '--json'], 2, 'invalid_or_conflicting_option', 3),
+        (['check-session', *project, '--cache-entries'], 2, 'invalid_or_conflicting_option', 4),
+        (['check-session', *project, '--cache-entries', '0'], 2, 'invalid_or_conflicting_option', 4),
+        (['check-session', *project, '--cache-entries', '5'], 2, 'invalid_or_conflicting_option', 4),
+        (['check-session', *project, '--cache-entries', '11'], 2, 'invalid_or_conflicting_option', 4),
+        (['check-session', *project, '--cache-entries', '2', '--cache-entries', '3'],
+         2, 'invalid_or_conflicting_option', 5),
         (['eval-i32', missing, '2147483648'], 2, 'invalid_i32', 2),
         (['console', 'run', *project, '--timeout-ms', '0'], 2, 'invalid_timeout', 5),
         (['run', *project, '--isolated', '--input', missing], 4, 'unavailable_on_platform', None),
@@ -1913,6 +1921,8 @@ def check_route_preflight(exe, folder):
         assert inspect(args, status) == {
             **header, 'status': 'rejected', 'error': {'kind': kind, 'reason': reason, 'argument': argument},
         }, args
+        if args[0] == 'check-session':
+            invoke(exe, args, status, cwd=folder, stdin=subprocess.DEVNULL)
 
     with subprocess.Popen([exe, 'inspect', '--route', '--', 'check-session', *project],
                           cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,

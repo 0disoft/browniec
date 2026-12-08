@@ -292,14 +292,15 @@ for output bounds, fields, source limits and verified Windows cases.
 
 ## Trusted project check session
 
-`browniec check-session --project FILE` reads UTF-8 JSON Lines from stdin and
-flushes one JSON response to stdout per request. EOF ends the session successfully.
-Run this command with trusted local projects and inputs. The manifest path is
-fixed at startup and all members are acquired using the ordinary project loader.
+`browniec check-session --project FILE [--cache-entries 1..4]` reads UTF-8 JSON
+Lines from stdin and flushes one JSON response to stdout per request. EOF ends
+the session successfully. Run this command with trusted local projects and
+inputs. The manifest path is fixed at startup and each request uses the same
+project loader as one-shot `check` with the selected profile.
 `browniec inspect --route -- check-session --project FILE` validates the
-invocation without opening the project or reading stdin. It reports the
-`check-session` route and the limits of the default request profile. Each
-session request can still select another supported profile.
+invocation, including the optional cache flag, without opening the project
+or reading stdin. It reports the `check-session` route and the limits of the
+default request profile. Each session request can select another profile.
 
 Each line is an object of at most 256 bytes before the line ending. `{}`
 selects the ordinary profile. Optional `profile` values are `"ordinary"`,
@@ -310,8 +311,13 @@ A project failure also returns a response and the next line is still accepted.
 
 Responses use `browniec.check-session/v1` with `exit_code`, the ordinary
 `browniec.result/v2` check object in `result`, and `cache`. A `hit` reuses
-the last compiled result from this process. A `miss` checks a freshly loaded
+a retained check result from this process. A `miss` checks a freshly loaded
 snapshot. A `bypass` reports request or acquisition failure. A hit requires the
 same profile, entry mode, manifest binding, and exact ordered member paths and
-bytes. Each request reopens the manifest and source members. There is one
-retained result and no cache files.
+bytes. Each valid request reopens the manifest and source members. A failed
+acquisition clears the cache. The default retains only the most recent result.
+`--cache-entries N` retains up to `N` results and at most 64 KiB of owned
+manifest and wide-source buffer capacity in total, in addition to the fixed
+storage for the snapshot records. On either limit, the oldest inserted result
+is evicted first. Deterministic check errors can be reused. Cache state is
+private to the session and never written to disk.

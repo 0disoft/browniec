@@ -157,6 +157,7 @@ pub fn Result<Project,Error> parse(ref u8[] source){
 pub fn usize count(ref Project p){return p.table.count;}
 pub fn usize requirements(ref Project p){return p.table.requirements;}
 pub fn usize decoded_bytes(ref Project p){return bytes::len(ref p.strings);}
+pub fn usize string_capacity(ref Project p){return bytes::capacity(ref p.strings);}
 pub fn ref u8[] name(ref Project p){return view(ref p.strings,p.table.name);}
 pub fn ref u8[] entry_module(ref Project p){return view(ref p.strings,p.table.scope);}
 pub fn ref u8[] entry_function(ref Project p){return view(ref p.strings,p.table.function);}
