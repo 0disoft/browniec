@@ -3,8 +3,10 @@
 import argparse
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 import platform
+import shutil
 from statistics import median
 import subprocess
 import sys
@@ -25,7 +27,35 @@ def summary(timings):
             "maxNs": ordered[-1]}
 
 
-def measure(exe, directory, samples, linux_rss, linux_isolated):
+def windows_memory_sample(argv, directory, env, payload):
+    import ctypes as ct
+    from ctypes import wintypes as win
+
+    class Counters(ct.Structure):
+        _fields_ = [("cb", win.DWORD), ("page_faults", win.DWORD), ("peak_working_set", ct.c_size_t),
+                    ("remaining", ct.c_size_t * 7)]
+
+    kernel = ct.WinDLL("kernel32", use_last_error=True)
+    query = kernel.K32GetProcessMemoryInfo
+    query.argtypes = (win.HANDLE, ct.POINTER(Counters), win.DWORD)
+    query.restype = win.BOOL
+    with subprocess.Popen(argv, cwd=directory, env=env, stdin=subprocess.DEVNULL if payload is None
+                          else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+        try:
+            stdout, stderr = process.communicate(payload, timeout=ledger.TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.communicate()
+            raise
+        counters = Counters()
+        counters.cb = ct.sizeof(counters)
+        # CPython still owns the CreateProcess handle until Popen is released.
+        if not query(int(process._handle), ct.byref(counters), counters.cb):
+            raise ct.WinError(ct.get_last_error())
+        return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr), counters.peak_working_set
+
+
+def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, configured_isolated):
     source = directory / "packet-ledger.brc"
     source.write_bytes((ROOT / "examples/packet-ledger.brc").read_bytes())
     data = ledger.packet([(i, 1 + i % 5, 50 * i) for i in range(1, 65)])
@@ -43,13 +73,28 @@ def measure(exe, directory, samples, linux_rss, linux_isolated):
     stdin = [*run, "--stdin"]
     batch = [exe, "test-i32", policy.name, csv.name, "--fuel", str(SHIPPING.FUEL)]
     batch_message = f"test-i32: {len(cases)} cases passed\n".encode("ascii")
+    isolated = None
+    if configured_isolated:
+        if sys.platform == "win32":
+            # AppContainer resolves the current user's profile directories.
+            env.update({name: os.environ[name] for name in ("LOCALAPPDATA", "USERPROFILE")})
+        project = directory / "configured"
+        shutil.copytree(ROOT / "examples/projects/configured-output", project)
+        input_data = b"A\x00"
+        isolated = [exe, "run", "--project", project / "project.json", "--policy", project / "policy.json",
+                    "--run", project / "run.json", "--isolation-profile", "configured-project", "--stdin", "--json-v2"]
 
-    def invoke(argv, payload=None, *, wrapper=()):
+    def invoke(argv, payload=None, *, memory=False):
+        if memory and windows_rss:
+            return windows_memory_sample(argv, directory, env, payload)
+        rss = directory / "rss.txt"
+        wrapper = ("/usr/bin/time", "-f", "%M", "-o", rss, "--") if memory else ()
         start = perf_counter_ns()
         result = subprocess.run([*wrapper, *argv], cwd=directory, env=env, input=payload,
                                 stdin=subprocess.DEVNULL if payload is None else None,
                                 capture_output=True, timeout=ledger.TIMEOUT_SECONDS)
-        return result, perf_counter_ns() - start
+        elapsed = perf_counter_ns() - start
+        return result, int(rss.read_text(encoding="ascii")) * 1024 if memory else elapsed
 
     def version_sample():
         result, elapsed = invoke(version)
@@ -57,10 +102,10 @@ def measure(exe, directory, samples, linux_rss, linux_isolated):
             raise ValueError(f"Unexpected version result: {result}")
         return elapsed
 
-    def ledger_sample(argv, value, payload=None):
-        result, elapsed = invoke(argv, payload)
+    def ledger_sample(argv, value, payload=None, *, memory=False):
+        result, sample = invoke(argv, payload, memory=memory)
         ledger.validate_result(argv, value, str(argv[-1]), result.returncode, result.stdout, result.stderr)
-        return elapsed
+        return sample
 
     def split_sample():
         with TemporaryFile() as stdout, TemporaryFile() as stderr:
@@ -73,11 +118,19 @@ def measure(exe, directory, samples, linux_rss, linux_isolated):
                                    early_close=early_close)
         return elapsed
 
-    def batch_sample():
-        result, elapsed = invoke(batch)
+    def batch_sample(*, memory=False):
+        result, elapsed = invoke(batch, memory=memory)
         if result.returncode or result.stdout or result.stderr != batch_message:
             raise ValueError(f"Unexpected shipping-rule batch: {result}")
         return elapsed
+
+    def isolated_sample(*, memory=False):
+        result, sample = invoke(isolated, input_data, memory=memory)
+        expected = {"schema": "browniec.result/v2", "profile": "brownie.m2-reference/1", "command": "run",
+                    "status": "completed", "return_i32": 77, "output_b64": "QQA=", "error": None}
+        if result.returncode or result.stderr or json.loads(result.stdout) != expected:
+            raise ValueError(f"Unexpected configured isolation result: {result}")
+        return sample
 
     first_version = version_sample()
     probes = {
@@ -91,6 +144,8 @@ def measure(exe, directory, samples, linux_rss, linux_isolated):
     if linux_isolated:
         probes["ledger_isolated_file"] = lambda: ledger_sample([*file, "--isolated"], expected)
         probes["ledger_isolated_stdin"] = lambda: ledger_sample([*stdin, "--isolated"], expected, data)
+    if isolated:
+        probes["configured_isolated_stdin"] = isolated_sample
     timings = {name: [] for name in probes}
     for _ in range(samples):
         for name, probe in probes.items():
@@ -104,18 +159,20 @@ def measure(exe, directory, samples, linux_rss, linux_isolated):
                      "sourceSha256": sha256(policy.read_bytes()), "csvSha256": sha256(csv.read_bytes())},
         "elapsed": {name: summary(values) for name, values in timings.items()},
     }
-    if linux_rss:
-        rss = directory / "rss.txt"
-        wrapper = ("/usr/bin/time", "-f", "%M", "-o", rss, "--")
-        file_run, _ = invoke(file, wrapper=wrapper)
-        ledger.validate_result(file, expected, "RSS ledger file", file_run.returncode, file_run.stdout, file_run.stderr)
-        file_rss = int(rss.read_text(encoding="ascii")) * 1024
-        batch_run, _ = invoke(batch, wrapper=wrapper)
-        if batch_run.returncode or batch_run.stdout or batch_run.stderr != batch_message:
-            raise ValueError(f"Unexpected RSS shipping-rule batch: {batch_run}")
-        result["linuxPeakRssBytes"] = {
-            "ledger_file": file_rss, "shipping_batch_1000": int(rss.read_text(encoding="ascii")) * 1024,
+    if isolated:
+        result["configuredIsolation"] = {
+            "fixtureSha256": sha256(input_data), "expectedI32": 77, "expectedOutputB64": "QQA=",
+            "files": {p.name: sha256(p.read_bytes()) for p in sorted(project.iterdir()) if p.is_file()},
         }
+    if linux_rss or windows_rss:
+        memory = {
+            "ledger_check": ledger_sample(check, None, memory=True),
+            "ledger_file": ledger_sample(file, expected, memory=True),
+            "shipping_batch_1000": batch_sample(memory=True),
+        }
+        if isolated:
+            memory["configured_isolated_stdin"] = isolated_sample(memory=True)
+        result["linuxPeakRssBytes" if linux_rss else "windowsParentPeakWorkingSetBytes"] = memory
     return result
 
 
@@ -125,6 +182,8 @@ def main():
     parser.add_argument("--samples", type=int, default=21)
     parser.add_argument("--linux-rss", action="store_true", help="take separate RSS samples using GNU time")
     parser.add_argument("--linux-isolated", action="store_true", help="also measure the Linux isolated worker")
+    parser.add_argument("--windows-rss", action="store_true", help="sample the CLI parent's peak working set")
+    parser.add_argument("--configured-isolated", action="store_true", help="measure the common configured worker route")
     args = parser.parse_args()
     if not 20 <= args.samples <= 1000:
         parser.error("use 20–1,000 samples per workflow")
@@ -132,6 +191,8 @@ def main():
         parser.error("--linux-rss requires Linux and /usr/bin/time")
     if args.linux_isolated and sys.platform != "linux":
         parser.error("--linux-isolated requires Linux")
+    if args.windows_rss and sys.platform != "win32":
+        parser.error("--windows-rss requires Windows")
 
     exe = args.exe.resolve(strict=True)
     digest = sha256(exe.read_bytes())
@@ -140,7 +201,8 @@ def main():
     if info is not None and info["executableSha256"] != digest:
         raise ValueError("Executable does not match its BUILD-INFO.json")
     with TemporaryDirectory(prefix="browniec-workflow-bench-") as work:
-        result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated)
+        result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated,
+                         args.windows_rss, args.configured_isolated)
     print(json.dumps({"schema": "browniec.workflow-benchmark/v1", "artifact": info,
                       "executableSha256": digest, "platform": platform.platform(), **result}, indent=2))
 

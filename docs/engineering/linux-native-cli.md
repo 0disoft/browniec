@@ -120,6 +120,23 @@ GOMAXPROCS=4 taskset -c 0 python3 -B tools/probe-linux-native-build.py \
     --fairyc ./build/toolchain/fairyc --cc clang --profile optimized --report build/opt-probe-one-cpu
 ```
 
+To compare a cold build with immediate cache reuse, run the same pinned
+compiler in the same checkout and environment with a fresh private cache.
+Give each run a separate report directory and use the same cache directory.
+
+```sh
+python3 -B tools/probe-linux-native-build.py --fairyc ./build/toolchain/fairyc \
+    --cc clang --profile optimized --cache cold --cache-dir build/probe-cache --report build/probe-cold
+python3 -B tools/probe-linux-native-build.py --fairyc ./build/toolchain/fairyc \
+    --cc clang --profile optimized --cache warm --cache-dir build/probe-cache --report build/probe-warm
+```
+
+Compare executable hashes, partition preprocess and compile counts, link
+time and total wall time. The time before the first wrapped partition call
+also contains compiler startup and build setup. Preprocessing and compilation
+can overlap, so their wall spans cannot be added. A cold failure can leave an
+incomplete cache. Keep both statuses in the build record.
+
 ## Input and worker lifecycle
 
 The Linux native reader snapshots regular files and bounds pipe input by

@@ -170,13 +170,22 @@ def smoke_sdk(directory):
         )
         if result.returncode or result.stderr or result.stdout.splitlines() != [expected]:
             raise ValueError(f"Packaged SDK example {case} failed: {result}")
-    if (directory / "include" / SESSION_HEADER).is_file():
+    session = directory / "include" / SESSION_HEADER
+    if session.is_file():
         result = subprocess.run(
             [host, "staged", "examples/policy-staged.json", "examples/run-staged.json"],
             cwd=directory, env=runtime_environment(directory), capture_output=True, timeout=15,
         )
         if result.returncode or result.stderr or not result.stdout.startswith(b"PASS staged replacement:"):
             raise ValueError(f"Packaged staged SDK example failed: {result}")
+        if b"BC_PROJECT_COMPILE_SESSION_REVISION" in session.read_bytes():
+            from embed_sdk_build import verify_staged_project
+
+            policy = json.loads((directory / "examples/policy-staged.json").read_bytes())
+            policy["engine"]["max_programs"] = 2
+            run = json.loads((directory / "examples/run-staged.json").read_bytes())
+            with TemporaryDirectory(prefix="browniec-sdk-project-") as work:
+                verify_staged_project(host, Path(work), policy, run, env=runtime_environment(directory))
 
 
 def verify_candidate(archive, destination, profile, expected_embed):

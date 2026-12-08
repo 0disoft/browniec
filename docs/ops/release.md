@@ -61,13 +61,15 @@ the licensing files. The host-specific checks run the extracted CLI contract
 and revision-2 SDK examples. Windows also builds the internal verifier fixture
 from the current checkout with the pinned compiler. Build the process adapter
 with MSVC as in Windows quick start before invoking the check.
+The native checks exercise the common configured worker, live and scripted
+console projects, and the 16 KiB trusted project profile on the extracted CLI.
 
 ```powershell
-python -B tools/verify-release-candidate.py dist/v0.4.0 --source v0.4.0 --adapter-exe build/adapter-fixture.exe
+python -B tools/verify-release-candidate.py dist/candidate --source HEAD --adapter-exe build/adapter-fixture.exe
 ```
 
 ```sh
-python3 -B tools/verify-release-candidate.py dist/v0.4.0 --source v0.4.0
+python3 -B tools/verify-release-candidate.py dist/candidate --source HEAD
 ```
 
 Use the candidate commit as `--source` before the release tag exists.
@@ -91,6 +93,23 @@ standard input, both CLI feature reports, and named C exports. It
 builds consumers against both SDKs and runs each against both runtime
 libraries. Running it on Windows and Linux covers both shipped targets.
 Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
+
+Measure the extracted candidate before publishing. Use a quiet AMD64 host
+and keep the platform, candidate hash, fixture hashes, sample count and p95
+from the JSON output alongside the candidate's checksums.
+
+```powershell
+python -B tools/bench-cli-workflows.py --exe PATH/browniec.exe --configured-isolated --windows-rss
+```
+
+```sh
+python3 -B tools/bench-cli-workflows.py --exe PATH/browniec --configured-isolated --linux-rss
+```
+
+The benchmark checks each workflow's result, including the returned bytes
+from the configured worker. Windows memory samples cover the CLI parent's
+peak working set. Linux uses GNU time's maximum RSS. These counters describe
+process peaks and use samples taken separately from the latency runs.
 
 ## Local source publication scope
 
@@ -169,6 +188,8 @@ runtime version with the result. Publishing is a separate promotion step.
 ## v0.4.0 SDK release candidates
 
 Check out the same clean source commit used for the CLI candidates. For Windows,
+the SDK links with MSVC's reproducible image option so the DLL and import
+library can be compared across builds. In that checkout,
 assemble from the checksummed Windows CLI ZIP and the optimized build receipt.
 
 ```powershell

@@ -102,6 +102,9 @@ def check_native(system, names, snapshots, work, adapter, commit):
         worker_source = source_file(commit, "native/linux-input-worker.c")
         flags = ["--configured-isolation"] if b"bc_linux_project_worker_begin(" in worker_source else []
         run("verify-linux-cli.py", directory / exe, *flags)
+    run("verify-console-scenarios.py", directory / exe)
+    run("verify-interactive-cli.py", directory / exe)
+    run("verify-trusted-project-profile.py", directory / exe)
     print(f"PASS native CLI and revision-2 SDK checks from {names[0]}", flush=True)
     return directory / exe, sdk
 

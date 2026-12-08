@@ -85,10 +85,11 @@ def main():
         objects = []
         for name, path, extra in sources:
             obj = folder / (name + '.obj')
-            native(*flags, *extra, '/c', path, '/Fo' + str(obj))
+            native(*flags, *extra, '/Brepro', '/c', path, '/Fo' + obj.name)
             objects.append(obj)
         dll = folder / 'brownie-preview.dll'
-        native('/nologo', *objects, '/LD', '/Fe' + str(dll), '/link', '/OPT:REF', 'bcrypt.lib', 'ntdll.lib')
+        native('/nologo', *(obj.name for obj in objects), '/LD', '/Fe' + dll.name,
+               '/link', '/INCREMENTAL:NO', '/OPT:REF', '/Brepro', 'bcrypt.lib', 'ntdll.lib')
         host = folder / 'preview-host.exe'
         native(*flags, '/W4', '/WX', ROOT/'tests/embed/preview_host.c', '/Fe' + str(host),
                '/link', folder/'brownie-preview.lib')

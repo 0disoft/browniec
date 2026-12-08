@@ -81,12 +81,16 @@ def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project
         raise RuntimeError(f'Staged SDK discovery fell back to synchronous compilation: {result.stdout!r}')
     print(result.stdout.decode().strip(), flush=True)
     if project:
-        # Stage admission prepays compiler Fuel. The padded 16 KiB case takes
-        # more stages than the default policy allows.
-        policy['compile']['fuel'] = 100_000_000
-        write(folder / 'policy-project-session.json', json.dumps(policy, separators=(',', ':')))
         run = json.loads((folder / 'run.json').read_bytes())
-        run['entry'] = {'module': 'app', 'function': 'solve'}
-        write(folder / 'run-project-session.json', json.dumps(run, separators=(',', ':')))
-        subprocess.run([example, 'staged-project', 'policy-project-session.json', 'run-project-session.json'],
-                       cwd=folder, check=True, timeout=30)
+        verify_staged_project(example, folder, policy, run)
+
+
+def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None) -> None:
+    # Stage admission prepays compiler Fuel. The padded 16 KiB case takes
+    # more stages than the default policy allows.
+    policy['compile']['fuel'] = 100_000_000
+    run['entry'] = {'module': 'app', 'function': 'solve'}
+    write(folder / 'policy-project-session.json', json.dumps(policy, separators=(',', ':')))
+    write(folder / 'run-project-session.json', json.dumps(run, separators=(',', ':')))
+    subprocess.run([example, 'staged-project', 'policy-project-session.json', 'run-project-session.json'],
+                   cwd=folder, env=env, check=True, timeout=30)
