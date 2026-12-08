@@ -98,21 +98,21 @@ fn wire::Outcome isolated_outcome(ref mut engine::Engine owner,usize instance){
     while(true){
         let engine::Event event=switch(engine::step_instance(owner,instance,4096)){
             case .ok(v):{v}
-            case .err(e):{return wire::Outcome{.value=scalar::failed(engine_error(e,false,8)),.profile=8,.span=e.diagnostic.at};}
+            case .err(e):{return wire::Outcome{.value=scalar::failed(engine_error(e,false,8)),.profile=8,.compile_failure=false,.span=e.diagnostic.at};}
         };
         if(event.kind==0 || event.kind==4){continue;}
         if(event.kind==1){
-            return wire::Outcome{.value=scalar::completed(event.value),.profile=8,.span=sources::no_source()};
+            return wire::Outcome{.value=scalar::completed(event.value),.profile=8,.compile_failure=false,.span=sources::no_source()};
         }
         let errors::Error problem=if(event.diagnostic.code.kind!=0){event.diagnostic.code}
             else if(event.kind==3){errors::absent(errors::cancelled_kind(),0)}else{errors::absent(5,0)};
-        return wire::Outcome{.value=scalar::failed(problem),.profile=8,.span=event.diagnostic.at};
+        return wire::Outcome{.value=scalar::failed(problem),.profile=8,.compile_failure=false,.span=event.diagnostic.at};
     }
-    return wire::Outcome{.value=scalar::failed(errors::absent(5,0)),.profile=8,.span=sources::no_source()};
+    return wire::Outcome{.value=scalar::failed(errors::absent(5,0)),.profile=8,.compile_failure=false,.span=sources::no_source()};
 }
 
 fn Result<bytes::Buffer,wire::Error> isolated_error(engine::Error error,bool compiling,bool output){
-    let wire::Outcome outcome=wire::Outcome{.value=scalar::failed(engine_error(error,compiling,8)),.profile=8,.span=error.diagnostic.at};
+    let wire::Outcome outcome=wire::Outcome{.value=scalar::failed(engine_error(error,compiling,8)),.profile=8,.compile_failure=false,.span=error.diagnostic.at};
     return wire::encode_result(outcome,true,output);
 }
 
@@ -120,7 +120,7 @@ fn Result<bytes::Buffer,wire::Error> isolated_result(ref manifest::Project proje
     ref u8[] policy,ref runs::RunConfig run,input::Snapshot input,bool output){
     let policies::Policy ceiling=switch(configuration::parse_policy(policy)){
         case .ok(v):{v}case .err(e):{
-            return wire::encode_result(wire::Outcome{.value=scalar::failed(e),.profile=8,.span=sources::no_source()},true,output);
+            return wire::encode_result(wire::Outcome{.value=scalar::failed(e),.profile=8,.compile_failure=false,.span=sources::no_source()},true,output);
         }
     };
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){

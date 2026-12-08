@@ -263,6 +263,23 @@ The worker's startup, idle and session limits apply to each case. The batch
 stops after the first mismatch, transport failure or cancellation and does not
 publish guest output. Isolation uses recorded replies only.
 
+### Isolated test reports
+
+Add `--report-json` to `test-project --isolated` to write newline-delimited JSON to
+stdout instead of the text report. This works with the TSV and JSON case
+formats and still stops at the first failure. Each record has schema
+`browniec.test-project-report/v1`. A successful batch ends with a record
+containing `passed`, the number of completed cases.
+
+Case records have a 1-based `row`, a `stage`, `exit_code`, `error`, and
+`location`. A passing case uses stage `pass` and has null error and location.
+Failure stages are `cases`, `prepare`, `fixture`, `input`, `worker`, `compile`,
+`result`, and `output`. A failure before a case has `row: null`. A located
+worker error includes the source index and start and end byte offsets, or
+an instruction index when available. An output mismatch adds `output_byte`.
+The report carries diagnostic kinds and positions. Guest output and fixture
+payloads stay in memory for comparison. CLI usage errors still use stderr.
+
 ## Execution rules
 
 check and run read bounded source snapshots and invoke the native Brownie frontend

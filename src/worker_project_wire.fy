@@ -15,7 +15,7 @@ import std::bytes as bytes;
 
 pub enum Error { Shape; Limit; Allocation; }
 pub struct Header { bool run; bool has_input; usize input_start; usize fuel; usize manifest_start; usize manifest_end; usize policy_end; usize run_end; usize catalog_end; }
-pub struct Outcome { scalar::Outcome value; u8 profile; sources::Span span; }
+pub struct Outcome { scalar::Outcome value; u8 profile; sources::Span span; bool compile_failure; }
 pub struct ResultFrame { Outcome outcome; bool has_output; usize output_start; }
 
 pub fn usize request_limit(){return 25+3*65536+catalog::byte_limit()+2*16+4096+input::hard_limit();}
@@ -150,10 +150,14 @@ pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Proje
     return switch(sources::freeze(ref builder)){case .ok(v):{.ok(v)}case .err(_):{.err(.Shape)}};
 }
 
-// Prefix: public profile, source index (16 means absent), little-endian span end.
+// Prefix: profile (bit 4 marks a compile failure), source index (16 means
+// absent), little-endian span end. The outer output frame uses bit 7.
 pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] lengths,bool allow_output){
-    if(wire.len<=4 || wire.len>result_limit() || wire[0]>9 || (wire[0]==9 && allow_output) || wire[1]>16 ||
+    if(wire.len<=4 || wire.len>result_limit() || wire[0]>=32 || wire[1]>16 ||
        lengths.len==0 || lengths.len>32 || lengths.len%2!=0){return .err(.Shape);}
+    let u8 profile=wire[0]&15;
+    let bool compile_failure=wire[0]>=16;
+    if(profile>9 || (profile==9 && allow_output)){return .err(.Shape);}
     let usize source=wire[1] as usize;
     let bool located=source!=16;
     if(located && 2*source+2>lengths.len){return .err(.Shape);}
@@ -166,22 +170,23 @@ pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] length
     let bool source_error=switch(value.status){
         case .Failed:{value.error.location==0}case .Checked:{false}case .Completed:{false}
     };
-    if(source_error!=located || end>limit || (located && end<value.error.offset)){return .err(.Shape);}
+    if(source_error!=located || end>limit || (located && end<value.error.offset) ||
+       (compile_failure && value.error.kind==0)){return .err(.Shape);}
     let sources::Span span=if(located){sources::Span{.source=source,.start=value.error.offset,.end=end}}else{sources::no_source()};
-    return .ok(Outcome{.value=value,.profile=wire[0],.span=span});
+    return .ok(Outcome{.value=value,.profile=profile,.span=span,.compile_failure=compile_failure});
 }
 
 pub fn Result<bytes::Buffer,Error> encode_result(Outcome outcome,bool run,bool allow_output){
     let sources::Span span=outcome.span;
     // Preserve the original 16-source wire ID for an absent span.
     let bool located=span.source!=sources::no_source().source;
-    if(located && span.source>=16){return .err(.Shape);}
+    if((located && span.source>=16) || (outcome.compile_failure && outcome.value.error.kind==0)){return .err(.Shape);}
     let scalar::Expected expected=scalar::Expected{.run=run,.output=allow_output,.source_bytes=span.end,.instructions=256};
     let bytes::Buffer payload=switch(scalar::encode(outcome.value,expected)){
         case .ok(v):{v}case .err(_):{return .err(.Shape);}
     };
     var u8[4] prefix=[0;4];
-    prefix[0]=outcome.profile;
+    prefix[0]=outcome.profile | if(outcome.compile_failure){16}else{0};
     le::write_le(if(located){span.source}else{16},ref mut prefix[1..2]);
     le::write_le(span.end,ref mut prefix[2..4]);
     var bytes::Buffer wire=switch(bytes::with_capacity(4+bytes::len(ref payload))){

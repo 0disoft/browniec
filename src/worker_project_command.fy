@@ -102,7 +102,7 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
     let Result<usize,engine::Error> compiled=engine::compile_project_snapshot_host(owner,project,snapshot,selected,ref digest,run);
     unsafe{bc_project_worker_compile_end();}
     let usize program=switch(compiled){
-        case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,true),header.run,output);}
+        case .ok(v):{v}case .err(e):{return wire::encode_result(compile_failure(e,8),header.run,output);}
     };
     let Result<bytes::Buffer,wire::Error> encoded=switch(engine::preview_host_entry(owner,program)){
         case .ok(profile):{
@@ -128,7 +128,7 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
         images::metadata_charge()+images::byte_limit());
     unsafe{bc_project_worker_compile_end();}
     let usize program=switch(compiled){
-        case .ok(v):{v}case .err(e):{return wire::encode_result(with_profile(engine_failure(e,true),0),header.run,output);}
+        case .ok(v):{v}case .err(e):{return wire::encode_result(compile_failure(e,0),header.run,output);}
     };
     let engine::PreviewEntry profile=switch(engine::preview_entry(owner,program)){
         case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,true),header.run,output);}
@@ -226,7 +226,11 @@ fn engine::Error transport_error(){
 }
 
 fn wire::Outcome with_profile(wire::Outcome outcome,u8 profile){
-    return wire::Outcome{.value=outcome.value,.profile=profile,.span=outcome.span};
+    return wire::Outcome{.value=outcome.value,.profile=profile,.span=outcome.span,.compile_failure=outcome.compile_failure};
+}
+fn wire::Outcome compile_failure(engine::Error error,u8 profile){
+    let wire::Outcome outcome=engine_failure(error,true);
+    return wire::Outcome{.value=outcome.value,.profile=profile,.span=outcome.span,.compile_failure=true};
 }
 fn wire::Outcome denied(){return success(scalar::failed(errors::absent(11,0)),0);}
 fn wire::Outcome engine_failure(engine::Error error,bool compiling){
@@ -272,7 +276,7 @@ fn wire::Outcome compute_tagged(ref entries::Entry entry,wire::Header header){
     };
 }
 fn wire::Outcome success(scalar::Outcome value,u8 profile){
-    return wire::Outcome{.value=value,.profile=profile,.span=sources::no_source()};
+    return wire::Outcome{.value=value,.profile=profile,.span=sources::no_source(),.compile_failure=false};
 }
 
 fn wire::Outcome failed(diagnostics::Error error,u8 profile){
@@ -281,5 +285,5 @@ fn wire::Outcome failed(diagnostics::Error error,u8 profile){
         return success(scalar::failed(errors::absent(error.code.kind,0)),profile);
     }
     return wire::Outcome{.value=scalar::failed(errors::make(error.code.kind,error.at.start)),
-        .profile=profile,.span=error.at};
+        .profile=profile,.span=error.at,.compile_failure=false};
 }

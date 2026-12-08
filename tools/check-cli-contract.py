@@ -894,12 +894,28 @@ def check_isolated_test_project(exe, folder):
     rows.write_text(f'file:{data}\treturn\t1\t4100ff\nfile:{empty}\terror\tbounds\nstdin\treturn\t1\t4100ff\n',
                     encoding='utf-8')
     expected = b'test-project: 3 cases passed\n'
+    report_schema = 'browniec.test-project-report/v1'
+
+    def report(args, exit_status, input_bytes=None):
+        result = invoke(exe, [*args, '--report-json'], exit_status, input_bytes=input_bytes)
+        assert not result.stderr and result.stdout.endswith(b'\n'), result
+        records = [json.loads(line) for line in result.stdout.splitlines()]
+        assert records and all(row['schema'] == report_schema for row in records), result
+        return records
+
+    success = report([*args, '--isolated'], 0, data.read_bytes())
+    assert success == [dict(schema=report_schema, row=i, stage='pass', exit_code=0,
+                            error=None, location=None) for i in range(1, 4)] + [dict(schema=report_schema, passed=3)]
+    assert not invoke(exe, [*args, '--report-json'], 2).stdout
     for flags in ([], ['--isolated']):
         result = invoke(exe, [*args, *flags], 0, input_bytes=data.read_bytes())
         assert not result.stdout and result.stderr == expected, result
     rows.write_text(f'file:{data}\treturn\t1\t4110ff\nfile:must-not-open.bin\treturn\t1\n', encoding='utf-8')
     result = invoke(exe, [*args, '--isolated'], 1)
     assert not result.stdout and result.stderr == b'test-project: row 1: output differs at byte 1\n', result
+    assert report([*args, '--isolated'], 1) == [
+        dict(schema=report_schema, row=1, stage='output', exit_code=1,
+             error='output_mismatch', location=None, output_byte=1)]
     rows.write_text(f'file:{empty}\treturn\t1\n', encoding='utf-8')
     route = [*configured_arguments(root), '--isolation-profile', 'configured-project', '--input', empty]
     deployed = check_json(exe, route, 5, version=2, profile='brownie.m2-reference/1')
@@ -908,9 +924,18 @@ def check_isolated_test_project(exe, folder):
     assert not result.stdout and deployed['kind'] == 'bounds' and loc['path'] == 'app.brc', deployed
     location = f"browniec: bounds at {loc['path']}:{loc['line']}:{loc['byte_column']}\n".encode()
     assert result.stderr == b'test-project: row 1: expected return 1, got error bounds\n' + location, result
+    assert report([*args, '--isolated'], 1) == [
+        dict(schema=report_schema, row=1, stage='result', exit_code=1, error='bounds',
+             location=dict(source_index=0, start=loc['offset'], end=loc['end_offset']))]
     rows.write_text('none\treturn\t1\n', encoding='utf-8')
     denied = invoke(exe, [*args, '--isolated'], 2)
     assert not denied.stdout and b'row 1:' in denied.stderr, denied
+    assert report([*args, '--isolated'], 2)[0]['stage'] == 'input'
+    malformed = root / 'bad-cases.tsv'
+    malformed.write_bytes(b'bad case\n')
+    assert report(['test-project', project, malformed, *args[3:], '--isolated'], 2)[0]['stage'] == 'cases'
+    assert report(['test-project', project, rows, '--policy', root / 'no-policy.json',
+                   '--run', run, '--isolated'], 7)[0]['stage'] == 'prepare'
 
     _, replay = make_host_project(root / 'replay', bounded_transport=True)
     replay_policy = replay[replay.index('--policy')+1]
@@ -940,6 +965,23 @@ def check_isolated_test_project(exe, folder):
     rows.write_text(json.dumps(sample), encoding='utf-8')
     result = invoke(exe, replay_args, 4)
     assert not result.stdout and result.stderr == b'test-project: row 2: browniec: unavailable\n', result
+    replay_failure = report(replay_args, 4)
+    assert [(r['row'], r['stage'], r['error']) for r in replay_failure] == [
+        (1, 'pass', None), (2, 'worker', 'unavailable')], replay_failure
+
+    host_project = replay[2]
+    host_source = host_project.parent / json.loads(host_project.read_bytes())['sources'][0]['path']
+    original = host_source.read_bytes()
+    # A located hosted compile error used to have the ordinary runtime
+    # profile. The report must classify it from the worker's actual stage.
+    host_source.write_bytes(original.replace(b'return ', b'return missing + ', 1))
+    try:
+        compile_report = report(replay_args, 3)
+        failure = compile_report[0]
+        assert len(compile_report) == 1 and failure['row'] == 1 and failure['stage'] == 'compile', compile_report
+        assert failure['location']['source_index'] == 0, compile_report
+    finally:
+        host_source.write_bytes(original)
 
     rows = root / 'cases.tsv'
     rows.write_text(f'file:{data}\treturn\t77\nfile:must-not-open.bin\treturn\t77\n', encoding='utf-8')
@@ -962,7 +1004,9 @@ def check_isolated_test_project(exe, folder):
     settings['limits']['deadline_ms'] = 1
     run.write_text(json.dumps(settings), encoding='utf-8')
     check_interrupted_worker(cancel_args, batch_error='deadline', cancel=False)
-    print('PASS: isolated project batches, fixture overrides, output and locations, deadline, cancellation and reap')
+    timeout = report([*args, '--isolated'], 5)
+    assert len(timeout) == 1 and timeout[0]['row'] == 1 and timeout[0]['error'] == 'deadline', timeout
+    print('PASS: isolated project batches, JSON report, fixture overrides, output and locations, deadline, cancellation and reap')
 
 
 def check_console_cancellation(exe, args, ready, destination, profile='brownie.m1-scalar/1'):
