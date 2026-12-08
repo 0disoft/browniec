@@ -366,6 +366,14 @@ typedef struct preview_scalar_project_v2 {
     preview_scalar_project_metadata *metadata;
 } preview_scalar_project_v2;
 
+typedef struct preview_scalar_project_v3 {
+    preview_scalar_project_v2 base;
+    __typeof__(P58()) graph;
+    __typeof__(P60(NULL,NULL,NULL,0,NULL).p_0) cfg;
+    __typeof__(P63(NULL,NULL,0,0).p_0) storage;
+    uint8_t verify_stage, storage_stage;
+} preview_scalar_project_v3;
+
 static uint32_t BC_CALL scalar_project_begin(bc_handle engine,const bc_source *rows,uint32_t count,
     bc_slice module,bc_slice function,uint64_t *token,bc_diagnostic *diagnostic){
     return begin_session(engine,rows,count,module,function,token,diagnostic,SESSION_SCALAR_PROJECT);
@@ -455,7 +463,8 @@ static uint32_t prepare_scalar_project(preview_engine *owner,bc_compile_step_wor
         work->preparation_read_bytes_bound=0;
     }
     uint32_t status;
-    const size_t control_bytes=metered?sizeof(preview_scalar_project_v2):sizeof(preview_scalar_project);
+    const size_t control_bytes=helpers?sizeof(preview_scalar_project_v3):
+        metered?sizeof(preview_scalar_project_v2):sizeof(preview_scalar_project);
     preview_scalar_project *next=allocate_control(owner,control_bytes,false,&status);
     if(!next){return status;}
     /* The called Fairy function consumes the snapshot even on failure. Its
@@ -477,7 +486,14 @@ static uint32_t prepare_scalar_project(preview_engine *owner,bc_compile_step_wor
     next->phase=BC_COMPILE_INITIALIZE;
     owner->staged_scalar_project=next;
     if(metered){
-        ((preview_scalar_project_v2 *)next)->metadata=NULL;
+        preview_scalar_project_v2 *measured=(preview_scalar_project_v2 *)next;
+        measured->metadata=NULL;
+        if(helpers){
+            preview_scalar_project_v3 *next_v3=(preview_scalar_project_v3 *)next;
+            next_v3->verify_stage=0;
+            next_v3->storage_stage=0;
+            next_v3->graph=P58();
+        }
         owner->staged_mode=helpers?STAGED_SCALAR_PROJECT_BODY_V3:STAGED_SCALAR_PROJECT_BODY_V2;
     }else{owner->staged_mode=STAGED_SCALAR_PROJECT_BODY;}
     return BC_OK;
@@ -549,6 +565,78 @@ static uint32_t advance_metered_scalar_preparation(preview_engine *owner,bc_comp
     return BC_OK;
 }
 
+static uint32_t verify_scalar_project_v3(preview_engine *owner,preview_scalar_project_v3 *work,
+    bc_compile_step_work *report,staged_scalar_error *failure){
+    preview_scalar_project *pending=&work->base.base;
+    staged_project_eval *candidate=&pending->candidate;
+    const uintptr_t deadline=candidate->f_2;
+    uintptr_t *fuel=&pending->fuel;
+    switch(work->verify_stage){
+        case 0:{
+            const __typeof__(P60(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel)) init=
+                P60(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel);
+            if(init.tag!=FY_RESULT_OK){*failure=init.p_1;break;}
+            work->cfg=init.p_0;
+            report->bridge_copied_bytes+=sizeof(work->cfg);
+            work->verify_stage=1;
+            return BC_OK;
+        }
+        case 1:{
+            const __typeof__(P61(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel)) step=
+                P61(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel);
+            if(step.tag!=FY_RESULT_OK){*failure=step.p_1;break;}
+            if(step.p_0){work->verify_stage=2;}
+            return BC_OK;
+        }
+        case 2:{
+            const __typeof__(P62(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel)) finish=
+                P62(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel);
+            if(finish.tag!=FY_RESULT_OK){*failure=finish.p_1;break;}
+            pending->proof=finish.p_0;
+            report->bridge_copied_bytes+=sizeof(pending->proof);
+            work->verify_stage=3;
+            return BC_OK;
+        }
+        default:{
+            const __typeof__(P59(&candidate->f_0,&pending->unit,&work->graph,deadline,fuel)) graph=
+                P59(&candidate->f_0,&pending->unit,&work->graph,deadline,fuel);
+            if(graph.tag!=FY_RESULT_OK){*failure=graph.p_1;break;}
+            if(graph.p_0){pending->phase=BC_COMPILE_PUBLISH;}
+            return BC_OK;
+        }
+    }
+    return preview_status(failure->f_0);
+}
+
+static uint32_t publish_scalar_project_v3(preview_engine *owner,preview_scalar_project_v3 *state,
+    bc_compile_step_work *report,uintptr_t *published,staged_scalar_error *failure){
+    preview_scalar_project *pending=&state->base.base;
+    const staged_project_eval *candidate=&pending->candidate;
+    const uintptr_t deadline=candidate->f_2;
+    uintptr_t *fuel=&pending->fuel;
+    if(state->storage_stage==0){
+        const __typeof__(P63(&owner->engine,&candidate->f_0,candidate->f_1,deadline)) init=
+            P63(&owner->engine,&candidate->f_0,candidate->f_1,deadline);
+        if(init.tag!=FY_RESULT_OK){*failure=init.p_1;return preview_status(failure->f_0);}
+        state->storage=init.p_0;
+        report->bridge_copied_bytes+=sizeof(state->storage);
+        state->storage_stage=1;
+    }else if(state->storage_stage==1){
+        const __typeof__(P64(&candidate->f_0,&pending->unit,&state->storage,deadline,fuel)) batch=
+            P64(&candidate->f_0,&pending->unit,&state->storage,deadline,fuel);
+        if(batch.tag!=FY_RESULT_OK){*failure=batch.p_1;return preview_status(failure->f_0);}
+        if(batch.p_0){state->storage_stage=2;}
+    }else{
+        const __typeof__(P65(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,
+            &state->storage,deadline,fuel)) sealed=P65(&owner->engine,&candidate->f_0,candidate->f_1,
+                &pending->unit,pending->proof,&state->storage,deadline,fuel);
+        if(sealed.tag!=FY_RESULT_OK){*failure=sealed.p_1;return preview_status(failure->f_0);}
+        *published=sealed.p_0;
+        if(!*published){preview_invariant();}
+    }
+    return BC_OK;
+}
+
 static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_work *work,
     uintptr_t *published,staged_scalar_error *failure){
     if(preparing_scalar_project(owner->staged_mode)){
@@ -565,16 +653,19 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
     }
     if(work->phase==BC_COMPILE_INITIALIZE){return initialize_scalar_project(pending,work,failure);}
     if(work->phase==BC_COMPILE_BODY){
-        __typeof__(P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel)) advanced=
-            P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel);
+        const bool helpers=scalar_project_revision(owner->staged_mode)==3;
+        __typeof__(P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel,helpers)) advanced=
+            P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel,helpers);
         if(advanced.tag!=FY_RESULT_OK){*failure=advanced.p_1;}
         else{
             if(advanced.p_0){pending->phase=BC_COMPILE_VERIFY;}
             return BC_OK;
         }
     }else if(work->phase==BC_COMPILE_VERIFY){
-        __typeof__(P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel)) verified=
-            scalar_project_revision(owner->staged_mode)==3?P58(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel):
+        if(scalar_project_revision(owner->staged_mode)==3){
+            return verify_scalar_project_v3(owner,(preview_scalar_project_v3 *)pending,work,failure);
+        }
+        const __typeof__(P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel)) verified=
             P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel);
         if(verified.tag!=FY_RESULT_OK){*failure=verified.p_1;}
         else{
@@ -584,6 +675,9 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
             return BC_OK;
         }
     }else{
+        if(scalar_project_revision(owner->staged_mode)==3){
+            return publish_scalar_project_v3(owner,(preview_scalar_project_v3 *)pending,work,published,failure);
+        }
         __typeof__(P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel)) sealed=
             P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel);
         if(sealed.tag!=FY_RESULT_OK){*failure=sealed.p_1;}

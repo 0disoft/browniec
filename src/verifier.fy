@@ -428,6 +428,19 @@ fn Result<reborrows::Sites,errors::Error> validate_values_mode(ref ir::Program p
 }
 fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Program p,bool allow_reborrow_calls,
     u8 place_kind,ref statics::Sites static_sites,ref value_ir::Sites value_sites,u8 entry_kind,bool host_profile,usize deadline,ref mut usize fuel){
+    var Validation state=begin_validation(p,static_sites,value_sites,entry_kind,host_profile,deadline,fuel)?;
+    while(state.next<p.function_count){
+        discard validate_next_function(p,ref mut state,static_sites,value_sites,allow_reborrow_calls,place_kind,host_profile,deadline,fuel)?;
+    }
+    return finish_validation(p,ref state,deadline,fuel);
+}
+
+pub struct Validation {
+    records::Prepared shapes; reborrows::Sites loans; bool[32] used_calls; usize next;
+}
+
+fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref statics::Sites static_sites,
+    ref value_ir::Sites value_sites,u8 entry_kind,bool host_profile,usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     if (p.count == 0 || p.count > 256 || p.registers == 0 || p.registers > 128 || p.constant_count > 128 ||
         p.function_count == 0 || p.function_count > 16 || p.entry >= p.function_count || p.call_count > 32) { return .err(errors::absent(5,0)); }
@@ -483,26 +496,36 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
     let usize record_parameters = struct_parameters::metadata_until(p,deadline)?;
     let usize results = array_results::metadata_until(p,deadline)?;
     let usize record_results = struct_results::metadata_until(p,deadline)?;
-    var bool[32] used_calls = [false; 32];
-    f = 0;
-    while(f<p.function_count){
-        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        discard budget::prepay(fuel,p.starts[f])?;
-        let usize checked=function(p,f,ref shapes,ref loans,static_sites,allow_reborrow_calls,place_kind,
-            ref mut used_calls,value_sites,host_profile,deadline,fuel)?;
-        f+=1;
-    }
+    return .ok(Validation{.shapes=shapes,.loans=loans,.used_calls=[false;32],.next=0});
+}
+
+fn Result<usize,errors::Error> validate_next_function(ref ir::Program p,ref mut Validation state,
+    ref statics::Sites statics,ref value_ir::Sites values,bool allow_reborrow_calls,u8 place_kind,bool host_profile,
+    usize deadline,ref mut usize fuel){
+    if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+    let usize f=state.next;
+    discard budget::prepay(fuel,p.starts[f])?;
+    var bool[32] used_calls=state.used_calls;
+    discard function(p,f,ref state.shapes,ref state.loans,statics,allow_reborrow_calls,place_kind,
+        ref mut used_calls,values,host_profile,deadline,fuel)?;
+    state.used_calls=used_calls;
+    state.next+=1;
+    return .ok(state.next);
+}
+
+fn Result<reborrows::Sites,errors::Error> finish_validation(ref ir::Program p,ref Validation state,
+    usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard budget::prepay(fuel,0)?;
-    let usize selected_places=places::inspect_prepared_until(p,ref shapes,deadline)?;
+    let usize selected_places=places::inspect_prepared_until(p,ref state.shapes,deadline)?;
     var usize call = 0;
     while (call < p.call_count) {
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        if (!used_calls[call]) { return .err(errors::absent(5,0)); }
+        if (!state.used_calls[call]) { return .err(errors::absent(5,0)); }
         call += 1;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    return .ok(loans);
+    return .ok(state.loans);
 }
 
 // Analysis only: full typed-value/Dead CFG plus the canonical scalar, ordinary
@@ -628,59 +651,86 @@ pub fn Result<reborrows::Sites,errors::Error> inspect_eval_scalar(ref ir::Progra
     discard executable_calls_until(p,ref loans,deadline)?;
     return .ok(loans);
 }
-// Scalar host admission checks catalog types before invoking this CFG proof.
-// Scalar project v3 shares the ordinary IR proof. This extra pass is over
-// independently verified code with at most eight functions and 256 opcodes.
-pub fn Result<usize,errors::Error> verify_scalar_project_graph(ref ir::Program p,usize deadline,ref mut usize fuel){
-    if(p.function_count>8){return .err(errors::absent(5,0));}
-    var usize[8] reach=[0;8];
-    let usize bit=1;
-    var usize owner=0;
-    while(owner<p.function_count){
-        var usize pc=p.starts[owner];
-        while(pc<p.ends[owner]){
-            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-            discard budget::charge(fuel,1,p.offsets[pc])?;
-            if(p.code[pc*8]==9 || p.code[pc*8]==78){
-                reach[owner]|=bit<<(p.code[pc*8+2] as usize);
-            }
-            pc+=1;
-        }
-        owner+=1;
-    }
-    var usize via=0;
-    while(via<p.function_count){
-        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        discard budget::charge(fuel,p.function_count,0)?;
-        let usize paths=reach[via];
-        owner=0;
-        while(owner<p.function_count){
-            if((reach[owner]&(bit<<via))!=0){reach[owner]|=paths;}
-            owner+=1;
-        }
-        via+=1;
-    }
-    // An acyclic graph with eight functions has at most eight live frames.
-    // Report the first source-ordered call edge belonging to a cycle.
-    owner=0;
-    while(owner<p.function_count){
-        if((reach[owner]&(bit<<owner))!=0){
-            var usize pc=p.starts[owner];
-            while(pc<p.ends[owner]){
-                if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-                discard budget::charge(fuel,1,p.offsets[pc])?;
-                if(p.code[pc*8]==9 || p.code[pc*8]==78){
-                    let usize callee=p.code[pc*8+2] as usize;
-                    if((reach[callee]&(bit<<owner))!=0){return .err(errors::make(3,p.offsets[pc]));}
-                }
-                pc+=1;
-            }
-        }
-        owner+=1;
-    }
-    return .ok(p.function_count);
+pub fn Result<Validation,errors::Error> begin_scalar_validation(ref ir::Program p,usize deadline,ref mut usize fuel){
+    let statics::Sites statics=statics::empty();
+    let value_ir::Sites values=value_ir::empty();
+    return begin_validation(p,ref statics,ref values,2,false,deadline,fuel);
 }
 
+pub fn Result<bool,errors::Error> advance_scalar_validation(ref ir::Program p,ref mut Validation state,
+    usize deadline,ref mut usize fuel){
+    if(state.next==p.function_count){return .ok(true);}
+    let statics::Sites statics=statics::empty();
+    let value_ir::Sites values=value_ir::empty();
+    discard validate_next_function(p,state,ref statics,ref values,false,4,false,deadline,fuel)?;
+    return .ok(false);
+}
+
+pub fn Result<reborrows::Sites,errors::Error> finish_scalar_validation(ref ir::Program p,ref Validation state,
+    usize deadline,ref mut usize fuel){
+    let reborrows::Sites loans=finish_validation(p,state,deadline,fuel)?;
+    discard executable_calls_until(p,ref loans,deadline)?;
+    return .ok(loans);
+}
+
+// The ordinary scalar proof runs first; its checked offsets and call targets
+// let each graph batch index the IR directly.
+pub struct ScalarGraphWork {
+    usize[8] reach; usize owner; usize pc; usize via; u8 phase;
+}
+
+pub fn ScalarGraphWork scalar_graph_work(){
+    return ScalarGraphWork{.reach=[0;8],.owner=0,.pc=0,.via=0,.phase=0};
+}
+
+pub fn Result<bool,errors::Error> advance_scalar_project_graph(ref ir::Program p,ref mut ScalarGraphWork work,
+    usize deadline,ref mut usize fuel){
+    if(p.function_count>8){return .err(errors::absent(5,0));}
+    if(work.phase==1){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::charge(fuel,p.function_count,0)?;
+        let usize bit=1;
+        let usize via=work.via;
+        let usize paths=work.reach[via];
+        var usize owner=0;
+        while(owner<p.function_count){
+            if((work.reach[owner]&(bit<<via))!=0){work.reach[owner]|=paths;}
+            owner+=1;
+        }
+        work.via+=1;
+        if(work.via==p.function_count){work.phase=2;work.owner=0;work.pc=0;}
+        return .ok(false);
+    }
+    let usize bit=1;
+    var usize remaining=16;
+    while(remaining!=0 && work.owner<p.function_count){
+        let usize owner=work.owner;
+        if(work.phase==2 && (work.reach[owner]&(bit<<owner))==0){
+            work.owner+=1;
+            continue;
+        }
+        if(work.pc<p.starts[owner]){work.pc=p.starts[owner];}
+        let usize pc=work.pc;
+        if(pc==p.ends[owner]){
+            work.owner+=1;
+            continue;
+        }
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        discard budget::charge(fuel,1,p.offsets[pc])?;
+        if(p.code[pc*8]==9 || p.code[pc*8]==78){
+            let usize callee=p.code[pc*8+2] as usize;
+            if(work.phase==0){work.reach[owner]|=bit<<callee;}
+            else if((work.reach[callee]&(bit<<owner))!=0){return .err(errors::make(3,p.offsets[pc]));}
+        }
+        work.pc+=1;
+        remaining-=1;
+    }
+    if(work.owner!=p.function_count){return .ok(false);}
+    if(work.phase==0){work.phase=1;return .ok(false);}
+    return .ok(true);
+}
+
+// Scalar host admission checks catalog types before invoking this CFG proof.
 pub fn Result<usize,errors::Error> inspect_host_metered(ref ir::Program p,bool typed,usize deadline,ref mut usize fuel){
     if(!typed){
         discard verify_sites_metered(p,deadline,fuel)?;

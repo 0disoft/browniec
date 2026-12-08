@@ -1124,8 +1124,8 @@ pub fn Result<compiler::EvalBody,Error> finish_scalar_project_signatures(ref Sta
 }
 
 pub fn Result<bool,Error> lower_staged_scalar_project(ref modules::Index index,ref mut ir::Program unit,
-    ref mut compiler::EvalBody body,usize deadline,ref mut usize fuel){
-    return switch(compiler::advance_eval_body(sources::payload(modules::snapshot(index)),unit,body,deadline,fuel)){
+    ref mut compiler::EvalBody body,usize deadline,ref mut usize fuel,bool split_if){
+    return switch(compiler::advance_eval_body(sources::payload(modules::snapshot(index)),unit,body,deadline,fuel,split_if)){
         case .ok(done):{.ok(done)}case .err(reason):{.err(project_eval_error(index,reason))}
     };
 }
@@ -1138,12 +1138,36 @@ pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project(ref 
     };
 }
 
-pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project_with_helpers(ref Engine e,ref modules::Index index,
+pub fn Result<verifier::Validation,Error> begin_staged_scalar_validation(ref Engine e,ref modules::Index index,
     ref value_ir::Program unit,usize deadline,ref mut usize fuel){
-    let value_programs::EvalProof proof=verify_staged_scalar_project(e,index,unit,deadline,fuel)?;
-    return switch(verifier::verify_scalar_project_graph(ref unit.body,deadline,fuel)){
-        case .ok(_):{.ok(proof)}
+    discard check_value_image(e,unit,deadline,fuel)?;
+    if(unit.body.arrays.count!=0 || unit.body.records.count!=0){
+        return .err(project_eval_error(index,errors::make(5,0)));
+    }
+    return switch(verifier::begin_scalar_validation(ref unit.body,deadline,fuel)){
+        case .ok(work):{.ok(work)}case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<bool,Error> advance_staged_scalar_validation(ref modules::Index index,ref value_ir::Program unit,
+    ref mut verifier::Validation work,usize deadline,ref mut usize fuel){
+    return switch(verifier::advance_scalar_validation(ref unit.body,work,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<value_programs::EvalProof,Error> finish_staged_scalar_validation(ref modules::Index index,
+    ref value_ir::Program unit,ref verifier::Validation work,usize deadline,ref mut usize fuel){
+    return switch(verifier::finish_scalar_validation(ref unit.body,work,deadline,fuel)){
+        case .ok(loans):{.ok(value_programs::EvalProof{.loans=loans})}
         case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<bool,Error> advance_staged_scalar_graph(ref modules::Index index,ref value_ir::Program unit,
+    ref mut verifier::ScalarGraphWork work,usize deadline,ref mut usize fuel){
+    return switch(verifier::advance_scalar_project_graph(ref unit.body,work,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(reason):{.err(project_eval_error(index,reason))}
     };
 }
 
@@ -1157,6 +1181,39 @@ pub fn Result<usize,Error> publish_staged_scalar_project(ref mut Engine e,ref mo
         case .ok(v):{v}case .err(reason):{return .err(project_eval_error(index,reason.code));}
     };
     return publish_values(e,retained,deadline,entry);
+}
+
+pub fn Result<value_programs::EvalStorageWork,Error> begin_staged_eval_storage(ref Engine e,
+    ref modules::Index index,usize selected,usize deadline){
+    discard bind_staged_eval(index,selected)?;
+    discard preflight_value_publication(e,deadline)?;
+    return .ok(value_programs::eval_storage_work());
+}
+
+pub fn Result<bool,Error> advance_staged_eval_storage(ref modules::Index index,ref value_ir::Program unit,
+    ref mut value_programs::EvalStorageWork work,usize deadline,ref mut usize fuel){
+    return switch(value_programs::advance_eval_storage(unit,work,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(reason):{.err(project_eval_error(index,reason.code))}
+    };
+}
+
+pub fn Result<usize,Error> seal_staged_eval_project(ref mut Engine e,ref modules::Index index,usize selected,
+    ref value_ir::Program unit,value_programs::EvalProof proof,ref value_programs::EvalStorageWork work,
+    usize deadline,ref mut usize fuel){
+    let EntryBinding entry=bind_staged_eval(index,selected)?;
+    // Other handles can be used between steps. Revalidate the live quota
+    // before allocating the immutable snapshot and publishing its handle.
+    let usize publication=preflight_value_publication(e,deadline)?;
+    let value_programs::Program retained=switch(value_programs::seal_staged_eval(unit,proof,work,deadline,publication,fuel)){
+        case .ok(v):{v}case .err(reason):{return .err(project_eval_error(index,reason.code));}
+    };
+    return publish_values(e,retained,deadline,entry);
+}
+
+fn Result<EntryBinding,Error> bind_staged_eval(ref modules::Index index,usize selected){
+    return switch(bind_symbol(index,selected)){
+        case .ok(v):{.ok(v)}case .err(status):{.err(error(status))}
+    };
 }
 
 fn Error project_eval_error(ref modules::Index index,errors::Error cause){
@@ -1183,7 +1240,7 @@ pub fn Result<StagedEval,Error> index_staged_eval_i32(ref mut Engine e,ref u8[] 
 
 pub fn Result<bool,Error> lower_staged_eval_i32(ref mut ir::Program unit,ref mut compiler::EvalBody body,
     ref u8[] source,usize deadline,ref mut usize fuel){
-    return switch(compiler::advance_eval_body(source,unit,body,deadline,fuel)){
+    return switch(compiler::advance_eval_body(source,unit,body,deadline,fuel,false)){
         case .ok(done):{.ok(done)}case .err(reason):{.err(scalar_compile_error(reason,source.len))}
     };
 }

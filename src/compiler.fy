@@ -3287,14 +3287,20 @@ fn Result<bool, errors::Error> control_return(ref u8[] source, ref mut lexer::St
     return .ok(true);
 }
 
-fn Result<bool, errors::Error> control_if(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p, ref mut locals::Table table, ref functions::Table signatures, u8 result_type, usize depth, usize expr_depth, ref mut loops::State loop_state,usize deadline,ref mut usize fuel) {
+fn Result<usize,errors::Error> conditional_branch(ref u8[] source,ref mut lexer::State s,ref mut ir::Program p,
+    ref mut locals::Table table,ref functions::Table signatures,u8 result_type,usize depth,usize expr_depth,
+    ref mut loops::State loop_state){
     let usize at = s.begin;
     let usize keyword = lexer::next(source, s)?;
     let usize open = lexer::punctuation(source, s, 40)?;
     let usize condition = expression(source,s,p,table,signatures,1,expr_depth,2,result_type,depth,loop_state)?;
     if (p.types[condition] != 2) { return .err(errors::make(3, at)); }
     let usize close = lexer::punctuation(source, s, 41)?;
-    let usize branch = ir::raw(p, 20, 0, condition, 0, at)?;
+    return ir::raw(p, 20, 0, condition, 0, at);
+}
+fn Result<bool, errors::Error> control_if(ref u8[] source, ref mut lexer::State s, ref mut ir::Program p, ref mut locals::Table table, ref functions::Table signatures, u8 result_type, usize depth, usize expr_depth, ref mut loops::State loop_state,usize deadline,ref mut usize fuel) {
+    let usize at=s.begin;
+    let usize branch=conditional_branch(source,s,p,table,signatures,result_type,depth,expr_depth,loop_state)?;
     let bool then_returns = block(source,s,p,table,signatures,result_type,depth + 1,expr_depth,loop_state,deadline,fuel)?;
     if (word_is(source, s, b"else")) {
         var usize skip = 256;
@@ -4955,6 +4961,7 @@ pub fn Result<usize,errors::Error> lower_eval_scalar(ref u8[] source,ref mut ir:
 pub struct EvalBody {
     functions::Table signatures; locals::Table table; lexer::State cursor;
     usize function; bool terminal; bool needs_bind;
+    u8 branch_stage; usize branch; usize branch_at;
 }
 
 // The staged profile admits one scalar function and flat expressions before
@@ -5001,7 +5008,7 @@ pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table 
 
 fn EvalBody new_eval_body(functions::Table signatures){
     return EvalBody{.signatures=signatures,.table=locals::empty(),.cursor=lexer::empty(),.function=0,
-        .terminal=false,.needs_bind=true};
+        .terminal=false,.needs_bind=true,.branch_stage=0,.branch=0,.branch_at=0};
 }
 
 fn Result<usize,errors::Error> bind_eval_body(ref u8[] source,ref mut ir::Program p,ref mut EvalBody body,ref mut usize fuel){
@@ -5016,11 +5023,44 @@ fn Result<usize,errors::Error> bind_eval_body(ref u8[] source,ref mut ir::Progra
     return .ok(0);
 }
 
+// The admitted helper profile has only a flat condition and one return
+// in each arm. Reuse normal control lowering, yielding between those parts.
+fn Result<bool,errors::Error> advance_eval_if(ref u8[] source,ref mut ir::Program p,ref mut EvalBody body,
+    u8 result,usize deadline,ref mut usize fuel){
+    var loops::State flow=loops::empty();
+    var lexer::State cursor=body.cursor;
+    var locals::Table table=body.table;
+    if(body.branch_stage==0){
+        let usize at=body.cursor.begin;
+        discard metadata_budget::prepay(fuel,at)?;
+        let usize branch=conditional_branch(source,ref mut cursor,p,ref mut table,ref body.signatures,
+            result,0,0,ref mut flow)?;
+        body.cursor=cursor;body.table=table;
+        body.branch=branch;body.branch_at=at;body.branch_stage=1;
+        return .ok(false);
+    }
+    let bool terminal=block(source,ref mut cursor,p,ref mut table,ref body.signatures,
+        result,1,0,ref mut flow,deadline,fuel)?;
+    if(!terminal){return .err(errors::make(3,body.branch_at));}
+    if(body.branch_stage==1){
+        let usize next=p.count;
+        discard ir::patch(p,body.branch,next,body.branch_at)?;
+        discard lexer::next(source,ref mut cursor)?;
+        body.branch_stage=2;
+    }else{body.branch_stage=0;body.terminal=true;}
+    body.cursor=cursor;body.table=table;
+    return .ok(false);
+}
+
 pub fn Result<bool,errors::Error> advance_eval_body(ref u8[] source,ref mut ir::Program p,
-    ref mut EvalBody body,usize deadline,ref mut usize fuel){
+    ref mut EvalBody body,usize deadline,ref mut usize fuel,bool split_if){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     if(body.needs_bind){discard bind_eval_body(source,p,body,fuel)?;return .ok(false);}
     let usize f=body.function;
+    if(split_if && (body.branch_stage!=0 || word_is(source,ref body.cursor,b"if"))){
+        let u8 result=record_results::context(p,f);
+        return advance_eval_if(source,p,body,result,deadline,fuel);
+    }
     var locals::Table table=body.table;
     var lexer::State cursor=body.cursor;
     let bool terminal=body.terminal;

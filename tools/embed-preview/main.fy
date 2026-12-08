@@ -4,6 +4,8 @@ import abi_bootstrap as abi;
 import module_entry as entries;
 import module_index as modules;
 import runtime_engine as engine;
+import verifier as verifier;
+import value_program as value_programs;
 import standalone_tags as tags;
 import source_snapshot as sources;
 import source_error as diagnostics;
@@ -429,11 +431,36 @@ fn i32 main(){
                                 case .ok(prepared):{
                                     var compiler::EvalBody body=prepared;
                                     unsafe{bc_embed_binding(43)};discard engine::lower_staged_scalar_project(index,
-                                        ref mut code,ref mut body,deadline,ref mut fuel);
-                                    unsafe{bc_embed_binding(58)};discard engine::verify_staged_scalar_project_with_helpers(ref owner,index,ref unit,deadline,ref mut fuel);
+                                        ref mut code,ref mut body,deadline,ref mut fuel,true);
+                                    unsafe{bc_embed_binding(58)};
+                                    var verifier::ScalarGraphWork graph=verifier::scalar_graph_work();
+                                    unsafe{bc_embed_binding(59)};discard engine::advance_staged_scalar_graph(
+                                        index,ref unit,ref mut graph,deadline,ref mut fuel);
+                                    unsafe{bc_embed_binding(60)};
+                                    switch(engine::begin_staged_scalar_validation(ref owner,index,ref unit,deadline,ref mut fuel)){
+                                        case .ok(validation):{
+                                            var verifier::Validation work=validation;
+                                            unsafe{bc_embed_binding(61)};discard engine::advance_staged_scalar_validation(
+                                                index,ref unit,ref mut work,deadline,ref mut fuel);
+                                            unsafe{bc_embed_binding(62)};discard engine::finish_staged_scalar_validation(
+                                                index,ref unit,ref work,deadline,ref mut fuel);
+                                        }
+                                        case .err(_):{}
+                                    };
                                     unsafe{bc_embed_binding(44)};
                                     switch(engine::verify_staged_scalar_project(ref owner,index,ref unit,deadline,ref mut fuel)){
                                         case .ok(proof):{
+                                            unsafe{bc_embed_binding(63)};
+                                            switch(engine::begin_staged_eval_storage(ref owner,index,selected,deadline)){
+                                                case .ok(storage):{
+                                                    var value_programs::EvalStorageWork work=storage;
+                                                    unsafe{bc_embed_binding(64)};discard engine::advance_staged_eval_storage(
+                                                        index,ref unit,ref mut work,deadline,ref mut fuel);
+                                                    unsafe{bc_embed_binding(65)};discard engine::seal_staged_eval_project(
+                                                        ref mut owner,index,selected,ref unit,proof,ref work,deadline,ref mut fuel);
+                                                }
+                                                case .err(_):{}
+                                            };
                                             unsafe{bc_embed_binding(45)};discard engine::publish_staged_scalar_project(ref mut owner,
                                                 index,selected,ref unit,proof,deadline,ref mut fuel);
                                         }

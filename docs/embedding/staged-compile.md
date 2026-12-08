@@ -263,3 +263,18 @@ private functions. The file and declaration limits and acyclic call graph
 bound execution to eight simultaneous call frames. Revisions 1, 2 and 3
 use distinct session tokens. Failure and cancellation release the
 candidate, with diagnostics mapped to the caller's source order.
+
+For scalar project v3, a conditional body yields between the condition and
+each terminal arm. Flat expressions and their names remain bounded by the
+admitted grammar and the source-file limit. Canonical IR validation runs its
+metadata preflight, one function per advance, then the final call-site checks.
+The graph proof visits at most 16 instructions or one closure row (up to eight
+functions) in a call. Storage preparation reuses the list and place cursors.
+The final publication call rechecks live quota before allocating and sealing
+the fixed-size snapshot. Pending storage preparation owns no snapshot and
+cannot expose a Program handle. Cancellation discards the candidate as before.
+
+These steps report the existing body, verify and publish phases. The existing
+preparation counters retain their units and scope. The proof bounds are
+profile-specific and do not impose an elapsed-time bound or extend the
+preparation read/copy counters to every generated aggregate assignment.

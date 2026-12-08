@@ -94,6 +94,37 @@ pub fn Result<Program,Error> retain_proved_eval_i32(ref values::Program unit,Eva
     usize publication_work,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     let Scratch scratch=prepare_scratch(body,deadline,fuel)?;
+    return seal_proved_eval(unit,proof,scratch,deadline,publication_work,fuel);
+}
+
+pub struct EvalStorageWork { lists::RequirementWork list; places::RequirementWork place; bool list_done; }
+pub fn EvalStorageWork eval_storage_work(){
+    return EvalStorageWork{.list=lists::requirement_work(),.place=places::requirement_work(),.list_done=false};
+}
+
+pub fn Result<bool,Error> advance_eval_storage(ref values::Program unit,ref mut EvalStorageWork work,usize deadline,
+    ref mut usize fuel){
+    if(!work.list_done){
+        let bool done=switch(lists::advance_requirement(ref mut work.list,ref unit.body,deadline,fuel)){
+            case .ok(v):{v}case .err(e):{return .err(Error{.layout=false,.code=e});}
+        };
+        work.list_done=done;
+        return .ok(false);
+    }
+    return switch(places::advance_requirement(ref mut work.place,ref unit.body,deadline,fuel)){
+        case .ok(done):{.ok(done)}case .err(e):{.err(Error{.layout=false,.code=e})}
+    };
+}
+
+pub fn Result<Program,Error> seal_staged_eval(ref values::Program unit,EvalProof proof,ref EvalStorageWork work,
+    usize deadline,usize publication_work,ref mut usize fuel){
+    let Scratch scratch=Scratch{.list=work.list.result,.place=places::requirement_result(ref work.place)};
+    return seal_proved_eval(unit,proof,scratch,deadline,publication_work,fuel);
+}
+
+fn Result<Program,Error> seal_proved_eval(ref values::Program unit,EvalProof proof,Scratch scratch,usize deadline,
+    usize publication_work,ref mut usize fuel){
+    let ref ir::Program body=ref unit.body;
     return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count,deadline,fuel)){
         case .ok(layout):{seal(unit,layout,proof.loans,scratch,true,deadline,publication_work,fuel)}
