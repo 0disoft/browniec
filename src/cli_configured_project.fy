@@ -59,7 +59,7 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         return failure(format,execute_guest,errors::absent(11,0),profile);
     }
     if(!execute_guest){
-        if(!engine::release_program(ref mut owner,program).is_ok || !engine::destroy(ref mut owner).is_ok){
+        if(!finish_check(ref mut owner,program)){
             return failure(format,false,errors::absent(5,0),profile);
         }
         if(effective_config){return effective::publish(ref run,input_ceiling(runs::run_limits(ref run)));}
@@ -92,6 +92,10 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
         case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
     };
     return complete(format,ref mut owner,program,instance,selected,project,root,profile);
+}
+
+pub fn bool finish_check(ref mut engine::Engine owner,usize program){
+    return engine::release_program(owner,program).is_ok && engine::destroy(owner).is_ok;
 }
 
 fn wire::Outcome isolated_outcome(ref mut engine::Engine owner,usize instance){

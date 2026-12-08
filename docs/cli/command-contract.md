@@ -349,3 +349,20 @@ manifest and wide-source buffer capacity in total, in addition to the fixed
 storage for the snapshot records. On either limit, the oldest inserted result
 is evicted first. Deterministic check errors can be reused. Cache state is
 private to the session and never written to disk.
+
+Add `--policy FILE --run FILE` to select the configured
+`browniec.check-session/v2` protocol. Each request is the empty object
+`{}`. Its result uses the same configured project check as
+`check --project FILE --policy FILE --run FILE --json-v2`. Route inspection
+reports `check-session-configured` without opening the files. The policy
+sets the effective source limits.
+
+Every request opens and validates the manifest and configuration files,
+checks authority and the entry, then acquires the members. A hit requires
+identical manifest, policy, run configuration and ordered source bytes.
+Configured entries share the same four-entry and 64 KiB limits, including
+the configuration bytes retained for comparison. Successful checks can
+be cached. Failures while compiling are reported on a miss, and an
+acquisition or authority failure bypasses and clears the cache.
+The session checks source only. It reads neither entry payloads nor host
+fixtures and never runs a guest or adapter.

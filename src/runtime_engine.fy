@@ -1582,11 +1582,32 @@ pub fn Result<usize,Error> begin_compile_project_output(ref mut Engine e,ref pro
 // and entry before consuming the anchor's single allowed member collection.
 pub fn Result<usize,Error> compile_anchored_project_output(ref mut Engine e,ref projects::Project metadata,
     ref mut anchored::Root root,ref run_config::RunConfig run,usize image_limit){
+    let AnchoredProjectCompile plan=plan_anchored_project_output(e,metadata,run)?;
+    let sources::Snapshot snapshot=collect_anchored_project_output(e,metadata,root,plan)?;
+    return compile_collected_project_output(e,metadata,snapshot,plan,image_limit);
+}
+
+pub struct AnchoredProjectCompile { u32 mode; policy_limits::CompileLimits limits; usize deadline; }
+
+pub fn Result<AnchoredProjectCompile,Error> plan_anchored_project_output(ref mut Engine e,
+    ref projects::Project metadata,ref run_config::RunConfig run){
     let u32 mode=project_output_mode(e,metadata,run)?;
     let policy_limits::CompileLimits limits=configured_compile_limits(e)?;
     if(projects::count(metadata)>limits.modules){return .err(error(8));}
     let usize deadline=compile_deadline(e,0)?;
-    let sources::Snapshot snapshot=project_snapshot(project_loader::load_from_until(metadata,root,source_byte_limit(e),deadline))?;
+    return .ok(AnchoredProjectCompile{.mode=mode,.limits=limits,.deadline=deadline});
+}
+
+pub fn Result<sources::Snapshot,Error> collect_anchored_project_output(ref Engine e,ref projects::Project metadata,
+    ref mut anchored::Root root,AnchoredProjectCompile plan){
+    return project_snapshot(project_loader::load_from_until(metadata,root,source_byte_limit(e),plan.deadline));
+}
+
+pub fn Result<usize,Error> compile_collected_project_output(ref mut Engine e,ref projects::Project metadata,
+    sources::Snapshot snapshot,AnchoredProjectCompile plan,usize image_limit){
+    let policy_limits::CompileLimits limits=plan.limits;
+    let usize deadline=plan.deadline;
+    let u32 mode=plan.mode;
     var usize symbol=0;
     let modules::Index index=switch(project_binding::index_limited(metadata,snapshot,false,
         limits.tokens,limits.functions,limits.types,limits.depth,limits.fuel,deadline,ref mut symbol)){
