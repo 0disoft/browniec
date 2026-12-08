@@ -82,9 +82,10 @@ preparation. Initialize `bc_compile_progress`, `bc_project_compile_work` and
 same byte-input signature and the same size ceilings as the v1 project API.
 The v1 query keeps its original structures, eligibility and error timing.
 
-`begin` validates the transport limits and snapshots caller-owned UTF-8
-source and names. `step` runs eligibility checks and indexing one file at
-a time, binds one import or supplied module name at a time, and selects
+`begin` validates transport sizes, UTF-8 and unique caller-supplied row
+names, then owns the source snapshot. `step` runs eligibility checks and
+indexing one file at a time, binds one import or supplied module name at
+a time, and selects
 the entry before driving the existing compiler. Syntax and binding failures
 consume the token from `step` and retain the original row and byte span.
 Step and cancel continue to use the Engine owner thread.
@@ -92,7 +93,9 @@ Step and cancel continue to use the Engine owner thread.
 The work report identifies the phase that ran and gives conservative bounds
 on logical metadata visits and source or binding bytes read and copied.
 Each scan is fenced to one 4,096-byte file and each import compares up to
-16 module names. Registration owns the one-time source copy. A lower-phase
+16 module names. The preparation fields are bounded by 4,096 metadata
+visits, 266,240 bytes read and 256 bytes copied per call. Registration
+owns the one-time source copy. A lower-phase
 report carries the Engine's 4,096-unit dispatch budget and sets both
 preparation byte fields to zero. The counters measure compiler work bounds
 independently of wall time and allocator latency.
@@ -100,3 +103,32 @@ independently of wall time and allocator latency.
 Cancellation or failure returns the reservations and leaves previously
 published Programs and their Instances available. The Engine allows a single
 compile candidate during deferred preparation.
+
+### Scalar rules in the deferred profile
+
+A v2 project function can declare up to eight immutable `let i32` locals
+and end with a return or with `if (ATOM CMP ATOM)` and a return in each
+braced arm. A local initializer or return can contain one `+`, `-`, `*`
+or `/`. Atoms are signed decimal literals of at most ten digits, local
+names, or `data[DECIMAL] as i32`. Conditions allow `==`, `!=`, `<`,
+`<=`, `>` and `>=`. A qualified zero-argument helper call is still
+permitted as the complete return expression.
+
+```brownie
+module main;
+pub fn i32 main(ref u8[] data) {
+    let i32 amount = data[0] as i32;
+    if (amount >= 5) {
+        return amount * 2;
+    } else {
+        return 0;
+    }
+}
+```
+
+The syntax gate still fences each file to a single function and each
+expression to two atoms. The Engine uses its existing metered signature,
+body and proof stages, and the ordinary checked arithmetic and runtime Fuel
+rules. The SDK check compares synchronous and deferred results, traps, Fuel
+and the first compiler diagnostic. The v1 project profile keeps its
+original single-return grammar.

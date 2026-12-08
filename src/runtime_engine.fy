@@ -596,7 +596,7 @@ pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,
         let ref u8[] source=switch(sources::view(snapshot,whole)){
             case .ok(v):{v}case .err(_):{return .err(error(7));}
         };
-        switch(staged_profile::admit_project_file(source)){
+        switch(staged_profile::admit_rule_file(source)){
             case .ok(_):{}case .err(e):{return .err(project_profile_error(e,p.checked,source.len));}
         };
         p.checked+=1;

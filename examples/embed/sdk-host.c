@@ -405,7 +405,7 @@ static int staged_deferred(const char *policy_path, const char *run_path, const 
     const bc_slice helper = TEXT("module lib;pub fn i32 value(){return 88;}");
     const bc_slice rejected = TEXT("module lib;pub fn i32 value(){while(false){}return 88;}");
     const uint8_t input = 1;
-    bc_source rows[] = {{module, {main_bytes, sizeof(main_bytes)}}, {TEXT("lib"), helper}};
+    bc_source rows[16] = {{module, {main_bytes, sizeof(main_bytes)}}, {TEXT("lib"), helper}};
     const bc_diagnostic empty_diagnostic = {.struct_size = sizeof(bc_diagnostic)};
     bc_diagnostic diagnostic = empty_diagnostic, legacy_diagnostic = empty_diagnostic;
     bc_compile_progress progress = {.struct_size = sizeof(progress)};
@@ -445,11 +445,32 @@ static int staged_deferred(const char *policy_path, const char *run_path, const 
         job = 0;
     }
 
-    if (!report(api.begin(engine, rows, 2, module, function, &job, &diagnostic), "register final deferred project", &diagnostic))
+    /* Exercise the full source limit without multiplying the phase tests. */
+    uint8_t libraries[15][1024];
+    char names[15][8];
+    memset(libraries, ' ', sizeof(libraries));
+    for (unsigned row = 0; row < 15; ++row) {
+        if (!row) {
+            memcpy(names[row], "lib", sizeof("lib"));
+            memcpy(libraries[row], helper.data, helper.len);
+        } else {
+            char code[96];
+            const int named = snprintf(names[row], sizeof(names[row]), "lib%u", row);
+            const int length = snprintf(code, sizeof(code), "module %s;pub fn i32 value(){return 88;}", names[row]);
+            if (named <= 0 || (size_t)named >= sizeof(names[row]) ||
+                length <= 0 || (size_t)length >= sizeof(code)) goto cleanup;
+            memcpy(libraries[row], code, (size_t)length);
+        }
+        rows[row+1] = (bc_source){{(const uint8_t *)names[row], strlen(names[row])},
+                                  {libraries[row], row < 12 ? 768 : 1024}};
+    }
+    if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "register final deferred project", &diagnostic))
         goto cleanup;
     memset(main_bytes, 0, sizeof(main_bytes));
+    memset(libraries, 0, sizeof(libraries));
+    memset(names, 0, sizeof(names));
     memset(rows, 0, sizeof(rows));
-    uint32_t stages = 0;
+    unsigned phase_calls[BC_PROJECT_COMPILE_LOWER] = {0};
     progress.batches = 0;
     for (unsigned i = 0; i < 16384; ++i) {
         const uint64_t previous = progress.batches;
@@ -459,11 +480,12 @@ static int staged_deferred(const char *policy_path, const char *run_path, const 
             progress.batches - previous > 1 || work.phase < 1 || work.phase > BC_PROJECT_COMPILE_LOWER ||
             !work.metadata_bound || work.metadata_bound > 4096 || work.read_bytes_bound > 266240 ||
             work.copied_bytes_bound > 256 || work.reserved) goto cleanup;
-        stages |= 1u << (work.phase-1u);
+        ++phase_calls[work.phase-1u];
         if (progress.kind == BC_COMPILE_READY) {candidate = progress.program; job = 0; break;}
         if (progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
     }
-    if (!candidate || stages != 63 ||
+    if (!candidate || phase_calls[0] != 16 || phase_calls[1] != 16 || phase_calls[2] != 1 ||
+        phase_calls[3] != 16 || phase_calls[4] != 1 || !phase_calls[5] ||
         !report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &instance, &diagnostic),
                 "execute staged cross-module rule", &diagnostic) || !drive_rule(instance, BC_DONE, 88)) goto cleanup;
     if (!report(bc_instance_destroy(instance), "destroy candidate invocation", NULL)) goto cleanup;
@@ -478,18 +500,161 @@ cleanup:
     if (candidate) passed &= report(bc_program_release(engine, candidate), "release deferred candidate", NULL);
     if (active) passed &= report(bc_program_release(engine, active), "release original program", NULL);
     if (engine) passed &= report(bc_engine_destroy(engine), "destroy deferred engine", NULL);
-    if (passed) puts("PASS deferred project: bounds, six phases, cancellation, snapshot, and v1 error timing");
+    if (passed) puts("PASS deferred project: bounds at 16 files and 16384 bytes, cancellation, snapshot, and v1 error timing");
     return passed;
 }
+
+static int same_span(const bc_diagnostic *a, const bc_diagnostic *b) {
+    return a->code == b->code && a->source_index == b->source_index &&
+        a->byte_start == b->byte_start && a->byte_end == b->byte_end;
+}
+
+static int rule_event(bc_handle engine, bc_handle program, bc_slice run, uint8_t input, bc_event *event) {
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_handle instance = 0;
+    if (!report(bc_instance_create(engine, program, (bc_slice){&input, 1}, run, &instance, &diagnostic),
+                "start scalar rule", &diagnostic)) return 0;
+    int passed = 0;
+    for (unsigned i = 0; i < 4096; ++i) {
+        if (!report(bc_step(instance, 1, event), "step scalar rule", NULL)) break;
+        if (event->kind != BC_YIELD) {passed = 1; break;}
+    }
+    return report(bc_instance_destroy(instance), "destroy scalar rule", NULL) && passed;
+}
+
+#define SCALAR_RULE_HEADER "module main;pub fn i32 main(ref u8[] data){"
+static int staged_scalar_rules(const char *policy_path, const char *run_path) {
+    const deferred_compile_query query =
+        (deferred_compile_query)find_session_api("bc_get_project_compile_session_api_v2");
+    const project_compile_query legacy =
+        (project_compile_query)find_session_api("bc_get_project_compile_session_api_v1");
+    bc_project_compile_session_api_v2 api = {0};
+    bc_project_compile_session_api v1 = {0};
+    if (!query || !legacy || query(2, sizeof(api), &api) != BC_OK || legacy(1, sizeof(v1), &v1) != BC_OK)
+        return 0;
+    uint8_t policy_bytes[4096], run_bytes[4096];
+    const bc_slice policy = read_fixture(policy_path, policy_bytes, sizeof(policy_bytes));
+    const bc_slice run = read_fixture(run_path, run_bytes, sizeof(run_bytes));
+    const bc_slice name = TEXT("main");
+    const bc_slice valid = TEXT(SCALAR_RULE_HEADER
+        "let i32 raw=data[0] as i32;let i32 a=raw+3;let i32 b=a*2;"
+        "let i32 c=60/raw;let i32 d=c-1;let i32 e=-2;let i32 f=1;let i32 g=2;"
+        "if(raw>=5){return b+d;}else{return f+e;}}");
+    const bc_slice invalid[] = {
+        TEXT(SCALAR_RULE_HEADER "let i32 a=missing+1;return another;}"),
+        TEXT(SCALAR_RULE_HEADER "let i32 a=2147483648;return missing;}"),
+        TEXT(SCALAR_RULE_HEADER "if(1<2){return bad;}else{return missing;}}"),
+    };
+    const bc_slice out_of_profile[] = {
+        TEXT(SCALAR_RULE_HEADER "return 1+2+3;}"),
+        TEXT(SCALAR_RULE_HEADER "if(1<2){return 1;}}"),
+        TEXT(SCALAR_RULE_HEADER
+             "let i32 a=0;let i32 b=0;let i32 c=0;let i32 d=0;let i32 e=0;"
+             "let i32 f=0;let i32 g=0;let i32 h=0;let i32 i=0;return 1;}"),
+    };
+    const uint8_t inputs[] = {0, 2, 5, 7};
+    const int32_t returns[] = {0, -1, 27, 27};
+    const bc_diagnostic empty = {.struct_size = sizeof(bc_diagnostic)};
+    bc_diagnostic diagnostic = empty, synchronous = empty;
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_project_compile_work work = {.struct_size = sizeof(work)};
+    bc_handle engine = 0, baseline = 0, candidate = 0;
+    uint64_t job = 0, v1_job = 0;
+    int passed = 0;
+    bc_source source = {name, valid};
+    if (!report(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "create scalar rule Engine", &diagnostic) ||
+        !expect_status(v1.begin(engine, &source, 1, name, name, &v1_job, &diagnostic),
+                       BC_POLICY_ERROR, "v1 still rejects local declarations") || v1_job ||
+        !report(bc_compile(engine, &source, 1, (bc_slice){0}, &baseline, &diagnostic),
+                "compile baseline scalar rule", &diagnostic)) goto cleanup;
+    const uint32_t total = 1 + sizeof(invalid)/sizeof(invalid[0]) + sizeof(out_of_profile)/sizeof(out_of_profile[0]);
+    for (uint32_t rule = 0; rule < total; ++rule) {
+        uint32_t expected = BC_OK;
+        if (rule && rule <= sizeof(invalid)/sizeof(invalid[0])) {
+            source.source_utf8 = invalid[rule-1];
+            expected = BC_COMPILE_ERROR;
+            if (!expect_status(bc_compile(engine, &source, 1, (bc_slice){0}, &candidate, &synchronous),
+                               expected, "compile baseline invalid rule") || candidate) goto cleanup;
+        } else if (rule) {
+            source.source_utf8 = out_of_profile[rule-1-sizeof(invalid)/sizeof(invalid[0])];
+            expected = BC_POLICY_ERROR;
+        }
+        if (!report(api.begin(engine, &source, 1, name, name, &job, &diagnostic),
+                    "register bounded scalar rule", &diagnostic)) goto cleanup;
+        progress.batches = 0;
+        unsigned lowering = 0;
+        for (unsigned step = 0; step < 4096; ++step) {
+            const uint64_t before = progress.batches;
+            const uint32_t status = api.step(engine, job, &progress, &work, &diagnostic);
+            if (progress.kind == BC_COMPILE_FAILED || progress.kind == BC_COMPILE_READY) {
+                job = 0;
+                candidate = progress.program;
+            }
+            if (progress.batches < before || progress.batches-before > 1 ||
+                work.metadata_bound > 4096 || work.read_bytes_bound > 266240 || work.copied_bytes_bound > 256)
+                goto cleanup;
+            if (work.phase == BC_PROJECT_COMPILE_LOWER) ++lowering;
+            if (!job) {
+                if (!expect_status(status, expected, "bounded scalar rule result")) goto cleanup;
+                if (expected == BC_COMPILE_ERROR && !same_span(&diagnostic, &synchronous)) {
+                    fprintf(stderr, "Rule %" PRIu32 " diagnostic differs: %s at %" PRIu32 ":%" PRIu32 "-%" PRIu32
+                            ", synchronous %s at %" PRIu32 ":%" PRIu32 "-%" PRIu32 "\n",
+                            rule, diagnostic.message, diagnostic.source_index, diagnostic.byte_start, diagnostic.byte_end,
+                            synchronous.message, synchronous.source_index, synchronous.byte_start, synchronous.byte_end);
+                    goto cleanup;
+                }
+                if (expected == BC_POLICY_ERROR && (work.phase != BC_PROJECT_COMPILE_ELIGIBILITY ||
+                    diagnostic.source_index != 0 || !diagnostic.byte_start)) goto cleanup;
+                break;
+            }
+            if (!report(status, "step bounded scalar rule", &diagnostic) ||
+                progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
+        }
+        if (job || (expected == BC_OK && (!candidate || lowering < 2)) || (expected != BC_OK && candidate))
+            goto cleanup;
+        if (candidate) {
+            for (size_t i = 0; i < sizeof(inputs); ++i) {
+                bc_event normal = {.struct_size = sizeof(normal)}, staged = {.struct_size = sizeof(staged)};
+                const uint32_t kind = i ? BC_DONE : BC_TRAP;
+                if (!rule_event(engine, baseline, run, inputs[i], &normal) ||
+                    !rule_event(engine, candidate, run, inputs[i], &staged) ||
+                    normal.kind != kind || staged.kind != normal.kind ||
+                    normal.return_i32 != returns[i] || staged.return_i32 != normal.return_i32 ||
+                    !normal.fuel_used || staged.fuel_used != normal.fuel_used ||
+                    staged.trap_code != normal.trap_code || !same_span(&staged.diagnostic, &normal.diagnostic)) {
+                    fprintf(stderr, "Scalar rule mismatch on byte %u (kind %u/%u, result %d/%d, Fuel %" PRIu64 "/%" PRIu64 ")\n",
+                            inputs[i], normal.kind, staged.kind, normal.return_i32, staged.return_i32,
+                            normal.fuel_used, staged.fuel_used);
+                    goto cleanup;
+                }
+            }
+            if (!report(bc_program_release(engine, candidate), "release compiled scalar rule", NULL)) goto cleanup;
+            candidate = 0;
+        }
+    }
+    passed = 1;
+cleanup:
+    if (job) passed &= report(api.cancel(engine, job), "cancel scalar rule", NULL);
+    if (v1_job) passed &= report(v1.cancel(engine, v1_job), "cancel unexpected v1 rule", NULL);
+    if (candidate) passed &= report(bc_program_release(engine, candidate), "release candidate rule", NULL);
+    if (baseline) passed &= report(bc_program_release(engine, baseline), "release baseline rule", NULL);
+    if (engine) passed &= report(bc_engine_destroy(engine), "destroy scalar rule Engine", NULL);
+    if (passed) puts("PASS staged scalar rules: eight locals, both branches, checked arithmetic, Fuel and first diagnostic spans");
+    return passed;
+}
+#undef SCALAR_RULE_HEADER
 
 int main(int argc, char **argv) {
     const int replace = argc == 4 && !strcmp(argv[1], "replace");
     const int staged = argc == 4 && !strcmp(argv[1], "staged");
     const int project = argc == 4 && !strcmp(argv[1], "staged-project");
     const int deferred = argc == 5 && !strcmp(argv[1], "staged-deferred");
-    if (!replace && !staged && !project && !deferred && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
+    const int scalar_rules = argc == 4 && !strcmp(argv[1], "staged-scalar-rules");
+    if (!replace && !staged && !project && !deferred && !scalar_rules &&
+        (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
         fputs("usage: sdk-host bytes|host or sdk-host replace|staged|staged-project POLICY RUN\n"
-              "       sdk-host staged-deferred POLICY PROJECT_RUN ORIGINAL_RUN\n", stderr);
+              "       sdk-host staged-deferred POLICY PROJECT_RUN ORIGINAL_RUN\n"
+              "       sdk-host staged-scalar-rules POLICY RUN\n", stderr);
         return EXIT_FAILURE;
     }
     bc_abi_info abi = {0};
@@ -502,6 +667,7 @@ int main(int argc, char **argv) {
     if (staged) return staged_replace(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (project) return staged_project(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (deferred) return staged_deferred(argv[2], argv[3], argv[4]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (scalar_rules) return staged_scalar_rules(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     const int host = !strcmp(argv[1], "host");
     uint8_t policy_bytes[4096], run_bytes[4096];
     const bc_slice policy = read_fixture(host ? "examples/policy-host.json" : "examples/policy-output.json",

@@ -110,3 +110,5 @@ def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None,
     if deferred:
         subprocess.run([example, 'staged-deferred', 'policy-project-session.json', 'run-project-session.json',
                         'run-original-session.json'], cwd=folder, env=env, check=True, timeout=30)
+        subprocess.run([example, 'staged-scalar-rules', 'policy-project-session.json',
+                        'run-original-session.json'], cwd=folder, env=env, check=True, timeout=30)
