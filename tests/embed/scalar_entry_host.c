@@ -318,6 +318,86 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
 }
 #endif
 
+#ifdef BC_SCALAR_I64_ENTRY_REVISION
+static bc_scalar_i64_event drive_i64(const bc_scalar_i64_entry_api *api, bc_handle instance, uint32_t visits) {
+    bc_scalar_i64_event event = {.struct_size = sizeof(event)};
+    uint64_t fuel = 0;
+    for (unsigned i = 0; i < 256; ++i) {
+        assert(api->step(instance, visits, &event) == BC_OK);
+        assert(event.fuel_used >= fuel && !event.reserved);
+        if (event.kind != BC_YIELD) return event;
+        assert(event.return_i64 == 0);
+        fuel = event.fuel_used;
+    }
+    assert(!"Wide scalar did not complete");
+    return event;
+}
+
+static void scalar_i64(bc_slice policy, const bc_scalar_entry_api *narrow) {
+    bc_scalar_i64_entry_api wide = {0};
+    assert(bc_get_scalar_i64_entry_api_v1(2, sizeof(wide), &wide) == BC_ABI_MISMATCH && !wide.revision);
+    assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide)-1, &wide) == BC_ABI_MISMATCH && !wide.revision);
+    assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide), &wide) == BC_OK &&
+           wide.revision == 1 && wide.struct_size == sizeof(wide) && wide.max_source_bytes == 4096);
+
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_scalar_entry_info info = {.struct_size = sizeof(info)};
+    bc_handle engine = 0, plain = 0, program = 0, instance = 0, narrow_instance = 0;
+    char settings[1024];
+    bc_slice run = config(settings, sizeof(settings), 256, 1000);
+    assert(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic) == BC_OK);
+    assert(narrow->compile(engine, text("module main; fn i32 evaluate(i32 x){return x;}"), &plain, &diagnostic) == BC_OK);
+    assert(wide.compile(engine, text("module main; fn i64 evaluate(i32 x){return 0;}"), &program, &diagnostic) == BC_COMPILE_ERROR);
+    assert(!program && diagnostic.source_index == 0 && diagnostic.byte_start > 0);
+    assert(wide.compile(engine, text("module main; fn i64 evaluate(i64 x){return x;}"), &program, &diagnostic) == BC_OK);
+    assert(wide.entry_info(engine, program, &info, &diagnostic) == BC_OK && info.parameter_kind == BC_SCALAR_I64 &&
+           info.result_kind == BC_SCALAR_I64);
+    assert(wide.entry_info(engine, plain, &info, &diagnostic) == BC_BAD_ARGUMENT);
+    assert(narrow->entry_info(engine, program, &info, &diagnostic) == BC_BAD_ARGUMENT);
+    assert(wide.instance_create(engine, plain, 5, run, &instance, &diagnostic) == BC_BAD_ARGUMENT && !instance);
+    assert(narrow->instance_create(engine, program, 5, run, &instance, &diagnostic) == BC_BAD_ARGUMENT && !instance);
+    assert(narrow->instance_create(engine, plain, 5, run, &narrow_instance, &diagnostic) == BC_OK);
+    bc_scalar_i64_event rejected = {.struct_size = sizeof(rejected), .kind = 255};
+    assert(wide.step(narrow_instance, 1, &rejected) == BC_BAD_ARGUMENT && rejected.kind == 255);
+    assert(drive(narrow_instance).return_i32 == 5 && bc_instance_destroy(narrow_instance) == BC_OK);
+    const int64_t inputs[] = {INT64_MIN, -INT64_C(4294967297), INT64_C(4294967296), INT64_MAX};
+    for (size_t i = 0; i < sizeof(inputs)/sizeof(inputs[0]); ++i) {
+        assert(wide.instance_create(engine, program, inputs[i], run, &instance, &diagnostic) == BC_OK);
+        bc_event old = {.struct_size = sizeof(old), .kind = 255};
+        assert(bc_step(instance, 1, &old) == BC_BAD_ARGUMENT && old.kind == 255);
+        bc_scalar_i64_event event = drive_i64(&wide, instance, i % 2 ? 64 : 1);
+        assert(event.kind == BC_DONE && event.return_i64 == inputs[i] && event.fuel_used > 0);
+        assert(wide.step(instance, 1, &event) == BC_OK && event.kind == BC_DONE && event.return_i64 == inputs[i]);
+        assert(bc_instance_destroy(instance) == BC_OK);
+    }
+    assert(wide.instance_create(engine, program, INT64_MIN, run, &instance, &diagnostic) == BC_OK);
+    assert(bc_cancel(instance) == BC_OK);
+    bc_scalar_i64_event event = drive_i64(&wide, instance, 1);
+    assert(event.kind == BC_FAILED && event.diagnostic.code == 33 && event.return_i64 == 0);
+    assert(bc_instance_destroy(instance) == BC_OK && bc_program_release(engine, program) == BC_OK);
+    char const *rule = "module main; fn i64 evaluate(i64 x){let i64 y=x+1;"
+                       "if(y>=0){return y;}else{return -9223372036854775808;}}";
+    assert(wide.compile(engine, text(rule), &program, &diagnostic) == BC_OK);
+    assert(wide.instance_create(engine, program, INT64_MAX, run, &instance, &diagnostic) == BC_OK);
+    event = drive_i64(&wide, instance, 64);
+    assert(event.kind == BC_TRAP && event.trap_code == 6 && event.diagnostic.source_index == 0 &&
+           event.diagnostic.byte_end > event.diagnostic.byte_start && event.return_i64 == 0);
+    assert(bc_instance_destroy(instance) == BC_OK);
+    assert(wide.instance_create(engine, program, -5, run, &instance, &diagnostic) == BC_OK);
+    event = drive_i64(&wide, instance, 1);
+    assert(event.kind == BC_DONE && event.return_i64 == INT64_MIN);
+    assert(bc_instance_destroy(instance) == BC_OK);
+    run = config(settings, sizeof(settings), 1, 1000);
+    assert(wide.instance_create(engine, program, 5, run, &instance, &diagnostic) == BC_OK);
+    event = drive_i64(&wide, instance, 1);
+    assert(event.kind == BC_TRAP && event.trap_code == 8 && event.fuel_used == 1);
+    assert(bc_instance_destroy(instance) == BC_OK && bc_program_release(engine, program) == BC_OK &&
+           bc_program_release(engine, plain) == BC_OK && bc_engine_destroy(engine) == BC_OK);
+    puts("PASS i64 scalar SDK: full signed range, step and Program separation, Fuel, trap spans and cancellation");
+}
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -418,6 +498,9 @@ int main(void) {
 #ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V2
     staged_scalar_project(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000), 1);
 #endif
+#endif
+#ifdef BC_SCALAR_I64_ENTRY_REVISION
+    scalar_i64(ceiling, &api);
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;

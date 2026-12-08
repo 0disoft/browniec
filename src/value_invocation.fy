@@ -23,6 +23,7 @@ import ir as ir;
 import errors as errors;
 import runtime_input as input_bytes;
 import runtime_clock as clock;
+import scalar_codec as scalar_codec;
 import std::bytes as bytes;
 import std::vec as vec;
 
@@ -214,8 +215,9 @@ fn Result<vec::Vec<records::State>,errors::Error> prepare_record_state(){
 pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program program,
     Preparation plan,ref u8[] input,usize deadline,ref mut bool cleanup_failed){
     if(!plan.admitted || !matches(program,ref plan)){return .err(errors::make(5,0));}
-    let bool scalar=programs::scalar_entry(program);
-    if(input.len!=(if(scalar){4}else{plan.input_length})){return .err(errors::make(5,0));}
+    let u8 scalar_kind=programs::scalar_kind(program);
+    let bool scalar=scalar_kind!=0;
+    if(input.len!=(if(scalar){scalar_codec::width(scalar_kind)}else{plan.input_length})){return .err(errors::make(5,0));}
     let bool has_input=plan.has_input;
     let ref ir::Program body=ref programs::code(program).body;
     let usize arena=plan.arena;
@@ -237,9 +239,11 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let lists::Requirement bank=lists::Requirement{.length=4096,.bytes=32768,.cost=0};
     var vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
     if(scalar){
-        let i64 bits=(input[0] as i64)+(input[1] as i64)*256+(input[2] as i64)*65536+(input[3] as i64)*16777216;
+        let i64 argument=switch(scalar_codec::decode(scalar_kind,input)){
+            case .ok(v):{v}case .err(_):{return .err(errors::make(5,0));}
+        };
         let ref mut i64[] values=vec::view_mut_i64(ref mut registers);
-        values[body.register_starts[body.entry]]=if(bits>2147483647){bits-4294967296}else{bits};
+        values[body.register_starts[body.entry]]=argument;
     }
     let vec::Vec<usize> return_pcs=frame_words(0)?;
     let vec::Vec<usize> return_dsts=frame_words(0)?;

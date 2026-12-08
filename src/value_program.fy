@@ -68,20 +68,23 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
         case .err(e):{.err(frame_error(e))}
     };
 }
-pub fn Result<Program,Error> retain_eval_i32(ref values::Program unit,usize deadline,
+pub fn Result<Program,Error> retain_eval_scalar(ref values::Program unit,u8 tag,usize deadline,
     usize publication_work,ref mut usize fuel){
-    let EvalProof proof=prove_eval_i32(unit,deadline,fuel)?;
+    let EvalProof proof=prove_eval_scalar(unit,tag,deadline,fuel)?;
     return retain_proved_eval_i32(unit,proof,deadline,publication_work,fuel);
 }
 
 pub struct EvalProof { reborrows::Sites loans; }
 
 pub fn Result<EvalProof,Error> prove_eval_i32(ref values::Program unit,usize deadline,ref mut usize fuel){
+    return prove_eval_scalar(unit,1,deadline,fuel);
+}
+fn Result<EvalProof,Error> prove_eval_scalar(ref values::Program unit,u8 tag,usize deadline,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     if(body.arrays.count!=0 || body.records.count!=0){
         return .err(Error{.layout=false,.code=errors::make(5,0)});
     }
-    let reborrows::Sites loans=switch(verifier::inspect_eval_i32(body,deadline,fuel)){
+    let reborrows::Sites loans=switch(verifier::inspect_eval_scalar(body,tag,deadline,fuel)){
         case .ok(v):{v}case .err(e):{return .err(Error{.layout=false,.code=e});}
     };
     return .ok(EvalProof{.loans=loans});
@@ -99,6 +102,11 @@ pub fn Result<Program,Error> retain_proved_eval_i32(ref values::Program unit,Eva
 }
 pub fn bool scalar_entry(ref Program p){
     return present(p) && vec::at<Snapshot>(ref p.snapshots,0).scalar_entry;
+}
+pub fn u8 scalar_kind(ref Program p){
+    if(!scalar_entry(p)){return 0;}
+    let ref ir::Program body=ref code(p).body;
+    return body.return_types[body.entry];
 }
 fn Result<Scratch,Error> prepare_scratch(ref ir::Program body,usize deadline,ref mut usize fuel){
     let lists::Requirement list=switch(lists::requirement_with_compile_fuel(body,deadline,fuel)){

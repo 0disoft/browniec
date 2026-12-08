@@ -10,6 +10,7 @@ extern "C" {
 
 #define BC_SCALAR_ENTRY_REVISION 1u
 #define BC_SCALAR_I32 1u
+#define BC_SCALAR_I64 2u
 
 typedef struct bc_scalar_entry_info {
     uint32_t struct_size, revision, parameter_kind, result_kind;
@@ -28,6 +29,30 @@ typedef struct bc_scalar_entry_api {
    The entry is always module main, evaluate(i32) returning i32. */
 BC_API uint32_t BC_CALL bc_get_scalar_entry_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_entry_api *out);
+
+#define BC_SCALAR_I64_ENTRY_REVISION 1u
+
+/* Pure main::evaluate(i64). Only the typed step consumes these Instances.
+   Event kinds, diagnostics, Fuel and terminal replay use ABI 2 meanings. */
+typedef struct bc_scalar_i64_event {
+    uint32_t struct_size, kind, trap_code, reserved;
+    int64_t return_i64;
+    uint64_t fuel_used, peak_accounted_bytes, elapsed_us;
+    bc_diagnostic diagnostic;
+} bc_scalar_i64_event;
+
+typedef struct bc_scalar_i64_entry_api {
+    uint32_t struct_size, revision, max_source_bytes, reserved;
+    uint32_t (BC_CALL *compile)(bc_handle engine, bc_slice source, bc_handle *program, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *entry_info)(bc_handle engine, bc_handle program, bc_scalar_entry_info *out,
+        bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *instance_create)(bc_handle engine, bc_handle program, int64_t argument,
+        bc_slice run_config_json, bc_handle *instance, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle instance, uint32_t quantum, bc_scalar_i64_event *out);
+} bc_scalar_i64_entry_api;
+
+BC_API uint32_t BC_CALL bc_get_scalar_i64_entry_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_i64_entry_api *out);
 
 #define BC_SCALAR_COMPILE_SESSION_REVISION 1u
 typedef struct bc_scalar_compile_session_api {

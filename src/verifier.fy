@@ -446,7 +446,7 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
         if (p.slice_roots[id] as usize > p.arrays.count) { return .err(errors::absent(5,0)); }
         id += 1;
     }
-    if(p.return_types[p.entry]!=1){return .err(errors::absent(5,0));}
+    if(p.return_types[p.entry]!=(if(entry_kind==5){9}else{1})){return .err(errors::absent(5,0));}
     if(entry_kind!=0){
         let usize first=p.register_starts[p.entry];
         if(p.arities[p.entry]!=1 || first>=p.registers){return .err(errors::absent(5,0));}
@@ -456,7 +456,7 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
         }
         if(entry_kind==3 && (p.types[first]!=14 || p.array_parameters[first]!=0 ||
             p.record_parameters[first]!=0 || p.slice_parameters[first]!=0)){return .err(errors::absent(5,0));}
-        if(entry_kind==2 && (p.types[first]!=1 || p.array_parameters[first]!=0 || p.record_parameters[first]!=0 ||
+        if((entry_kind==2 || entry_kind==5) && (p.types[first]!=(if(entry_kind==5){9}else{1}) || p.array_parameters[first]!=0 || p.record_parameters[first]!=0 ||
             p.slice_parameters[first]!=0 || p.arrays.count!=0 || p.records.count!=0)){return .err(errors::absent(5,0));}
     }
     else if(p.arities[p.entry]!=0){return .err(errors::absent(5,0));}
@@ -619,9 +619,12 @@ pub fn Result<usize,errors::Error> verify_eval_i32(ref ir::Program p){
     return .ok(p.count);
 }
 pub fn Result<reborrows::Sites,errors::Error> inspect_eval_i32(ref ir::Program p,usize deadline,ref mut usize fuel){
+    return inspect_eval_scalar(p,1,deadline,fuel);
+}
+pub fn Result<reborrows::Sites,errors::Error> inspect_eval_scalar(ref ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
     let statics::Sites sites=statics::empty();
     let value_ir::Sites values=value_ir::empty();
-    let reborrows::Sites loans=validate_values_metered(p,false,4,ref sites,ref values,2,false,deadline,fuel)?;
+    let reborrows::Sites loans=validate_values_metered(p,false,4,ref sites,ref values,if(tag==1){2}else{5},false,deadline,fuel)?;
     discard executable_calls_until(p,ref loans,deadline)?;
     return .ok(loans);
 }

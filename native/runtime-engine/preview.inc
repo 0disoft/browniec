@@ -66,7 +66,7 @@ typedef struct preview_child {
         struct {
             uint32_t input_kind;
             bool catalog_backed;
-            bool scalar_entry;
+            uint8_t scalar_entry;
             bc_slice capabilities;
             bc_slice module;
             bc_slice function;
@@ -79,8 +79,9 @@ typedef struct preview_run {
     uint64_t peak;
     uint64_t start;
     bool catalog_backed;
+    uint8_t scalar_entry;
     uint64_t request_id;
-    uintptr_t engine_request;
+    union { uintptr_t engine_request; int64_t scalar_result; };
     bc_event terminal;
 } preview_run;
 
@@ -332,7 +333,7 @@ static uint32_t validate_compile_sources(const bc_source *sources,size_t count,b
 
 static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_source *sources,size_t count,
                                  bc_slice catalog,bc_slice module,bc_slice function,bc_handle *out,
-                                 bc_diagnostic *diagnostic,bool scalar_entry){
+                                 bc_diagnostic *diagnostic,uint8_t scalar_entry){
     size_t index=SIZE_MAX,start=0,end=0;
     const bool has_entry=module.data && module.len && function.data && function.len;
     uint32_t status=out && has_entry?validate_compile_sources(sources,count,catalog):BC_BAD_ARGUMENT;
@@ -359,10 +360,11 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
     function=program->program.function;
     if(scalar_entry){
         const bc_slice source=sources[0].source_utf8;
-        __typeof__(P34(&owner->engine, source.data, source.len)) compiled=P34(&owner->engine, source.data, source.len);
+        __typeof__(P34(&owner->engine, source.data, source.len)) compiled=scalar_entry==BC_SCALAR_I64?
+            P55(&owner->engine,source.data,source.len):P34(&owner->engine,source.data,source.len);
         if(compiled.tag==FY_RESULT_OK){
             program->id=compiled.p_0;
-            program->program.scalar_entry=true;
+            program->program.scalar_entry=scalar_entry;
         }else{
             status=compiled.p_1.f_0;
             index=compiled.p_1.f_1.f_1.f_0;
@@ -473,7 +475,7 @@ static uint32_t preparation_status(void *cancel_event){
 }
 
 static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revision,uint64_t fuel,
-                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out,bool scalar_entry){
+                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out,uint8_t scalar_entry){
     bc_abi_registry_admission admission;
     uint32_t status=bc_abi_registry_enter(program,PROGRAM_HANDLE,engine,&admission);
     if(status!=BC_OK){return status;}
@@ -489,13 +491,15 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     if(revision==BC_ABI_REVISION){
         const bc_slice module=code->program.module,function=code->program.function;
         __typeof__(P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,false,
-                      module.data,module.len,function.data,function.len)) prepared=scalar_entry?
+                      module.data,module.len,function.data,function.len)) prepared=scalar_entry==BC_SCALAR_I64?
+            P56(&owner->engine,code->id,input.data,input.len,config.data,config.len):scalar_entry==BC_SCALAR_I32?
             P35(&owner->engine,code->id,input.data,input.len,config.data,config.len):
             P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,code->program.catalog_backed,
                 module.data,module.len,function.data,function.len);
         if(prepared.tag==FY_RESULT_OK){
             instance->child=(preview_child){.owner=owner,.id=prepared.p_0.f_0,.fuel=prepared.p_0.f_1};
             instance->catalog_backed=code->program.catalog_backed;
+            instance->scalar_entry=scalar_entry;
             instance->peak=prepared.p_0.f_2;
             instance->start=prepared.p_0.f_3;
         }else{status=prepared.p_1.f_0;failure=prepared.p_1.f_1.f_0.f_0;}
@@ -634,7 +638,8 @@ static bc_event revision_two_event(preview_run *run,preview_vm_event event){
             P13(&run->child.owner->engine,run->child.id);
         if(output.tag!=FY_RESULT_OK){preview_invariant();}
         result.kind=BC_DONE;
-        result.return_i32=(int32_t)event.f_1;
+        if(run->scalar_entry==BC_SCALAR_I64){run->scalar_result=event.f_1;}
+        else{result.return_i32=(int32_t)event.f_1;}
         result.payload=(bc_slice){output.p_0.f_0,output.p_0.f_1};
         break;
     }
@@ -671,13 +676,14 @@ static bc_event revision_two_event(preview_run *run,preview_vm_event event){
     return result;
 }
 
-static uint32_t BC_CALL owner_bc_step(bc_handle instance,uint32_t quantum,bc_event *out){
-    if(!out||out->struct_size!=sizeof(*out)||!quantum||quantum>4096){return BC_BAD_ARGUMENT;}
+static uint32_t step_instance_event(bc_handle instance,uint32_t quantum,bool wide,bc_event *out,int64_t *value){
+    if(!quantum||quantum>4096){return BC_BAD_ARGUMENT;}
     bc_abi_registry_admission admission;
     uint32_t status=bc_abi_registry_enter_instance(instance,&admission);
     if(status!=BC_OK){return status;}
     preview_run *run=(preview_run *)(uintptr_t)admission.object;
     if(run->child.owner->revision!=BC_ABI_REVISION){status=BC_INVALID_HANDLE;}
+    else if((run->scalar_entry==BC_SCALAR_I64)!=wide){status=BC_BAD_ARGUMENT;}
     else if(run->terminal.kind){*out=run->terminal;}
     else{
         __typeof__(P4(&run->child.owner->engine,run->child.id,quantum)) stepped=
@@ -685,8 +691,14 @@ static uint32_t BC_CALL owner_bc_step(bc_handle instance,uint32_t quantum,bc_eve
         if(stepped.tag!=FY_RESULT_OK){status=stepped.p_1.f_0;}
         else{*out=revision_two_event(run,stepped.p_0);}
     }
+    if(status==BC_OK && wide){*value=run->scalar_result;}
     leave_preview(&admission);
     return preview_status(status);
+}
+
+static uint32_t BC_CALL owner_bc_step(bc_handle instance,uint32_t quantum,bc_event *out){
+    if(!out||out->struct_size!=sizeof(*out)){return BC_BAD_ARGUMENT;}
+    return step_instance_event(instance,quantum,false,out,NULL);
 }
 
 static uint32_t BC_CALL owner_bc_preview_copy_output(bc_handle instance,uint8_t *destination,

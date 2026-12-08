@@ -300,6 +300,18 @@ fn Result<engine::ScalarPreparation,engine::Error> prepare_scalar_entry(ref mut 
     return engine::prepare_eval_i32(owner,program,bytes,options);
 }
 
+fn Result<usize,engine::Error> compile_scalar_i64(ref mut engine::Engine owner,ptr u8 source,usize length){
+    let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
+    return engine::compile_eval_i64(owner,data);
+}
+
+fn Result<engine::ScalarPreparation,engine::Error> prepare_scalar_i64(ref mut engine::Engine owner,usize program,
+    ptr u8 input,usize size,ptr u8 config,usize length){
+    let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref size,input,size)};
+    let ref u8[] options=unsafe{byte_slice::from_raw_parts(ref length,config,length)};
+    return engine::prepare_eval_i64(owner,program,data,options);
+}
+
 fn Result<usize,engine::Error> begin_scalar_session(ref engine::Engine owner,ptr u8 source,usize length){
     let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,source,length)};
     return engine::begin_staged_eval_i32(owner,data);
@@ -333,6 +345,8 @@ fn i32 main(){
     let ptr u8 source=unsafe{bc_embed_witness_source()};
     unsafe{bc_embed_binding(34)};discard compile_scalar_entry(ref mut owner,source,1);
     unsafe{bc_embed_binding(35)};discard prepare_scalar_entry(ref mut owner,1,source,1,source,1);
+    unsafe{bc_embed_binding(55)};discard compile_scalar_i64(ref mut owner,source,1);
+    unsafe{bc_embed_binding(56)};discard prepare_scalar_i64(ref mut owner,1,source,1,source,1);
     unsafe{bc_embed_binding(36)};discard begin_scalar_session(ref owner,source,1);
     unsafe{bc_embed_binding(37)};
     switch(index_scalar_session(ref mut owner,source,1,0)){

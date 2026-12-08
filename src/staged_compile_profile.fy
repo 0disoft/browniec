@@ -20,7 +20,10 @@ fn Result<usize,errors::Error> punctuation(ref u8[] source,ref mut lexer::State 
 }
 
 fn Result<usize,errors::Error> literal(ref u8[] source,ref mut lexer::State token){
-    if(token.kind!=1 || token.end-token.begin>10){return .err(errors::make(5,token.begin));}
+    return integer(source,token,10);
+}
+fn Result<usize,errors::Error> integer(ref u8[] source,ref mut lexer::State token,usize digits){
+    if(token.kind!=1 || token.end-token.begin>digits){return .err(errors::make(5,token.begin));}
     return lexer::next(source,token);
 }
 
@@ -127,14 +130,14 @@ fn Result<usize,errors::Error> qualified_call(ref u8[] source,ref mut lexer::Sta
     discard punctuation(source,token,40)?;
     if(scalar){
         if(token.kind==2){discard identifier(source,token)?;}
-        else{discard signed_literal(source,token)?;}
+        else{discard signed_literal(source,token,10)?;}
     }
     return punctuation(source,token,41);
 }
 
-fn Result<usize,errors::Error> signed_literal(ref u8[] source,ref mut lexer::State token){
+fn Result<usize,errors::Error> signed_literal(ref u8[] source,ref mut lexer::State token,usize digits){
     if(token.kind==45){discard punctuation(source,token,45)?;}
-    return literal(source,token);
+    return integer(source,token,digits);
 }
 
 // Revision 1 retains its single-return admission and diagnostic positions.
@@ -162,9 +165,9 @@ pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
 
 // Call modes: 0 disallows calls, 1 accepts byte-project nullary calls,
 // and 2 accepts scalar-project calls with one flat i32 operand.
-fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State token,bool input,u8 call){
+fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State token,bool input,u8 call,usize digits){
     if(token.kind!=2){
-        discard signed_literal(source,token)?;
+        discard signed_literal(source,token,digits)?;
         return .ok(false);
     }
     let bool index=input && lexer::equal(source[token.begin..token.end],b"data");
@@ -178,20 +181,20 @@ fn Result<bool,errors::Error> rule_atom(ref u8[] source,ref mut lexer::State tok
     return .ok(false);
 }
 
-fn Result<usize,errors::Error> rule_expression(ref u8[] source,ref mut lexer::State token,bool input,u8 allow_call){
-    let bool call=rule_atom(source,token,input,allow_call)?;
+fn Result<usize,errors::Error> rule_expression(ref u8[] source,ref mut lexer::State token,bool input,u8 allow_call,usize digits){
+    let bool call=rule_atom(source,token,input,allow_call,digits)?;
     let u8 op=token.kind;
     if(!call && (op==43 || op==45 || op==42 || op==47)){
         discard punctuation(source,token,op)?;
-        discard rule_atom(source,token,input,0)?;
+        discard rule_atom(source,token,input,0,digits)?;
     }
     return .ok(0);
 }
 
-fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State token,bool input,bool block,u8 call){
+fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State token,bool input,bool block,u8 call,usize digits){
     if(block){discard punctuation(source,token,123)?;}
     discard word(source,token,b"return")?;
-    discard rule_expression(source,token,input,call)?;
+    discard rule_expression(source,token,input,call,digits)?;
     discard punctuation(source,token,59)?;
     if(block){discard punctuation(source,token,125)?;}
     return .ok(0);
@@ -203,17 +206,23 @@ fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State 
 pub fn Result<bool,errors::Error> admit_rule_file(ref u8[] source){
     var lexer::State token=lexer::empty();
     let bool input=project_header(source,ref mut token,false)?;
-    discard rule_body(source,ref mut token,input,1)?;
+    discard rule_body(source,ref mut token,input,1,b"i32")?;
     return .ok(input);
 }
 
 pub fn Result<usize,errors::Error> admit_scalar_project_file(ref u8[] source){
     var lexer::State token=lexer::empty();
     discard project_header(source,ref mut token,true)?;
-    return rule_body(source,ref mut token,false,2);
+    return rule_body(source,ref mut token,false,2,b"i32");
 }
 
 pub fn Result<usize,errors::Error> admit_eval_i32(ref u8[] source){
+    return admit_eval(source,b"i32");
+}
+pub fn Result<usize,errors::Error> admit_eval_i64(ref u8[] source){
+    return admit_eval(source,b"i64");
+}
+fn Result<usize,errors::Error> admit_eval(ref u8[] source,ref u8[] kind){
     if(source.len>source_bytes()){return .err(errors::make(4,source_bytes()));}
     var lexer::State token=lexer::empty();
     discard lexer::next(source,ref mut token)?;
@@ -221,42 +230,43 @@ pub fn Result<usize,errors::Error> admit_eval_i32(ref u8[] source){
     discard word(source,ref mut token,b"main")?;
     discard punctuation(source,ref mut token,59)?;
     discard word(source,ref mut token,b"fn")?;
-    discard word(source,ref mut token,b"i32")?;
+    discard word(source,ref mut token,kind)?;
     discard word(source,ref mut token,b"evaluate")?;
     discard punctuation(source,ref mut token,40)?;
-    discard word(source,ref mut token,b"i32")?;
+    discard word(source,ref mut token,kind)?;
     discard identifier(source,ref mut token)?;
     discard punctuation(source,ref mut token,41)?;
     discard punctuation(source,ref mut token,123)?;
-    return rule_body(source,ref mut token,false,0);
+    return rule_body(source,ref mut token,false,0,kind);
 }
 
-fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State token,bool input,u8 call){
+fn Result<usize,errors::Error> rule_body(ref u8[] source,ref mut lexer::State token,bool input,u8 call,ref u8[] kind){
+    let usize digits=if(lexer::equal(kind,b"i64")){19}else{10};
     var usize locals=0;
     while(at_word(source,token,b"let")){
         if(locals==8){return .err(errors::make(5,token.begin));}
         discard word(source,token,b"let")?;
-        discard word(source,token,b"i32")?;
+        discard word(source,token,kind)?;
         discard identifier(source,token)?;
         discard punctuation(source,token,61)?;
-        discard rule_expression(source,token,input,0)?;
+        discard rule_expression(source,token,input,0,digits)?;
         discard punctuation(source,token,59)?;
         locals+=1;
     }
     if(at_word(source,token,b"if")){
         discard word(source,token,b"if")?;
         discard punctuation(source,token,40)?;
-        discard rule_atom(source,token,input,0)?;
+        discard rule_atom(source,token,input,0,digits)?;
         let u8 op=token.kind;
         if(op!=60 && op!=62 && (op<128 || op>131)){return .err(errors::make(5,token.begin));}
         discard punctuation(source,token,op)?;
-        discard rule_atom(source,token,input,0)?;
+        discard rule_atom(source,token,input,0,digits)?;
         discard punctuation(source,token,41)?;
-        discard rule_return(source,token,input,true,call)?;
+        discard rule_return(source,token,input,true,call,digits)?;
         discard word(source,token,b"else")?;
-        discard rule_return(source,token,input,true,call)?;
+        discard rule_return(source,token,input,true,call,digits)?;
     }else{
-        discard rule_return(source,token,input,false,call)?;
+        discard rule_return(source,token,input,false,call,digits)?;
     }
     discard punctuation(source,token,125)?;
     if(token.kind!=0){return .err(errors::make(5,token.begin));}

@@ -1193,19 +1193,30 @@ pub fn Result<usize,Error> publish_staged_eval_i32(ref mut Engine e,ref value_ir
 
 // Admit the CLI's independently verified scalar entry as an Engine-owned Program.
 pub fn Result<usize,Error> compile_eval_i32(ref mut Engine e,ref u8[] source){
+    return compile_eval_scalar(e,source,1);
+}
+pub fn Result<usize,Error> compile_eval_i64(ref mut Engine e,ref u8[] source){
+    return compile_eval_scalar(e,source,9);
+}
+fn Result<usize,Error> compile_eval_scalar(ref mut Engine e,ref u8[] source,u8 tag){
     discard admit_value_source(e,source)?;
     let usize deadline=value_compile_deadline(e,0)?;
     discard configured_compile_limits(e)?;
     discard admit_eval_work(e)?;
     var usize fuel=value_compile_fuel(e,source,deadline)?;
+    if(tag==9){
+        switch(staged_profile::admit_eval_i64(source)){
+            case .ok(_):{}case .err(failure):{return .err(scalar_compile_error(failure,source.len));}
+        };
+    }
     var value_ir::Program unit=empty_eval_unit();
-    switch(compiler::lower_eval_i32(source,ref mut unit.body,deadline,ref mut fuel)){
+    switch(compiler::lower_eval_scalar(source,ref mut unit.body,tag,deadline,ref mut fuel)){
         case .ok(_):{}
         case .err(e):{return .err(scalar_compile_error(e,source.len));}
     };
     discard check_value_image(e,ref unit,deadline,ref mut fuel)?;
     let usize publication=preflight_value_publication(e,deadline)?;
-    let value_programs::Program retained=switch(value_programs::retain_eval_i32(ref unit,deadline,publication,ref mut fuel)){
+    let value_programs::Program retained=switch(value_programs::retain_eval_scalar(ref unit,tag,deadline,publication,ref mut fuel)){
         case .ok(v):{v}case .err(e):{return .err(scalar_compile_error(e.code,source.len));}
     };
     return publish_eval_i32(e,retained,deadline,source.len);
@@ -1759,9 +1770,15 @@ pub fn Result<ScalarPreparation,Error> prepare_host_preview(ref mut Engine e,usi
     return preview_host_prepared(e,id,limits);
 }
 pub fn Result<ScalarPreparation,Error> prepare_eval_i32(ref mut Engine e,usize program,ref u8[] input,ref u8[] configuration){
+    return prepare_eval_scalar(e,program,input,configuration,2);
+}
+pub fn Result<ScalarPreparation,Error> prepare_eval_i64(ref mut Engine e,usize program,ref u8[] input,ref u8[] configuration){
+    return prepare_eval_scalar(e,program,input,configuration,3);
+}
+fn Result<ScalarPreparation,Error> prepare_eval_scalar(ref mut Engine e,usize program,ref u8[] input,ref u8[] configuration,usize selection){
     let run_config::RunConfig run=parse_scalar_run(e,configuration)?;
     let policy_limits::RunLimits limits=run_config::run_limits(ref run);
-    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,ref run as ptr void,input as ptr u8,input.len,2)};
+    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,ref run as ptr void,input as ptr u8,input.len,selection)};
     let usize id=result(e,status)?;
     return prepared_value(e,id,limits);
 }
@@ -3987,7 +4004,7 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     ref mut vec::Vec<Output> owners,ref policy::Policy ceiling,ref run_config::RunConfig run,
     usize code,usize selected,ref u8[] input){
     if(!run_config::narrowed_to(run,ceiling) || run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
-    if(selected>2 || (selected==0 && input.len!=0) || (selected==2 && input.len!=4)){return failed(m,1);}
+    if(selected>3 || (selected==0 && input.len!=0) || (selected==2 && input.len!=4) || (selected==3 && input.len!=8)){return failed(m,1);}
     let usize pi=switch(program_index(programs,code,true)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let ref Program program=vec::at<Program>(programs,pi);
     if(program_variants(program)!=1){return contain_execution_fault(m,programs,instances,owners);}
@@ -3996,8 +4013,9 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     let ref u8[] function=if(binding.function_len==0){b"main"}else{ref binding.function[..binding.function_len]};
     if(!bytes::equal(scope,run_config::module_name(run)) || !bytes::equal(function,run_config::function_name(run))){return failed(m,5);}
     let bool has_input=selected==1;
-    let bool scalar=selected==2;
-    if(!value_programs::present(ref program.values) || value_programs::scalar_entry(ref program.values)!=scalar ||
+    let u8 kind=if(selected==2){1}else if(selected==3){9}else{0};
+    let bool scalar=kind!=0;
+    if(!value_programs::present(ref program.values) || value_programs::scalar_kind(ref program.values)!=kind ||
         value_programs::accepts_input(ref program.values)!=has_input){return failed(m,1);}
     let policy_limits::RunLimits run_limits=run_config::run_limits(run);
     // These fixed pools have no runtime-selected table caps.

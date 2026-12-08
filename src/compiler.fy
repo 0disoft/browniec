@@ -4931,9 +4931,13 @@ pub fn Result<ir::Program,errors::Error> compile_eval_i32(ref u8[] source){
     return .ok(p);
 }
 pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Program p,usize deadline,ref mut usize fuel){
+    return lower_eval_scalar(source,p,1,deadline,fuel);
+}
+
+pub fn Result<usize,errors::Error> lower_eval_scalar(ref u8[] source,ref mut ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
     if(source.len>4096){return .err(errors::make(4,4096));}
     let ref str valid=switch(text::validate_utf8(source)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
-    var functions::Table signatures=signature_scan::scan_eval_metered(source,deadline,fuel)?;
+    var functions::Table signatures=signature_scan::scan_eval_scalar(source,tag,deadline,fuel)?;
     let literal_collection::Index literals=literal_collection::empty();
     var usize active=16;
     discard prepare_lowering(source,false,false,false,ref literals,ref mut signatures,p,0,deadline)?;

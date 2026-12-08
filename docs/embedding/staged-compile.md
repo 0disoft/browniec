@@ -176,6 +176,24 @@ token and releases its reservations. Existing Instances can run between
 steps. Use `bc_scalar_entry_api::entry_info` and `instance_create` with the
 new Program, and use the ordinary ABI 2 functions to step Instances or
 release the Program. The synchronous scalar `compile` retains its grammar.
+## Single-source `i64` rules
+
+Discover `bc_get_scalar_i64_entry_api_v1` in `brownie_scalar_entry.h`.
+The opt-in table compiles `module main; fn i64 evaluate(i64 x) { ... }`,
+takes a signed `int64_t` argument, and returns a signed `int64_t` in a
+`bc_scalar_i64_event` on completion. The grammar admits up to eight
+immutable `i64` locals, flat checked arithmetic and a return or flat
+comparison with terminal returns. Decimal literals cover the signed
+64-bit range. The maximum source size is 4,096 bytes. The named run
+configuration must declare no capabilities.
+
+Use the new table for entry information, instance creation and stepping.
+An i32/i64 table or step mismatch returns `BC_BAD_ARGUMENT` without
+advancing the instance. ABI 2 cancel, instance destruction and Program
+release still apply. Terminal events replay with their original value,
+diagnostic and Fuel counters. The ordinary `bc_event` layout and the i32
+entry table continue to use a 32-bit return value.
+
 ## Scalar projects
 
 Use `bc_get_scalar_project_compile_session_api_v1` from
