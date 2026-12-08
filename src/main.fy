@@ -54,9 +54,8 @@ fn i32 main() {
     };
     let ref u8[] command_view = ref command;
     let bool windows=unsafe{bc_cli_windows_features()}!=0;
-    if(lexer::equal(command_view[..command_length],b"check-session")){
-        if(argc!=4 || !projects::selected(2)){return fail(.Text,false,10);}
-        return check_session::execute();
+    if(lexer::equal(command_view[..command_length],check_session::command_name())){
+        return check_session::cli(argc,1,false,windows);
     }
     if(lexer::equal(command_view[..command_length],b"worker")){
         if(argc!=2 || !windows){return 4;}
@@ -104,6 +103,7 @@ fn i32 main() {
     if(lexer::equal(command_view[..command_length],b"host-fixture")){return host_fixture::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"inspect")){
         if(route_report::requested(2,b"--route") && route_report::requested(3,b"--")){
+            if(route_report::requested(4,check_session::command_name())){return check_session::cli(argc,4,true,windows);}
             if(route_report::requested(4,b"console")){return hosts::console_command(argc,4,true,windows);}
             return source_command(argc,4,true,windows);
         }
@@ -287,7 +287,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
 @effects(console)
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
-    if(!io::write("browniec check-session --project FILE\n").is_ok){return 7;}
+    if(!check_session::usage()){return 7;}
     if(!io::write("browniec inspect --route -- COMMAND [ARGUMENTS ...]\n").is_ok){return 7;}
     if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_project_replay && !io::write("browniec run --project FILE --isolation-profile configured-project-replay --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}

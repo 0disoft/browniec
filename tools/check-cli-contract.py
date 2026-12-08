@@ -1867,6 +1867,7 @@ def check_route_preflight(exe, folder):
         (['check', missing], 'check', 'source', None, None, 1, 4096),
         (['check', missing, '--entry-input'], 'check', 'source-input', None, None, 1, 4096),
         (['check', *project], 'check', 'project', 'ordinary', None, 16, 4096),
+        (['check-session', *project], 'check-session', 'check-session', 'ordinary', None, 16, 4096),
         (['check', *project, '--project-32'], 'check', 'project', 'expanded', None, 32, 4096),
         (['run', *project, '--project-16k', '--stdin', '--json-v2'],
          'run', 'project', 'trusted-16k', None, 16, 16384),
@@ -1899,6 +1900,10 @@ def check_route_preflight(exe, folder):
         (['run', missing, '--fuel', '-1'], 2, 'invalid_fuel', 3),
         (['check', missing, '--unknown'], 2, 'invalid_or_conflicting_option', 2),
         (['check', '--project'], 2, 'missing_source', 2),
+        (['check-session'], 2, 'missing_source', 1),
+        (['check-session', missing], 2, 'invalid_or_conflicting_option', 1),
+        (['check-session', '--project'], 2, 'missing_source', 2),
+        (['check-session', *project, '--json'], 2, 'invalid_or_conflicting_option', 3),
         (['eval-i32', missing, '2147483648'], 2, 'invalid_i32', 2),
         (['console', 'run', *project, '--timeout-ms', '0'], 2, 'invalid_timeout', 5),
         (['run', *project, '--isolated', '--input', missing], 4, 'unavailable_on_platform', None),
@@ -1908,6 +1913,18 @@ def check_route_preflight(exe, folder):
         assert inspect(args, status) == {
             **header, 'status': 'rejected', 'error': {'kind': kind, 'reason': reason, 'argument': argument},
         }, args
+
+    with subprocess.Popen([exe, 'inspect', '--route', '--', 'check-session', *project],
+                          cwd=folder, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as probe:
+        try:
+            # Keep stdin open and empty until preflight exits.
+            assert probe.wait(timeout=15) == 0
+            assert json.loads(probe.stdout.read()) == inspect(['check-session', *project])
+            assert probe.stderr.read() == b''
+        finally:
+            if probe.poll() is None:
+                probe.kill()
 
     old_error = check_json(exe, rejections[-1][0], 4, version=2)
     assert old_error == {'kind': 'unavailable', 'location': {'kind': 'none'}}, old_error

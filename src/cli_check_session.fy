@@ -1,18 +1,52 @@
 module cli_check_session;
 
 import cli_project as project;
+import cli_route_report as report;
 import cli_routes as routes;
 import errors as errors;
 import json_tokens as json;
 import render as render;
 import source_snapshot as sources;
 import std::bytes as bytes;
+import std::io as io;
 import std::process as process;
 import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_check_session_open();
 unsafe extern C fn u32 bc_cli_check_session_read(ptr mut u8 data,usize capacity,ptr mut usize length);
 unsafe extern C fn u32 bc_cli_check_session_write(ptr u8 data,usize length);
+
+pub fn ref u8[] command_name(){return b"check-session";}
+
+struct ArgumentError { routes::Rejection reason; usize argument; }
+fn Result<usize,ArgumentError> arguments(usize argc,usize first){
+    if(argc<=first+1){return .err(ArgumentError{.reason=.MissingSource,.argument=1});}
+    if(!project::selected(first+1)){return .err(ArgumentError{.reason=.Flag,.argument=1});}
+    if(argc<=first+2){return .err(ArgumentError{.reason=.MissingSource,.argument=2});}
+    if(argc>first+3){return .err(ArgumentError{.reason=.Flag,.argument=3});}
+    return .ok(first+2);
+}
+
+@effects(console,filesystem)
+pub fn i32 cli(usize argc,usize first,bool explain,bool windows){
+    let usize path=switch(arguments(argc,first)){
+        case .ok(v):{v}
+        case .err(e):{
+            return if(explain){report::reject(windows,e.reason,e.argument)}
+                else{render::selected_outcome(.Text,false,true,0,errors::absent(10,0),0)};
+        }
+    };
+    if(explain){
+        var routes::Request selected=routes::request();selected.project=true;
+        return report::approve_named(windows,command_name(),command_name(),ref selected);
+    }
+    return execute(path);
+}
+
+@effects(console)
+pub fn bool usage(){
+    return io::write("browniec check-session --project FILE\n").is_ok;
+}
 
 struct Request { u8 profile; bool entry_input; }
 resource Cached { Request request; project::ProjectInput input; project::Check result; cleanup {} }
@@ -33,9 +67,9 @@ fn Result<Request,json::Error> request(ref u8[] source){
             if(bytes::equal(ref name[..size],b"profile") && !have_profile){
                 var u8[16] value=[0;16];
                 let usize n=json::decode(source,s,ref mut value)?;
-                if(bytes::equal(ref value[..n],b"expanded")){out.profile=1;}
-                else if(bytes::equal(ref value[..n],b"trusted-16k")){out.profile=2;}
-                else if(!bytes::equal(ref value[..n],b"ordinary")){return .err(invalid(s));}
+                if(bytes::equal(ref value[..n],routes::profile_name(.Expanded))){out.profile=1;}
+                else if(bytes::equal(ref value[..n],routes::profile_name(.Trusted16k))){out.profile=2;}
+                else if(!bytes::equal(ref value[..n],routes::profile_name(.Ordinary))){return .err(invalid(s));}
                 have_profile=true;
             }else if(bytes::equal(ref name[..size],b"entry_input") && !have_input && (s.kind==3 || s.kind==4)){
                 out.entry_input=s.kind==3;have_input=true;
@@ -97,9 +131,9 @@ fn bool process_request(Request selected,ref u8[] path,ref mut vec::Vec<Cached> 
 }
 
 @effects(console,filesystem)
-pub fn i32 execute(){
+fn i32 execute(usize path_argument){
     var u8[3072] path=[0;3072];
-    let usize size=switch(process::arg(3,ref mut path)){case .ok(n):{n}case .err(_):{return 2;}};
+    let usize size=switch(process::arg(path_argument,ref mut path)){case .ok(n):{n}case .err(_):{return 2;}};
     if(unsafe{bc_cli_check_session_open()}==0){return 7;}
     var vec::Vec<Cached> cached=vec::empty<Cached>();
     var u8[256] line=[0;256];

@@ -9,7 +9,7 @@ import std::process as process;
 import std::text as text;
 
 pub fn bool requested(usize argument,ref u8[] option){
-    var u8[12] raw=[0;12];
+    var u8[16] raw=[0;16];
     let usize size=switch(process::arg(argument,ref mut raw)){
         case .ok(v):{v}case .err(_):{return false;}
     };
@@ -68,6 +68,11 @@ fn Result<usize,bytes::BufferError> append_profile(ref mut bytes::Buffer out,ref
 
 @effects(console)
 pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes::Request request){
+    return approve_named(windows,command,name(route),request);
+}
+
+@effects(console)
+pub fn i32 approve_named(bool windows,ref u8[] command,ref u8[] route,ref routes::Request request){
     let routes::SourceLimits limits=routes::source_limits(request);
     let ref u8[] scope=if(request.project){b"project"}else{b"source"};
     let ref u8[] isolation=routes::isolation_name(if(request.replay_isolation){.ProjectReplay}
@@ -77,7 +82,7 @@ pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes:
         !bytes::append(ref mut out,b"\",\"status\":\"accepted\",\"command\":\"").is_ok ||
         !bytes::append(ref mut out,command).is_ok ||
         !bytes::append(ref mut out,b"\",\"route\":\"").is_ok ||
-        !bytes::append(ref mut out,name(route)).is_ok ||
+        !bytes::append(ref mut out,route).is_ok ||
         !bytes::append(ref mut out,b"\",\"source_kind\":\"").is_ok ||
         !bytes::append(ref mut out,scope).is_ok ||
         !bytes::append(ref mut out,b"\",\"isolation_profile\":").is_ok ||

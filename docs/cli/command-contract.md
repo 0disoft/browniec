@@ -296,6 +296,10 @@ for output bounds, fields, source limits and verified Windows cases.
 flushes one JSON response to stdout per request. EOF ends the session successfully.
 Run this command with trusted local projects and inputs. The manifest path is
 fixed at startup and all members are acquired using the ordinary project loader.
+`browniec inspect --route -- check-session --project FILE` validates the
+invocation without opening the project or reading stdin. It reports the
+`check-session` route and the limits of the default request profile. Each
+session request can still select another supported profile.
 
 Each line is an object of at most 256 bytes before the line ending. `{}`
 selects the ordinary profile. Optional `profile` values are `"ordinary"`,
