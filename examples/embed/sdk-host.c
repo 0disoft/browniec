@@ -178,23 +178,29 @@ cleanup:
 }
 
 typedef uint32_t (BC_CALL *compile_query)(uint32_t, uint32_t, bc_compile_session_api *);
-static compile_query find_compile_query(void) {
+typedef uint32_t (BC_CALL *project_compile_query)(uint32_t, uint32_t, bc_project_compile_session_api *);
+typedef uint32_t (BC_CALL *compile_step)(bc_handle, uint64_t, bc_compile_progress *, bc_diagnostic *);
+#ifdef _WIN32
+static FARPROC find_session_api(const char *name) {
+#else
+static void *find_session_api(const char *name) {
+#endif
 #ifdef _WIN32
     HMODULE library;
     if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                             (LPCWSTR)bc_engine_create, &library)) return NULL;
-    return (compile_query)GetProcAddress(library, "bc_get_compile_session_api_v1");
+    return GetProcAddress(library, name);
 #else
-    return (compile_query)dlsym(RTLD_DEFAULT, "bc_get_compile_session_api_v1");
+    return dlsym(RTLD_DEFAULT, name);
 #endif
 }
 
-static int drain_compile(const bc_compile_session_api *api, bc_handle engine, uint64_t *job,
-                         bc_handle *candidate, bc_diagnostic *diagnostic) {
+static int drain_compile(compile_step step, bc_handle engine, uint64_t *job,
+                         bc_handle *candidate, bc_diagnostic *diagnostic, unsigned max_steps) {
     bc_compile_progress progress = {.struct_size = sizeof(progress)};
-    for (unsigned i = 0; i < 8192; ++i) {
+    for (unsigned i = 0; i < max_steps; ++i) {
         uint64_t previous = progress.batches;
-        uint32_t status = api->step(engine, *job, &progress, diagnostic);
+        uint32_t status = step(engine, *job, &progress, diagnostic);
         if (progress.kind == BC_COMPILE_FAILED) *job = 0;
         if (!report(status, "compile step", diagnostic)) return 0;
         if (progress.batches < previous || progress.batches - previous > 1) return 0;
@@ -209,7 +215,7 @@ static int drain_compile(const bc_compile_session_api *api, bc_handle engine, ui
 }
 
 static int staged_replace(const char *policy_path, const char *run_path) {
-    const compile_query query = find_compile_query();
+    const compile_query query = (compile_query)find_session_api("bc_get_compile_session_api_v1");
     bc_compile_session_api api = {0};
     if (!query || query(BC_COMPILE_SESSION_REVISION, sizeof(api), &api) != BC_OK) {
         return replace_rule(policy_path, run_path);
@@ -255,7 +261,7 @@ static int staged_replace(const char *policy_path, const char *run_path) {
     bc_event old_step = {.struct_size = sizeof(old_step)};
     if (!report(bc_step(old_request, 1, &old_step), "step old request during compilation", NULL) ||
         old_step.kind != BC_YIELD ||
-        !drain_compile(&api, engine, &job, &candidate, &diagnostic) ||
+        !drain_compile(api.step, engine, &job, &candidate, &diagnostic, 8192) ||
         !report(bc_program_release(engine, active), "release retired Program", NULL)) goto cleanup;
     active = 0;
     if (!report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &new_request, &diagnostic),
@@ -274,11 +280,111 @@ cleanup:
     return passed;
 }
 
+static int staged_project(const char *policy_path, const char *run_path) {
+    const project_compile_query query =
+        (project_compile_query)find_session_api("bc_get_project_compile_session_api_v1");
+    bc_project_compile_session_api api = {0};
+    if (!query || query(BC_PROJECT_COMPILE_SESSION_REVISION, sizeof(api), &api) != BC_OK ||
+        api.struct_size != sizeof(api) || api.revision != BC_PROJECT_COMPILE_SESSION_REVISION ||
+        api.max_source_bytes != 16384 || api.max_source_files != 16 || api.max_file_bytes != 4096 ||
+        api.reserved || !api.begin || !api.step || !api.cancel ||
+        query(2, sizeof(api), NULL) != BC_ABI_MISMATCH ||
+        query(api.revision, sizeof(api)-1, NULL) != BC_ABI_MISMATCH) return 0;
+
+    uint8_t policy_bytes[4096], run_bytes[4096];
+    const bc_slice policy = read_fixture(policy_path, policy_bytes, sizeof(policy_bytes));
+    const bc_slice run = read_fixture(run_path, run_bytes, sizeof(run_bytes));
+    const bc_slice old_source = TEXT("module main;pub fn i32 main(){return 77;}");
+    const bc_slice module = TEXT("app"), function = TEXT("solve");
+    const uint8_t one = 1;
+    const unsigned max_steps = 16384;
+    char names[16][8];
+    uint8_t text[16][4096];
+    bc_source rows[16];
+    memset(text, ' ', sizeof(text));
+    for (unsigned i = 0; i < 16; ++i) {
+        if (i == 0) {
+            memcpy(names[i], "app", sizeof("app"));
+        } else {
+            const int named = snprintf(names[i], sizeof(names[i]), "lib%u", i);
+            if (named <= 0 || (size_t)named >= sizeof(names[i])) return 0;
+        }
+        char code[128];
+        const int length = i == 0
+            ? snprintf(code, sizeof(code),
+                "module app;import lib1 as rule;pub fn i32 solve(ref u8[] data){return rule::value();}")
+            : snprintf(code, sizeof(code), "module %s;pub fn i32 value(){return 88;}", names[i]);
+        if (length <= 0 || (size_t)length >= sizeof(code)) return 0;
+        memcpy(text[i], code, (size_t)length);
+        const size_t bytes = i == 0 ? 4096 : i <= 12 ? 768 : 1024;
+        rows[i] = (bc_source){{(const uint8_t *)names[i], strlen(names[i])},{text[i],bytes}};
+    }
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_handle engine = 0, active = 0, candidate = 0, request = 0;
+    uint64_t job = 0;
+    int passed = 0;
+    if (!report(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "create project engine", &diagnostic) ||
+        !report(load_rule(engine, old_source, &active), "load original rule", NULL)) goto cleanup;
+    rows[15].source_utf8.len++;
+    if (!expect_status(api.begin(engine, rows, 16, module, function, &job, &diagnostic), BC_RESOURCE_LIMIT,
+                       "reject 16385 project bytes") ||
+        !expect_status(api.begin(engine, rows, 17, module, function, &job, &diagnostic), BC_RESOURCE_LIMIT,
+                       "reject 17 sources") || job) goto cleanup;
+    rows[15].source_utf8.len--;
+    bc_source too_long = rows[0];
+    too_long.source_utf8.len = 4097;
+    if (!expect_status(api.begin(engine, &too_long, 1, module, function, &job, &diagnostic), BC_RESOURCE_LIMIT,
+                       "reject 4097 bytes in one file") || job) goto cleanup;
+    const bc_source saved = rows[15];
+    rows[15].source_utf8 = TEXT("module lib15;pub fn i32 value(){return 8+8;}");
+    if (!expect_status(api.begin(engine, rows, 16, module, function, &job, &diagnostic), BC_POLICY_ERROR,
+                       "reject wider project syntax") || job || diagnostic.source_index != 15) goto cleanup;
+    rows[15] = saved;
+    const bc_source valid_helper = rows[1];
+    rows[1].source_utf8 = TEXT("module lib1;pub fn i32 value(){return 2147483648;}");
+    if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "begin range-error candidate", &diagnostic))
+        goto cleanup;
+    for (unsigned i = 0; i < max_steps && job; ++i) {
+        const uint32_t status = api.step(engine, job, &progress, &diagnostic);
+        if (progress.kind == BC_COMPILE_FAILED) {
+            job = 0;
+            if (status != BC_COMPILE_ERROR || progress.program || diagnostic.source_index != 1 ||
+                !diagnostic.byte_start || diagnostic.byte_end <= diagnostic.byte_start) goto cleanup;
+        } else if (status != BC_OK || progress.kind != BC_COMPILE_PENDING || progress.program) {
+            goto cleanup;
+        }
+    }
+    if (job) goto cleanup;
+    rows[1] = valid_helper;
+    if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "begin project candidate", &diagnostic) ||
+        !report(api.step(engine, job, &progress, &diagnostic), "first project step", &diagnostic) ||
+        progress.kind != BC_COMPILE_PENDING || progress.program ||
+        !report(api.cancel(engine, job), "cancel project candidate", NULL)) goto cleanup;
+    job = 0;
+    if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "stage replacement project", &diagnostic))
+        goto cleanup;
+    memset(text, 0, sizeof(text));
+    if (!drain_compile(api.step, engine, &job, &candidate, &diagnostic, max_steps) ||
+        !report(bc_instance_create(engine, candidate, (bc_slice){&one,1}, run, &request, &diagnostic),
+                "run project entry", &diagnostic) || !drive_rule(request, BC_DONE, 88)) goto cleanup;
+    passed = 1;
+cleanup:
+    if (job) passed &= report(api.cancel(engine, job), "cancel remaining project job", NULL);
+    if (request) passed &= report(bc_instance_destroy(request), "destroy project request", NULL);
+    if (candidate) passed &= report(bc_program_release(engine, candidate), "release project candidate", NULL);
+    if (active) passed &= report(bc_program_release(engine, active), "release original rule", NULL);
+    if (engine) passed &= report(bc_engine_destroy(engine), "destroy project engine", NULL);
+    if (passed) puts("PASS staged project: 16 sources and 16384 bytes, cancellation, snapshot and cross-module result 88");
+    return passed;
+}
+
 int main(int argc, char **argv) {
     const int replace = argc == 4 && !strcmp(argv[1], "replace");
     const int staged = argc == 4 && !strcmp(argv[1], "staged");
-    if (!replace && !staged && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
-        fputs("usage: sdk-host bytes|host or sdk-host replace|staged POLICY RUN\n", stderr);
+    const int project = argc == 4 && !strcmp(argv[1], "staged-project");
+    if (!replace && !staged && !project && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
+        fputs("usage: sdk-host bytes|host or sdk-host replace|staged|staged-project POLICY RUN\n", stderr);
         return EXIT_FAILURE;
     }
     bc_abi_info abi = {0};
@@ -289,6 +395,7 @@ int main(int argc, char **argv) {
         abi.entry_info_size != sizeof(bc_entry_info)) return EXIT_FAILURE;
     if (replace) return replace_rule(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     if (staged) return staged_replace(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (project) return staged_project(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     const int host = !strcmp(argv[1], "host");
     uint8_t policy_bytes[4096], run_bytes[4096];
     const bc_slice policy = read_fixture(host ? "examples/policy-host.json" : "examples/policy-output.json",

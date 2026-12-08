@@ -140,6 +140,7 @@ fn Result<usize,Error> validate(ref Builder b,ref u8[] data,usize files,usize li
 fn ref Builder sources(ref Snapshot p){return ref p.sources;}
 pub fn usize count(ref Snapshot p){return sources(p).count;}
 pub fn usize snapshot_bytes(ref Snapshot p){return sources(p).used;}
+pub fn usize wide_capacity(ref Snapshot p){return bytes::capacity(ref p.wide);}
 // Contiguous original source bytes, sealed in the same order as whole().
 pub fn ref u8[] payload(ref Snapshot p){
     let ref Builder b=sources(p);

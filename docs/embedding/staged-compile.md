@@ -42,3 +42,34 @@ admits up to 4,096 logical metadata units per dispatch and uses separate
 bounded copy and initialization chunks. Eligibility excludes arbitrary
 synchronous child lowering. Allocator latency and scheduling remain
 platform-specific.
+
+## Multi-file byte-entry projects
+
+Use the separate `bc_get_project_compile_session_api_v1` query to opt into
+the trusted project profile. The table has the same step and cancel contracts.
+Pass an array of `bc_source` rows and the module and function names of the
+entry to `begin`. Names are copied along with the UTF-8 sources. Diagnostics
+use the original row index and byte offsets. The C API opens no files.
+
+The profile accepts up to 16 module files, 16,384 source bytes in total, and
+4,096 bytes per file, further limited by the owning Engine policy. The
+selected entry takes `ref u8[] data` and returns `i32`. Each file has one
+public i32 function, with either no parameters or the same byte parameter,
+and at most one qualified guest import written `import NAME as ALIAS;`.
+Its single return can be a signed decimal of at most ten digits,
+`data[DECIMAL] as i32` with the byte parameter, or `ALIAS::FUNCTION()`
+calling a zero-argument helper. The usual module binding rules still apply.
+
+The syntax gate excludes aggregate, host and nested operand lowering.
+Source copying, syntax admission and indexing are bounded by the file and
+byte ceilings during `begin`. Subsequent calls run the staged Engine with
+the same metadata quantum as the single-source profile.
+
+The SDK fixture exercises the full 16-file, 16,384-byte limit, rejects one
+extra file or byte, cancels a candidate, reuses the input buffers and runs
+a published project that calls across a module boundary.
+
+The compiler still applies the Engine policy's Fuel and deadline. The padded
+16 KiB example uses `100_000_000` compile Fuel to exercise the size limit.
+After proof succeeds, the Program takes ownership of the retained source
+buffer. Cancellation or compile failure releases it with the candidate.

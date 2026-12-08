@@ -14,6 +14,7 @@ import runtime_policy as policies;
 import host_catalog as catalog;
 import host_exchange as host;
 import staged_compile_profile as staged_profile;
+import std::bytes as bytes;
 
 unsafe extern C fn void bc_embed_binding(u32 id);
 unsafe extern C fn ptr u8 bc_embed_witness_source();
@@ -210,6 +211,50 @@ fn Result<usize,engine::Error> begin_staged(ref mut engine::Engine owner,ptr voi
     return engine::begin_preview_staged(owner,snapshot,images::metadata_charge()+images::byte_limit());
 }
 
+fn Result<sources::Snapshot,engine::Error> staged_project_snapshot(ref engine::Engine owner,ptr void rows,usize count,usize total){
+    if(count>engine::source_module_limit(owner)){return .err(failed(8));}
+    var sources::Builder builder=switch(sources::wide_builder(sources::name_limit())){
+        case .ok(v):{v}case .err(_):{return .err(failed(7));}
+    };
+    var bytes::Buffer payload=switch(bytes::with_capacity(total)){
+        case .ok(v):{v}case .err(_):{return .err(failed(6));}
+    };
+    var usize row=0;
+    while(row<count){
+        let usize length=unsafe{bc_embed_source_size(rows,row,0)};
+        let usize name_length=unsafe{bc_embed_source_size(rows,row,1)};
+        let ref u8[] data=unsafe{byte_slice::from_raw_parts(ref length,bc_embed_source_data(rows,row,0),length)};
+        let ref u8[] name=unsafe{byte_slice::from_raw_parts(ref name_length,bc_embed_source_data(rows,row,1),name_length)};
+        if(!bytes::append(ref mut payload,data).is_ok){return .err(failed(6));}
+        switch(sources::record_wide(ref mut builder,ref payload,name,length)){
+            case .ok(_):{}
+            case .err(reason):{
+                let sources::Span at=sources::Span{.source=row,.start=0,.end=0};
+                return .err(switch(reason){
+                    case .Limit:{failed(8)}
+                    case .Duplicate:{binding_failure(modules::Error{.kind=.Duplicate,.at=at})}
+                    case .Utf8:{binding_failure(modules::Error{.kind=.Lexical,.at=at})}
+                    case .Name:{failed(1)}
+                    case .State:{failed(7)}
+                    case .Bounds:{failed(7)}
+                });
+            }
+        };
+        row+=1;
+    }
+    return switch(sources::freeze_wide(ref builder,payload)){
+        case .ok(v):{.ok(v)}case .err(_):{.err(failed(7))}
+    };
+}
+
+fn Result<usize,engine::Error> begin_staged_project(ref mut engine::Engine owner,ptr void rows,usize count,usize total,
+    ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
+    let sources::Snapshot snapshot=staged_project_snapshot(owner,rows,count,total)?;
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+    return engine::begin_preview_staged_project(owner,snapshot,module_name,function_name,images::metadata_charge()+images::byte_limit());
+}
+
 struct StagedProgress { bool terminal; usize batches; usize program; engine::Error failure; }
 fn Result<StagedProgress,engine::Error> step_staged(ref mut engine::Engine owner,usize job){
     let engine::CompileStatus progress=engine::step_compile(owner,job)?;
@@ -259,5 +304,7 @@ fn i32 main(){
     unsafe{bc_embed_binding(23)};discard cancel_staged(ref mut owner,1);
     unsafe{bc_embed_binding(24)};discard engine::preview_entry(ref owner,1);
     unsafe{bc_embed_binding(25)};discard staged_profile::source_bytes();
+    unsafe{bc_embed_binding(26)};discard begin_staged_project(ref mut owner,null,1,1,source,1,source,1);
+    unsafe{bc_embed_binding(27)};discard sources::wide_limit();
     return 0;
 }

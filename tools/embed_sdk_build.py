@@ -34,7 +34,7 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
 def preview_bindings(source: str) -> str:
     markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
                          r'goto (fy_b_\d+);\s*\2:\n(?:    [^\n]+\n)*?    [^\n]*\b(fy_fn_\d+)\(', source)
-    if [int(number) for number, _, _ in markers] != list(range(1, 26)):
+    if [int(number) for number, _, _ in markers] != list(range(1, 28)):
         raise RuntimeError('Unrecognized scalar preview transport')
     return ''.join(f'#define P{number} {symbol}\n' for number, _, symbol in markers)
 
@@ -67,7 +67,7 @@ def prepare_registry(compiler: Path, out: Path, target: str) -> None:
         raise RuntimeError('Review the Fairy registry transport before using it in the preview')
 
 
-def verify_rule_replacement(example: Path, folder: Path, *, staged=True) -> None:
+def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project=True) -> None:
     policy = json.loads((folder / 'policy.json').read_bytes())
     policy['engine']['max_programs'] = 2
     write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
@@ -80,3 +80,13 @@ def verify_rule_replacement(example: Path, folder: Path, *, staged=True) -> None
     if b'PASS staged replacement:' not in result.stdout:
         raise RuntimeError(f'Staged SDK discovery fell back to synchronous compilation: {result.stdout!r}')
     print(result.stdout.decode().strip(), flush=True)
+    if project:
+        # Stage admission prepays compiler Fuel. The padded 16 KiB case takes
+        # more stages than the default policy allows.
+        policy['compile']['fuel'] = 100_000_000
+        write(folder / 'policy-project-session.json', json.dumps(policy, separators=(',', ':')))
+        run = json.loads((folder / 'run.json').read_bytes())
+        run['entry'] = {'module': 'app', 'function': 'solve'}
+        write(folder / 'run-project-session.json', json.dumps(run, separators=(',', ':')))
+        subprocess.run([example, 'staged-project', 'policy-project-session.json', 'run-project-session.json'],
+                       cwd=folder, check=True, timeout=30)

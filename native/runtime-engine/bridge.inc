@@ -202,11 +202,11 @@ static bc_output_program *output_retention_owner(bc_output_program_vector *progr
  return programs->f_0;
 }
 static uint32_t copy_retention_fields(void *saved_snapshot,size_t source_size,void *saved_code,size_t code_size,
- const void *snapshot,const void *code,uintptr_t *copied){
- /* Only the ordinary profile's empty backing can be copied as plain bytes.
-    Trusted wide CLI retention clones its allocation in Fairy C. */
+ const void *snapshot,const void *code,uintptr_t *copied,bool stage_wide){
+ /* A staged wide Snapshot receives its backing by ownership transfer at publication. */
  const bc_compile_source_snapshot *owner=snapshot;
- if(owner->f_1.f_0 || owner->f_1.f_1 || owner->f_1.f_2 || owner->f_1.f_3)return 2;
+ const bool wide=owner->f_1.f_0 || owner->f_1.f_1 || owner->f_1.f_2 || owner->f_1.f_3;
+ if(wide && !stage_wide)return 2;
  const size_t total=source_size+code_size;
  if(*copied>=total)return 2;
  size_t offset=*copied,remaining;
@@ -216,6 +216,11 @@ static uint32_t copy_retention_fields(void *saved_snapshot,size_t source_size,vo
   target=saved_snapshot;
   source=snapshot;
   remaining=source_size-offset;
+  if(wide){
+   const size_t prefix=offsetof(bc_compile_source_snapshot,f_1);
+   if(offset<prefix)remaining=prefix-offset;
+   else source=NULL;
+  }
  }else{
   offset-=source_size;
   target=saved_code;
@@ -223,7 +228,8 @@ static uint32_t copy_retention_fields(void *saved_snapshot,size_t source_size,vo
   remaining=code_size-offset;
  }
  const size_t amount=remaining<1024?remaining:1024;
- memcpy(target+offset,source+offset,amount);
+ if(source)memcpy(target+offset,source+offset,amount);
+ else memset(target+offset,0,amount);
  *copied+=amount;
  return *copied==total;
 }
@@ -243,7 +249,7 @@ uint32_t bc_runtime_engine_copy_input_retention(void *raw,const void *snapshot,u
  if(!owner)return 2;
  bc_input_stored *stored=owner->f_0.f_0;
  return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1,sizeof(stored->f_1),
-    snapshot,&work->f_0,copied);
+    snapshot,&work->f_0,copied,false);
 }
 uint32_t bc_runtime_engine_seal_input_retention(void *raw,uintptr_t copied){
  bc_compile_candidate *work=raw;
@@ -280,7 +286,7 @@ uint32_t bc_runtime_engine_copy_ordinary_retention(void *raw,const void *snapsho
  if(!owner)return 2;
  bc_ordinary_stored *stored=owner->f_0.f_0;
  return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1.f_0.f_0,sizeof(stored->f_1.f_0.f_0),
-    snapshot,&work->f_0,copied);
+    snapshot,&work->f_0,copied,false);
 }
 uint32_t bc_runtime_engine_seal_ordinary_retention(void *raw,uintptr_t copied){
  bc_compile_candidate *work=raw;
@@ -306,13 +312,31 @@ uint32_t bc_runtime_engine_copy_direct_output_retention(const void *code,const v
  bc_output_stored *stored=output_retention_slot(retained);
  if(!stored)return 2;
  return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1,sizeof(stored->f_1),
-    snapshot,code,copied);
+    snapshot,code,copied,false);
 }
 uint32_t bc_runtime_engine_copy_output_retention(const void *raw,const void *snapshot,void *outgoing,uintptr_t *copied){
  const bc_compile_candidate *work=raw;
  bc_output_program *owner=output_retention_owner(outgoing);
  if(!owner)return 2;
- return bc_runtime_engine_copy_direct_output_retention(&work->f_0,snapshot,&owner->f_0,copied);
+ bc_output_stored *stored=output_retention_slot(&owner->f_0);
+ if(!stored)return 2;
+ return copy_retention_fields(&stored->f_0,sizeof(stored->f_0),&stored->f_1,sizeof(stored->f_1),
+    snapshot,&work->f_0,copied,true);
+}
+uint32_t bc_runtime_engine_transfer_output_source(void *raw,void *outgoing){
+ bc_input_entry *input=raw;
+ if(input->f_0.f_0.f_3!=1 || !input->f_0.f_0.f_0 || input->f_0.f_0.f_4!=sizeof(bc_source_index_stored) ||
+    input->f_0.f_0.f_1<sizeof(bc_source_index_stored))return 1;
+ bc_source_index_stored *index=input->f_0.f_0.f_0;
+ bc_compile_source_snapshot *source=&index->f_0;
+ bc_output_program *owner=output_retention_owner(outgoing);
+ if(!owner || owner->f_0.f_3!=1 || !owner->f_0.f_0 || owner->f_0.f_4!=sizeof(bc_output_stored) ||
+    owner->f_0.f_1<sizeof(bc_output_stored) || !source->f_1.f_0)return 1;
+ bc_output_stored *stored=owner->f_0.f_0;
+ if(stored->f_0.f_1.f_0 || stored->f_0.f_1.f_1 || stored->f_0.f_1.f_2 || stored->f_0.f_1.f_3)return 1;
+ stored->f_0.f_1=source->f_1;
+ memset(&source->f_1,0,sizeof(source->f_1));
+ return 0;
 }
 static void fill_output_retention(bc_output_stored *stored,const bc_output_image *image,
  const bc_output_preparation *prepared,uint32_t input,uint32_t emits){

@@ -544,6 +544,52 @@ fn Error preview_binding_error(modules::Error reason){
         .diagnostic=failure.diagnostic};
 }
 
+pub fn Result<usize,Error> begin_preview_staged_project(ref mut Engine e,sources::Snapshot snapshot,
+    ref u8[] module_name,ref u8[] function_name,usize image_limit){
+    let u32 access=unsafe{control_access_raw(e as ptr void)};
+    if(access!=0){return .err(error(access));}
+    if(!e.meta.configured){return .err(error(5));}
+    if(compile_attached(e)){return .err(error(3));}
+    let policy_limits::CompileLimits limits=configured_compile_limits(e)?;
+    let usize count=sources::count(ref snapshot);
+    let usize total=sources::snapshot_bytes(ref snapshot);
+    if(count==0 || count>source_module_limit(e) || total>sources::wide_limit() || total>limits.source_bytes){
+        return .err(error(8));
+    }
+    let usize deadline=prepare_pending_project(e)?;
+    var usize row=0;
+    while(row<count){
+        if(clock::expired(deadline)){return .err(compile_timeout());}
+        let sources::Span whole=switch(sources::whole(ref snapshot,row)){
+            case .ok(v):{v}case .err(_):{return .err(error(7));}
+        };
+        let ref u8[] source=switch(sources::view(ref snapshot,whole)){
+            case .ok(v):{v}case .err(_):{return .err(error(7));}
+        };
+        switch(staged_profile::admit_project_file(source)){
+            case .ok(_):{}
+            case .err(e):{
+                let usize end=if(e.offset<source.len){e.offset+1}else{e.offset};
+                let sources::Span at=sources::Span{.source=row,.start=e.offset,.end=end};
+                return .err(Error{.status=if(e.kind==4){8}else if(e.kind==5){5}else{4},
+                    .diagnostic=diagnostics::Error{.code=e,.at=at}});
+            }
+        };
+        row+=1;
+    }
+    var modules::Index index=switch(modules::build_limited(snapshot,false,limits.tokens,limits.depth,
+        limits.fuel,deadline,limits.functions,limits.types)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    let usize entry=switch(modules::bind_preview_entry(ref mut index,module_name,function_name,deadline)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,entry)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    return begin_selected_input_compile(e,selected,image_limit,2,deadline);
+}
+
 // The worker owns this snapshot and never reopens the project's members.
 pub fn Result<usize,Error> compile_project_snapshot_output(ref mut Engine e,ref projects::Project project,
     sources::Snapshot snapshot,ref run_config::RunConfig run,usize image_limit){
@@ -1870,7 +1916,9 @@ fn void advance(ref mut Meta m){m.next=if(m.next==18446744073709551615){0}else{m
 fn usize instance_identity(ref Instance instance){return instance.id;}
 fn usize program_identity(ref Program program){return program.id;}
 fn usize entry_heap(ref entries::Entry entry){return unsafe{compile_fact_raw(entry as ptr void,0,1)};}
-fn usize input_entry_heap(ref input_entries::InputEntry entry){return unsafe{compile_fact_raw(entry as ptr void,1,1)};}
+fn usize input_entry_heap(ref input_entries::InputEntry entry){
+    return unsafe{compile_fact_raw(entry as ptr void,1,1)}+sources::wide_capacity(modules::snapshot(input_entries::index(entry)));
+}
 fn Result<usize,Error> compile_requirement(usize index,usize width){
     let usize maximum=18446744073709551615;
     if(index==0 || width==0){return .err(error(7));}
@@ -2324,9 +2372,10 @@ fn Result<usize,Error> retain_pending_output(ref mut Meta m,ref sources::Snapsho
             case .err(e):{discard compile_error(m,e);return .err(m.error);}
         };
     }
-    let usize payload=switch(programs::proof_payload(lowered)){
+    let usize image_bytes=switch(programs::proof_payload(lowered)){
         case .ok(v):{v}case .err(e):{discard compile_error(m,e);return .err(m.error);}
     };
+    let usize payload=image_bytes+sources::wide_capacity(snapshot);
     var retention::Plan plan=switch(memory::prepare_transfer(ref m.programs,2,payload)){
         case .ok(v):{v}case .err(_):{return .err(error(8));}
     };
@@ -2573,14 +2622,18 @@ fn u32 finish_pending_input_output_compile(ref mut Meta m,ref mut vec::Vec<Progr
     let EntryBinding entry=switch(bind_entry(m.configured,source)){
         case .ok(v):{v}case .err(status):{return stop_compile_input(m,job,selected,candidate,staging,error(status));}
     };
+    let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(source));
     if(job.state!=18){
-        let ref sources::Snapshot snapshot=modules::snapshot(input_entries::index(source));
         return switch(retain_pending_output(m,snapshot,candidate,staging,job)){
             case .ok(_):{0}
             case .err(cause):{stop_compile_input(m,job,selected,candidate,staging,cause)}
         };
     }
     let usize bytes=job.retained_bytes;
+    if(sources::wide_capacity(snapshot)!=0){
+        let ref mut input_entries::InputEntry from=vec::at_mut<input_entries::InputEntry>(selected,0);
+        output_programs::transfer_retained_source(from,staging);
+    }
     let vec::Vec<output_programs::Program> code=take_compile_output(staging);
     finish_compile_input_source(m,job,selected,candidate,staging);
     return publish_pending_output(m,programs,job,code,bytes,entry);

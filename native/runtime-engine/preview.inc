@@ -26,13 +26,15 @@
 #pragma comment(linker, "/EXPORT:bc_program_release")
 #endif
 
+enum {PREVIEW_SOURCE_LIMIT=16};
 typedef struct preview_engine {
     bc_engine engine;
     size_t children;
     uint32_t revision;
     struct preview_child *staged_program;
     uint64_t staged_token;
-    size_t staged_source_size;
+    uint16_t staged_source_sizes[PREVIEW_SOURCE_LIMIT];
+    uint8_t staged_source_count;
 } preview_engine;
 
 static const uint8_t emit_capability[]="brownie.output.emit";
@@ -69,7 +71,6 @@ typedef struct preview_run {
    The embedding build waits only to acquire the shared metadata guard. */
 enum {ENGINE_HANDLE=1, PROGRAM_HANDLE=2, INSTANCE_HANDLE=3};
 /* Embedding keeps the revision 2 source limit. */
-enum {PREVIEW_SOURCE_LIMIT=16};
 
 void bc_embed_binding(uint32_t id){(void)id;}
 void bc_runtime_engine_binding(uint32_t id){(void)id;}
@@ -285,6 +286,18 @@ static bool same_name(bc_slice actual,bc_slice expected){
     return actual.data && actual.len==expected.len && memcmp(actual.data,expected.data,expected.len)==0;
 }
 
+static preview_child *new_program(preview_engine *owner,bc_slice module,bc_slice function,uint32_t *status){
+    preview_child *program=allocate_control(owner,sizeof(*program)+module.len+function.len,false,status);
+    if(!program){return NULL;}
+    *program=(preview_child){.owner=owner};
+    uint8_t *names=(uint8_t *)(program+1);
+    memcpy(names,module.data,module.len);
+    memcpy(names+module.len,function.data,function.len);
+    program->program.module=(bc_slice){names,module.len};
+    program->program.function=(bc_slice){names+module.len,function.len};
+    return program;
+}
+
 static uint32_t validate_compile_sources(const bc_source *sources,size_t count,bc_slice catalog){
     if(!sources||!count||(!catalog.data&&catalog.len)){return BC_BAD_ARGUMENT;}
     if(count>PREVIEW_SOURCE_LIMIT||catalog.len>16384){return BC_RESOURCE_LIMIT;}
@@ -316,17 +329,13 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,index,0,0);
     }
-    preview_child *program=allocate_control(owner,sizeof(*program)+module.len+function.len,0,&status);
+    preview_child *program=new_program(owner,module,function,&status);
     if(!program){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,status,NULL,0,index,0,0);
     }
-    *program=(preview_child){.owner=owner};
-    uint8_t *names=(uint8_t *)(program+1);
-    memcpy(names,module.data,module.len);
-    memcpy(names+module.len,function.data,function.len);
-    module=program->program.module=(bc_slice){names,module.len};
-    function=program->program.function=(bc_slice){names+module.len,function.len};
+    module=program->program.module;
+    function=program->program.function;
     if(catalog.len){
         __typeof__(P14(&owner->engine,sources,count,catalog.data,catalog.len,
                       module.data,module.len,function.data,function.len)) compiled=

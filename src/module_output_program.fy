@@ -107,6 +107,8 @@ unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,p
 unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,usize copied,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
 @link_name("bc_runtime_engine_copy_output_retention")
 unsafe extern C fn u32 copy_retention_raw(ptr void candidate,ptr void snapshot,ptr mut void outgoing,ptr mut usize copied);
+@link_name("bc_runtime_engine_transfer_output_source")
+unsafe extern C fn u32 transfer_source_raw(ptr mut void snapshot,ptr mut void outgoing);
 @link_name("bc_runtime_engine_copy_direct_output_retention")
 unsafe extern C fn u32 copy_direct_retention_raw(ptr void code,ptr void snapshot,ptr mut void retained,ptr mut usize copied);
 @link_name("bc_runtime_engine_seal_output_retention")
@@ -139,6 +141,10 @@ pub fn Result<bool,diagnostics::Error> copy_retention(ref sources::Snapshot snap
     ref mut vec::Vec<Program> outgoing,ref mut usize copied){
     let u32 status=unsafe{copy_retention_raw(lowered as ptr void,snapshot as ptr void,outgoing as ptr mut void,copied as ptr mut usize)};
     return if(status<=1){.ok(status==1)}else{.err(absent(errors::absent(5,0)))};
+}
+// The retained Snapshot is live here and the input Index is about to be dropped.
+pub fn void transfer_retained_source(ref mut input_entries::InputEntry entry,ref mut vec::Vec<Program> outgoing){
+    assert(unsafe{transfer_source_raw(entry as ptr mut void,outgoing as ptr mut void)}==0);
 }
 fn Result<bool,diagnostics::Error> copy_retention_fields(ref sources::Snapshot snapshot,ref candidates::Program code,
     ref mut vec::Vec<Stored> retained,ref mut usize copied){

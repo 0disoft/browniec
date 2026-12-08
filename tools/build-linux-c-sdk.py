@@ -68,7 +68,10 @@ def verify_sdk(cc, work, sdk):
         for arguments in cases:
             subprocess.run([exe, *arguments], cwd=tests, check=True, timeout=30)
         if name == 'sdk-host':
-            verify_rule_replacement(exe, tests, staged=(sdk / 'include/brownie_compile_session.h').is_file())
+            session = sdk / 'include/brownie_compile_session.h'
+            staged = session.is_file()
+            project = staged and b'BC_PROJECT_COMPILE_SESSION_REVISION' in session.read_bytes()
+            verify_rule_replacement(exe, tests, staged=staged, project=project)
 
 
 def main():
