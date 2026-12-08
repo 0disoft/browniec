@@ -19,13 +19,53 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIGURED = ROOT / 'examples/projects/configured-output'
+I64_VECTORS = (-(1 << 63), (1 << 63) - 1, 9007199254740993)
 
 
 def invoke(exe, args, exit_code, *, cwd=None, input_bytes=None, stdin=None):
-    ran = subprocess.run([str(exe), *map(str, args)], cwd=cwd, input=input_bytes, stdin=stdin,
-                         capture_output=True, timeout=10)
+    command = [str(exe), *map(str, args)]
+    trace = (sys.platform == 'win32' and os.environ.get('BROWNIE_CONTRACT_WORKER_TRACE') == '1'
+             and any('isolated' in value for value in command[1:] if value.startswith('--')))
+    env = None
+    if trace:
+        env = os.environ | {'BROWNIE_WORKER_DIAGNOSTICS': '1'}
+        if args[0] == 'eval-i64':
+            env['BROWNIE_WORKER_STARTUP_TIMING'] = '1'
+    try:
+        ran = subprocess.run(command, cwd=cwd, input=input_bytes, stdin=stdin, env=env,
+                             capture_output=True, timeout=15 if trace else 10)
+    except subprocess.TimeoutExpired as error:
+        if trace:
+            worker_diagnostics(error.stderr or b'', args[0])
+        raise
+    if trace:
+        ran.stderr = worker_diagnostics(ran.stderr, args[0])
     assert ran.returncode == exit_code, (args, exit_code, ran)
     return ran
+
+
+def worker_diagnostics(stderr, command):
+    remaining = []
+    for line in stderr.splitlines(keepends=True):
+        if line.startswith(b'browniec worker startup '):
+            phase = 'lifecycle'
+        elif line.startswith(b'browniec worker deadline '):
+            match = re.search(rb' stage=(\w+) phase=(-?\d+)', line)
+            stage, native = (match[1], int(match[2])) if match else (b'', -1)
+            if stage in (b'stage_open', b'launch') or 1 <= native <= 3:
+                phase = 'startup'
+            elif stage == b'stage_finish' or 8 <= native <= 16:
+                phase = 'shutdown'
+            elif 4 <= native <= 7:
+                phase = 'response'
+            else:
+                phase = 'unknown'
+        else:
+            remaining.append(line)
+            continue
+        print(f'{command} isolated worker [{phase}]: {line.decode("ascii").rstrip()}',
+              file=sys.stderr, flush=True)
+    return b''.join(remaining)
 
 
 def check_json(exe, args, exit_code, *, version=1, value=None, profile='brownie.m1-scalar/1',
@@ -2314,7 +2354,7 @@ def check_isolated_i64(exe, folder):
     source = folder / 'isolated-i64.brc'
     prefix = b'module main; fn i64 evaluate(i64 x){'
     source.write_bytes((prefix + b'return x;}').ljust(4096, b' '))
-    for value in (-(1 << 63), (1 << 63) - 1, 9007199254740993):
+    for value in I64_VECTORS:
         args = ['eval-i64', source, value, '--json']
         trusted = invoke(exe, args, 0)
         isolated = invoke(exe, [*args, '--isolated'], 0)

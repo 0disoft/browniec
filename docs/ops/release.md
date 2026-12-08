@@ -94,6 +94,24 @@ builds consumers against both SDKs and runs each against both runtime
 libraries. Running it on Windows and Linux covers both shipped targets.
 Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
 
+For the v0.29 Windows and Linux AMD64 release check, pass both local
+compatibility baselines using repeatable `--baseline DIRECTORY SOURCE`
+arguments. The existing `--previous` and `--previous-source` pair remains
+available. The verifier checks all four archive identities for each baseline.
+Then, on the native platform, it runs the installed CLI and compiles hosts
+with each SDK, running the common ABI against both libraries in both directions.
+
+```text
+--baseline dist/v0.26.0 <v0.26.0-commit> --baseline dist/v0.28.0 <v0.28.0-commit>
+```
+
+The installed `eval-i64 --isolated` and C SDK checks share the signed
+64-bit minimum, maximum, and a value above the exact JSON integer range.
+The installed C host queries the single-file i64 table and scalar project v3,
+and requires and exercises scalar project v4 beginning with v0.28.0.
+Windows worker diagnostics report deadline phases separately from the
+command result, including startup, response, and shutdown.
+
 Measure the extracted candidate before publishing. Use a quiet AMD64 host
 and keep the platform, candidate hash, fixture hashes, sample count and p95
 from the JSON output alongside the candidate's checksums.
