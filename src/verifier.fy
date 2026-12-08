@@ -651,10 +651,22 @@ pub fn Result<reborrows::Sites,errors::Error> inspect_eval_scalar(ref ir::Progra
     discard executable_calls_until(p,ref loans,deadline)?;
     return .ok(loans);
 }
-pub fn Result<Validation,errors::Error> begin_scalar_validation(ref ir::Program p,usize deadline,ref mut usize fuel){
+pub fn Result<Validation,errors::Error> begin_scalar_validation(ref ir::Program p,usize deadline,ref mut usize fuel,bool wide){
     let statics::Sites statics=statics::empty();
     let value_ir::Sites values=value_ir::empty();
-    return begin_validation(p,ref statics,ref values,2,false,deadline,fuel);
+    let Validation state=begin_validation(p,ref statics,ref values,if(wide){5}else{2},false,deadline,fuel)?;
+    if(wide){
+        var usize f=0;
+        while(f<p.function_count){
+            if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+            let usize argument=p.register_starts[f];
+            if(p.arities[f]!=1 || p.return_types[f]!=9 || p.types[argument]!=9 || p.array_parameters[argument]!=0 ||
+                p.record_parameters[argument]!=0 || p.slice_parameters[argument]!=0 || p.array_results[f]!=0 ||
+                p.record_results[f]!=0){return .err(errors::instruction(p.starts[f]));}
+            f+=1;
+        }
+    }
+    return .ok(state);
 }
 
 pub fn Result<bool,errors::Error> advance_scalar_validation(ref ir::Program p,ref mut Validation state,

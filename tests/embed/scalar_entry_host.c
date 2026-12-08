@@ -412,12 +412,12 @@ static uint32_t project_v3_finish(const bc_scalar_project_compile_session_api_v3
         }
         verify += work.phase == BC_COMPILE_VERIFY;
         publication += work.phase == BC_COMPILE_PUBLISH;
-        if (api->revision == 3 && work.phase == BC_COMPILE_PUBLISH && progress->kind == BC_COMPILE_PENDING) {
+        if (api->revision >= 3 && work.phase == BC_COMPILE_PUBLISH && progress->kind == BC_COMPILE_PENDING) {
             assert(!work.heap_requests && !progress->program);
         }
         if (progress->kind == BC_COMPILE_READY) {
             assert(status == BC_OK && context && signatures && progress->program);
-            if (api->revision == 3) {
+            if (api->revision >= 3) {
                 assert(verify >= 6 && publication >= 4);
             }
             return status;
@@ -532,6 +532,113 @@ static void scalar_project_v3(bc_slice policy, const bc_scalar_entry_api *entry)
            bc_engine_destroy(engine) == BC_OK);
     puts("PASS scalar project v3: eight frames, private helpers, visibility, cycles, diagnostic and cancellation");
 }
+static void scalar_project_v4(bc_slice policy, const bc_scalar_entry_api *narrow) {
+    bc_scalar_project_compile_session_api_v4 api = {0};
+    bc_scalar_project_compile_session_api_v3 v3 = {0};
+    bc_scalar_i64_entry_api wide = {0};
+    assert(bc_get_scalar_project_compile_session_api_v4(3, sizeof(api), &api) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_project_compile_session_api_v4(4, sizeof(api)-1, &api) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_project_compile_session_api_v4(4, sizeof(api), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_project_compile_session_api_v4(4, sizeof(api), &api) == BC_OK);
+    assert(api.revision == 4 && api.struct_size == sizeof(api) && !api.reserved);
+    assert(api.max_source_files == 4 && api.max_file_bytes == 4096 && api.max_source_bytes == 16384);
+    assert(bc_get_scalar_project_compile_session_api_v3(3, sizeof(v3), &v3) == BC_OK);
+    assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide), &wide) == BC_OK);
+    const bc_source rows[] = {
+        {text("a"), text("module a; import b as m; pub fn i64 run(i64 x){return local(x);}"
+                         "fn i64 local(i64 x){return m::work(x);}")},
+        {text("b"), text("module b; import c as m; pub fn i64 work(i64 x){return local(x);}"
+                         "fn i64 local(i64 x){return m::work(x);}")},
+        {text("c"), text("module c; import d as m; pub fn i64 work(i64 x){return local(x);}"
+                         "fn i64 local(i64 x){return m::work(x);}")},
+        {text("d"), text("module d; pub fn i64 work(i64 x){return local(x);}"
+                         "fn i64 local(i64 x){if(x<=0){return x;}else{return x+1;}}")},
+    };
+    const bc_slice scope = text("a"), name = text("run");
+    uint8_t maximum_sources[4][4096];
+    bc_source maximum[4];
+    for (size_t row = 0; row < 4; ++row) {
+        memset(maximum_sources[row], ' ', sizeof(maximum_sources[row]));
+        memcpy(maximum_sources[row], rows[row].source_utf8.data, rows[row].source_utf8.len);
+        maximum[row] = (bc_source){rows[row].module, {maximum_sources[row], sizeof(maximum_sources[row])}};
+    }
+    bc_handle engine = 0, program = 0, narrow_program = 0, instance = 0;
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_compile_step_work work = {.struct_size = sizeof(work)};
+    uint64_t token = 0;
+    assert(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic) == BC_OK);
+    assert(v3.begin(engine, rows, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&v3, engine, token, &progress, &diagnostic) == BC_POLICY_ERROR);
+    assert(diagnostic.source_index == 0 && !progress.program);
+
+    assert(api.begin(engine, maximum, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(v3.step(engine, token, &progress, &work, &diagnostic) == BC_INVALID_HANDLE);
+    assert(v3.cancel(engine, token) == BC_INVALID_HANDLE);
+    assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == BC_OK);
+    program = progress.program;
+    bc_scalar_entry_info info = {.struct_size = sizeof(info)};
+    assert(wide.entry_info(engine, program, &info, &diagnostic) == BC_OK);
+    assert(info.parameter_kind == BC_SCALAR_I64 && info.result_kind == BC_SCALAR_I64);
+    assert(narrow->entry_info(engine, program, &info, &diagnostic) == BC_BAD_ARGUMENT);
+
+    char run_text[1024];
+    bc_slice run = config_entry(run_text, sizeof(run_text), "a", "run", 256, 1000);
+    assert(narrow->instance_create(engine, program, 1, run, &instance, &diagnostic) == BC_BAD_ARGUMENT && !instance);
+    assert(narrow->compile(engine, text("module main; fn i32 evaluate(i32 x){return x;}"), &narrow_program, &diagnostic) == BC_OK);
+    assert(wide.entry_info(engine, narrow_program, &info, &diagnostic) == BC_BAD_ARGUMENT);
+    assert(bc_program_release(engine, narrow_program) == BC_OK);
+
+    const int64_t arguments[] = {INT64_MIN, INT64_C(9007199254740993), INT64_MAX-1, INT64_MAX};
+    for (size_t i = 0; i < sizeof(arguments)/sizeof(arguments[0]); ++i) {
+        assert(wide.instance_create(engine, program, arguments[i], run, &instance, &diagnostic) == BC_OK);
+        bc_event legacy = {.struct_size = sizeof(legacy)};
+        assert(bc_step(instance, 1, &legacy) == BC_BAD_ARGUMENT);
+        const bc_scalar_i64_event event = drive_i64(&wide, instance, 1);
+        if (arguments[i] == INT64_MAX) {
+            assert(event.kind == BC_TRAP && event.trap_code == 6 && event.diagnostic.source_index == 3);
+            assert(event.diagnostic.byte_start < event.diagnostic.byte_end);
+        } else {
+            assert(event.kind == BC_DONE && event.return_i64 == arguments[i] + (arguments[i] > 0));
+        }
+        assert(event.fuel_used > 8 && bc_instance_destroy(instance) == BC_OK);
+    }
+
+    const bc_source literal[] = {
+        {scope, text("module a; import b as m; pub fn i64 run(i64 x){return local(-9223372036854775808);}"
+                     "fn i64 local(i64 x){return m::work(x);}")},
+        rows[1], rows[2], rows[3],
+    };
+    assert(api.begin(engine, literal, 4, scope, name, &token, &diagnostic) == BC_OK);
+    assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == BC_OK);
+    assert(wide.instance_create(engine, progress.program, 0, run, &instance, &diagnostic) == BC_OK);
+    const bc_scalar_i64_event event = drive_i64(&wide, instance, 64);
+    assert(event.kind == BC_DONE && event.return_i64 == INT64_MIN);
+    assert(bc_instance_destroy(instance) == BC_OK && bc_program_release(engine, progress.program) == BC_OK);
+
+    const bc_source invalid[] = {
+        {scope, text("module a; pub fn i64 run(i64 x){return local(x);}fn i32 local(i32 x){return x;}")},
+        {scope, text("module a; pub fn i64 run(i64 x){return local(x);}fn i64 local(i64 x){return run(x);}")},
+    };
+    for (size_t i = 0; i < sizeof(invalid)/sizeof(invalid[0]); ++i) {
+        assert(api.begin(engine, &invalid[i], 1, scope, name, &token, &diagnostic) == BC_OK);
+        const uint32_t expected = i == 0 ? BC_POLICY_ERROR : BC_COMPILE_ERROR;
+        assert(project_v3_finish(&api, engine, token, &progress, &diagnostic) == expected);
+        assert(diagnostic.source_index == 0 && diagnostic.byte_start < diagnostic.byte_end && !progress.program);
+    }
+    assert(api.begin(engine, rows, 4, scope, name, &token, &diagnostic) == BC_OK);
+    for (unsigned step = 0; step < 12000; ++step) {
+        assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_OK);
+        assert(progress.kind == BC_COMPILE_PENDING && !progress.program);
+        if (work.phase == BC_COMPILE_PUBLISH) { break; }
+    }
+    assert(work.phase == BC_COMPILE_PUBLISH && api.cancel(engine, token) == BC_OK);
+    assert(api.step(engine, token, &progress, &work, &diagnostic) == BC_INVALID_HANDLE);
+    assert(wide.entry_info(engine, program, &info, &diagnostic) == BC_OK);
+    assert(bc_program_release(engine, program) == BC_OK && bc_engine_destroy(engine) == BC_OK);
+    puts("PASS scalar project v4: signed i64 project, eight frames, mixed types, located overflow and cancellation");
+}
+
 #endif
 
 int main(void) {
@@ -640,6 +747,7 @@ int main(void) {
 #endif
 #ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V3
     scalar_project_v3(ceiling, &api);
+    scalar_project_v4(ceiling, &api);
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;

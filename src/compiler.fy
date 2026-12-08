@@ -4995,16 +4995,16 @@ pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::
     let ref u8[] source=collecting::source(index);
     let functions::Table signatures=signature_scan::scan_indexed_metered(source,ref work.context.result.context,
         index,selected,false,false,deadline,fuel)?;
-    return finish_indexed_eval_body(signatures,p);
+    return finish_indexed_eval_body(signatures,p,1);
 }
 
-pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p){
+pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p,u8 tag){
     var usize f=0;
     while(f<signatures.count){
         let usize parameter=f*8;
-        if(signatures.arities[f]!=1 || signatures.param_types[parameter]!=1 || signatures.param_lengths[parameter]!=0 ||
+        if(signatures.arities[f]!=1 || signatures.param_types[parameter]!=tag || signatures.param_lengths[parameter]!=0 ||
            signatures.param_records[parameter]!=0 || signatures.param_slices[parameter] ||
-           signatures.return_types[f]!=1 || signatures.return_lengths[f]!=0 || signatures.return_records[f]!=0 ||
+           signatures.return_types[f]!=tag || signatures.return_lengths[f]!=0 || signatures.return_records[f]!=0 ||
            signatures.return_slice_elements[f]!=0){return .err(errors::make(3,signatures.begins[f]));}
         f+=1;
     }

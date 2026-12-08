@@ -278,3 +278,18 @@ These steps report the existing body, verify and publish phases. The existing
 preparation counters retain their units and scope. The proof bounds are
 profile-specific and do not impose an elapsed-time bound or extend the
 preparation read/copy counters to every generated aggregate assignment.
+
+### Signed 64-bit scalar projects
+
+Query `bc_get_scalar_project_compile_session_api_v4` for the same project
+shape as revision 3 with signed `i64 → i64` functions throughout. The
+source snapshot can contain four files of at most 4 KiB each. Each module
+may define one exported function and one private helper. Calls take one
+identifier or signed decimal literal, including the full signed i64 range.
+The same acyclic eight-frame and per-step preparation rules apply.
+
+Poll the revision-4 table until publication. Create and step instances with
+`bc_scalar_i64_entry_api`; the selected module and public function names
+still bind the run configuration. Release Programs and destroy Instances
+through ABI 2. The i32 and i64 tables reject each other's Programs, and a
+session token belongs to its originating compile table.

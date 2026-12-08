@@ -597,8 +597,8 @@ pub fn Result<usize,Error> advance_scalar_project(ref mut ProjectPreparation p,r
     return advance_project_preparation(p,snapshot,1);
 }
 
-pub fn Result<usize,Error> advance_scalar_project_with_helpers(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
-    return advance_project_preparation(p,snapshot,2);
+pub fn Result<usize,Error> advance_scalar_project_with_helpers(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,bool wide){
+    return advance_project_preparation(p,snapshot,if(wide){3}else{2});
 }
 
 fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,u8 profile){
@@ -610,7 +610,7 @@ fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,
         let ref u8[] source=switch(sources::view(snapshot,whole)){
             case .ok(v):{v}case .err(_):{return .err(error(7));}
         };
-        let Result<usize,errors::Error> admitted=if(profile==2){staged_profile::admit_scalar_project_with_helpers(source)}
+        let Result<usize,errors::Error> admitted=if(profile>=2){staged_profile::admit_scalar_project_with_helpers(source,profile==3)}
         else if(profile==1){staged_profile::admit_scalar_project_file(source)}else{
             switch(staged_profile::admit_rule_file(source)){case .ok(_):{.ok(0)}case .err(e):{.err(e)}}
         };
@@ -1112,13 +1112,13 @@ pub fn Result<bool,Error> advance_scalar_project_signatures(ref StagedProjectEva
 }
 
 pub fn Result<compiler::EvalBody,Error> finish_scalar_project_signatures(ref StagedProjectEval candidate,
-    ref signature_scan::State signatures,ref mut ir::Program unit){
+    ref signature_scan::State signatures,ref mut ir::Program unit,bool wide){
     if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
     let ref modules::Index index=ref candidate.index;
     let functions::Table table=switch(signature_scan::prepared(signatures)){
         case .ok(v):{v}case .err(e):{return .err(project_eval_error(index,e));}
     };
-    return switch(compiler::finish_indexed_eval_body(table,unit)){
+    return switch(compiler::finish_indexed_eval_body(table,unit,if(wide){9}else{1})){
         case .ok(v):{.ok(v)}case .err(e):{.err(project_eval_error(index,e))}
     };
 }
@@ -1139,12 +1139,12 @@ pub fn Result<value_programs::EvalProof,Error> verify_staged_scalar_project(ref 
 }
 
 pub fn Result<verifier::Validation,Error> begin_staged_scalar_validation(ref Engine e,ref modules::Index index,
-    ref value_ir::Program unit,usize deadline,ref mut usize fuel){
+    ref value_ir::Program unit,usize deadline,ref mut usize fuel,bool wide){
     discard check_value_image(e,unit,deadline,fuel)?;
     if(unit.body.arrays.count!=0 || unit.body.records.count!=0){
         return .err(project_eval_error(index,errors::make(5,0)));
     }
-    return switch(verifier::begin_scalar_validation(ref unit.body,deadline,fuel)){
+    return switch(verifier::begin_scalar_validation(ref unit.body,deadline,fuel,wide)){
         case .ok(work):{.ok(work)}case .err(reason):{.err(project_eval_error(index,reason))}
     };
 }

@@ -106,6 +106,14 @@ typedef bc_scalar_project_compile_session_api bc_scalar_project_compile_session_
 BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v3(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_project_compile_session_api_v3 *out);
 
+#define BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V4 4u
+typedef bc_scalar_project_compile_session_api bc_scalar_project_compile_session_api_v4;
+
+/* Revision 4 has the revision-3 project shape with only i64 functions and
+   an i64 entry. Use bc_scalar_i64_entry_api to create and step Instances. */
+BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v4(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_project_compile_session_api_v4 *out);
+
 #ifdef __cplusplus
 }
 #endif
