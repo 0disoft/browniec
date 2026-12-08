@@ -94,6 +94,7 @@ fn i32 main() {
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-hash")){return catalog_hash::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"inspect")){return inspect::cli(windows);}
+    if(lexer::equal(command_view[..command_length],b"console")){return hosts::console_command(argc);}
     let bool eval=lexer::equal(command_view[..command_length],b"eval-i32");
     let bool run = eval || lexer::equal(command_view[..command_length], b"run");
     if (!run && !lexer::equal(command_view[..command_length], b"check")) {
@@ -241,6 +242,7 @@ fn i32 main() {
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
     if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
+    if(!io::write("browniec console check SOURCE\nbrowniec console test SOURCE INPUT EXPECTED\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}

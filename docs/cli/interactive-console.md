@@ -43,3 +43,26 @@ text diagnostics and exit codes.
 Run `python -B tools/verify-interactive-cli.py build/browniec` against a native
 build for the console regression tests. On Windows use `build/browniec.exe`.
 Add `--long-wait` to test completing a partially entered line after 60 seconds.
+
+## Check and test a console program
+
+`browniec console check SOURCE` compiles with the built-in console catalog
+and checks the entry point without executing any guest code. It reports
+`checked` on stderr after a successful check.
+
+`browniec console test SOURCE INPUT EXPECTED` runs a scripted scenario in
+the same CLI process. INPUT and EXPECTED are local files of up to 4,096 bytes
+each. INPUT uses the same LF, CRLF, line length and EOF rules as the interactive
+route. EXPECTED contains the exact output bytes, including any newlines the
+guest writes. The test uses only the built-in console imports.
+
+The command prints `PASS console scenario` and exits 0 after normal guest
+completion if the output matches and the guest consumed all input. It exits
+1 for a mismatch and prints the first differing output offset, or the first
+unconsumed input offset, on stderr. Offsets are zero-based. An output mismatch
+takes precedence when both differ. Compile, runtime and file errors retain
+their usual diagnostic exit codes. The command never reads terminal input,
+and the compared guest output stays off stdout.
+
+Run `python -B tools/verify-console-scenarios.py build/browniec` to verify the
+commands against a native build. Use `build/browniec.exe` on Windows.

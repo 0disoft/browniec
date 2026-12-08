@@ -11,10 +11,12 @@ import project_manifest as manifest;
 import source_snapshot as sources;
 import source_error as diagnostics;
 import std::bytes as bytes;
+import std::io as io;
 import std::process as process;
 import cli_host_replies as replies;
 import cli_host_process as child;
 import cli_console as console;
+import lexer as lexer;
 import host_process_adapter as adapters;
 import host_memory_adapter as adapter;
 import cli_run_configuration as configuration;
@@ -66,13 +68,33 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
     if(project){
         return execute_project(format,running,ref mut owner,ref run,imports,ref digest,responses,executable,selection,settings);
     }
-    return execute_source(format,running,ref mut owner,ref run,imports,ref digest,responses,executable,selection,settings,false);
+    let usize program=switch(compile_source(ref mut owner,ref run,imports,ref digest,2)){
+        case .ok(v):{v}case .err(e):{return failure(format,running,e);}
+    };
+    return complete_command(format,running,ref mut owner,program,ref run,responses,executable,selection,settings,.none,0,false);
 }
 
 @effects(console,filesystem)
 pub fn i32 execute_console(usize timeout_ms){
+    return console_source(2,true,timeout_ms,false);
+}
+
+@effects(console,filesystem)
+pub fn i32 console_command(usize argc){
+    if(argc!=4 && argc!=6){return failure(.Text,false,errors::absent(10,0));}
+    var u8[5] action=[0;5];
+    let usize length=switch(process::arg(2,ref mut action)){
+        case .ok(n):{n}case .err(_):{return failure(.Text,false,errors::absent(10,0));}
+    };
+    if(argc==4 && lexer::equal(ref action[..length],b"check")){return console_source(3,false,0,false);}
+    if(argc==6 && lexer::equal(ref action[..length],b"test")){return console_source(3,true,0,true);}
+    return failure(.Text,false,errors::absent(10,0));
+}
+
+@effects(console,filesystem)
+fn i32 console_source(usize source_arg,bool running,usize timeout_ms,bool scripted){
     let policies::Policy ceiling=switch(console::policy()){
-        case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
+        case .ok(v):{v}case .err(e):{return failure(.Text,running,e);}
     };
     let runs::RunConfig run=switch(console::run(ref ceiling,timeout_ms)){
         case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
@@ -84,24 +106,50 @@ pub fn i32 execute_console(usize timeout_ms){
         case .ok(v):{v}case .err(e):{return failure(.Text,true,configuration::catalog_failure(e));}
     };
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return failure(.Text,true,engine_error(e,true));}
+        case .ok(v):{v}case .err(e):{return failure(.Text,running,engine_error(e,true));}
     };
+    let usize program=switch(compile_source(ref mut owner,ref run,imports,ref digest,source_arg)){
+        case .ok(v):{v}case .err(e):{return failure(.Text,running,e);}
+    };
+    if(!running){
+        let errors::Error check=switch(engine::host_program_emits(ref owner,program)){
+            case .ok(emits):{errors::absent(if(emits){10}else{0},0)}
+            case .err(e):{engine_error(e,true)}
+        };
+        if(!engine::release_program(ref mut owner,program).is_ok || !engine::destroy(ref mut owner).is_ok){
+            return failure(.Text,false,errors::absent(5,0));
+        }
+        return render::selected_outcome(.Text,false,check.kind!=0,0,check,0);
+    }
+    if(scripted){
+        switch(console::begin_scenario(4,5)){
+            case .ok(_):{}
+            case .err(e):{
+                discard engine::release_program(ref mut owner,program);
+                discard engine::destroy(ref mut owner);
+                return failure(.Text,true,e);
+            }
+        };
+    }
     let binary::Selection selection=binary::Selection{.argument=0,.stdin=false};
     let configured::Selection settings=configured::Selection{.policy_file=0,.run_file=0,.output_file=0,.output_text=false};
-    return execute_source(.Text,true,ref mut owner,ref run,imports,ref digest,.none,.none,selection,settings,true);
+    let i32 result=complete_command(.Text,true,ref mut owner,program,ref run,.none,.none,selection,settings,.none,0,true);
+    if(!scripted){return result;}
+    var usize offset=0;
+    let u32 comparison=console::end_scenario(ref mut offset);
+    if(result!=0){return result;}
+    if(comparison==0){return if(io::write("PASS console scenario\n").is_ok){0}else{7};}
+    let ref str label=if(comparison==1){"browniec: console output differs at byte "}else{"browniec: unused console input at byte "};
+    return if(io::write_stderr(label).is_ok && io::write_stderr_usize(offset).is_ok && io::write_stderr("\n").is_ok){1}else{7};
 }
 
-@effects(console,filesystem)
-fn i32 execute_source(render::Format format,bool running,ref mut engine::Engine owner,ref runs::RunConfig run,
-    catalog::Catalog imports,ref u32[] digest,Option<replies::Replies> responses,
-    Option<adapters::Route> executable,binary::Selection selection,configured::Selection settings,bool interactive){
-    let source_input::Source source=switch(source_input::read_source(2)){
-        case .ok(v):{v}case .err(e):{return failure(format,running,e);}
+@effects(filesystem)
+fn Result<usize,errors::Error> compile_source(ref mut engine::Engine owner,ref runs::RunConfig run,
+    catalog::Catalog imports,ref u32[] digest,usize source_arg){
+    let source_input::Source source=source_input::read_source(source_arg)?;
+    return switch(engine::compile_scalar_host(owner,ref source.data[..source.length],imports,digest,run)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,true))}
     };
-    let usize program=switch(engine::compile_scalar_host(owner,ref source.data[..source.length],imports,digest,run)){
-        case .ok(v):{v}case .err(e):{return failure(format,running,engine_error(e,true));}
-    };
-    return complete_command(format,running,owner,program,run,responses,executable,selection,settings,.none,0,interactive);
 }
 
 @effects(console,filesystem)

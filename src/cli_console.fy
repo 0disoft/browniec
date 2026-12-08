@@ -1,6 +1,7 @@
 module cli_console;
 
 import cli_run_configuration as config;
+import cli_local_file as files;
 import errors as errors;
 import host_catalog as catalog;
 import host_memory_adapter as adapter;
@@ -14,8 +15,14 @@ import std::text as utf8;
 unsafe extern C fn u32 bc_cli_console_read(ptr mut u8 data,usize capacity,ptr mut usize length,usize deadline);
 unsafe extern C fn u32 bc_cli_console_write(ptr u8 data,usize length,usize deadline);
 unsafe extern C fn u32 bc_cli_cancel_requested();
+unsafe extern C fn usize bc_cli_scenario_limit();
+unsafe extern C fn u32 bc_cli_scenario_begin(ptr u8 input,usize input_size,ptr u8 expected,usize expected_size);
+unsafe extern C fn u32 bc_cli_scenario_active();
+unsafe extern C fn u32 bc_cli_scenario_read(ptr mut u8 data,usize capacity,ptr mut usize length);
+unsafe extern C fn u32 bc_cli_scenario_write(ptr u8 data,usize length);
+unsafe extern C fn u32 bc_cli_scenario_end(ptr mut usize offset);
 
-// The interactive route is the sole caller that binds these imports and grants.
+// Both console transports use the same imports and grants.
 pub fn Result<catalog::Catalog,errors::Error> imports(){
     return switch(catalog::parse(b"{\"schema\":\"brownie.catalog/1\",\"imports\":[{\"id\":0,\"module\":\"host::console\",\"symbol\":\"read_i32\",\"parameters\":[],\"result\":\"Result<i32,u32>\",\"effect\":\"read\",\"capability\":\"console.interactive\",\"adapter_revision\":\"v1\"},{\"id\":1,\"module\":\"host::console\",\"symbol\":\"read_line\",\"parameters\":[],\"result\":\"Result<brownie::bytes::Buffer,u32>\",\"effect\":\"read\",\"capability\":\"console.interactive\",\"adapter_revision\":\"v1\"},{\"id\":2,\"module\":\"host::console\",\"symbol\":\"write\",\"parameters\":[\"ref u8[]\"],\"result\":\"Result<i32,u32>\",\"effect\":\"write\",\"capability\":\"console.interactive\",\"adapter_revision\":\"v1\"}]}")){
         case .ok(v):{.ok(v)}case .err(e):{.err(config::catalog_failure(e))}
@@ -31,6 +38,23 @@ pub fn Result<runs::RunConfig,errors::Error> run(ref policies::Policy ceiling,us
 fn adapter::Error invalid(){return adapter::Error{.status=1};}
 fn adapter::Error interrupted(){return adapter::Error{.status=11};}
 
+@effects(filesystem)
+pub fn Result<usize,errors::Error> begin_scenario(usize input_arg,usize expected_arg){
+    let usize limit=unsafe{bc_cli_scenario_limit()};
+    let files::File input=files::open(input_arg,limit,4)?;
+    let files::File expected=files::open(expected_arg,limit,4)?;
+    let ref u8[] script=files::view(ref input);
+    let ref u8[] output=files::view(ref expected);
+    if(unsafe{bc_cli_scenario_begin(script as ptr u8,script.len,output as ptr u8,output.len)}==0){
+        return .err(errors::absent(5,0));
+    }
+    return .ok(0);
+}
+
+pub fn u32 end_scenario(ref mut usize offset){
+    return unsafe{bc_cli_scenario_end(offset as ptr mut usize)};
+}
+
 // Inspect and copy the request before claiming it. Only the CLI-owned copy
 // reaches the terminal; the Engine still validates the response and resumes it.
 pub fn Result<engine::Event,adapter::Error> dispatch(ref mut engine::Engine owner,usize instance){
@@ -45,9 +69,12 @@ pub fn Result<engine::Event,adapter::Error> dispatch(ref mut engine::Engine owne
         case .ok(_):{}case .err(e):{return .err(adapter::engine_failure(e));}
     };
     if(unsafe{bc_cli_cancel_requested()}!=0){return .err(interrupted());}
+    let bool scenario=unsafe{bc_cli_scenario_active()}!=0;
     if(id==2){
         let u32 state=if(length>4096 || !utf8::validate_utf8(ref text[..length]).is_ok){
             3
+        }else if(scenario){
+            unsafe{bc_cli_scenario_write(ref text[..length] as ptr u8,length)}
         }else{
             unsafe{bc_cli_console_write(ref text[..length] as ptr u8,length,info.deadline)}
         };
@@ -56,7 +83,11 @@ pub fn Result<engine::Event,adapter::Error> dispatch(ref mut engine::Engine owne
     }
 
     var usize size=0;
-    let u32 state=unsafe{bc_cli_console_read(ref mut text[..256] as ptr mut u8,256,ref mut size as ptr mut usize,info.deadline)};
+    let u32 state=if(scenario){
+        unsafe{bc_cli_scenario_read(ref mut text[..256] as ptr mut u8,256,ref mut size as ptr mut usize)}
+    }else{
+        unsafe{bc_cli_console_read(ref mut text[..256] as ptr mut u8,256,ref mut size as ptr mut usize,info.deadline)}
+    };
     if(state>=4){return .err(interrupted());}
     if(id==1){return reply(owner,instance,ref info,7,state,0,ref text[..size]);}
     if(state!=0){return reply(owner,instance,ref info,3,state,0,b"");}

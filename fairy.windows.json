@@ -7,6 +7,7 @@
     "userenv.lib"
   ],
   "sources": [
+    "native/cli-console-scenario.c",
     "native/windows-project-cli.c",
     "native/windows-console.c",
     "native/windows-project-input-reader.c",
