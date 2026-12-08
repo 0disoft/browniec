@@ -24,6 +24,7 @@ import module_budgeted_compile as bounded;
 import runtime_clock as clock;
 import module_index as modules;
 import source_snapshot as sources;
+import staged_compile_profile as staged_profile;
 import project_manifest as projects;
 import project_source_loader as project_loader;
 import anchored_source_loader as anchored;
@@ -492,6 +493,49 @@ pub fn Result<usize,Error> compile_preview_output(ref mut Engine e,sources::Snap
         case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
     };
     return retain_entry(e,selected,image_limit,2,deadline);
+}
+
+// This entry owns the same selected-source and candidate storage as the
+// existing step driver. Eligibility is fixed before a job can be observed.
+pub fn Result<usize,Error> begin_preview_staged(ref mut Engine e,sources::Snapshot snapshot,usize image_limit){
+    let u32 access=unsafe{control_access_raw(e as ptr void)};
+    if(access!=0){return .err(error(access));}
+    if(!e.meta.configured){return .err(error(5));}
+    if(compile_attached(e)){return .err(error(3));}
+    let policy_limits::CompileLimits limits=configured_compile_limits(e)?;
+    if(sources::count(ref snapshot)!=1 || sources::snapshot_bytes(ref snapshot)>limits.source_bytes){return .err(error(8));}
+    let usize deadline=deadline_after(limits.deadline_ms)?;
+    let sources::Span whole=switch(sources::whole(ref snapshot,0)){
+        case .ok(v):{v}case .err(_):{return .err(error(7));}
+    };
+    let ref u8[] source=switch(sources::view(ref snapshot,whole)){
+        case .ok(v):{v}case .err(_):{return .err(error(7));}
+    };
+    let bool input=switch(staged_profile::admit(source)){
+        case .ok(v):{v}
+        case .err(e):{
+            let usize end=if(e.offset<source.len){e.offset+1}else{e.offset};
+            let sources::Span at=sources::Span{.source=0,.start=e.offset,.end=end};
+            return .err(Error{.status=if(e.kind==4){8}else if(e.kind==5){5}else{4},
+                .diagnostic=diagnostics::Error{.code=e,.at=at}});
+        }
+    };
+    var modules::Index index=switch(modules::build_limited(snapshot,false,limits.tokens,limits.depth,limits.fuel,deadline,limits.functions,limits.types)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    let usize entry=switch(modules::bind_preview_entry(ref mut index,b"main",b"main",deadline)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    if(input){
+        let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,entry)){
+            case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+        };
+        return begin_selected_input_compile(e,selected,image_limit,1,deadline);
+    }
+    let entries::Entry selected=switch(entries::select_i32_symbol(index,entry)){
+        case .ok(v):{v}case .err(e):{return .err(preview_binding_error(e));}
+    };
+    return begin_selected_compile(e,selected,image_limit,true,deadline);
 }
 
 fn Error preview_binding_error(modules::Error reason){

@@ -3716,7 +3716,55 @@ fn void conditional_return_steps(ref Heap before){
     assert(pending_body_statement(2,record,83).is_ok);same_heap(before);
 }
 
+fn Result<usize,u8> restricted_compile_job(){
+    var engine::Engine e=configured_engine(output_policy(false)?)?;
+    let Heap idle=heap();
+    let usize limit=65536;
+    rejected_id(engine::begin_preview_staged(ref mut e,staged_source(
+        b"module main;pub fn i32 main(){return 1+2;}"),limit),5);
+    same_heap(ref idle);
+    let ref u8[] rule=b"module main;pub fn i32 main(ref u8[] data){return data[0] as i32;}";
+    let sources::Snapshot rejected=staged_source(rule);
+    unsafe{bc_runtime_engine_test_fail(0)};
+    rejected_id(engine::begin_preview_staged(ref mut e,rejected,limit),6);
+    unsafe{bc_runtime_engine_test_fail(-1)};
+    same_heap(ref idle);
+    let usize cancelled=id(engine::begin_preview_staged(ref mut e,staged_source(rule),limit));
+    discard compile_status(engine::step_compile(ref mut e,cancelled))?;
+    assert(compile_state(compile_status(engine::cancel_compile(ref mut e,cancelled))?.state)==4);
+    assert(engine::detach_compile(ref mut e,cancelled).is_ok);
+    assert(retained(ref e).compile_source_bytes==0);
+    same_heap(ref idle);
+    let usize job=id(engine::begin_preview_staged(ref mut e,staged_source(rule),limit));
+    var engine::CompileStatus progress=compile_status(engine::observe_compile(ref e,job))?;
+    var usize calls=0;
+    while(compile_state(progress.state)!=2){
+        assert(calls<8192 && progress.program==0 && compile_state(progress.state)!=3);
+        let usize prior=progress.batches;
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(progress.batches>=prior && progress.batches-prior<=1);
+        calls+=1;
+    }
+    assert(calls>1 && progress.program!=0 && retained(ref e).compile_source_bytes==0);
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    release(ref mut e,progress.program);
+    same_heap(ref idle);
+    close(ref mut e);
+    return .ok(calls);
+}
+
+fn sources::Snapshot staged_source(ref u8[] source){
+    var sources::Builder builder=switch(sources::builder(4096,sources::name_limit())){
+        case .ok(v):{v}case .err(_):{assert(false);return staged_source(b"");}
+    };
+    assert(sources::add(ref mut builder,b"main",source).is_ok);
+    return switch(sources::freeze(ref builder)){
+        case .ok(v):{v}case .err(_):{assert(false);staged_source(b"")}
+    };
+}
+
 pub fn void run(){
+    assert(restricted_compile_job().is_ok);
     let Heap before=heap();
     assert(fixed_and_mixed_quanta().is_ok);same_heap(ref before);
     assert(wrong_state_and_invalid_quanta().is_ok);same_heap(ref before);
