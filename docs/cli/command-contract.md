@@ -252,6 +252,17 @@ CLI error exit codes. A mismatch exits 1, and a passing batch exits 0 and
 reports the number of cases on stderr. Guest output stays in memory for
 comparison.
 
+Add `--isolated` on Windows or Linux AMD64 to run each case in a new deployment
+worker, using `configured-project` for byte input or `configured-project-replay`
+for a catalog and recorded replies. The byte route requires `file:PATH` or
+`stdin`; an empty file can represent zero bytes. The replay route also accepts
+`none`. Both routes accept TSV and `--cases-v2`. The parent snapshots project
+source once and each worker compiles that snapshot under the policy for its
+case. A failed comparison includes the worker's source location when provided.
+The worker's startup, idle and session limits apply to each case. The batch
+stops after the first mismatch, transport failure or cancellation and does not
+publish guest output. Isolation uses recorded replies only.
+
 ## Execution rules
 
 check and run read bounded source snapshots and invoke the native Brownie frontend

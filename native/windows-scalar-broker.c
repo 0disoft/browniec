@@ -42,14 +42,22 @@ static bool validate_project(const void *raw, const uint8_t *body, size_t length
         body, length, expected->run, expected->lengths, expected->count, expected->output, expected->output_limit) != 0;
 }
 
+typedef struct project_replay {
+    const void *catalog, *run, *responses;
+} project_replay;
+
 static size_t respond_project_host(void *context, uint64_t correlation,
     const uint8_t *request, size_t length, uint8_t *reply, size_t capacity) {
     (void)correlation;
-    return fy_private_fn_776f726b65725f70726f6a6563745f62726f6b65723a3a726573706f6e645f686f7374(context, request, length, reply, capacity);
+    const project_replay *replay = context;
+    return fy_private_fn_776f726b65725f70726f6a6563745f62726f6b65723a3a726573706f6e645f686f7374(
+        replay->catalog, replay->run, replay->responses, request, length, reply, capacity);
 }
 
 enum { PROJECT_ROUTE_COUNT = 64, PROJECT_ROUTE_WORDS = 4 };
-typedef fy_private_type_776f726b65725f70726f6a6563745f62726f6b65723a3a5265706c6179 project_replay; /* worker_project_broker::Replay */
+typedef fy_private_type_686f73745f636174616c6f673a3a436174616c6f67 project_catalog;
+typedef fy_private_type_72756e74696d655f72756e5f636f6e6669673a3a52756e436f6e666967 project_run_config;
+typedef fy_private_type_636c695f686f73745f7265706c6965733a3a5265706c696573 project_replies;
 typedef fy_private_type_636c695f686f73745f7265706c6965733a3a526f77 project_reply_row; /* cli_host_replies::Row */
 typedef fy_private_type_686f73745f70726f636573735f616461707465723a3a526f757465 project_route; /* host_process_adapter::Route */
 
@@ -359,17 +367,20 @@ static size_t process_parent_bytes(const uintptr_t *routes, size_t route_slots,
 
 uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length, uint32_t run,
     const uint8_t *lengths, size_t count, const uint8_t *configuration, size_t config_size,
-    uint32_t output, size_t output_limit, const uint8_t *host_limits, const void *context,
+    uint32_t output, size_t output_limit, const uint8_t *host_limits,
+    const void *catalog, const void *host_run, const void *responses,
     const void *route_table, size_t route_slots,
     uint8_t *reply, size_t capacity, size_t *reply_length) {
     const uintptr_t *routes = route_table;
+    if ((catalog != NULL) != (host_run != NULL) || (catalog != NULL) != (responses != NULL)) return 0;
+    project_replay context = {catalog, host_run, responses};
     if (!request || request_length < 9 || request_length > BC_PROJECT_START_MAX ||
         run > 1 || !lengths || !count || count > 32 || count % 2 || !reply || !reply_length ||
         output > 1 || (output && (!config_size || !run)) ||
         (!output && output_limit) || output_limit > BC_PROJECT_OUTPUT_MAX ||
         capacity != BC_PROJECT_RESULT_BASE + (output ? 3 + output_limit : 0)) return 0;
-    if ((routes != NULL) != (route_slots != 0) || (routes && (context || !run))) return 0;
-    const bool dispatch = routes || context;
+    if ((routes != NULL) != (route_slots != 0) || (routes && (catalog || !run))) return 0;
+    const bool dispatch = routes || catalog;
     const bool host = config_size && request_length >= 25 && request[0] >= 7 && request[0] <= 9;
     const bool input_run = config_size && run && request[0] == 6 && request_length >= 21;
     if (host) {
@@ -413,12 +424,13 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     } else {
         const size_t heap = (size_t)get_le(host_limits + 12, 4);
         const size_t rows = (size_t)get_le(host_limits + 16, 4);
-        if (rows > 64 || heap > SIZE_MAX - sizeof(project_replay) - rows * sizeof(project_reply_row))
+        const size_t fixed = sizeof(project_catalog) + sizeof(project_run_config) + sizeof(project_replies);
+        if (rows > 64 || heap > SIZE_MAX - fixed - rows * sizeof(project_reply_row))
             return 0;
-        exchange.host_parent_bytes = sizeof(project_replay) + heap + rows * sizeof(project_reply_row);
+        exchange.host_parent_bytes = fixed + heap + rows * sizeof(project_reply_row);
     }
     exchange.host = (bc_worker_broker_host){routes ? NULL : respond_project_host,
-        routes ? (void *)&route.adapter : (void *)context,
+        routes ? (void *)&route.adapter : (void *)&context,
         NULL, NULL, request_cap, reply_cap, calls};
     return invoke_broker(NULL, 0, &exchange, &limits, reply, capacity, reply_length);
 }

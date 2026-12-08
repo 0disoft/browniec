@@ -307,6 +307,7 @@ fn i32 help(bool windows){
     if(available.isolated_source_input && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\nbrowniec inspect --release --json\n").is_ok){return 7;}
     if(!io::write("browniec host-fixture CATALOG TYPED_FILE\nbrowniec test-project PROJECT CASES --cases-v2 --policy FILE --run FILE [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}
+    if(available.common_isolated_project && !io::write("browniec test-project PROJECT CASES --isolated --policy FILE --run FILE [--cases-v2] [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("Ordinary commands are for trusted local source. Windows --isolated supports single-file rules and bounded projects.\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("Ordinary commands are for trusted local source. Linux isolated byte-input routes require --input or --stdin.\n").is_ok){return 7;}
     if(!io::write("Literal/reference execution uses the canonical Fuel schedule; use --fuel 16000000 for larger programs.\n").is_ok){return 7;}

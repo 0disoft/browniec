@@ -78,18 +78,25 @@ static size_t respond_process(void *context, uint64_t call, const uint8_t *reque
     return bc_cli_adapter_reap() ? accepted : 0;
 }
 
+typedef struct project_replay {
+    const void *catalog, *run, *responses;
+} project_replay;
+
 static size_t respond_replay(void *context, uint64_t call, const uint8_t *request, size_t length,
     uint8_t *reply, size_t capacity, uint64_t *idle_deadline) {
     (void)call;
     (void)idle_deadline;
-    return replay_reply(context, request, length, reply, capacity);
+    const project_replay *replay = context;
+    return replay_reply(replay->catalog, replay->run, replay->responses, request, length, reply, capacity);
 }
 
 uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length, uint32_t run,
     const uint8_t *lengths, size_t lengths_count, const uint8_t *configuration, size_t config_size,
-    uint32_t output, size_t output_limit, const uint8_t *host_limits, const void *context,
+    uint32_t output, size_t output_limit, const uint8_t *host_limits,
+    const void *catalog, const void *host_run, const void *responses,
     const void *route_table, size_t route_slots, uint8_t *reply, size_t capacity, size_t *reply_length) {
-    if (!request || request_length < 21 || request_length > BC_PROJECT_START_MAX || run != 1 ||
+    if ((catalog != NULL) != (host_run != NULL) || (catalog != NULL) != (responses != NULL) ||
+        !request || request_length < 21 || request_length > BC_PROJECT_START_MAX || run != 1 ||
         !lengths || !lengths_count || lengths_count > 32 || lengths_count % 2 ||
         !configuration || config_size != 28 || !host_limits ||
         output > 1 || (!output && output_limit) || output_limit > BC_PROJECT_OUTPUT_MAX ||
@@ -99,24 +106,25 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     bc_linux_worker_broker broker = {.request = request, .request_length = request_length,
         .run_child = worker_entry};
     if (request[0] == 6) {
-        if (context || route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
+        if (catalog || route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
             getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
         const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
         return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
     }
     if (request_length < 25 || (request[0] != 8 && request[0] != 9) ||
-        ((route_table != NULL) != (route_slots != 0)) || ((context != NULL) == (route_table != NULL))) return 0;
+        ((route_table != NULL) != (route_slots != 0)) || ((catalog != NULL) == (route_table != NULL))) return 0;
     broker.calls = read_u32(host_limits);
     broker.request_limit = read_u32(host_limits + 4);
     broker.reply_limit = read_u32(host_limits + 8);
     if (broker.calls > 65535 || broker.request_limit < 4 || broker.request_limit > 4100 ||
         !broker.reply_limit || broker.reply_limit > 4097) return 0;
-    if (context) {
+    if (catalog) {
+        project_replay context = {catalog, host_run, responses};
         const size_t fixed = 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1;
         const size_t per_call = 2 * BC_WORKER_FRAME_BYTES + broker.request_limit + broker.reply_limit;
         if (fixed > transport || broker.calls > (transport - fixed) / per_call ||
             getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
-        broker.context = (void *)context;
+        broker.context = &context;
         broker.respond = respond_replay;
         const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
         return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;

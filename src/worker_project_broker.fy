@@ -31,28 +31,25 @@ import std::vec as vec;
 
 unsafe extern C fn u32 bc_project_broker_invoke(ptr u8 request,usize request_length,u32 run,
     ptr u8 lengths,usize lengths_count,ptr u8 configuration,usize config_size,
-    u32 output,usize output_limit,ptr u8 host_limits,ptr void context,ptr void routes,usize route_slots,
+    u32 output,usize output_limit,ptr u8 host_limits,ptr void imports,ptr void host_run,ptr void responses,
+    ptr void routes,usize route_slots,
     ptr mut u8 reply,usize capacity,ptr mut usize reply_length);
 unsafe extern C fn void bc_project_broker_store_route(ptr mut void table,usize id,ptr void route,ptr u8 path,
     usize length,usize capacity);
 
-resource Replay {
-    catalog::Catalog imports; runs::RunConfig run; replies::Replies responses;
-    cleanup { }
-}
-
-fn usize respond_host(ref Replay replay,ptr u8 request,usize length,ptr mut u8 reply,usize size){
+fn usize respond_host(ref catalog::Catalog imports,ref runs::RunConfig run,ref replies::Replies responses,
+    ptr u8 request,usize length,ptr mut u8 reply,usize size){
     var usize capacity=size;
     if(request==null || reply==null || length<4 || length-4>adapters::byte_limit() ||
         capacity==0 || capacity-1>adapters::byte_limit()){return 0;}
     let ref u8[] raw=unsafe{byte_slice::from_raw_parts(ref length,request,length)};
     let usize import_id=le::read_u32(raw[..4]);
-    let ref u8[] capability=switch(catalog::capability(ref replay.imports,import_id)){
+    let ref u8[] capability=switch(catalog::capability(imports,import_id)){
         case .ok(v):{v}case .err(_):{return 0;}
     };
-    if(!runs::declares(ref replay.run,capability) || !runs::grants(ref replay.run,capability)){return 0;}
+    if(!runs::declares(run,capability) || !runs::grants(run,capability)){return 0;}
     let ref mut u8[] response=unsafe{byte_slice::from_raw_parts_mut(ref mut capacity,reply,size)};
-    return replies::copy_reply(ref replay.responses,import_id,raw[4..],response);
+    return replies::copy_reply(responses,import_id,raw[4..],response);
 }
 
 fn bool authorized_import(ref catalog::Catalog imports,ref runs::RunConfig run,usize id){
@@ -103,7 +100,11 @@ fn usize process_reply(ref procs::Route route,usize run,usize request,ptr u8 dat
 
 pub struct HostSelection { usize catalog_arg; usize reply_arg; usize adapter_arg; usize adapter_count; }
 
-struct Selection { render::Format format; bool run; usize fuel; usize source_bytes; usize modules; binary::Selection input; usize input_limit; usize input_deadline_ms; bool output; usize output_limit; usize output_file; bool output_text; }
+pub struct Selection { render::Format format; bool run; usize fuel; usize source_bytes; usize modules; binary::Selection input; usize input_limit; usize input_deadline_ms; bool output; usize output_limit; usize output_file; bool output_text; }
+
+pub resource Reply { wire::Outcome outcome; bytes::Buffer data; usize output_start; bool has_output; cleanup {} }
+pub fn wire::Outcome outcome(ref Reply reply){return reply.outcome;}
+pub fn ref u8[] output(ref Reply reply){return bytes::view(ref reply.data)[reply.output_start..];}
 
 fn u32 validate_result(ptr u8 data,usize length,u32 run,ptr u8 bounds,usize count,u32 output,usize output_limit){
     if(data==null || length==0 || length>wire::reply_capacity(output==1,output_limit) || run>1 || output>1 ||
@@ -149,7 +150,7 @@ pub fn i32 execute_managed(render::Format format,bool run,usize fuel){
     let Selection selection=Selection{.format=format,.run=run,.fuel=if(run){fuel}else{0},
         .source_bytes=sources::source_limit(),.modules=sources::file_limit(),.input=binary::Selection{.argument=0,.stdin=false},.input_limit=0,.input_deadline_ms=0,
         .output=false,.output_limit=0,.output_file=0,.output_text=false};
-    return acquire(ref path[..length],selection,b"",b"",b"",b"",b"",b"",.none,.none,null,0);
+    return acquire(ref path[..length],selection,b"",b"",b"",b"",b"",b"",.none,.none,.none,null,0);
 }
 
 @effects(console,filesystem)
@@ -179,30 +180,36 @@ fn i32 configured_project(ref u8[] path,render::Format format,bool run,binary::S
         case .ok(v):{v}case .err(e):{return render::selected_outcome(format,run,true,0,e,0);}
     };
     let bool host=routes.catalog_arg!=0;
-    let bool output=if(host){runs::declares(ref request,b"brownie.output.emit") && runs::grants(ref request,b"brownie.output.emit")}
-        else{wire::output_granted(ref request)};
-    if(!host && !output && (runs::requires_count(ref request)!=0 || runs::grants_count(ref request)!=0)){
-        return render::selected_outcome(format,run,true,0,errors::absent(11,0),0);
+    let Selection selected=switch(selection(format,run,settings,input,ref ceiling,ref request,host)){
+        case .ok(v):{v}
+        case .err(e):{return render::selected_outcome(format,run,true,0,e,if(e.kind==19){8}else{0});}
+    };
+    let u8[28] worker=worker_configuration(policy::worker_limits(ref ceiling));
+    if(host){return catalog_project(path,selected,ref worker,policy_bytes,run_bytes,request,routes);}
+    return acquire(path,selected,runs::module_name(ref request),runs::function_name(ref request),
+        ref worker,policy_bytes,run_bytes,b"",.none,.none,.none,null,0);
+}
+
+pub fn Result<Selection,errors::Error> selection(render::Format format,bool run,configured::Selection settings,
+    binary::Selection input,ref policy::Policy ceiling,ref runs::RunConfig request,bool host){
+    let bool output=if(host){runs::declares(request,b"brownie.output.emit") && runs::grants(request,b"brownie.output.emit")}
+        else{wire::output_granted(request)};
+    if(!host && !output && (runs::requires_count(request)!=0 || runs::grants_count(request)!=0)){
+        return .err(errors::absent(11,0));
     }
     if(settings.output_file!=0 && !output){
-        return render::selected_outcome(format,run,true,0,errors::absent(19,0),8);
+        return .err(errors::absent(19,0));
     }
-    let limits::CompileLimits compile=policy::compile_limits(ref ceiling);
-    let limits::RunLimits runtime=runs::run_limits(ref request);
+    let limits::CompileLimits compile=policy::compile_limits(ceiling);
+    let limits::RunLimits runtime=runs::run_limits(request);
     let usize fuel=if(runtime.fuel<meter::cli_limit()){runtime.fuel}else{meter::cli_limit()};
     let usize source=if(compile.source_bytes<sources::source_limit()){compile.source_bytes}else{sources::source_limit()};
     let usize count=if(compile.modules<sources::file_limit()){compile.modules}else{sources::file_limit()};
-    let u8[28] worker=worker_configuration(policy::worker_limits(ref ceiling));
     let usize input_limit=if(runtime.input_bytes<runtime.memory_bytes){runtime.input_bytes}else{runtime.memory_bytes};
-    let Selection selected=Selection{.format=format,.run=run,.fuel=if(run){fuel}else{0},.source_bytes=source,.modules=count,
+    if(host && run && runtime.fuel!=fuel){return .err(errors::absent(11,0));}
+    return .ok(Selection{.format=format,.run=run,.fuel=if(run){fuel}else{0},.source_bytes=source,.modules=count,
         .input=input,.input_limit=input_limit,.input_deadline_ms=runtime.deadline_ms,.output=output,.output_limit=if(run && output){runtime.output_bytes}else{0},
-        .output_file=settings.output_file,.output_text=settings.output_text};
-    if(host){
-        if(run && runtime.fuel!=fuel){return render::selected_outcome(format,run,true,0,errors::absent(11,0),0);}
-        return catalog_project(path,selected,ref worker,policy_bytes,run_bytes,request,routes);
-    }
-    return acquire(path,selected,runs::module_name(ref request),runs::function_name(ref request),
-        ref worker,policy_bytes,run_bytes,b"",.none,.none,null,0);
+        .output_file=settings.output_file,.output_text=settings.output_text});
 }
 
 @effects(console,filesystem)
@@ -239,7 +246,7 @@ fn i32 process_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
         i+=1;
     }
     return acquire(path,selected,runs::module_name(run),runs::function_name(run),worker,
-        policy_bytes,run_bytes,raw,.some(run),.none,unsafe{ref bindings as ptr void},slots);
+        policy_bytes,run_bytes,raw,.some(run),.none,.none,unsafe{ref bindings as ptr void},slots);
 }
 
 @effects(console,filesystem)
@@ -254,7 +261,7 @@ fn i32 catalog_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
     };
     if(!selected.run){
         return acquire(path,selected,runs::module_name(ref run),runs::function_name(ref run),
-            worker,policy_bytes,run_bytes,raw,.some(ref run),.none,null,0);
+            worker,policy_bytes,run_bytes,raw,.some(ref run),.none,.none,null,0);
     }
     let u32[8] digest=switch(catalog::digest(ref imports)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,configuration::catalog_failure(e));}
@@ -265,12 +272,11 @@ fn i32 catalog_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
     let replies::Replies responses=switch(replies::read(routes.reply_arg,ref imports,digest)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
     };
-    let Replay replay=Replay{.imports=imports,.run=run,.responses=responses};
-    return acquire(path,selected,runs::module_name(ref replay.run),runs::function_name(ref replay.run),
-        worker,policy_bytes,run_bytes,raw,.some(ref replay.run),.some(ref replay),null,0);
+    return acquire(path,selected,runs::module_name(ref run),runs::function_name(ref run),
+        worker,policy_bytes,run_bytes,raw,.some(ref run),.some(ref imports),.some(ref responses),null,0);
 }
 
-fn u8[28] worker_configuration(limits::WorkerLimits worker){
+pub fn u8[28] worker_configuration(limits::WorkerLimits worker){
     var u8[28] packed=[0;28];
     le::write_le(worker.memory_bytes,ref mut packed[0..4]);
     le::write_le(worker.user_cpu_time_ms,ref mut packed[4..8]);
@@ -284,8 +290,8 @@ fn u8[28] worker_configuration(limits::WorkerLimits worker){
 
 @effects(console,filesystem)
 fn i32 acquire(ref u8[] path,Selection selected,ref u8[] module_name,ref u8[] function_name,ref u8[] worker,
-    ref u8[] policy_bytes,ref u8[] run_bytes,ref u8[] imports,Option<ref runs::RunConfig> host,Option<ref Replay> context,
-    ptr void bindings,usize route_slots){
+    ref u8[] policy_bytes,ref u8[] run_bytes,ref u8[] imports,Option<ref runs::RunConfig> host,
+    Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,ptr void bindings,usize route_slots){
     let bool run=selected.run;
     var bytes::Buffer data=bytes::empty();
     var anchored::Root root=switch(cli::open_manifest(path,ref mut data)){
@@ -295,23 +301,12 @@ fn i32 acquire(ref u8[] path,Selection selected,ref u8[] module_name,ref u8[] fu
     let manifest::Project project=switch(cli::parse_manifest(ref root,raw)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
     };
-    let bool authorized=switch(host){
-        case .some(route):{engine::project_host_authority(ref project,route)}
-        case .none:{wire::project_authorized(ref project,selected.output)}
-    };
-    if(!authorized || (worker.len!=0 &&
-       (!bytes::equal(manifest::entry_module(ref project),module_name) ||
-        !bytes::equal(manifest::entry_function(ref project),function_name)))){
-        return selected_failure(selected,errors::absent(11,0));
-    }
-    if(manifest::count(ref project)>selected.modules){return selected_failure(selected,errors::absent(4,0));}
-    let sources::Snapshot snapshot=switch(loader::load_from(ref project,ref mut root,selected.source_bytes)){
-        case .ok(v):{v}
-        case .err(e):{return selected_failure(selected,errors::absent(cli::acquisition_kind(e),0));}
+    let sources::Snapshot snapshot=switch(prepare(ref project,ref mut root,selected,module_name,function_name,worker.len!=0,host)){
+        case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
     };
     let ref u8[] project_bytes=raw[..anchored::manifest_bytes(ref root)];
     if(!selected.input.stdin && selected.input.argument==0){
-        return invoke(project_bytes,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,imports,host,context,bindings,route_slots,b"");
+        return invoke(project_bytes,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,imports,host,binding,responses,bindings,route_slots,b"");
     }
     let usize limit=if(selected.input_limit<input::hard_limit()){selected.input_limit}else{input::hard_limit()};
     let files::File file=switch(if(selected.input.stdin){
@@ -321,31 +316,80 @@ fn i32 acquire(ref u8[] path,Selection selected,ref u8[] module_name,ref u8[] fu
     }){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
     };
-    return invoke(project_bytes,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,imports,host,context,bindings,route_slots,files::view(ref file));
+    return invoke(project_bytes,ref project,ref snapshot,selected,worker,policy_bytes,run_bytes,imports,host,binding,responses,bindings,route_slots,files::view(ref file));
+}
+
+@effects(filesystem)
+pub fn Result<sources::Snapshot,errors::Error> prepare(ref manifest::Project project,ref mut anchored::Root root,
+    Selection selected,ref u8[] module_name,ref u8[] function_name,bool configured,Option<ref runs::RunConfig> host){
+    let bool authorized=switch(host){
+        case .some(route):{engine::project_host_authority(project,route)}
+        case .none:{wire::project_authorized(project,selected.output)}
+    };
+    if(!authorized || (configured &&
+       (!bytes::equal(manifest::entry_module(project),module_name) ||
+        !bytes::equal(manifest::entry_function(project),function_name)))){
+        return .err(errors::absent(11,0));
+    }
+    if(manifest::count(project)>selected.modules){return .err(errors::absent(4,0));}
+    return switch(loader::load_from(project,root,selected.source_bytes)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(errors::absent(cli::acquisition_kind(e),0))}
+    };
 }
 
 @effects(console,filesystem)
 fn i32 invoke(ref u8[] manifest_bytes,ref manifest::Project project,ref sources::Snapshot snapshot,
     Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
-    ref u8[] imports,Option<ref runs::RunConfig> host_run,Option<ref Replay> context,ptr void bindings,usize route_slots,ref u8[] payload){
+    ref u8[] imports,Option<ref runs::RunConfig> host_run,Option<ref catalog::Catalog> binding,
+    Option<ref replies::Replies> responses,ptr void bindings,usize route_slots,ref u8[] payload){
+    let Reply reply=switch(invoke_worker(manifest_bytes,project,snapshot,selected,worker,policy_bytes,run_bytes,
+        imports,host_run,binding,responses,bindings,route_slots,selected.input.stdin || selected.input.argument!=0,payload)){
+        case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
+    };
+    let wire::Outcome outcome=reply.outcome;
+    if(reply.has_output){
+        return configured::publish_payload(selected.format,outcome.value.value,output(ref reply),
+            selected.output_file,selected.output_text,outcome.profile);
+    }
+    return switch(outcome.value.status){
+        case .Checked:{render::selected_outcome(selected.format,false,false,0,errors::absent(0,0),outcome.profile)}
+        case .Completed:{render::selected_outcome(selected.format,true,false,outcome.value.value,errors::absent(0,0),outcome.profile)}
+        case .Failed:{render::project_failure(selected.format,selected.run,outcome.value.error,snapshot,outcome.span,outcome.profile)}
+    };
+}
+
+pub fn Result<Reply,errors::Error> invoke_case(ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,
+    Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
+    ref u8[] imports,ref runs::RunConfig run,Option<ref catalog::Catalog> binding,
+    Option<ref replies::Replies> responses,bool has_input,ref u8[] payload){
+    return invoke_worker(raw,project,snapshot,selected,worker,policy_bytes,run_bytes,imports,
+        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0,has_input,payload);
+}
+
+fn Result<Reply,errors::Error> invoke_worker(ref u8[] manifest_bytes,ref manifest::Project project,ref sources::Snapshot snapshot,
+    Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
+    ref u8[] imports,Option<ref runs::RunConfig> host_run,Option<ref catalog::Catalog> binding,
+    Option<ref replies::Replies> responses,ptr void bindings,usize route_slots,bool has_input,ref u8[] payload){
     let bool run=selected.run;
     var u8[32] limits=[0;32];
     let usize limit_bytes=2*sources::count(snapshot);
     let bytes::Buffer request=switch(wire::pack(manifest_bytes,project,snapshot,run,
-        selected.fuel,policy_bytes,run_bytes,imports,selected.input.stdin || selected.input.argument!=0,payload,ref mut limits[..limit_bytes])){
+        selected.fuel,policy_bytes,run_bytes,imports,has_input,payload,ref mut limits[..limit_bytes])){
         case .ok(v):{v}
-        case .err(e):{return selected_failure(selected,errors::absent(switch(e){case .Shape:{11}case .Limit:{4}case .Allocation:{15}},0));}
+        case .err(e):{return .err(errors::absent(switch(e){case .Shape:{11}case .Limit:{4}case .Allocation:{15}},0));}
     };
     let ref u8[] input=bytes::view(ref request);
     let ref u8[] bounds=ref limits[..limit_bytes];
     let bool output=run && selected.output;
     let usize capacity=wire::reply_capacity(output,selected.output_limit);
     var bytes::Buffer reply=switch(bytes::with_capacity(capacity)){
-        case .ok(v):{v}case .err(_):{return selected_failure(selected,errors::absent(15,0));}
+        case .ok(v):{v}case .err(_):{return .err(errors::absent(15,0));}
     };
-    if(!bytes::resize_zeroed(ref mut reply,capacity).is_ok){return selected_failure(selected,errors::absent(15,0));}
+    if(!bytes::resize_zeroed(ref mut reply,capacity).is_ok){return .err(errors::absent(15,0));}
     var usize length=0;
     var u8[20] host=[0;20];
+    var usize parent_heap=0;
+    var ptr void run_ref=null;
     switch(host_run){
         case .some(route):{
             let limits::RunLimits limits=runs::run_limits(route);
@@ -354,41 +398,37 @@ fn i32 invoke(ref u8[] manifest_bytes,ref manifest::Project project,ref sources:
             le::write_le(4+if(limits.host_request_bytes<cap){limits.host_request_bytes}else{cap},ref mut host[4..8]);
             le::write_le(1+if(limits.host_response_bytes<cap){limits.host_response_bytes}else{cap},ref mut host[8..12]);
             if(bindings!=null){le::write_le(limits.deadline_ms,ref mut host[16..20]);}
+            parent_heap=runs::heap_bytes(route);
+            run_ref=unsafe{route as ptr void};
         }
         case .none:{}
     };
-    let ptr void replay=switch(context){
-        case .some(owner):{
-            let usize heap=catalog::heap_bytes(ref owner.imports)+runs::heap_bytes(ref owner.run)+
-                replies::wire_capacity(ref owner.responses);
-            le::write_le(heap,ref mut host[12..16]);
-            le::write_le(replies::row_capacity(ref owner.responses),ref mut host[16..20]);
-            unsafe{owner as ptr void}
+    let ptr void catalog_ref=switch(binding){
+        case .some(v):{parent_heap+=catalog::heap_bytes(v);unsafe{v as ptr void}}
+        case .none:{null}
+    };
+    let ptr void reply_ref=switch(responses){
+        case .some(v):{
+            le::write_le(parent_heap+replies::wire_capacity(v),ref mut host[12..16]);
+            le::write_le(replies::row_capacity(v),ref mut host[16..20]);
+            unsafe{v as ptr void}
         }
         case .none:{null}
     };
     let u32 status=unsafe{bc_project_broker_invoke(input as ptr u8,input.len,if(run){1}else{0},
         bounds as ptr u8,bounds.len,worker as ptr u8,worker.len,
-        if(output){1}else{0},selected.output_limit,ref host[..] as ptr u8,replay,bindings,route_slots,
+        if(output){1}else{0},selected.output_limit,ref host[..] as ptr u8,catalog_ref,
+        if(catalog_ref==null){null}else{run_ref},reply_ref,bindings,route_slots,
         bytes::view_mut(ref mut reply) as ptr mut u8,capacity,ref mut length as ptr mut usize)};
     if(status!=1 || length==0 || length>capacity){
         let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}else{11};
-        return selected_failure(selected,errors::absent(kind,0));
+        return .err(errors::absent(kind,0));
     }
-    let ref u8[] result=bytes::view(ref reply)[..length];
-    let wire::ResultFrame frame=switch(wire::parse_frame(result,run,bounds,output,selected.output_limit)){
-        case .ok(v):{v}case .err(_):{return selected_failure(selected,errors::absent(11,0));}
+    let wire::ResultFrame frame=switch(wire::parse_frame(bytes::view(ref reply)[..length],run,bounds,output,selected.output_limit)){
+        case .ok(v):{v}case .err(_):{return .err(errors::absent(11,0));}
     };
-    let wire::Outcome outcome=frame.outcome;
-    if(frame.has_output){
-        return configured::publish_payload(selected.format,outcome.value.value,result[frame.output_start..],
-            selected.output_file,selected.output_text,outcome.profile);
-    }
-    return switch(outcome.value.status){
-        case .Checked:{render::selected_outcome(selected.format,false,false,0,errors::absent(0,0),outcome.profile)}
-        case .Completed:{render::selected_outcome(selected.format,true,false,outcome.value.value,errors::absent(0,0),outcome.profile)}
-        case .Failed:{render::project_failure(selected.format,run,outcome.value.error,snapshot,outcome.span,outcome.profile)}
-    };
+    if(!bytes::resize_zeroed(ref mut reply,length).is_ok){return .err(errors::absent(15,0));}
+    return .ok(Reply{.outcome=frame.outcome,.data=reply,.output_start=frame.output_start,.has_output=frame.has_output});
 }
 
 @effects(console)

@@ -823,7 +823,7 @@ def windows_children(parent):
         kernel.CloseHandle(handle)
 
 
-def cancel_replay_worker(args):
+def check_interrupted_worker(args, *, batch_error=None, cancel=True):
     windows = os.name == 'nt'
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0) as parent:
@@ -848,12 +848,17 @@ def cancel_replay_worker(args):
             if worker is None:
                 out, err = parent.communicate(timeout=2)
                 raise AssertionError(('The isolated replay worker did not start', parent.returncode, out, err))
-            parent.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
+            if cancel:
+                parent.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
             out, err = parent.communicate(timeout=5)
-            assert parent.returncode == 5 and not err, (parent.returncode,out,err)
-            row = json.loads(out)
-            assert row['error'] == {'kind': 'cancelled', 'location': {'kind': 'none'}}, row
-            assert row['return_i32'] is None and 'output_b64' not in row, row
+            assert parent.returncode == 5, (parent.returncode, out, err)
+            if batch_error is not None:
+                assert not out and err == f'test-project: row 1: browniec: {batch_error}\n'.encode(), (out, err)
+            else:
+                assert not err, err
+                row = json.loads(out)
+                assert row['error'] == {'kind': 'cancelled', 'location': {'kind': 'none'}}, row
+                assert row['return_i32'] is None and 'output_b64' not in row, row
             if windows:
                 assert _winapi.WaitForSingleObject(worker, 0) == _winapi.WAIT_OBJECT_0
             else:
@@ -863,6 +868,101 @@ def cancel_replay_worker(args):
                 parent.kill()
             if windows and worker is not None:
                 _winapi.CloseHandle(worker)
+
+
+def cancel_replay_worker(args):
+    check_interrupted_worker(args)
+
+
+def check_isolated_test_project(exe, folder):
+    root = folder / 'isolated-batch'
+    shutil.copytree(CONFIGURED, root)
+    project, policy, run = (root / name for name in ('project.json', 'policy.json', 'run.json'))
+    source = root / 'app.brc'
+    rows = root / 'cases.tsv'
+    data = root / 'data.bin'
+    data.write_bytes(b'A\x00\xff')
+    empty = root / 'empty.bin'
+    empty.write_bytes(b'')
+    settings = json.loads(run.read_bytes())
+    ceiling = json.loads(policy.read_bytes())
+    ceiling['worker'].update(startup_ms=8000, io_idle_ms=3000, shutdown_grace_ms=1000, session_ms=15000)
+    policy.write_text(json.dumps(ceiling), encoding='utf-8')
+    source.write_bytes(b'module app; pub fn i32 transform(ref u8[] data){'
+                       b'output::emit(ref data); return 77/(data[0] as i32);}')
+    args = ['test-project', project, rows, '--policy', policy, '--run', run]
+    rows.write_text(f'file:{data}\treturn\t1\t4100ff\nfile:{empty}\terror\tbounds\nstdin\treturn\t1\t4100ff\n',
+                    encoding='utf-8')
+    expected = b'test-project: 3 cases passed\n'
+    for flags in ([], ['--isolated']):
+        result = invoke(exe, [*args, *flags], 0, input_bytes=data.read_bytes())
+        assert not result.stdout and result.stderr == expected, result
+    rows.write_text(f'file:{data}\treturn\t1\t4110ff\nfile:must-not-open.bin\treturn\t1\n', encoding='utf-8')
+    result = invoke(exe, [*args, '--isolated'], 1)
+    assert not result.stdout and result.stderr == b'test-project: row 1: output differs at byte 1\n', result
+    rows.write_text(f'file:{empty}\treturn\t1\n', encoding='utf-8')
+    route = [*configured_arguments(root), '--isolation-profile', 'configured-project', '--input', empty]
+    deployed = check_json(exe, route, 5, version=2, profile='brownie.m2-reference/1')
+    result = invoke(exe, [*args, '--isolated'], 1)
+    loc = deployed['location']
+    assert not result.stdout and deployed['kind'] == 'bounds' and loc['path'] == 'app.brc', deployed
+    location = f"browniec: bounds at {loc['path']}:{loc['line']}:{loc['byte_column']}\n".encode()
+    assert result.stderr == b'test-project: row 1: expected return 1, got error bounds\n' + location, result
+    rows.write_text('none\treturn\t1\n', encoding='utf-8')
+    denied = invoke(exe, [*args, '--isolated'], 2)
+    assert not denied.stdout and b'row 1:' in denied.stderr, denied
+
+    _, replay = make_host_project(root / 'replay', bounded_transport=True)
+    replay_policy = replay[replay.index('--policy')+1]
+    settings_replay = json.loads(replay_policy.read_bytes())
+    settings_replay['worker'].update(ceiling['worker'] | {'transport_bytes': settings_replay['worker']['transport_bytes']})
+    replay_policy.write_text(json.dumps(settings_replay), encoding='utf-8')
+    fixture = replay[-1]
+    recorded = json.loads(fixture.read_bytes())
+    override = fixture.with_name('override.json')
+    entry = recorded['replies'][0]
+    assert entry['reply_hex'].endswith('2a000000'), entry
+    override.write_text(json.dumps(recorded | {'replies': [entry | {
+        'reply_hex': entry['reply_hex'][:-8] + '2b000000'}]}), encoding='utf-8')
+    empty_reply = fixture.with_name('no-match.json')
+    empty_reply.write_text(json.dumps(recorded | {'replies': []}), encoding='utf-8')
+    rows = root / 'cases.json'
+    sample = {'schema': 'brownie.test-project/2', 'cases': [
+        {'input': 'none', 'expect_return': 77},
+        {'input': 'none', 'expect_return': 78, 'host_replies': str(override)},
+        {'input': 'none', 'expect_return': 77},
+    ]}
+    rows.write_text(json.dumps(sample), encoding='utf-8')
+    replay_args = ['test-project', replay[2], rows, *replay[3:], '--cases-v2', '--isolated']
+    result = invoke(exe, replay_args, 0)
+    assert not result.stdout and result.stderr == expected, result
+    sample['cases'][1] = {'input': 'none', 'expect_error': 'unavailable', 'host_replies': str(empty_reply)}
+    rows.write_text(json.dumps(sample), encoding='utf-8')
+    result = invoke(exe, replay_args, 4)
+    assert not result.stdout and result.stderr == b'test-project: row 2: browniec: unavailable\n', result
+
+    rows = root / 'cases.tsv'
+    rows.write_text(f'file:{data}\treturn\t77\nfile:must-not-open.bin\treturn\t77\n', encoding='utf-8')
+    source.write_bytes(b'module app;pub fn i32 transform(ref u8[] b){output::emit(ref b);'
+                       b'var i32 i=0;while(i<100000000){i+=1;}return 77;}')
+    ceiling['run']['fuel'] = settings['limits']['fuel'] = 16_000_000
+    policy.write_text(json.dumps(ceiling), encoding='utf-8')
+    run.write_text(json.dumps(settings), encoding='utf-8')
+    cancel_args = [exe, *args, '--isolated']
+    if os.name == 'nt':
+        code = ('import runpy,sys; runpy.run_path(sys.argv[1])["check_interrupted_worker"]('
+                'sys.argv[2:],batch_error="cancelled")')
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        subprocess.run([sys.executable, '-B', '-c', code, __file__, *map(str, cancel_args)],
+                       startupinfo=startup, creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=15)
+    else:
+        check_interrupted_worker(cancel_args, batch_error='cancelled')
+    settings['limits']['deadline_ms'] = 1
+    run.write_text(json.dumps(settings), encoding='utf-8')
+    check_interrupted_worker(cancel_args, batch_error='deadline', cancel=False)
+    print('PASS: isolated project batches, fixture overrides, output and locations, deadline, cancellation and reap')
 
 
 def check_console_cancellation(exe, args, ready, destination, profile='brownie.m1-scalar/1'):
@@ -2195,6 +2295,7 @@ def main():
         check_option_preflight(exe, Path(temp))
         check_route_preflight(exe, Path(temp))
         check_test_project(exe, Path(temp))
+        check_isolated_test_project(exe, Path(temp))
         check_inspection_limits(exe, Path(temp))
         check_diagnostic(exe, source_zero, 3, 'lexical',
                          {'kind': 'source_byte', 'offset': 0}, b'browniec: lexical at byte 0')
