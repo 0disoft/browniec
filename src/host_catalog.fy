@@ -19,6 +19,12 @@ pub fn usize argument_limit(){return 32;}
 // Schema maxima imply <58KiB even without the tighter JSON input ceiling.
 pub fn usize canonical_limit(){return 65536;}
 fn Error error(Failure kind,usize at){return Error{.kind=kind,.offset=at};}
+pub fn Result<Catalog,Error> snapshot(ref Catalog source){
+    let bytes::Buffer strings=switch(bytes::copy(bytes::view(ref source.strings))){
+        case .ok(v):{v}case .err(_):{return .err(error(.Allocation,0));}
+    };
+    return .ok(Catalog{.strings=strings,.table=source.table});
+}
 fn Error lexical(json::Error e){return error(if(e.kind==2){.Limit}else{.Json},e.offset);}
 fn Entry empty_entry(){
     let Span no=Span{.begin=0,.end=0};

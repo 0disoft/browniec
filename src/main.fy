@@ -7,6 +7,7 @@ import cli_test_i32 as test_i32;
 import cli_test_project as test_project;
 import cli_catalog_diff as catalog_diff;
 import cli_catalog_hash as catalog_hash;
+import cli_host_fixture as host_fixture;
 import compiler as compiler;
 import array_source as arrays;
 import verifier as verifier;
@@ -95,6 +96,7 @@ fn i32 main() {
     if(lexer::equal(command_view[..command_length],b"test-project")){return test_project::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-hash")){return catalog_hash::cli(argc);}
+    if(lexer::equal(command_view[..command_length],b"host-fixture")){return host_fixture::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"inspect")){
         if(route_report::requested(2,b"--route") && route_report::requested(3,b"--")){
             if(route_report::requested(4,b"console")){return hosts::console_command(argc,4,true,windows);}
@@ -298,6 +300,7 @@ fn i32 help(bool windows){
     if(!available.isolated_source_input && available.isolation && !io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\nbrowniec inspect --release --json\n").is_ok){return 7;}
+    if(!io::write("browniec host-fixture CATALOG TYPED_FILE\nbrowniec test-project PROJECT CASES --cases-v2 --policy FILE --run FILE [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("Ordinary commands are for trusted local source. Windows --isolated supports single-file rules and bounded projects.\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("Ordinary commands are for trusted local source. Linux isolated byte-input routes require --input or --stdin.\n").is_ok){return 7;}
     if(!io::write("Literal/reference execution uses the canonical Fuel schedule; use --fuel 16000000 for larger programs.\n").is_ok){return 7;}

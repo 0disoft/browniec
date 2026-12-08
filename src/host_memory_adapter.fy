@@ -48,6 +48,10 @@ fn bool valid_request(ref Signature signature,ref u8[] expected){
     let Signature facts=*signature;
     return wire::decode_request(expected,ref facts.arguments[..facts.count],byte_limit()).is_ok;
 }
+pub fn Result<wire::Request,wire::Error> request_fields(ref Route route,ref u8[] payload){
+    let ref Signature signature=ref route.signature;
+    return wire::decode_request(payload,ref signature.arguments[..signature.count],byte_limit());
+}
 pub fn usize route_id(ref Route route){return route.signature.import_id;}
 
 fn engine::HostRequestInfo broker_info(ref Route route,usize run,usize request,usize payload){

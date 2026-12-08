@@ -4,6 +4,7 @@ import cli_local_file as files;
 import errors as errors;
 import host_catalog as catalog;
 import host_memory_adapter as adapter;
+import host_wire as host_wire;
 import runtime_engine as engine;
 import runtime_policy_json as json;
 import std::bytes as bytes;
@@ -20,7 +21,7 @@ pub fn usize row_capacity(ref Replies responses){return vec::capacity<Row>(ref r
 
 fn errors::Error usage(usize at){return errors::make(10,at);}
 fn errors::Error allocation(){return errors::absent(15,0);}
-fn errors::Error problem(json::Error e){
+pub fn errors::Error problem(json::Error e){
     if(switch(e.kind){case .Allocation:{true}
         case .Json:{false}case .Limit:{false}case .Unknown:{false}case .Duplicate:{false}
         case .Missing:{false}case .Value:{false}case .Relation:{false}case .Authority:{false}case .Bounds:{false}}){return allocation();}
@@ -136,7 +137,7 @@ fn Result<usize,json::Error> rows(ref u8[] source,ref mut json::Cursor c,ref mut
     }}
     return json::take(source,c,93);
 }
-fn Result<Replies,json::Error> parse(ref u8[] source,ref catalog::Catalog imports,u32[8] digest){
+pub fn Result<Replies,json::Error> parse(ref u8[] source,ref catalog::Catalog imports,u32[8] digest){
     var json::Cursor c=json::start(source)?;
     discard json::take(source,ref mut c,123)?;
     var bool[3] seen=[false;3];
@@ -162,9 +163,66 @@ fn Result<Replies,json::Error> parse(ref u8[] source,ref catalog::Catalog import
 @effects(filesystem)
 pub fn Result<Replies,errors::Error> read(usize argument,ref catalog::Catalog imports,u32[8] digest){
     let files::File file=files::open(argument,json::byte_limit(),10)?;
-    return switch(parse(files::view(ref file),imports,digest)){
+    return read_file(ref file,imports,digest);
+}
+@effects(filesystem)
+pub fn Result<Replies,errors::Error> read_path(ref u8[] path,ref catalog::Catalog imports,u32[8] digest){
+    let files::File file=files::open_path(path,json::byte_limit(),10)?;
+    return read_file(ref file,imports,digest);
+}
+fn Result<Replies,errors::Error> read_file(ref files::File file,ref catalog::Catalog imports,u32[8] digest){
+    return switch(parse(files::view(file),imports,digest)){
         case .ok(v):{.ok(v)}case .err(e):{.err(problem(e))}
     };
+}
+
+pub enum Difference { Import; Payload; Argument; Reply; }
+pub struct Mismatch { usize import_id; Difference difference; usize argument; }
+
+fn usize matching_fields(ref Row row,ref u8[] expected,ref u8[] actual){
+    let host_wire::Request left=switch(adapter::request_fields(ref row.route,expected)){
+        case .ok(v):{v}case .err(_):{return 0;}
+    };
+    let host_wire::Request right=switch(adapter::request_fields(ref row.route,actual)){
+        case .ok(v):{v}case .err(_):{return 0;}
+    };
+    var usize i=0;
+    while(i<left.count){
+        let host_wire::Field a=left.fields[i];let host_wire::Field b=right.fields[i];
+        if(!bytes::equal(expected[a.start..a.start+a.length],actual[b.start..b.start+b.length])){return i+1;}
+        i+=1;
+    }
+    return left.count+1;
+}
+
+// A failed replay can leave a request suspended. Inspect it before teardown,
+// with no claim, retry or guest step. Prefer the fixture with the longest
+// matching prefix when several rows bind the same import.
+pub fn Option<Mismatch> mismatch(ref Replies replies,ref engine::Engine owner,usize instance){
+    let engine::HostRequestInfo info=switch(engine::host_request_info(owner,instance)){
+        case .ok(v):{v}case .err(_):{return .none;}
+    };
+    let ref u8[] actual=switch(engine::host_request_payload(owner,instance)){
+        case .ok(v):{v}case .err(_):{return .none;}
+    };
+    var usize i=0;
+    var usize argument=0;
+    var bool known=false;
+    while(i<vec::len<Row>(ref replies.rows)){
+        let ref Row entry=vec::at<Row>(ref replies.rows,i);
+        if(entry.import_id==info.import_id){
+            known=true;
+            let ref u8[] expected=json::view(ref replies.wire,entry.request);
+            if(bytes::equal(expected,actual)){
+                return .some(Mismatch{.import_id=info.import_id,.difference=.Reply,.argument=0});
+            }
+            let usize first=matching_fields(entry,expected,actual);
+            if(first>argument){argument=first;}
+        }
+        i+=1;
+    }
+    return .some(Mismatch{.import_id=info.import_id,
+        .difference=if(!known){.Import}else if(argument==0){.Payload}else{.Argument},.argument=argument});
 }
 // The broker has already checked the import authority against its own run.
 pub fn usize copy_reply(ref Replies replies,usize import_id,ref u8[] request,ref mut u8[] response){

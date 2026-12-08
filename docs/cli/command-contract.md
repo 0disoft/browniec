@@ -19,6 +19,7 @@
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
+| browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
 | browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows, two local catalog files, no guest or host execution |
 | browniec check --project FILE | Check an explicit source map and its named entry | Windows and Linux AMD64, zero-argument i32 entry, empty requirements |
 | browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows and Linux AMD64, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
@@ -37,6 +38,7 @@
 | browniec run --project FILE --isolated --policy FILE --run FILE (--input FILE or --stdin) [--output FILE or --output-text FILE] | Run a shared-byte project entry under policy in a seccomp worker | Linux AMD64, JSON, explicit binary input and granted binary or UTF-8 output |
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE --isolated | Verify project host imports in the restricted worker | Windows, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE --isolated | Execute with explicitly supplied host replies | Windows, text or JSON and optional binary input and granted output |
+| browniec run --project FILE --isolation-profile configured-project-replay --catalog FILE --policy FILE --run FILE --host-replies FILE --json-v2 | Replay an explicit fixture in the common isolated worker | Windows and Linux AMD64, JSON and optional binary input and granted output |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute a configured isolated project with one parent-side adapter | Windows and Linux AMD64, text or JSON, optional binary input and granted output |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute with one registered parent-side process adapter | Windows, text or JSON and optional binary input and granted output |
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
@@ -216,6 +218,31 @@ file:payload.bin	return	77	00ff
 stdin	return	77
 file:empty.bin	error	bounds
 ```
+
+`--cases-v2` selects the JSON form, with the same file and case limits.
+Provide exactly one of `expect_return` (i32) and `expect_error` (CLI
+diagnostic kind). `output_hex` is optional on a return case. A
+catalog-backed case can name its own `host_replies` file or use the
+batch-level `--host-replies` default. Relative payload and fixture paths
+use the invoking directory. Each case runs with a fresh Instance using
+the same compiled Program and policy. An unexpected replay miss includes
+the case index, import ID and first differing argument of the closest
+fixture row when the request can be decoded. The closest row shares the
+longest matching argument prefix.
+
+```json
+{
+  "schema": "brownie.test-project/2",
+  "cases": [
+    {"input": "none", "expect_return": 77, "host_replies": "basic.json"},
+    {"input": "none", "expect_return": 78, "host_replies": "sample.json"}
+  ]
+}
+```
+
+Use [typed fixture authoring](configuration.md#author-typed-host-replies)
+to generate the per-case replay files. The original TSV entry point continues
+to use the batch-level reply file.
 
 The command validates all rows, compiles once and uses a fresh instance with
 the configured limits for each row. It reports the first mismatch with its

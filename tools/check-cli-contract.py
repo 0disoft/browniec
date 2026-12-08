@@ -1608,6 +1608,93 @@ def inspect_json(exe, source, *options, exit_code=0, schema='browniec.limits/v1'
     return obj
 
 
+def check_host_fixture_authoring(exe, folder):
+    root = folder / 'typed-project-fixtures'
+    check, run = make_host_project(root)
+    catalog, policy, config = check[4], check[6], check[8]
+    typed = root / 'typed.json'
+
+    def save(path, value):
+        path.write_text(json.dumps(value, separators=(',', ':')), encoding='utf-8')
+
+    def convert(rows, catalog_file=catalog, code=0):
+        save(typed, {'replies': rows, 'schema': 'brownie.host-replies.typed/1'})
+        result = invoke(exe, ['host-fixture', catalog_file, typed], code)
+        if code:
+            assert not result.stdout and result.stderr, result
+            return None
+        assert not result.stderr and result.stdout.endswith(b'\n'), result
+        assert json.loads(result.stdout)['schema'] == 'brownie.host-replies/1'
+        return result.stdout
+
+    def row(argument, answer):
+        return {'reply': answer, 'request': [argument], 'import_id': 0}
+
+    first = root / 'first.json'
+    second = root / 'second.json'
+    wrong = root / 'wrong.json'
+    first.write_bytes(convert([row(41, {'ok': 42})]))
+    assert json.loads(first.read_bytes()) == json.loads(run[-1].read_bytes())
+    second.write_bytes(convert([row(41, {'ok': 43})]))
+    wrong.write_bytes(convert([row(99, {'ok': 42})]))
+    for invalid in ([row(True, {'ok': 42})], [row(41, {'err': -1})],
+                    [row(41, {'fatal': False})], [row(41, {'ok': 2147483648})],
+                    [row(41, {'ok': 42}), row(41, {'ok': 43})]):
+        convert(invalid, code=2)
+
+    edge_catalog = root / 'edge-catalog.json'
+    definition = json.loads(catalog.read_bytes())
+    definition['imports'][0].update(parameters=['bool', 'u8', 'i32', 'i64', 'u32', 'usize', 'ref u8[]'],
+                                    result='Result<brownie::bytes::Buffer,u32>')
+    save(edge_catalog, definition)
+    fields = [True, 255, -(1 << 31), -(1 << 63), (1 << 32) - 1, (1 << 64) - 1, [0, 200, 255]]
+    alternate = [False, *fields[1:]]
+    edge_rows = [{'import_id': 0, 'request': request, 'reply': reply}
+                 for request, reply in ((fields, {'ok': [0, 255]}),
+                                        (alternate, {'err': (1 << 32) - 1}),
+                                        ([True, 0, *fields[2:]], {'fatal': True}))]
+    encoded = json.loads(convert(edge_rows, edge_catalog))['replies']
+
+    def tlv(tag, payload):
+        return bytes([tag, 0, 0, 0]) + len(payload).to_bytes(4, 'little') + payload
+
+    expected = b'\x07\x00' + b''.join(tlv(tag, payload) for tag, payload in enumerate(
+        (b'\x01', b'\xff', b'\x00\x00\x00\x80', b'\x00'*7+b'\x80',
+         b'\xff'*4, b'\xff'*8, b'\x00\xc8\xff'), 1))
+    assert bytes.fromhex(encoded[0]['request_hex']) == expected, encoded
+    for result, kind, reply in zip(encoded, (0, 1, 2), (tlv(7,b'\x00\xff'), tlv(5,b'\xff'*4), b'')):
+        assert result['kind'] == kind and bytes.fromhex(result['reply_hex']) == reply, result
+    convert([edge_rows[0] | {'request': [*fields[:5], 1 << 64, fields[6]]}], edge_catalog, code=2)
+
+    cases = root / 'cases.json'
+    before = {'input': 'none', 'expect_return': 77, 'host_replies': first.name}
+    after = {'input': 'none', 'expect_return': 78, 'host_replies': second.name}
+    command = ['test-project', check[2], cases, '--cases-v2', '--policy', policy, '--run', config, '--catalog', catalog]
+
+    def run_cases(rows, code, *flags):
+        save(cases, {'schema': 'brownie.test-project/2', 'cases': rows})
+        result = invoke(exe, [*command, *flags], code, cwd=root)
+        assert not result.stdout, result
+        return result.stderr
+
+    assert run_cases([before, after], 0) == b'test-project: 2 cases passed\n'
+    assert run_cases([before, {'input': 'none', 'expect_return': 78}], 0, '--host-replies', second) == b'test-project: 2 cases passed\n'
+    assert b'case 2: import 0 request argument 1 differs' in run_cases([before, after | {'host_replies': wrong.name}], 1)
+    assert run_cases([before, {'input': 'none', 'expect_error': 'unavailable', 'host_replies': wrong.name}], 0) == b'test-project: 2 cases passed\n'
+    assert b'test-project: row 2:' in run_cases([before, after | {'host_replies': 'missing.json'}], 7)
+    assert b'test-project: row 2:' in run_cases([before, {'input': 'none', 'expect_return': 78}], 2)
+    payload = root / 'sample.bin'
+    payload.write_bytes(b'A\x00')
+    project = root / 'pure'
+    shutil.copytree(CONFIGURED, project)
+    save(cases, {'schema': 'brownie.test-project/2', 'cases': [
+        {'input': f'file:{payload.name}', 'expect_return': 77, 'output_hex': '4100'}]})
+    pure = invoke(exe, ['test-project', project/'project.json', cases, '--cases-v2',
+                        '--policy', project/'policy.json', '--run', project/'run.json'], 0, cwd=root)
+    assert not pure.stdout and pure.stderr == b'test-project: 1 cases passed\n', pure
+    print('PASS: typed fixture encoding, independent wire vectors, per-case replay, and argument diagnostics')
+
+
 def check_test_project(exe, folder):
     project = folder / 'batch'
     shutil.copytree(CONFIGURED, project)
@@ -2075,6 +2162,7 @@ def main():
         check_configured_output(exe, Path(temp))
         check_common_isolation(exe, Path(temp))
         check_isolated_replay(exe, Path(temp))
+        check_host_fixture_authoring(exe, Path(temp))
         check_unframe_example(exe, Path(temp))
         check_capabilities(exe, Path(temp))
         check_option_preflight(exe, Path(temp))

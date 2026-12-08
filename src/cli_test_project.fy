@@ -28,16 +28,20 @@ import std::vec as vec;
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
 
-struct Options { usize policy; usize run; usize catalog_file; usize replies_file; }
+struct Options { usize policy; usize run; usize catalog_file; usize replies_file; bool v2; }
 
 fn Result<Options,usize> options(usize argc){
-    if(argc!=8 && argc!=12){return .err(0);}
-    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0};
+    if(argc!=8 && argc!=9 && argc!=11 && argc!=12 && argc!=13){return .err(0);}
+    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0,.v2=false};
     var usize at=4;
     while(at<argc){
         var u8[16] arg=[0;16];
         let usize size=switch(process::arg(at,ref mut arg)){case .ok(v):{v}case .err(_):{return .err(0);}};
         let ref u8[] flag=ref arg[..size];
+        if(!selected.v2 && lexer::equal(flag,b"--cases-v2")){
+            selected.v2=true;at+=1;continue;
+        }
+        if(at+1>=argc){return .err(0);}
         if(selected.policy==0 && lexer::equal(flag,b"--policy")){selected.policy=at+1;}
         else if(selected.run==0 && lexer::equal(flag,b"--run")){selected.run=at+1;}
         else if(selected.catalog_file==0 && lexer::equal(flag,b"--catalog")){selected.catalog_file=at+1;}
@@ -45,7 +49,8 @@ fn Result<Options,usize> options(usize argc){
         else{return .err(0);}
         at+=2;
     }
-    if(selected.policy==0 || selected.run==0 || ((selected.catalog_file==0)!=(selected.replies_file==0))){return .err(0);}
+    if(selected.policy==0 || selected.run==0 || (selected.replies_file!=0 && selected.catalog_file==0) ||
+       (!selected.v2 && selected.catalog_file!=0 && selected.replies_file==0)){return .err(0);}
     return .ok(selected);
 }
 
@@ -73,9 +78,28 @@ pub fn i32 cli(usize argc){
     };
     let ref u8[] data=files::view(ref case_file);
     var vec::Vec<cases::Case> rows=vec::empty<cases::Case>();
-    discard switch(cases::parse(data,ref mut rows)){
-        case .ok(v):{v}case .err(row):{return if(row==0){failure(errors::absent(15,0))}else{case_failure(row,usage)};}
-    };
+    var bytes::Buffer decoded=bytes::empty();
+    if(flags.v2){
+        var usize error_row=0;
+        switch(cases::parse_json(data,ref mut rows,ref mut decoded,ref mut error_row)){
+            case .ok(_):{}
+            case .err(e):{return if(error_row==0){failure(replies::problem(e))}else{case_failure(error_row,replies::problem(e))};}
+        };
+        var usize at=0;
+        while(at<vec::len<cases::Case>(ref rows)){
+            let ref cases::Case item=vec::at<cases::Case>(ref rows,at);
+            let bool fixture=item.fixture.end!=item.fixture.begin;
+            if((flags.catalog_file==0 && fixture) || (flags.catalog_file!=0 && !fixture && flags.replies_file==0)){
+                return case_failure(at+1,usage);
+            }
+            at+=1;
+        }
+    }else{
+        discard switch(cases::parse(data,ref mut rows)){
+            case .ok(v):{v}case .err(row):{return if(row==0){failure(errors::absent(15,0))}else{case_failure(row,usage)};}
+        };
+    }
+    let ref u8[] case_data=if(flags.v2){bytes::view(ref decoded)}else{data};
     let policies::Policy ceiling=switch(configuration::read_policy(flags.policy)){
         case .ok(v):{v}case .err(e):{return failure(e);}
     };
@@ -103,13 +127,18 @@ pub fn i32 cli(usize argc){
         let u32[8] digest=switch(catalog::digest(ref imports)){
             case .ok(v):{v}case .err(e):{return failure(configuration::catalog_failure(e));}
         };
+        if(flags.v2 && flags.replies_file==0){
+            return run_host_v2(ref mut owner,ref project,ref mut root,ref run,case_data,ref rows,.none,ref imports,digest);
+        }
         let replies::Replies table=switch(replies::read(flags.replies_file,ref imports,digest)){
             case .ok(v):{v}case .err(e):{return failure(e);}
         };
+        if(flags.v2){return run_host_v2(ref mut owner,ref project,ref mut root,ref run,case_data,ref rows,
+            .some(ref table),ref imports,digest);}
         let usize program=switch(engine::compile_anchored_project_host(ref mut owner,ref project,ref mut root,imports,ref digest,ref run)){
             case .ok(v):{v}case .err(e):{return hosts::project_failure(.Text,true,ref project,ref root,e);}
         };
-        return run_cases(ref mut owner,program,ref run,data,ref rows,.some(ref table),false);
+        return run_cases(ref mut owner,program,ref run,case_data,ref rows,.some(ref table),.none,digest,false,false);
     }
     let usize program=switch(engine::compile_anchored_project_output(
         ref mut owner,ref project,ref mut root,ref run,images::metadata_charge()+images::byte_limit())){
@@ -119,20 +148,34 @@ pub fn i32 cli(usize argc){
     let engine::PreviewEntry entry=switch(engine::preview_entry(ref owner,program)){
         case .ok(v):{v}case .err(e):{return failure(hosts::engine_error(e,false));}
     };
-    return run_cases(ref mut owner,program,ref run,data,ref rows,.none,entry.tagged);
+    return run_cases(ref mut owner,program,ref run,case_data,ref rows,.none,.none,[0;8],flags.v2,entry.tagged);
+}
+
+@effects(console,filesystem)
+fn i32 run_host_v2(ref mut engine::Engine owner,ref manifest::Project project,ref mut anchored::Root root,
+    ref runs::RunConfig run,ref u8[] data,ref vec::Vec<cases::Case> rows,Option<ref replies::Replies> table,
+    ref catalog::Catalog imports,u32[8] digest){
+    let catalog::Catalog compiler_imports=switch(catalog::snapshot(imports)){
+        case .ok(v):{v}case .err(e):{return failure(configuration::catalog_failure(e));}
+    };
+    let usize program=switch(engine::compile_anchored_project_host(owner,project,root,compiler_imports,ref digest,run)){
+        case .ok(v):{v}case .err(e):{return hosts::project_failure(.Text,true,project,root,e);}
+    };
+    return run_cases(owner,program,run,data,rows,table,.some(imports),digest,true,false);
 }
 
 @effects(console,filesystem)
 fn i32 run_cases(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,ref u8[] data,
-    ref vec::Vec<cases::Case> rows,Option<ref replies::Replies> table,bool tagged){
+    ref vec::Vec<cases::Case> rows,Option<ref replies::Replies> table,Option<ref catalog::Catalog> imports,u32[8] digest,
+    bool v2,bool tagged){
     var i32 code=0;
     let usize count=vec::len<cases::Case>(rows);
-    let bool host=switch(table){case .some(_):{true}case .none:{false}};
     if(unsafe{bc_cli_enable_cancel()}==0){code=failure(errors::absent(5,0));}
     else{
         var usize at=0;
         while(at<count){
-            code=run_case(owner,program,run,data,vec::at<cases::Case>(rows,at),at+1,table,host,tagged);
+            let ref cases::Case item=vec::at<cases::Case>(rows,at);
+            code=run_selected_case(owner,program,run,data,item,at+1,table,imports,digest,v2,tagged);
             if(code!=0){break;}
             at+=1;
         }
@@ -143,6 +186,24 @@ fn i32 run_cases(ref mut engine::Engine owner,usize program,ref runs::RunConfig 
     if(code!=0){return code;}
     return if(io::write_stderr("test-project: ").is_ok && io::write_stderr_usize(count).is_ok &&
         io::write_stderr(" cases passed\n").is_ok){0}else{7};
+}
+
+@effects(console,filesystem)
+fn i32 run_selected_case(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,ref u8[] data,
+    ref cases::Case item,usize row,Option<ref replies::Replies> table,Option<ref catalog::Catalog> imports,u32[8] digest,
+    bool v2,bool tagged){
+    if(item.fixture.end!=item.fixture.begin){
+        return switch(imports){
+            case .some(binding):{
+                let replies::Replies local=switch(replies::read_path(cases::view(data,item.fixture),binding,digest)){
+                    case .ok(v):{v}case .err(e):{return case_failure(row,e);}
+                };
+                run_case(owner,program,run,data,item,row,.some(ref local),v2,tagged)
+            }
+            case .none:{case_failure(row,errors::absent(10,0))}
+        };
+    }
+    return run_case(owner,program,run,data,item,row,table,v2,tagged);
 }
 
 @effects(filesystem)
@@ -172,7 +233,8 @@ struct Outcome { i64 value; u8 error; }
 
 @effects(console,filesystem)
 fn i32 run_case(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,ref u8[] data,ref cases::Case item,
-    usize row,Option<ref replies::Replies> table,bool host,bool tagged){
+    usize row,Option<ref replies::Replies> table,bool v2,bool tagged){
+    let bool host=switch(table){case .some(_):{true}case .none:{false}};
     let input::Snapshot value=switch(payload(run,data,item)){
         case .ok(v):{v}case .err(e):{return case_failure(row,e);}
     };
@@ -185,10 +247,39 @@ fn i32 run_case(ref mut engine::Engine owner,usize program,ref runs::RunConfig r
         case .ok(v):{Outcome{.value=v,.error=0}}
         case .err(e):{Outcome{.value=0,.error=e.code.kind}}
     };
-    let i32 code=if(unsafe{bc_cli_cancel_requested()}!=0){case_failure(row,errors::absent(errors::cancelled_kind(),0))}
+    var i32 code=if(unsafe{bc_cli_cancel_requested()}!=0){case_failure(row,errors::absent(errors::cancelled_kind(),0))}
         else{compare(owner,instance,result,data,item,row)};
+    if(code==1 && v2 && result.error==11){
+        switch(table){
+            case .some(responses):{
+                if(!write_mismatch(replies::mismatch(responses,owner,instance),row)){code=7;}
+            }
+            case .none:{}
+        };
+    }
     if(!engine::destroy_instance(owner,instance).is_ok){return case_failure(row,errors::absent(5,0));}
     return code;
+}
+
+@effects(console)
+fn bool write_mismatch(Option<replies::Mismatch> report,usize row){
+    return switch(report){
+        case .some(v):{write_difference(ref v,row)}
+        case .none:{true}
+    };
+}
+
+@effects(console)
+fn bool write_difference(ref replies::Mismatch mismatch,usize row){
+    if(!io::write_stderr("test-project: case ").is_ok || !io::write_stderr_usize(row).is_ok ||
+       !io::write_stderr(": import ").is_ok || !io::write_stderr_usize(mismatch.import_id).is_ok){return false;}
+    return switch(mismatch.difference){
+        case .Import:{io::write_stderr(" has no fixture row\n").is_ok}
+        case .Payload:{io::write_stderr(" request payload is invalid\n").is_ok}
+        case .Argument:{io::write_stderr(" request argument ").is_ok &&
+            io::write_stderr_usize(mismatch.argument).is_ok && io::write_stderr(" differs from the fixture\n").is_ok}
+        case .Reply:{io::write_stderr(" matched response was rejected\n").is_ok}
+    };
 }
 
 @effects(console)

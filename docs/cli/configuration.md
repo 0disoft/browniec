@@ -184,6 +184,35 @@ Windows development and /O2 passed the CLI contract. It checks return values
 duplicate rows, catalog binding, authority and Fuel. The owning Engine
 regression passed both profiles with zero live SDK allocations after teardown.
 
+## Author typed host replies
+
+```sh
+browniec host-fixture catalog.json typed-replies.json > replies.json
+```
+
+The command reads a `brownie.host-replies.typed/1` object and writes a
+validated `brownie.host-replies/1` fixture with the canonical catalog digest.
+Parameter types and the success result type come from the catalog's import
+ID. Use JSON booleans, decimal integers in the declared type's range, and
+arrays of integers from 0 to 255 for byte arguments and Buffer replies.
+For `usize`, the converter reads the full unsigned 64-bit decimal value.
+Each reply uses one arm: `ok` with a typed value, `err` with a `u32`, or
+`fatal` with `true`. Requests with no parameters use an empty array.
+
+```json
+{
+  "schema": "brownie.host-replies.typed/1",
+  "replies": [
+    {"import_id": 0, "request": [41], "reply": {"ok": 42}}
+  ]
+}
+```
+
+The input and generated fixture each fit in 65,536 bytes. The typed input
+also has an 8,192-token JSON parser limit. The generated
+file uses the usual 64-row and 4,096-byte message limits and is accepted by
+`--host-replies` in a run or a project test.
+
 <a id="windows-process-adapters"></a>
 
 ## Process adapters
