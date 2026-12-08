@@ -240,6 +240,7 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard flag(out,b",\"common_configured_project\":",supported.common_isolated_project)?;
     discard flag(out,b",\"configured_project_replay\":",supported.isolated_project_replay)?;
     discard flag(out,b",\"project_process_adapter\":",supported.isolated_project_adapter)?;
+    discard flag(out,b",\"eval_i64\":",true)?;
     let usize reason=append(out,b",\"unavailable_reason\":null")?;
     return append(out,b"}}");
 }

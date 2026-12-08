@@ -8,6 +8,7 @@ import fuel as meter;
 import lexer as lexer;
 import render as render;
 import vm as vm;
+import worker_scalar_broker as broker;
 import std::io as io;
 import std::num as num;
 import std::process as process;
@@ -139,6 +140,7 @@ pub fn i32 eval_i64(usize argc){
     let errors::Error usage=errors::absent(10,0);
     var bool json=false;
     var bool fuel_seen=false;
+    var bool isolated=false;
     var usize fuel=meter::cli_default();
     var usize next=4;
     while(next<argc){
@@ -148,6 +150,7 @@ pub fn i32 eval_i64(usize argc){
         };
         let ref u8[] name=ref option[..size];
         if(!json && (lexer::equal(name,b"--json") || lexer::equal(name,b"--json-v2"))){json=true;next+=1;}
+        else if(!isolated && lexer::equal(name,b"--isolated")){isolated=true;next+=1;}
         else if(!fuel_seen && lexer::equal(name,b"--fuel") && next+1<argc){
             fuel=switch(parse_fuel(next+1)){
                 case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
@@ -163,15 +166,16 @@ pub fn i32 eval_i64(usize argc){
     let i64 input_value=switch(decimal(ref raw[..size],true)){
         case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,usage);}
     };
-    return run_i64(input_value,fuel,json);
+    return run_i64(input_value,fuel,json,isolated);
 }
 
 @effects(console,filesystem)
-fn i32 run_i64(i64 argument,usize fuel,bool json){
+fn i32 run_i64(i64 argument,usize fuel,bool json,bool isolated){
     let input::Source source=switch(input::read_source(2)){
         case .ok(v):{v}case .err(e):{return render::eval_i64_outcome(json,0,e);}
     };
     let ref u8[] data=ref source.data;
+    if(isolated){return broker::eval_i64(ref source,argument,fuel,json);}
     let program=switch(compiler::compile_eval_i64(data[..source.length])){
         case .ok(v):{v}case .err(e):{return render::eval_i64_outcome(json,0,e);}
     };

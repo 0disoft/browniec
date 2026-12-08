@@ -15,4 +15,7 @@ typedef struct bc_linux_worker_broker {
 uint32_t bc_linux_worker_broker_begin(uint8_t *result, size_t capacity, size_t *length,
     const uint8_t *configuration, const bc_linux_worker_broker *broker);
 
+uint32_t bc_linux_scalar_worker_begin(uint8_t *result, size_t capacity, size_t *length,
+    const bc_linux_worker_broker *broker);
+
 #endif

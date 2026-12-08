@@ -85,6 +85,11 @@ selected Fuel. Text, JSON v1 and JSON v2 preserve the ordinary result contract,
 including the selected profile and its Fuel costs. File or stdin input and
 host or policy combinations are unavailable here. For a rule with a signed i32
 parameter, use `browniec eval-i32 SOURCE N --isolated --json-v2`.
+Use `browniec eval-i64 SOURCE N --isolated` for a single pure i64 rule on
+Windows or Linux AMD64. The parent reads the source, starts the native
+worker and publishes the normal result only after validating the reply and
+confirming a clean worker exit. Startup failure returns a diagnostic.
+The existing `eval-i64` output formats also apply in isolation.
 Scalar isolation is reported as `restricted_scalar: true` in version JSON.
 Unsupported combinations and isolation setup failure return exit 4. The broker
 publishes only after a validated result, clean EOF, process exit and cleanup.

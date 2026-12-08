@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "native/linux-cli-io.h"
 #include "native/linux-worker-broker.h"
+#include "native/restricted_worker_payload.h"
 #include "native/restricted_worker_frame.c"
 
 #include <errno.h>
@@ -225,7 +226,7 @@ static bool transfer(int fd, uint8_t *read_into, const uint8_t *write_from, size
         if (read_into) read_into += n;
         else write_from += n;
         length -= (size_t)n;
-        if (limits) *idle = limit_after(limits->deadline, limits->idle_ms);
+        if (limits && limits->idle_ms) *idle = limit_after(limits->deadline, limits->idle_ms);
     }
     return true;
 }
@@ -411,6 +412,26 @@ uint32_t bc_linux_worker_broker_begin(uint8_t *result, size_t capacity, size_t *
         .startup_ms = startup, .idle_ms = idle, .shutdown_ms = shutdown,
         .memory = memory < ISOLATED_MEMORY ? memory : ISOLATED_MEMORY};
     return begin_worker(result, capacity, length, true, &limits, broker);
+}
+
+uint32_t bc_linux_scalar_worker_begin(uint8_t *result, size_t capacity, size_t *length,
+    const bc_linux_worker_broker *broker) {
+    if (capacity != BC_SCALAR_RESULT_MAX) return 0;
+    const worker_limits limits = {.deadline = limit_after(0, ISOLATED_WALL_MS), .memory = ISOLATED_MEMORY};
+    const uint32_t status = begin_worker(result, capacity, length, true, &limits, broker);
+    if (status == WORKER_RESULT) return 1;
+    if (status == WORKER_DEADLINE) return 2;
+    if (status == WORKER_CANCELLED) return 3;
+    return status == WORKER_IO ? 4 : 0;
+}
+
+size_t bc_scalar_worker_start(uint8_t *request, size_t capacity) {
+    if (!worker_broker || capacity != BC_SCALAR_START_MAX) return 0;
+    const size_t length = worker_broker->request_length;
+    if (length < BC_SCALAR_I64_HEADER || length > capacity ||
+        worker_broker->request[0] != BC_SCALAR_EVAL_I64) return 0;
+    memcpy(request, worker_broker->request, length);
+    return length;
 }
 
 size_t bc_project_worker_begin(void) {

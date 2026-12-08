@@ -8,6 +8,7 @@
     "native/linux-project-broker.c",
     "native/linux-project-sources.c",
     "native/linux-runtime-engine.c",
+    "native/linux-scalar-broker.c",
     "native/linux-windows-features.c"
   ],
   "privateFunctions": [
@@ -15,6 +16,7 @@
     "worker_project_broker::process_header",
     "worker_project_broker::process_reply",
     "worker_project_command::execute",
+    "worker_scalar_command::execute",
     "runtime_engine::bind_inner",
     "runtime_engine::begin_inner",
     "runtime_engine::end_inner",

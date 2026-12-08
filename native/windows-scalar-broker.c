@@ -307,14 +307,20 @@ static uint32_t invoke_broker(const uint8_t *profile, size_t profile_length,
 uint32_t bc_scalar_broker_invoke(const uint8_t *profile, size_t profile_length,
     const uint8_t *source, size_t source_length, uint32_t operation, size_t fuel, int64_t argument,
     uint8_t *reply, size_t *reply_length) {
-    if (!source || source_length > BC_SCALAR_SOURCE_MAX || operation > 2 ||
-        (!operation && fuel) || (operation != 2 && argument) ||
-        argument < INT32_MIN || argument > INT32_MAX ||
+    const bool wide = operation == BC_SCALAR_EVAL_I64;
+    if (!source || source_length > BC_SCALAR_SOURCE_MAX || operation > BC_SCALAR_EVAL_I64 ||
+        (!operation && fuel) || (operation < BC_SCALAR_EVAL_I32 && argument) ||
+        (!wide && (argument < INT32_MIN || argument > INT32_MAX)) ||
+        (wide && (profile || profile_length)) ||
         fuel > UINT32_MAX || !reply || !reply_length) return 0;
     uint8_t request[BC_SCALAR_START_MAX] = {(uint8_t)operation};
-    put_le(request + 1, 4, fuel);
-    const size_t header = operation == 2 ? 9 : 5;
-    if (operation == 2) put_le(request + 5, 4, (uint32_t)argument);
+    const size_t header = wide ? BC_SCALAR_I64_HEADER : operation == BC_SCALAR_EVAL_I32 ? 9 : 5;
+    if (wide) {
+        bc_pack_scalar_i64(request, (uint32_t)fuel, argument);
+    } else {
+        put_le(request + 1, 4, fuel);
+        if (operation == BC_SCALAR_EVAL_I32) put_le(request + 5, 4, (uint32_t)argument);
+    }
     memcpy(request + header, source, source_length);
     const scalar_expectation expected = {operation, source_length};
     const worker_exchange exchange = {

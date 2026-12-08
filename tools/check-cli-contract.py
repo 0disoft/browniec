@@ -1919,6 +1919,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
                       'common_configured_project': True,
                       'configured_project_replay': True,
                       'project_process_adapter': True,
+                      'eval_i64': True,
                       'unavailable_reason': None},
     }, report
     profiles = invoke(exe, ['inspect', '--project-profiles', '--json'], 0, cwd=folder)
@@ -2282,7 +2283,6 @@ def check_scalar_i64(exe, folder):
     assert not ran.stdout and ran.stderr.rstrip() == f'return_i64={minimum}'.encode()
     ran = invoke(exe, ['eval-i64', folder / 'missing.brc', maximum + 1, '--json'], 2)
     assert json.loads(ran.stdout)['error']['kind'] == 'usage'
-    invoke(exe, ['eval-i64', folder / 'missing.brc', 1, '--isolated'], 2)
 
     source.write_bytes(prefix + b'return x+1;}')
     for flags, value, kind in (([], maximum, 'overflow'), (['--fuel', '0'], 1, 'fuel')):
@@ -2310,6 +2310,38 @@ def check_scalar_i64(exe, folder):
     print('PASS: eval-i64 exact decimal results and trap locations, test-i64 batch and input limits')
 
 
+def check_isolated_i64(exe, folder):
+    source = folder / 'isolated-i64.brc'
+    prefix = b'module main; fn i64 evaluate(i64 x){'
+    source.write_bytes((prefix + b'return x;}').ljust(4096, b' '))
+    for value in (-(1 << 63), (1 << 63) - 1, 9007199254740993):
+        args = ['eval-i64', source, value, '--json']
+        trusted = invoke(exe, args, 0)
+        isolated = invoke(exe, [*args, '--isolated'], 0)
+        assert not isolated.stderr and isolated.stdout == trusted.stdout, isolated
+        assert json.loads(isolated.stdout)['return_i64'] == str(value)
+
+    source.write_bytes(prefix + b'return x+1;}')
+    for value, flags, kind, location in (
+        ((1 << 63) - 1, [], 'overflow', {'kind': 'source_byte', 'offset': len(prefix + b'return x')}),
+        (3, ['--fuel', 0], 'fuel', None),
+    ):
+        args = ['eval-i64', source, value, '--json-v2', *flags]
+        isolated = invoke(exe, [*args, '--isolated'], 5)
+        assert not isolated.stderr and isolated.stdout == invoke(exe, args, 5).stdout
+        error = json.loads(isolated.stdout)['error']
+        assert error['kind'] == kind and (location is None or error['location'] == location), error
+
+    source.write_bytes(b'module main; fn i32 evaluate(i32 x){return x;}')
+    args = ['eval-i64', source, 1, '--json']
+    assert invoke(exe, [*args, '--isolated'], 6).stdout == invoke(exe, args, 6).stdout
+    args = ['eval-i64', folder / 'missing.brc', 1, '--json', '--isolated']
+    assert json.loads(invoke(exe, args, 7).stdout)['error']['kind'] == 'input_io'
+    assert json.loads(invoke(exe, [*args, '--isolated'], 2).stdout)['error']['kind'] == 'usage'
+    assert not invoke(exe, ['worker'], 4).stdout
+    print('PASS: isolated eval-i64 boundary values, failure locations, option ordering and direct worker denial')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
@@ -2328,6 +2360,7 @@ def main():
     if settings.scalar_i64_only:
         with TemporaryDirectory(prefix='browniec-i64-') as temp:
             check_scalar_i64(exe, Path(temp))
+            check_isolated_i64(exe, Path(temp))
         return
 
     if settings.project_source_limit_only:
@@ -2419,6 +2452,7 @@ def main():
         print('PASS: eval-i32 shipping and i32 boundaries (0), invalid input (2), Fuel exhaustion (5)')
         check_test_i32(exe, Path(temp), identity, shipping)
         check_scalar_i64(exe, Path(temp))
+        check_isolated_i64(exe, Path(temp))
 
 
 if __name__ == '__main__':

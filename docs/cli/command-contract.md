@@ -17,8 +17,8 @@
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows, trusted source, one compile and verification per batch |
-| browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Trusted local source on Windows and Linux AMD64 |
-| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Trusted local source on Windows and Linux AMD64 |
+| browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Local or opt-in isolated worker on Windows and Linux AMD64 |
+| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Local or opt-in isolated worker on Windows and Linux AMD64 |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
@@ -203,7 +203,7 @@ Use a single source of at most 4 KiB with
 eight immutable scalar locals, checked flat arithmetic, and one terminal
 conditional. It admits no imports or host calls.
 
-- `browniec eval-i64 SOURCE N [--fuel N] [--json|--json-v2]` accepts the full
+- `browniec eval-i64 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]` accepts the full
   signed 64-bit decimal range. Text output writes `return_i64=N` to stderr.
   Both JSON flags select `browniec.scalar-result/v1`. A completed evaluation
   puts the exact decimal value in the string `return_i64`. An error carries

@@ -1,9 +1,14 @@
 #ifndef BC_RESTRICTED_WORKER_PAYLOAD_H
 #define BC_RESTRICTED_WORKER_PAYLOAD_H
 
+#include <stdint.h>
+
 enum {
+    BC_SCALAR_EVAL_I32 = 2,
+    BC_SCALAR_EVAL_I64 = 3,
+    BC_SCALAR_I64_HEADER = 13,
     BC_SCALAR_SOURCE_MAX = 4096,
-    BC_SCALAR_START_MAX = 9 + BC_SCALAR_SOURCE_MAX,
+    BC_SCALAR_START_MAX = BC_SCALAR_I64_HEADER + BC_SCALAR_SOURCE_MAX,
     BC_SCALAR_RESULT_MAX = 256,
     BC_PROJECT_START_MAX = 25 + 3 * 65536 + 16384 + 2 * 16 + 4096 + 1048576,
     BC_PROJECT_RESULT_BASE = 4 + BC_SCALAR_RESULT_MAX,
@@ -11,5 +16,11 @@ enum {
     BC_PROJECT_HOST_MAX = 1048576,
     BC_PROJECT_RESULT_MAX = BC_PROJECT_RESULT_BASE + 3 + BC_PROJECT_OUTPUT_MAX
 };
+
+static inline void bc_pack_scalar_i64(uint8_t *request, uint32_t fuel, int64_t argument) {
+    request[0] = BC_SCALAR_EVAL_I64;
+    for (unsigned i = 0; i < 4; ++i) request[i + 1] = (uint8_t)(fuel >> (8 * i));
+    for (unsigned i = 0; i < 8; ++i) request[i + 5] = (uint8_t)((uint64_t)argument >> (8 * i));
+}
 
 #endif

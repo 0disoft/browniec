@@ -363,6 +363,18 @@ def main():
         contract.check_project_source_limit(exe, folder)
         contract.check_capabilities(exe, folder, linux_configured_isolation=args.configured_isolation)
         contract.check_scalar_i64(exe, folder)
+        contract.check_isolated_i64(exe, folder)
+        source = folder / 'isolated-i64.brc'
+        source.write_bytes(b'module main; fn i64 evaluate(i64 x){return x;}')
+
+        def limit_scalar_descriptors():
+            resource.setrlimit(resource.RLIMIT_NOFILE, (4, 4))
+
+        denied = subprocess.run([exe, 'eval-i64', source, '5', '--isolated', '--json'],
+                                preexec_fn=limit_scalar_descriptors, capture_output=True, timeout=10)
+        assert denied.returncode == 4 and not denied.stderr, denied
+        report = json.loads(denied.stdout)
+        assert report['status'] == 'error' and report['return_i64'] is None and report['error']['kind'] == 'unavailable', report
         contract.check_option_preflight(exe, folder)
         contract.check_route_preflight(exe, folder)
         contract.check_test_project(exe, folder)

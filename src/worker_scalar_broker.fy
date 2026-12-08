@@ -14,9 +14,10 @@ unsafe extern C fn u32 bc_scalar_broker_invoke(ptr u8 profile,usize profile_leng
 
 // The C gate calls this only with its complete, bounded RESULT span.
 fn u32 validate_result(ptr u8 data,usize length,u32 operation,usize source_length){
-    if(data==null || length==0 || length>result::byte_limit() || operation>2 || source_length>4096){return 0;}
+    if(data==null || length==0 || length>result::byte_limit() || operation>3 || source_length>4096){return 0;}
     let result::Expected expected=result::Expected{.run=operation!=0,.output=false,.source_bytes=source_length,.instructions=256};
     let ref u8[] payload=unsafe{byte_slice::from_raw_parts(ref expected,data,length)};
+    if(operation==3){return if(result::parse_i64(payload,source_length).is_ok){1}else{0};}
     return switch(result::parse_profiled(payload,expected)){
         case .ok(value):{if(operation==2 && value.profile!=0){0}else{1}}
         case .err(_):{0}
@@ -62,6 +63,32 @@ fn i32 acquire(ref u8[] profile,usize argument,render::Format format,bool run,us
     return invoke(profile,ref source,format,run,fuel,evaluation);
 }
 
+@effects(console)
+pub fn i32 eval_i64(ref input::Source snapshot,i64 argument,usize fuel,bool json){
+    let ref u8[] source=ref snapshot.data[..snapshot.length];
+    var u8[256] reply=[0;256];
+    var usize length=0;
+    let u32 status=unsafe{bc_scalar_broker_invoke(null,0,source as ptr u8,source.len,3,fuel,argument,
+        ref mut reply[..] as ptr mut u8,ref mut length as ptr mut usize)};
+    if(status!=1 || length==0 || length>result::byte_limit()){
+        return render::eval_i64_outcome(json,0,transport_error(status));
+    }
+    let result::Outcome outcome=switch(result::parse_i64(ref reply[..length],source.len)){
+        case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,transport_error(4));}
+    };
+    return switch(outcome.status){
+        case .Completed:{render::eval_i64_outcome(json,outcome.value,errors::absent(0,0))}
+        case .Failed:{render::eval_i64_outcome(json,0,outcome.error)}
+        case .Checked:{render::eval_i64_outcome(json,0,transport_error(4))}
+    };
+}
+
+fn errors::Error transport_error(u32 status){
+    let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}
+        else if(status==4){errors::worker_io_kind()}else{11};
+    return errors::absent(kind,0);
+}
+
 // Use the same explicit local-file acquisition as project manifests.
 fn Result<input::Source,errors::Error> read_source(usize argument){
     var u8[3072] path=[0;3072];
@@ -95,8 +122,7 @@ fn i32 invoke(ref u8[] profile,ref input::Source snapshot,render::Format format,
         source as ptr u8,source.len,operation,if(run){fuel}else{0},argument,
         ref mut reply[..] as ptr mut u8,ref mut length as ptr mut usize)};
     if(status!=1 || length==0 || length>result::byte_limit()){
-        let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}else{11};
-        return failure(format,run,evaluation,errors::absent(kind,0));
+        return failure(format,run,evaluation,transport_error(status));
     }
     let result::Expected expected=result::Expected{.run=run,.output=false,.source_bytes=source.len,.instructions=256};
     let result::Profiled profiled=switch(result::parse_profiled(ref reply[..length],expected)){
