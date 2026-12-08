@@ -49,9 +49,14 @@ def release_identity(source, commit, target):
 
 def release_identity_from_files(read: Callable[[str], bytes], commit: str, target: str):
     pin = json.loads(read("toolchain.json"))
+    version = tomllib.loads(read("fairy.toml").decode("utf-8"))["package"]["version"]
+    if tuple(map(int, version.split("."))) >= (0, 14, 0):
+        expected = f'pub fn ref u8[] version(){{return b"{version}";}}'.encode("ascii")
+        if expected not in read("src/cli_release.fy").splitlines():
+            raise ValueError("The CLI release version must match fairy.toml")
     return {
         "commit": commit,
-        "version": tomllib.loads(read("fairy.toml").decode("utf-8"))["package"]["version"],
+        "version": version,
         "target": target,
         "lockSha256": sha256(read("fairy.lock")),
         "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},

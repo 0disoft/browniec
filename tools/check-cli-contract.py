@@ -13,6 +13,7 @@ import subprocess
 import sys
 from time import monotonic
 from tempfile import TemporaryDirectory
+import tomllib
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1511,9 +1512,20 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         ],
     }, profiles
     invoke(exe, ['inspect', '--project-profiles', '--json-v2'], 2, cwd=folder)
+    package_version = tomllib.loads((ROOT / 'fairy.toml').read_text(encoding='utf-8'))['package']['version']
+    release = invoke(exe, ['inspect', '--release', '--json'], 0, cwd=folder)
+    assert not release.stderr and len(release.stdout.splitlines()) == 1, release
+    assert json.loads(release.stdout) == {
+        'schema': 'browniec.release/v1', 'version': package_version,
+        'capabilities': json.loads(report.stdout), 'project_profiles': json.loads(profiles.stdout)['profiles'],
+        'interactive_console': True,
+        'c_sdk': {'abi_revision': 2, 'separate_package': True, 'trusted_host_only': True},
+    }, release
+    invoke(exe, ['inspect', '--release', '--json-v2'], 2, cwd=folder)
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text
+    assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
     assert any(line.startswith(b'browniec run --project FILE --isolated ') for line in adapter_lines), help_text

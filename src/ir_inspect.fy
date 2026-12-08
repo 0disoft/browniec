@@ -1,6 +1,8 @@
 module ir_inspect;
 
 import cli_routes as routes;
+import cli_release as release;
+import abi_bootstrap as abi;
 import ir as ir;
 import compiler as compiler;
 import verifier as verifier;
@@ -174,7 +176,8 @@ fn u8 report_request(usize argc){
     let usize first=switch(process::arg(2,ref mut argument)){case .ok(n):{n}case .err(_):{return 0;}};
     let ref u8[] first_view=ref argument;
     let u8 mode=if(lexer::equal(first_view[..first],b"--capabilities")){1}
-        else if(lexer::equal(first_view[..first],b"--project-profiles")){2}else{0};
+        else if(lexer::equal(first_view[..first],b"--project-profiles")){2}
+        else if(lexer::equal(first_view[..first],b"--release")){3}else{0};
     if(mode==0){return 0;}
     let usize last=switch(process::arg(3,ref mut argument)){case .ok(n):{n}case .err(_):{return 0;}};
     let ref u8[] last_view=ref argument;
@@ -191,15 +194,21 @@ fn Result<usize,Error> append_project_profile(ref mut bytes::Buffer out,ref u8[]
     return append(out,b"}");
 }
 
+fn Result<usize,Error> append_project_profiles(ref mut bytes::Buffer out){
+    discard append(out,b"[")?;
+    discard append_project_profile(out,b"\"ordinary\"",b"null",loader::maximum_sources(),snapshots::source_limit())?;
+    discard append(out,b",")?;
+    discard append_project_profile(out,b"\"expanded\"",b"\"--project-32\"",snapshots::expanded_file_limit(),snapshots::source_limit())?;
+    discard append(out,b",")?;
+    discard append_project_profile(out,b"\"trusted-16k\"",b"\"--project-16k\"",loader::maximum_sources(),snapshots::wide_limit())?;
+    return append(out,b"]");
+}
+
 fn Result<bytes::Buffer,Error> encode_project_profiles(){
     var bytes::Buffer out=bytes::empty();
-    discard append(ref mut out,b"{\"schema\":\"browniec.project-profiles/v1\",\"command\":\"inspect\",\"profiles\":[")?;
-    discard append_project_profile(ref mut out,b"\"ordinary\"",b"null",loader::maximum_sources(),snapshots::source_limit())?;
-    discard append(ref mut out,b",")?;
-    discard append_project_profile(ref mut out,b"\"expanded\"",b"\"--project-32\"",snapshots::expanded_file_limit(),snapshots::source_limit())?;
-    discard append(ref mut out,b",")?;
-    discard append_project_profile(ref mut out,b"\"trusted-16k\"",b"\"--project-16k\"",loader::maximum_sources(),snapshots::wide_limit())?;
-    discard append(ref mut out,b"]}\n")?;
+    discard append(ref mut out,b"{\"schema\":\"browniec.project-profiles/v1\",\"command\":\"inspect\",\"profiles\":")?;
+    discard append_project_profiles(ref mut out)?;
+    discard append(ref mut out,b"}\n")?;
     return .ok(out);
 }
 
@@ -208,29 +217,48 @@ fn Result<usize,Error> flag(ref mut bytes::Buffer out,ref u8[] key,bool enabled)
     return append(out,if(enabled){b"true"}else{b"false"});
 }
 
-fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
+fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool windows){
     let routes::Capabilities supported=routes::capabilities(windows);
+    let usize header=append(out,b"{\"schema\":\"browniec.capabilities/v1\",\"command\":\"inspect\",\"platform\":")?;
+    let usize platform=append(out,if(windows){b"\"windows\""}else{b"\"linux\""})?;
+    let usize manifest_count=property(out,b",\"project\":{\"manifest_sources\":",manifest::source_limit())?;
+    let usize ordinary_count=property(out,b",\"ordinary_sources\":",loader::maximum_sources())?;
+    let usize ordinary_bytes=property(out,b",\"ordinary_source_bytes\":",snapshots::source_limit())?;
+    discard flag(out,b"},\"byte_input\":{\"ordinary_source\":",supported.ordinary_source_input)?;
+    discard flag(out,b",\"ordinary_project\":",supported.ordinary_project_input)?;
+    discard flag(out,b",\"configured_project\":",supported.configured_project_input)?;
+    discard flag(out,b",\"catalog_project\":",supported.catalog_project_input)?;
+    discard flag(out,b",\"catalog_source\":",supported.catalog_source_input)?;
+    discard flag(out,b"},\"output\":{\"configured_project_file\":",supported.configured_project_output)?;
+    discard flag(out,b",\"grant_required\":",true)?;
+    discard flag(out,b"},\"host\":{\"replies\":",supported.replies)?;
+    discard flag(out,b",\"process_adapter\":",supported.adapter)?;
+    discard flag(out,b"},\"isolation\":{\"available\":",supported.isolation)?;
+    discard flag(out,b",\"ordinary_byte_input\":",supported.isolated_source_input)?;
+    discard flag(out,b",\"configured_project_byte_input\":",supported.isolated_project_input)?;
+    discard flag(out,b",\"project_process_adapter\":",supported.isolated_project_adapter)?;
+    let usize reason=append(out,b",\"unavailable_reason\":null")?;
+    return append(out,b"}}");
+}
+
+fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
     var bytes::Buffer out=bytes::empty();
-    let usize header=append(ref mut out,b"{\"schema\":\"browniec.capabilities/v1\",\"command\":\"inspect\",\"platform\":")?;
-    let usize platform=append(ref mut out,if(windows){b"\"windows\""}else{b"\"linux\""})?;
-    let usize manifest_count=property(ref mut out,b",\"project\":{\"manifest_sources\":",manifest::source_limit())?;
-    let usize ordinary_count=property(ref mut out,b",\"ordinary_sources\":",loader::maximum_sources())?;
-    let usize ordinary_bytes=property(ref mut out,b",\"ordinary_source_bytes\":",snapshots::source_limit())?;
-    discard flag(ref mut out,b"},\"byte_input\":{\"ordinary_source\":",supported.ordinary_source_input)?;
-    discard flag(ref mut out,b",\"ordinary_project\":",supported.ordinary_project_input)?;
-    discard flag(ref mut out,b",\"configured_project\":",supported.configured_project_input)?;
-    discard flag(ref mut out,b",\"catalog_project\":",supported.catalog_project_input)?;
-    discard flag(ref mut out,b",\"catalog_source\":",supported.catalog_source_input)?;
-    discard flag(ref mut out,b"},\"output\":{\"configured_project_file\":",supported.configured_project_output)?;
-    discard flag(ref mut out,b",\"grant_required\":",true)?;
-    discard flag(ref mut out,b"},\"host\":{\"replies\":",supported.replies)?;
-    discard flag(ref mut out,b",\"process_adapter\":",supported.adapter)?;
-    discard flag(ref mut out,b"},\"isolation\":{\"available\":",supported.isolation)?;
-    discard flag(ref mut out,b",\"ordinary_byte_input\":",supported.isolated_source_input)?;
-    discard flag(ref mut out,b",\"configured_project_byte_input\":",supported.isolated_project_input)?;
-    discard flag(ref mut out,b",\"project_process_adapter\":",supported.isolated_project_adapter)?;
-    let usize reason=append(ref mut out,b",\"unavailable_reason\":null")?;
-    let usize end=append(ref mut out,b"}}\n")?;
+    discard append_capabilities(ref mut out,windows)?;
+    discard append(ref mut out,b"\n")?;
+    return .ok(out);
+}
+
+fn Result<bytes::Buffer,Error> encode_release(bool windows){
+    var bytes::Buffer out=bytes::empty();
+    discard append(ref mut out,b"{\"schema\":\"browniec.release/v1\",\"version\":\"")?;
+    discard append(ref mut out,release::version())?;
+    discard append(ref mut out,b"\",\"capabilities\":")?;
+    discard append_capabilities(ref mut out,windows)?;
+    discard append(ref mut out,b",\"project_profiles\":")?;
+    discard append_project_profiles(ref mut out)?;
+    discard flag(ref mut out,b",\"interactive_console\":",routes::interactive_available(windows))?;
+    discard property(ref mut out,b",\"c_sdk\":{\"abi_revision\":",abi::revision() as usize)?;
+    discard append(ref mut out,b",\"separate_package\":true,\"trusted_host_only\":true}}\n")?;
     return .ok(out);
 }
 
@@ -239,7 +267,8 @@ pub fn i32 cli(bool windows){
     let usize argc=process::arg_count();var bool json=false;var bool ir_seen=false;var bool limits=false;var usize at=3;
     let u8 report=report_request(argc);
     if(report!=0){
-        let bytes::Buffer output=switch(if(report==1){encode_capabilities(windows)}else{encode_project_profiles()}){
+        let bytes::Buffer output=switch(if(report==1){encode_capabilities(windows)}
+            else if(report==2){encode_project_profiles()}else{encode_release(windows)}){
             case .ok(v):{v}case .err(_):{return 7;}
         };
         return write(output);

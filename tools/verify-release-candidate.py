@@ -43,12 +43,14 @@ def read_snapshots(directory, names):
 
 
 def check_candidate(directory, work, commit):
-    inputs = {name: source_file(commit, name) for name in ("toolchain.json", "fairy.toml", "fairy.lock")}
+    def read(name):
+        return source_file(commit, name)
+
     legal = {name: source_file(commit, name) for name in LEGAL_FILES}
     identities = {}
     names = {}
     for system, extension in (("windows", "zip"), ("linux", "tar.gz")):
-        identity = release_identity_from_files(inputs.__getitem__, commit, f"{system}/amd64")
+        identity = release_identity_from_files(read, commit, f"{system}/amd64")
         identities[system] = identity
         version = identity["version"]
         names[system] = (f"browniec-{version}-{system}-amd64-{commit[:8]}.zip",

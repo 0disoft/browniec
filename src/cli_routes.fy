@@ -86,6 +86,13 @@ pub struct Capabilities {
     bool isolation; bool isolated_source_input; bool isolated_project_input;
 }
 
+pub fn bool interactive_available(bool windows){
+    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.interactive=true,
+        .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
+        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
+    return select(windows,ref r).is_ok;
+}
+
 // Probe the same selector with representative, fully specified option sets.
 pub fn Capabilities capabilities(bool windows){
     var Request r=request();
