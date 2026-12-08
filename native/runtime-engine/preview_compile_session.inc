@@ -1,0 +1,180 @@
+/* The ordinary owner admission remains the authority for every operation.
+ * Keep tokens unique within the elected image without adding an ABI 2 kind. */
+#ifdef _WIN32
+static volatile LONG64 last_session_token;
+#else
+static _Atomic(uint64_t) last_session_token;
+#endif
+
+static uint64_t next_session_token(void){
+#ifdef _WIN32
+    LONG64 prior=InterlockedCompareExchange64(&last_session_token,0,0);
+    while(prior<INT64_MAX){
+        LONG64 observed=InterlockedCompareExchange64(&last_session_token,prior+1,prior);
+        if(observed==prior){return (uint64_t)(prior+1);}
+        prior=observed;
+    }
+#else
+    uint64_t prior=atomic_load_explicit(&last_session_token,memory_order_relaxed);
+    while(prior<INT64_MAX){
+        if(atomic_compare_exchange_weak_explicit(&last_session_token,&prior,prior+1,
+                memory_order_relaxed,memory_order_relaxed)){return prior+1;}
+    }
+#endif
+    return 0;
+}
+
+static uint32_t enter_session(bc_handle engine,uint64_t token,bc_abi_registry_admission *admission,
+                              preview_engine **out){
+    uint32_t status=bc_abi_registry_enter(engine,ENGINE_HANDLE,engine,admission);
+    if(status!=BC_OK){return status;}
+    preview_engine *owner=(preview_engine *)(uintptr_t)admission->object;
+    if(owner->revision!=BC_ABI_REVISION ||
+       (token && (!owner->staged_program || owner->staged_token!=token))){
+        leave_preview(admission);
+        return BC_INVALID_HANDLE;
+    }
+    *out=owner;
+    return BC_OK;
+}
+
+static uint32_t BC_CALL session_begin(bc_handle engine,bc_slice source,uint64_t *token,bc_diagnostic *diagnostic){
+    if(token){*token=0;}
+    if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
+    uint32_t status=BC_OK;
+    bc_source row={main_name,source};
+    bc_abi_registry_admission admission;
+    preview_engine *owner=NULL;
+    size_t index=SIZE_MAX,start=0,end=0;
+    if(!token || !source.data || !source.len){status=BC_BAD_ARGUMENT;}
+    else if(source.len>P25()){status=BC_RESOURCE_LIMIT;}
+    else{status=enter_session(engine,0,&admission,&owner);}
+    if(status!=BC_OK){return compile_diagnostic(diagnostic,status,&row,1,index,start,end);}
+    if(owner->staged_program){status=BC_BUSY;}
+    else{
+        uint64_t identity=next_session_token();
+        if(!identity){status=BC_RESOURCE_LIMIT;}
+        else{
+            preview_child *program=allocate_control(owner,sizeof(*program)+main_name.len*2,false,&status);
+            if(program){
+                *program=(preview_child){.owner=owner,.program={.module=main_name,.function=main_name}};
+                __typeof__(P21(&owner->engine,&row)) started=P21(&owner->engine,&row);
+                if(started.tag==FY_RESULT_OK){
+                    program->id=started.p_0;
+                    owner->staged_program=program;
+                    owner->staged_token=identity;
+                    owner->staged_source_size=source.len;
+                    *token=identity;
+                }else{
+                    status=preview_status(started.p_1.f_0);
+                    index=started.p_1.f_1.f_1.f_0;
+                    start=started.p_1.f_1.f_1.f_1;
+                    end=started.p_1.f_1.f_1.f_2;
+                    free_program(program);
+                }
+            }
+        }
+    }
+    leave_preview(&admission);
+    return compile_diagnostic(diagnostic,status,&row,1,index,start,end);
+}
+
+static void clear_session(preview_engine *owner){
+    owner->staged_program=NULL;
+    owner->staged_token=0;
+    owner->staged_source_size=0;
+}
+
+static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+                                    bc_diagnostic *diagnostic){
+    if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
+    if(!progress || progress->struct_size!=sizeof(*progress) || !token){
+        return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
+    }
+    bc_abi_registry_admission admission;
+    preview_engine *owner;
+    uint32_t status=enter_session(engine,token,&admission,&owner);
+    if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
+    preview_child *program=owner->staged_program;
+    const bc_source row={main_name,{NULL,owner->staged_source_size}};
+    size_t index=SIZE_MAX,start=0,end=0;
+    __typeof__(P22(&owner->engine,program->id)) stepped=P22(&owner->engine,program->id);
+    if(stepped.tag!=FY_RESULT_OK){
+        leave_preview(&admission);
+        return compile_diagnostic(diagnostic,preview_status(stepped.p_1.f_0),&row,1,index,start,end);
+    }
+    bc_compile_progress next={.struct_size=sizeof(next),.kind=BC_COMPILE_PENDING,.batches=stepped.p_0.f_1};
+    if(stepped.p_0.f_0){
+        clear_session(owner);
+        program->id=stepped.p_0.f_2;
+        if(program->id){
+            __typeof__(P24(&owner->engine,program->id)) profile=P24(&owner->engine,program->id);
+            if(profile.tag!=FY_RESULT_OK || profile.p_0.f_1 || profile.p_0.f_2){preview_invariant();}
+            program->program.input_kind=profile.p_0.f_0?BC_INPUT_BYTES:BC_INPUT_NONE;
+            program->program.capabilities=(bc_slice){no_capabilities,sizeof(no_capabilities)-1};
+            status=bc_abi_registry_insert(&admission,PROGRAM_HANDLE,(uintptr_t)program,&next.program);
+            if(status==BC_OK){++owner->children;}
+            else if(P7(&owner->engine,program->id).tag!=FY_RESULT_OK){preview_invariant();}
+        }else{
+            status=preview_status(stepped.p_0.f_3.f_0);
+            if(status==BC_OK){status=BC_INTERNAL_ERROR;}
+            index=stepped.p_0.f_3.f_1.f_1.f_0;
+            start=stepped.p_0.f_3.f_1.f_1.f_1;
+            end=stepped.p_0.f_3.f_1.f_1.f_2;
+        }
+        next.kind=status==BC_OK?BC_COMPILE_READY:BC_COMPILE_FAILED;
+        if(status!=BC_OK){free_program(program);}
+    }
+    *progress=next;
+    leave_preview(&admission);
+    return compile_diagnostic(diagnostic,status,&row,1,index,start,end);
+}
+
+static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
+    if(!token){return BC_BAD_ARGUMENT;}
+    bc_abi_registry_admission admission;
+    preview_engine *owner;
+    uint32_t status=enter_session(engine,token,&admission,&owner);
+    if(status!=BC_OK){return status;}
+    preview_child *program=owner->staged_program;
+    __typeof__(P23(&owner->engine,program->id)) stopped=P23(&owner->engine,program->id);
+    if(stopped.tag==FY_RESULT_OK){
+        clear_session(owner);
+        free_program(program);
+    }else{status=preview_status(stopped.p_1.f_0);}
+    leave_preview(&admission);
+    return status;
+}
+
+static uint32_t BC_CALL local_session_api(bc_compile_session_api *out){
+    *out=(bc_compile_session_api){.struct_size=sizeof(*out),.revision=BC_COMPILE_SESSION_REVISION,
+        .max_source_bytes=(uint32_t)P25(),.begin=session_begin,.step=session_step,.cancel=session_cancel};
+    return BC_OK;
+}
+
+#ifdef _WIN32
+/* The legacy Windows owner table keeps its original layout and protocol.
+ * An earlier elected owner can serve ABI 2 calls while the extension is absent. */
+__declspec(dllexport) uint32_t BC_CALL bc_private_compile_session_owner_v1(bc_compile_session_api *out){
+    return local_session_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_compile_session_api_v1")
+#endif
+
+uint32_t BC_CALL bc_get_compile_session_api_v1(uint32_t revision,uint32_t capacity,bc_compile_session_api *out){
+    if(revision!=BC_COMPILE_SESSION_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    const bc_preview_dispatch *owner;
+    uint32_t status=get_process_owner(&owner);
+    if(status!=BC_OK){return status;}
+    HMODULE module;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                           (LPCWSTR)owner,&module)){return BC_INTERNAL_ERROR;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_compile_session_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_compile_session_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_session_api(out);
+#endif
+}

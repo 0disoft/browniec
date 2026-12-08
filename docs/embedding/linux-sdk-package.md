@@ -5,16 +5,19 @@ that preserves `libbrownie.so -> libbrownie.so.2`. Keep `libbrownie.so.2` next t
 the compiled example or in a directory available to the system library loader.
 
 From the extracted SDK directory, compile the example as a C11 client and run
-its binary-output and typed-host-reply cases.
+its binary-output, typed-host-reply, and staged replacement cases.
 
 ```sh
 cc -std=c11 -Wall -Wextra -Werror -Iinclude examples/sdk-host.c -L. -lbrownie \
   -Wl,-rpath,'$ORIGIN' -o sdk-host
 ./sdk-host bytes
 ./sdk-host host
+./sdk-host staged examples/policy-staged.json examples/run-staged.json
 ```
 
-Both cases return 77. The `bytes` case returns the two output bytes `41 00`.
+The `bytes` and `host` cases return 77. The `bytes` case also returns the
+two output bytes `41 00`. Staged replacement preserves the old request's
+result (77) and serves the new request with the replacement (88).
 The SDK runs inside the host process. Keep each handle on the Engine's creating
 OS thread and use the run limits to bound guest execution.
 

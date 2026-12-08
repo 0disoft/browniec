@@ -18,11 +18,14 @@ from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksu
 
 ROOT = Path(__file__).resolve().parents[1]
 CLI_FILES = {"browniec.exe", "examples/answer.brc"}
-EMBED_HEADERS = ("brownie.h", "brownie_preview.h")
+SESSION_HEADER = "brownie_compile_session.h"
+SESSION_HEADER_PATH = f"embed/include/{SESSION_HEADER}"
+SESSION_FIXTURES = {"embed/examples/policy-staged.json", "embed/examples/run-staged.json"}
+EMBED_HEADERS = ("brownie.h", "brownie_preview.h", SESSION_HEADER)
 EMBED_FILES = {"embed/brownie-preview.dll", "embed/brownie-preview.lib",
                *(f"embed/include/{name}" for name in EMBED_HEADERS)}
 SDK_FIXTURES = ("policy-output.json", "run-output.json", "policy-host.json", "run-host.json")
-SDK_FILES = {"embed/README.md", "embed/examples/sdk-host.c",
+SDK_FILES = SESSION_FIXTURES | {"embed/README.md", "embed/examples/sdk-host.c",
              *(f"embed/examples/{name}" for name in SDK_FIXTURES)}
 SDK_INFO = "embed/SDK-BUILD-INFO.json"
 RELEASE_FILES = CLI_FILES | EMBED_FILES | SDK_FILES | LEGAL_FILES | {SDK_INFO}
@@ -33,8 +36,9 @@ def unpack_verified(archive, destination, expected_embed):
     with ZipFile(archive) as bundle:
         members = bundle.namelist()
         names = set(members) - {CHECKSUMS}
-        if (len(members) != len(names) + 1 or CHECKSUMS not in members or
-                names not in (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES, RELEASE_FILES)):
+        modern = (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES, RELEASE_FILES)
+        earlier = tuple(entries - {SESSION_HEADER_PATH} - SESSION_FIXTURES for entries in modern)
+        if len(members) != len(names) + 1 or CHECKSUMS not in members or names not in (*modern, *earlier):
             raise ValueError("Unexpected Windows candidate ZIP entries")
         files = {name: bundle.read(name) for name in names}
         if checksums(files) != bundle.read(CHECKSUMS):
@@ -47,7 +51,7 @@ def unpack_verified(archive, destination, expected_embed):
         info = json.loads(files[SDK_INFO])
         require_identity(info, "windows/amd64")
         require_digest(info["cliArchiveSha256"])
-        hashes = {name: sha256(files[name]) for name in sorted(EMBED_FILES | {"browniec.exe"})}
+        hashes = {name: sha256(files[name]) for name in sorted(embedded | {"browniec.exe"})}
         if (info["schema"] != SDK_SCHEMA or info["abiRevision"] != 2 or info["profile"] != "optimized"
                 or info["binarySha256"] != hashes):
             raise ValueError("Windows SDK build information does not match the archive")
@@ -96,6 +100,8 @@ def embed_files(profile):
         raise ValueError("Embedding import library does not match its build receipt")
     files = {"embed/brownie-preview.dll": dll, "embed/brownie-preview.lib": library}
     for name in EMBED_HEADERS:
+        if name == SESSION_HEADER and name not in receipt["headerSha256"]:
+            continue
         header = (profile.parent / "include" / name).read_bytes()
         if receipt["headerSha256"].get(name) != sha256(header):
             raise ValueError(f"Embedding header {name} does not match its build receipt")
@@ -122,6 +128,8 @@ def sdk_files(profile):
         "embed/README.md": (ROOT / "docs/embedding/windows-c-sdk.md").read_bytes(),
         "embed/examples/sdk-host.c": (ROOT / "examples/embed/sdk-host.c").read_bytes(),
         **{f"embed/examples/{name}": (profile / name).read_bytes() for name in SDK_FIXTURES},
+        "embed/examples/policy-staged.json": (profile / "policy.json").read_bytes(),
+        "embed/examples/run-staged.json": (profile / "run.json").read_bytes(),
     }
 
 
@@ -162,6 +170,13 @@ def smoke_sdk(directory):
         )
         if result.returncode or result.stderr or result.stdout.splitlines() != [expected]:
             raise ValueError(f"Packaged SDK example {case} failed: {result}")
+    if (directory / "include" / SESSION_HEADER).is_file():
+        result = subprocess.run(
+            [host, "staged", "examples/policy-staged.json", "examples/run-staged.json"],
+            cwd=directory, env=runtime_environment(directory), capture_output=True, timeout=15,
+        )
+        if result.returncode or result.stderr or not result.stdout.startswith(b"PASS staged replacement:"):
+            raise ValueError(f"Packaged staged SDK example failed: {result}")
 
 
 def verify_candidate(archive, destination, profile, expected_embed):

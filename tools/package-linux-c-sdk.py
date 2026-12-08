@@ -20,9 +20,11 @@ builder = import_module("build-linux-c-sdk")
 LIBRARY = "libbrownie.so.2"
 LINK = "libbrownie.so"
 HEADER = "include/brownie.h"
+SESSION_HEADER = "include/brownie_compile_session.h"
 README = "README.md"
 RECEIPT = "receipt.json"
-SDK_FILES = {LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
+SESSION_FILES = {SESSION_HEADER, "examples/policy-staged.json", "examples/run-staged.json"}
+SDK_FILES = SESSION_FILES | {LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
     "sdk-host.c", "policy-output.json", "run-output.json", "policy-host.json", "run-host.json"))}
 FILES = SDK_FILES | LEGAL_FILES | {README}
 
@@ -35,7 +37,8 @@ def require_receipt(files):
             or receipt["compilerSha256"] != release["compiler"]["sha256"]
             or receipt["compilerRevision"] != release["compiler"]["revision"]
             or receipt["librarySha256"] != sha256(files[LIBRARY])
-            or receipt["headerSha256"] != sha256(files[HEADER])):
+            or receipt["headerSha256"] != sha256(files[HEADER])
+            or receipt.get("sessionHeaderSha256") != (sha256(files[SESSION_HEADER]) if SESSION_HEADER in files else None)):
         raise ValueError("Linux SDK build receipt does not match the archive")
     elf = files[LIBRARY]
     if len(elf) < 64 or elf[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", elf, 16) != (3, 62):
@@ -72,7 +75,8 @@ def read_verified(snapshot):
     with tarfile.open(fileobj=BytesIO(snapshot), mode="r:gz") as archive:
         members = archive.getmembers()
         names = FILES | {CHECKSUMS, LINK}
-        if len(members) != len(names) or {member.name for member in members} != names:
+        actual = {member.name for member in members}
+        if len(members) != len(actual) or actual not in (names, names - SESSION_FILES):
             raise ValueError("Unexpected Linux SDK archive entries")
         files = {}
         for member in members:

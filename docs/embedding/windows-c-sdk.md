@@ -5,6 +5,8 @@ The Windows SDK ships `brownie-preview.dll`, `brownie-preview.lib` and
 compatibility guarantee applies to the named ABI revision 2 exports declared in
 `brownie.h`, with natural x64 alignment and the documented calling convention.
 `include/brownie_preview.h` continues to expose separate preview extensions.
+Use [staged compilation](staged-compile.md) to prepare a compatible candidate
+in bounded steps while serving requests with an existing Program.
 For ELF hosts, see the [Linux AMD64 SDK](linux-c-sdk.md).
 
 ## Run the samples
@@ -16,6 +18,7 @@ Extract the ZIP, open an x64 MSVC Developer Command Prompt and run this from its
 cl /nologo /std:c11 /MT /W4 /WX /Iinclude examples\sdk-host.c brownie-preview.lib /Fesdk-host.exe
 sdk-host bytes
 sdk-host host
+sdk-host staged examples\policy-staged.json examples\run-staged.json
 ```
 
 The first sample runs a rule with two input bytes, including a zero byte, and
@@ -23,6 +26,8 @@ reads the same two bytes from the completed event. The second sample services
 one typed `i32` request using the registered catalog import, then steps the
 rule to completion. Both return 77. The sample policies and run configurations
 grant only the capability used by their respective rule.
+The staged sample cancels one candidate, publishes another, and returns 77 for
+the existing request and 88 for the new request.
 
 ## Lifecycle and buffers
 
@@ -60,7 +65,7 @@ python -B tools/package-windows.py --exe build\browniec.exe --embed build\embed-
 ```
 
 The packager checks the embedded DLL, import library and headers against
-their build receipt and compiles and runs both examples against the extracted
+their build receipt and compiles and runs the examples against the extracted
 DLL. Verify a recorded ZIP digest with `--verify ZIP --sha256 DIGEST`.
 Use the same `--embed PROFILE_DIR --sdk` arguments to repeat the native tests
 against an existing ZIP.

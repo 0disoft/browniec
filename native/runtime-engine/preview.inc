@@ -6,6 +6,7 @@
 #endif
 #define BC_ABI_BOOTSTRAP_INTERNAL
 #include "brownie_preview.h"
+#include "brownie_compile_session.h"
 #include "abi_bootstrap_layout.h"
 #include "abi_registry.h"
 #include <stdbool.h>
@@ -29,6 +30,9 @@ typedef struct preview_engine {
     bc_engine engine;
     size_t children;
     uint32_t revision;
+    struct preview_child *staged_program;
+    uint64_t staged_token;
+    size_t staged_source_size;
 } preview_engine;
 
 static const uint8_t emit_capability[]="brownie.output.emit";
@@ -759,7 +763,7 @@ static uint32_t destroy_engine(bc_handle engine,uint32_t revision){
     if(status!=BC_OK){return status;}
     preview_engine *owner=(preview_engine *)(uintptr_t)admission.object;
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
-    if(owner->children){leave_preview(&admission);return BC_BUSY;}
+    if(owner->children || owner->staged_program){leave_preview(&admission);return BC_BUSY;}
     __typeof__(P8(&owner->engine)) dropped=P8(&owner->engine);
     if(dropped.tag==FY_RESULT_OK){remove_preview(&admission);preview_free(owner);}
     else{status=dropped.p_1.f_0;leave_preview(&admission);}
@@ -782,3 +786,4 @@ static uint32_t BC_CALL owner_bc_engine_destroy(bc_handle engine){
 #undef BC_ROUTE
 #undef BC_REVISION_TWO_ONLY
 #endif
+#include "preview_compile_session.inc"

@@ -34,7 +34,7 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
 def preview_bindings(source: str) -> str:
     markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
                          r'goto (fy_b_\d+);\s*\2:\n(?:    [^\n]+\n)*?    [^\n]*\b(fy_fn_\d+)\(', source)
-    if [int(number) for number, _, _ in markers] != list(range(1, 21)):
+    if [int(number) for number, _, _ in markers] != list(range(1, 26)):
         raise RuntimeError('Unrecognized scalar preview transport')
     return ''.join(f'#define P{number} {symbol}\n' for number, _, symbol in markers)
 
@@ -67,9 +67,16 @@ def prepare_registry(compiler: Path, out: Path, target: str) -> None:
         raise RuntimeError('Review the Fairy registry transport before using it in the preview')
 
 
-def verify_rule_replacement(example: Path, folder: Path) -> None:
+def verify_rule_replacement(example: Path, folder: Path, *, staged=True) -> None:
     policy = json.loads((folder / 'policy.json').read_bytes())
     policy['engine']['max_programs'] = 2
     write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
     subprocess.run([example, 'replace', 'policy-replace.json', 'run.json'],
                    cwd=folder, check=True, timeout=30)
+    if not staged:
+        return
+    result = subprocess.run([example, 'staged', 'policy-replace.json', 'run.json'],
+                            cwd=folder, check=True, timeout=30, capture_output=True)
+    if b'PASS staged replacement:' not in result.stdout:
+        raise RuntimeError(f'Staged SDK discovery fell back to synchronous compilation: {result.stdout!r}')
+    print(result.stdout.decode().strip(), flush=True)

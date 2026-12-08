@@ -40,7 +40,7 @@ def main():
         fixtures.append(f'static const uint8_t {name}_fixture[] = {{{literals}, 0}};\n')
     write(out / 'tagged_input_fixtures.h', ''.join(fixtures))
     header_hashes = {}
-    for name in ('brownie.h', 'brownie_preview.h'):
+    for name in ('brownie.h', 'brownie_preview.h', 'brownie_compile_session.h'):
         data = (ROOT / 'include' / name).read_bytes()
         (headers / name).write_bytes(data)
         header_hashes[name] = hashlib.sha256(data).hexdigest()

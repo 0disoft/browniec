@@ -13,6 +13,7 @@ import fuel as fuel;
 import runtime_policy as policies;
 import host_catalog as catalog;
 import host_exchange as host;
+import staged_compile_profile as staged_profile;
 
 unsafe extern C fn void bc_embed_binding(u32 id);
 unsafe extern C fn ptr u8 bc_embed_witness_source();
@@ -204,6 +205,30 @@ fn Result<engine::Event,engine::Error> host_reply(ref mut engine::Engine owner,u
     return engine::receive_host_reply(owner,instance,instance,request,kind,total,offset,chunk);
 }
 
+fn Result<usize,engine::Error> begin_staged(ref mut engine::Engine owner,ptr void source){
+    let sources::Snapshot snapshot=source_snapshot(owner,source,1)?;
+    return engine::begin_preview_staged(owner,snapshot,images::metadata_charge()+images::byte_limit());
+}
+
+struct StagedProgress { bool terminal; usize batches; usize program; engine::Error failure; }
+fn Result<StagedProgress,engine::Error> step_staged(ref mut engine::Engine owner,usize job){
+    let engine::CompileStatus progress=engine::step_compile(owner,job)?;
+    let bool terminal=switch(progress.state){
+        case .Completed:{true}case .Failed:{true}case .Cancelled:{true}
+        case .Preparing:{false}case .Prepared:{false}case .Lowering:{false}
+        case .Lowered:{false}case .Proving:{false}
+    };
+    if(terminal){discard engine::detach_compile(owner,job)?;}
+    return .ok(StagedProgress{.terminal=terminal,.batches=progress.batches,.program=progress.program,
+        .failure=progress.failure});
+}
+
+fn Result<usize,engine::Error> cancel_staged(ref mut engine::Engine owner,usize job){
+    discard engine::cancel_compile(owner,job)?;
+    discard engine::detach_compile(owner,job)?;
+    return .ok(0);
+}
+
 // Retain only the generated bindings. The DLL never invokes this root driver.
 fn i32 main(){
     engine::retain_native_bindings();
@@ -229,5 +254,10 @@ fn i32 main(){
     unsafe{bc_embed_binding(18)};discard host_reply(ref mut owner,1,1,0,source,1,1,0);
     unsafe{bc_embed_binding(19)};discard engine::reserve_embedding_control(ref mut owner,1);
     unsafe{bc_embed_binding(20)};discard engine::release_embedding_control(ref mut owner,1);
+    unsafe{bc_embed_binding(21)};discard begin_staged(ref mut owner,null);
+    unsafe{bc_embed_binding(22)};discard step_staged(ref mut owner,1);
+    unsafe{bc_embed_binding(23)};discard cancel_staged(ref mut owner,1);
+    unsafe{bc_embed_binding(24)};discard engine::preview_entry(ref owner,1);
+    unsafe{bc_embed_binding(25)};discard staged_profile::source_bytes();
     return 0;
 }

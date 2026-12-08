@@ -41,6 +41,8 @@ def package_examples(sdk):
     shutil.copyfile(ROOT / 'examples/embed/sdk-host.c', examples / 'sdk-host.c')
     shutil.copyfile(reference / 'policy.output.json', examples / 'policy-output.json')
     shutil.copyfile(reference / 'policy.host-test.json', examples / 'policy-host.json')
+    shutil.copyfile(reference / 'policy.pure.json', examples / 'policy-staged.json')
+    shutil.copyfile(reference / 'run-base.json', examples / 'run-staged.json')
     for name, capability in (('output', 'brownie.output.emit'), ('host', 'host.example.check')):
         run = json.loads((reference / 'run-base.json').read_bytes())
         run['requires'] = run['grants'] = [capability]
@@ -66,7 +68,7 @@ def verify_sdk(cc, work, sdk):
         for arguments in cases:
             subprocess.run([exe, *arguments], cwd=tests, check=True, timeout=30)
         if name == 'sdk-host':
-            verify_rule_replacement(exe, tests)
+            verify_rule_replacement(exe, tests, staged=(sdk / 'include/brownie_compile_session.h').is_file())
 
 
 def main():
@@ -94,6 +96,8 @@ def main():
     (sdk / 'include').mkdir(parents=True)
     header = sdk / 'include/brownie.h'
     shutil.copyfile(ROOT / 'include/brownie.h', header)
+    session_header = sdk / 'include/brownie_compile_session.h'
+    shutil.copyfile(ROOT / 'include/brownie_compile_session.h', session_header)
     prepare_engine(compiler, work, contract, TARGET)
     prepare_registry(compiler, work, TARGET)
     write(work / 'runtime.c', runtime_source(repository, revision, contract['runtimeInputs']))
@@ -126,7 +130,7 @@ def main():
                                                                timeout=15).splitlines()[0]} if release else {}),
         'target': TARGET, 'profile': args.profile, 'abiRevision': 2, 'compilerRevision': revision,
         'compilerSha256': digest(compiler), 'librarySha256': digest(library),
-        'headerSha256': digest(header),
+        'headerSha256': digest(header), 'sessionHeaderSha256': digest(session_header),
     }, indent=2) + '\n')
 
 

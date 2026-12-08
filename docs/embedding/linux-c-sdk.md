@@ -5,6 +5,8 @@ through `libbrownie.so.2`. It uses the System V AMD64 calling convention, with
 the same structure sizes and public status codes as the Windows SDK. Use the
 existing [revision 2 lifecycle and buffer rules](windows-c-sdk.md#lifecycle-and-buffers).
 For a persistent service, see [rule replacement](rule-replacement.md).
+See [staged compilation](staged-compile.md) for optional bounded compile
+sessions discovered separately from ABI revision 2.
 
 ## Build and run
 
@@ -23,10 +25,13 @@ cc -std=c11 -Wall -Wextra -Werror -Iinclude examples/sdk-host.c -L. -lbrownie \
   -Wl,-rpath,'$ORIGIN' -o sdk-host
 ./sdk-host bytes
 ./sdk-host host
+./sdk-host staged examples/policy-staged.json examples/run-staged.json
 ```
 
-Both examples return 77. The first returns two output bytes (`41 00`) and the
-second services a typed `i32` request. `--profile development` builds at `-O0`.
+The bytes and host examples return 77. The first returns two output bytes
+(`41 00`) and the second services a typed `i32` request. The staged sample
+cancels one candidate and publishes another while a request is active.
+`--profile development` builds at `-O0`.
 The builder runs an ABI query and lifecycle check and tests typed replies,
 grant denial, token correlation, cancellation and wrong-thread rejection. It
 records the compiler, header and library SHA-256 in `sdk/receipt.json`.
@@ -45,5 +50,6 @@ request IDs persist across calls to `dlclose` in that namespace. Create the
 SDK in the process that will use it. In a child created with `fork` from a
 multithreaded process, `exec` before using the SDK.
 
-The Linux ELF export table contains the public revision 2 functions. The
+The Linux ELF export table contains the public revision 2 functions and the
+optional compile session query. The
 Windows SDK also offers Windows-specific preview functions in `brownie_preview.h`.

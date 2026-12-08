@@ -1,5 +1,13 @@
 /* ABI revision 2 examples. Build inside the extracted embed directory. */
 #include "brownie.h"
+#include "brownie_compile_session.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#undef TEXT
+#else
+#include <dlfcn.h>
+#endif
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,10 +177,108 @@ cleanup:
     return passed;
 }
 
+typedef uint32_t (BC_CALL *compile_query)(uint32_t, uint32_t, bc_compile_session_api *);
+static compile_query find_compile_query(void) {
+#ifdef _WIN32
+    HMODULE library;
+    if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            (LPCWSTR)bc_engine_create, &library)) return NULL;
+    return (compile_query)GetProcAddress(library, "bc_get_compile_session_api_v1");
+#else
+    return (compile_query)dlsym(RTLD_DEFAULT, "bc_get_compile_session_api_v1");
+#endif
+}
+
+static int drain_compile(const bc_compile_session_api *api, bc_handle engine, uint64_t *job,
+                         bc_handle *candidate, bc_diagnostic *diagnostic) {
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    for (unsigned i = 0; i < 8192; ++i) {
+        uint64_t previous = progress.batches;
+        uint32_t status = api->step(engine, *job, &progress, diagnostic);
+        if (progress.kind == BC_COMPILE_FAILED) *job = 0;
+        if (!report(status, "compile step", diagnostic)) return 0;
+        if (progress.batches < previous || progress.batches - previous > 1) return 0;
+        if (progress.kind == BC_COMPILE_READY && progress.program && i > 0) {
+            *candidate = progress.program;
+            *job = 0;
+            return 1;
+        }
+        if (progress.kind != BC_COMPILE_PENDING || progress.program) return 0;
+    }
+    return 0;
+}
+
+static int staged_replace(const char *policy_path, const char *run_path) {
+    const compile_query query = find_compile_query();
+    bc_compile_session_api api = {0};
+    if (!query || query(BC_COMPILE_SESSION_REVISION, sizeof(api), &api) != BC_OK) {
+        return replace_rule(policy_path, run_path);
+    }
+    if (api.struct_size != sizeof(api) || api.revision != BC_COMPILE_SESSION_REVISION ||
+        api.max_source_bytes != 4096 || api.reserved || !api.begin || !api.step || !api.cancel ||
+        query(2, sizeof(api), NULL) != BC_ABI_MISMATCH ||
+        query(api.revision, sizeof(api)-1, NULL) != BC_ABI_MISMATCH) return 0;
+    uint8_t policy_bytes[4096], run_bytes[4096], candidate_source[4097];
+    const bc_slice policy = read_fixture(policy_path, policy_bytes, sizeof(policy_bytes));
+    const bc_slice run = read_fixture(run_path, run_bytes, sizeof(run_bytes));
+    const bc_slice empty = {0};
+    const bc_slice first = TEXT("module main;pub fn i32 main(){return 77;}");
+    const bc_slice second = TEXT("module main;pub fn i32 main(ref u8[] data){return data[0] as i32;}");
+    const bc_slice ineligible = TEXT("module main;pub fn i32 main(){return 8+80;}");
+    const uint8_t input = 88;
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_handle engine = 0, active = 0, candidate = 0, old_request = 0, new_request = 0;
+    uint64_t job = 0, other = 0;
+    int passed = 0;
+    if (!report(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "create engine", &diagnostic) ||
+        !report(load_rule(engine, first, &active), "load first rule", NULL) ||
+        !report(bc_instance_create(engine, active, empty, run, &old_request, &diagnostic), "start old request", &diagnostic))
+        goto cleanup;
+    memset(candidate_source, ' ', sizeof(candidate_source));
+    memcpy(candidate_source, second.data, second.len);
+    bc_slice source = {candidate_source, sizeof(candidate_source)};
+    if (!expect_status(api.begin(engine, source, &job, &diagnostic), BC_RESOURCE_LIMIT, "reject 4097 bytes") ||
+        !expect_status(api.begin(engine, ineligible, &job, &diagnostic), BC_POLICY_ERROR, "reject wider syntax") || job)
+        goto cleanup;
+    source.len--;
+    if (!report(api.begin(engine, source, &job, &diagnostic), "begin first candidate", &diagnostic) || !job ||
+        !expect_status(api.begin(engine, source, &other, &diagnostic), BC_BUSY, "second job while busy") || other ||
+        !report(api.step(engine, job, &progress, &diagnostic), "initial compile step", &diagnostic) ||
+        progress.kind != BC_COMPILE_PENDING || progress.program ||
+        !report(api.cancel(engine, job), "cancel candidate", NULL) ||
+        !expect_status(api.cancel(engine, job), BC_INVALID_HANDLE, "cancel stale token"))
+        goto cleanup;
+    job = 0;
+    if (!report(api.begin(engine, source, &job, &diagnostic), "begin replacement", &diagnostic)) goto cleanup;
+    memset(candidate_source, 0, sizeof(candidate_source));
+    bc_event old_step = {.struct_size = sizeof(old_step)};
+    if (!report(bc_step(old_request, 1, &old_step), "step old request during compilation", NULL) ||
+        old_step.kind != BC_YIELD ||
+        !drain_compile(&api, engine, &job, &candidate, &diagnostic) ||
+        !report(bc_program_release(engine, active), "release retired Program", NULL)) goto cleanup;
+    active = 0;
+    if (!report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &new_request, &diagnostic),
+                "start replacement request", &diagnostic) ||
+        !drive_rule(new_request, BC_DONE, 88) || !drive_rule(old_request, BC_DONE, 77))
+        goto cleanup;
+    passed = 1;
+cleanup:
+    if (job) passed &= report(api.cancel(engine, job), "cancel the remaining job", NULL);
+    if (new_request) passed &= report(bc_instance_destroy(new_request), "destroy new request", NULL);
+    if (old_request) passed &= report(bc_instance_destroy(old_request), "destroy old request", NULL);
+    if (candidate) passed &= report(bc_program_release(engine, candidate), "release candidate", NULL);
+    if (active) passed &= report(bc_program_release(engine, active), "release active handle", NULL);
+    if (engine) passed &= report(bc_engine_destroy(engine), "destroy engine", NULL);
+    if (passed) puts("PASS staged replacement: snapshot, cancellation, old 77 and new 88");
+    return passed;
+}
+
 int main(int argc, char **argv) {
     const int replace = argc == 4 && !strcmp(argv[1], "replace");
-    if (!replace && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
-        fputs("usage: sdk-host bytes|host or sdk-host replace POLICY RUN\n", stderr);
+    const int staged = argc == 4 && !strcmp(argv[1], "staged");
+    if (!replace && !staged && (argc != 2 || (strcmp(argv[1], "bytes") && strcmp(argv[1], "host")))) {
+        fputs("usage: sdk-host bytes|host or sdk-host replace|staged POLICY RUN\n", stderr);
         return EXIT_FAILURE;
     }
     bc_abi_info abi = {0};
@@ -182,6 +288,7 @@ int main(int argc, char **argv) {
         abi.diagnostic_size != sizeof(bc_diagnostic) || abi.event_size != sizeof(bc_event) ||
         abi.entry_info_size != sizeof(bc_entry_info)) return EXIT_FAILURE;
     if (replace) return replace_rule(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    if (staged) return staged_replace(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
     const int host = !strcmp(argv[1], "host");
     uint8_t policy_bytes[4096], run_bytes[4096];
     const bc_slice policy = read_fixture(host ? "examples/policy-host.json" : "examples/policy-output.json",
