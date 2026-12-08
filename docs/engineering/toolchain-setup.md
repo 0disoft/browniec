@@ -2,12 +2,12 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.15.0` tag with SDK stage0.88.
+Brownie pins the public Fairy C `v0.29.0` tag with SDK stage0.88.
 The upstream compiler supplies the private application bindings described
 below. Windows builds that request them use 512 KiB function-boundary
 partitions and link their declared companion C sources and libraries.
 Fairy C also provides generic syntax accounting. The [verified source
-recipe and checksums](#fairy-c-v0150-source-bootstrap) cover both platforms.
+recipe and checksums](#fairy-c-v0290-source-bootstrap) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -227,9 +227,57 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
 
+## Fairy C v0.29.0 source bootstrap
+
+The [public Fairy C v0.29.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.29.0)
+points to `29feeed3f3894ab3b4695902813150f735308b3b`. Brownie's public-tag
+source recipe uses Go 1.27.4, `CGO_ENABLED=0`, `GOAMD64=v1`, and
+`-mod=readonly -trimpath -buildvcs=true`. Both binaries report that revision,
+`compiler: v0.29.0`, and `modified: false`. The upstream archives use a
+different build recipe.
+
+| Source-build compiler | SHA-256 |
+| --- | --- |
+| Windows/AMD64 | `02a6cada154e8e887984abe63275ae5d02fccbfd53c9f02bf340302ce288cd63` |
+| Linux/AMD64 | `40a5789466a7559b29df7629fcde9cbe376acddd49a73d77ebfaabe8a73fbe4f` |
+
+`verify-toolchain.py` passed all 12 provisioning cases on each host.
+Root and M0 locked checks retain the existing lock bytes, SDK stage0.88,
+language revision 20 and Fairy runtime ABI 0. The ABI registry generated C
+is byte-identical for both targets. The Windows Engine transport review
+retains its 64 binding roles, 81 layout roles and runtime input byte hashes.
+The generated symbol numbers and Engine transport digest changed. The review
+also refreshed the input hashes for the current Brownie sources.
+
+Windows 11 with MSVC 14.52.37025 built both locked CLI profiles and both
+C SDK profiles. The optimized CLI passed `check-cli-contract.py` with the
+adapter fixture, plus the console, interactive, and trusted project checks.
+The development CLI passed the legacy comparison and isolated i64 checks.
+Its configured host project check still hits the same default-stack overflow
+as the byte-identical previous development executable. The optimized check
+passes. The ABI registry passed in both Windows profiles.
+
+Ubuntu 26.04.1 WSL2 (glibc 2.43) built both locked CLI profiles with Clang
+21.1.8. Both passed `verify-linux-cli.py --configured-isolation`. The native
+worker gate passed at `-O0` and `-O2`. The optimized CLI also passed the
+console, interactive, and trusted project checks. The first uncached
+optimized build hit the native driver deadline. A retry using an isolated
+copy of the existing object cache compiled eight cache misses and linked.
+A second, uncached build completed in 52.9 seconds. Both outputs matched the
+previous optimized Linux executable byte for byte.
+
+The Linux C SDK passed its development checks with GCC 15.2 and its optimized
+checks with Clang 21.1.8. On each OS the optimized build matched 19 existing
+CLI invocations and the capability reports against each of the v0.28.0 and
+v0.29.0 local release candidates. Their SDK headers matched byte for byte.
+All four combinations of old/new host and library returned 77 for each
+baseline on each OS. The exported ABI 2 symbol counts stayed at 45 for the
+Windows DLL and 34 for the Linux shared library. The installed i64 and
+staged scalar tables passed on both systems.
+
 ## Fairy C v0.15.0 source bootstrap
 
-`toolchain.json` pins the [public v0.15.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.15.0)
+Earlier Brownie revisions pinned the [public v0.15.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.15.0)
 at `090f3ad60e7370c79f41b4618071201392c3287b`. On Windows and Linux AMD64,
 `python -B tools/setup-toolchain.py --from-source` builds with Go 1.27.4,
 `CGO_ENABLED=0`, `GOAMD64=v1`, and `-mod=readonly -trimpath -buildvcs=true`.
