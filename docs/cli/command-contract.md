@@ -11,7 +11,7 @@
 | browniec check SOURCE | Compile and verify without running guest code or host calls | Implemented for the bounded M1/M2 feature subsets |
 | browniec check SOURCE --catalog FILE --policy FILE --run FILE | Verify typed host calls under explicit authority | Windows and Linux AMD64, single-source host dialect, text or JSON |
 | browniec run SOURCE | Compile, verify, and run one selected source | Bounded M1/M2 feature subsets, with optional binary guest input on Windows and Linux AMD64 |
-| browniec run SOURCE --interactive | Run trusted single-source code with live console input and output | Windows and Linux AMD64, text only, using the [built-in console](interactive-console.md) |
+| browniec run SOURCE --interactive [--timeout-ms N] | Run trusted single-source code with live console input and output | Windows and Linux AMD64, text only, using the [built-in console](interactive-console.md) |
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE | Execute typed host calls with explicit authority and precomputed replies | Windows and Linux AMD64, single-source host dialect, text or JSON |
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Execute typed host calls using an explicitly registered executable | Windows, one catalog route, text or JSON |
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |

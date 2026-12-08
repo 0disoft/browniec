@@ -67,3 +67,9 @@ pub fn Result<runs::RunConfig,errors::Error> parse_run(ref u8[] data,ref policie
         case .ok(v):{.ok(v)}case .err(e):{.err(failure(e))}
     };
 }
+
+pub fn Result<runs::RunConfig,errors::Error> parse_console_run(ref u8[] data,ref policies::Policy policy,usize timeout_ms){
+    return switch(runs::parse_console(data,policy,timeout_ms)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(failure(e))}
+    };
+}

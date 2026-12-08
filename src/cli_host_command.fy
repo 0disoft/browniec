@@ -70,11 +70,11 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
 }
 
 @effects(console,filesystem)
-pub fn i32 execute_console(){
+pub fn i32 execute_console(usize timeout_ms){
     let policies::Policy ceiling=switch(console::policy()){
         case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
     };
-    let runs::RunConfig run=switch(console::run(ref ceiling)){
+    let runs::RunConfig run=switch(console::run(ref ceiling,timeout_ms)){
         case .ok(v):{v}case .err(e):{return failure(.Text,true,e);}
     };
     let catalog::Catalog imports=switch(console::imports()){

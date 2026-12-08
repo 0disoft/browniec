@@ -31,11 +31,15 @@ Error `3` reports I/O failure or invalid UTF-8 on write. `read_i32` returns
 error `4` for invalid decimal text or an out-of-range value. A blank line is
 a successful empty `read_line` result.
 
-The run allows up to 256 console calls and 60 seconds, including time waiting
-for input. Ctrl+C cancels a run at the terminal. Output already written is
+The run allows up to 256 console calls and waits for input without a time
+limit by default. Use `--timeout-ms N` to set a time limit for the entire run,
+including time waiting for input. `N` is a decimal integer from 1 through
+4,294,967,295. For example, `--timeout-ms 60000` sets a 60-second limit.
+Ctrl+C cancels a run at the terminal. Output already written is
 visible after cancellation or another run failure. A normal completion exits
 with status 0 and leaves stdout to the guest. Runtime failures use the existing
 text diagnostics and exit codes.
 
 Run `python -B tools/verify-interactive-cli.py build/browniec` against a native
 build for the console regression tests. On Windows use `build/browniec.exe`.
+Add `--long-wait` to test completing a partially entered line after 60 seconds.

@@ -20,10 +20,10 @@ TIMEOUT = 8
 
 
 class Conversation:
-    def __init__(self, process):
+    def __init__(self, process, timeout):
         self.process = process
         self.output = Queue()
-        self.deadline = monotonic() + TIMEOUT
+        self.deadline = monotonic() + timeout
         self.reader = Thread(target=self.read_stdout, daemon=True)
         self.reader.start()
 
@@ -54,13 +54,13 @@ class Conversation:
 
 
 @contextmanager
-def start(exe, source, *, group=False):
+def start(exe, source, *, group=False, timeout=TIMEOUT, options=()):
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if group and os.name == 'nt' else 0
     with TemporaryFile() as diagnostics:
-        with subprocess.Popen([exe, 'run', source, '--interactive'], stdin=subprocess.PIPE,
+        with subprocess.Popen([exe, 'run', source, *options, '--interactive'], stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=diagnostics, bufsize=0,
                               creationflags=flags) as process:
-            session = Conversation(process)
+            session = Conversation(process, timeout)
             try:
                 yield session, diagnostics
             finally:
@@ -176,6 +176,39 @@ def cancellation(exe):
         assert b'cancelled' in read_diagnostics(diagnostics)
 
 
+def explicit_timeout(exe):
+    with start(exe, GAME, options=('--timeout-ms', '2000')) as (session, diagnostics):
+        session.expect(INTRO + b'7' + PROMPT)
+        session.send(b'3')
+        session.finish(5)
+        assert b'deadline' in read_diagnostics(diagnostics)
+    with start(exe, GAME, options=('--timeout-ms', '4294967295')) as (session, diagnostics):
+        session.expect(INTRO + b'7' + PROMPT)
+        session.send(b'0\n')
+        session.expect(b'\nGoodbye.\n')
+        session.finish()
+        assert read_diagnostics(diagnostics) == b''
+
+
+def wait_past_old_deadline(exe):
+    wait = 61
+    with start(exe, GAME, timeout=wait + TIMEOUT) as (session, diagnostics):
+        session.expect(INTRO + b'7' + PROMPT)
+        session.send(b'3\n')
+        session.expect(b'Computer takes 1.\n3' + PROMPT)
+        session.send(b'3')
+        try:
+            unexpected = session.output.get(timeout=wait)
+        except Empty:
+            assert session.process.poll() is None
+        else:
+            raise AssertionError(('Output before Enter', unexpected))
+        session.send(b'\r\n')
+        session.expect(b'You win!\n')
+        session.finish()
+        assert read_diagnostics(diagnostics) == b''
+
+
 def preflight(exe, missing):
     for command, options in (
         ('check', ['--interactive']),
@@ -190,6 +223,13 @@ def preflight(exe, missing):
         ('run', ['--interactive', '--policy', missing, '--run', missing]),
         ('run', ['--interactive', '--host-replies', missing]),
         ('run', ['--interactive', '--output', missing]),
+        ('run', ['--timeout-ms', '10']),
+        ('run', ['--interactive', '--timeout-ms']),
+        ('run', ['--interactive', '--timeout-ms', '0']),
+        ('run', ['--interactive', '--timeout-ms', '-1']),
+        ('run', ['--interactive', '--timeout-ms', '1.5']),
+        ('run', ['--interactive', '--timeout-ms', '4294967296']),
+        ('run', ['--interactive', '--timeout-ms', '1', '--timeout-ms', '2']),
     ):
         result = subprocess.run([exe, command, missing, *options], stdin=subprocess.DEVNULL,
                                 capture_output=True, timeout=TIMEOUT)
@@ -206,6 +246,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('executable', type=Path)
     parser.add_argument('--cancel-child', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--long-wait', action='store_true',
+                        help='wait past the former 60-second limit before sending Enter')
     options = parser.parse_args()
     exe = options.executable.resolve(strict=True)
     if options.cancel_child:
@@ -229,7 +271,11 @@ def main():
                        creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=TIMEOUT + 5)
     else:
         cancellation(exe)
-    print('PASS live prompts, game endings, typed I/O, EOF, closed output, preflight and cancellation')
+    explicit_timeout(exe)
+    print('PASS live prompts, game endings, typed I/O, EOF, closed output, cancellation and explicit timeout')
+    if options.long_wait:
+        wait_past_old_deadline(exe)
+        print('PASS Enter completes a line after 61 seconds of waiting')
 
 
 if __name__ == '__main__':

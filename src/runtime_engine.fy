@@ -1434,7 +1434,7 @@ fn Result<ScalarPreparation,Error> prepared_value(ref Engine e,usize id,policy_l
     let ref Instance item=vec::at<Instance>(ref e.instances,i);
     return .ok(ScalarPreparation{.instance=id,.fuel=limits.fuel,.peak=item.output_bytes,.start=item.deadline-limits.deadline_ms*10000});
 }
-// Policy admits durations in 1..60000 ms; Windows interrupt time uses 100 ns ticks.
+// Callers pass policy durations or a u32 console duration. The clock uses 100 ns ticks.
 fn Result<usize,Error> deadline_after(usize milliseconds){
     let usize duration=milliseconds*10000;
     let usize start=clock::now();
@@ -2878,9 +2878,10 @@ fn u32 prepare_exchange_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut
     let usize transient=if(selected==0){0}else{selected-1};
     if(transient>limits.memory_bytes || exchange_bytes>limits.memory_bytes-transient ||
         stride>(limits.memory_bytes-transient-exchange_bytes)/slots){return failed(m,8);}
-    let usize deadline=switch(deadline_after(limits.deadline_ms)){
+    let usize timeout=run_config::host_timeout_ms(run);
+    let usize deadline=if(timeout==0){0}else{switch(deadline_after(timeout)){
         case .ok(v):{v}case .err(e):{return failed(m,e.status);}
-    };
+    }};
     let usize charge=slots*stride+exchange_bytes;
     if(!payload_ledger_intact(m)){return contain_execution_fault(m,p,v,outputs);}
     let live::Plan reservation=switch(prepare_payload(m,0,charge,transient)){

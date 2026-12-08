@@ -105,6 +105,7 @@ fn i32 main() {
     var bool fuel_seen = false;
     var bool isolated = false;
     var bool interactive = false;
+    var usize timeout_ms = 0;
     var bool expanded_project = false;
     var bool wide_project = false;
     var bool entry_input = false;
@@ -176,12 +177,7 @@ fn i32 main() {
         }
         else if (lexer::equal(view[..length], b"--fuel") && run && !fuel_seen && at + 1 < argc) {
             at += 1;
-            var u8[20] raw = [0; 20];
-            let usize count = switch (process::arg(at, ref mut raw)) {
-                case .ok(n): { n } case .err(_): { return command_failure(format,run,eval,10); }
-            };
-            let ref u8[] number = ref raw;
-            let i64 parsed = switch (num::parse_i64_decimal(number[..count])) {
+            let i64 parsed = switch (parse_decimal_argument(at)) {
                 case .ok(n): { n } case .err(_): { return command_failure(format,run,eval,10); }
             };
             if (parsed < 0) { return command_failure(format,run,eval,10); }
@@ -192,9 +188,20 @@ fn i32 main() {
             fuel_seen = true;
         } else if (!isolated && lexer::equal(view[..length], b"--isolated")) { isolated=true; }
         else if (run && !eval && !interactive && lexer::equal(view[..length], b"--interactive")) { interactive=true; }
+        else if (run && !eval && timeout_ms==0 && at+1<argc && lexer::equal(view[..length], b"--timeout-ms")) {
+            at+=1;
+            let i64 parsed=switch(parse_decimal_argument(at)){
+                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
+            };
+            if(parsed<1 || parsed>4294967295){return command_failure(format,run,eval,10);}
+            timeout_ms=switch(num::usize_from_i64(parsed)){
+                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
+            };
+        }
         else { return command_failure(format,run,eval,10); }
         at += 1;
     }
+    if(timeout_ms!=0 && !interactive){return command_failure(format,run,eval,10);}
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
         .isolated=isolated,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
@@ -219,7 +226,7 @@ fn i32 main() {
         case .WindowsProject:{project_broker::execute_managed(format,run,fuel)}
         case .WindowsSource:{broker::execute_managed(format,run,fuel)}
         case .Host:{hosts::execute(format,settings,catalog_file,reply_file,adapter_arg,project,payload)}
-        case .Interactive:{hosts::execute_console()}
+        case .Interactive:{hosts::execute_console(timeout_ms)}
         case .ConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,false)}
         case .EffectiveConfig:{projects::execute_configured(format,run,settings,payload,true,false)}
         case .LinuxConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,true)}
@@ -233,7 +240,7 @@ fn i32 main() {
 @effects(console)
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
-    if(!io::write("browniec run SOURCE --interactive\n").is_ok){return 7;}
+    if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
@@ -338,16 +345,19 @@ fn i32 command_failure(render::Format format,bool run,bool eval,u8 kind){
     return fail(format,run,kind);
 }
 fn Result<i64,errors::Error> decimal_argument(){
+    let i64 value=parse_decimal_argument(3)?;
+    if(value< -2147483648 || value>2147483647){return .err(errors::absent(10,0));}
+    return .ok(value);
+}
+fn Result<i64,errors::Error> parse_decimal_argument(usize index){
     var u8[20] raw=[0;20];
-    let usize size=switch(process::arg(3,ref mut raw)){
+    let usize size=switch(process::arg(index,ref mut raw)){
         case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
     };
     let ref u8[] number=ref raw;
-    let i64 value=switch(num::parse_i64_decimal(number[..size])){
-        case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
+    return switch(num::parse_i64_decimal(number[..size])){
+        case .ok(v):{.ok(v)}case .err(_):{.err(errors::absent(10,0))}
     };
-    if(value< -2147483648 || value>2147483647){return .err(errors::absent(10,0));}
-    return .ok(value);
 }
 @effects(console,filesystem)
 fn i32 evaluate(i64 argument,render::Format format,usize fuel){
