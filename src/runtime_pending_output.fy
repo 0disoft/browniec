@@ -43,7 +43,8 @@ pub fn Result<machines::Machine,diagnostics::Error> prepare_with_limits(ref outp
     let bool accepts=output_programs::accepts_input(p);
     let ref output_programs::Preparation prepared=output_programs::preparation(p);
     var machines::Machine machine=switch(machines::open_prepared(ref output_programs::code(p).body,ref prepared.sites,
-        ref prepared.origins,budget,limit,allowed,accepts,input_bytes::view(input).len,ref prepared.list,ref prepared.place,prepared.work,limits)){
+        ref prepared.origins,budget,limit,allowed,accepts,input_bytes::view(input).len,ref prepared.list,ref prepared.place,
+        prepared.work,prepared.calls.frame_depth,limits)){
         case .ok(v):{v}case .err(e):{return .err(diagnostics::absent(e));}
     };
     return .ok(machine);

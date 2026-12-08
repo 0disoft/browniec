@@ -69,7 +69,7 @@ fn void rejected_seal(ref mut machine::Machine m){
     switch(engine::seal_pending_output(m)){case .ok(_):{assert(false);}case .err(_):{}};
     same_meta(before,machine::observe(m));same_heap(ref stored);
 }
-fn Result<machine::Machine,u8> prepared(ref programs::Program p,ref inputs::Snapshot input,usize budget,usize limit){
+fn Result<machine::Machine,u8> prepared(ref programs::Program p,ref inputs::Snapshot input,usize budget,usize limit,usize rows){
     var machine::Machine m=switch(engine::prepare_pending_output(p,input,budget,limit,true)){
         case .ok(v):{v}case .err(_):{return .err(11);}
     };
@@ -79,8 +79,7 @@ fn Result<machine::Machine,u8> prepared(ref programs::Program p,ref inputs::Snap
     assert(initial.stats.calls==0 && initial.stats.yields==0 && initial.stats.dispatched==0);
     assert(initial.stats.last==0 && initial.stats.maximum==0);
     let bool has_calls=programs::code(p).body.call_count!=0;
-    let usize frame_bytes=if(has_calls){35072}else{2192};
-    assert(machine::core_heap_bytes(ref m)==engine::pending_core_stride()+frame_bytes+machine::copy_plan_bytes(has_calls));
+    assert(machine::core_heap_bytes(ref m)==engine::pending_core_stride()+rows*1096+machine::copy_plan_bytes(has_calls));
     rejected_seal(ref mut m);
     var usize setup_calls=0;var usize core_calls=0;
     var machine::Meta current=initial;
@@ -162,12 +161,12 @@ fn Result<usize,u8> publish_matches(ref mut machine::Machine m,ref programs::Exe
     same_meta(sealed,cancelled(m)?);same_meta(sealed,cancelled(m)?);
     assert(bytes::equal(output::view(ref published),expected));return .ok(0);
 }
-fn Result<usize,u8> success(ref programs::Program p,ref inputs::Snapshot input,usize limit,ref u8[] expected,usize emits){
+fn Result<usize,u8> success(ref programs::Program p,ref inputs::Snapshot input,usize limit,ref u8[] expected,usize emits,usize rows){
     let programs::Execution baseline=programs::complete(p,input,16000000,limit,true);
     assert(programs::observe(ref baseline).success && programs::observe(ref baseline).value==42);
     let Heap stored=heap();
     {
-        var machine::Machine first=prepared(p,input,16000000,limit)?;
+        var machine::Machine first=prepared(p,input,16000000,limit,rows)?;
         let machine::Meta prefix=machine::observe(ref first);let machine::Meta one=tick(ref mut first,p,input,1)?;
         assert(one.phase==1 && one.stats.calls==prefix.stats.calls+1 && one.stats.dispatched==prefix.stats.dispatched+1);
         // Move only the carrier; Program and Snapshot remain the same owners.
@@ -191,7 +190,7 @@ fn Result<usize,u8> nested_output_and_moves(){
     var bytes::Buffer expected=bytes::empty();var usize i=0;
     while(i<12){if(!bytes::append(ref mut expected,b"ABC").is_ok){return .err(15);}i+=1;}
     if(!bytes::append(ref mut expected,b"Z").is_ok){return .err(15);}
-    return success(ref p,ref input,37,bytes::view(ref expected),37);
+    return success(ref p,ref input,37,bytes::view(ref expected),37,4);
 }
 // Group 2: indexed destination survives RHS CALL; array/record results survive RET.
 fn Result<usize,u8> aggregate_places_and_calls(){
@@ -202,8 +201,8 @@ fn Result<usize,u8> aggregate_places_and_calls(){
         b"module lib;pub struct P{i32 x;}pub struct Box{P inner;}pub fn i32[2] make(i32 n){return [n;2];}pub fn Box pack(P p){return Box{.inner=p};}",
         b"module app;import lib as m;pub fn i32 chosen(){let a=m::make(21);let box=m::pack(m::P{.x=a[0]});let p=box.inner;output::emit(ref b\"R\");return p.x+a[1];}",false)?;
     let inputs::Snapshot input=captured(b"")?;
-    let usize arrays=success(ref array,ref input,1,b"*",1)?;
-    return success(ref record,ref input,1,b"R",1);
+    let usize arrays=success(ref array,ref input,1,b"*",1,3)?;
+    return success(ref record,ref input,1,b"R",1,3);
 }
 // Group 3: returned binary input/static ranges retain their canonical frame maps.
 fn Result<usize,u8> returned_ranges(){
@@ -211,17 +210,17 @@ fn Result<usize,u8> returned_ranges(){
         b"module lib;fn ref u8[] tail(ref u8[] data){return data[1..];}pub fn ref u8[] cross(ref u8[] data){return tail(ref data);}pub fn ref u8[] marker(){return b\"\\x00\\xFF\";}",
         b"module app;import lib as m;pub fn i32 chosen(ref u8[] data){let ref u8[] part=m::cross(ref data);output::emit(ref part);let ref u8[] marker=m::marker();output::emit(ref marker);let u8[3] local=[0,255,33];output::emit(ref local[1..]);return 42;}",true)?;
     let inputs::Snapshot input=captured(b"!\x00I")?;
-    let usize checked=success(ref p,ref input,6,b"\x00I\x00\xFF\xFF!",3)?;
+    let usize checked=success(ref p,ref input,6,b"\x00I\x00\xFF\xFF!",3,4)?;
     assert(bytes::equal(inputs::view(ref input),b"!\x00I"));return .ok(0);
 }
-fn Result<usize,u8> failure_matches(ref programs::Program p,ref inputs::Snapshot input,usize budget,u8 kind){
+fn Result<usize,u8> failure_matches(ref programs::Program p,ref inputs::Snapshot input,usize budget,u8 kind,usize rows){
     let programs::Execution baseline=programs::complete(p,input,budget,6,true);
     let programs::Completion c=programs::observe(ref baseline);
     assert(!c.success && c.diagnostic.code.kind==kind && c.diagnostic.code.offset!=0 && c.emits==1);
     assert(c.output_bytes==0 && !programs::has_output(ref baseline) && programs::view(ref baseline).len==0);
     let Heap stored=heap();
     {
-        var machine::Machine m=prepared(p,input,budget,6)?;
+        var machine::Machine m=prepared(p,input,budget,6,rows)?;
         let machine::Meta failed=finish(ref mut m,p,input)?;
         assert(failed.phase==3 && !failed.cursor.active && failed.remaining==c.remaining && failed.value==c.value);
         assert(failed.failure.kind==c.diagnostic.code.kind && failed.failure.offset==c.diagnostic.code.offset);
@@ -241,14 +240,14 @@ fn Result<usize,u8> trap_and_fuel_first_cause(){
     let programs::Program loop=kept(
         b"module app;pub fn i32 chosen(){output::emit(ref b\"prefix\");var i32 n=0;while(n<64){n+=1;}return 42;}",b"",false)?;
     let inputs::Snapshot zero=captured(b"\x00")?;let inputs::Snapshot empty=captured(b"")?;
-    let usize trapped=failure_matches(ref division,ref zero,16000000,7)?;
+    let usize trapped=failure_matches(ref division,ref zero,16000000,7,3)?;
     var usize price=0;
     {
         let programs::Execution full=programs::complete(ref loop,ref empty,16000000,6,true);
         assert(programs::observe(ref full).success);price=16000000-programs::observe(ref full).remaining;
     }
     assert(price>meter::output_prepare(6)+meter::output_seal()+17);
-    return failure_matches(ref loop,ref empty,price-meter::output_seal()-17,8);
+    return failure_matches(ref loop,ref empty,price-meter::output_seal()-17,8,2);
 }
 // Group 5: reject before allocation/mutation, both before dispatch and mid-loop.
 fn Result<usize,u8> invalid_quanta_unchanged(){
@@ -256,7 +255,7 @@ fn Result<usize,u8> invalid_quanta_unchanged(){
         b"module app;pub fn i32 chosen(){output::emit(ref b\"prefix\");var i32 n=0;while(n<64){n+=1;}return 42;}",b"",false)?;
     let inputs::Snapshot input=captured(b"")?;
     let programs::Execution baseline=programs::complete(ref p,ref input,16000000,6,true);
-    var machine::Machine m=prepared(ref p,ref input,16000000,6)?;
+    var machine::Machine m=prepared(ref p,ref input,16000000,6,2)?;
     let usize[3] quanta=[0,4097,18446744073709551615];var usize pass=0;
     while(pass<2){
         var usize i=0;while(i<quanta.len){
@@ -284,7 +283,7 @@ fn Result<usize,u8> cancellation_and_pending_drop(){
     while(pass<2){
         let Heap stored=heap();
         {
-            var machine::Machine m=prepared(ref p,ref input,16000000,6)?;
+            var machine::Machine m=prepared(ref p,ref input,16000000,6,3)?;
             let usize prefix=machine::observe(ref m).stats.dispatched;var usize i=0;while(i<64){let machine::Meta progress=tick(ref mut m,ref p,ref input,1)?;assert(progress.phase==1);i+=1;}
             let machine::Meta pending=machine::observe(ref m);
             assert(pending.stats.dispatched==prefix+64 && pending.stats.yields==prefix+64);rejected_seal(ref mut m);
@@ -304,7 +303,7 @@ fn Result<usize,u8> prepare_allocation_failures(){
     let programs::Program p=kept(b"module app;pub fn i32 chosen(ref u8[] data){var a=[1,2];a[1]+=1;output::emit(ref data);return a[1];}",b"",true)?;
     let inputs::Snapshot input=captured(b"!input")?;
     let usize before=unsafe{probe_attempts()};
-    {let machine::Machine measured=prepared(ref p,ref input,16000000,6)?;assert(machine::observe(ref measured).phase==1);}
+    {let machine::Machine measured=prepared(ref p,ref input,16000000,6,2)?;assert(machine::observe(ref measured).phase==1);}
     let usize attempts=unsafe{probe_attempts()}-before;
     assert(attempts>3);
     var usize ordinal=0;while(ordinal<attempts){
@@ -333,7 +332,7 @@ fn Result<usize,u8> variable_quantum_matches_exact_terminal(){
     while(variant<7){
         let Heap stored=heap();
         {
-            var machine::Machine m=prepared(ref p,ref input,16000000,24)?;var usize calls=0;
+            var machine::Machine m=prepared(ref p,ref input,16000000,24,4)?;var usize calls=0;
             var machine::Meta progress=machine::observe(ref m);
             while(progress.phase==1){
                 assert(calls<10000);

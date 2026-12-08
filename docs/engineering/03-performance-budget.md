@@ -690,5 +690,34 @@ Two additional alternating runs reproduced both empty-input peaks. Their
 setup p95 ranged from 304 to 308 microseconds for the previous build and
 308 to 360 for the candidate. These timings do not establish a setup speedup.
 The 30% reduction target remains open. The runtime still retains its fixed
-receipt banks. A future Program-derived allocation needs to size those
-banks and account for the resulting ownership and admission costs.
+receipt banks.
+
+## Pending frame storage from the verified call graph
+
+During Program preparation, [the call plan](../../src/call_capture_plan.fy)
+records which functions can call each other and computes an upper bound on
+live frames from the entry. All call sites count, including dead ones. A
+reachable cycle keeps the configured allocation. The
+[pending Machine](../../src/slice_result_machine.fy) reserves the smaller of
+the proven depth and configured limit, plus the existing extra row. Each row
+occupies 1,096 bytes across the register, live-mask and static-word buffers.
+Quota accounting uses that same size. The VM still enforces the configured
+frame limit. The fixed receipt banks and Fuel schedule remain in place.
+
+On Windows AMD64 with MSVC 14.52, the same `/O2` C client ran against
+development DLLs before and after this change. Each of three alternating
+launches per workload reused one Program for 201 Instances, alternating
+quanta of 64 and 1.
+
+| Workload | Previous Instance peak | New Instance peak | Fuel in both | Setup p95 across launches, before → after |
+| --- | ---: | ---: | ---: | ---: |
+| 176-byte rule with a call loop | 166,736 B | 134,952 B | 5,850,394 | 504–698 µs → 437–679 µs |
+| 45-byte scalar rule | 123,656 B | 123,656 B | 345,090 | 518–995 µs → 512–908 µs |
+
+The call loop saved 31,784 accounted bytes per Instance (19.06%). In the
+Windows revision-2 control fixture, the Engine's baseline rose from 243,192
+to 244,280 accounted bytes as compile scratch gained the call graph.
+The table uses the repeat after local builds finished. Setup p95 ranges
+overlapped. The native fixtures also check that a two-frame Program
+uses the same peak under a larger quota, that a one-frame quota still traps,
+and that allocation failure and cancellation unwind pending state.

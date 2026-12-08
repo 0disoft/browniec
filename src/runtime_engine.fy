@@ -2000,10 +2000,12 @@ pub fn Result<usize,Error> required_execution_bytes(ref Engine e,usize program,u
 fn Result<usize,Error> pending_bytes(ref Program program,usize limit,pending_cursors::Limits selected){
     if(vec::len<output_programs::Program>(ref program.output)!=1 || limit>1048576){return .err(error(1));}
     let ref output_programs::Program retained=vec::at<output_programs::Program>(ref program.output,0);
-    let usize capacity=output_programs::preparation(retained).capacity;
+    let ref output_programs::Preparation prepared=output_programs::preparation(retained);
+    let usize capacity=prepared.capacity;
     if(program.execution_scratch<capacity){return .err(error(8));}
     let usize scratch=program.execution_scratch-capacity+pending_cursors::aggregate_capacity(selected,capacity);
-    return switch(pending_heap::prepare(scratch,limit,machines::core_bytes(ref output_programs::code(retained).body,selected),pending_vm::pending_machine_stride())){
+    let usize core=machines::core_bytes(ref output_programs::code(retained).body,selected,prepared.calls.frame_depth);
+    return switch(pending_heap::prepare(scratch,limit,core,pending_vm::pending_machine_stride())){
         case .ok(v):{.ok(v.retained)}case .err(_):{.err(error(8))}
     };
 }

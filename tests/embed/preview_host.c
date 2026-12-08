@@ -185,8 +185,8 @@ static void revision_two_instances(bc_handle engine,bc_handle program){
     assert(one.kind==BC_DONE && many.kind==BC_DONE && one.return_i32==77 && many.return_i32==77);
     expect_diagnostic(&one.diagnostic,BC_OK);
     assert(one.fuel_used>0 && one.fuel_used==many.fuel_used && one.trap_code==0);
-    /* The default frame quota is capped at 31 by the pending VM. */
-    assert(many.peak_accounted_bytes>0 && one.peak_accounted_bytes==many.peak_accounted_bytes+(31-2)*1096);
+    /* This Program needs two frames even when the configured quota is higher. */
+    assert(many.peak_accounted_bytes>0 && one.peak_accounted_bytes==many.peak_accounted_bytes);
     bc_event limit=finish_revision_two(limited,64);
     assert(limit.kind==BC_TRAP && limit.trap_code==12 && limit.diagnostic.code==12);
     assert(many.peak_accounted_bytes==limit.peak_accounted_bytes+1096);

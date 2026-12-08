@@ -21,7 +21,7 @@ fn plans::Entry entry(ref plans::Plan plan,ref ir::Program p,usize pc){let Heap 
 fn void rejected_prepare(ref ir::Program p){let Heap h=heap();switch(plans::prepare(p)){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==5);}};unchanged(ref h);}
 fn void rejected_lookup(ref plans::Plan plan,ref ir::Program p,usize pc){let Heap h=heap();switch(plans::lookup(plan,p,pc)){case .ok(_):{assert(false);}case .err(e):{assert(e.kind==5);}};unchanged(ref h);}
 fn void same_entry(plans::Entry a,plans::Entry b){assert(a.required==b.required && a.absent==b.absent);var usize i=0;while(i<8){assert(a.ends[i]==b.ends[i] && a.parents[i]==b.parents[i]);i+=1;}}
-fn void same_plan(ref plans::Plan a,ref plans::Plan b){assert(a.ready==b.ready);var usize i=0;while(i<32){assert(a.pcs[i]==b.pcs[i] && a.required[i]==b.required[i] && a.absent[i]==b.absent[i]);i+=1;}
+fn void same_plan(ref plans::Plan a,ref plans::Plan b){assert(a.ready==b.ready && a.frame_depth==b.frame_depth);var usize i=0;while(i<32){assert(a.pcs[i]==b.pcs[i] && a.required[i]==b.required[i] && a.absent[i]==b.absent[i]);i+=1;}
     i=0;while(i<256){assert(a.ends[i]==b.ends[i] && a.parents[i]==b.parents[i]);i+=1;}}
 // Mutate one caller-owned Program in place; helpers never copy its large value.
 fn void instruction(ref mut ir::Program p,usize pc,u8 op,usize dst,usize a,usize b){assert(pc<256);let usize at=pc*8;
@@ -128,4 +128,19 @@ fn void resumable_capture_fuel(){
     };
     unchanged(ref h);
 }
-pub fn void run(){let Heap before=heap();empty_and_no_call();recipe_parity_and_numeric_extremes();dimensions_maps_and_error_before_index();missing_creator_before_index();frozen_moves_and_lookup_guards();resumable_capture_fuel();unchanged(ref before);}
+fn void verified_call_depth(){
+    var ir::Program p=ir::empty();
+    p.count=6;p.function_count=3;p.entry=2;
+    p.starts[0]=0;p.starts[1]=2;p.starts[2]=4;
+    p.ends[0]=2;p.ends[1]=4;p.ends[2]=6;
+    p.call_count=2;
+    instruction(ref mut p,2,9,0,0,0);
+    instruction(ref mut p,4,9,0,1,1);
+    assert(prepared(ref p).frame_depth==3);
+    instruction(ref mut p,2,9,0,1,0);
+    assert(prepared(ref p).frame_depth==0);
+    instruction(ref mut p,4,9,0,0,1);
+    assert(prepared(ref p).frame_depth==2);
+}
+
+pub fn void run(){let Heap before=heap();empty_and_no_call();recipe_parity_and_numeric_extremes();dimensions_maps_and_error_before_index();missing_creator_before_index();frozen_moves_and_lookup_guards();resumable_capture_fuel();verified_call_depth();unchanged(ref before);}

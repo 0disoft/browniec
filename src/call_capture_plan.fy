@@ -7,14 +7,14 @@ import metadata_budget as budget;
 // is cached; callers still authenticate Held receipts against these masks.
 pub struct Plan {
     u32[32] pcs; u8[256] ends; u8[256] parents;
-    u32[32] required; u32[32] absent; bool ready;
+    u32[32] required; u32[32] absent; bool ready; u8 frame_depth;
 }
 // required: Held exists, is exclusive, !close_parent and !drop.
 // absent: no Held at that site. Unmasked/unused argument parents are 16.
 pub struct Entry { u8[8] ends; u8[8] parents; usize required; usize absent; }
 pub fn Plan empty(){
     return Plan{.pcs=[256;32],.ends=[0;256],.parents=[16;256],
-        .required=[0;32],.absent=[0;32],.ready=false};
+        .required=[0;32],.absent=[0;32],.ready=false,.frame_depth=0};
 }
 fn errors::Error invalid(usize pc){return errors::make(5,pc);}
 // The cursor belongs to the same immutable, verified body on every advance.
@@ -23,11 +23,12 @@ pub struct Work {
     Plan plan; bool[32] used; u32 pc; u8 phase;
     usize map; usize arity; usize mask; usize argument;
     usize scan; usize marker; usize end;
-    u8 parent; u8 ends;
+    u8 parent; u8 ends; usize[16] callees; bool mapped;
 }
 pub fn Work work(){
     return Work{.plan=empty(),.used=[false;32],.pc=0,.phase=0,
-        .map=0,.arity=0,.mask=0,.argument=0,.scan=0,.marker=0,.end=0,.parent=0,.ends=0};
+        .map=0,.arity=0,.mask=0,.argument=0,.scan=0,.marker=0,.end=0,.parent=0,.ends=0,
+        .callees=[0;16],.mapped=true};
 }
 pub fn ref Plan result(ref Work cursor){assert(cursor.plan.ready);return ref cursor.plan;}
 
@@ -47,7 +48,11 @@ pub fn Result<bool,errors::Error> advance(ref mut Work cursor,ref ir::Program p,
     var usize steps=0;
     while(steps<16){
         let usize pc=cursor.pc as usize;
-        if(pc==p.count){cursor.plan.ready=true;return .ok(true);}
+        if(pc==p.count){
+            cursor.plan.frame_depth=frame_depth(cursor,p);
+            cursor.plan.ready=true;
+            return .ok(true);
+        }
         let u8 phase=cursor.phase;
         let Result<usize,errors::Error> visited=if(phase==0){header(cursor,p,pc,deadline,fuel)}
             else if(phase==1){formal(cursor,p,pc,deadline,fuel)}
@@ -59,6 +64,38 @@ pub fn Result<bool,errors::Error> advance(ref mut Work cursor,ref ir::Program p,
     }
     return .ok(false);
 }
+// A frontier is the set of functions reachable after exactly depth-1 CALLs.
+// A nonempty frontier beyond the function count proves a reachable cycle.
+// Zero keeps the configured physical reservation. Count even dead CALLs to
+// stay conservative without rescanning control flow.
+fn u8 frame_depth(ref Work cursor,ref ir::Program p){
+    if(!cursor.mapped || p.entry>=p.function_count){return 0;}
+    let usize one=1;
+    var usize frontier=one<<p.entry;
+    var u8 depth=1;
+    while((depth as usize)<=p.function_count){
+        var usize next=0;var usize f=0;
+        while(f<p.function_count){
+            if((frontier&(one<<f))!=0){next|=cursor.callees[f];}
+            f+=1;
+        }
+        if(next==0){return depth;}
+        frontier=next;depth+=1;
+    }
+    return 0;
+}
+fn void record_callee(ref mut Work cursor,ref ir::Program p,usize pc,usize target){
+    var usize owner=0;
+    while(owner<p.function_count){
+        if(p.starts[owner]<=pc && pc<p.ends[owner]){
+            let usize one=1;
+            cursor.callees[owner]|=one<<target;
+            return;
+        }
+        owner+=1;
+    }
+    cursor.mapped=false;
+}
 fn Result<usize,errors::Error> header(ref mut Work cursor,ref ir::Program p,usize pc,usize deadline,ref mut usize fuel){
     discard budget::visit(fuel,deadline,pc)?;
     let usize at=pc*8;let u8 op=p.code[at];
@@ -68,6 +105,7 @@ fn Result<usize,errors::Error> header(ref mut Work cursor,ref ir::Program p,usiz
         let usize arity=p.call_arities[map] as usize;
         if(cursor.used[map] || arity>8 || p.arities[target]>8 || arity!=p.arities[target]){return .err(invalid(pc));}
         cursor.used[map]=true;
+        record_callee(cursor,p,pc,target);
         if(op==66){
             let usize one=1;let usize mask=p.code[at+4] as usize;
             if(mask>=(one<<arity)){return .err(invalid(pc));}

@@ -58,18 +58,18 @@ pub fn Result<Machine,errors::Error> open(ref ir::Program body,ref static_ir::Si
     ref u8[] origins,usize budget,usize output_limit,bool allowed,bool input,usize input_length){
     let lists::Requirement list=lists::Requirement{.length=0,.bytes=0,.cost=0};
     let places::Requirement place=places::Requirement{.width=0,.cost=0,.aggregate=false,.slices=false,.records=false};
-    return open_selected(body,sites,origins,budget,output_limit,allowed,input,input_length,false,ref list,ref place,0,slice_result_cursor::default_limits());
+    return open_selected(body,sites,origins,budget,output_limit,allowed,input,input_length,false,ref list,ref place,0,0,slice_result_cursor::default_limits());
 }
 // Only an owning immutable Program supplies these cached plans. The raw helper
 // above retains its requirement scans and their original admission ordering.
 pub fn Result<Machine,errors::Error> open_prepared(ref ir::Program body,ref static_ir::Sites sites,
     ref u8[] origins,usize budget,usize output_limit,bool allowed,bool input,usize input_length,
-    ref lists::Requirement list,ref places::Requirement place,usize work,slice_result_cursor::Limits limits){
-    return open_selected(body,sites,origins,budget,output_limit,allowed,input,input_length,true,list,place,work,limits);
+    ref lists::Requirement list,ref places::Requirement place,usize work,u8 frame_depth,slice_result_cursor::Limits limits){
+    return open_selected(body,sites,origins,budget,output_limit,allowed,input,input_length,true,list,place,work,frame_depth,limits);
 }
 fn Result<Machine,errors::Error> open_selected(ref ir::Program body,ref static_ir::Sites sites,
     ref u8[] origins,usize budget,usize output_limit,bool allowed,bool input,usize input_length,
-    bool cached,ref lists::Requirement cached_list,ref places::Requirement cached_place,usize cached_work,slice_result_cursor::Limits limits){
+    bool cached,ref lists::Requirement cached_list,ref places::Requirement cached_place,usize cached_work,u8 frame_depth,slice_result_cursor::Limits limits){
     // Only dimensions and the entry ABI are checked here. The parent admits the
     // exact code/image; planning below reuses the canonical scratch requirements.
     if(body.count==0 || body.count>256 || body.registers==0 || body.registers>128 ||
@@ -110,7 +110,7 @@ fn Result<Machine,errors::Error> open_selected(ref ir::Program body,ref static_i
     if(remaining<preparation+input_cost+slice_result_runtime::cost()+work+list_plan.cost+place_plan.cost){
         return .err(errors::make(8,0));
     }
-    if(cached){return reserve_prepared(core_bytes(body,limits),ref list_plan,ref place_plan,capacity,input,input_length,remaining,staged,limits);}
+    if(cached){return reserve_prepared(core_bytes(body,limits,frame_depth),ref list_plan,ref place_plan,capacity,input,input_length,remaining,staged,limits);}
     var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{backing::prepare(capacity)?};
     remaining-=preparation;
     let slice_result_runtime::State state=slice_result_runtime::empty(capacity);
@@ -149,9 +149,10 @@ pub fn usize copy_plan_bytes(bool has_calls){return if(has_calls){unsafe{copy_pl
 // Each frame has 128 i64 registers, a live mask and 16 u32 static words.
 pub fn usize frame_bytes(usize rows){return rows*(1024+8+64);}
 // The verified call table is empty only for code with no CALL instructions.
-pub fn usize core_bytes(ref ir::Program body,slice_result_cursor::Limits limits){
-    let usize frames=if(body.call_count==0){1}else{limits.frames as usize};
-    return native_size()+frame_bytes(1+frames)+copy_plan_bytes(body.call_count!=0);
+pub fn usize core_bytes(ref ir::Program body,slice_result_cursor::Limits limits,u8 frame_depth){
+    let u8 frames=if(body.call_count==0){1}
+        else if(frame_depth!=0 && frame_depth<limits.frames){frame_depth}else{limits.frames};
+    return native_size()+frame_bytes(1+frames as usize)+copy_plan_bytes(body.call_count!=0);
 }
 pub fn Meta observe(ref Machine machine){return machine.meta;}
 
