@@ -369,6 +369,7 @@ def main():
         configured_output(exe, folder)
         if args.configured_isolation:
             isolated_configured_output(exe, folder)
+            contract.check_common_isolation(exe, folder)
         catalog = contract.make_host_check(folder)
         assert contract.check_json(exe, catalog, 0, version=2) is None
         replies = folder / 'host-replies.json'

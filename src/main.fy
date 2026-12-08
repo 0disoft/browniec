@@ -105,6 +105,7 @@ fn i32 main() {
     var render::Format format = .Text;
     var bool fuel_seen = false;
     var bool isolated = false;
+    var bool common_isolation = false;
     var bool interactive = false;
     var usize timeout_ms = 0;
     var bool expanded_project = false;
@@ -188,6 +189,15 @@ fn i32 main() {
             if (fuel > meter::cli_limit()) { return command_failure(format,run,eval,10); }
             fuel_seen = true;
         } else if (!isolated && lexer::equal(view[..length], b"--isolated")) { isolated=true; }
+        else if (!common_isolation && at+1<argc && lexer::equal(view[..length],b"--isolation-profile")) {
+            at+=1;
+            var u8[18] name=[0;18];
+            let usize size=switch(process::arg(at,ref mut name)){
+                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
+            };
+            if(!lexer::equal(ref name[..size],b"configured-project")){return command_failure(format,run,eval,10);}
+            common_isolation=true;
+        }
         else if (run && !eval && !interactive && lexer::equal(view[..length], b"--interactive")) { interactive=true; }
         else if (run && !eval && timeout_ms==0 && at+1<argc && lexer::equal(view[..length], b"--timeout-ms")) {
             at+=1;
@@ -204,7 +214,7 @@ fn i32 main() {
     }
     if(timeout_ms!=0 && !interactive){return command_failure(format,run,eval,10);}
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
-        .isolated=isolated,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
+        .isolated=isolated,.common_isolation=common_isolation,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
         .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
         .input=project_input::specified(payload),.output=settings.output_file!=0};
@@ -241,6 +251,7 @@ fn i32 main() {
 @effects(console)
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
+    if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec console check SOURCE\nbrowniec console test SOURCE INPUT EXPECTED\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}

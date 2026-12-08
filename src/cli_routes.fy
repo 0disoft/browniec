@@ -12,13 +12,13 @@ pub enum Route {
 // resolve grants. Those checks belong to the selected execution path.
 pub struct Request {
     render::Format format;
-    bool run; bool evaluate; bool project; bool isolated; bool interactive;
+    bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool interactive;
     bool fuel; bool expanded; bool wide; bool entry_input; bool source_manifest; bool effective_config;
     bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
 }
 
 pub fn Request request(){
-    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.interactive=false,
+    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.interactive=false,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
 }
@@ -35,6 +35,13 @@ fn bool valid_host(ref Request r){
 pub fn Result<Route,u8> select(bool windows,ref Request r){
     let bool configuring=r.policy || r.run_file;
     let bool host=r.catalog || r.replies || r.adapter;
+    if(r.common_isolation){
+        if(!r.run || !r.project || !r.input || !valid_configuration(r) || host || r.evaluate ||
+           r.isolated || r.interactive || r.entry_input || r.source_manifest || r.effective_config || r.expanded || r.wide){
+            return .err(10);
+        }
+        return .ok(.BrokeredProject);
+    }
     if(r.interactive){
         if(!r.run || r.evaluate || r.project || r.isolated || !render::text_mode(r.format) ||
             r.fuel || r.input || r.output || configuring || host){return .err(10);}
@@ -83,11 +90,11 @@ pub struct Capabilities {
     bool ordinary_source_input; bool ordinary_project_input; bool configured_project_input;
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
-    bool isolation; bool isolated_source_input; bool isolated_project_input;
+    bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project;
 }
 
 pub fn bool interactive_available(bool windows){
-    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.interactive=true,
+    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.interactive=true,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
     return select(windows,ref r).is_ok;
@@ -110,6 +117,9 @@ pub fn Capabilities capabilities(bool windows){
     r.isolated=true;
     let bool isolated_project=select(windows,ref r).is_ok;
     r.isolated=false;
+    r.common_isolation=true;
+    let bool common_project=select(windows,ref r).is_ok;
+    r.common_isolation=false;
     r.output=true;
     let bool output=select(windows,ref r).is_ok;
     r.output=false;
@@ -131,5 +141,6 @@ pub fn Capabilities capabilities(bool windows){
         .configured_project_input=configured_project,.catalog_project_input=catalog_project,
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,
         .isolated_project_adapter=isolated_adapter,
-        .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project};
+        .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project,
+        .common_isolated_project=common_project};
 }

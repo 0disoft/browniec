@@ -322,7 +322,7 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
         close(STDOUT_FILENO);
         close(STDERR_FILENO);
         if (isolated && ((configured && !within_address_space(limits->memory)) ||
-                         !isolate_worker(limits->memory, broker != NULL))) {
+                         !isolate_worker(limits->memory, broker && broker->respond))) {
             /* Wake the result reader without letting EOF trigger early kill. */
             const uint8_t failed = 0;
             (void)send(worker_socket, &failed, sizeof(failed), MSG_NOSIGNAL);

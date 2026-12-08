@@ -71,6 +71,22 @@ the batch at the first offending row.
 On Windows and Linux AMD64, check and run also accept `--project FILE` in place of `SOURCE`.
 Fuel defaults to 256 and accepts 0..16000000; duplicate/unknown options are errors.
 
+```sh
+browniec run --project project.json --isolation-profile configured-project \
+  --policy policy.json --run run.json --stdin --json-v2
+```
+
+This profile uses the same configured project worker on both platforms.
+Provide explicit byte input through `--input FILE` or `--stdin`, and select a
+JSON result format. The worker uses AppContainer on Windows and a
+resource-limited seccomp child on Linux. Project requirements, policy grants
+and entry binding use the same broker checks on both platforms. The broker
+publishes output only after a successful worker exit and a validated result;
+`--output` and `--output-text` keep their existing grant and sink rules.
+The profile accepts only the configured project limits (16 sources and
+4,096 bytes at most) and uses the manifest's entry. Existing `--isolated`
+commands and catalog-backed execution keep their own options and profiles.
+
 Ordinary check and run support `--project-32` on both platforms. For example,
 `browniec run --project project.json --project-32` accepts up to 32 sources.
 The default loader ceiling is 16, and both profiles accept up to 4096 total

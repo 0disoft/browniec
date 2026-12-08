@@ -678,6 +678,48 @@ def configured_arguments(folder):
             '--run', folder / 'run.json']
 
 
+def check_common_isolation(exe, folder):
+    project = folder / 'common-isolation'
+    shutil.copytree(CONFIGURED, project)
+    policy = project / 'policy.json'
+    ceiling = json.loads(policy.read_bytes())
+    ceiling['worker'].update(startup_ms=8000, io_idle_ms=3000, shutdown_grace_ms=1000, session_ms=15000)
+    policy.write_text(json.dumps(ceiling), encoding='utf-8')
+    command = [*configured_arguments(project), '--isolation-profile', 'configured-project']
+    profile = 'brownie.m2-reference/1'
+    for bad in ([], ['--stdin', '--isolated'], ['--stdin', '--catalog', 'missing']):
+        assert check_json(exe, [*command, *bad], 2, version=2)['kind'] == 'usage'
+    assert check_json(exe, [*command, '--stdin'], 0, version=2, value=77, profile=profile,
+                      input_bytes=b'A\x00', output_b64='QQA=') is None
+    payload = project / 'input.bin'
+    payload.write_bytes(b'A\x00')
+    sink = project / 'output.bin'
+    with_file = [*command, '--input', payload, '--output', sink]
+    assert check_json(exe, with_file, 0, version=2, value=77, profile=profile) is None
+    assert sink.read_bytes() == b'A\x00'
+    sink.unlink()
+    run = project / 'run.json'
+    settings = json.loads(run.read_bytes())
+    run.write_text(json.dumps(settings | {'grants': []}), encoding='utf-8')
+    error = check_json(exe, [*command, '--input', 'missing', '--output', sink], 4, version=2)
+    assert error['kind'] == 'unavailable' and not sink.exists(), error
+    run.write_text(json.dumps(settings), encoding='utf-8')
+    source = project / 'app.brc'
+    source.write_bytes(b'module app;pub fn i32 transform(ref u8[] b){output::emit(ref b);return b[b.len] as i32;}')
+    error = check_json(exe, with_file, 5, version=2, profile=profile)
+    assert error['location'].get('path') == 'app.brc' and not sink.exists(), error
+    source.write_bytes(b'module app;pub fn i32 transform(ref u8[] b){output::emit(ref b);'
+                       b'var i32 i=0;while(i<100000000){i+=1;}return 77;}')
+    limits = settings['limits'] | {'deadline_ms': 1}
+    run.write_text(json.dumps(settings | {'limits': limits}), encoding='utf-8')
+    result = invoke(exe, [*with_file, '--json-v2'], 5)
+    outcome = json.loads(result.stdout)
+    assert not result.stderr and outcome['error']['kind'] == 'deadline', result
+    assert outcome['return_i32'] is None and 'output_b64' not in outcome and not sink.exists(), outcome
+    assert not list(project.glob('.browniec-*'))
+    print('PASS: common configured project worker, grants before input, binary publication, trap and deadline')
+
+
 def check_console_cancellation(exe, args, ready, destination, profile='brownie.m1-scalar/1'):
     # The helper owns a separate console. Target only the test CLI process group.
     driver = r"""
@@ -1498,6 +1540,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'host': {'replies': True, 'process_adapter': True},
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
                       'configured_project_byte_input': windows or linux_configured_isolation,
+                      'common_configured_project': True,
                       'project_process_adapter': True,
                       'unavailable_reason': None},
     }, report
@@ -1527,6 +1570,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
+    assert b'--isolation-profile configured-project' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
     assert any(line.startswith(b'browniec run --project FILE --isolated ') for line in adapter_lines), help_text
@@ -1812,6 +1856,7 @@ def main():
         check_source_input(exe, Path(temp))
         check_effective_config(exe, Path(temp))
         check_configured_output(exe, Path(temp))
+        check_common_isolation(exe, Path(temp))
         check_unframe_example(exe, Path(temp))
         check_capabilities(exe, Path(temp))
         check_option_preflight(exe, Path(temp))
