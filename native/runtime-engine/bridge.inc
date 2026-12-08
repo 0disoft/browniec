@@ -1,6 +1,20 @@
 #include "clock.inc"
 #include <stdbool.h>
 #include <stdlib.h>
+#ifdef BC_SDK_COMPILE_METRICS
+#include <string.h>
+void bc_sdk_compile_memory(size_t bytes,int clear);
+static void bc_bridge_measure_copy(void *destination,const void *source,size_t count){
+    bc_sdk_compile_memory(count,0);
+    memcpy(destination,source,count);
+}
+static void bc_bridge_measure_clear(void *destination,int value,size_t count){
+    bc_sdk_compile_memory(count,1);
+    memset(destination,value,count);
+}
+#define memcpy bc_bridge_measure_copy
+#define memset bc_bridge_measure_clear
+#endif
 #ifdef __linux__
 #include <unistd.h>
 #endif
@@ -693,3 +707,7 @@ uint32_t bc_runtime_engine_step_output(void *raw,const void *program,const void 
 uint32_t bc_runtime_engine_cancel_output(void *raw,uintptr_t deadline){
  bc_engine_output *owner=raw;return B33(&owner->f_2,deadline);
 }
+#ifdef BC_SDK_COMPILE_METRICS
+#undef memcpy
+#undef memset
+#endif

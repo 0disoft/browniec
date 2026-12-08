@@ -25,3 +25,6 @@ BROWNIE_PROJECT_COMPILE_SESSION_2 {
 BROWNIE_SCALAR_ENTRY_1 {
     global: bc_get_scalar_entry_api_v1;
 } BROWNIE_PROJECT_COMPILE_SESSION_2;
+BROWNIE_PROJECT_COMPILE_SESSION_3 {
+    global: bc_get_project_compile_session_api_v3;
+} BROWNIE_PROJECT_COMPILE_SESSION_2;

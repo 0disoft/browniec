@@ -13,7 +13,7 @@ from tempfile import mkdtemp
 
 from cli_package import checked_release_source
 from embed_sdk_build import LINUX_TARGET as TARGET
-from embed_sdk_build import ROOT, prepare_engine, prepare_registry, verify_rule_replacement, write
+from embed_sdk_build import ROOT, prepare_engine, prepare_registry, runtime_chunk, verify_rule_replacement, write
 
 
 def digest(path):
@@ -29,8 +29,9 @@ def runtime_source(repository, revision, inputs):
         data = subprocess.check_output(['git', 'show', f'{revision}:{row["path"]}'], cwd=repository)
         if hashlib.sha256(data).hexdigest() != row['sha256']:
             raise RuntimeError(f'Pinned runtime changed: {row["path"]}')
-        runtime.append(data.decode('utf-8').replace('@TRAP_EXIT_BASE@', '192')
-                       .replace('@TRAP_RECEIPT_INCLUDE@', '').replace('@TRAP_RECEIPT_WRITE@', ''))
+        text = data.decode('utf-8').replace('@TRAP_EXIT_BASE@', '192')
+        runtime.append(runtime_chunk(row['path'], text.replace('@TRAP_RECEIPT_INCLUDE@', '')
+                                     .replace('@TRAP_RECEIPT_WRITE@', '')))
     return '\n'.join(runtime)
 
 
@@ -74,7 +75,8 @@ def verify_sdk(cc, work, sdk):
             staged = session.is_file()
             header = session.read_bytes() if staged else b''
             verify_rule_replacement(exe, tests, staged=staged, project=b'BC_PROJECT_COMPILE_SESSION_REVISION' in header,
-                                    deferred=b'BC_PROJECT_COMPILE_SESSION_REVISION_V2' in header)
+                                    deferred=b'BC_PROJECT_COMPILE_SESSION_REVISION_V2' in header,
+                                    measured=b'BC_PROJECT_COMPILE_SESSION_REVISION_V3' in header)
 
 
 def main():

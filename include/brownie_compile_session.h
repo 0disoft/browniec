@@ -68,6 +68,34 @@ typedef struct bc_project_compile_session_api_v2 {
 BC_API uint32_t BC_CALL bc_get_project_compile_session_api_v2(uint32_t requested_revision,
     uint32_t out_capacity, bc_project_compile_session_api_v2 *out);
 
+#define BC_PROJECT_COMPILE_SESSION_REVISION_V3 3u
+enum bc_project_compile_detail {
+    BC_COMPILE_INITIALIZE=7, BC_COMPILE_BODY=8, BC_COMPILE_VERIFY=9,
+    BC_COMPILE_IMAGE=10, BC_COMPILE_PUBLISH=11, BC_COMPILE_CLEANUP=12
+};
+typedef struct bc_compile_step_work {
+    uint32_t struct_size, phase;
+    uint32_t metadata_bound, preparation_read_bytes_bound;
+    uint32_t preparation_copy_bytes_bound, reserved;
+    uint64_t heap_requests, heap_requested_bytes, heap_releases;
+    uint64_t bridge_copied_bytes, bridge_cleared_bytes, elapsed_ns;
+} bc_compile_step_work;
+
+typedef struct bc_project_compile_session_api_v3 {
+    uint32_t struct_size, revision, max_source_bytes, max_source_files, max_file_bytes, reserved;
+    uint32_t (BC_CALL *begin)(bc_handle engine, const bc_source *sources, uint32_t count,
+        bc_slice module, bc_slice function, uint64_t *session, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle engine, uint64_t session, bc_compile_progress *progress,
+        bc_compile_step_work *work, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *cancel)(bc_handle engine, uint64_t session, bc_compile_step_work *work);
+} bc_project_compile_session_api_v3;
+
+/* Uses the v2 language and admission rules. Work is filled only when an
+   operation runs. Preparation bounds and observed heap/bridge work use
+   different units. See staged-compile.md for their coverage. */
+BC_API uint32_t BC_CALL bc_get_project_compile_session_api_v3(uint32_t requested_revision,
+    uint32_t out_capacity, bc_project_compile_session_api_v3 *out);
+
 #ifdef __cplusplus
 }
 #endif

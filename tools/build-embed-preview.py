@@ -11,7 +11,7 @@ import subprocess
 from tempfile import mkdtemp
 
 from cli_package import checked_release_source
-from embed_sdk_build import ROOT, WINDOWS_TARGET, prepare_engine, prepare_registry, verify_rule_replacement, write
+from embed_sdk_build import ROOT, WINDOWS_TARGET, prepare_engine, prepare_registry, runtime_chunk, verify_rule_replacement, write
 
 
 def main():
@@ -56,8 +56,8 @@ def main():
         if hashlib.sha256(data).hexdigest() != row['sha256']:
             raise RuntimeError(f"Pinned runtime changed: {row['path']}")
         text = data.decode('utf-8')
-        runtime.append(text.replace('@TRAP_EXIT_BASE@', '192').replace('@TRAP_RECEIPT_INCLUDE@', '')
-                       .replace('@TRAP_RECEIPT_WRITE@', ''))
+        runtime.append(runtime_chunk(row['path'], text.replace('@TRAP_EXIT_BASE@', '192')
+                                     .replace('@TRAP_RECEIPT_INCLUDE@', '').replace('@TRAP_RECEIPT_WRITE@', '')))
     write(out / 'runtime.c', '\n'.join(runtime))
 
     probe = import_module('verify-runtime-store-probe')
@@ -114,7 +114,7 @@ def main():
         sample = folder / 'sdk-host.exe'
         native(*flags, '/W4', '/WX', ROOT/'examples/embed/sdk-host.c', '/Fe' + str(sample),
                '/link', folder/'brownie-preview.lib')
-        verify_rule_replacement(sample, folder)
+        verify_rule_replacement(sample, folder, measured=True)
         process_test = ROOT / 'tests/embed/preview_process_host.c'
         shutil.copyfile(dll, folder / 'brownie-preview-copy.dll')
         fixture = folder / 'incompatible-owner.dll'

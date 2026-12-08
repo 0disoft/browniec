@@ -132,3 +132,27 @@ body and proof stages, and the ordinary checked arithmetic and runtime Fuel
 rules. The SDK check compares synchronous and deferred results, traps, Fuel
 and the first compiler diagnostic. The v1 project profile keeps its
 original single-return grammar.
+
+### Per-call work reports
+
+The optional `bc_get_project_compile_session_api_v3` table uses the same
+project grammar, limits and compile-token lifecycle as v2. The step and
+cancel calls take an exact-size `bc_compile_step_work`. Step distinguishes
+preparation, initialization, body lowering, verification, image work and
+publication. Cancel reports cleanup. An invalid argument or stale token leaves
+the work object untouched.
+
+`metadata_bound` is the logical allowance for a dispatch. The preparation
+read and copy fields are conservative estimates for that part of the compiler.
+The heap fields count actual Fairy SDK heap requests, attempted allocation
+bytes and non-null releases on the calling thread. The bridge fields count
+explicit native copies and clears. They exclude generated aggregate assignments
+and allocator-internal operations. `elapsed_ns` is elapsed monotonic time and
+is zero when the clock is unavailable. No elapsed-time limit follows from
+these counters.
+
+The SDK's `staged-measured` check compiles a 16-file, 16 KiB project with
+eight locals, two terminal arms and a cross-module call. It checks per-call
+limits and cancels before each reached phase. The check covers the admitted
+project profile and the named fixture. General Engine compilation can still
+reach lowering paths outside this profile.

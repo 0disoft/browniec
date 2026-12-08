@@ -509,6 +509,114 @@ static int same_span(const bc_diagnostic *a, const bc_diagnostic *b) {
         a->byte_start == b->byte_start && a->byte_end == b->byte_end;
 }
 
+#ifdef BC_PROJECT_COMPILE_SESSION_REVISION_V3
+static int measured_deferred(const char *policy_path, const char *run_path) {
+    typedef uint32_t (BC_CALL *query_type)(uint32_t, uint32_t, bc_project_compile_session_api_v3 *);
+    const query_type query = (query_type)find_session_api("bc_get_project_compile_session_api_v3");
+    bc_project_compile_session_api_v3 api = {0};
+    if (!query || query(2, sizeof(api), NULL) != BC_ABI_MISMATCH ||
+        query(3, sizeof(api)-1, NULL) != BC_ABI_MISMATCH || query(3, sizeof(api), &api) != BC_OK ||
+        api.revision != 3 || api.struct_size != sizeof(api) || api.max_source_files != 16 ||
+        api.max_source_bytes != 16384 || api.max_file_bytes != 4096 || api.reserved) return 0;
+    uint8_t policy_bytes[4096], run_bytes[4096], sources[16][4096];
+    char names[16][8];
+    bc_source rows[16];
+    const bc_slice policy = read_fixture(policy_path, policy_bytes, sizeof(policy_bytes));
+    const bc_slice run = read_fixture(run_path, run_bytes, sizeof(run_bytes));
+    const bc_slice module = TEXT("app"), function = TEXT("solve");
+    static const char body[] = "let i32 a=1+2;let i32 b=a+2;let i32 c=b+3;let i32 d=c+4;"
+        "let i32 e=d+5;let i32 f=e+6;let i32 g=f+7;let i32 h=g+8;";
+    for (unsigned i = 0; i < 16; ++i) {
+        char code[512];
+        int named = i ? snprintf(names[i], sizeof(names[i]), "lib%u", i) :
+                        snprintf(names[i], sizeof(names[i]), "app");
+        int length = i ? snprintf(code, sizeof(code),
+            "module %s;pub fn i32 value(){return 88;}", names[i]) :
+            snprintf(code, sizeof(code), "module app;import lib1 as rule;"
+            "pub fn i32 solve(ref u8[] data){%s if(data[0] as i32>=1){return rule::value();}else{return h-1;}}", body);
+        size_t limit = i == 0 ? 4096 : i == 1 ? 822 : 819;
+        if (named < 1 || (size_t)named >= sizeof(names[i]) || length < 1 || (size_t)length >= sizeof(code)) return 0;
+        memset(sources[i], ' ', limit);
+        memcpy(sources[i], code, (size_t)length);
+        rows[i] = (bc_source){{(const uint8_t *)names[i], (size_t)named}, {sources[i], limit}};
+    }
+    const bc_compile_step_work empty_work = {.struct_size = sizeof(bc_compile_step_work)};
+    bc_compile_step_work maxima[BC_COMPILE_CLEANUP+1] = {0};
+    unsigned reached[BC_COMPILE_CLEANUP+1] = {0};
+    unsigned first[BC_COMPILE_CLEANUP+1] = {0};
+    bc_compile_progress progress = {.struct_size = sizeof(progress)};
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    bc_handle engine = 0, candidate = 0, instance = 0;
+    uint64_t job = 0;
+    int passed = 0;
+    const uint8_t input = 1;
+    if (!report(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diagnostic), "create measured engine", &diagnostic) ||
+        !report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "register measured project", &diagnostic))
+        goto cleanup;
+    for (unsigned i = 0; i < 16384; ++i) {
+        bc_compile_step_work work = empty_work;
+        const uint64_t batches = progress.batches;
+        uint32_t status = api.step(engine, job, &progress, &work, &diagnostic);
+        if (progress.kind == BC_COMPILE_READY) {candidate = progress.program; job = 0;}
+        if (progress.kind == BC_COMPILE_FAILED) job = 0;
+        if (!report(status, "measure staged project", &diagnostic) ||
+            work.phase < 1 || work.phase >= BC_COMPILE_CLEANUP || work.phase == BC_PROJECT_COMPILE_LOWER ||
+            progress.batches < batches || progress.batches-batches > 1 || work.reserved ||
+            work.metadata_bound > 4096 || work.preparation_read_bytes_bound > 266240 ||
+            work.preparation_copy_bytes_bound > 256 || work.heap_requests > 8 ||
+            work.heap_requested_bytes > 2097152 || work.heap_releases > 40 ||
+            work.bridge_copied_bytes > 32768 || work.bridge_cleared_bytes > 131072) goto cleanup;
+        if (!reached[work.phase]++) first[work.phase] = i;
+#define RECORD_MAX(field) if (work.field > maxima[work.phase].field) maxima[work.phase].field = work.field
+        RECORD_MAX(heap_requests); RECORD_MAX(heap_requested_bytes); RECORD_MAX(heap_releases);
+        RECORD_MAX(bridge_copied_bytes); RECORD_MAX(bridge_cleared_bytes); RECORD_MAX(elapsed_ns);
+#undef RECORD_MAX
+        if (candidate) break;
+        if (progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
+    }
+    if (!candidate || reached[1] != 16 || reached[2] != 16 || reached[3] != 1 || reached[4] != 16 || reached[5] != 1 ||
+        !maxima[BC_COMPILE_INITIALIZE].heap_requests || maxima[BC_COMPILE_INITIALIZE].bridge_cleared_bytes != 4096 ||
+        !reached[BC_COMPILE_VERIFY] || !reached[BC_COMPILE_IMAGE] || !reached[BC_COMPILE_BODY] ||
+        reached[BC_COMPILE_PUBLISH] != 1 || !maxima[BC_COMPILE_IMAGE].bridge_copied_bytes ||
+        !report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &instance, &diagnostic),
+                "execute measured program", &diagnostic) || !drive_rule(instance, BC_DONE, 88)) goto cleanup;
+    for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
+        if (!reached[phase]) continue;
+        if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "register cancellation probe", &diagnostic))
+            goto cleanup;
+        for (unsigned i = 0; i < first[phase]; ++i) {
+            bc_compile_step_work work = empty_work;
+            if (!report(api.step(engine, job, &progress, &work, &diagnostic), "approach cancellation boundary", &diagnostic) ||
+                progress.kind != BC_COMPILE_PENDING) goto cleanup;
+        }
+        bc_compile_step_work cleanup_work = empty_work;
+        if (!report(api.cancel(engine, job, &cleanup_work), "measure cancellation", NULL)) goto cleanup;
+        uint64_t stale = job;
+        job = 0;
+        if (cleanup_work.phase != BC_COMPILE_CLEANUP || cleanup_work.heap_requests || cleanup_work.heap_releases > 40 ||
+            cleanup_work.bridge_copied_bytes || cleanup_work.bridge_cleared_bytes ||
+            api.step(engine, stale, &progress, &cleanup_work, &diagnostic) != BC_INVALID_HANDLE ||
+            cleanup_work.phase != BC_COMPILE_CLEANUP) goto cleanup;
+    }
+    for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
+        if (!reached[phase]) continue;
+        printf("compile phase %u, calls %u, heap %llu/%llu bytes, releases %llu, copy %llu, clear %llu, max %llu ns\n",
+               phase, reached[phase], (unsigned long long)maxima[phase].heap_requests,
+               (unsigned long long)maxima[phase].heap_requested_bytes, (unsigned long long)maxima[phase].heap_releases,
+               (unsigned long long)maxima[phase].bridge_copied_bytes, (unsigned long long)maxima[phase].bridge_cleared_bytes,
+               (unsigned long long)maxima[phase].elapsed_ns);
+    }
+    passed = 1;
+cleanup:
+    if (job) {bc_compile_step_work work = empty_work; passed &= report(api.cancel(engine, job, &work), "cancel remaining probe", NULL);}
+    if (instance) passed &= report(bc_instance_destroy(instance), "destroy probe invocation", NULL);
+    if (candidate) passed &= report(bc_program_release(engine, candidate), "release measured program", NULL);
+    if (engine) passed &= report(bc_engine_destroy(engine), "destroy measured engine", NULL);
+    if (passed) puts("PASS measured deferred project at 16 files and 16384 bytes, including cancellation boundaries");
+    return passed;
+}
+#endif
+
 static int rule_event(bc_handle engine, bc_handle program, bc_slice run, uint8_t input, bc_event *event) {
     bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
     bc_handle instance = 0;
@@ -645,6 +753,11 @@ cleanup:
 #undef SCALAR_RULE_HEADER
 
 int main(int argc, char **argv) {
+#ifdef BC_PROJECT_COMPILE_SESSION_REVISION_V3
+    if (argc == 4 && !strcmp(argv[1], "staged-measured")) {
+        return measured_deferred(argv[2], argv[3]) ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
+#endif
     const int replace = argc == 4 && !strcmp(argv[1], "replace");
     const int staged = argc == 4 && !strcmp(argv[1], "staged");
     const int project = argc == 4 && !strcmp(argv[1], "staged-project");

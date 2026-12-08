@@ -23,6 +23,13 @@ def write(path: Path, content: str) -> None:
     path.write_text(content, encoding='utf-8', newline='\n')
 
 
+def runtime_chunk(path, source):
+    if path.endswith('/stage0_system_heap.c'):
+        return ('#include "compile_metrics.inc"\n' + source +
+                '\n#undef FY_STD_SYSTEM_HEAP_MALLOC_V0\n#undef FY_STD_SYSTEM_HEAP_FREE_V0\n')
+    return source
+
+
 def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     subprocess.run([compiler, 'check'], cwd=project, check=True)
     with destination.open('wb') as stream:
@@ -60,7 +67,7 @@ def prepare_engine(compiler: Path, out: Path, contract, target: str) -> None:
     write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
     write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
           '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
-          '#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
+          '#define BC_SDK_COMPILE_METRICS\n#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'
           '#include "windows-value-invocation.c"\n#include "preview.inc"\n')
 
 
@@ -78,7 +85,7 @@ def prepare_registry(compiler: Path, out: Path, target: str) -> None:
         raise RuntimeError('Review the Fairy registry transport before using it in the preview')
 
 
-def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project=True, deferred=True) -> None:
+def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project=True, deferred=True, measured=False) -> None:
     policy = json.loads((folder / 'policy.json').read_bytes())
     policy['engine']['max_programs'] = 2
     write(folder / 'policy-replace.json', json.dumps(policy, separators=(',', ':')))
@@ -93,10 +100,10 @@ def verify_rule_replacement(example: Path, folder: Path, *, staged=True, project
     print(result.stdout.decode().strip(), flush=True)
     if project:
         run = json.loads((folder / 'run.json').read_bytes())
-        verify_staged_project(example, folder, policy, run, deferred=deferred)
+        verify_staged_project(example, folder, policy, run, deferred=deferred, measured=measured)
 
 
-def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None, deferred=False) -> None:
+def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None, deferred=False, measured=False) -> None:
     # Stage admission prepays compiler Fuel. The padded 16 KiB case takes
     # more stages than the default policy allows.
     policy['compile']['fuel'] = 100_000_000
@@ -112,3 +119,6 @@ def verify_staged_project(example: Path, folder: Path, policy, run, *, env=None,
                         'run-original-session.json'], cwd=folder, env=env, check=True, timeout=30)
         subprocess.run([example, 'staged-scalar-rules', 'policy-project-session.json',
                         'run-original-session.json'], cwd=folder, env=env, check=True, timeout=30)
+    if measured:
+        subprocess.run([example, 'staged-measured', 'policy-project-session.json', 'run-project-session.json'],
+                       cwd=folder, env=env, check=True, timeout=30)
