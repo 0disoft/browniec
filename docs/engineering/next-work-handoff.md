@@ -141,11 +141,13 @@ The existing revision-2 [C entry points](../../include/brownie.h) remain
 synchronous. [SDK source admission](../../tools/embed-preview/main.fy)
 copies and authenticates the input rows, then builds a module index before
 the [private Engine](../../src/runtime_engine.fy) accepts a selected entry.
-In the body, [`complete_captured_operand`](../../src/compiler.fy) can copy
-a lexical environment and invoke raw reference, slice, record, or array
-argument lowering within one dispatch. The native call probe observes
-allocation requests and explicit bridge memory work. Generated Fairy
-assignments and synchronous parser work are outside those counters.
+The native call probe records allocation and bridge memory work by compile
+phase. During body lowering it also records saved, loaded, prefix-checked and
+appended binding rows. [`expression_source_work`](../../src/expression_source_work.fy)
+transfers live rows and commits a captured argument's suffix directly into the
+parked CALL. [`complete_captured_operand`](../../src/compiler.fy) can still run raw
+reference, slice, record or array argument lowering within one dispatch.
+The counters cover the measured work and do not certify a universal bound.
 
 The [native Engine replacement fixture](../../tools/runtime-engine/engine_step_tests.fy)
 interleaves an existing Instance with a compile, cancels the first candidate,

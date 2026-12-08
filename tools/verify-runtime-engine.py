@@ -58,6 +58,20 @@ def ordinary_proof_probe(text, anchor, phase):
 
 
 def source_copy(path):
+    if path == ROOT / 'src/expression_source_work.fy':
+        source = path.read_text(encoding='utf-8')
+        sites = (
+            ('    var usize row=start;', '    unsafe{bc_runtime_engine_test_binding_rows(0,names.count-start);}\n'),
+            ('    var usize row=0;while(row<f.names_count)', '    unsafe{bc_runtime_engine_test_binding_rows(1,f.names_count);}\n'),
+            ('    var usize row=0;while(row<previous.names_count)', '    unsafe{bc_runtime_engine_test_binding_rows(2,previous.names_count);}\n'),
+            ('    store_names(bank,names,row);', '    unsafe{bc_runtime_engine_test_binding_rows(3,names.count-row);}\n'),
+        )
+        for anchor, call in sites:
+            need(source.count(anchor) == 1, 'Compiler binding-row probe anchor changed')
+            source = source.replace(anchor, call + anchor, 1)
+        anchor = 'fn void store_names('
+        declaration = 'unsafe extern C fn void bc_runtime_engine_test_binding_rows(u8 kind,usize rows);\n'
+        return path.name, source.replace(anchor, declaration + anchor, 1).encode('utf-8')
     if path == ROOT / 'src/slice_result_call_ir.fy':
         source = path.read_text(encoding='utf-8')
         signatures = ['pub fn Result<usize,errors::Error> binding(ref ir::Program p,usize pc){',
@@ -785,6 +799,12 @@ def main():
             need(set(phases) == set(range(22)), 'Unexpected compile call metrics')
             need(all(phases[i]['calls'] for i in (*range(3), *range(6, 22))),
                  'Compile call evidence must exercise every live phase and terminal operation')
+            bindings = compile_metrics['bodyBindingRows']
+            need(list(bindings) == ['saved', 'loaded', 'checkedPrefix', 'appendedSuffix'] and
+                 all(row['calls'] and row['maxRows'] <= 64 and row['rows'] < row['calls'] * 64
+                     for row in bindings.values()) and
+                 bindings['appendedSuffix']['maxRows'] < bindings['loaded']['maxRows'],
+                 'Captured calls must check live bindings and write only the appended suffix')
             need(phases[1]['clearedBytes'] == compile_metrics['candidateClearChunkBytes'] == 4096 and
                  compile_metrics['candidateBytes'] > compile_metrics['candidateClearChunkBytes'] and
                  compile_metrics['partialCandidateCancels'] > 0 and

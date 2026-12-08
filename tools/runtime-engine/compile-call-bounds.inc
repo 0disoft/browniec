@@ -16,6 +16,8 @@ typedef struct compile_call_metrics {
 } compile_call_metrics;
 
 static compile_call_metrics compile_metrics[COMPILE_CALLS];
+static unsigned compile_phase;
+static struct { size_t calls, rows, max_rows; } binding_rows[4];
 static size_t compile_cleared,compile_copied;
 static size_t scalar_condition_calls,scalar_condition_bytes;
 static size_t conditional_projection_calls,conditional_projection_bytes;
@@ -25,6 +27,14 @@ static size_t nested_statement_calls,nested_statement_bytes;
 static size_t partial_candidate_cancels;
 static bool compile_measuring,compile_scalar_condition,compile_unmetered_control,compile_nested_statement;
 static bool compile_conditional_projection,compile_conditional_record;
+
+void bc_runtime_engine_test_binding_rows(uint8_t kind,size_t rows){
+    if(!compile_measuring || compile_phase!=6)return;
+    assert(kind<4 && rows<=64);
+    binding_rows[kind].calls++;
+    binding_rows[kind].rows+=rows;
+    if(rows>binding_rows[kind].max_rows)binding_rows[kind].max_rows=rows;
+}
 
 static void *bc_compile_test_memset(void *destination,int value,size_t length){
     if(compile_measuring)compile_cleared+=length;
@@ -109,6 +119,7 @@ uint32_t bc_runtime_engine_step_compile(void *owner,uintptr_t id){
     assert(e->f_9.f_3==1);
     const unsigned phase=job->f_1;
     assert(phase<COMPILE_PHASES);
+    compile_phase=phase;
     const bool output=job->f_12!=0;
     size_t allocations=0,bytes=0,frees=COMPILE_MAX_FREES,cleared=0,copied=0;
     switch(phase){
@@ -192,13 +203,19 @@ static void bc_write_compile_bounds(void){
         "\"conditionalProjectionCalls\":%zu,\"conditionalProjectionRequestedBytes\":%zu,"
         "\"conditionalRecordCalls\":%zu,\"conditionalRecordRequestedBytes\":%zu,"
         "\"unmeteredControlCalls\":%zu,\"unmeteredControlRequestedBytes\":%zu,"
-        "\"nestedStatementCalls\":%zu,\"nestedStatementRequestedBytes\":%zu,\"phases\":[",
+        "\"nestedStatementCalls\":%zu,\"nestedStatementRequestedBytes\":%zu,\"bodyBindingRows\":{",
         sizeof(bc_compile_candidate),(size_t)BC_COMPILE_CANDIDATE_CLEAR_BYTES,partial_candidate_cancels,
         sizeof(bc_compile_proof),sizeof(bc_compile_output_proof),
         sizeof(bc_compile_conditional_level),32*sizeof(bc_compile_conditional_slot),COMPILE_BANK_REQUEST_BYTES,
         scalar_condition_calls,scalar_condition_bytes,conditional_projection_calls,conditional_projection_bytes,
         conditional_record_calls,conditional_record_bytes,unmetered_control_calls,unmetered_control_bytes,
         nested_statement_calls,nested_statement_bytes)>0);
+    const char *const binding_names[]={"saved","loaded","checkedPrefix","appendedSuffix"};
+    for(unsigned i=0;i<4;i++){
+        assert(fprintf(out,"%s\"%s\":{\"calls\":%zu,\"rows\":%zu,\"maxRows\":%zu}",
+            i?",":"",binding_names[i],binding_rows[i].calls,binding_rows[i].rows,binding_rows[i].max_rows)>0);
+    }
+    assert(fputs("},\"phases\":[",out)!=EOF);
     for(unsigned i=0;i<COMPILE_CALLS;i++){
         const compile_call_metrics *row=&compile_metrics[i];
         assert(fprintf(out,"%s{\"phase\":%u,\"calls\":%zu,\"allocations\":%zu,"

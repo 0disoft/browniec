@@ -21,9 +21,15 @@ pub fn void restore(ref mut State w,Frame f){w.names.count=f.names_count;w.names
 pub fn State empty(){var locals::Table names=locals::empty();return begin(ref names,lexer::empty(),0,0,0);}
 // Copy into caller-owned scratch; no aggregate-valued borrow escapes the bank.
 pub fn Result<usize,errors::Error> names_into(ref State w,ref mut locals::Table names){*names=locals::snapshot(ref w.names);return .ok(0);}
-pub fn Result<usize,errors::Error> argument(ref mut State w,ref locals::Table names,usize value,bool prefix){
-    if(w.done || w.request!=2){return .err(errors::make(5,w.at));}
-    w.names=locals::snapshot(names);w.prefix=prefix;return resume(w,2,value);
+pub fn Result<Frame,errors::Error> accept_argument(Frame prior,ref locals::Table names,usize value,bool prefix){
+    if(prior.done || prior.request!=2){return .err(errors::make(5,prior.at));}
+    var Frame next=prior;
+    next.names_count=names.count;
+    next.names_pending=names.pending_places;
+    next.prefix=prefix;
+    next.request=0;
+    next.value=value;
+    return .ok(next);
 }
 pub fn State begin(ref locals::Table names,lexer::State token,usize target,usize at,usize depth){
     return State{.names=locals::snapshot(names),.token=tokens::begin(token),.arguments=[0;8],

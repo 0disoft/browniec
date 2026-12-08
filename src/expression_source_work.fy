@@ -87,15 +87,18 @@ pub fn Result<usize,errors::Error> call(ref mut State w,usize target,usize arity
     w.frames[index].phase=20;w.waiting=false;w.request=0;return .ok(0);
 }
 // Flat banks avoid nested array-valued frame borrows in the pinned toolchain.
-// A CALL stage loads/stores 64 binding rows and eight arguments. A CALL
-// yields to a child only after finishing its token scan, so it can share w.token.
+// Each frame owns its live prefix length. Rows beyond that prefix are scratch.
+// A CALL yields to a child only after finishing its token scan, so it can share w.token.
+fn void store_names(ref mut Bank bank,ref locals::Table names,usize start){
+    var usize row=start;
+    while(row<names.count){bank.begins[row]=names.begins[row];bank.ends[row]=names.ends[row];
+        bank.registers[row]=names.registers[row];bank.mutability[row]=names.mutable[row];row+=1;}
+}
 fn void save_call(ref mut State w,ref mut Bank bank,usize index,ref calls::State active){
     bank.calls[index]=calls::framing(active);
     if(active.lexing){w.token=active.token;}
-    var usize row=0;
-    while(row<64){let usize slot=row;bank.begins[slot]=active.names.begins[row];bank.ends[slot]=active.names.ends[row];
-        bank.registers[slot]=active.names.registers[row];bank.mutability[slot]=active.names.mutable[row];row+=1;}
-    row=0;while(row<8){w.arguments[index*8+row]=active.arguments[row];row+=1;}
+    store_names(bank,ref active.names,0);
+    var usize row=0;while(row<8){w.arguments[index*8+row]=active.arguments[row];row+=1;}
 }
 pub fn void array_tail_call(ref mut State w,ref mut Bank bank,ref locals::Table names,
     lexer::State open,usize target,usize destination,usize at,usize depth,usize groups){
@@ -110,12 +113,12 @@ pub fn void array_tail_call(ref mut State w,ref mut Bank bank,ref locals::Table 
 pub fn Result<usize,errors::Error> names_into(ref Bank bank,usize index,ref mut locals::Table names){
     if(index>=34){return .err(errors::make(5,0));}let calls::Frame f=bank.calls[index];
     names.count=f.names_count;names.function=f.names_function;names.pending_places=f.names_pending;
-    var usize row=0;while(row<64){let usize slot=row;names.begins[row]=bank.begins[slot];names.ends[row]=bank.ends[slot];
-        names.registers[row]=bank.registers[slot];names.mutable[row]=bank.mutability[slot];row+=1;}return .ok(0);
+    var usize row=0;while(row<f.names_count){names.begins[row]=bank.begins[row];names.ends[row]=bank.ends[row];
+        names.registers[row]=bank.registers[row];names.mutable[row]=bank.mutability[row];row+=1;}return .ok(0);
 }
 fn void save_environment(ref mut Bank bank,usize i,ref locals::Table names){
     bank.calls[i].names_count=names.count;bank.calls[i].names_function=names.function;bank.calls[i].names_pending=names.pending_places;
-    var usize row=0;while(row<64){bank.begins[row]=names.begins[row];bank.ends[row]=names.ends[row];bank.registers[row]=names.registers[row];bank.mutability[row]=names.mutable[row];row+=1;}
+    store_names(bank,names,0);
 }
 pub fn Result<usize,errors::Error> array_operand(ref mut State w,ref mut Bank bank,usize groups,u8 expected,bool literal,usize binding,usize at){
     if(!w.waiting || w.request!=1 || w.done){return .err(errors::make(5,at));}let usize i=w.used-1;let usize depth=w.frames[i].depth;let usize start=w.cell_used;
@@ -284,12 +287,15 @@ pub fn void set_conditional_context(ref mut State w,usize structure,u8 result_ty
 pub fn void resume_conditional(ref mut State w){let usize i=w.used-1;w.frames[i].phase=30;}
 pub fn Result<usize,errors::Error> captured_argument(ref mut State w,ref mut Bank bank,ref locals::Table names,usize value,bool prefix){
     if(w.done || !w.waiting || w.request!=3){return .err(errors::make(5,0));}
-    let usize i=w.used-1;var calls::State active=calls::empty();let usize loaded=load_call(w,bank,i,ref mut active)?;
-    if(names.count<active.names.count || names.function!=active.names.function){return .err(errors::make(5,0));}
-    var usize row=0;while(row<active.names.count){if(names.begins[row]!=active.names.begins[row] || names.ends[row]!=active.names.ends[row] ||
-        names.registers[row]!=active.names.registers[row] || names.mutable[row]!=active.names.mutable[row]){return .err(errors::make(5,0));}row+=1;}
-    let usize accepted=calls::argument(ref mut active,names,value,prefix)?;save_call(w,bank,i,ref active);
-    w.waiting=false;w.request=0;return .ok(accepted);
+    let usize i=w.used-1;let calls::Frame previous=bank.calls[i];
+    if(names.count<previous.names_count || names.function!=previous.names_function){return .err(errors::make(5,0));}
+    var usize row=0;while(row<previous.names_count){if(names.begins[row]!=bank.begins[row] || names.ends[row]!=bank.ends[row] ||
+        names.registers[row]!=bank.registers[row] || names.mutable[row]!=bank.mutability[row]){return .err(errors::make(5,0));}row+=1;}
+    let calls::Frame next=calls::accept_argument(previous,names,value,prefix)?;
+    // All existing rows were checked. Only newly captured bindings need to be written.
+    store_names(bank,names,row);
+    bank.calls[i]=next;
+    w.waiting=false;w.request=0;return .ok(value);
 }
 // A child CALL shares the outer capture prefix and owns only its own suffix.
 fn Result<bool,errors::Error> start_aggregate_argument_call(ref mut lexer::State s,ref mut ir::Program p,
