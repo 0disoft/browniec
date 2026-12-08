@@ -28,8 +28,14 @@
 #endif
 
 enum {PREVIEW_SOURCE_LIMIT=16};
-enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY};
-static bool staged_scalar_project(unsigned mode){return mode==STAGED_SCALAR_PROJECT || mode==STAGED_SCALAR_PROJECT_BODY;}
+enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY,
+    STAGED_SCALAR_PROJECT_V2, STAGED_SCALAR_PROJECT_BODY_V2};
+static bool metered_scalar_project(unsigned mode){
+    return mode==STAGED_SCALAR_PROJECT_V2 || mode==STAGED_SCALAR_PROJECT_BODY_V2;
+}
+static bool staged_scalar_project(unsigned mode){
+    return mode==STAGED_SCALAR_PROJECT || mode==STAGED_SCALAR_PROJECT_BODY || metered_scalar_project(mode);
+}
 typedef struct preview_engine {
     bc_engine engine;
     size_t children;

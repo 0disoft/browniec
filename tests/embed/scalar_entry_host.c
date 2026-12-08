@@ -158,7 +158,7 @@ static void staged_scalar(bc_slice policy, const bc_scalar_entry_api *entry, bc_
 #endif
 
 #ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION
-static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *entry, bc_slice legacy_run) {
+static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *entry, bc_slice legacy_run, int metered) {
     bc_scalar_project_compile_session_api api = {0};
     assert(bc_get_scalar_project_compile_session_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
     assert(bc_get_scalar_project_compile_session_api_v1(1, sizeof(api)-1, &api) == BC_ABI_MISMATCH && !api.revision);
@@ -166,6 +166,18 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     assert(bc_get_scalar_project_compile_session_api_v1(1, sizeof(api), &api) == BC_OK && api.revision == 1);
     assert(api.struct_size == sizeof(api) && api.max_source_files == 4 &&
            api.max_file_bytes == 4096 && api.max_source_bytes == 16384 && !api.reserved);
+
+    const bc_scalar_project_compile_session_api legacy = api;
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V2
+    if (metered) {
+        assert(bc_get_scalar_project_compile_session_api_v2(1, sizeof(api), &api) == BC_ABI_MISMATCH);
+        assert(bc_get_scalar_project_compile_session_api_v2(2, sizeof(api)-1, &api) == BC_ABI_MISMATCH);
+        assert(bc_get_scalar_project_compile_session_api_v2(2, sizeof(api), NULL) == BC_BAD_ARGUMENT);
+        assert(bc_get_scalar_project_compile_session_api_v2(2, sizeof(api), &api) == BC_OK && api.revision == 2);
+        assert(api.struct_size == legacy.struct_size && api.max_source_files == legacy.max_source_files &&
+               api.max_file_bytes == legacy.max_file_bytes && api.max_source_bytes == legacy.max_source_bytes);
+    }
+#endif
 
     static const char *const names[] = {"bridge", "score", "math", "other"};
     static const char *const rules[] = {
@@ -181,6 +193,18 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
         memset(snapshots[i], ' ', sizeof(snapshots[i]));
         memcpy(snapshots[i], rules[i], strlen(rules[i]));
         rows[i] = (bc_source){text(names[i]), {snapshots[i], sizeof(snapshots[i])}};
+    }
+    if (metered) {
+        /* Keep the 16 KiB fixture, moving padding into a signature the
+           scanner must advance across in bounded chunks. */
+        const char *split = strstr(rules[0], "i32 convert");
+        assert(split);
+        const size_t at = (size_t)(split - rules[0]);
+        memset(snapshots[0], ' ', sizeof(snapshots[0]));
+        memcpy(snapshots[0], rules[0], at);
+        memcpy(snapshots[0] + at, "/*", 2);
+        memcpy(snapshots[0] + 3900, "*/", 2);
+        memcpy(snapshots[0] + 3902, split, strlen(split));
     }
     char module[] = "score", function[] = "points", run_buffer[1024];
     const bc_slice run = config_entry(run_buffer, sizeof(run_buffer), module, function, 256, 1000);
@@ -207,15 +231,25 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     assert(byte_api.cancel(engine, token) == BC_INVALID_HANDLE && single.cancel(engine, token) == BC_INVALID_HANDLE);
     bc_compile_progress progress = {.struct_size = sizeof(progress)};
     const bc_compile_step_work blank = {.struct_size = sizeof(bc_compile_step_work)};
-    unsigned first[BC_COMPILE_CLEANUP+1] = {0}, count[BC_COMPILE_CLEANUP+1] = {0};
-    for (unsigned step = 0; step < 48; ++step) {
+    enum { context_phase = 13, signature_phase = 14, phase_count = 15 };
+    unsigned first[phase_count] = {0}, count[phase_count] = {0};
+    if (metered) {
+        bc_compile_step_work work = blank;
+        assert(legacy.step(engine, token, &progress, &work, &diagnostic) == BC_INVALID_HANDLE);
+        assert(legacy.cancel(engine, token) == BC_INVALID_HANDLE);
+    }
+    for (unsigned step = 0; step < (metered ? 4096u : 48u); ++step) {
         bc_compile_step_work work = blank;
         const uint32_t status = api.step(engine, token, &progress, &work, &diagnostic);
         if (status != BC_OK) {
             fprintf(stderr, "scalar project step %u phase %u status %u source %u byte %u %s\n",
                     step, work.phase, status, diagnostic.source_index, diagnostic.byte_start, diagnostic.message);
         }
-        assert(status == BC_OK && work.phase > 0 && work.phase < BC_COMPILE_CLEANUP);
+        assert(status == BC_OK && work.phase > 0 && work.phase < (uint32_t)(metered ? phase_count : BC_COMPILE_CLEANUP));
+        if (metered && (work.phase == context_phase || work.phase == signature_phase)) {
+            assert(work.metadata_bound == 4096 && work.preparation_read_bytes_bound == 4096 &&
+                   work.preparation_copy_bytes_bound == 0);
+        }
         assert(work.elapsed_ns < 1000000000 && work.heap_requests < 16 && work.heap_requested_bytes < 4194304);
         if (!count[work.phase]++) first[work.phase] = step;
         assert(progress.batches == step+1);
@@ -229,8 +263,10 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     }
     assert(program && count[BC_PROJECT_COMPILE_ELIGIBILITY] == 4 && count[BC_PROJECT_COMPILE_INDEX] == 4 &&
            count[BC_PROJECT_COMPILE_IMPORTS] == 2 && count[BC_PROJECT_COMPILE_SOURCE_NAMES] == 4 &&
-           count[BC_PROJECT_COMPILE_ENTRY] == 1 && count[BC_COMPILE_INITIALIZE] == 1 && count[BC_COMPILE_BODY] >= 12 &&
+           count[BC_PROJECT_COMPILE_ENTRY] == 1 && count[BC_COMPILE_INITIALIZE] == (metered ? 2u : 1u) &&
+           count[BC_COMPILE_BODY] >= 12 &&
            count[BC_COMPILE_VERIFY] == 1 && count[BC_COMPILE_PUBLISH] == 1);
+    if (metered) {assert(count[context_phase] > 4 && count[signature_phase] > 200);}
     assert(api.cancel(engine, token) == BC_INVALID_HANDLE);
     bc_scalar_entry_info info = {.struct_size = sizeof(info)};
     assert(entry->entry_info(engine, program, &info, &diagnostic) == BC_OK && info.parameter_kind == BC_SCALAR_I32);
@@ -247,8 +283,8 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     }
 
     for (unsigned i = 0; i < 4; ++i) rows[i].source_utf8 = text(rules[i]);
-    for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
-        if (!count[phase]) continue;
+    for (unsigned phase = 1; phase < phase_count; ++phase) {
+        if (!count[phase] || (metered && phase != context_phase && phase != signature_phase)) continue;
         assert(api.begin(engine, rows, 4, text("score"), text("points"), &token, &diagnostic) == BC_OK);
         for (unsigned i = 0; i < first[phase]; ++i) {
             bc_compile_step_work work = blank;
@@ -261,7 +297,7 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     rows[2].source_utf8 = text(bad);
     assert(api.begin(engine, rows, 4, text("score"), text("points"), &token, &diagnostic) == BC_OK);
     uint32_t status = BC_OK;
-    for (unsigned i = 0; i < 48 && status == BC_OK; ++i) {
+    for (unsigned i = 0; i < (metered ? 4096u : 48u) && status == BC_OK; ++i) {
         bc_compile_step_work work = blank;
         status = api.step(engine, token, &progress, &work, &diagnostic);
     }
@@ -273,7 +309,12 @@ static void staged_scalar_project(bc_slice policy, const bc_scalar_entry_api *en
     assert(kept.kind == BC_DONE && kept.return_i32 == 13 && bc_instance_destroy(instance) == BC_OK);
     assert(bc_program_release(engine, program) == BC_OK && bc_program_release(engine, original) == BC_OK &&
            bc_engine_destroy(engine) == BC_OK);
-    puts("PASS staged scalar project: four owned sources, selected entry, helper spans, measurements, cancellation and rollback");
+    if (metered) {
+        printf("PASS scalar project v2: %u context and %u signature batches, matching execution and diagnostic, cancelled scratch\n",
+               count[context_phase], count[signature_phase]);
+    } else {
+        puts("PASS staged scalar project: four owned sources, selected entry, helper spans, measurements, cancellation and rollback");
+    }
 }
 #endif
 
@@ -373,7 +414,10 @@ int main(void) {
     staged_scalar(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000));
 #endif
 #ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION
-    staged_scalar_project(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000));
+    staged_scalar_project(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000), 0);
+#ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V2
+    staged_scalar_project(ceiling, &api, config(run_buffer, sizeof(run_buffer), 256, 1000), 1);
+#endif
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;

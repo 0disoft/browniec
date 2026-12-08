@@ -207,3 +207,25 @@ Compilation shares the Engine's pending slot with the earlier APIs. Existing
 instances can still run while a candidate is pending. A failed or cancelled
 candidate does not publish a handle. Located diagnostics use the caller's
 source order and byte offsets within the corresponding file.
+
+### Resumable scalar project preparation
+
+Discover `bc_get_scalar_project_compile_session_api_v2` with revision 2.
+The table uses the v1 layout and language profile. Use a token with the
+same revision that created it. The ABI 2 Program and Instance lifecycle
+also applies to v2 results.
+
+The context and signature phases advance one metadata stage per call.
+Each reports at most 4,096 logical metadata units and 4,096 source-byte
+reads for that stage. The existing source eligibility, index, import,
+name, and entry phases report their own preparation bounds. Scratch
+initialization and the final IR seed run separately from the scanners.
+Heap and bridge counters describe observed work and elapsed time is an
+observation. Body, verifier, and publication calls still use the fixed
+scalar profile limits. The preparation fields do not express a bound on
+those calls or on OS and allocator latency.
+
+The Engine's absolute compile deadline applies across the session.
+Finished scanner state becomes eligible for body lowering only after the
+same signature validation used by revision 1. Failure or cancellation
+releases the private scratch and leaves existing Programs live.

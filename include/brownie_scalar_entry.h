@@ -59,6 +59,17 @@ typedef struct bc_scalar_project_compile_session_api {
 BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_project_compile_session_api *out);
 
+#define BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V2 2u
+enum bc_scalar_project_compile_phase {
+    BC_SCALAR_PROJECT_COMPILE_CONTEXT=13, BC_SCALAR_PROJECT_COMPILE_SIGNATURES=14
+};
+typedef bc_scalar_project_compile_session_api bc_scalar_project_compile_session_api_v2;
+
+/* Uses the v1 grammar with resumable context and signature preparation.
+   The revision-2 table owns its session tokens and reports the new phases. */
+BC_API uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v2(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_project_compile_session_api_v2 *out);
+
 #ifdef __cplusplus
 }
 #endif

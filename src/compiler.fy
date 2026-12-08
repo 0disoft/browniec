@@ -4976,6 +4976,10 @@ pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::
     let ref u8[] source=collecting::source(index);
     let functions::Table signatures=signature_scan::scan_indexed_metered(source,ref work.context.result.context,
         index,selected,false,false,deadline,fuel)?;
+    return finish_indexed_eval_body(signatures,p);
+}
+
+pub fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p){
     var usize f=0;
     while(f<signatures.count){
         let usize parameter=f*8;

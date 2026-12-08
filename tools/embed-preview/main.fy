@@ -16,6 +16,8 @@ import host_exchange as host;
 import staged_compile_profile as staged_profile;
 import compiler as compiler;
 import ir as ir;
+import function_scan_work as function_scan;
+import module_source_work as module_source;
 import value_ir as value_ir;
 import std::bytes as bytes;
 
@@ -401,6 +403,12 @@ fn i32 main(){
                             let usize deadline=engine::staged_project_deadline(ref candidate);
                             var ir::Program code=unit.body;
                             var usize fuel=0;
+                            unsafe{bc_embed_binding(49)};var module_source::State context=module_source::begin(false);
+                            unsafe{bc_embed_binding(50)};discard engine::advance_scalar_project_context(ref candidate,ref mut context,ref mut fuel);
+                            unsafe{bc_embed_binding(51)};var function_scan::State signatures=function_scan::indexed(selected,false);
+                            unsafe{bc_embed_binding(52)};discard engine::advance_scalar_project_signatures(ref candidate,ref context,ref mut signatures,ref mut fuel);
+                            unsafe{bc_embed_binding(53)};discard engine::finish_scalar_project_signatures(ref candidate,ref signatures,ref mut code);
+                            unsafe{bc_embed_binding(54)};discard modules::compile_fuel(index);
                             unsafe{bc_embed_binding(47)};
                             switch(engine::prepare_staged_scalar_project(ref candidate,ref mut code,ref mut fuel)){
                                 case .ok(prepared):{

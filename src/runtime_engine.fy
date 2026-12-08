@@ -60,6 +60,7 @@ import module_source_work as source_work;
 import standalone_tags as tagged;
 import literal_collection_work as literal_work;
 import function_scan_work as signature_scan;
+import functions as functions;
 import static_call_ir as compile_ir;
 import lexer as lexer;
 import locals as locals;
@@ -1075,6 +1076,45 @@ pub fn Result<compiler::EvalBody,Error> prepare_staged_scalar_project(ref Staged
     *fuel=modules::compile_fuel(index);
     return switch(compiler::begin_indexed_eval_body(index,candidate.selected,unit,candidate.deadline,fuel)){
         case .ok(v):{.ok(v)}case .err(reason):{.err(project_eval_error(index,reason))}
+    };
+}
+
+pub fn Result<bool,Error> advance_scalar_project_context(ref StagedProjectEval candidate,
+    ref mut source_work::State context,ref mut usize fuel){
+    let ref modules::Index index=ref candidate.index;
+    if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
+    var metadata_budget::State meter=metadata_budget::empty();
+    switch(metadata_budget::reset_metered(ref mut meter,fuel,0)){
+        case .ok(_):{}case .err(e):{return .err(project_eval_error(index,e));}
+    };
+    return switch(source_work::advance(index,context,ref mut meter)){
+        case .ok(done):{.ok(done)}case .err(e):{.err(project_eval_error(index,e.code))}
+    };
+}
+
+pub fn Result<bool,Error> advance_scalar_project_signatures(ref StagedProjectEval candidate,
+    ref source_work::State context,ref mut signature_scan::State signatures,ref mut usize fuel){
+    let ref modules::Index index=ref candidate.index;
+    if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
+    var metadata_budget::State meter=metadata_budget::empty();
+    switch(metadata_budget::reset_metered(ref mut meter,fuel,0)){
+        case .ok(_):{}case .err(e):{return .err(project_eval_error(index,e));}
+    };
+    return switch(signature_scan::advance_indexed(sources::payload(modules::snapshot(index)),ref context.context.result.context,
+        index,signatures,ref mut meter)){
+        case .ok(done):{.ok(done)}case .err(e):{.err(project_eval_error(index,e))}
+    };
+}
+
+pub fn Result<compiler::EvalBody,Error> finish_scalar_project_signatures(ref StagedProjectEval candidate,
+    ref signature_scan::State signatures,ref mut ir::Program unit){
+    if(clock::expired(candidate.deadline)){return .err(compile_timeout());}
+    let ref modules::Index index=ref candidate.index;
+    let functions::Table table=switch(signature_scan::prepared(signatures)){
+        case .ok(v):{v}case .err(e):{return .err(project_eval_error(index,e));}
+    };
+    return switch(compiler::finish_indexed_eval_body(table,unit)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(project_eval_error(index,e))}
     };
 }
 
