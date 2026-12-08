@@ -1,6 +1,7 @@
 module cli_routes;
 
 import render as render;
+import source_snapshot as snapshots;
 
 pub enum Route {
     Evaluate; Source; SourceInput; LinuxSourceInput;
@@ -32,59 +33,112 @@ fn bool valid_host(ref Request r){
         !(r.replies && r.adapter) && !r.fuel && (!r.output || !render::text_mode(r.format));
 }
 
-pub fn Result<Route,u8> select(bool windows,ref Request r){
+pub enum Rejection {
+    Command; MissingSource; Flag; Fuel; Timeout; IsolationProfile; EvalArgument; ConsoleOptions;
+    CommonIsolationOptions; InteractiveOptions; EntryOptions; SourceManifestFormat;
+    EffectiveConfigOptions; ExpandedOptions; WideOptions; PlatformOptions;
+    HostOptions; ConfigurationOptions; OutputOptions;
+}
+pub fn u8 rejection_kind(Rejection reason){
+    return switch(reason){
+        case .PlatformOptions:{11}
+        case .Command:{10}case .MissingSource:{10}case .Flag:{10}case .Fuel:{10}
+        case .Timeout:{10}case .IsolationProfile:{10}case .EvalArgument:{10}case .ConsoleOptions:{10}
+        case .CommonIsolationOptions:{10}case .InteractiveOptions:{10}case .EntryOptions:{10}
+        case .SourceManifestFormat:{10}case .EffectiveConfigOptions:{10}case .ExpandedOptions:{10}
+        case .WideOptions:{10}case .HostOptions:{10}case .ConfigurationOptions:{10}case .OutputOptions:{10}
+    };
+}
+
+pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool configuring=r.policy || r.run_file;
     let bool host=r.catalog || r.replies || r.adapter;
     if(r.common_isolation){
         if(!r.run || !r.project || !r.input || !valid_configuration(r) || host || r.evaluate ||
            r.isolated || r.interactive || r.entry_input || r.source_manifest || r.effective_config || r.expanded || r.wide){
-            return .err(10);
+            return .err(.CommonIsolationOptions);
         }
         return .ok(.BrokeredProject);
     }
     if(r.interactive){
         if(!r.run || r.evaluate || r.isolated || !render::text_mode(r.format) ||
             r.fuel || r.input || r.output || configuring || host || r.expanded || r.wide ||
-            r.entry_input || r.source_manifest || r.effective_config){return .err(10);}
+            r.entry_input || r.source_manifest || r.effective_config){return .err(.InteractiveOptions);}
         return .ok(.Interactive);
     }
-    if((r.entry_input || r.source_manifest) && (r.isolated || r.catalog || configuring)){return .err(10);}
-    if(r.source_manifest && !render::legacy_json(r.format)){return .err(10);}
+    if((r.entry_input || r.source_manifest) && (r.isolated || r.catalog || configuring)){return .err(.EntryOptions);}
+    if(r.source_manifest && !render::legacy_json(r.format)){return .err(.SourceManifestFormat);}
     if(r.effective_config && (!render::legacy_json(r.format) || r.isolated || r.catalog ||
-        !configured(r) || r.entry_input || r.source_manifest)){return .err(10);}
-    if(r.expanded && (r.isolated || configuring || host || r.output)){return .err(10);}
-    if(r.wide && (!r.project || r.expanded || r.isolated || configuring || host || r.output)){return .err(10);}
+        !configured(r) || r.entry_input || r.source_manifest)){return .err(.EffectiveConfigOptions);}
+    if(r.expanded && (r.isolated || configuring || host || r.output)){return .err(.ExpandedOptions);}
+    if(r.wide && (!r.project || r.expanded || r.isolated || configuring || host || r.output)){return .err(.WideOptions);}
     let bool linux_isolated=!windows && r.isolated;
     let bool linux_configured=linux_isolated && r.project && configured(r);
     if(linux_configured && r.run && r.adapter && valid_host(r)){return .ok(.BrokeredProject);}
     if(!windows && ((r.adapter && (!r.project || r.isolated || r.replies)) || linux_isolated &&
         (r.evaluate || !r.run || !r.input || host ||
-         (!linux_configured && (r.project || configuring || r.output))))){return .err(11);}
+         (!linux_configured && (r.project || configuring || r.output))))){return .err(.PlatformOptions);}
     if(r.evaluate){return .ok(.Evaluate);}
     if(windows && r.isolated){return select_windows_worker(r,host,configuring);}
     if(host || (!r.project && configuring)){
-        if(!valid_host(r) || (!r.project && r.input)){return .err(10);}
+        if(!valid_host(r) || (!r.project && r.input)){return .err(.HostOptions);}
         return .ok(.Host);
     }
     if(configuring){
-        if(!valid_configuration(r)){return .err(10);}
+        if(!valid_configuration(r)){return .err(.ConfigurationOptions);}
         return .ok(if(r.effective_config){.EffectiveConfig}
             else if(linux_configured){.LinuxConfiguredProject}else{.ConfiguredProject});
     }
-    if(r.output){return .err(10);}
+    if(r.output){return .err(.OutputOptions);}
     if(r.project){return .ok(.Project);}
     if(linux_isolated){return .ok(.LinuxSourceInput);}
     return .ok(if(r.entry_input || r.input){.SourceInput}else{.Source});
 }
 
-fn Result<Route,u8> select_windows_worker(ref Request r,bool host,bool configuring){
+fn Result<Route,Rejection> select_windows_worker(ref Request r,bool host,bool configuring){
     if(host || configuring){
-        if(!r.project){return .err(11);}
+        if(!r.project){return .err(.PlatformOptions);}
         let bool valid=if(host){valid_host(r)}else{valid_configuration(r)};
-        return if(valid){.ok(.BrokeredProject)}else{.err(10)};
+        return if(valid){.ok(.BrokeredProject)}else{.err(.ConfigurationOptions)};
     }
-    if(r.input || r.output){return .err(11);}
+    if(r.input || r.output){return .err(.PlatformOptions);}
     return .ok(if(r.project){.WindowsProject}else{.WindowsSource});
+}
+
+pub fn Result<Route,u8> select(bool windows,ref Request r){
+    return switch(resolve(windows,r)){
+        case .ok(route):{.ok(route)}case .err(reason):{.err(rejection_kind(reason))}
+    };
+}
+
+pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; }
+pub struct SourceLimits { usize files; usize bytes; }
+
+pub fn ProjectProfile project_profile(bool expanded,bool wide){
+    return if(wide){.Trusted16k}else if(expanded){.Expanded}else{.Ordinary};
+}
+pub fn ref u8[] profile_name(ProjectProfile profile){
+    switch(profile){
+        case .Ordinary:{return b"ordinary";}
+        case .Expanded:{return b"expanded";}
+        case .Trusted16k:{return b"trusted-16k";}
+    };
+    return b"";
+}
+pub fn SourceLimits project_limits(ProjectProfile profile){
+    let usize files=switch(profile){
+        case .Ordinary:{snapshots::file_limit()}case .Expanded:{snapshots::expanded_file_limit()}
+        case .Trusted16k:{snapshots::file_limit()}
+    };
+    let usize bytes=switch(profile){
+        case .Ordinary:{snapshots::source_limit()}case .Expanded:{snapshots::source_limit()}
+        case .Trusted16k:{snapshots::wide_limit()}
+    };
+    return SourceLimits{.files=files,.bytes=bytes};
+}
+pub fn SourceLimits source_limits(ref Request request){
+    if(request.project){return project_limits(project_profile(request.expanded,request.wide));}
+    return SourceLimits{.files=1,.bytes=snapshots::source_limit()};
 }
 
 pub struct Capabilities {

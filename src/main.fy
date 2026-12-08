@@ -2,6 +2,7 @@ module main;
 
 import cli_input as input;
 import cli_routes as routes;
+import cli_route_report as route_report;
 import cli_test_i32 as test_i32;
 import cli_test_project as test_project;
 import cli_catalog_diff as catalog_diff;
@@ -94,15 +95,38 @@ fn i32 main() {
     if(lexer::equal(command_view[..command_length],b"test-project")){return test_project::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-diff")){return catalog_diff::cli(argc);}
     if(lexer::equal(command_view[..command_length],b"catalog-hash")){return catalog_hash::cli(argc);}
-    if(lexer::equal(command_view[..command_length],b"inspect")){return inspect::cli(windows);}
-    if(lexer::equal(command_view[..command_length],b"console")){return hosts::console_command(argc);}
+    if(lexer::equal(command_view[..command_length],b"inspect")){
+        if(route_report::requested(2,b"--route") && route_report::requested(3,b"--")){
+            if(route_report::requested(4,b"console")){return hosts::console_command(argc,4,true,windows);}
+            return source_command(argc,4,true,windows);
+        }
+        return inspect::cli(windows);
+    }
+    if(lexer::equal(command_view[..command_length],b"console")){return hosts::console_command(argc,1,false,windows);}
+    return source_command(argc,1,false,windows);
+}
+
+@effects(console)
+fn i32 source_failure(bool explain,bool windows,render::Format format,bool run,bool eval,routes::Rejection reason,usize argument){
+    return if(explain){route_report::reject(windows,reason,argument)}
+        else{command_failure(format,run,eval,routes::rejection_kind(reason))};
+}
+
+@effects(console,filesystem)
+fn i32 source_command(usize argc,usize first,bool explain,bool windows){
+    var u8[64] command=[0;64];
+    let usize command_length=switch(process::arg(first,ref mut command)){
+        case .ok(n):{n}case .err(_):{return source_failure(explain,windows,.Text,false,false,.Command,0);}
+    };
+    let ref u8[] command_view=ref command;
     let bool eval=lexer::equal(command_view[..command_length],b"eval-i32");
     let bool run = eval || lexer::equal(command_view[..command_length], b"run");
     if (!run && !lexer::equal(command_view[..command_length], b"check")) {
-        return fail(.Text, false, 10);
+        return source_failure(explain,windows,.Text,false,false,.Command,0);
     }
-    if (argc < 3) { return fail(.Text, run, 10); }
-    let bool project=!eval && projects::selected();
+    if(argc<first+2){return source_failure(explain,windows,.Text,run,false,.MissingSource,1);}
+    let bool project=!eval && projects::selected(first+1);
+    if(explain && project && argc<first+3){return route_report::reject(windows,.MissingSource,2);}
     var render::Format format = .Text;
     var bool fuel_seen = false;
     var bool isolated = false;
@@ -120,11 +144,11 @@ fn i32 main() {
     var configured::Selection settings=configured::Selection{.policy_file=0,.run_file=0,.output_file=0,.output_text=false};
     var project_input::Selection payload=project_input::Selection{.argument=0,.stdin=false};
     var usize fuel = meter::cli_default();
-    var usize at = if(eval || project){4}else{3};
+    var usize at = first+if(eval || project){3}else{2};
     while (at < argc) {
         var u8[64] option = [0; 64];
         let usize length = switch (process::arg(at, ref mut option)) {
-            case .ok(n): { n } case .err(_): { return command_failure(format,run,eval,10); }
+            case .ok(n): { n } case .err(_): { return source_failure(explain,windows,format,run,eval,.Flag,at-first); }
         };
         let ref u8[] view = ref option;
         if (lexer::equal(view[..length], b"--json") && render::text_mode(format)) { format=.Json; }
@@ -181,46 +205,51 @@ fn i32 main() {
         else if (lexer::equal(view[..length], b"--fuel") && run && !fuel_seen && at + 1 < argc) {
             at += 1;
             let i64 parsed = switch (parse_decimal_argument(at)) {
-                case .ok(n): { n } case .err(_): { return command_failure(format,run,eval,10); }
+                case .ok(n): { n } case .err(_): { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             };
-            if (parsed < 0) { return command_failure(format,run,eval,10); }
+            if (parsed < 0) { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             fuel = switch (num::usize_from_i64(parsed)) {
-                case .ok(n): { n } case .err(_): { return command_failure(format,run,eval,10); }
+                case .ok(n): { n } case .err(_): { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             };
-            if (fuel > meter::cli_limit()) { return command_failure(format,run,eval,10); }
+            if (fuel > meter::cli_limit()) { return source_failure(explain,windows,format,run,eval,.Fuel,at-first); }
             fuel_seen = true;
         } else if (!isolated && lexer::equal(view[..length], b"--isolated")) { isolated=true; }
         else if (!common_isolation && at+1<argc && lexer::equal(view[..length],b"--isolation-profile")) {
             at+=1;
             var u8[18] name=[0;18];
             let usize size=switch(process::arg(at,ref mut name)){
-                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
+                case .ok(v):{v}case .err(_):{return source_failure(explain,windows,format,run,eval,.IsolationProfile,at-first);}
             };
-            if(!lexer::equal(ref name[..size],b"configured-project")){return command_failure(format,run,eval,10);}
+            if(!lexer::equal(ref name[..size],b"configured-project")){return source_failure(explain,windows,format,run,eval,.IsolationProfile,at-first);}
             common_isolation=true;
         }
         else if (run && !eval && !interactive && lexer::equal(view[..length], b"--interactive")) { interactive=true; }
         else if (run && !eval && timeout_ms==0 && at+1<argc && lexer::equal(view[..length], b"--timeout-ms")) {
             at+=1;
             timeout_ms=switch(console::timeout_argument(at)){
-                case .ok(v):{v}case .err(_):{return command_failure(format,run,eval,10);}
+                case .ok(v):{v}case .err(_):{return source_failure(explain,windows,format,run,eval,.Timeout,at-first);}
             };
         }
-        else { return command_failure(format,run,eval,10); }
+        else { return source_failure(explain,windows,format,run,eval,.Flag,at-first); }
         at += 1;
     }
-    if(timeout_ms!=0 && !interactive){return command_failure(format,run,eval,10);}
+    if(timeout_ms!=0 && !interactive){return source_failure(explain,windows,format,run,eval,.InteractiveOptions,0);}
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
         .isolated=isolated,.common_isolation=common_isolation,.interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
         .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
         .input=project_input::specified(payload),.output=settings.output_file!=0};
-    let routes::Route route=switch(routes::select(windows,ref request)){
-        case .ok(v):{v}case .err(kind):{return command_failure(format,run,eval,kind);}
+    let routes::Route route=switch(routes::resolve(windows,ref request)){
+        case .ok(v):{v}case .err(reason):{return source_failure(explain,windows,format,run,eval,reason,0);}
     };
+    if(explain){
+        if(eval && !decimal_argument(first+2).is_ok){return route_report::reject(windows,.EvalArgument,2);}
+        let ref u8[] name=if(eval){b"eval-i32"}else if(run){b"run"}else{b"check"};
+        return route_report::approve(windows,name,route,ref request);
+    }
     return switch(route){
         case .Evaluate:{
-            let i64 argument=switch(decimal_argument()){
+            let i64 argument=switch(decimal_argument(first+2)){
                 case .ok(v):{v}case .err(_):{return command_failure(format,run,true,10);}
             };
             if(isolated){broker::execute_eval(format,fuel,argument)}else{evaluate(argument,format,fuel)}
@@ -248,6 +277,7 @@ fn i32 main() {
 @effects(console)
 fn i32 help(bool windows){
     let routes::Capabilities available=routes::capabilities(windows);
+    if(!io::write("browniec inspect --route -- COMMAND [ARGUMENTS ...]\n").is_ok){return 7;}
     if(available.common_isolated_project && !io::write("browniec run --project FILE --isolation-profile configured-project --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!io::write("browniec run SOURCE --interactive [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec run --project FILE --interactive [--timeout-ms N]\nbrowniec console check (SOURCE|--project FILE)\nbrowniec console test (SOURCE|--project FILE) INPUT EXPECTED\nbrowniec console run (SOURCE|--project FILE) [--timeout-ms N]\n").is_ok){return 7;}
@@ -354,8 +384,8 @@ fn i32 command_failure(render::Format format,bool run,bool eval,u8 kind){
     if(eval){return render::eval_outcome(format,true,0,errors::absent(kind,0));}
     return fail(format,run,kind);
 }
-fn Result<i64,errors::Error> decimal_argument(){
-    let i64 value=parse_decimal_argument(3)?;
+fn Result<i64,errors::Error> decimal_argument(usize argument){
+    let i64 value=parse_decimal_argument(argument)?;
     if(value< -2147483648 || value>2147483647){return .err(errors::absent(10,0));}
     return .ok(value);
 }

@@ -16,6 +16,8 @@ import std::process as process;
 import cli_host_replies as replies;
 import cli_host_process as child;
 import cli_console as console;
+import cli_routes as routes;
+import cli_route_report as route_report;
 import lexer as lexer;
 import host_process_adapter as adapters;
 import host_memory_adapter as adapter;
@@ -83,31 +85,33 @@ pub fn i32 execute_console(usize timeout_ms,bool project){
     return if(project){console_project(options)}else{console_source(options)};
 }
 
-fn bool console_flag(usize argument,ref u8[] flag){
-    var u8[12] data=[0;12];
-    let usize size=switch(process::arg(argument,ref mut data)){
-        case .ok(n):{n}case .err(_):{return false;}
-    };
-    return lexer::equal(ref data[..size],flag);
+@effects(console)
+fn i32 console_options_failure(bool explain,bool windows,routes::Rejection reason,usize argument){
+    return if(explain){route_report::reject(windows,reason,argument)}else{failure(.Text,false,errors::absent(10,0))};
 }
 
 @effects(console,filesystem)
-pub fn i32 console_command(usize argc){
-    let errors::Error usage=errors::absent(10,0);
-    if(argc<4 || argc>7){return failure(.Text,false,usage);}
-    let bool project=console_flag(3,b"--project");
-    let usize arg=if(project){4}else{3};
-    let bool scripted=console_flag(2,b"test");
-    let bool checking=console_flag(2,b"check");
-    let bool live=console_flag(2,b"run");
+pub fn i32 console_command(usize argc,usize first,bool explain,bool windows){
+    if(argc<first+3 || argc>first+6){return console_options_failure(explain,windows,.ConsoleOptions,0);}
+    let bool project=route_report::requested(first+2,b"--project");
+    let usize arg=first+if(project){3}else{2};
+    let bool scripted=route_report::requested(first+1,b"test");
+    let bool checking=route_report::requested(first+1,b"check");
+    let bool live=route_report::requested(first+1,b"run");
     let usize expected=arg+1;
     var usize timeout=0;
-    if(live && argc==expected+2 && console_flag(expected,b"--timeout-ms")){
+    if(live && argc==expected+2 && route_report::requested(expected,b"--timeout-ms")){
         timeout=switch(console::timeout_argument(expected+1)){
-            case .ok(v):{v}case .err(e):{return failure(.Text,false,e);}
+            case .ok(v):{v}case .err(_):{return console_options_failure(explain,windows,.Timeout,expected+1-first);}
         };
     }else if(!((checking || live) && argc==expected || scripted && argc==expected+2)){
-        return failure(.Text,false,usage);
+        return console_options_failure(explain,windows,.ConsoleOptions,0);
+    }
+    if(explain){
+        var routes::Request request=routes::request();
+        request.project=project;
+        let ref u8[] action=if(checking){b"console-check"}else if(scripted){b"console-test"}else{b"console-run"};
+        return route_report::approve(windows,action,.Interactive,ref request);
     }
     let ConsoleOptions options=ConsoleOptions{.source_arg=arg,.timeout_ms=timeout,.running=!checking,.scripted=scripted};
     return if(project){console_project(options)}else{console_source(options)};

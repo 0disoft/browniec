@@ -43,6 +43,7 @@
 | browniec inspect SOURCE --limits --json | Report consumed and remaining compile capacity without executing | Implemented for the same public M1/M2 admission as check |
 | browniec inspect --project-profiles --json | Report selectable trusted project profiles and their source limits | Windows and Linux AMD64 |
 | browniec inspect --capabilities --json | Report static CLI mode availability and ordinary project ceilings | Windows and Linux AMD64 |
+| browniec inspect --route -- COMMAND ARGUMENTS | Explain the route or option rejection before acquiring input | Windows and Linux AMD64, JSON |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
 
 The implemented grammar is `browniec check SOURCE [--json|--json-v2]` and
@@ -54,6 +55,26 @@ catalog, `browniec console test SOURCE INPUT EXPECTED` to check a scripted run,
 or `browniec console run SOURCE [--timeout-ms N]` to play live. Replace SOURCE
 with `--project FILE` for a console project. The `--interactive` flag also
 works with `browniec run --project FILE`.
+
+`browniec inspect --route -- COMMAND ARGUMENTS` accepts `check`, `run`,
+`eval-i32`, and `console check|test|run`. It uses the native option parser
+and reports the selected route without opening a source, manifest, policy,
+input, output, or adapter. For example:
+
+```sh
+browniec inspect --route -- run --project project.json --project-16k --stdin --json-v2
+```
+
+Stdout contains one `browniec.route/v1` JSON object regardless of the nested
+command's output format. An accepted route has exit code 0 and reports the
+platform, command, route, source kind, selected profiles, and source file and
+byte ceilings. Project configuration can impose smaller limits. A rejected
+route reports an error kind and a reason with exit code 2 for invalid syntax
+or configuration options and 4 for an unavailable platform route. An error
+tied to a single argument gives its one-based position after the command.
+Errors concerning the whole command use JSON `null`. Acceptance confirms
+the command's options. File access, grant validation and execution happen when
+the command itself runs.
 
 `browniec inspect --release --json` reports `browniec.release/v1` without
 reading a project or running guest code. It includes the package version,

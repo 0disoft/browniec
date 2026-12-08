@@ -184,23 +184,24 @@ fn u8 report_request(usize argc){
     return if(lexer::equal(last_view[..last],b"--json")){mode}else{0};
 }
 
-fn Result<usize,Error> append_project_profile(ref mut bytes::Buffer out,ref u8[] name,ref u8[] option,usize files,usize limit){
-    discard append(out,b"{\"id\":")?;
-    discard append(out,name)?;
-    discard append(out,b",\"option\":")?;
+fn Result<usize,Error> append_project_profile(ref mut bytes::Buffer out,routes::ProjectProfile profile,ref u8[] option){
+    let routes::SourceLimits limits=routes::project_limits(profile);
+    discard append(out,b"{\"id\":\"")?;
+    discard append(out,routes::profile_name(profile))?;
+    discard append(out,b"\",\"option\":")?;
     discard append(out,option)?;
-    discard property(out,b",\"source_files\":",files)?;
-    discard property(out,b",\"total_source_bytes\":",limit)?;
+    discard property(out,b",\"source_files\":",limits.files)?;
+    discard property(out,b",\"total_source_bytes\":",limits.bytes)?;
     return append(out,b"}");
 }
 
 fn Result<usize,Error> append_project_profiles(ref mut bytes::Buffer out){
     discard append(out,b"[")?;
-    discard append_project_profile(out,b"\"ordinary\"",b"null",loader::maximum_sources(),snapshots::source_limit())?;
+    discard append_project_profile(out,.Ordinary,b"null")?;
     discard append(out,b",")?;
-    discard append_project_profile(out,b"\"expanded\"",b"\"--project-32\"",snapshots::expanded_file_limit(),snapshots::source_limit())?;
+    discard append_project_profile(out,.Expanded,b"\"--project-32\"")?;
     discard append(out,b",")?;
-    discard append_project_profile(out,b"\"trusted-16k\"",b"\"--project-16k\"",loader::maximum_sources(),snapshots::wide_limit())?;
+    discard append_project_profile(out,.Trusted16k,b"\"--project-16k\"")?;
     return append(out,b"]");
 }
 

@@ -21,6 +21,7 @@ import source_error as diagnostics;
 import static_image as images;
 import errors as errors;
 import render as render;
+import cli_routes as routes;
 import std::bytes as bytes;
 import std::process as process;
 
@@ -30,9 +31,9 @@ resource ProjectInput {
     cleanup { }
 }
 
-pub fn bool selected(){
+pub fn bool selected(usize argument){
     var u8[9] flag=[0;9];
-    let usize size=switch(process::arg(2,ref mut flag)){case .ok(v):{v}case .err(_):{return false;}};
+    let usize size=switch(process::arg(argument,ref mut flag)){case .ok(v):{v}case .err(_):{return false;}};
     return size==9 && bytes::equal(ref flag,b"--project");
 }
 @effects(console,filesystem)
@@ -42,8 +43,8 @@ pub fn i32 execute(render::Format format,bool run,usize fuel,binary::Selection s
     let usize size=switch(process::arg(3,ref mut path)){
         case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(10,0),0);}
     };
-    let usize maximum=if(expanded){sources::expanded_file_limit()}else{loader::maximum_sources()};
-    let ProjectInput project=switch(acquire(ref path[..size],maximum,wide)){
+    let routes::SourceLimits bounds=routes::project_limits(routes::project_profile(expanded,wide));
+    let ProjectInput project=switch(acquire(ref path[..size],bounds.files,wide)){
         case .ok(v):{v}case .err(e):{return failure(format,run,e,0);}
     };
     if(entry_input || binary::specified(selection)){

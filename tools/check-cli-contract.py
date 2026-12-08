@@ -1612,6 +1612,70 @@ def check_option_preflight(exe, folder):
     print('PASS: CLI option diagnostics precede source, policy and payload acquisition')
 
 
+def check_route_preflight(exe, folder):
+    missing = folder / 'missing-route'
+    output = folder / 'route-output'
+    output.write_bytes(b'do not replace')
+    platform = 'windows' if os.name == 'nt' else 'linux'
+    header = {'schema': 'browniec.route/v1', 'platform': platform}
+    project = ['--project', missing]
+    settings = ['--policy', missing, '--run', missing]
+    isolation = ['--isolation-profile', 'configured-project']
+
+    def inspect(args, status=0):
+        ran = invoke(exe, ['inspect', '--route', '--', *args], status,
+                     cwd=folder, stdin=subprocess.DEVNULL)
+        assert not ran.stderr and ran.stdout.endswith(b'\n') and len(ran.stdout.splitlines()) == 1, ran
+        return json.loads(ran.stdout)
+
+    cases = (
+        (['check', missing], 'check', 'source', None, None, 1, 4096),
+        (['check', missing, '--entry-input'], 'check', 'source-input', None, None, 1, 4096),
+        (['check', *project], 'check', 'project', 'ordinary', None, 16, 4096),
+        (['check', *project, '--project-32'], 'check', 'project', 'expanded', None, 32, 4096),
+        (['run', *project, '--project-16k', '--stdin', '--json-v2'],
+         'run', 'project', 'trusted-16k', None, 16, 16384),
+        (['run', *project, *settings, *isolation, '--input', missing, '--output', output, '--json-v2'],
+         'run', 'brokered-project', 'ordinary', 'configured-project', 16, 4096),
+        (['run', missing, '--interactive'], 'run', 'console', None, None, 1, 4096),
+        (['console', 'check', *project], 'console-check', 'console', 'ordinary', None, 16, 4096),
+        (['console', 'test', *project, missing, missing], 'console-test', 'console', 'ordinary', None, 16, 4096),
+        (['console', 'run', missing, '--timeout-ms', '20'], 'console-run', 'console', None, None, 1, 4096),
+        (['eval-i32', missing, '2147483647'], 'eval-i32', 'evaluate', None, None, 1, 4096),
+    )
+    for args, command, route, profile, worker, files, byte_limit in cases:
+        assert inspect(args) == {
+            **header, 'status': 'accepted', 'command': command, 'route': route,
+            'source_kind': 'project' if profile else 'source', 'project_profile': profile,
+            'isolation_profile': worker, 'limits': {'source_files': files, 'total_source_bytes': byte_limit},
+        }, args
+
+    rejections = (
+        (['run', *project, '--project-32', '--project-16k'], 2, 'project_16k_options', None),
+        (['run', *project, *settings, *isolation, '--stdin', '--catalog', missing],
+         2, 'configured_project_isolation_options', None),
+        (['run', missing, '--interactive', '--json-v2'], 2, 'interactive_options', None),
+        (['run', missing, '--timeout-ms', '20'], 2, 'interactive_options', None),
+        (['run', missing, '--timeout-ms', '0'], 2, 'invalid_timeout', 3),
+        (['run', missing, '--fuel', '-1'], 2, 'invalid_fuel', 3),
+        (['check', missing, '--unknown'], 2, 'invalid_or_conflicting_option', 2),
+        (['check', '--project'], 2, 'missing_source', 2),
+        (['eval-i32', missing, '2147483648'], 2, 'invalid_i32', 2),
+        (['console', 'run', *project, '--timeout-ms', '0'], 2, 'invalid_timeout', 5),
+        (['run', *project, '--isolated', '--input', missing], 4, 'unavailable_on_platform', None),
+    )
+    for args, status, reason, argument in rejections:
+        kind = 'usage' if status == 2 else 'unavailable'
+        assert inspect(args, status) == {
+            **header, 'status': 'rejected', 'error': {'kind': kind, 'reason': reason, 'argument': argument},
+        }, args
+
+    old_error = check_json(exe, rejections[-1][0], 4, version=2)
+    assert old_error == {'kind': 'unavailable', 'location': {'kind': 'none'}}, old_error
+    assert not missing.exists() and output.read_bytes() == b'do not replace'
+    print('PASS: route preflight shares live option and platform checks without opening files or stdin')
+
+
 def check_inspection_limits(exe, folder):
     path = folder / 'limits.brc'
     ceilings = {'source_bytes': 4096, 'instructions': 256, 'functions': 16, 'registers': 128}
@@ -1861,6 +1925,7 @@ def main():
         check_unframe_example(exe, Path(temp))
         check_capabilities(exe, Path(temp))
         check_option_preflight(exe, Path(temp))
+        check_route_preflight(exe, Path(temp))
         check_test_project(exe, Path(temp))
         check_inspection_limits(exe, Path(temp))
         check_diagnostic(exe, source_zero, 3, 'lexical',
