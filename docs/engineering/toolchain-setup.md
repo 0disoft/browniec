@@ -2,12 +2,12 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.9.0` tag with SDK stage0.88.
+Brownie pins the public Fairy C `v0.15.0` tag with SDK stage0.88.
 The upstream compiler supplies the private application bindings described
 below. Windows builds that request them use 512 KiB function-boundary
 partitions and link their declared companion C sources and libraries.
 Fairy C also provides generic syntax accounting. The [verified source
-recipe and checksums](#fairy-c-v090-source-bootstrap) cover both platforms.
+recipe and checksums](#fairy-c-v0150-source-bootstrap) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -227,9 +227,42 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
 
+## Fairy C v0.15.0 source bootstrap
+
+`toolchain.json` pins the [public v0.15.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.15.0)
+at `090f3ad60e7370c79f41b4618071201392c3287b`. On Windows and Linux AMD64,
+`python -B tools/setup-toolchain.py --from-source` builds with Go 1.27.4,
+`CGO_ENABLED=0`, `GOAMD64=v1`, and `-mod=readonly -trimpath -buildvcs=true`.
+The verified source builds report `compiler: v0.15.0` and `modified: false`.
+The upstream release archives use a different build recipe and identify the
+package version with `--release-version`.
+
+| Source-build compiler | SHA-256 |
+| --- | --- |
+| Windows/AMD64 | `60d132a662bf83d55b9010ccc67bb470616ae9e6f18416e894715b0b8db4e330` |
+| Linux/AMD64 | `3ef9888b8bdcd2a59be2ba7938ec4ccb51a0a323a9ad90b14443ff7947198fe1` |
+
+`fairyc check --locked` passed at the root and in `probes/m0` on both hosts.
+The locks retained their original bytes, SDK `0.0.0-stage0.88`, language
+`fairyc-language/20`, and runtime ABI `fairyc-runtime/0`. The regenerated
+Engine and ABI registry C sources differed only in the declaration of the
+private mutable-slice typedef. The 64 Engine binding declarations, 81 reviewed
+layouts, and pinned runtime source digests matched the previous compiler.
+
+The optimized Windows CLI passed `check-cli-contract.py` and
+`verify-interactive-cli.py --long-wait` with MSVC 14.52.37025. On WSL2,
+the optimized Clang CLI passed the configured-isolation and interactive
+checks. The Windows and Linux development C SDKs preserved ABI revision 2,
+with identical public headers and exports on each platform. All four old
+and new host/library combinations returned 77 on each platform. The Windows
+ABI registry passed in development and optimized profiles. The development
+Engine suite passed from the repository's normal build directory after an
+initial adapter assertion failure in the nested staging checkout. The same
+staged Engine binary also passed when rerun from a shorter directory.
+
 ## Fairy C v0.9.0 source bootstrap
 
-`toolchain.json` pins the [public v0.9.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.9.0)
+Earlier Brownie revisions pinned the [public v0.9.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.9.0)
 at `abbc8637afc9783a1f8d173459c81456c633048f`. The source recipe uses
 Go 1.27.4, `CGO_ENABLED=0`, `GOAMD64=v1`, and
 `-mod=readonly -trimpath -buildvcs=true` in the installer's isolated checkout.
@@ -245,7 +278,7 @@ identity.
 | Windows/AMD64 | `760078dae29e7fb817896daaedf69b5d4cb14d6583a9f41e760a7c876e52e735` |
 | Linux/AMD64 | `42cbe1b3ede00ca86d79c17ea2f82457c0f8bbb5e279ffd7e99d15e62463c4b0` |
 
-Run `python -B tools/setup-toolchain.py --from-source` to replace an older
+`python -B tools/setup-toolchain.py --from-source` replaced an older
 installation. `fairyc check --locked` passed at the root and in `probes/m0`
 on both hosts. The SDK content digest and dependency locks carry forward.
 The SDK build validates Fairy C runtime source digests against the pinned

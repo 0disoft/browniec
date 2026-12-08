@@ -28,13 +28,21 @@ evidence.
 The Brownie build targets Ubuntu on WSL. It uses an explicit
 [Linux application manifest](../../fairy.linux.json), SDK stage0.88, and
 the same Fairy source and lock as Windows. The
-[public Fairy C v0.9.0 pin](toolchain-setup.md#fairy-c-v090-source-bootstrap)
+[public Fairy C v0.15.0 pin](toolchain-setup.md#fairy-c-v0150-source-bootstrap)
 supplies same-build support for the Linux C companion. The preview.5
 diagnostic and Clang checks below record the historical baseline.
 The native Engine uses BOOTTIME ticks and a per-thread identity on Linux.
 The generated Fairy declarations and the C bridge come from the same build.
 
 ### Optimized build deadline
+
+On Ubuntu 26.04.1 WSL2 with Clang 21.1.8 and glibc 2.43, the `v0.15.0`
+source bootstrap built the locked optimized CLI on ext4. The complete build
+took 75.49 seconds, including work outside the C toolchain deadline. This
+run used the same cache directory as the distribution probe. The earlier
+build with the official `v0.15.0` distribution completed with an empty cache
+in 83.25 seconds. The source-built CLI passed
+`verify-linux-cli.py --configured-isolation` and `verify-interactive-cli.py`.
 
 With Fairy C `v0.9.0`, a development build from WSL ext4 and the complete
 configured-isolation CLI gate passed on Ubuntu 26.04.1 WSL2 with Clang

@@ -7,7 +7,7 @@ license notices retains its respective terms and attribution.
 ## Fairy C runtime and SDK
 
 The native Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from
-`v0.9.0`, revision `abbc8637afc9783a1f8d173459c81456c633048f`, and
+`v0.15.0`, revision `090f3ad60e7370c79f41b4618071201392c3287b`, and
 SDK `0.0.0-stage0.88`. The incorporated project-owned Fairy C code carries
 Apache-2.0 and retains upstream authorship and applicable source notices. The
 copy of Apache-2.0 in `LICENSE` covers both projects' Apache-licensed portions.
@@ -17,6 +17,6 @@ configuration. The Windows and Linux builds set the allocator alignment to
 match their respective native runtime. The authoritative input paths and
 digests are in `toolchain.json` and `native/runtime-engine/transport.json`.
 
-See the pinned [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/abbc8637afc9783a1f8d173459c81456c633048f/LICENSING.md).
+See the pinned [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/090f3ad60e7370c79f41b4618071201392c3287b/LICENSING.md).
 The distribution uses the host operating system's runtime libraries. The
 Fairy C compiler and its Go and TOML dependencies are build-time inputs.

@@ -1,9 +1,9 @@
 {
   "schema": "browniec.abi-registry-transport/v1",
-  "compilerRevision": "abbc8637afc9783a1f8d173459c81456c633048f",
-  "compilerSha256": "760078dae29e7fb817896daaedf69b5d4cb14d6583a9f41e760a7c876e52e735",
-  "transportSha256": "baa2bc3fdf42d3be54665bb0b6febcab1436ebb33547946cd5f25407f1f068ef",
-  "linuxTransportSha256": "ede3b5a577819e8ef73e318f36c6bfc1fc9ee6c2202c174fea2f3c084797ec8a",
+  "compilerRevision": "090f3ad60e7370c79f41b4618071201392c3287b",
+  "compilerSha256": "60d132a662bf83d55b9010ccc67bb470616ae9e6f18416e894715b0b8db4e330",
+  "transportSha256": "cbd0255a1c0277f6e5588835e5a22339dbf8f7ebd7f90b9ea62ad4563a8fffa2",
+  "linuxTransportSha256": "50b0640e138c0dfad0c504ea70c1899c3ae4352698b0fcfa220406ade4fc8ab5",
   "kernelSha256": "26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755",
   "retentionSha256": "27818d7103de2c3c7bd05c8a5396b4496d795466a3b1ca0cc8c8fcb71c12a799",
   "types": {
@@ -53,5 +53,5 @@
     "ok": 0,
     "err": 1
   },
-  "note": "Reviewed complete 93655-byte generated transport, 23 functions. Private binding, not stable C ABI. Regenerate/review on ANY compiler/kernel/retention change."
+  "note": "Reviewed complete 93635-byte generated transport, 23 functions. Private binding, not stable C ABI. Regenerate/review on ANY compiler/kernel/retention change."
 }
