@@ -2,12 +2,12 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.29.0` tag with SDK stage0.88.
+Brownie pins the public Fairy C `v0.31.0` tag with SDK stage0.89.
 The upstream compiler supplies the private application bindings described
 below. Windows builds that request them use 512 KiB function-boundary
 partitions and link their declared companion C sources and libraries.
 Fairy C also provides generic syntax accounting. The [verified source
-recipe and checksums](#fairy-c-v0290-source-bootstrap) cover both platforms.
+recipe and checksums](#fairy-c-v0310-source-bootstrap) cover both platforms.
 
 ### Private Windows application bindings
 
@@ -226,6 +226,59 @@ The eight-file promotion diff was rehearsed in local commit `6dd5d13e` on
 `candidate/fairy-preview5`. `preview5-promotion.patch` applied cleanly to
 `19152363` and has SHA-256
 `57904d05ec8a200c81191890a08a2cb7486241998f51d79539c7be559e569095`.
+
+## Fairy C v0.31.0 source bootstrap
+
+The [public Fairy C v0.31.0 tag](https://github.com/0disoft/fairyc/releases/tag/v0.31.0)
+resolves to `ceff56af9a4cb5f4dc87e194a6474c0e8e56ccf4`. The Brownie
+bootstrap uses Go 1.27.4, `CGO_ENABLED=0`, `GOAMD64=v1`, and
+`-mod=readonly -trimpath -buildvcs=true`. Both binaries report that revision,
+compiler v0.31.0, SDK `0.0.0-stage0.89`, and `modified: false`.
+These checksums identify the source-built executables.
+
+| Compiler | SHA-256 |
+| --- | --- |
+| Windows AMD64 | `a7be91134f305d5bc5f0b9062bee49762a27ec8034c61aef00eff9e39bdaca47` |
+| Linux AMD64 | `a15bf1265ce55749154b00285124e5eaaad9de1286852d13226204e60ea06136` |
+
+Both hosts accepted the previous stage0.88 locks before generating the new
+locks. The regenerated root and M0 locks matched across hosts and passed
+`check --locked`. The pinned SDK digest for the root, which uses
+`std::vec`, is
+`fysrc1-sha256-f836d252883081cd0c2ba832ee6113214895724c2d3df905cce3c37af028bb52`.
+M0 uses the core SDK digest
+`fysrc1-sha256-d48a993e6343050416ad172108afff68086b1c67d84258e5bb83007e8bfe2199`.
+The SDK identity remains `fairyc-sdk-stdlib/0`, language revision
+`fairyc-language/20`, and runtime ABI `fairyc-runtime/0`.
+
+Both AMD64 hosts installed the pinned compiler and built locked development
+and optimized native CLIs. The Windows MSVC builds passed the upstream
+`privateFunctions` test. The Windows optimized CLI passed
+`tools/check-cli-contract.py` and the Ubuntu WSL Clang optimized CLI passed
+`tools/verify-linux-cli.py --configured-isolation`, including host replies and
+worker checks. Each optimized CLI passed 2,096 packet-ledger file and stdin
+runs and four split-stdin checks using `tools/check-cli-examples.py`.
+Both development CLIs passed the focused host-reply checks and the quick
+ledger corpus. Both optimized CLIs matched the exit status, stdout and
+stderr of the v0.30.0 CLI for 106 scalar invocations.
+
+`tools/review-runtime-engine-transport.py` checked all 64 bindings and 81
+layout types. The regenerated declarations change compiler-generated local
+argument names while preserving symbols, parameter types and layouts. The
+registry's generated C matched the previous toolchain byte for byte on both
+targets. `tools/build-abi-registry.py --profile all` passed the Windows
+development and optimized registry checks.
+
+The Windows C SDK passed `tools/build-embed-preview.py --profile all`.
+The Brownie C v0.30.0 and candidate C hosts each passed all 77 ABI checks
+against both DLLs. The candidate preserved all 45 named DLL exports and the
+four installed public headers byte for byte.
+
+On Ubuntu WSL 26.04.1 (glibc 2.43), `tools/build-linux-c-sdk.py` passed
+with GCC 15.2 in the development profile and Clang 21.1.8 in the optimized
+profile. Each build preserved the three installed headers and 34 named ELF
+exports. The v0.30.0 and candidate C hosts passed all 77 ABI checks in each
+host/library combination against both candidate profiles.
 
 ## Fairy C v0.29.0 source bootstrap
 

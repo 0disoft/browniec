@@ -26,9 +26,9 @@ evidence.
 ## Build and runtime integration
 
 The Brownie build targets Ubuntu on WSL. It uses an explicit
-[Linux application manifest](../../fairy.linux.json), SDK stage0.88, and
+[Linux application manifest](../../fairy.linux.json), SDK stage0.89, and
 the same Fairy source and lock as Windows. The
-[public Fairy C v0.29.0 pin](toolchain-setup.md#fairy-c-v0290-source-bootstrap)
+[public Fairy C v0.31.0 pin](toolchain-setup.md#fairy-c-v0310-source-bootstrap)
 supplies same-build support for the Linux C companion. The preview.5
 diagnostic and Clang checks below record the historical baseline.
 The native Engine uses BOOTTIME ticks and a per-thread identity on Linux.

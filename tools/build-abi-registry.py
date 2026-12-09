@@ -96,8 +96,16 @@ def main():
         revision = toolchain['compiler']['revision']
         need(sha(compiler.read_bytes()) == compiler_sha, 'Pinned compiler mismatch')
         version = run([compiler, '--version']).decode('utf-8')
-        need(f'revision: {revision}' in version.splitlines() and 'modified: false' in version and
-             'fairyc-language/20' in version and '0.0.0-stage0.88' in version, 'Compiler identity mismatch')
+        sdk = toolchain['sdk']
+        expected = {
+            f"compiler: {toolchain['compiler']['version']}",
+            f"sdk: {sdk['identity']} {sdk['version']}",
+            f"language: {toolchain['language']}",
+            f"runtime: {toolchain['runtimeAbi']}",
+            f"revision: {revision}",
+            'modified: false',
+        }
+        need(expected <= set(version.splitlines()), 'Compiler identity mismatch')
         receipt['compiler'] = dict(sha256=compiler_sha, revision=revision, version=version)
         need(all(b'\r' not in b for b in inputs.values()), 'All feature inputs must retain LF')
         need(sha(inputs['src/abi_handles.fy']) == KERNEL and
