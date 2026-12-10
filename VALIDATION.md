@@ -1765,6 +1765,46 @@ all 64 typed bindings and 81 reviewed layouts.
 | Windows AMD64 C SDK DLL | `86ba663810689a1c00b35cbea6f9958a1dc1547a2dc35c3bacba9d3bd81bb678` |
 | Linux AMD64 C SDK shared library | `671be0d73b7c23147b665d58d34c392dc30a0931b541306a88b22759d397ae30` |
 
+## v0.31.0 scalar project work baseline
+
+The [full-call scalar work verifier](docs/embedding/staged-compile.md#full-call-scalar-work-baseline)
+passed on Windows AMD64 with MSVC 14.52.37025 in development and optimized
+profiles and on Ubuntu 26.04.1 WSL2 AMD64 with GCC 15.2 development and
+Clang 21.1.8 optimized. Each configuration exercised 81 cancellation
+boundaries across scalar project revisions 1–4 and matched the recorded
+per-call work peaks. The maximum v3 and v4 fixtures each took 2,656
+steps to publish. Simulated publication allocation failure and snapshot
+quota rejection both left the previous Program live.
+
+With the same Fairy C v0.31.0 and SDK stage0.89 pin, root and M0 locked
+checks and the two native CLI profiles passed on both hosts.
+`inspect --release --json` reported Brownie C `0.31.0` with the v0.30.0
+schema and capabilities. The optimized Windows `tools/check-cli-contract.py`
+run with the adapter fixture passed on retry after a worker deadline.
+The WSL optimized `experimental build-workspace` passed on retry with
+the existing read-only Clang object cache after the uncached build hit
+the Fairy C driver's 60-second partition deadline. Its
+`tools/verify-linux-cli.py --configured-isolation` checks passed. Both
+optimized CLIs matched 106 v0.30.0 scalar calls exactly, including exit
+status and both output streams. The development CLIs passed the focused
+capability, route and host-reply checks.
+
+The Windows optimized DLL and WSL development shared library passed
+the C SDK builders' native verification. The release verifier compared
+19 legacy CLI calls and all four v0.30.0/current C host/library pairings
+on each OS. The guest returned 77 in every ABI pairing. All installed public
+headers and the 45 Windows and 34 Linux exports matched the baseline.
+The Engine transport review covered 64 bindings and 81 layouts. The
+version changed the private snapshot vector's generated type name
+while the reviewed layout and parameter types stayed equivalent.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `38d3a905556d67edfe587d82f23431d1dcb5eafe52184adb9e9b94ca2f234022` |
+| Linux AMD64 optimized CLI | `5466f2ab5a798ceff1d74b05e89be03eb898a8521de62aca42a7d60dfd431007` |
+| Windows AMD64 optimized C SDK DLL | `0d482ef6507c162a13eda41ff952125cba7140043cdabb66d1c03dd7e9a835a8` |
+| Linux AMD64 development C SDK shared library | `dde1e64ea57fb5a933e8b8a6048b6af1476d2fdd92e635001c9b6a713c67c4c3` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on
