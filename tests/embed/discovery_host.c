@@ -20,6 +20,15 @@ static sdk_symbol find_sdk(sdk_library library, const char *name) { return dlsym
 static int close_sdk(sdk_library library) { return dlclose(library); }
 #endif
 
+enum { guard_byte = 0xa5 };
+
+static int untouched(const void *storage, size_t size) {
+    const unsigned char *bytes = storage;
+    for (size_t i = 0; i < size; ++i)
+        if (bytes[i] != guard_byte) return 0;
+    return 1;
+}
+
 int main(int argc, char **argv) {
     if (argc != 2) return 2;
     sdk_library library = open_sdk(argv[1]);
@@ -32,14 +41,26 @@ int main(int argc, char **argv) {
         uint32_t (BC_CALL *query)(uint32_t, uint32_t, table_type *); \
         _Static_assert(sizeof(query) == sizeof(symbol), "Unexpected ABI pointer layout"); \
         memcpy(&query, &symbol, sizeof(query)); \
-        table_type table = {0}; \
-        const uint32_t size = (uint32_t)sizeof(table); \
-        if (query(requested, size, &table) != BC_OK || \
-            table.struct_size != size || table.revision != (requested) || \
-            query(0, size, &table) == BC_OK || \
-            query(requested, size - 1, &table) == BC_OK) { \
-            fprintf(stderr, "Incompatible SDK feature table: %s\n", #name); \
+        struct { unsigned char before[16]; table_type table; unsigned char after[16]; } output; \
+        const uint32_t size = (uint32_t)sizeof(output.table); \
+        memset(&output, guard_byte, sizeof(output)); \
+        if (query(0, size, &output.table) != BC_ABI_MISMATCH || !untouched(&output, sizeof(output)) || \
+            query(requested, size - 1, &output.table) != BC_ABI_MISMATCH || !untouched(&output, sizeof(output)) || \
+            query(requested, size, NULL) != BC_BAD_ARGUMENT || \
+            query(0, size, NULL) != BC_ABI_MISMATCH || \
+            query(requested, size - 1, NULL) != BC_ABI_MISMATCH) { \
+            fprintf(stderr, "Invalid SDK feature query changed status or output: %s\n", #name); \
             return 4; \
+        } \
+        const uint32_t capacities[] = {size, size + (uint32_t)sizeof(output.after)}; \
+        for (size_t i = 0; i < sizeof(capacities) / sizeof(capacities[0]); ++i) { \
+            memset(&output, guard_byte, sizeof(output)); \
+            if (query(requested, capacities[i], &output.table) != BC_OK || \
+                output.table.struct_size != size || output.table.revision != (requested) || \
+                !untouched(output.before, sizeof(output.before)) || !untouched(output.after, sizeof(output.after))) { \
+                fprintf(stderr, "Incompatible SDK feature table or write outside its bounds: %s\n", #name); \
+                return 4; \
+            } \
         } \
         printf("%s %u\n", #name, (unsigned)(requested)); \
     } \
