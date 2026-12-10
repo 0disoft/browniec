@@ -2075,6 +2075,8 @@ def check_route_preflight(exe, folder):
         (['eval-i32', missing, '2147483647'], 'eval-i32', 'evaluate', None, None, 1, 4096),
         (['eval-i64', missing, str(I64_VECTORS[0]), '--json-v2', '--fuel', '0'],
          'eval-i64', 'evaluate', None, None, 1, 4096),
+        (['eval-i64', *project, '9007199254740993', '--json'],
+         'eval-i64', 'evaluate-project', 'scalar-i64', None, 4, 16384),
         (['eval-i64', missing, str(I64_VECTORS[1]), '--isolated'],
          'eval-i64', f'{platform}-scalar-worker', None, 'legacy', 1, 4096),
         (['test-i32', missing, missing], 'test-i32', 'scalar-test', None, None, 1, 4096),
@@ -2116,6 +2118,10 @@ def check_route_preflight(exe, folder):
         (['eval-i32', missing, '2147483648'], 2, 'invalid_i32', 2),
         (['eval-i64'], 2, 'missing_source', 1),
         (['eval-i64', missing], 2, 'missing_scalar_value', 2),
+        (['eval-i64', '--project'], 2, 'missing_source', 2),
+        (['eval-i64', *project], 2, 'missing_scalar_value', 3),
+        (['eval-i64', *project, 'invalid'], 2, 'invalid_i64', 3),
+        (['eval-i64', *project, '1', '--isolated'], 2, 'invalid_or_conflicting_option', 4),
         (['eval-i64', missing, str(I64_VECTORS[1] + 1)], 2, 'invalid_i64', 2),
         (['eval-i64', missing, 'bad', '--json-v2', '--fuel', '-1'], 2, 'invalid_fuel', 5),
         (['eval-i64', missing, 'bad', '--unknown', '--json'], 2, 'invalid_or_conflicting_option', 3),
@@ -2402,6 +2408,101 @@ def check_scalar_i64(exe, folder):
     print('PASS: eval-i64 exact decimal results and trap locations, test-i64 batch and input limits')
 
 
+def check_scalar_i64_project(exe, folder):
+    root = folder / 'scalar-project'
+    members = root / 'rules'
+    members.mkdir(parents=True)
+    manifest = root / 'rules.json'
+    config = {
+        'schema': 'brownie.project/0.3', 'name': 'scalar-project',
+        'entry': {'module': 'app', 'function': 'chosen'},
+        'sources': [
+            {'module': name, 'path': f'rules/{name}.brc'}
+            for name in ('core', 'app', 'part', 'tail')
+        ],
+        'requires': [],
+    }
+    sources = {
+        'app': b'module app; import part as p; pub fn i64 chosen(i64 x){return local(x);}'
+               b' fn i64 local(i64 x){return p::apply(x);}',
+        'part': b'module part; import core as c; pub fn i64 apply(i64 x){return local(x);}'
+                b' fn i64 local(i64 x){return c::apply(x);}',
+        'core': b'module core; import tail as t; pub fn i64 apply(i64 x){return local(x);}'
+                b' fn i64 local(i64 x){return t::apply(x);}',
+        'tail': b'module tail; pub fn i64 apply(i64 x){return local(x);}'
+                b' fn i64 local(i64 x){return x;}',
+    }
+
+    def write_manifest():
+        manifest.write_text(json.dumps(config), encoding='utf-8')
+
+    def run(value, status=0, *options):
+        result = invoke(exe, ['eval-i64', '--project', manifest, value, *options], status, cwd=folder)
+        assert not result.stderr, result
+        envelope = json.loads(result.stdout)
+        assert envelope['schema'] == 'browniec.scalar-result/v1' and envelope['command'] == 'eval-i64'
+        assert envelope['status'] == ('completed' if status == 0 else 'error'), envelope
+        if status:
+            assert envelope['return_i64'] is None, envelope
+            return envelope['error']
+        assert envelope['return_i64'] == str(value) and envelope['error'] is None, envelope
+
+    write_manifest()
+    for name, source in sources.items():
+        (members / f'{name}.brc').write_bytes(source.ljust(4096, b' '))
+
+    for value, option in ((-(1 << 63), '--json'), ((1 << 63) - 1, '--json-v2'), (9007199254740993, '--json')):
+        run(value, 0, option)
+    text = invoke(exe, ['eval-i64', '--project', manifest, 9007199254740993], 0)
+    assert not text.stdout and text.stderr.rstrip() == b'return_i64=9007199254740993', text
+    assert run(1, 5, '--json', '--fuel', 0)['kind'] == 'fuel'
+
+    tail = members / 'tail.brc'
+    original = sources['tail']
+    overflowing = original.replace(b'return x;', b'return x+1;')
+    tail.write_bytes(overflowing)
+    error = run((1 << 63) - 1, 5, '--json')
+    offset = overflowing.index(b'+')
+    assert error == {'kind': 'overflow', 'location': {
+        'kind': 'source_byte', 'offset': offset, 'path': 'rules/tail.brc', 'source_index': 3,
+        'end_offset': offset + 1, 'line': 1, 'byte_column': offset + 1,
+    }}, error
+
+    tail.write_bytes(original.replace(b'return x;', b'return apply(x);'))
+    error = run(1, 3, '--json')
+    assert error['kind'] == 'type' and error['location']['path'] == 'rules/tail.brc', error
+    tail.write_bytes(original)
+    config['sources'][3]['module'] = 'other'
+    write_manifest()
+    error = run(1, 3, '--json')
+    assert error['kind'] == 'type' and error['location']['path'] == 'rules/tail.brc', error
+    config['sources'][3]['module'] = 'tail'
+    write_manifest()
+    (members / 'app.brc').write_bytes(sources['app'])
+    tail.write_bytes(original.ljust(4097, b' '))
+    assert run(1, 3, '--json')['kind'] == 'compile_limit'
+    tail.write_bytes(original)
+
+    config['entry']['function'] = 'local'
+    write_manifest()
+    assert run(1, 3, '--json')['kind'] == 'type'
+    config['entry']['function'] = 'chosen'
+    config['sources'].append({'module': 'extra', 'path': 'does-not-exist.brc'})
+    write_manifest()
+    error = run(1, 3, '--json')
+    assert error == {'kind': 'compile_limit', 'location': {'kind': 'none'},
+                     'limit': {'kind': 'project_sources', 'maximum': 4, 'actual': 5}}, error
+
+    config['sources'].pop()
+    config['requires'] = ['host.read']
+    write_manifest()
+    assert run(1, 4, '--json')['kind'] == 'unavailable'
+    manifest.unlink()
+    assert run(1, 2, '--json', '--isolated')['kind'] == 'usage'
+    assert run(1, 7, '--json')['kind'] == 'input_io'
+    print('PASS: eval-i64 project named entry, 4 x 4 KiB and 8 calls, limits and source locations')
+
+
 def check_isolated_i64(exe, folder):
     source = folder / 'isolated-i64.brc'
     prefix = b'module main; fn i64 evaluate(i64 x){'
@@ -2452,6 +2553,7 @@ def main():
     if settings.scalar_i64_only:
         with TemporaryDirectory(prefix='browniec-i64-') as temp:
             check_scalar_i64(exe, Path(temp))
+            check_scalar_i64_project(exe, Path(temp))
             check_isolated_i64(exe, Path(temp))
         return
 
@@ -2544,6 +2646,7 @@ def main():
         print('PASS: eval-i32 shipping and i32 boundaries (0), invalid input (2), Fuel exhaustion (5)')
         check_test_i32(exe, Path(temp), identity, shipping)
         check_scalar_i64(exe, Path(temp))
+        check_scalar_i64_project(exe, Path(temp))
         check_isolated_i64(exe, Path(temp))
 
 

@@ -1064,6 +1064,17 @@ pub fn Result<StagedProjectEval,Error> index_staged_scalar_project(ref mut Engin
     let usize deadline=prepared.deadline;
     if(clock::expired(deadline)){return .err(compile_timeout());}
     discard admit_eval_work(e)?;
+    return bind_staged_scalar_project(prepared,snapshot,module_name,function_name);
+}
+
+// The trusted CLI uses the same admission and named binding without an Engine
+// handle. Its compile budget is independent of guest execution Fuel.
+pub fn ProjectPreparation scalar_cli_preparation(){
+    return ProjectPreparation{.scan=modules::project_scan(1024,128,32000000,0,8,0),.checked=0,.deadline=0};
+}
+pub fn Result<StagedProjectEval,Error> bind_staged_scalar_project(ref ProjectPreparation prepared,
+    sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name){
+    let usize deadline=prepared.deadline;
     var modules::Index index=switch(modules::seal_project_scan(snapshot,ref prepared.scan)){
         case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
     };

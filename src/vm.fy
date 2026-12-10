@@ -91,6 +91,14 @@ pub fn Result<i64,errors::Error> eval_i64(ref ir::Program p,i64 argument,usize f
     discard verify_wide_eval(p)?;
     return eval_entry(p,argument,fuel,.none);
 }
+pub fn Result<i64,errors::Error> eval_i64_project(ref ir::Program p,i64 argument,usize fuel,ref mut usize compile_fuel){
+    var verifier::Validation validation=verifier::begin_scalar_validation(p,0,compile_fuel,true)?;
+    while(!verifier::advance_scalar_validation(p,ref mut validation,0,compile_fuel)?){}
+    discard verifier::finish_scalar_validation(p,ref validation,0,compile_fuel)?;
+    var verifier::ScalarGraphWork graph=verifier::scalar_graph_work();
+    while(!verifier::advance_scalar_project_graph(p,ref mut graph,0,compile_fuel)?){}
+    return eval_entry(p,argument,fuel,.none);
+}
 fn Result<usize,errors::Error> verify_wide_eval(ref ir::Program p){
     var usize fuel=compile_budget::unlimited();
     discard verifier::inspect_eval_scalar(p,9,0,ref mut fuel)?;

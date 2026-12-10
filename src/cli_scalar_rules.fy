@@ -4,6 +4,8 @@ import cli_input as input;
 import cli_local_file as files;
 import cli_route_report as report;
 import cli_routes as routes;
+import cli_project as projects;
+import cli_scalar_project as scalar_project;
 import compiler as compiler;
 import errors as errors;
 import fuel as meter;
@@ -55,7 +57,7 @@ fn Result<usize,usize> parse_cases(ref u8[] data,ref mut vm::EvalCase[] cases,bo
 }
 
 struct ArgumentFailure { routes::Rejection reason; usize argument; bool json; }
-struct Evaluation { usize fuel; i64 value; bool isolated; bool json; }
+struct Evaluation { usize fuel; i64 value; bool isolated; bool json; bool project; }
 
 fn ArgumentFailure rejection(routes::Rejection reason,usize argument,bool json){
     return ArgumentFailure{.reason=reason,.argument=argument,.json=json};
@@ -157,12 +159,15 @@ fn i32 run_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel,bool wide)
 
 fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
     if(argc<first+2){return .err(rejection(.MissingSource,1,false));}
-    if(argc<first+3){return .err(rejection(.MissingScalarValue,2,false));}
+    let bool project=projects::selected(first+1);
+    let usize value_arg=first+if(project){3}else{2};
+    if(project && argc<value_arg){return .err(rejection(.MissingSource,2,false));}
+    if(argc<=value_arg){return .err(rejection(.MissingScalarValue,value_arg-first,false));}
     var bool json=false;
     var bool fuel_seen=false;
     var bool isolated=false;
     var usize fuel=meter::cli_default();
-    var usize next=first+3;
+    var usize next=value_arg+1;
     while(next<argc){
         var u8[16] option=[0;16];
         let usize size=switch(process::arg(next,ref mut option)){
@@ -170,7 +175,7 @@ fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
         };
         let ref u8[] name=ref option[..size];
         if(!json && (lexer::equal(name,b"--json") || lexer::equal(name,b"--json-v2"))){json=true;next+=1;}
-        else if(!isolated && lexer::equal(name,b"--isolated")){isolated=true;next+=1;}
+        else if(!project && !isolated && lexer::equal(name,b"--isolated")){isolated=true;next+=1;}
         else if(!fuel_seen && lexer::equal(name,b"--fuel") && next+1<argc){
             fuel=switch(parse_fuel(next+1)){
                 case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,next+1-first,json));}
@@ -178,10 +183,10 @@ fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
             fuel_seen=true;next+=2;
         }else{return .err(rejection(.Flag,next-first,json));}
     }
-    let i64 value=switch(eval_argument(first+2,true)){
-        case .ok(v):{v}case .err(_):{return .err(rejection(.EvalI64Argument,2,json));}
+    let i64 value=switch(eval_argument(value_arg,true)){
+        case .ok(v):{v}case .err(_):{return .err(rejection(.EvalI64Argument,value_arg-first,json));}
     };
-    return .ok(Evaluation{.fuel=fuel,.value=value,.isolated=isolated,.json=json});
+    return .ok(Evaluation{.fuel=fuel,.value=value,.isolated=isolated,.json=json,.project=project});
 }
 
 @effects(console,filesystem)
@@ -193,6 +198,10 @@ pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
             return render::eval_i64_outcome(e.json,0,errors::absent(routes::rejection_kind(e.reason),0));
         }
     };
+    if(selected.project){
+        if(explain){return report::approve_scalar_project(windows);}
+        return scalar_project::run(first+2,selected.value,selected.fuel,selected.json);
+    }
     if(selected.isolated && !routes::scalar_isolation(windows,.EvalI64)){
         if(explain){return report::reject(windows,.PlatformOptions,0);}
         return render::eval_i64_outcome(selected.json,0,errors::absent(11,0));

@@ -137,7 +137,7 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
     };
 }
 
-pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; }
+pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; ScalarI64; }
 pub struct SourceLimits { usize files; usize bytes; }
 
 pub fn ProjectProfile project_profile(bool expanded,bool wide){
@@ -148,17 +148,18 @@ pub fn ref u8[] profile_name(ProjectProfile profile){
         case .Ordinary:{return b"ordinary";}
         case .Expanded:{return b"expanded";}
         case .Trusted16k:{return b"trusted-16k";}
+        case .ScalarI64:{return b"scalar-i64";}
     };
     return b"";
 }
 pub fn SourceLimits project_limits(ProjectProfile profile){
     let usize files=switch(profile){
         case .Ordinary:{snapshots::file_limit()}case .Expanded:{snapshots::expanded_file_limit()}
-        case .Trusted16k:{snapshots::file_limit()}
+        case .Trusted16k:{snapshots::file_limit()} case .ScalarI64:{4}
     };
     let usize bytes=switch(profile){
         case .Ordinary:{snapshots::source_limit()}case .Expanded:{snapshots::source_limit()}
-        case .Trusted16k:{snapshots::wide_limit()}
+        case .Trusted16k:{snapshots::wide_limit()} case .ScalarI64:{snapshots::wide_limit()}
     };
     return SourceLimits{.files=files,.bytes=bytes};
 }

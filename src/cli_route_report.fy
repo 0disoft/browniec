@@ -60,11 +60,11 @@ fn i32 write(ref bytes::Buffer out,i32 status){
     };
 }
 
-fn Result<usize,bytes::BufferError> append_profile(ref mut bytes::Buffer out,ref routes::Request request){
+fn Result<usize,bytes::BufferError> append_profile(ref mut bytes::Buffer out,bool project,routes::ProjectProfile profile){
     discard bytes::append(out,b",\"project_profile\":")?;
-    if(!request.project){return bytes::append(out,b"null");}
+    if(!project){return bytes::append(out,b"null");}
     discard bytes::append(out,b"\"")?;
-    discard bytes::append(out,routes::profile_name(routes::project_profile(request.expanded,request.wide)))?;
+    discard bytes::append(out,routes::profile_name(profile))?;
     return bytes::append(out,b"\"");
 }
 
@@ -75,7 +75,19 @@ pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes:
 
 @effects(console)
 pub fn i32 approve_named(bool windows,ref u8[] command,ref u8[] route,ref routes::Request request){
-    let routes::SourceLimits limits=routes::source_limits(request);
+    return approve_profile(windows,command,route,request,routes::project_profile(request.expanded,request.wide));
+}
+
+@effects(console)
+pub fn i32 approve_scalar_project(bool windows){
+    var routes::Request request=routes::request();
+    request.project=true;
+    return approve_profile(windows,b"eval-i64",b"evaluate-project",ref request,.ScalarI64);
+}
+
+@effects(console)
+fn i32 approve_profile(bool windows,ref u8[] command,ref u8[] route,ref routes::Request request,routes::ProjectProfile profile){
+    let routes::SourceLimits limits=if(request.project){routes::project_limits(profile)}else{routes::source_limits(request)};
     let ref u8[] scope=if(request.project){b"project"}else{b"source"};
     let ref u8[] isolation=routes::isolation_name(if(request.replay_isolation){.ProjectReplay}
         else if(request.common_isolation){.ConfiguredProject}else{.None});
@@ -89,7 +101,7 @@ pub fn i32 approve_named(bool windows,ref u8[] command,ref u8[] route,ref routes
         !bytes::append(ref mut out,scope).is_ok ||
         !bytes::append(ref mut out,b"\",\"isolation_profile\":").is_ok ||
         !append_isolation(ref mut out,isolation,request.isolated).is_ok ||
-        !append_profile(ref mut out,request).is_ok ||
+        !append_profile(ref mut out,request.project,profile).is_ok ||
         !bytes::append(ref mut out,b",\"limits\":{\"source_files\":").is_ok ||
         !bytes::append_usize(ref mut out,limits.files).is_ok ||
         !bytes::append(ref mut out,b",\"total_source_bytes\":").is_ok ||

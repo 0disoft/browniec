@@ -363,6 +363,7 @@ def main():
         contract.check_project_source_limit(exe, folder)
         contract.check_capabilities(exe, folder, linux_configured_isolation=args.configured_isolation)
         contract.check_scalar_i64(exe, folder)
+        contract.check_scalar_i64_project(exe, folder)
         contract.check_isolated_i64(exe, folder)
         source = folder / 'isolated-i64.brc'
         source.write_bytes(b'module main; fn i64 evaluate(i64 x){return x;}')

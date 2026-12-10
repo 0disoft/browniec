@@ -1805,6 +1805,45 @@ while the reviewed layout and parameter types stayed equivalent.
 | Windows AMD64 optimized C SDK DLL | `0d482ef6507c162a13eda41ff952125cba7140043cdabb66d1c03dd7e9a835a8` |
 | Linux AMD64 development C SDK shared library | `dde1e64ea57fb5a933e8b8a6048b6af1476d2fdd92e635001c9b6a713c67c4c3` |
 
+## v0.32.0 named i64 project CLI
+
+The rooted project path and scalar result format passed native checks for
+four 4,096-byte modules and eight guest call frames. The checks covered the
+signed i64 endpoints, integers past JSON's exact numeric range, exhausted
+Fuel, cycle and private-entry rejection, manifest/declaration mismatch,
+a 4,097-byte member, five sources, denied requirements and isolation flags,
+and an overflow with a member-local source position. Route preflight used
+a missing manifest to check argument handling without source acquisition.
+
+Root and M0 `fairyc check --locked` passed on Windows AMD64 and Ubuntu
+26.04.1 WSL2 AMD64 with glibc 2.43. The compiler and SDK pins remain Fairy C
+v0.31.0 and SDK stage0.89. Both CLI profiles built on each host. Windows
+`tools/check-cli-contract.py` with the adapter fixture passed on the
+optimized executable after a retry for a transient project input I/O
+failure. The Windows development executable passed `--scalar-i64-only`.
+Its full suite hit a stack overflow in the existing configured host
+project check. The same command also returned `0xC00000FD` on the v0.31.0
+development binary and passed on the v0.32.0 release binary.
+`tools/verify-linux-cli.py --configured-isolation` passed on both Clang
+21.1.8 profiles. Both optimized CLIs matched 106 prior scalar invocations,
+with the new help line checked separately.
+
+`tools/build-embed-preview.py --profile optimized` and
+`tools/build-linux-c-sdk.py --profile development --cc gcc` passed their
+native tests on Windows and WSL respectively. All installed public headers
+and named exports matched v0.31.0 (45 Windows and 34 Linux). On each OS,
+four old/new C host and library pairings returned 77 and the installed
+scalar tables, including project revision 4, passed. The Engine transport
+review checked 64 bindings and 81 layouts. The private declarations and
+snapshot vector changes are generated identifier updates.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `84cd579a8468a3eb9efba103be5e71e96ccbc6573c27a76f47d988a9159a76ca` |
+| Linux AMD64 optimized CLI | `a22ea8be35c08a601913708cec86f59146eaf023200dd5ac15de29e7d7272f62` |
+| Windows AMD64 optimized C SDK DLL | `82051b11209ad0a942a80ac3ed8a108a83570fd8381cb6b439edd6be4b6814c5` |
+| Linux AMD64 development C SDK shared library | `9517384d4e94437a6bb8b784cf4b24cfd775c428627cc99d2cc8aef5fe08ed2b` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on

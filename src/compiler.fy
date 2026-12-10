@@ -4988,6 +4988,11 @@ pub fn Result<EvalBody,errors::Error> begin_eval_body(ref u8[] source,ref mut ir
 
 pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::Index index,usize selected,
     ref mut ir::Program p,usize deadline,ref mut usize fuel){
+    return begin_indexed_scalar_body(index,selected,p,deadline,fuel,1);
+}
+
+pub fn Result<EvalBody,errors::Error> begin_indexed_scalar_body(ref module_index::Index index,usize selected,
+    ref mut ir::Program p,usize deadline,ref mut usize fuel,u8 tag){
     var module_source::State work=module_source::begin(false);
     switch(module_source::finish_metered(index,ref mut work,deadline,fuel)){
         case .ok(_):{}case .err(e):{return .err(e.code);}
@@ -4995,7 +5000,7 @@ pub fn Result<EvalBody,errors::Error> begin_indexed_eval_body(ref module_index::
     let ref u8[] source=collecting::source(index);
     let functions::Table signatures=signature_scan::scan_indexed_metered(source,ref work.context.result.context,
         index,selected,false,false,deadline,fuel)?;
-    return finish_indexed_eval_body(signatures,p,1);
+    return finish_indexed_eval_body(signatures,p,tag);
 }
 
 fn Result<EvalBody,errors::Error> finish_indexed_eval_body(functions::Table signatures,ref mut ir::Program p,u8 tag){

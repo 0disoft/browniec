@@ -18,6 +18,7 @@
 | browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows and Linux AMD64, trusted source, one compile and verification per batch |
 | browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Local or opt-in isolated worker on Windows and Linux AMD64 |
+| browniec eval-i64 --project FILE N | Evaluate the named pure i64 entry in a project | Trusted local execution on Windows and Linux AMD64 |
 | browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Windows and Linux AMD64, trusted local batch |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
@@ -224,6 +225,28 @@ conditional. It admits no imports or host calls.
   starts a fresh local invocation for each row, and stops at the first trap
   or mismatch. A mismatch returns 1 and identifies the row, expected value and
   actual value. Input is checked before reading the source file.
+
+### Evaluate an i64 project
+
+Use `browniec eval-i64 --project FILE N [--fuel N] [--json|--json-v2]`.
+`FILE` is a `brownie.project/0.3` manifest. Its `entry` names a public
+`i64(i64)` function. Source member paths are relative to the manifest and
+are read through the rooted project loader. Leave `requires` empty.
+
+The staged C SDK v4 scalar profile bounds the project to four source files of
+4,096 bytes each (16,384 total). Each module has one public function and may
+have one private helper. Each function uses one i64 argument and returns i64.
+One import per module, bounded scalar locals, checked arithmetic, a terminal
+conditional and tail-position source returns that call a helper are admitted.
+The call graph must be acyclic and can span up to eight guest frames.
+
+The JSON and text result formats are shared with single-file evaluation.
+Source locations on project errors include the member's relative path and
+file-local byte offset. Compilation uses its own bounded work budget.
+`--fuel` controls guest execution. The project command is for trusted local
+source and rejects `--isolated`. Use
+`browniec inspect --route -- eval-i64 --project FILE N` to check the route and
+its source limits without opening files.
 
 The 64-bit commands use the ordinary Fuel default and ceiling. Batch
 admission also applies the existing total Fuel ceiling across all rows.

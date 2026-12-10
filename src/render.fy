@@ -193,7 +193,8 @@ pub fn i32 selected_outcome(Format format, bool run, bool failed, i64 value, err
 pub fn i32 eval_outcome(Format format,bool failed,i64 value,errors::Error error){
     return command_outcome(format,true,true,failed,value,error,0,no_positions());
 }
-fn Result<bytes::Buffer,bytes::BufferError> encode_i64_outcome(i64 value,errors::Error error){
+fn Result<bytes::Buffer,bytes::BufferError> encode_i64_outcome(i64 value,errors::Error error,
+    ref u8[] path,sources::Span span,sources::Position position){
     var bytes::Buffer output=bytes::with_capacity(256)?;
     discard bytes::append(ref mut output,b"{\"schema\":\"browniec.scalar-result/v1\",\"command\":\"eval-i64\",")?;
     if(error.kind==0){
@@ -203,8 +204,14 @@ fn Result<bytes::Buffer,bytes::BufferError> encode_i64_outcome(i64 value,errors:
     }else{
         discard bytes::append(ref mut output,b"\"status\":\"error\",\"return_i64\":null,\"error\":{\"kind\":\"")?;
         discard bytes::append(ref mut output,text::as_bytes(kind(error.kind)))?;
-        let sources::Span span=sources::Span{.source=0,.start=0,.end=0};
-        discard encode_location(ref mut output,.JsonV2,error,b"",span,no_positions().primary)?;
+        discard encode_location(ref mut output,.JsonV2,error,path,span,position)?;
+        if(errors::has_project_sources_limit(error)){
+            discard bytes::append(ref mut output,b",\"limit\":{\"kind\":\"project_sources\",\"maximum\":")?;
+            discard bytes::append_usize(ref mut output,error.expected as usize)?;
+            discard bytes::append(ref mut output,b",\"actual\":")?;
+            discard bytes::append_usize(ref mut output,error.actual as usize)?;
+            discard bytes::append(ref mut output,b"}")?;
+        }
         discard bytes::append(ref mut output,b"}}\n")?;
     }
     return .ok(output);
@@ -213,7 +220,7 @@ fn Result<bytes::Buffer,bytes::BufferError> encode_i64_outcome(i64 value,errors:
 @effects(console)
 pub fn i32 eval_i64_outcome(bool json,i64 value,errors::Error error){
     if(json){
-        let bytes::Buffer output=switch(encode_i64_outcome(value,error)){
+        let bytes::Buffer output=switch(encode_i64_outcome(value,error,b"",sources::no_source(),no_positions().primary)){
             case .ok(v):{v}case .err(_):{return 7;}
         };
         return write_result(ref output,if(error.kind==0){0}else{exit_code(error.kind)});
@@ -221,6 +228,23 @@ pub fn i32 eval_i64_outcome(bool json,i64 value,errors::Error error){
     if(error.kind!=0){return eval_outcome(.Text,true,0,error);}
     return if(io::write_stderr("return_i64=").is_ok && io::write_stderr_i64(value).is_ok &&
         io::write_stderr("\n").is_ok){0}else{7};
+}
+
+@effects(console)
+pub fn i32 eval_i64_project_failure(bool json,errors::Error error,ref sources::Snapshot snapshot,sources::Span span){
+    if(span.source==sources::no_source().source){return eval_i64_outcome(json,0,error);}
+    if(!json){return project_failure(.Text,true,error,snapshot,span,0);}
+    let errors::Error absent=errors::absent(error.kind,0);
+    let sources::Position position=switch(project_position(snapshot,span)){
+        case .ok(v):{v}case .err(_):{return eval_i64_outcome(json,0,absent);}
+    };
+    let ref u8[] path=switch(sources::name(snapshot,span.source)){
+        case .ok(v):{v}case .err(_):{return eval_i64_outcome(json,0,absent);}
+    };
+    let bytes::Buffer output=switch(encode_i64_outcome(0,errors::make(error.kind,span.start),path,span,position)){
+        case .ok(v):{v}case .err(_):{return 7;}
+    };
+    return write_result(ref output,exit_code(error.kind));
 }
 
 @effects(console)

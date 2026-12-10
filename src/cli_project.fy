@@ -53,6 +53,7 @@ fn Check project_error(errors::Error code,sources::Span at){
     }
     return Check{.error=code,.at=at,.profile=0};
 }
+pub fn ref manifest::Project metadata(ref ProjectInput project){return ref project.metadata;}
 pub fn ref sources::Snapshot snapshot(ref ProjectInput project){return ref project.snapshot;}
 pub fn usize retained_buffer_bytes(ref ProjectInput project){
     return manifest::string_capacity(ref project.metadata)+sources::wide_capacity(ref project.snapshot);
