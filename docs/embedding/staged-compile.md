@@ -362,6 +362,14 @@ unit. The report excludes compiler-generated copies, OS and allocator
 latency, and registry contention. The quota checks run outside the
 measured calls.
 
+In v0.37.0, revisions 3 and 4 keep the verified borrow sites in the
+validation cursor through the final publication call. The retained Program
+still owns its immutable snapshot. A four-file, eight-function instrumented
+build measured 29,368 bridge-copied bytes across the successful steps after
+`begin`, down from 29,632, and 26,104 bytes for the native compile control
+allocation, down from 26,368. The 72-byte handoff of the owner of the heap
+index, selected entry and deadline still occurs at entry preparation.
+
 ## Byte-input projects with staged output
 
 From Brownie C v0.34.0, the Windows and Linux AMD64 C SDKs expose the optional

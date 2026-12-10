@@ -465,23 +465,23 @@ fn i32 main(){
                                                 index,ref unit,ref mut work,deadline,ref mut fuel);
                                             unsafe{bc_embed_binding(62)};discard engine::finish_staged_scalar_validation(
                                                 index,ref unit,ref work,deadline,ref mut fuel);
+                                            unsafe{bc_embed_binding(63)};
+                                            switch(engine::begin_staged_eval_storage(ref owner,index,selected,deadline)){
+                                                case .ok(storage):{
+                                                    var value_programs::EvalStorageWork placement=storage;
+                                                    unsafe{bc_embed_binding(64)};discard engine::advance_staged_eval_storage(
+                                                        index,ref unit,ref mut placement,deadline,ref mut fuel);
+                                                    unsafe{bc_embed_binding(65)};discard engine::seal_staged_eval_project(
+                                                        ref mut owner,index,selected,ref unit,ref work,ref placement,deadline,ref mut fuel);
+                                                }
+                                                case .err(_):{}
+                                            };
                                         }
                                         case .err(_):{}
                                     };
                                     unsafe{bc_embed_binding(44)};
                                     switch(engine::verify_staged_scalar_project(ref owner,index,ref unit,deadline,ref mut fuel)){
                                         case .ok(proof):{
-                                            unsafe{bc_embed_binding(63)};
-                                            switch(engine::begin_staged_eval_storage(ref owner,index,selected,deadline)){
-                                                case .ok(storage):{
-                                                    var value_programs::EvalStorageWork work=storage;
-                                                    unsafe{bc_embed_binding(64)};discard engine::advance_staged_eval_storage(
-                                                        index,ref unit,ref mut work,deadline,ref mut fuel);
-                                                    unsafe{bc_embed_binding(65)};discard engine::seal_staged_eval_project(
-                                                        ref mut owner,index,selected,ref unit,proof,ref work,deadline,ref mut fuel);
-                                                }
-                                                case .err(_):{}
-                                            };
                                             unsafe{bc_embed_binding(45)};discard engine::publish_staged_scalar_project(ref mut owner,
                                                 index,selected,ref unit,proof,deadline,ref mut fuel);
                                         }

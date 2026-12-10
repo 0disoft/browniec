@@ -7,7 +7,7 @@
 typedef struct scalar_work_observation {
     uint64_t checked_rows, source_rows, saved_rows;
     uint64_t source_bytes, source_name_bytes, entry_name_bytes, snapshot_bridge_bytes;
-    uint64_t native_requests, native_requested_bytes, native_releases, compile_fuel;
+    uint64_t native_requests, native_requested_bytes, native_releases, compile_fuel, published_ir;
 } scalar_work_observation;
 
 void bc_scalar_work_observe(scalar_work_observation *work);

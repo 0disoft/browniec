@@ -5,8 +5,8 @@ enum {WORK_BEGIN = 0, WORK_CANCEL = 15, WORK_PHASES = 16, WORK_STEPS = 12000,
       WORK_FILES = 4, WORK_FILE_BYTES = 4096, WORK_CONTROL = 1048576};
 
 typedef struct work_peak {
-    unsigned calls;
-    uint64_t bytes, copies, clears, fuel;
+    unsigned calls, copying_steps;
+    uint64_t bytes, copies, clears, fuel, total_fuel, published_ir;
     uint64_t requests, releases, native_bytes, native_requests, native_releases;
     uint32_t metadata, reads, prep_copies;
 } work_peak;
@@ -14,6 +14,9 @@ typedef struct work_peak {
 static void record_work(work_peak *peak, const bc_compile_step_work *work,
                         const scalar_work_observation *native) {
     ++peak->calls;
+    peak->copying_steps += work->bridge_copied_bytes != 0;
+    peak->total_fuel += native->compile_fuel;
+    if (native->published_ir) peak->published_ir = native->published_ir;
 #define MAXIMUM(member, value) do { if (peak->member < (value)) peak->member = (value); } while (0)
     MAXIMUM(bytes, work->heap_requested_bytes);
     MAXIMUM(copies, work->bridge_copied_bytes + native->snapshot_bridge_bytes + native->entry_name_bytes);
@@ -191,12 +194,14 @@ static void scalar_work_profile(const bc_scalar_project_compile_session_api *api
     const size_t empty_budget = available_control(engine);
     work_peak peaks[WORK_PHASES] = {0};
     unsigned first[WORK_PHASES] = {0}, last[WORK_PHASES] = {0}, terminal = 0;
+    uint64_t total_bridge = 0, guest_fuel;
 
     uint64_t token = work_begin(api, engine, rows, scope_id, function_id, &peaks[WORK_BEGIN]);
     files[0][0] = 0;
     names[0][0] = scope[0] = function[0] = '?';
     for (unsigned calls = 1; calls <= WORK_STEPS; ++calls) {
         assert(work_step(api, engine, token, &progress, &work, peaks) == BC_OK);
+        total_bridge += work.bridge_copied_bytes;
         if (progress.kind == BC_COMPILE_READY) {
             assert(work.phase == BC_COMPILE_PUBLISH && progress.program);
             terminal = calls;
@@ -208,6 +213,12 @@ static void scalar_work_profile(const bc_scalar_project_compile_session_api *api
         last[work.phase] = calls;
     }
     assert(terminal && peaks[BC_COMPILE_BODY].fuel && peaks[BC_COMPILE_VERIFY].fuel);
+    assert(peaks[BC_COMPILE_VERIFY].copying_steps == 1);
+    uint64_t total_fuel = 0;
+    for (unsigned phase = 1; phase < WORK_CANCEL; ++phase) total_fuel += peaks[phase].total_fuel;
+    const uint64_t ir = peaks[BC_COMPILE_PUBLISH].published_ir;
+    const uint64_t control = peaks[BC_PROJECT_COMPILE_ENTRY].native_bytes;
+    assert(ir && control);
     if (api->revision >= 2)
         assert(peaks[BC_SCALAR_PROJECT_COMPILE_CONTEXT].fuel && peaks[BC_SCALAR_PROJECT_COMPILE_SIGNATURES].fuel);
     files[0][0] = 'm';
@@ -303,14 +314,19 @@ static void scalar_work_profile(const bc_scalar_project_compile_session_api *api
             if (event.kind != BC_YIELD) break;
         }
         assert(event.kind == BC_DONE && event.return_i64 == 77);
+        guest_fuel = event.fuel_used;
     } else {
         assert(entry->instance_create(engine, program, 69, run, &instance, &diagnostic) == BC_OK);
         const bc_event event = drive(instance);
         assert(event.kind == BC_DONE && event.return_i32 == 77);
+        guest_fuel = event.fuel_used;
     }
     assert(bc_instance_destroy(instance) == BC_OK && bc_program_release(engine, program) == BC_OK);
     assert(available_control(engine) == empty_budget && bc_engine_destroy(engine) == BC_OK);
     for (unsigned phase = 0; phase < WORK_PHASES; ++phase) print_work(api->revision, phase, &peaks[phase]);
+    printf("summary v%u bridge=%" PRIu64 " control=%" PRIu64 " ir=%016" PRIx64
+           " compile_fuel=%" PRIu64 " guest_fuel=%" PRIu64 "\n",
+           api->revision, total_bridge, control, ir, total_fuel, guest_fuel);
     printf("PASS scalar work v%u: %u steps, %u cancellation boundaries, begin and publication rollback\n",
            api->revision, terminal, checkpoints + 1);
 }

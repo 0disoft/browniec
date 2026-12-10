@@ -1202,10 +1202,10 @@ pub fn Result<bool,Error> advance_staged_scalar_validation(ref modules::Index in
     };
 }
 
-pub fn Result<value_programs::EvalProof,Error> finish_staged_scalar_validation(ref modules::Index index,
+pub fn Result<usize,Error> finish_staged_scalar_validation(ref modules::Index index,
     ref value_ir::Program unit,ref verifier::Validation work,usize deadline,ref mut usize fuel){
     return switch(verifier::finish_scalar_validation(ref unit.body,work,deadline,fuel)){
-        case .ok(loans):{.ok(value_programs::EvalProof{.loans=loans})}
+        case .ok(count):{.ok(count)}
         case .err(reason):{.err(project_eval_error(index,reason))}
     };
 }
@@ -1244,13 +1244,14 @@ pub fn Result<bool,Error> advance_staged_eval_storage(ref modules::Index index,r
 }
 
 pub fn Result<usize,Error> seal_staged_eval_project(ref mut Engine e,ref modules::Index index,usize selected,
-    ref value_ir::Program unit,value_programs::EvalProof proof,ref value_programs::EvalStorageWork work,
+    ref value_ir::Program unit,ref verifier::Validation verified,ref value_programs::EvalStorageWork work,
     usize deadline,ref mut usize fuel){
     let EntryBinding entry=bind_staged_eval(index,selected)?;
     // Other handles can be used between steps. Revalidate the live quota
     // before allocating the immutable snapshot and publishing its handle.
     let usize publication=preflight_value_publication(e,deadline)?;
-    let value_programs::Program retained=switch(value_programs::seal_staged_eval(unit,proof,work,deadline,publication,fuel)){
+    let value_programs::Program retained=switch(value_programs::seal_staged_eval(
+        unit,ref verified.loans,work,deadline,publication,fuel)){
         case .ok(v):{v}case .err(reason):{return .err(project_eval_error(index,reason.code));}
     };
     return publish_values(e,retained,deadline,entry);

@@ -432,7 +432,8 @@ fn Result<reborrows::Sites,errors::Error> validate_values_metered(ref ir::Progra
     while(state.next<p.function_count){
         discard validate_next_function(p,ref mut state,static_sites,value_sites,allow_reborrow_calls,place_kind,host_profile,deadline,fuel)?;
     }
-    return finish_validation(p,ref state,deadline,fuel);
+    discard finish_validation(p,ref state,deadline,fuel)?;
+    return .ok(state.loans);
 }
 
 pub struct Validation {
@@ -513,7 +514,7 @@ fn Result<usize,errors::Error> validate_next_function(ref ir::Program p,ref mut 
     return .ok(state.next);
 }
 
-fn Result<reborrows::Sites,errors::Error> finish_validation(ref ir::Program p,ref Validation state,
+fn Result<usize,errors::Error> finish_validation(ref ir::Program p,ref Validation state,
     usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard budget::prepay(fuel,0)?;
@@ -525,7 +526,7 @@ fn Result<reborrows::Sites,errors::Error> finish_validation(ref ir::Program p,re
         call += 1;
     }
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    return .ok(state.loans);
+    return .ok(0);
 }
 
 // Analysis only: full typed-value/Dead CFG plus the canonical scalar, ordinary
@@ -678,11 +679,10 @@ pub fn Result<bool,errors::Error> advance_scalar_validation(ref ir::Program p,re
     return .ok(false);
 }
 
-pub fn Result<reborrows::Sites,errors::Error> finish_scalar_validation(ref ir::Program p,ref Validation state,
+pub fn Result<usize,errors::Error> finish_scalar_validation(ref ir::Program p,ref Validation state,
     usize deadline,ref mut usize fuel){
-    let reborrows::Sites loans=finish_validation(p,state,deadline,fuel)?;
-    discard executable_calls_until(p,ref loans,deadline)?;
-    return .ok(loans);
+    discard finish_validation(p,state,deadline,fuel)?;
+    return executable_calls_until(p,ref state.loans,deadline);
 }
 
 // The ordinary scalar proof runs first; its checked offsets and call targets

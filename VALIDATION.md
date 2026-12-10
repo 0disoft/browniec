@@ -2001,6 +2001,47 @@ adapter contract suite and both public SDK suites passed on v0.35.0.
 | Linux AMD64 development C SDK shared library | `ce1c80bab3a097fd88e4c79bc88287e71d10089a43c35cdb2c35a99828ac0eea` |
 | Linux AMD64 optimized C SDK shared library | `4a17dc61cdf6184876f4b7803cefe4cea045642d5f31fe750061b711f5353d9f` |
 
+## v0.37.0 scalar project proof publication
+
+The instrumented Windows AMD64 MSVC comparison against v0.36.0 ran the
+same four-file, 16 KiB fixture through every scalar project API revision.
+Bridge totals cover successful steps after `begin`. Control bytes are the
+native continuation allocation at entry preparation.
+
+| API revision | Bridge bytes before / after | Control bytes before / after | Metered compile Fuel | Guest Fuel |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 23,544 / 23,544 | 23,568 / 23,568 | 206,545 | 29 |
+| 2 | 26,944 / 26,944 | 23,576 / 23,576 | 7,874,257 | 29 |
+| 3, 4 (each) | 29,632 / 29,368 | 26,368 / 26,104 | 10,823,496 | 41 |
+
+The scalar IR fingerprint matched for each revision, and each guest returned
+77. Revisions 3 and 4 still needed 2,656 steps. They passed 23 cancellation
+checkpoints each, including exact quota restoration, and passed the injected
+allocation failure at publication with the old Program still runnable.
+The public host tests covered source locations, types, call graph failures
+and traps. The probe counts copy bytes reported by the bridge and samples
+Fuel after cursor initialization. It does not measure compiler-generated
+copies or elapsed-time changes.
+
+The pinned Fairy C v0.31.0 and SDK stage0.89 verified the root and M0 locks
+and built the development and optimized CLI on Windows and Ubuntu 26.04.1
+WSL2 AMD64 (Clang 21.1.8, glibc 2.43). The first Linux optimized build hit
+the shared 60-second partition deadline. The same compiler completed on
+retry with the isolated object cache. Both optimized CLIs matched 108
+v0.36.0 commands exactly in exit code, stdout and stderr. Both Linux CLI
+profiles passed `tools/verify-linux-cli.py --configured-isolation`. The
+Windows optimized CLI passed `tools/check-cli-contract.py` with the
+adapter fixture on retry after one `input_io` result during a project
+input check. The development CLI passed the `--scalar-i64-only` subset.
+
+The native C SDK tests passed in both Windows MSVC profiles and the Linux
+GCC 15.2 development and Clang 21.1.8 optimized profiles.
+The C SDK compatibility gate checked the installed headers and full export
+inventories (47 Windows exports and 36 versioned Linux exports). All four
+previous/current host and library pairings on each OS returned 77. The old
+and current hosts were compiled and linked separately. Installed i64 entry
+and scalar project v3 and v4 tests passed.
+
 ## v0.36.0 isolated project adapter registrations
 
 The Windows MSVC optimized and Ubuntu 26.04.1 WSL2 AMD64 Clang 21.1.8

@@ -346,12 +346,12 @@ uint32_t BC_CALL bc_get_scalar_compile_session_api_v1(uint32_t revision,uint32_t
 
 typedef __typeof__(P42((bc_engine *)NULL,NULL,((preview_preparation *)NULL)->snapshot,NULL,0,NULL,0).p_0)
     staged_project_eval;
+typedef __typeof__(P44((const bc_engine *)NULL,NULL,NULL,0,NULL).p_0) staged_project_proof;
 
 typedef struct preview_scalar_project {
     staged_project_eval candidate;
     __typeof__(P48()) unit;
     __typeof__(P47((const staged_project_eval *)NULL,NULL,NULL).p_0) body;
-    __typeof__(P39((const bc_engine *)NULL,NULL,0,0,NULL).p_0) proof;
     size_t charge, fuel;
     uint32_t phase;
 } preview_scalar_project;
@@ -361,18 +361,33 @@ typedef struct preview_scalar_project_metadata {
     __typeof__(P51(0,false)) signatures;
 } preview_scalar_project_metadata;
 
-typedef struct preview_scalar_project_v2 {
+typedef struct preview_scalar_project_v1 {
+    preview_scalar_project base;
+    staged_project_proof proof;
+} preview_scalar_project_v1;
+
+typedef struct preview_scalar_project_metered {
     preview_scalar_project base;
     preview_scalar_project_metadata *metadata;
+} preview_scalar_project_metered;
+
+typedef struct preview_scalar_project_v2 {
+    preview_scalar_project_metered base;
+    staged_project_proof proof;
 } preview_scalar_project_v2;
 
 typedef struct preview_scalar_project_v3 {
-    preview_scalar_project_v2 base;
+    preview_scalar_project_metered base;
     __typeof__(P58()) graph;
     __typeof__(P60(NULL,NULL,NULL,0,NULL,false).p_0) cfg;
     __typeof__(P63(NULL,NULL,0,0).p_0) storage;
     uint8_t verify_stage, storage_stage;
 } preview_scalar_project_v3;
+
+static staged_project_proof *legacy_project_proof(preview_scalar_project *pending,unsigned revision){
+    return revision==1?&((preview_scalar_project_v1 *)pending)->proof:
+        &((preview_scalar_project_v2 *)pending)->proof;
+}
 
 static uint32_t BC_CALL scalar_project_begin(bc_handle engine,const bc_source *rows,uint32_t count,
     bc_slice module,bc_slice function,uint64_t *token,bc_diagnostic *diagnostic){
@@ -410,7 +425,7 @@ static void discard_scalar_project(preview_engine *owner){
     }else{
         preview_scalar_project *work=owner->staged_scalar_project;
         if(metered_scalar_project(owner->staged_mode)){
-            preview_scalar_project_v2 *measured=(preview_scalar_project_v2 *)work;
+            preview_scalar_project_metered *measured=(preview_scalar_project_metered *)work;
             if(measured->metadata){free_control(owner,measured->metadata,sizeof(*measured->metadata));}
         }
         P46(work->candidate);
@@ -474,7 +489,7 @@ static uint32_t prepare_scalar_project(preview_engine *owner,bc_compile_step_wor
     }
     uint32_t status;
     const size_t control_bytes=helpers?sizeof(preview_scalar_project_v3):
-        metered?sizeof(preview_scalar_project_v2):sizeof(preview_scalar_project);
+        metered?sizeof(preview_scalar_project_v2):sizeof(preview_scalar_project_v1);
     preview_scalar_project *next=allocate_control(owner,control_bytes,false,&status);
     if(!next){return status;}
     /* The called Fairy function consumes the snapshot even on failure. Its
@@ -496,7 +511,7 @@ static uint32_t prepare_scalar_project(preview_engine *owner,bc_compile_step_wor
     next->phase=BC_COMPILE_INITIALIZE;
     owner->staged_scalar_project=next;
     if(metered){
-        preview_scalar_project_v2 *measured=(preview_scalar_project_v2 *)next;
+        preview_scalar_project_metered *measured=(preview_scalar_project_metered *)next;
         measured->metadata=NULL;
         if(helpers){
             preview_scalar_project_v3 *next_v3=(preview_scalar_project_v3 *)next;
@@ -525,7 +540,7 @@ static uint32_t initialize_scalar_project(preview_scalar_project *pending,bc_com
 
 static uint32_t advance_metered_scalar_preparation(preview_engine *owner,bc_compile_step_work *work,
     staged_scalar_error *failure){
-    preview_scalar_project_v2 *measured=(preview_scalar_project_v2 *)owner->staged_scalar_project;
+    preview_scalar_project_metered *measured=(preview_scalar_project_metered *)owner->staged_scalar_project;
     preview_scalar_project *pending=&measured->base;
     staged_project_eval *candidate=&pending->candidate;
     preview_scalar_project_metadata *metadata=measured->metadata;
@@ -603,8 +618,6 @@ static uint32_t verify_scalar_project_v3(preview_engine *owner,preview_scalar_pr
             const __typeof__(P62(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel)) finish=
                 P62(&candidate->f_0,&pending->unit,&work->cfg,deadline,fuel);
             if(finish.tag!=FY_RESULT_OK){*failure=finish.p_1;break;}
-            pending->proof=finish.p_0;
-            report->bridge_copied_bytes+=sizeof(pending->proof);
             work->verify_stage=3;
             return BC_OK;
         }
@@ -638,9 +651,11 @@ static uint32_t publish_scalar_project_v3(preview_engine *owner,preview_scalar_p
         if(batch.tag!=FY_RESULT_OK){*failure=batch.p_1;return preview_status(failure->f_0);}
         if(batch.p_0){state->storage_stage=2;}
     }else{
-        const __typeof__(P65(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,
+        /* Validation stays owned by this candidate through graph checking,
+           storage preparation, and the one final snapshot publication. */
+        const __typeof__(P65(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,&state->cfg,
             &state->storage,deadline,fuel)) sealed=P65(&owner->engine,&candidate->f_0,candidate->f_1,
-                &pending->unit,pending->proof,&state->storage,deadline,fuel);
+                &pending->unit,&state->cfg,&state->storage,deadline,fuel);
         if(sealed.tag!=FY_RESULT_OK){*failure=sealed.p_1;return preview_status(failure->f_0);}
         *published=sealed.p_0;
         if(!*published){preview_invariant();}
@@ -657,6 +672,7 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
     staged_project_eval *candidate=&pending->candidate;
     const uintptr_t deadline=candidate->f_2;
     uintptr_t *fuel=&pending->fuel;
+    const unsigned revision=scalar_project_revision(owner->staged_mode);
     work->phase=pending->phase;
     if(metered_scalar_project(owner->staged_mode) && (work->phase==BC_COMPILE_INITIALIZE ||
         work->phase==BC_SCALAR_PROJECT_COMPILE_CONTEXT || work->phase==BC_SCALAR_PROJECT_COMPILE_SIGNATURES)){
@@ -664,7 +680,7 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
     }
     if(work->phase==BC_COMPILE_INITIALIZE){return initialize_scalar_project(pending,work,failure);}
     if(work->phase==BC_COMPILE_BODY){
-        const bool helpers=scalar_project_revision(owner->staged_mode)>=3;
+        const bool helpers=revision>=3;
         __typeof__(P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel,helpers)) advanced=
             P43(&candidate->f_0,&pending->unit.f_0,&pending->body,deadline,fuel,helpers);
         if(advanced.tag!=FY_RESULT_OK){*failure=advanced.p_1;}
@@ -673,24 +689,26 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
             return BC_OK;
         }
     }else if(work->phase==BC_COMPILE_VERIFY){
-        if(scalar_project_revision(owner->staged_mode)>=3){
+        if(revision>=3){
             return verify_scalar_project_v3(owner,(preview_scalar_project_v3 *)pending,work,failure);
         }
         const __typeof__(P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel)) verified=
             P44(&owner->engine,&candidate->f_0,&pending->unit,deadline,fuel);
         if(verified.tag!=FY_RESULT_OK){*failure=verified.p_1;}
         else{
-            pending->proof=verified.p_0;
-            work->bridge_copied_bytes+=sizeof(pending->proof);
+            staged_project_proof *proof=legacy_project_proof(pending,revision);
+            *proof=verified.p_0;
+            work->bridge_copied_bytes+=sizeof(*proof);
             pending->phase=BC_COMPILE_PUBLISH;
             return BC_OK;
         }
     }else{
-        if(scalar_project_revision(owner->staged_mode)>=3){
+        if(revision>=3){
             return publish_scalar_project_v3(owner,(preview_scalar_project_v3 *)pending,work,published,failure);
         }
-        __typeof__(P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel)) sealed=
-            P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,pending->proof,deadline,fuel);
+        const staged_project_proof *proof=legacy_project_proof(pending,revision);
+        __typeof__(P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,*proof,deadline,fuel)) sealed=
+            P45(&owner->engine,&candidate->f_0,candidate->f_1,&pending->unit,*proof,deadline,fuel);
         if(sealed.tag!=FY_RESULT_OK){*failure=sealed.p_1;}
         else{
             *published=sealed.p_0;
@@ -700,6 +718,26 @@ static uint32_t advance_scalar_project(preview_engine *owner,bc_compile_step_wor
     }
     return preview_status(failure->f_0);
 }
+
+#ifdef BC_SCALAR_WORK_PROBE
+/* Fingerprint the logical scalar IR just before dropping compiler state. */
+static uint64_t scalar_project_ir_fingerprint(const preview_scalar_project *pending){
+    __typeof__(pending->unit.f_0) *ir=&pending->unit.f_0;
+    if(ir->f_19.f_1 || ir->f_20.f_3){preview_invariant();}
+    uint64_t hash=UINT64_C(14695981039346656037);
+    /* Hash fields individually so native struct padding cannot affect the comparison. */
+#define MIX(field) do{ \
+    const unsigned char *bytes=(const unsigned char *)&ir->field; \
+    for(size_t i=0;i<sizeof(ir->field);++i){hash=(hash ^ bytes[i])*UINT64_C(1099511628211);} \
+}while(0)
+    MIX(f_0); MIX(f_1); MIX(f_2); MIX(f_3); MIX(f_4); MIX(f_5); MIX(f_6); MIX(f_7);
+    MIX(f_8); MIX(f_9); MIX(f_10); MIX(f_11); MIX(f_12); MIX(f_13); MIX(f_14); MIX(f_15);
+    MIX(f_16); MIX(f_17); MIX(f_18); MIX(f_21); MIX(f_22); MIX(f_23); MIX(f_24); MIX(f_25);
+    MIX(f_26); MIX(f_27); MIX(f_28); MIX(f_29); MIX(f_30); MIX(f_31); MIX(f_32); MIX(f_33);
+#undef MIX
+    return hash;
+}
+#endif
 
 static uint32_t step_scalar_project(bc_handle engine,uint64_t token,bc_compile_progress *progress,
     bc_compile_step_work *out,bc_diagnostic *diagnostic,unsigned revision){
@@ -734,6 +772,7 @@ static uint32_t step_scalar_project(bc_handle engine,uint64_t token,bc_compile_p
         if(pending->fuel>fuel_before){preview_invariant();}
         SCALAR_WORK_COUNT(compile_fuel,fuel_before-pending->fuel);
     }
+    if(scalar_work_probe && published){scalar_work_probe->published_ir=scalar_project_ir_fingerprint(pending);}
 #endif
     size_t index=SIZE_MAX,from=0,to=0;
     if(status!=BC_OK || published){

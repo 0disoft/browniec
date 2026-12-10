@@ -94,7 +94,7 @@ pub fn Result<Program,Error> retain_proved_eval_i32(ref values::Program unit,Eva
     usize publication_work,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     let Scratch scratch=prepare_scratch(body,deadline,fuel)?;
-    return seal_proved_eval(unit,proof,scratch,deadline,publication_work,fuel);
+    return seal_proved_eval(unit,ref proof.loans,scratch,deadline,publication_work,fuel);
 }
 
 pub struct EvalStorageWork { lists::RequirementWork list; places::RequirementWork place; bool list_done; }
@@ -116,18 +116,18 @@ pub fn Result<bool,Error> advance_eval_storage(ref values::Program unit,ref mut 
     };
 }
 
-pub fn Result<Program,Error> seal_staged_eval(ref values::Program unit,EvalProof proof,ref EvalStorageWork work,
+pub fn Result<Program,Error> seal_staged_eval(ref values::Program unit,ref reborrows::Sites loans,ref EvalStorageWork work,
     usize deadline,usize publication_work,ref mut usize fuel){
     let Scratch scratch=Scratch{.list=work.list.result,.place=places::requirement_result(ref work.place)};
-    return seal_proved_eval(unit,proof,scratch,deadline,publication_work,fuel);
+    return seal_proved_eval(unit,loans,scratch,deadline,publication_work,fuel);
 }
 
-fn Result<Program,Error> seal_proved_eval(ref values::Program unit,EvalProof proof,Scratch scratch,usize deadline,
+fn Result<Program,Error> seal_proved_eval(ref values::Program unit,ref reborrows::Sites loans,Scratch scratch,usize deadline,
     usize publication_work,ref mut usize fuel){
     let ref ir::Program body=ref unit.body;
     return switch(frames::retain_metered(ref unit.catalog,ref unit.types,
         ref unit.functions,body.function_count,deadline,fuel)){
-        case .ok(layout):{seal(unit,layout,proof.loans,scratch,true,deadline,publication_work,fuel)}
+        case .ok(layout):{seal(unit,layout,*loans,scratch,true,deadline,publication_work,fuel)}
         case .err(e):{.err(frame_error(e))}
     };
 }
