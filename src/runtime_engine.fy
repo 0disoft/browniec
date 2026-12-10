@@ -867,12 +867,26 @@ fn Result<usize,Error> compile_project_host_until(ref mut Engine e,ref projects:
     if(clock::expired(deadline)){return .err(compile_timeout());}
     if(sources::count(ref snapshot)>limits.modules ||
         sources::snapshot_bytes(ref snapshot)>limits.source_bytes){return .err(error(8));}
+    var vec::Vec<ir::Program> code=vec::empty<ir::Program>();
+    var usize fuel=0;
+    let host_program::SourceMap map=lower_configured_project_host(project,snapshot,ref imports,
+        ref mut code,limits,deadline,ref mut fuel)?;
+    return retain_limited_host(e,vec::at<ir::Program>(ref code,0),imports,digest,run,limits,deadline,map,ref mut fuel);
+}
+
+// Release the index before host verification and keep the lowered IR off the caller's stack.
+fn Result<host_program::SourceMap,Error> lower_configured_project_host(ref projects::Project project,
+    sources::Snapshot snapshot,ref host_catalog::Catalog imports,ref mut vec::Vec<ir::Program> code,
+    policy_limits::CompileLimits limits,usize deadline,ref mut usize fuel){
     var usize selected=0;
     let modules::Index index=switch(project_binding::index_limited(project,snapshot,true,
         limits.tokens,limits.functions,limits.types,limits.depth,limits.fuel,deadline,ref mut selected)){
         case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
     };
-    return retain_project_host(e,ref index,selected,imports,digest,run,limits,deadline);
+    *fuel=modules::compile_fuel(ref index);
+    if(!vec::push<ir::Program>(code,ir::empty()).is_ok){return .err(error(6));}
+    discard lower_indexed_host(ref index,selected,imports,vec::at_mut<ir::Program>(code,0),deadline,fuel)?;
+    return .ok(host_program::source_set(modules::snapshot(ref index)));
 }
 
 pub fn Result<usize,Error> prepare_project_snapshot_host(ref mut Engine e,usize program,
@@ -920,14 +934,6 @@ fn Error host_binding_error(modules::Error e){
     let errors::Error code=diagnostics::binding(e);
     if(code.kind==errors::deadline_kind()){return compile_timeout();}
     return Error{.status=4,.diagnostic=diagnostics::Error{.code=code,.at=e.at}};
-}
-fn Result<usize,Error> retain_project_host(ref mut Engine e,ref modules::Index index,usize selected,
-    host_catalog::Catalog imports,ref u32[] digest,ref run_config::RunConfig run,policy_limits::CompileLimits limits,usize deadline){
-    var ir::Program code=ir::empty();
-    var usize fuel=modules::compile_fuel(index);
-    discard lower_indexed_host(index,selected,ref imports,ref mut code,deadline,ref mut fuel)?;
-    let host_program::SourceMap map=host_program::source_set(modules::snapshot(index));
-    return retain_limited_host(e,ref code,imports,digest,run,limits,deadline,map,ref mut fuel);
 }
 fn Result<usize,Error> lower_indexed_host(ref modules::Index index,usize selected,ref host_catalog::Catalog imports,
     ref mut ir::Program code,usize deadline,ref mut usize fuel){
