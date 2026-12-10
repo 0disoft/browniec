@@ -1544,6 +1544,10 @@ pub fn Result<PreviewHostEntry,Error> preview_host_entry(ref Engine e,usize id){
     return .ok(PreviewHostEntry{.input=host_program::accepts_input(p),.emits=host_program::emits(p),
         .requirements=host_program::requirements(p)});
 }
+pub fn Result<ref host_catalog::Catalog,Error> preview_host_catalog(ref Engine e,usize id){
+    let ref host_program::Program p=preview_host_program(e,id)?;
+    return .ok(host_program::imports(p));
+}
 pub fn Result<ref u8[],Error> preview_host_capability(ref Engine e,usize id,usize index){
     let ref host_program::Program p=preview_host_program(e,id)?;
     return switch(host_catalog::capability(host_program::imports(p),index)){

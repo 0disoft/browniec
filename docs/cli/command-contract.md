@@ -338,7 +338,7 @@ The worker's startup, idle and session limits apply to each case. The batch
 stops after the first mismatch, transport failure or cancellation and does not
 publish guest output. Isolation uses recorded replies only.
 
-### Isolated test reports
+### Test reports
 
 Add `--report-json` to `test-project --isolated` to write newline-delimited JSON to
 stdout instead of the text report. This works with the TSV and JSON case
@@ -354,6 +354,19 @@ worker error includes the source index and start and end byte offsets, or
 an instruction index when available. An output mismatch adds `output_byte`.
 The report carries diagnostic kinds and positions. Guest output and fixture
 payloads stay in memory for comparison. CLI usage errors still use stderr.
+
+Use `--report-json-v2` with either ordinary or isolated `test-project` for the
+shared `browniec.test-project-report/v2` schema. The report format is independent
+of `--cases-v2`. The two report flags are mutually exclusive. Records keep the
+same row numbering, location fields and output mismatch offset as v1. A
+compared result adds `observed`, containing `return_i32` and `error`; one is null.
+This includes cases that pass by matching an expected runtime error. An
+unexpected runtime error uses stage `run` and exit 1 when it is a comparison
+failure. Worker transport failures use `worker`. A trusted cleanup failure uses
+`cleanup`. Trusted compilation happens before the first row, so its failure
+uses `row: null`; with isolation the worker compiles within its row. When no
+other failure was reported, success ends in a `passed` record. Guest output and
+fixture payloads are excluded from both reports.
 
 ## Execution rules
 

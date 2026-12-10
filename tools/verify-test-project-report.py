@@ -1,0 +1,123 @@
+"""Verify both project batch report formats on the native CLI."""
+
+import argparse
+from importlib import import_module
+import json
+from pathlib import Path
+import shutil
+from tempfile import TemporaryDirectory
+
+
+contract = import_module("check-cli-contract")
+SCHEMA = "browniec.test-project-report/v2"
+
+
+def read_report(exe, args, flags, exit_code, *, report="--report-json-v2", stdin=None):
+    result = contract.invoke(exe, [*args, *flags, report], exit_code, input_bytes=stdin)
+    assert not result.stderr and result.stdout.endswith(b"\n"), result
+    return [json.loads(line) for line in result.stdout.splitlines()]
+
+
+def row(number, stage="pass", exit_code=0, error=None, location=None, **extra):
+    return dict(schema=SCHEMA, row=number, stage=stage, exit_code=exit_code, error=error, location=location, **extra)
+
+
+def verify(exe, root):
+    project = root / "report-project"
+    shutil.copytree(contract.CONFIGURED, project)
+    manifest, policy, run = (project / name for name in ("project.json", "policy.json", "run.json"))
+    source = project / "app.brc"
+    program = (b"module app; pub fn i32 transform(ref u8[] data){"
+               b"output::emit(ref data); return 77/(data[0] as i32);}")
+    source.write_bytes(program)
+    limits = json.loads(policy.read_bytes())
+    limits["worker"].update(startup_ms=8000, io_idle_ms=3000, shutdown_grace_ms=1000, session_ms=15000)
+    policy.write_text(json.dumps(limits), encoding="utf-8")
+    cases = project / "cases.tsv"
+    data = project / "nonempty.bin"
+    data.write_bytes(b"A\x00\xff")
+    empty = project / "empty.bin"
+    empty.write_bytes(b"")
+    args = ["test-project", manifest, cases, "--policy", policy, "--run", run]
+    modes = ([], ["--isolated"])
+    observed = {"return_i32": 1, "error": None}
+    trap = {"return_i32": None, "error": "bounds"}
+    cases.write_text(f"file:{data}\treturn\t1\t4100ff\nfile:{empty}\terror\tbounds\nstdin\treturn\t1\t4100ff\n",
+                     encoding="utf-8")
+    success = [row(1, observed=observed), row(2, observed=trap), row(3, observed=observed),
+               dict(schema=SCHEMA, passed=3)]
+    for mode in modes:
+        assert read_report(exe, args, mode, 0, stdin=data.read_bytes()) == success
+        text = contract.invoke(exe, [*args, *mode], 0, input_bytes=data.read_bytes())
+        assert not text.stdout and text.stderr == b"test-project: 3 cases passed\n", text
+    legacy_schema = "browniec.test-project-report/v1"
+    legacy = read_report(exe, args, modes[1], 0, report="--report-json", stdin=data.read_bytes())
+    assert legacy == [row(i) | {"schema": legacy_schema} for i in range(1, 4)] + [
+        dict(schema=legacy_schema, passed=3)]
+    for flags in (["--report-json"], ["--isolated", "--report-json", "--report-json-v2"],
+                  ["--report-json-v2", "--report-json-v2"]):
+        invalid = contract.invoke(exe, [*args, *flags], 2)
+        assert not invalid.stdout and invalid.stderr, invalid
+
+    cases.write_text(f"file:{data}\treturn\t1\t4100ff\nfile:{data}\treturn\t1\t4110ff\n"
+                     "file:must-not-open.bin\treturn\t1\n", encoding="utf-8")
+    difference = [row(1, observed=observed), row(2, "output", 1, "output_mismatch", output_byte=1, observed=observed)]
+    for mode in modes:
+        assert read_report(exe, args, mode, 1) == difference
+    cases.write_text(f"file:{data}\treturn\t2\n", encoding="utf-8")
+    for mode in modes:
+        assert read_report(exe, args, mode, 1) == [row(1, "result", 1, "result_mismatch", observed=observed)]
+
+    cases.write_text(f"file:{empty}\treturn\t1\n", encoding="utf-8")
+    invocation = [*contract.configured_arguments(project), "--input", empty]
+    trap_location = contract.check_json(exe, invocation, 5, version=2, profile="brownie.m2-reference/1")["location"]
+    location = dict(source_index=0, start=trap_location["offset"], end=trap_location["end_offset"])
+    for mode in modes:
+        assert read_report(exe, args, mode, 1) == [row(1, "run", 1, "bounds", location, observed=trap)]
+
+    broken = program.replace(b"77/(data[0] as i32)", b"missing")
+    broken_offset = broken.index(b"missing")
+    source.write_bytes(broken)
+    for mode in modes:
+        result, = read_report(exe, args, mode, 3)
+        assert result["schema"] == SCHEMA and result["row"] == (1 if mode else None), result
+        assert result["stage"] == "compile" and result["error"] == "type", result
+        assert result["location"]["source_index"] == 0 and result["location"]["start"] == broken_offset, result
+    source.write_bytes(program)
+
+    settings = json.loads(run.read_bytes())
+    run.write_text(json.dumps(settings | {"grants": []}), encoding="utf-8")
+    for mode in modes:
+        result, = read_report(exe, args, mode, 4)
+        assert result["schema"] == SCHEMA and result["row"] is None, result
+        assert result["stage"] in ("prepare", "compile") and result["error"] == "unavailable", result
+
+    _, replay = contract.make_host_project(root / "report-replay", bounded_transport=True)
+    replay_policy = replay[replay.index("--policy") + 1]
+    replay_limits = json.loads(replay_policy.read_bytes())
+    replay_limits["worker"].update(startup_ms=8000, io_idle_ms=3000, shutdown_grace_ms=1000, session_ms=15000)
+    replay_policy.write_text(json.dumps(replay_limits), encoding="utf-8")
+    replay_cases = project / "replay.json"
+    replay_cases.write_text(json.dumps({"schema": "brownie.test-project/2", "cases": [
+        {"input": "none", "expect_return": 77, "host_replies": str(replay[-1])},
+        {"input": "none", "expect_return": 77, "host_replies": str(root / "absent-fixture.json")},
+    ]}), encoding="utf-8")
+    replay_args = ["test-project", replay[2], replay_cases, *replay[3:-2], "--cases-v2"]
+    for mode in modes:
+        assert read_report(exe, replay_args, mode, 7) == [
+            row(1, observed={"return_i32": 77, "error": None}), row(2, "fixture", 7, "input_io")]
+        text = contract.invoke(exe, [*replay_args, *mode], 7)
+        assert not text.stdout and text.stderr == b"test-project: row 2: browniec: input_io\n", text
+    print("PASS test-project v2 report parity, observed values, source locations, authority, fail-fast and legacy modes")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("exe", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="browniec-test-report-") as temporary:
+        verify(args.exe.resolve(strict=True), Path(temporary))
+
+
+if __name__ == "__main__":
+    main()

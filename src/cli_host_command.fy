@@ -255,10 +255,14 @@ fn i32 execute_project(render::Format format,bool running,ref mut engine::Engine
     return complete_command(format,running,owner,program,run,responses,executable,selection,settings,.some(ref root),manifest::count(ref project),false);
 }
 
+pub fn errors::Error project_compile_error(engine::Error failure_info){
+    return if(failure_info.status==1){errors::absent(9,0)}else{engine_diagnostics::host_error(failure_info,true)};
+}
+
 @effects(console)
 pub fn i32 project_failure(render::Format format,bool running,ref manifest::Project project,ref anchored::Root root,
     engine::Error failure_info){
-    let errors::Error problem=if(failure_info.status==1){errors::absent(9,0)}else{engine_diagnostics::host_error(failure_info,true)};
+    let errors::Error problem=project_compile_error(failure_info);
     return engine_diagnostics::project_failure(format,running,root,manifest::count(project),problem,failure_info.diagnostic.at,0);
 }
 
