@@ -1,5 +1,33 @@
 # Linux AMD64 native CLI
 
+## v0.38.0 independent Linux guest
+
+The Linux AMD64 CLI and SDK archives from `aa83b265` passed on Debian
+13.8 with kernel `6.12.121+deb13-cloud-amd64`, glibc 2.41, 4 KiB pages
+and ext4. QEMU 10.2.1 used KVM and booted the cloud image's own kernel
+and initrd directly. The VM had no network interface other than loopback,
+and the checks ran as UID 65534 with no new privileges. Python 3.13.5
+ran the verifiers. There was no C compiler, Go or Fairy C in the guest.
+
+The installed CLI passed the complete configured-isolation gate, including
+file and stdin input, rooted project files, configured and batched workers,
+host reply replay, process adapters, cancellation and worker cleanup.
+The SDK archive passed the prelinked byte-output and typed host-reply
+examples. The SDK verifier also rejected an executable that exited
+successfully without reporting either SDK result.
+
+On the first candidate, glibc 2.41 seeded its allocator during the
+isolated scalar worker's first allocation. The already-installed seccomp
+filter killed that `getrandom` syscall and the CLI reported `worker_io`.
+Worker setup now performs and releases an allocation under its resource
+limits and before the filter is installed. The filter still disallows
+the syscall during guest work.
+
+The [release guide](../ops/release.md#v0380-verified-linux-amd64-configurations)
+records the verified combinations and compiler-free commands. The
+[validation record](../../VALIDATION.md#v0380-linux-amd64-runtime-coverage)
+identifies the exact archives and the ABI checks.
+
 ## v0.4.0 independent Linux guest
 
 The released AMD64 CLI and SDK passed on Ubuntu 24.04.5 LTS userspace with

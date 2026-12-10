@@ -8,6 +8,17 @@ Promote a known artifact through a deliberate release sequence and report what w
 
 Project-wide decisions: docs/ops/00-operational-contract.md
 
+## v0.38.0 verified Linux AMD64 configurations
+
+| Runtime | Kernel | glibc | Page size | Verified packages |
+| --- | --- | --- | --- | --- |
+| Debian 13.8 guest on QEMU/KVM, ext4 | `6.12.121+deb13-cloud-amd64` | 2.41 | 4 KiB | Installed CLI with configured isolation and prelinked C SDK examples |
+| Ubuntu 26.04.1 on WSL2, ext4 | `6.18.58.1-microsoft-standard-WSL2` | 2.43 | 4 KiB | Installed CLI with configured isolation, SDK build and ABI comparison |
+
+Debian is the lowest glibc version verified for the v0.38.0 candidates.
+Claims for earlier kernels or glibc releases require their own runtime
+evidence. See the [Linux CLI notes](../engineering/linux-native-cli.md#v0380-independent-linux-guest).
+
 ## v0.4.0 distribution scope
 
 The source release and four native distributions are in scope: the CLI and C
@@ -93,6 +104,36 @@ standard input, both CLI feature reports, and named C exports. It
 builds consumers against both SDKs and runs each against both runtime
 libraries. Running it on Windows and Linux covers both shipped targets.
 Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
+
+### Linux runtime checks without a compiler
+
+On the build host, compile the published SDK example against the extracted
+archive. Use a build environment whose C runtime is compatible with the
+target. Leave the example's runtime library search path unset so the
+verifier can load `libbrownie.so.2` from the archive under test.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -I"$sdk/include" "$sdk/examples/sdk-host.c" \
+  -L"$sdk" -lbrownie -o sdk-host
+```
+
+On the Linux AMD64 runtime, use the candidate source's tools, both archives,
+their expected SHA-256 hashes and the prelinked example. Python 3.11 or
+later runs the verifier. The SDK verifier checks the archive and runs the
+byte-output and typed host-reply cases against its extracted library.
+
+```sh
+python3 -B tools/package-cli.py --verify "$cli_archive" --sha256 "$cli_sha256"
+python3 -B tools/package-linux-c-sdk.py --verify "$sdk_archive" \
+  --sha256 "$sdk_sha256" --runtime-host ./sdk-host
+python3 -B tools/verify-linux-cli.py "$installed_cli" --configured-isolation
+```
+
+The final command uses an executable installed from the CLI archive with
+its recorded executable mode. Run it in the target filesystem environment
+to exercise project file admission, worker execution, cancellation and
+cleanup. The ABI comparison above still covers both directions of
+host and library compatibility.
 
 For the v0.29 Windows and Linux AMD64 release check, pass both local
 compatibility baselines using repeatable `--baseline DIRECTORY SOURCE`

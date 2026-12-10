@@ -2001,6 +2001,55 @@ adapter contract suite and both public SDK suites passed on v0.35.0.
 | Linux AMD64 development C SDK shared library | `ce1c80bab3a097fd88e4c79bc88287e71d10089a43c35cdb2c35a99828ac0eea` |
 | Linux AMD64 optimized C SDK shared library | `4a17dc61cdf6184876f4b7803cefe4cea045642d5f31fe750061b711f5353d9f` |
 
+## v0.38.0 Linux AMD64 runtime coverage
+
+The tested Linux CLI and SDK archives identify source
+`aa83b265b1e1846cedd210af119c0d2f1912b1c7`. The optimized builds used
+Clang 21.1.8 on Ubuntu 26.04.1 WSL2, Fairy C v0.31.0 and SDK stage0.89.
+The root and M0 locks verified on Windows and Linux.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `browniec-0.38.0-linux-amd64-aa83b265.zip` | `e4a9867d539bf8e984a734fbca65ca3bb4b9466ee46c8c19d0be059cde59a803` |
+| `browniec-0.38.0-linux-amd64-sdk.tar.gz` | `744ab61604adb89357804349209231d6d581488e7bb8407b7f791bf650f9d937` |
+
+The independent Debian 13.8 guest used the
+[Debian trixie generic cloud image](https://cloud.debian.org/images/cloud/trixie/)
+with SHA-512
+`5edd7292735159fc16780bd3a4316e35a3efd1cfd0bf4f8696ebb59142c764d793a4b274bbae704c7cf63b8de8dc8bff03ac8ec2c4f6e1d5e7bd0d13607afb9b`.
+The image's kernel and initrd booted directly in QEMU 10.2.1/KVM.
+The guest used `6.12.121+deb13-cloud-amd64`, glibc 2.41 and ext4 with
+4 KiB pages. Both archive digests matched. The CLI archive smoke test
+and `tools/verify-linux-cli.py --configured-isolation` passed as UID
+65534 with no new privileges. The VM had no network interface other than
+loopback. The packaged SDK's prelinked example returned 77 for both
+byte output and typed host replies. Verification rejected an unrelated
+executable that returned exit 0.
+
+The first candidate reported `worker_io` in an isolated i64 evaluation
+on Debian. A trace of the child showed `getrandom` immediately after
+seccomp installation, followed by `SIGSYS`. Initializing the allocator
+under the existing worker limits before installing seccomp fixed this
+without changing the filter. On Debian, the new native fixture reproduced
+the allocation failure with the old worker, and the updated worker
+passed. The fixture also checks denied file opens, abnormal exits and
+child reaping. GCC 15.2 built the fixture at `-O0` and `-O2`.
+
+The same installed CLI passed the configured-isolation suite on WSL2.
+The optimized Windows CLI passed the full CLI contract with the adapter
+fixture on retry after one worker deadline. Each optimized CLI matched
+108 v0.37.0 invocations exactly, including both output streams and exit
+codes. On Windows and WSL2 the release compatibility gate also passed
+19 invocations, preserved public headers and the exact export sets
+(47 named Windows symbols and 36 versioned Linux symbols), and returned
+77 in all four old/current host/library pairings per OS. The installed
+i64 entry and scalar project v3 and v4 cases passed.
+
+The version update changed two generated declaration identifiers and
+one generated layout identifier in the private Engine transport review.
+The 64 bindings, 81 reviewed layouts and all reviewed source digests
+retain their previous structure.
+
 ## v0.37.0 scalar project proof publication
 
 The instrumented Windows AMD64 MSVC comparison against v0.36.0 ran the
