@@ -181,6 +181,7 @@ fn u8 report_request(usize argc){
     if(mode==0){return 0;}
     let usize last=switch(process::arg(3,ref mut argument)){case .ok(n):{n}case .err(_):{return 0;}};
     let ref u8[] last_view=ref argument;
+    if(mode==3 && lexer::equal(last_view[..last],b"--json-v2")){return 4;}
     return if(lexer::equal(last_view[..last],b"--json")){mode}else{0};
 }
 
@@ -255,9 +256,11 @@ fn Result<bytes::Buffer,Error> encode_capabilities(bool windows){
     return .ok(out);
 }
 
-fn Result<bytes::Buffer,Error> encode_release(bool windows){
+fn Result<bytes::Buffer,Error> encode_release(bool windows,bool discovery){
     var bytes::Buffer out=bytes::empty();
-    discard append(ref mut out,b"{\"schema\":\"browniec.release/v1\",\"version\":\"")?;
+    discard append(ref mut out,if(discovery){
+        b"{\"schema\":\"browniec.release/v2\",\"version\":\""
+    }else{b"{\"schema\":\"browniec.release/v1\",\"version\":\""})?;
     discard append(ref mut out,release::version())?;
     discard append(ref mut out,b"\",\"capabilities\":")?;
     discard append_capabilities(ref mut out,windows)?;
@@ -266,7 +269,16 @@ fn Result<bytes::Buffer,Error> encode_release(bool windows){
     discard flag(ref mut out,b",\"interactive_console\":",routes::interactive_available(windows))?;
     discard append(ref mut out,b",\"console_commands\":[\"check\",\"test\",\"run\"],\"console_projects\":true")?;
     discard property(ref mut out,b",\"c_sdk\":{\"abi_revision\":",abi::revision() as usize)?;
-    discard append(ref mut out,b",\"separate_package\":true,\"trusted_host_only\":true}}\n")?;
+    discard append(ref mut out,b",\"separate_package\":true,\"trusted_host_only\":true}")?;
+    if(discovery){
+        discard append(ref mut out,if(windows){
+            b",\"package\":{\"id\":\"windows-cli\",\"target\":\"windows/amd64\",\"commands\":"
+        }else{b",\"package\":{\"id\":\"linux-cli\",\"target\":\"linux/amd64\",\"commands\":"})?;
+        discard append(ref mut out,release::commands())?;
+        discard append(ref mut out,b"},\"verified_runtimes\":")?;
+        discard append(ref mut out,if(windows){release::windows_runtimes()}else{release::linux_runtimes()})?;
+    }
+    discard append(ref mut out,b"}\n")?;
     return .ok(out);
 }
 
@@ -276,7 +288,7 @@ pub fn i32 cli(bool windows){
     let u8 report=report_request(argc);
     if(report!=0){
         let bytes::Buffer output=switch(if(report==1){encode_capabilities(windows)}
-            else if(report==2){encode_project_profiles()}else{encode_release(windows)}){
+            else if(report==2){encode_project_profiles()}else{encode_release(windows,report==4)}){
             case .ok(v):{v}case .err(_):{return 7;}
         };
         return write(output);

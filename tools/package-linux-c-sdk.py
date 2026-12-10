@@ -15,6 +15,7 @@ from tempfile import TemporaryDirectory
 
 from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, publish_archive,
                          require_digest, require_identity, runtime_environment, sha256)
+import release_features
 
 
 builder = import_module("build-linux-c-sdk")
@@ -31,7 +32,7 @@ SDK_FILES = SESSION_FILES | {SCALAR_HEADER, LIBRARY, HEADER, RECEIPT, *(f"exampl
 FILES = SDK_FILES | LEGAL_FILES | {README}
 
 
-def require_receipt(files):
+def require_receipt(files, *, require_features=True):
     receipt = json.loads(files[RECEIPT])
     release = receipt["release"]
     require_identity(release, "linux/amd64")
@@ -46,6 +47,9 @@ def require_receipt(files):
     elf = files[LIBRARY]
     if len(elf) < 64 or elf[:7] != b"\x7fELF\x02\x01\x01" or struct.unpack_from("<HH", elf, 16) != (3, 62):
         raise ValueError("Expected a Linux AMD64 shared object")
+    if require_features and release_features.enabled(release["version"]):
+        headers = {name: files["include/" + name] for name in release_features.SDK_HEADERS}
+        release_features.check_sdk(receipt["features"], release, headers)
     return release
 
 
@@ -55,8 +59,16 @@ def assemble(sdk):
     files = {name: (sdk / name).read_bytes() for name in SDK_FILES}
     files.update({name: (builder.ROOT / name).read_bytes() for name in LEGAL_FILES})
     files[README] = (builder.ROOT / "docs/embedding/linux-sdk-package.md").read_bytes()
-    if require_receipt(files) != checked_release_source(builder.ROOT, "linux/amd64"):
+    release = require_receipt(files, require_features=False)
+    if release != checked_release_source(builder.ROOT, "linux/amd64"):
         raise ValueError("Linux SDK must come from the selected clean release source")
+    if release_features.enabled(release["version"]):
+        receipt = json.loads(files[RECEIPT])
+        headers = {name: files["include/" + name] for name in release_features.SDK_HEADERS}
+        read = lambda name: (builder.ROOT / name).read_bytes()
+        runtimes = release_features.verified_runtimes(read, release["target"])
+        receipt["features"] = release_features.sdk_report(release, headers, runtimes)
+        files[RECEIPT] = (json.dumps(receipt, indent=2) + "\n").encode("utf-8")
     files[CHECKSUMS] = checksums(files)
     output = BytesIO()
     with GzipFile(fileobj=output, mode="wb", mtime=0) as compressed:

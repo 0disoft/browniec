@@ -14,6 +14,7 @@ import tomllib
 from tempfile import TemporaryDirectory
 
 from cli_package import CHECKSUMS, LEGAL_FILES, release_identity_from_files, require_digest, sha256
+import release_features
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,6 +64,8 @@ def check_candidate(directory, work, commit):
         target = f"{system}/amd64"
         exe = "browniec.exe" if system == "windows" else "browniec"
         files, info = cli.read_verified(snapshots[cli_name], system, exe)
+        release_features.check_cli(info, read)
+        discovery = release_features.enabled(info["version"])
         sdk = work / f"{system}-sdk"
         if system == "windows":
             windows.unpack_verified(BytesIO(snapshots[sdk_name]), sdk, {exe: files[exe]})
@@ -70,9 +73,18 @@ def check_candidate(directory, work, commit):
             sdk_legal = {name: (sdk / name).read_bytes() for name in LEGAL_FILES}
             if sdk_info["cliArchiveSha256"] != sha256(snapshots[cli_name]):
                 raise ValueError("Windows SDK points to a different CLI archive")
+            if discovery:
+                if sdk_info["cli_features"] != info["features"]:
+                    raise ValueError("Windows SDK advertises different features for its bundled CLI")
+                release_features.check_sdk(sdk_info["features"], identities[system],
+                                           installed_headers("windows", sdk), read)
         else:
             sdk_files = linux.read_verified(snapshots[sdk_name])
-            sdk_info = json.loads(sdk_files[linux.RECEIPT])["release"]
+            receipt = json.loads(sdk_files[linux.RECEIPT])
+            sdk_info = receipt["release"]
+            if discovery:
+                headers = {name: sdk_files[f"include/{name}"] for name in release_features.SDK_HEADERS}
+                release_features.check_sdk(receipt["features"], identities[system], headers, read)
             sdk_legal = {name: sdk_files[name] for name in LEGAL_FILES}
         for metadata in (info, sdk_info):
             if any(metadata.get(key) != value for key, value in identities[system].items()):
@@ -86,6 +98,67 @@ def check_candidate(directory, work, commit):
 def source_version(commit):
     manifest = tomllib.loads(source_file(commit, "fairy.toml").decode("utf-8"))
     return tuple(map(int, manifest["package"]["version"].split(".")))
+
+
+def sdk_directory(system, sdk):
+    return sdk / "embed" if system == "windows" else sdk
+
+
+def installed_headers(system, sdk, *, older=False):
+    paths = [(name, sdk_directory(system, sdk) / "include" / name) for name in release_features.SDK_HEADERS]
+    return {name: path.read_bytes() for name, path in paths if not older or path.is_file()}
+
+
+def sdk_library(system, sdk):
+    return sdk_directory(system, sdk) / ("brownie-preview.dll" if system == "windows" else linux.LIBRARY)
+
+
+def build_discovery_host(system, sdk, work):
+    work.mkdir()
+    tables = release_features.sdk_tables(installed_headers(system, sdk))
+    (work / "discovery_queries.inc").write_text(
+        "".join(f"BC_QUERY({symbol}, {revision}u, {kind});\n" for symbol, revision, kind in tables),
+        encoding="ascii")
+    source = ROOT / "tests/embed/discovery_host.c"
+    include = sdk_directory(system, sdk) / "include"
+    if system == "windows":
+        cl, env, _ = abi.native.native_environment(subprocess.check_output)
+        host = work / "discovery-host.exe"
+        command = [cl, "/nologo", "/std:c11", "/MT", "/O2", "/W4", "/WX", f"/I{include}", f"/I{work}",
+                   source, f"/Fo{host.with_suffix('.obj')}", f"/Fe{host}"]
+    else:
+        env = None
+        host = work / "discovery-host"
+        command = ["cc", "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", include, "-I", work,
+                   source, "-ldl", "-o", host]
+    subprocess.run(command, cwd=work, env=env, check=True, timeout=60)
+    return host
+
+
+def check_discovery(system, host, sdk, label):
+    tables = release_features.sdk_tables(installed_headers(system, sdk, older=True), older=True)
+    expected = [f"{symbol} {revision}".encode("ascii") for symbol, revision, _ in tables]
+    result = subprocess.run([host, sdk_library(system, sdk)], cwd=host.parent,
+                            env=cli.runtime_environment(host.parent), capture_output=True, timeout=30)
+    if result.returncode or result.stderr or result.stdout.splitlines() != expected:
+        raise ValueError(f"Installed optional ABI tables differ from {label} headers: {result}")
+    print(f"PASS optional ABI discovery against {label}: {len(expected)} tables", flush=True)
+
+
+def check_rollback(system, current, previous, host, work):
+    active, restore = (work / name for name in ("active", "restore"))
+    for (exe, sdk), destination in ((current, active), (previous, restore)):
+        shutil.copytree(exe.parent, destination / "cli")
+        shutil.copytree(sdk, destination / "sdk")
+    active.rename(work / "superseded")
+    restore.rename(active)
+    old_exe, old_sdk = previous
+    if ((active / "cli" / old_exe.name).read_bytes() != old_exe.read_bytes()
+            or sdk_library(system, active / "sdk").read_bytes() != sdk_library(system, old_sdk).read_bytes()):
+        raise ValueError("Restored executable or library differs from the verified baseline")
+    cli.smoke(active / "cli", old_exe.name)
+    check_discovery(system, host, active / "sdk", "restored baseline")
+    print("PASS candidate installation rolled back to the previous CLI and SDK", flush=True)
 
 
 def check_installed_scalar(system, sdk, work, version):
@@ -288,6 +361,14 @@ def main():
         work = Path(temporary)
         names, snapshots = check_candidate(args.directory, work, commit)
         current = check_native(system, names[system], snapshots, work, args.adapter_exe, commit)
+        discovery_host = None
+        if source_version(commit) >= (0, 39, 0):
+            discovery_host = build_discovery_host(system, current[1], work / "discovery")
+            check_discovery(system, discovery_host, current[1], "candidate")
+            if system == "windows":
+                metadata = json.loads((current[1] / windows.SDK_INFO).read_bytes())
+                if release_features.live_cli(current[1] / "browniec.exe", cli.runtime_environment(current[1])) != metadata["cli_features"]:
+                    raise ValueError("Bundled Windows CLI feature report differs from the SDK archive")
         for index, (directory, revision) in enumerate(baselines):
             prior = work / f"baseline-{index}"
             names, snapshots = check_candidate(directory, prior, revision)
@@ -298,8 +379,11 @@ def main():
             if system == "linux":
                 linux.extract(snapshots[sdk_name], prior_sdk)
             check_installed_scalar(system, prior_sdk, prior / "scalar-sdk", source_version(revision))
-            check_compatibility(system, current, (prior / "cli" / exe_name, prior_sdk),
-                                prior / "compatibility")
+            previous = prior / "cli" / exe_name, prior_sdk
+            check_compatibility(system, current, previous, prior / "compatibility")
+            if discovery_host:
+                check_discovery(system, discovery_host, prior_sdk, f"baseline {revision[:8]}")
+                check_rollback(system, current, previous, discovery_host, prior / "rollback")
 
 
 if __name__ == "__main__":

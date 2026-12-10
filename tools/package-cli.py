@@ -14,6 +14,7 @@ from zipfile import ZipFile
 
 from cli_package import (CHECKSUMS, LEGAL_FILES, checksums, json_bytes, publish_archive, release_identity,
                          require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
+import release_features
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -88,6 +89,7 @@ def read_verified(snapshot, system, exe_name):
         if info["schema"] == SCHEMA:
             names |= LEGAL_FILES
             require_identity(info, f"{system}/amd64")
+            release_features.check_cli(info)
             if system == "linux":
                 commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
         elif info["schema"] != LEGACY_SCHEMA:
@@ -115,6 +117,9 @@ def verify(snapshot, directory, system, exe_name):
     if system == "linux":
         (directory / exe_name).chmod(0o755)
     smoke(directory, exe_name)
+    if info["schema"] == SCHEMA and release_features.enabled(info["version"]):
+        if release_features.live_cli(directory / exe_name, runtime_environment(directory)) != info["features"]:
+            raise ValueError("Installed CLI feature report differs from the archive")
     return info
 
 
@@ -133,7 +138,11 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
     files = {name: (source / name).read_bytes() for name in EXAMPLES | legal}
     build(source, compiler, info, exe_name, build_command(linux_cc))
-    files[exe_name] = (source / "build" / exe_name).read_bytes()
+    executable = source / "build" / exe_name
+    if schema == SCHEMA and release_features.enabled(info["version"]):
+        info["features"] = release_features.live_cli(executable, runtime_environment(executable.parent))
+        release_features.check_cli(info, lambda name: (source / name).read_bytes())
+    files[exe_name] = executable.read_bytes()
     files[BUILD_INFO] = json_bytes(info)
     candidate = directory / "candidate.zip"
     write_archive(candidate, {**files, CHECKSUMS: checksums(files)}, exe_name if system == "linux" else None)

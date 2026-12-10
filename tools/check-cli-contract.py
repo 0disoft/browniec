@@ -2135,7 +2135,28 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'console_projects': True,
         'c_sdk': {'abi_revision': 2, 'separate_package': True, 'trusted_host_only': True},
     }, release
-    invoke(exe, ['inspect', '--release', '--json-v2'], 2, cwd=folder)
+    if tuple(map(int, package_version.split('.'))) >= (0, 39, 0):
+        discovery = invoke(exe, ['inspect', '--release', '--json-v2'], 0, cwd=folder)
+        assert not discovery.stderr and len(discovery.stdout.splitlines()) == 1, discovery
+        target = 'windows' if windows else 'linux'
+        commands = ['--help', '--version', 'catalog-diff', 'catalog-hash', 'check', 'check-session',
+                    'console', 'eval-i32', 'eval-i64', 'host-fixture', 'inspect', 'run', 'test-i32',
+                    'test-i64', 'test-project']
+        runtimes = ([{'os': 'Windows 11 Pro', 'build': '26300', 'environment': 'native'}] if windows else [
+            {'os': 'Debian 13.8', 'kernel': '6.12.121+deb13-cloud-amd64', 'glibc': '2.41',
+             'page_bytes': 4096, 'filesystem': 'ext4', 'environment': 'QEMU/KVM'},
+            {'os': 'Ubuntu 26.04.1', 'kernel': '6.18.58.1-microsoft-standard-WSL2', 'glibc': '2.43',
+             'page_bytes': 4096, 'filesystem': 'ext4', 'environment': 'WSL2'},
+        ])
+        assert json.loads(discovery.stdout) == {
+            **json.loads(release.stdout), 'schema': 'browniec.release/v2',
+            'package': {'id': target + '-cli', 'target': target + '/amd64', 'commands': commands},
+            'verified_runtimes': runtimes,
+        }, discovery
+        invoke(exe, ['inspect', '--release', '--json-v2', '--json'], 2, cwd=folder)
+    else:
+        invoke(exe, ['inspect', '--release', '--json-v2'], 2, cwd=folder)
+    invoke(exe, ['inspect', '--capabilities', '--json-v2'], 2, cwd=folder)
     help_text = invoke(exe, ['--help'], 0)
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text

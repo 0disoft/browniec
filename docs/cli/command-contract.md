@@ -96,6 +96,16 @@ reports, the supported console commands, and the ABI revision of the
 separately packaged trusted-host C SDK.
 Release identity checks compare the compiled version declaration in
 `src/cli_release.fy` with `fairy.toml`.
+
+`browniec inspect --release --json-v2` reports `browniec.release/v2`.
+It carries the same release fields and adds `package` and
+`verified_runtimes`. The package records its ID, target, and sorted public
+command names. Use the existing `capabilities` and `project_profiles` fields
+for platform-specific options and input limits. `verified_runtimes` lists
+tested environments. It makes no claim about a minimum supported OS version.
+The query reports the CLI's package and the separate SDK's ABI revision
+without inspecting an SDK installation.
+
 Scalar evaluation uses `browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]`.
 Batch tests use `browniec test-i32 SOURCE CASES [--fuel N]`. Use 1–1,000
 lines of `input,expected`, with signed decimal i32 values, no header and no blank

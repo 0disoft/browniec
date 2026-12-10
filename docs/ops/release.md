@@ -105,6 +105,25 @@ builds consumers against both SDKs and runs each against both runtime
 libraries. Running it on Windows and Linux covers both shipped targets.
 Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
 
+### Package features and rollback
+
+Starting with 0.39.0, a CLI ZIP's `BUILD-INFO.json` has a `features` record.
+The record matches `browniec inspect --release --json-v2` after extraction.
+It contains the package target, public commands, project profile caps and
+verified runtime environments. The Windows SDK adds `features` and a copy of
+its bundled CLI's `cli_features` in `embed/SDK-BUILD-INFO.json`. The Linux SDK
+stores `features` in `receipt.json`. Both SDK feature records use
+`browniec.sdk-features/v1` and list optional revisioned query symbols declared
+by the packaged headers. Older archives remain eligible as baselines.
+
+The gate resolves each optional query in the installed library and calls it
+with the candidate header's revision and table size. Size or revision mismatch
+must be rejected, and a missing old symbol is treated as an unavailable
+feature. With a baseline, the gate restores the verified old CLI and SDK in
+a temporary installation and runs the old CLI samples and SDK discovery again.
+Keep the original baseline archives with their checksums to perform the same
+rollback on an installation.
+
 ### Linux runtime checks without a compiler
 
 On the build host, compile the published SDK example against the extracted

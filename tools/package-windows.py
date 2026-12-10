@@ -6,6 +6,7 @@ from importlib import import_module
 import json
 import os
 from pathlib import Path
+import release_features
 import re
 import shutil
 import subprocess
@@ -58,6 +59,10 @@ def unpack_verified(archive, destination, expected_embed):
         if (info["schema"] != SDK_SCHEMA or info["abiRevision"] != 2 or info["profile"] != "optimized"
                 or info["binarySha256"] != hashes):
             raise ValueError("Windows SDK build information does not match the archive")
+        if release_features.enabled(info["version"]):
+            headers = {name: files["embed/include/" + name] for name in release_features.SDK_HEADERS}
+            release_features.check_sdk(info["features"], info, headers)
+            release_features.check_cli({**info, "features": info["cli_features"]})
     if any(files.get(name) != data for name, data in expected_embed.items()):
         raise ValueError("Packaged embedding payload does not match the selected build")
     for name, data in files.items():
@@ -152,6 +157,10 @@ def release_files(cli_archive, digest, profile, embed):
     hashes["browniec.exe"] = info["executableSha256"]
     metadata = {**source, "schema": SDK_SCHEMA, "abiRevision": 2, "profile": profile.name,
                 "cliArchiveSha256": digest, "binarySha256": hashes}
+    if release_features.enabled(source["version"]):
+        headers = {name: embed["embed/include/" + name] for name in release_features.SDK_HEADERS}
+        metadata["features"] = release_features.sdk_report(source, headers, info["features"]["verified_runtimes"])
+        metadata["cli_features"] = info["features"]
     return {**{name: files[name] for name in CLI_FILES | LEGAL_FILES}, **embed, SDK_INFO: json_bytes(metadata)}
 
 
