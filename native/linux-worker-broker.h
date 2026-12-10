@@ -10,6 +10,7 @@ typedef struct bc_linux_worker_broker {
     int32_t (*run_child)(void);
     size_t (*respond)(void *, uint64_t, const uint8_t *, size_t, uint8_t *, size_t, uint64_t *);
     void *context;
+    size_t *starts;
 } bc_linux_worker_broker;
 
 uint32_t bc_linux_worker_broker_begin(uint8_t *result, size_t capacity, size_t *length,

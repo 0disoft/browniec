@@ -118,10 +118,11 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
         }
         case .err(e):{wire::encode_result(engine_failure(e,true),header.run,output)}
     };
-    let bytes::Buffer result=encoded?;
+    var bytes::Buffer result=encoded?;
     if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
         return wire::encode_result(denied(),header.run,output);
     }
+    if(!batch){wire::mark_compiled(ref mut result);}
     return .ok(result);
 }
 
@@ -142,10 +143,11 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
     }else if(batch){batch_instances(owner,program,run,header,output,false,if(profile.tagged){9}else{8})}
     else if(header.run){run_instance(owner,program,run,header,input,output,if(profile.tagged){9}else{8})}
     else{wire::encode_result(success(scalar::checked(),if(profile.tagged){9}else{8}),false,output)};
-    let bytes::Buffer result=encoded?;
+    var bytes::Buffer result=encoded?;
     if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
         return wire::encode_result(denied(),header.run,false);
     }
+    if(!batch){wire::mark_compiled(ref mut result);}
     return .ok(result);
 }
 
@@ -204,7 +206,7 @@ fn Result<bytes::Buffer,wire::Error> finish_instance(ref mut engine::Engine owne
             case .err(e):{wire::encode_result(engine_failure(e,false),true,output)}
         }
     }else{wire::encode_result(outcome,true,output)};
-    let bytes::Buffer result=encoded?;
+    var bytes::Buffer result=encoded?;
     if(!engine::destroy_instance(owner,instance).is_ok){return wire::encode_result(denied(),true,false);}
     return .ok(result);
 }

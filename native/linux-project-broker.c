@@ -99,7 +99,7 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     const uint8_t *lengths, size_t lengths_count, const uint8_t *configuration, size_t config_size,
     uint32_t output, size_t output_limit, const uint8_t *host_limits,
     const void *catalog, const void *host_run, const void *responses,
-    const void *route_table, size_t route_slots, uint8_t *reply, size_t capacity, size_t *reply_length) {
+    const void *route_table, size_t route_slots, uint8_t *reply, size_t capacity, size_t *reply_length, size_t *starts) {
     if ((catalog != NULL) != (host_run != NULL) || (catalog != NULL) != (responses != NULL) ||
         !request || request_length < 21 || request_length > BC_PROJECT_START_MAX || run != 1 ||
         !lengths || !lengths_count || lengths_count > 32 || lengths_count % 2 ||
@@ -109,7 +109,7 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
         return 0;
     const size_t transport = read_u32(configuration + 24);
     bc_linux_worker_broker broker = {.request = request, .request_length = request_length,
-        .run_child = worker_entry};
+        .run_child = worker_entry, .starts = starts};
     if (request[0] == 6) {
         if (catalog || route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
             getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
@@ -172,7 +172,7 @@ uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const ui
     const uint8_t *bounds, size_t bound_count, uint32_t output, size_t output_limit, size_t rows,
     void *state, void *active, const void *cases, const void *run, const void *catalog,
     const void *fallback, const void *source, const uint8_t *data,
-    uint8_t *result, size_t capacity, size_t *written) {
+    uint8_t *result, size_t capacity, size_t *written, size_t *starts) {
     (void)bounds;
     (void)bound_count;
     (void)output;
@@ -182,7 +182,7 @@ uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const ui
     project_batch_exchange exchange = {state, active, cases, run, catalog, fallback, source, data};
     bc_linux_worker_broker broker = {.request = request, .request_length = length, .calls = calls,
         .request_limit = BC_PROJECT_BATCH_REQUEST_MAX, .reply_limit = 1 + BC_PROJECT_BATCH_INPUT_MAX,
-        .run_child = worker_entry, .respond = respond_batch, .context = &exchange};
+        .run_child = worker_entry, .respond = respond_batch, .context = &exchange, .starts = starts};
     if (!calls || getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
     const uint32_t status = bc_linux_worker_broker_begin(result, capacity, written, configuration, &broker);
     return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;

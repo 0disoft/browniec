@@ -33,7 +33,7 @@ unsafe extern C fn u32 bc_project_broker_invoke(ptr u8 request,usize request_len
     ptr u8 lengths,usize lengths_count,ptr u8 configuration,usize config_size,
     u32 output,usize output_limit,ptr u8 host_limits,ptr void imports,ptr void host_run,ptr void responses,
     ptr void routes,usize route_slots,
-    ptr mut u8 reply,usize capacity,ptr mut usize reply_length);
+    ptr mut u8 reply,usize capacity,ptr mut usize reply_length,ptr mut usize starts);
 unsafe extern C fn void bc_project_broker_store_route(ptr mut void table,usize id,ptr void route,ptr u8 path,
     usize length,usize capacity);
 
@@ -102,8 +102,9 @@ pub struct HostSelection { usize catalog_arg; usize reply_arg; usize[64] adapter
 
 pub struct Selection { render::Format format; bool run; usize fuel; usize source_bytes; usize modules; binary::Selection input; usize input_limit; usize input_deadline_ms; bool output; usize output_limit; usize output_file; bool output_text; }
 
-pub resource Reply { wire::Outcome outcome; bytes::Buffer data; usize output_start; bool has_output; cleanup {} }
+pub resource Reply { wire::Outcome outcome; bytes::Buffer data; usize output_start; bool has_output; bool compile_observed; cleanup {} }
 pub fn wire::Outcome outcome(ref Reply reply){return reply.outcome;}
+pub fn bool compile_observed(ref Reply reply){return reply.compile_observed;}
 pub fn ref u8[] output(ref Reply reply){return bytes::view(ref reply.data)[reply.output_start..];}
 
 fn u32 validate_result(ptr u8 data,usize length,u32 run,ptr u8 bounds,usize count,u32 output,usize output_limit){
@@ -364,13 +365,13 @@ fn i32 invoke(ref u8[] manifest_bytes,ref manifest::Project project,ref sources:
 pub fn Result<Reply,errors::Error> invoke_case(ref mut bytes::Buffer frame,ref mut wire::BatchLayout batch,ref u8[] raw,
     ref manifest::Project project,ref sources::Snapshot snapshot,Selection selected,ref u8[] worker,
     ref u8[] policy_bytes,ref u8[] run_bytes,ref u8[] imports,ref runs::RunConfig run,
-    Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,bool has_input,ref u8[] payload){
+    Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,bool has_input,ref u8[] payload,ref mut usize starts){
     switch(wire::pack_case(frame,batch,raw,project,snapshot,selected.fuel,policy_bytes,run_bytes,imports,has_input,payload)){
         case .ok(_):{}
         case .err(e):{return .err(pack_failure(e));}
     };
     return invoke_packed(bytes::view(frame),wire::batch_lengths(batch),selected,worker,
-        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0);
+        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0,unsafe{starts as ptr mut usize});
 }
 
 fn errors::Error pack_failure(wire::Error error){
@@ -390,12 +391,12 @@ fn Result<Reply,errors::Error> invoke_worker(ref u8[] manifest_bytes,ref manifes
         case .err(e):{return .err(pack_failure(e));}
     };
     return invoke_packed(bytes::view(ref request),ref limits[..limit_bytes],
-        selected,worker,host_run,binding,responses,bindings,route_slots);
+        selected,worker,host_run,binding,responses,bindings,route_slots,null);
 }
 
 fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Selection selected,ref u8[] worker,
     Option<ref runs::RunConfig> host_run,Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,
-    ptr void bindings,usize route_slots){
+    ptr void bindings,usize route_slots,ptr mut usize starts){
     let bool run=selected.run;
     let bool output=run && selected.output;
     let usize capacity=wire::reply_capacity(output,selected.output_limit);
@@ -436,7 +437,7 @@ fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Sele
         bounds as ptr u8,bounds.len,worker as ptr u8,worker.len,
         if(output){1}else{0},selected.output_limit,ref host[..] as ptr u8,catalog_ref,
         if(catalog_ref==null){null}else{run_ref},reply_ref,bindings,route_slots,
-        bytes::view_mut(ref mut reply) as ptr mut u8,capacity,ref mut length as ptr mut usize)};
+        bytes::view_mut(ref mut reply) as ptr mut u8,capacity,ref mut length as ptr mut usize,starts)};
     if(status!=1 || length==0 || length>capacity){
         let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}else{11};
         return .err(errors::absent(kind,0));
@@ -445,7 +446,7 @@ fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Sele
         case .ok(v):{v}case .err(_):{return .err(errors::absent(11,0));}
     };
     if(!bytes::resize_zeroed(ref mut reply,length).is_ok){return .err(errors::absent(15,0));}
-    return .ok(Reply{.outcome=frame.outcome,.data=reply,.output_start=frame.output_start,.has_output=frame.has_output});
+    return .ok(Reply{.outcome=frame.outcome,.data=reply,.output_start=frame.output_start,.has_output=frame.has_output,.compile_observed=frame.compile_observed});
 }
 
 @effects(console)

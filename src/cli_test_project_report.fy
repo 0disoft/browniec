@@ -103,3 +103,31 @@ pub fn i32 summary(Mode mode,usize count){
     return if(io::write("{\"schema\":\"browniec.test-project-report/v").is_ok && io::write(if(v2(mode)){"2"}else{"1"}).is_ok &&
         io::write("\",\"passed\":").is_ok && io::write_usize(count).is_ok && io::write("}\n").is_ok){0}else{7};
 }
+
+fn Result<bytes::Buffer,bytes::BufferError> encode_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status){
+    var bytes::Buffer out=bytes::with_capacity(192)?;
+    discard bytes::append(ref mut out,b"{\"schema\":\"browniec.test-project-batch-metrics/v1\",\"mode\":\"")?;
+    discard bytes::append(ref mut out,if(reuse){b"reused"}else{b"per_row"})?;
+    discard bytes::append(ref mut out,b"\",\"worker_starts\":")?;
+    discard bytes::append_usize(ref mut out,starts)?;
+    discard bytes::append(ref mut out,b",\"compiles_observed\":")?;
+    discard bytes::append_usize(ref mut out,compiles)?;
+    discard bytes::append(ref mut out,b",\"failure_stage\":")?;
+    if(status==0){discard bytes::append(ref mut out,b"null")?;}
+    else{
+        discard bytes::append(ref mut out,b"\"")?;
+        discard bytes::append(ref mut out,stage)?;
+        discard bytes::append(ref mut out,b"\"")?;
+    }
+    discard bytes::append(ref mut out,b"}\n")?;
+    return .ok(out);
+}
+
+@effects(console)
+pub fn bool write_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status){
+    let bytes::Buffer encoded=switch(encode_metrics(starts,compiles,stage,reuse,status)){
+        case .ok(v):{v}case .err(_):{return false;}
+    };
+    let ref u8[] data=bytes::view(ref encoded);
+    return switch(io::write_stderr_bytes(data)){case .ok(n):{n==data.len}case .err(_):{false}};
+}

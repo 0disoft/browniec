@@ -16,7 +16,7 @@ import std::bytes as bytes;
 pub enum Error { Shape; Limit; Allocation; }
 pub struct Header { bool run; bool has_input; usize input_start; usize fuel; usize manifest_start; usize manifest_end; usize policy_end; usize run_end; usize catalog_end; }
 pub struct Outcome { scalar::Outcome value; u8 profile; sources::Span span; bool compile_failure; }
-pub struct ResultFrame { Outcome outcome; bool has_output; usize output_start; }
+pub struct ResultFrame { Outcome outcome; bool has_output; usize output_start; bool compile_observed; }
 
 pub fn usize request_limit(){return 25+3*65536+catalog::byte_limit()+2*16+4096+input::hard_limit();}
 // Versioned reuse envelope around the existing configured start frame.
@@ -207,13 +207,14 @@ pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Proje
     return switch(sources::freeze(ref builder)){case .ok(v):{.ok(v)}case .err(_):{.err(.Shape)}};
 }
 
-// Prefix: profile (bit 4 marks a compile failure), source index (16 means
-// absent), little-endian span end. The outer output frame uses bit 7.
+// Prefix: profile (bit 4 marks a compile failure, bit 5 an observed compile),
+// source index (16 means absent), little-endian span end.
+// The outer output frame uses bit 7.
 pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] lengths,bool allow_output){
-    if(wire.len<=4 || wire.len>result_limit() || wire[0]>=32 || wire[1]>16 ||
+    if(wire.len<=4 || wire.len>result_limit() || wire[0]>=64 || wire[1]>16 ||
        lengths.len==0 || lengths.len>32 || lengths.len%2!=0){return .err(.Shape);}
     let u8 profile=wire[0]&15;
-    let bool compile_failure=wire[0]>=16;
+    let bool compile_failure=(wire[0]&16)!=0;
     if(profile>9 || (profile==9 && allow_output)){return .err(.Shape);}
     let usize source=wire[1] as usize;
     let bool located=source!=16;
@@ -262,7 +263,7 @@ pub fn Result<ResultFrame,Error> parse_frame(ref u8[] wire,bool run,ref u8[] len
     if(wire[0]!=128){
         let Outcome result=parse_result(wire,run,lengths,allow_output)?;
         if(run && allow_output && scalar::is_completed(result.value)){return .err(.Shape);}
-        return .ok(ResultFrame{.outcome=result,.has_output=false,.output_start=wire.len});
+        return .ok(ResultFrame{.outcome=result,.has_output=false,.output_start=wire.len,.compile_observed=(wire[0]&48)!=0});
     }
     if(!run || !allow_output || wire.len<3){return .err(.Shape);}
     let usize meta=u16_at(wire,1);
@@ -271,7 +272,7 @@ pub fn Result<ResultFrame,Error> parse_frame(ref u8[] wire,bool run,ref u8[] len
     if(wire.len-start>output_limit){return .err(.Limit);}
     let Outcome result=parse_result(wire[3..start],true,lengths,allow_output)?;
     if(!scalar::is_completed(result.value)){return .err(.Shape);}
-    return .ok(ResultFrame{.outcome=result,.has_output=true,.output_start=start});
+    return .ok(ResultFrame{.outcome=result,.has_output=true,.output_start=start,.compile_observed=(wire[3]&48)!=0});
 }
 
 pub fn Result<bytes::Buffer,Error> encode_output(Outcome outcome,ref u8[] payload){
@@ -287,4 +288,12 @@ pub fn Result<bytes::Buffer,Error> encode_output(Outcome outcome,ref u8[] payloa
     if(!bytes::append(ref mut wire,ref prefix).is_ok || !bytes::append(ref mut wire,metadata).is_ok ||
        !bytes::append(ref mut wire,payload).is_ok){return .err(.Allocation);}
     return .ok(wire);
+}
+
+// The marker accompanies an already encoded configured result. A host that
+// loses the worker before receiving a valid frame has no compile observation.
+pub fn void mark_compiled(ref mut bytes::Buffer result){
+    let ref mut u8[] data=bytes::view_mut(result);
+    let usize at=if(data[0]==128){3}else{0};
+    data[at]=data[at]|32;
 }

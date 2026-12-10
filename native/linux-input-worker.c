@@ -353,6 +353,7 @@ static uint32_t begin_worker(uint8_t *result, size_t capacity, size_t *length, b
         if (auto_reap) (void)sigaction(SIGCHLD, &child_signal, NULL);
         return WORKER_UNAVAILABLE;
     }
+    if (broker && broker->starts) ++*broker->starts;
     size_t received = 0;
     uint8_t ready = 0;
     bool setup_report = false;

@@ -149,6 +149,7 @@ typedef struct worker_exchange {
     const bc_worker_host_adapter *adapter;
     size_t adapter_wire_bytes;
     size_t host_parent_bytes;
+    size_t *starts;
 } worker_exchange;
 
 typedef struct worker_limits {
@@ -225,7 +226,7 @@ static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *direct
         .result_capacity = result_capacity, .validate = exchange->validate, .expectation = exchange->expectation,
         .expectation_bytes = exchange->expectation_bytes,
         .host = exchange->host, .adapter = exchange->adapter,
-        .startup_times = report_startup || diagnostics ? &timing : NULL
+        .startup_times = report_startup || diagnostics || exchange->starts ? &timing : NULL
     };
     const uint64_t start_ticks = now_ticks();
     const DWORD started = bc_worker_broker_start(&broker, &config);
@@ -251,6 +252,7 @@ static uint32_t run_broker(PSID sid, const wchar_t *image, const wchar_t *direct
         const bool reaped = timing.prepared && !broker.worker.process && broker.phase == BC_WORKER_BROKER_IDLE;
         worker_startup_trace(&timing, reaped);
     }
+    if (exchange->starts && timing.resumed_at) ++*exchange->starts;
     if (expired) return 2;
     if (cancelled) return 3;
     if (payload != reply) return 0;
@@ -377,7 +379,7 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     uint32_t output, size_t output_limit, const uint8_t *host_limits,
     const void *catalog, const void *host_run, const void *responses,
     const void *route_table, size_t route_slots,
-    uint8_t *reply, size_t capacity, size_t *reply_length) {
+    uint8_t *reply, size_t capacity, size_t *reply_length, size_t *starts) {
     const uintptr_t *routes = route_table;
     if ((catalog != NULL) != (host_run != NULL) || (catalog != NULL) != (responses != NULL)) return 0;
     project_replay context = {catalog, host_run, responses};
@@ -398,7 +400,7 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     const project_expectation expected = {run, lengths, count, output, output_limit};
     worker_exchange exchange = {
         .request = request, .request_length = request_length, .project = true,
-        .validate = validate_project, .expectation = &expected, .expectation_bytes = sizeof(expected) + count
+        .validate = validate_project, .expectation = &expected, .expectation_bytes = sizeof(expected) + count, .starts = starts
     };
     worker_limits limits = default_limits;
     if (config_size && !read_worker_limits(configuration, config_size, &limits)) return 0;
@@ -455,7 +457,7 @@ uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const ui
     const uint8_t *bounds, size_t bound_count, uint32_t output, size_t output_limit, size_t rows,
     void *state, void *active, const void *cases, const void *run, const void *catalog,
     const void *fallback, const void *source, const uint8_t *data,
-    uint8_t *result, size_t capacity, size_t *written) {
+    uint8_t *result, size_t capacity, size_t *written, size_t *starts) {
     worker_limits limits;
     if (length < 23 || length > 1 + BC_PROJECT_START_MAX || request[0] != BC_PROJECT_BATCH_VERSION ||
         !read_worker_limits(configuration, 28, &limits)) return 0;
@@ -466,7 +468,7 @@ uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const ui
     const worker_exchange exchange = {
         .request = request, .request_length = length, .project = true,
         .validate = validate_batch, .expectation = &expected, .expectation_bytes = sizeof(expected) + bound_count,
-        .host_parent_bytes = sizeof(context),
+        .host_parent_bytes = sizeof(context), .starts = starts,
         .host = {respond_batch, &context, NULL, NULL, BC_PROJECT_BATCH_REQUEST_MAX,
             1 + BC_PROJECT_BATCH_INPUT_MAX, (uint32_t)calls}
     };

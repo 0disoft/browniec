@@ -25,7 +25,7 @@ def row(number, stage="pass", exit_code=0, error=None, location=None, **extra):
     return dict(schema=SCHEMA, row=number, stage=stage, exit_code=exit_code, error=error, location=location, **extra)
 
 
-def verify(exe, root, *, reuse=False):
+def verify(exe, root, *, reuse=False, metrics=False):
     project = root / "report-project"
     shutil.copytree(contract.CONFIGURED, project)
     manifest, policy, run = (project / name for name in ("project.json", "policy.json", "run.json"))
@@ -55,6 +55,14 @@ def verify(exe, root, *, reuse=False):
         assert read_report(exe, args, mode, 0, stdin=data.read_bytes()) == success
         text = contract.invoke(exe, [*args, *mode], 0, input_bytes=data.read_bytes())
         assert not text.stdout and text.stderr == b"test-project: 3 cases passed\n", text
+    if metrics:
+        for mode, mode_name, count in ((modes[1], "per_row", 3), (modes[-1], "reused", 1)):
+            require_metrics(exe, args, mode, mode_name, 0, success, count, count, stdin=data.read_bytes())
+        for invalid_options in (["--batch-metrics", "--report-json-v2"],
+                                ["--batch-metrics", "--isolated"],
+                                ["--batch-metrics", "--isolated", "--report-json"],
+                                ["--batch-metrics", "--isolated", "--report-json-v2", "--batch-metrics"]):
+            assert not contract.invoke(exe, [*args, *invalid_options], 2).stdout
     legacy_schema = "browniec.test-project-report/v1"
     legacy = read_report(exe, args, modes[1], 0, report="--report-json", stdin=data.read_bytes())
     assert legacy == [row(i) | {"schema": legacy_schema} for i in range(1, 4)] + [
@@ -69,6 +77,9 @@ def verify(exe, root, *, reuse=False):
     difference = [row(1, observed=observed), row(2, "output", 1, "output_mismatch", output_byte=1, observed=observed)]
     for mode in modes:
         assert read_report(exe, args, mode, 1) == difference
+    if metrics:
+        require_metrics(exe, args, modes[1], "per_row", 1, difference, 2, 2, "output")
+        require_metrics(exe, args, modes[-1], "reused", 1, difference, 1, 1, "output")
     cases.write_text(f"file:{data}\treturn\t2\n", encoding="utf-8")
     for mode in modes:
         assert read_report(exe, args, mode, 1) == [row(1, "result", 1, "result_mismatch", observed=observed)]
@@ -88,6 +99,10 @@ def verify(exe, root, *, reuse=False):
         assert result["schema"] == SCHEMA and result["row"] == (1 if mode else None), result
         assert result["stage"] == "compile" and result["error"] == "type", result
         assert result["location"]["source_index"] == 0 and result["location"]["start"] == broken_offset, result
+    if metrics:
+        for mode, mode_name in ((modes[1], "per_row"), (modes[-1], "reused")):
+            baseline = read_report(exe, args, mode, 3)
+            require_metrics(exe, args, mode, mode_name, 3, baseline, 1, 1, "compile")
     source.write_bytes(program)
 
     settings = json.loads(run.read_bytes())
@@ -113,19 +128,44 @@ def verify(exe, root, *, reuse=False):
             row(1, observed={"return_i32": 77, "error": None}), row(2, "fixture", 7, "input_io")]
         text = contract.invoke(exe, [*replay_args, *mode], 7)
         assert not text.stdout and text.stderr == b"test-project: row 2: browniec: input_io\n", text
+    if metrics:
+        baseline = read_report(exe, replay_args, modes[-1], 7)
+        for mode, mode_name in ((modes[1], "per_row"), (modes[-1], "reused")):
+            require_metrics(exe, replay_args, mode, mode_name, 7, baseline, 1, 1, "fixture")
+        print("PASS opt-in isolated batch metrics, report parity and stage-specific failure counts")
     if reuse:
         for flags in (["--reuse-worker"], ["--isolated", "--reuse-worker", "--reuse-worker"]):
             invalid = contract.invoke(exe, [*args, *flags], 2)
             assert not invalid.stdout and invalid.stderr
+        alternative = replay_cases.with_name("alternate-replies.json")
+        alternate_table = json.loads(replay[-1].read_bytes())
+        alternate_table["replies"][0]["reply_hex"] = "030000000400000035000000"
+        alternative.write_text(json.dumps(alternate_table), encoding="utf-8")
         replay_cases.write_text(json.dumps({"schema": "brownie.test-project/2", "cases": [
             {"input": "none", "expect_return": 77, "host_replies": str(replay[-1])},
-            {"input": "none", "expect_return": 77, "host_replies": str(replay[-1])},
+            {"input": "none", "expect_return": 88, "host_replies": str(alternative)},
+            {"input": "none", "expect_return": 77},
         ]}), encoding="utf-8")
-        assert read_report(exe, replay_args, modes[-1], 0) == [
-            row(i, observed={"return_i32": 77, "error": None}) for i in (1, 2)
-        ] + [dict(schema=SCHEMA, passed=2)]
+        replay_with_fallback = [*replay_args, "--host-replies", replay[-1]]
+        assert read_report(exe, replay_with_fallback, modes[-1], 0) == [
+            row(i, observed={"return_i32": value, "error": None})
+            for i, value in enumerate((77, 88, 77), 1)
+        ] + [dict(schema=SCHEMA, passed=3)]
         verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings)
     print("PASS test-project v2 report parity, observed values, source locations, authority, fail-fast and legacy modes")
+
+
+def require_metrics(exe, args, mode, mode_name, exit_code, report, starts, compiles, stage=None, *, stdin=None):
+    result = contract.invoke(exe, [*args, *mode, "--report-json-v2", "--batch-metrics"], exit_code,
+                             input_bytes=stdin)
+    assert [json.loads(line) for line in result.stdout.splitlines()] == report, result
+    assert json.loads(result.stderr) == {
+        "schema": "browniec.test-project-batch-metrics/v1",
+        "mode": mode_name,
+        "worker_starts": starts,
+        "compiles_observed": compiles,
+        "failure_stage": stage,
+    }, result
 
 
 def verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings):
@@ -156,9 +196,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
     parser.add_argument("--reuse-worker", action="store_true")
+    parser.add_argument("--batch-metrics", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="browniec-test-report-") as temporary:
-        verify(args.exe.resolve(strict=True), Path(temporary), reuse=args.reuse_worker)
+        verify(args.exe.resolve(strict=True), Path(temporary), reuse=args.reuse_worker or args.batch_metrics, metrics=args.batch_metrics)
 
 
 if __name__ == "__main__":

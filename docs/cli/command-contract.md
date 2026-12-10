@@ -377,6 +377,20 @@ uses `row: null`; with isolation the worker compiles within its row. When no
 other failure was reported, success ends in a `passed` record. Guest output and
 fixture payloads are excluded from both reports.
 
+Add `--batch-metrics` with `--isolated --report-json-v2` to write one JSON
+record on standard error. Its schema is `browniec.test-project-batch-metrics/v1`.
+The record gives the mode (`per_row` or `reused`), `worker_starts`,
+`compiles_observed`, and `failure_stage` (null on success). A compile is counted
+after the parent sees a worker result confirming it or receives the reused
+worker's first row request. If a worker stops before acknowledging compilation,
+the count can understate the compilations it started. The row and summary records
+on standard output stay the same.
+
+To compare 1, 16, and 64 rows with local p50 and p95 timings, use
+`tools/bench-cli-workflows.py --isolated-project-batches` with the locally built
+executable. Use `--windows-rss` for the parent process peak working set on
+Windows or `--linux-rss` with GNU time on Linux.
+
 ## Execution rules
 
 check and run read bounded source snapshots and invoke the native Brownie frontend

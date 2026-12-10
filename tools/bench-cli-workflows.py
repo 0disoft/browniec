@@ -27,7 +27,7 @@ def summary(timings):
             "maxNs": ordered[-1]}
 
 
-def windows_memory_sample(argv, directory, env, payload):
+def windows_memory_sample(argv, directory, env, payload, *, timeout=ledger.TIMEOUT_SECONDS):
     import ctypes as ct
     from ctypes import wintypes as win
 
@@ -42,7 +42,7 @@ def windows_memory_sample(argv, directory, env, payload):
     with subprocess.Popen(argv, cwd=directory, env=env, stdin=subprocess.DEVNULL if payload is None
                           else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
         try:
-            stdout, stderr = process.communicate(payload, timeout=ledger.TIMEOUT_SECONDS)
+            stdout, stderr = process.communicate(payload, timeout=timeout)
         except subprocess.TimeoutExpired:
             process.kill()
             process.communicate()
@@ -176,6 +176,62 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
     return result
 
 
+def measure_project_batches(exe, directory, samples, linux_rss, windows_rss):
+    project = directory / "project-batches"
+    shutil.copytree(ROOT / "examples/projects/configured-output", project)
+    case_file = project / "cases.tsv"
+    payload = project / "row.bin"
+    payload.write_bytes(b"A\x00")
+    env = runtime_environment(directory)
+    if sys.platform == "win32":
+        env.update({name: os.environ[name] for name in ("LOCALAPPDATA", "USERPROFILE")})
+    policy_file = project / "policy.json"
+    policy = json.loads(policy_file.read_bytes())
+    policy["worker"].update(startup_ms=8000, io_idle_ms=5000, session_ms=20000, shutdown_grace_ms=1000)
+    policy_file.write_text(json.dumps(policy), encoding="utf-8")
+    common = [exe, "test-project", project / "project.json", case_file, "--policy", policy_file,
+              "--run", project / "run.json", "--isolated", "--report-json-v2", "--batch-metrics"]
+    result = {"samplesPerWorkflow": samples, "rows": {}}
+
+    def sample(argv, count, *, memory=False):
+        memory_file = directory / "project-rss.txt"
+        if memory and windows_rss:
+            process, amount = windows_memory_sample(argv, directory, env, None, timeout=60)
+        else:
+            prefix = ["/usr/bin/time", "-f", "%M", "-o", memory_file, "--"] if memory else []
+            started = perf_counter_ns()
+            process = subprocess.run([*prefix, *argv], cwd=directory, env=env, stdin=subprocess.DEVNULL,
+                                     capture_output=True, timeout=60)
+            duration = perf_counter_ns() - started
+            amount = int(memory_file.read_text(encoding="ascii")) * 1024 if memory else duration
+        if process.returncode:
+            raise ValueError(f"Project batch failed: {process}")
+        records = [json.loads(line) for line in process.stdout.splitlines()]
+        metrics = json.loads(process.stderr)
+        if ([record["observed"] for record in records[:-1]] != [{"return_i32": 77, "error": None}] * count
+                or records[-1]["passed"] != count or metrics["failure_stage"] is not None):
+            raise ValueError(f"Unexpected project batch output: {process}")
+        return amount, metrics
+
+    for count in (1, 16, 64):
+        case_file.write_text(f"file:{payload}\treturn\t77\t4100\n" * count, encoding="utf-8")
+        modes = (("perRow", common, count), ("reused", [*common, "--reuse-worker"], 1))
+        clocks = {mode: [] for mode, _, _ in modes}
+        for _ in range(samples):
+            for mode, argv, launches in modes:
+                duration, metrics = sample(argv, count)
+                assert metrics["worker_starts"] == launches and metrics["compiles_observed"] == launches, metrics
+                clocks[mode].append(duration)
+        entry = {mode: {"elapsed": summary(clocks[mode]), "workerStarts": starts, "compilesObserved": starts}
+                 for mode, _, starts in modes}
+        if linux_rss or windows_rss:
+            key = "linuxPeakRssBytes" if linux_rss else "windowsParentPeakWorkingSetBytes"
+            for mode, argv, _ in modes:
+                entry[mode][key] = max(sample(argv, count, memory=True)[0] for _ in range(3))
+        result["rows"][str(count)] = entry
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--exe", type=Path, required=True)
@@ -184,6 +240,8 @@ def main():
     parser.add_argument("--linux-isolated", action="store_true", help="also measure the Linux isolated worker")
     parser.add_argument("--windows-rss", action="store_true", help="sample the CLI parent's peak working set")
     parser.add_argument("--configured-isolated", action="store_true", help="measure the common configured worker route")
+    parser.add_argument("--isolated-project-batches", action="store_true",
+                        help="compare per-row and reused workers on project batches of 1, 16 and 64 rows")
     args = parser.parse_args()
     if not 20 <= args.samples <= 1000:
         parser.error("use 20–1,000 samples per workflow")
@@ -201,8 +259,11 @@ def main():
     if info is not None and info["executableSha256"] != digest:
         raise ValueError("Executable does not match its BUILD-INFO.json")
     with TemporaryDirectory(prefix="browniec-workflow-bench-") as work:
-        result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated,
-                         args.windows_rss, args.configured_isolated)
+        if args.isolated_project_batches:
+            result = measure_project_batches(exe, Path(work), args.samples, args.linux_rss, args.windows_rss)
+        else:
+            result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated,
+                             args.windows_rss, args.configured_isolated)
     print(json.dumps({"schema": "browniec.workflow-benchmark/v1", "artifact": info,
                       "executableSha256": digest, "platform": platform.platform(), **result}, indent=2))
 
