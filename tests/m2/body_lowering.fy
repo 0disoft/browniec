@@ -62,7 +62,7 @@ fn void same(ref ir::Program a,ref ir::Program b){
     };
     var bool done=false;var usize calls=0;
     while(!done && calls<12){
-        done=switch(compiler::advance_eval_body(source,ref mut staged,ref mut work,deadline,ref mut staged_fuel)){
+        done=switch(compiler::advance_eval_body(source,ref mut staged,ref mut work,deadline,ref mut staged_fuel,false)){
             case .ok(v):{v}case .err(_):{assert(false);false}
         };
         calls+=1;

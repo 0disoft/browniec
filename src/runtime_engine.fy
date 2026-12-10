@@ -90,7 +90,7 @@ struct CompileWork {
     output_programs::ExecutionPlan output_plan;
     output_ir::Reachability reachability;
     usize retained_bytes; usize retained_copy; images::FreezeWork freeze;
-    usize candidate_cleared;
+    usize scratch_cleared;
 }
 // Request bytes are detached from the exchange.
 pub struct HostRequest { usize run; usize request; usize import_id; u8[14] payload; }
@@ -298,7 +298,7 @@ fn CompileWork empty_compile(usize next){
         .next=next,.deadline=0,.image_limit=0,.source_bytes=0,.source=source_work::begin(true),.literals=literal_work::empty(),.input=false,.output_mode=0,.fuel=metadata_budget::unlimited(),
         .image=compile_types::image_work(),.list=lists::requirement_work(),.place=places::requirement_work(),
         .output_plan=output_programs::empty_plan(),.reachability=output_ir::reachability(),
-        .retained_bytes=0,.retained_copy=0,.freeze=images::freeze_work(),.candidate_cleared=0};
+        .retained_bytes=0,.retained_copy=0,.freeze=images::freeze_work(),.scratch_cleared=0};
 }
 fn bool compile_live(CompileState state){
     return switch(state){case .Preparing:{true}case .Prepared:{true}case .Lowering:{true}case .Lowered:{true}case .Proving:{true}case .Completed:{false}case .Failed:{false}case .Cancelled:{false}};
@@ -2726,7 +2726,7 @@ fn u32 initialize_compile_candidate(ref mut Meta m,ref mut CompileWork job,usize
         if(bytes==0){return 7;}
         if(!memory::prepare_compile(ref mut m.programs,bytes).is_ok){return 8;}
     }
-    if(!programs::advance_lowered_storage(candidate,selected,references,ref mut job.candidate_cleared)){return 6;}
+    if(!programs::advance_lowered_storage(candidate,selected,references,ref mut job.scratch_cleared)){return 6;}
     if(reserving){
         assert(vec::capacity<programs::Lowered>(candidate)==1);
         assert(memory::hold_compile_candidate(ref mut m.programs,bytes).is_ok);
@@ -2754,6 +2754,7 @@ fn u32 lower_compile_metadata(ref mut Meta m,ref mut CompileWork job,ref modules
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
     let bool collecting_literals=references && !job.literals.done;
     if(!collecting_literals && programs::signatures_done(lowered)){
+        job.scratch_cleared=0;
         job.state=6;
         return 0;
     }
@@ -2774,12 +2775,31 @@ fn u32 advance_compile_body_inner(ref mut Meta m,ref modules::Index index,ref so
     ref mut expression_work::Bank conditional_bank,ref mut record_work::Declaration conditional_record,
     ref mut body_work::State conditional_control,
     ref mut metadata_budget::State meter,usize deadline,ref mut usize fuel,
-    ref mut vec::Vec<compiler::ConditionalSlot> levels,ref mut usize bytes,usize level_bytes,usize slot_bytes,ref mut compiler::FieldAssignment field){
-    if(compiler::needs_conditional_level(progress,conditional,conditional_child,conditional_record,levels)){
-        return reserve_compile_conditional(m,levels,bytes,level_bytes,slot_bytes,meter);
+    ref mut vec::Vec<compiler::ConditionalSlot> levels,ref mut usize bytes,usize level_bytes,usize slot_bytes,ref mut compiler::FieldAssignment field,
+    ref mut usize cleared){
+    // Check the original Fuel debit before preparing the slot, then commit it
+    // only on the dispatch that would have paid before the clear was split.
+    var usize paid=*fuel;
+    if(!compiler::body_step_prepaid(progress,cursor) && !metadata_budget::prepay(ref mut paid,0).is_ok){
+        return compile_fuel_exhausted(m);
     }
+    let usize depth=progress.conditional_depth;
+    if(compiler::needs_conditional_slot(progress,conditional,conditional_child,conditional_record,levels)){
+        if(depth==vec::len<compiler::ConditionalSlot>(levels)){
+            *fuel=paid;
+            return reserve_compile_conditional(m,levels,bytes,level_bytes,slot_bytes,meter);
+        }
+        if(*cleared<level_bytes){
+            assert(metadata_budget::admit(meter,1,0).is_ok);
+            let ref mut compiler::ConditionalSlot slot=vec::at_mut<compiler::ConditionalSlot>(levels,depth);
+            *cleared=compiler::clear_conditional_slot(slot,*cleared);
+            return 0;
+        }
+    };
+    *fuel=paid;
     let Result<bool,diagnostics::Error> step=compiler::advance_module_bodies(index,source,references,output,literals,
         signatures,code,progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,conditional_control,meter,deadline,fuel,levels,field);
+    if(progress.conditional_depth!=depth){*cleared=0;}
     return switch(step){case .ok(complete):{if(complete){1}else{0}}case .err(e):{compile_error(m,e)}};
 }
 fn u32 reserve_compile_conditional(ref mut Meta m,ref mut vec::Vec<compiler::ConditionalSlot> levels,
@@ -2803,9 +2823,6 @@ fn u32 reserve_compile_conditional(ref mut Meta m,ref mut vec::Vec<compiler::Con
 fn u32 step_compile_body(ref mut Meta m,ref mut CompileWork job,ref modules::Index index,
     ref mut vec::Vec<programs::Lowered> candidate){
     let ref mut programs::Lowered lowered=vec::at_mut<programs::Lowered>(candidate,0);
-    if(!programs::body_step_prepaid(lowered) && !metadata_budget::prepay(ref mut job.fuel,0).is_ok){
-        return compile_fuel_exhausted(m);
-    }
     var metadata_budget::State meter=metadata_budget::empty();
     let usize deadline=job.deadline;
     let u32 status=unsafe{advance_compile_body_raw(m as ptr mut void,index as ptr void,
@@ -4660,10 +4677,11 @@ fn void retain_body_advance_binding(ref mut Meta m,ref modules::Index index,ref 
     ref mut body_work::State conditional_control,ref mut metadata_budget::State meter,ref mut usize fuel){
     var vec::Vec<compiler::ConditionalSlot> levels=vec::empty<compiler::ConditionalSlot>();
     var usize bytes=0;
+    var usize cleared=0;
     var compiler::FieldAssignment field=compiler::empty_field_assignment();
     unsafe{binding_raw(49)};discard advance_compile_body_inner(m,index,source,false,false,literals,signatures,code,
         progress,token,names,flow,cursor,bank,record,conditional,conditional_child,conditional_bank,conditional_record,
-        conditional_control,meter,0,fuel,ref mut levels,ref mut bytes,0,0,ref mut field);
+        conditional_control,meter,0,fuel,ref mut levels,ref mut bytes,0,0,ref mut field,ref mut cleared);
 }
 fn void retain_nested_compile_binding(ref mut lexer::State token,ref mut compile_ir::Program code,
     ref signature_scan::State signatures,ref mut loops::State flow,ref mut compiler::BodyProgress progress,

@@ -52,7 +52,7 @@ def write(path, value):
     path.write_text(json.dumps(value, indent=2) + '\n', encoding='utf-8', newline='\n')
 
 
-def discover():
+def discover(max_groups=30):
     expected = set()
     for module, selection in MODULES.items():
         path = ROOT / f'tests/m2/{module}.fy'
@@ -66,7 +66,9 @@ def discover():
         identities = {f'tests::m2::{module}::{name}' for name in names}
         assert expected.isdisjoint(identities), path
         expected.update(identities)
-    assert 0 < len(expected) <= 30, f'{len(expected)} groups exceeds the focused per-profile limit of 30'
+    assert expected, 'No focused test groups selected'
+    if max_groups is not None:
+        assert len(expected) <= max_groups, f'{len(expected)} groups exceeds the focused per-profile limit of {max_groups}'
     return expected
 
 

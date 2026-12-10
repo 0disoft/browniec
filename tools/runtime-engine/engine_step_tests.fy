@@ -93,6 +93,7 @@ unsafe extern C fn void bc_runtime_engine_test_origin_stopped(u32 single_pass);
 unsafe extern C fn void bc_runtime_engine_test_expire_in_record_scan(usize deadline,u8 stage);
 unsafe extern C fn void bc_runtime_engine_test_record_scan_stopped();
 unsafe extern C fn void bc_runtime_engine_test_expire_in_body(usize deadline);
+unsafe extern C fn usize bc_runtime_engine_test_conditional_cleared(ptr void owner);
 unsafe extern C fn u32 bc_runtime_engine_test_conditional_between_arms(ptr void engine);
 unsafe extern C fn u32 bc_runtime_engine_test_conditional_in_expression(ptr void engine,u32 expression_kind);
 unsafe extern C fn void bc_runtime_engine_test_body_stopped();
@@ -2145,23 +2146,27 @@ fn Result<usize,u8> project_output_quota(ref projects::Project manifest,ref u8[]
 }
 fn Result<usize,errors::Error> project_type_cursor_fuel(){
     var ir::Program code=ir::empty();
+    code.records.layouts.count=1;
+    code.records.layouts.fields[0]=16;
     var usize i=0;
     while(i<16){
+        code.records.layouts.types[i]=10;
         discard arrays::declare(ref mut code.arrays,10,if(i==15){15}else{i+1},i==15,0)?;
         i+=1;
     }
     var u8[16] kinds=[0;16];
     kinds[0]=1;kinds[1]=3;kinds[15]=2;
-    let usize visits=168; // 16 declarations, 120 shape comparisons and 32 view sites.
-    var usize limit=17;
-    while(limit<=18){
+    let usize visits=185; // 17 record visits, 136 array visits and 32 view sites.
+    var usize limit=18;
+    while(limit<=19){
         var usize baseline=visits;
-        assert(compile_types::fits(ref code,b"",ref kinds,limit,0,ref mut baseline)?==(limit==18));
+        assert(compile_types::fits(ref code,b"",ref kinds,limit,0,ref mut baseline)?==(limit==19));
         assert(baseline==0);
         var compile_types::ImageWork work=compile_types::image_work();
         var usize fuel=visits;
         var bool done=false;
         var bool split_array=false;
+        var bool split_record=false;
         while(!done){
             let usize before=fuel;
             let u8 phase=work.phase;
@@ -2169,15 +2174,30 @@ fn Result<usize,errors::Error> project_type_cursor_fuel(){
                 ref mut work,ref code,b"",ref kinds,limit,0,ref mut fuel)?;
             assert(before-fuel<=if(phase<=3){4}else{8});
             if(work.array_started){assert(work.prior>0 && work.prior<work.index);split_array=true;}
+            if(work.phase==2 && work.prior!=0){assert(work.index==0);split_record=true;}
             switch(progress){
                 case .Pending:{}
-                case .Fits:{assert(limit==18);done=true;}
-                case .Excess:{assert(limit==17);done=true;}
+                case .Fits:{assert(limit==19);done=true;}
+                case .Excess:{assert(limit==18);done=true;}
             };
         }
-        assert(split_array && fuel==0);
+        assert(split_array && split_record && fuel==0);
         limit+=1;
     }
+    var usize ordinary=16;
+    let errors::Error expected=switch(compile_types::fits(ref code,b"",ref kinds,19,0,ref mut ordinary)){
+        case .ok(_):{assert(false);errors::make(5,0)}case .err(e):{e}
+    };
+    var compile_types::ImageWork limited=compile_types::image_work();
+    var usize fuel=16;
+    while(limited.phase!=2 || fuel!=0){
+        discard compile_types::advance_image(ref mut limited,ref code,b"",ref kinds,19,0,ref mut fuel)?;
+    }
+    let errors::Error staged=switch(compile_types::advance_image(ref mut limited,ref code,b"",ref kinds,19,0,ref mut fuel)){
+        case .ok(_):{assert(false);errors::make(5,0)}case .err(e):{e}
+    };
+    assert(fuel==ordinary && ordinary==0 && expected.kind==4 && staged.kind==expected.kind &&
+        staged.location==expected.location && staged.offset==expected.offset && limited.prior==16);
     return .ok(visits);
 }
 fn Result<usize,u8> project_output_type_batches(ref projects::Project manifest,ref u8[] root){
@@ -2792,9 +2812,11 @@ fn Result<CompileSchedule,u8> compile_schedule(usize group){
     let usize budget=16000000;
     unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,budget)};
     var engine::CompileStatus progress=compile_status(engine::observe_compile(ref e,job))?;
+    var usize round=0;
     while(progress.program==0){
+        let usize size=if(group==0){1+3*(round%3)}else{group};
         var usize step=0;
-        while(step<group && progress.program==0){
+        while(step<size && progress.program==0){
             let usize before=progress.batches;
             assert(retained(ref e).program_bytes==0);
             progress=compile_status(engine::step_compile(ref mut e,job))?;
@@ -2806,6 +2828,7 @@ fn Result<CompileSchedule,u8> compile_schedule(usize group){
         let engine::CompileStatus observed=compile_status(engine::observe_compile(ref e,job))?;
         assert(observed.program==progress.program && compile_state(observed.state)==compile_state(progress.state) &&
             observed.batches==progress.batches && unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)}==fuel);
+        round+=1;
     }
     assert(compile_state(progress.state)==2 && progress.program==1 && retained(ref e).compile_source_bytes==0);
     let usize remaining=unsafe{bc_runtime_engine_test_compile_fuel(ref e as ptr void)};
@@ -2824,8 +2847,30 @@ fn Result<CompileSchedule,u8> compile_schedule(usize group){
 fn Result<usize,u8> equivalent_compile_schedules(){
     let CompileSchedule single=compile_schedule(1)?;
     let CompileSchedule grouped=compile_schedule(8)?;
+    let CompileSchedule mixed=compile_schedule(0)?;
     assert(single.batches==grouped.batches && single.compile_fuel==grouped.compile_fuel && single.guest_fuel==grouped.guest_fuel);
+    assert(single.batches==mixed.batches && single.compile_fuel==mixed.compile_fuel && single.guest_fuel==mixed.guest_fuel);
     return .ok(single.batches);
+}
+
+fn Result<usize,u8> cancel_conditional_clear(ref u8[] source){
+    var engine::Engine e=created()?;
+    let Heap idle=heap();
+    let usize job=id(engine::begin_compile(ref mut e,selected(source)?,65536));
+    unsafe{bc_runtime_engine_test_set_compile_fuel(ref mut e as ptr mut void,16000000)};
+    var engine::CompileStatus progress=prepare_compile_bounded(ref mut e,job,1024)?;
+    while(unsafe{bc_runtime_engine_test_conditional_cleared(ref e as ptr void)}==0){
+        progress=compile_status(engine::step_compile(ref mut e,job))?;
+        assert(compile_state(progress.state)<3 || compile_state(progress.state)==6);
+        assert(progress.program==0 && progress.batches<8192);
+    }
+    assert(unsafe{bc_runtime_engine_test_conditional_cleared(ref e as ptr void)}==4096);
+    let engine::CompileStatus stopped=compile_status(engine::cancel_compile(ref mut e,job))?;
+    assert(compile_state(stopped.state)==4 && stopped.program==0 && stopped.batches==progress.batches);
+    assert(retained(ref e).compile_source_bytes==0 && retained(ref e).program_bytes==0);
+    assert(engine::detach_compile(ref mut e,job).is_ok);
+    counts(ref mut e,0,0,0);same_heap(ref idle);close(ref mut e);
+    return .ok(0);
 }
 
 fn Result<usize,u8> conditional_slot_oom(ref u8[] source,u32 checkpoint,i64 successful_allocations){
@@ -2886,6 +2931,7 @@ fn void conditional_argument_cases(ref Heap before){
     assert(conditional_slot_oom(nested_fields,32,0).is_ok);same_heap(before);
     assert(conditional_slot_oom(nested_fields,32,1).is_ok);same_heap(before);
     assert(conditional_slot_oom(nested_fields,33,0).is_ok);same_heap(before);
+    assert(cancel_conditional_clear(nested_fields).is_ok);same_heap(before);
     var usize mode=0;
     while(mode<3){
         assert(conditional_argument_steps(nested_fields,mode,32).is_ok);same_heap(before);

@@ -510,6 +510,20 @@ static int same_span(const bc_diagnostic *a, const bc_diagnostic *b) {
 }
 
 #ifdef BC_PROJECT_COMPILE_SESSION_REVISION_V3
+static int measured_rule(bc_handle instance, int mixed, bc_event *done) {
+    const uint32_t sizes[] = {1, 7, 2, 64};
+    for (unsigned i = 0; i < 4096; ++i) {
+        bc_event event = {.struct_size = sizeof(event)};
+        const uint32_t quantum = mixed ? sizes[i % 4] : 1;
+        if (!report(bc_step(instance, quantum, &event), "step measured program", NULL)) return 0;
+        if (event.kind == BC_YIELD) continue;
+        if (event.kind != BC_DONE || event.return_i32 != 88 || event.trap_code || event.payload.len) return 0;
+        *done = event;
+        return 1;
+    }
+    return 0;
+}
+
 static int measured_deferred(const char *policy_path, const char *run_path) {
     typedef uint32_t (BC_CALL *query_type)(uint32_t, uint32_t, bc_project_compile_session_api_v3 *);
     const query_type query = (query_type)find_session_api("bc_get_project_compile_session_api_v3");
@@ -565,7 +579,7 @@ static int measured_deferred(const char *policy_path, const char *run_path) {
             work.metadata_bound > 4096 || work.preparation_read_bytes_bound > 266240 ||
             work.preparation_copy_bytes_bound > 256 || work.heap_requests > 8 ||
             work.heap_requested_bytes > 2097152 || work.heap_releases > 40 ||
-            work.bridge_copied_bytes > 32768 || work.bridge_cleared_bytes > 131072) goto cleanup;
+            work.bridge_copied_bytes > 32768 || work.bridge_cleared_bytes > 4096) goto cleanup;
         if (!reached[work.phase]++) first[work.phase] = i;
 #define RECORD_MAX(field) if (work.field > maxima[work.phase].field) maxima[work.phase].field = work.field
         RECORD_MAX(heap_requests); RECORD_MAX(heap_requested_bytes); RECORD_MAX(heap_releases);
@@ -574,12 +588,15 @@ static int measured_deferred(const char *policy_path, const char *run_path) {
         if (candidate) break;
         if (progress.kind != BC_COMPILE_PENDING || progress.program) goto cleanup;
     }
+    bc_event fixed = {0}, mixed = {0};
     if (!candidate || reached[1] != 16 || reached[2] != 16 || reached[3] != 1 || reached[4] != 16 || reached[5] != 1 ||
         !maxima[BC_COMPILE_INITIALIZE].heap_requests || maxima[BC_COMPILE_INITIALIZE].bridge_cleared_bytes != 4096 ||
         !reached[BC_COMPILE_VERIFY] || !reached[BC_COMPILE_IMAGE] || !reached[BC_COMPILE_BODY] ||
         reached[BC_COMPILE_PUBLISH] != 1 || !maxima[BC_COMPILE_IMAGE].bridge_copied_bytes ||
         !report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &instance, &diagnostic),
-                "execute measured program", &diagnostic) || !drive_rule(instance, BC_DONE, 88)) goto cleanup;
+                "execute measured program", &diagnostic) || !measured_rule(instance, 0, &fixed) ||
+        !report(bc_instance_destroy(instance), "destroy fixed-quantum invocation", NULL)) goto cleanup;
+    instance = 0;
     for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
         if (!reached[phase]) continue;
         if (!report(api.begin(engine, rows, 16, module, function, &job, &diagnostic), "register cancellation probe", &diagnostic))
@@ -593,11 +610,16 @@ static int measured_deferred(const char *policy_path, const char *run_path) {
         if (!report(api.cancel(engine, job, &cleanup_work), "measure cancellation", NULL)) goto cleanup;
         uint64_t stale = job;
         job = 0;
+        uint8_t saved_work[sizeof(cleanup_work)];
+        memcpy(saved_work, &cleanup_work, sizeof(saved_work));
         if (cleanup_work.phase != BC_COMPILE_CLEANUP || cleanup_work.heap_requests || cleanup_work.heap_releases > 40 ||
             cleanup_work.bridge_copied_bytes || cleanup_work.bridge_cleared_bytes ||
             api.step(engine, stale, &progress, &cleanup_work, &diagnostic) != BC_INVALID_HANDLE ||
-            cleanup_work.phase != BC_COMPILE_CLEANUP) goto cleanup;
+            memcmp(saved_work, &cleanup_work, sizeof(saved_work))) goto cleanup;
     }
+    if (!report(bc_instance_create(engine, candidate, (bc_slice){&input,1}, run, &instance, &diagnostic),
+                "reuse published program after cancellation", &diagnostic) ||
+        !measured_rule(instance, 1, &mixed) || fixed.fuel_used != mixed.fuel_used) goto cleanup;
     for (unsigned phase = 1; phase < BC_COMPILE_CLEANUP; ++phase) {
         if (!reached[phase]) continue;
         printf("compile phase %u, calls %u, heap %llu/%llu bytes, releases %llu, copy %llu, clear %llu, max %llu ns\n",

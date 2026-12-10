@@ -2119,21 +2119,46 @@ fallbacks leave the body-wide bound open.
 `verify-runtime-engine.py --profile all` measures the native bridge used by
 the Engine fixtures. `compile-call-bounds.json` records the highest SDK
 allocation requests, attempted bytes, frees, and explicit C zero and copy
-bytes in one invocation of each reached phase. The test enforces bounds
-where the dispatch structure supports them and reports observed maxima for
-the synchronous body fallback. Ordinary, input, output and
-configured project fixture paths run through the same checks, including status,
-success, cancellation, deadline expiry and injected allocation failures.
+bytes in one invocation of each reached phase. The test enforces finite
+limits for the ordinary, input, output and configured project fixtures,
+including body lowering. The limits use the pinned layouts and exercised
+source paths. The checks cover status, success, cancellation, deadline expiry
+and injected allocation failures.
 
 | Boundary | Source limits and operation |
 | --- | --- |
 | Select and begin | `runtime_engine.fy::begin_selected_compile` and `begin_selected_input_compile` move one preselected entry through a temporary vector into an already reserved entry slot. The native begin reads the entry's owned allocation size and reserves it in the ledger without copying source bytes. Only the native begin is counted by the probe. Project begin calls the source loader and index synchronously before the ticket exists. |
 | Observe and step entry | `observe_compile` checks ownership and reads one job and one status. A live step dispatches one phase. A terminal step returns the recorded status. |
-| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 reserves a single candidate backing, clears at most 4,096 bytes per step, then seeds the typed fields on a separate step. Each initialization step advances the batch counter without spending compiler Fuel. Literal or signature collection starts after initialization. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. Some specialized operand paths still run a synchronous parser. |
+| Source preparation and lowering | Phases 0, 1 and 6 use `metadata_budget.fy::admit` for metadata stages. Phase 1 reserves a single candidate backing, clears at most 4,096 bytes per step, then seeds the typed fields on a separate step. Literal or signature collection starts after initialization. `runtime_engine.fy::reserve_compile_conditional` reserves one level plus its 32-slot directory on first insertion. New and reused levels clear at most 4,096 bytes per step before seeding. Both kinds of initialization advance the batch counter independently of compiler Fuel. Some specialized operand paths still run a synchronous parser. |
 | Proof and literal image | Phase 2 allocates one ordinary or output proof and initializes its typed fields. Phase 7 can allocate one image vector and at most 4,096 payload bytes. Literal copy advances use at most 256 payload bytes in `static_image.fy::advance_freeze`. |
-| Policy quotas and execution preparation | `check_pending_project_image` first checks at most 16 IR functions. Type advances in `compile_type_budget.fy` visit up to 16 register rows, four array visits or comparisons, or eight view sites. Later phases walk list/place requirements, at most two scans of eight entry formals, call captures and reachability. |
+| Policy quotas and execution preparation | `check_pending_project_image` first checks at most 16 IR functions. Type advances in `compile_type_budget.fy` visit up to 16 register or function rows, four record declaration or field rows, four array declarations or comparisons, or eight view sites. Later phases walk list/place requirements, at most two scans of eight entry formals, call captures and reachability. |
 | Retention and publication | A retention allocation requests two vector backings at most. Phase 16 copies at most 1,024 bytes. Phase 17 seals fixed fields and can assign the full output preparation record. Phase 18 moves one Program into its reserved slot and releases compile scratch. The Program is visible only at successful completion. |
 | Cancel, expire and detach | The cleanup paths can release up to 40 SDK blocks. This includes one proof, two image blocks, two unpublished retention blocks, the conditional directory and up to 32 levels, one candidate, and one selected Index. Detach resets one fixed-size compile record. Neither operation requests SDK allocations. |
+
+The v0.47.0 probe checks that clearing a conditional level consumes no
+compiler Fuel, performs no copy, and can be cancelled mid-clear without
+retaining a Program or its scratch. The type-image fixture checks a
+16-field declaration with exact Fuel and with Fuel exhausted at the last
+field. Fixed and mixed schedules compare batch counts and compiler and guest
+Fuel. The C SDK measures the configured 16-file byte-input profile and checks
+that a published Program survives cancellation of a later compile. Remaining
+synchronous semantic fallbacks limit the scope of the body-wide claim.
+
+On Windows AMD64 with MSVC `/O2`, the v0.47.0 private run measured a maximum
+explicit body clear of 4,096 bytes for an 82,200-byte conditional level. It
+completed 20 level clears and cancelled one partial clear. The maximum copy
+in a body call was 15,008 bytes when installing the cursor and join. Image
+retention copied at most 1,024 bytes in a call. Cancellation released at
+most seven blocks in the observed fixtures, and the probe finished with no
+live heap allocations. The public C work report's elapsed samples depend on
+the host and run conditions. The byte and visit limits give no elapsed-time
+guarantee.
+
+On the same Windows toolchain, the full unoptimized private Engine harness
+and the standalone raw nested-call comparison hit the default stack limit
+on both v0.46.0 and v0.47.0. The focused 32/33 control-boundary comparison and
+the public CLI's 32/33 nested-call regression passed with the default stack
+in both v0.47.0 profiles.
 
 Before body children could yield, the baseline fixture observed
 `complete_body_child_metered` draining an expression in a single phase 6

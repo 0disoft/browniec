@@ -813,9 +813,11 @@ def main():
                  phases[2]['requestedBytes'] == compile_metrics['outputProofBytes'] and phases[2]['clearedBytes'] == 0 and
                  phases[16]['copiedBytes'] == 1024 and phases[18]['frees'] > 0 and phases[20]['frees'] > 0,
                  'Missing candidate initialization, copy, publication or cancellation evidence')
-            need(phases[6]['clearedBytes'] == compile_metrics['conditionalLevelBytes'] and
+            need(phases[6]['clearedBytes'] == 4096 < compile_metrics['conditionalLevelBytes'] and
+                 compile_metrics['conditionalClearCalls'] > compile_metrics['conditionalClearCompletions'] > 0 and
+                 compile_metrics['partialConditionalCancels'] > 0 and
                  compile_metrics['bankRequestBytes'] == 8*contract['compilerScratch']['bank']['bytes'],
-                 'Missing conditional reservation or unexpected compiler-bank layout')
+                 'Missing conditional clear or cancellation evidence, or unexpected compiler-bank layout')
             need(compile_metrics['scalarConditionCalls'] > 1 and
                  compile_metrics['scalarConditionRequestedBytes'] == 0,
                  'Scalar conditions must yield without SDK scratch in the regression fixtures')

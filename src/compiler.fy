@@ -7314,6 +7314,8 @@ pub resource ConditionalSlot { vec::Vec<ConditionalLevel> level; cleanup { } }
 pub fn usize conditional_level_capacity(){return 32;}
 @link_name("bc_runtime_engine_reserve_conditional_level")
 unsafe extern C fn u32 reserve_conditional_level_raw(ptr mut void level);
+@link_name("bc_runtime_engine_clear_conditional_slot")
+unsafe extern C fn usize clear_conditional_slot_raw(ptr mut void slot,usize cleared);
 @link_name("bc_runtime_engine_seed_conditional_slot")
 unsafe extern C fn void seed_conditional_slot_raw(ptr mut void slot,ptr void cursor,ptr void join,
     usize at,usize depth,usize structure,u8 phase,u8 metered);
@@ -7323,16 +7325,19 @@ pub fn Result<ConditionalSlot,u8> reserve_conditional_level(){
     if(unsafe{reserve_conditional_level_raw(ref mut level as ptr mut void)}!=0){return .err(6);}
     return .ok(ConditionalSlot{.level=level});
 }
+pub fn usize clear_conditional_slot(ref mut ConditionalSlot slot,usize cleared){
+    return unsafe{clear_conditional_slot_raw(slot as ptr mut void,cleared)};
+}
 fn bool nested_condition_requested(ref ConditionalArgument parent,ref semantic_work::State child,
     ref record_work::Declaration record){
     return parent.active && (child.phase==26 && (child.kind==8 || child.kind==9) ||
         record.child_phase==12 || expression_work::record_conditional_pending(ref child.expression) ||
         expression_work::scalar_conditional_pending(ref child.expression));
 }
-pub fn bool needs_conditional_level(ref BodyProgress progress,ref ConditionalArgument parent,
+pub fn bool needs_conditional_slot(ref BodyProgress progress,ref ConditionalArgument parent,
     ref semantic_work::State child,ref record_work::Declaration record,ref vec::Vec<ConditionalSlot> levels){
     let usize depth=progress.conditional_depth;
-    if(progress.conditional_result!=16 || depth>=conditional_level_capacity() || depth<vec::len<ConditionalSlot>(levels)){
+    if(progress.conditional_result!=16 || depth>=conditional_level_capacity() || depth>vec::len<ConditionalSlot>(levels)){
         return false;
     }
     if(depth==0){return nested_condition_requested(parent,child,record);}

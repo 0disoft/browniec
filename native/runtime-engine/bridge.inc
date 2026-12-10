@@ -156,7 +156,7 @@ uint32_t bc_runtime_engine_advance_compile_body(void *meta,const void *selected,
  return B49(meta,selected,&job->f_9,work->f_2,job->f_12!=0,&job->f_10,&work->f_3,&work->f_0,&work->f_4,&work->f_5,
      &work->f_6,&work->f_7,&work->f_8,&work->f_14,&work->f_15,&work->f_16,&work->f_17,&work->f_18,&work->f_19,
      &work->f_20,meter,deadline,&job->f_13,&work->f_21,&job->f_8,
-     sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot),&work->f_22);
+     sizeof(bc_compile_conditional_level),sizeof(bc_compile_conditional_slot),&work->f_22,&job->f_22);
 }
 uint32_t bc_runtime_engine_advance_nested_record(const uint8_t *source,uintptr_t length,void *s,void *p,
     const void *signatures,void *flow,void *progress,void *raw,void *meter,uintptr_t deadline,void *fuel,void *failure){
@@ -169,7 +169,6 @@ void bc_runtime_engine_seed_conditional_slot(void *raw,const void *cursor,const 
     uintptr_t at,uintptr_t depth,uintptr_t structure,uint8_t phase,uint8_t metered){
  bc_compile_conditional_slot *slot=raw;
  bc_compile_conditional_level *level=slot->f_0.f_0;
- memset(level,0,sizeof(*level));
  memcpy(&level->f_0.f_0,cursor,sizeof(level->f_0.f_0));
  memcpy(&level->f_0.f_1,join,sizeof(level->f_0.f_1));
  level->f_0.f_2=1;
@@ -178,6 +177,17 @@ void bc_runtime_engine_seed_conditional_slot(void *raw,const void *cursor,const 
  level->f_0.f_13=depth;
  level->f_0.f_14=structure;
  level->f_0.f_15=metered!=0;
+ slot->f_0.f_3=1;
+}
+#define BC_COMPILE_CONDITIONAL_CLEAR_BYTES 4096
+uintptr_t bc_runtime_engine_clear_conditional_slot(void *raw,uintptr_t cleared){
+ bc_compile_conditional_slot *slot=raw;
+ const size_t remaining=sizeof(bc_compile_conditional_level)-cleared;
+ const size_t length=remaining<BC_COMPILE_CONDITIONAL_CLEAR_BYTES?remaining:BC_COMPILE_CONDITIONAL_CLEAR_BYTES;
+ /* An unseeded level owns storage but has no live element to drop. */
+ slot->f_0.f_3=0;
+ memset((uint8_t *)slot->f_0.f_0+cleared,0,length);
+ return cleared+length;
 }
 /* Reserve a single SDK-owned slot before Fairy initializes its value. */
 struct fy_std_system_heap_block_v0 {
@@ -199,11 +209,7 @@ uint32_t bc_runtime_engine_reserve_conditional_level(void *raw){
  bc_compile_conditional_vector *level=raw;
  const size_t size=sizeof(bc_compile_conditional_level),align=_Alignof(bc_compile_conditional_level);
  if(level->f_0 || level->f_1 || level->f_2 || level->f_3 || level->f_4!=size || level->f_5!=align)return 1;
- const uint32_t status=reserve_single_slot(&level->f_0,&level->f_1,&level->f_2,size,align);
- if(status)return status;
- memset(level->f_0,0,size);
- level->f_3=1;
- return 0;
+ return reserve_single_slot(&level->f_0,&level->f_1,&level->f_2,size,align);
 }
 uintptr_t bc_runtime_engine_compile_proof_storage(const void *raw){
  return raw?sizeof(bc_compile_proof):0;

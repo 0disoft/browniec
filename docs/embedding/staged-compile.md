@@ -153,9 +153,11 @@ these counters.
 
 The SDK's `staged-measured` check compiles a 16-file, 16 KiB project with
 eight locals, two terminal arms and a cross-module call. It checks per-call
-limits and cancels before each reached phase. The check covers the admitted
-project profile and the named fixture. General Engine compilation can still
-reach lowering paths outside this profile.
+limits, including at most 4,096 explicit bridge clear bytes, and cancels before
+each reached phase. It runs the published Program before and after the
+cancellations with fixed and mixed execution quanta and compares the result
+and Fuel. General Engine compilation can still reach lowering paths outside
+this tested fixture and profile.
 
 ## Single-source `i32` rules
 

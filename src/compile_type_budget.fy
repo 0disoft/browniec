@@ -140,6 +140,26 @@ fn Result<usize,errors::Error> advance_array(ref mut ImageWork work,ref arrays::
     return .ok(visits);
 }
 
+// The cursor includes the declaration visit, followed by its fields in order.
+fn Result<usize,errors::Error> advance_record(ref mut ImageWork work,ref records::Catalog layouts,
+    usize deadline,ref mut usize fuel){
+    let usize index=work.index;
+    let usize end=1+(layouts.fields[index] as usize);
+    var usize visits=0;
+    while(work.prior<end && visits<4){
+        discard budget::visit(fuel,deadline,0)?;
+        if(work.prior==0){work.count.used+=1;}
+        else{
+            let usize field=work.prior-1;
+            record_field(ref mut work.count,layouts,index,field);
+        }
+        work.prior+=1;
+        visits+=1;
+    }
+    if(work.prior==end){work.index+=1;work.prior=0;}
+    return .ok(visits);
+}
+
 // The Engine pins the verified image and keeps the same Fuel balance across
 // caller returns. Every advance keeps the synchronous visit/diagnostic order.
 pub fn Result<ImageProgress,errors::Error> advance_image(ref mut ImageWork work,ref ir::Program code,
@@ -157,8 +177,7 @@ pub fn Result<ImageProgress,errors::Error> advance_image(ref mut ImageWork work,
         discard return_types(ref mut work.count,code,reference_returns,deadline,fuel)?;
         work.phase=2;
     }else if(work.phase==2 && start<layouts.count){
-        discard record_types(ref mut work.count,layouts,start,start+1,deadline,fuel)?;
-        work.index+=1;
+        discard advance_record(work,layouts,deadline,fuel)?;
     }else if(work.phase<=3){
         if(work.phase==2){work.phase=3;work.index=0;}
         if(work.index<code.arrays.count){
@@ -307,11 +326,15 @@ fn Result<usize,errors::Error> record_types(ref mut Count count,ref records::Cat
         var usize i=0;
         while(i<layouts.fields[r] as usize){
             discard budget::visit(fuel,deadline,0)?;
-            let usize field=r*16+i;
-            if(layouts.kinds[field]==0){value(count,layouts.types[field]);}
+            record_field(count,layouts,r,i);
             i+=1;
         }
         r+=1;
     }
     return .ok(r);
+}
+
+fn void record_field(ref mut Count count,ref records::Catalog layouts,usize record,usize index){
+    let usize field=record*16+index;
+    if(layouts.kinds[field]==0){value(count,layouts.types[field]);}
 }
