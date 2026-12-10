@@ -8,6 +8,7 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import tempfile
@@ -18,10 +19,19 @@ SOURCE_PATCHES = {
     'windows/amd64': Path('tools/fairyc-windows-release.patch'),
     'linux/amd64': Path('tools/fairyc-linux-release.patch'),
 }
+LOCAL_TIMEOUT_SECONDS = 30
+FETCH_TIMEOUT_SECONDS = 180
+BUILD_TIMEOUT_SECONDS = 900
 
 
 class SetupError(Exception):
     pass
+
+
+class CommandFailed(SetupError):
+    def __init__(self, message, returncode):
+        super().__init__(message)
+        self.returncode = returncode
 
 
 def digest(path):
@@ -106,15 +116,46 @@ def child_environment(target):
     return env
 
 
-def run(arguments, *, cwd=None, env=None, error='Command failed'):
+def stop_command(process):
+    if os.name == 'nt':
+        if process.poll() is None:
+            taskkill = Path(os.environ['SystemRoot']) / 'System32' / 'taskkill.exe'
+            try:
+                subprocess.run([taskkill, '/PID', str(process.pid), '/T', '/F'], check=True, timeout=10,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except (OSError, subprocess.SubprocessError):
+                process.kill()
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait()
+
+
+def run(arguments, *, cwd=None, env=None, error='Command failed', timeout=LOCAL_TIMEOUT_SECONDS):
     try:
-        result = subprocess.run([str(a) for a in arguments], cwd=cwd, env=env,
-                                capture_output=True, text=True, encoding='utf-8', errors='replace')
+        # Redirect to files so a descendant holding stdout or stderr cannot keep the parent waiting for EOF.
+        with tempfile.TemporaryFile() as stdout, tempfile.TemporaryFile() as stderr:
+            with subprocess.Popen([str(a) for a in arguments], cwd=cwd, env=env, stdout=stdout, stderr=stderr,
+                                  start_new_session=os.name != 'nt') as process:
+                try:
+                    code = process.wait(timeout=timeout)
+                except subprocess.TimeoutExpired as exc:
+                    stop_command(process)
+                    raise SetupError(f'{error}: timed out after {timeout} seconds.') from exc
+                except KeyboardInterrupt:
+                    stop_command(process)
+                    raise
+            stdout.seek(0)
+            stderr.seek(0)
+            output = stdout.read().decode('utf-8', errors='replace').strip()
+            if code:
+                details = stderr.read().decode('utf-8', errors='replace').strip()
+                raise CommandFailed(f'{error}: {details or output or f"exit status {code}"}', code)
     except OSError as exc:
         raise SetupError(f'{error}: {exc.strerror}') from exc
-    if result.returncode:
-        raise SetupError(f'{error}: {result.stderr.strip() or result.stdout.strip()}')
-    return result.stdout.strip()
+    return output
 
 
 def build_source(config, root, scratch, target, source_repository=None):
@@ -134,8 +175,11 @@ def build_source(config, root, scratch, target, source_repository=None):
         source = local if local.is_dir() else config['source']['repository']
         if isinstance(source, Path) and tag and not local_tag:
             try:
-                run(['git', '-C', local, 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}'], env=env)
-            except SetupError:
+                run(['git', '-C', local, 'rev-parse', '--verify', '--quiet', f'refs/tags/{tag}^{{commit}}'],
+                    env=env, error='Cannot check the adjacent compiler tag')
+            except CommandFailed as exc:
+                if exc.returncode != 1:
+                    raise
                 # The adjacent checkout may predate the public tag.
                 source = config['source']['repository']
         if isinstance(source, str):
@@ -150,11 +194,11 @@ def build_source(config, root, scratch, target, source_repository=None):
     for key, value in [('core.autocrlf', 'false'), ('core.longpaths', 'true')]:
         run(['git', '-C', checkout, 'config', key, value], env=env, error='Cannot configure isolated compiler source')
     run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, config['compiler']['revision']],
-        env=env, error='Cannot fetch the selected compiler commit')
+        env=env, error='Cannot fetch the selected compiler commit', timeout=FETCH_TIMEOUT_SECONDS)
     if tag and not local_tag:
         reference = f'refs/tags/{tag}'
         run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, f'{reference}:{reference}'],
-            env=env, error='Cannot fetch the selected compiler tag')
+            env=env, error='Cannot fetch the selected compiler tag', timeout=FETCH_TIMEOUT_SECONDS)
         tagged = run(['git', '-C', checkout, 'rev-parse', reference + '^{commit}'], env=env)
         if tagged != config['compiler']['revision']:
             raise SetupError('Compiler tag does not match the selected revision.')
@@ -190,7 +234,7 @@ def build_source(config, root, scratch, target, source_repository=None):
             env=env, error='Cannot apply the pinned Windows release compiler patch')
     candidate = scratch / config['platforms'][target]['executable']
     run(['go', 'build', *config['bootstrap']['buildFlags'], '-o', candidate, config['bootstrap']['package']],
-        cwd=checkout, env=env, error='Compiler source build failed')
+        cwd=checkout, env=env, error='Compiler source build failed', timeout=BUILD_TIMEOUT_SECONDS)
     return candidate
 
 

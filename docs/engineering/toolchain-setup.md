@@ -37,6 +37,9 @@ and verifies that the tag resolves to the pinned commit. If an adjacent
 Fairy C checkout lacks the tag, setup uses the configured HTTPS repository.
 Setup verifies the compiler SHA-256 before running or installing it. Use
 `--compiler-file` to install a binary built with the same source recipe.
+Each Git fetch has a three-minute deadline. The Go source build has a
+15-minute deadline, and other setup commands have 30 seconds. A timeout
+reports the affected stage and stops its processes.
 
 ### Historical stage0.87 Windows release build (2026-11-19)
 

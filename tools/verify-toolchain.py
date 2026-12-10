@@ -10,12 +10,50 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 SPEC = importlib.util.spec_from_file_location('toolchain_setup', ROOT / 'tools/setup-toolchain.py')
 SETUP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SETUP)
+
+
+def verify_timeout(work):
+    started = work / 'command-child-started'
+    resume = work / 'command-child-resume'
+    completed = work / 'command-child-completed'
+    child = '''
+from pathlib import Path
+import sys
+import time
+started, resume, completed = map(Path, sys.argv[1:])
+started.touch()
+for _ in range(200):
+    if resume.exists():
+        completed.touch()
+        break
+    time.sleep(0.05)
+'''
+    parent = '''
+import subprocess
+import sys
+subprocess.run([sys.executable, '-B', '-c', *sys.argv[1:]], check=True)
+'''
+    try:
+        SETUP.run([sys.executable, '-B', '-c', parent, child, started, resume, completed],
+                  error='Cannot fetch fixture source', timeout=2)
+    except SETUP.SetupError as exc:
+        if str(exc) != 'Cannot fetch fixture source: timed out after 2 seconds.':
+            raise
+    else:
+        raise SETUP.SetupError('A stalled toolchain command did not time out.')
+    if not started.exists():
+        raise SETUP.SetupError('The timeout fixture did not start the child process.')
+    resume.touch()
+    time.sleep(0.3)
+    if completed.exists():
+        raise SETUP.SetupError('A child of the timed-out toolchain command survived.')
 
 
 def verify(source):
@@ -46,7 +84,7 @@ def verify(source):
 
     def run(path, arguments, success, expected):
         result = subprocess.run([sys.executable, '-B', str(path / 'tools/setup-toolchain.py'), *map(str, arguments)],
-                                capture_output=True, text=True, encoding='utf-8', errors='replace')
+                                capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=1200)
         if (result.returncode == 0) != success or expected not in result.stdout + result.stderr:
             raise SETUP.SetupError(f'Fixture failed ({path.name}): {result.stdout}{result.stderr}')
         if list((path / 'build/toolchain').glob('.setup-*')):
@@ -62,6 +100,8 @@ def verify(source):
         (path / 'toolchain.json').write_text(json.dumps(data), encoding='utf-8')
 
     try:
+        verify_timeout(scratch)
+        cases.append('a stalled command and its child are stopped with a stage-specific timeout')
         installed = fixture('import')
         run(installed, ['--compiler-file', compiler], True, 'PASS: file')
         preserved(installed)
