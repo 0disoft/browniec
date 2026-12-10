@@ -34,6 +34,10 @@ class CommandFailed(SetupError):
         self.returncode = returncode
 
 
+class InstallRollbackError(SetupError):
+    pass
+
+
 def digest(path):
     result = hashlib.sha256()
     with Path(path).open('rb') as stream:
@@ -263,6 +267,28 @@ def write_receipt(path, data):
     os.replace(temporary, path)
 
 
+def publish_install(candidate, destination, receipt_path, receipt):
+    previous = candidate.with_name('previous-compiler') if os.path.lexists(destination) else None
+    if previous is not None:
+        shutil.copy2(destination, previous, follow_symlinks=False)
+    os.replace(candidate, destination)
+    try:
+        write_receipt(receipt_path, receipt)
+    except (OSError, KeyboardInterrupt) as failure:
+        try:
+            if previous is None:
+                destination.unlink()
+            else:
+                os.replace(previous, destination)
+        except OSError as rollback_failure:
+            recovery = f' Previous compiler preserved at {previous}.' if previous is not None else ''
+            reason = str(failure) or 'setup cancelled'
+            raise InstallRollbackError(
+                f'Cannot publish the installation receipt ({reason}). '
+                f'Compiler rollback failed ({rollback_failure}).{recovery}') from rollback_failure
+        raise
+
+
 def remove_scratch(path, parent, prefix):
     if path.is_symlink() or path.resolve().parent != parent.resolve() or not re.fullmatch(re.escape(prefix) + r'[a-zA-Z0-9_-]+', path.name):
         raise SetupError('Refusing cleanup outside the owned scratch directory.')
@@ -295,6 +321,7 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False):
     scratch = None
     try:
         mode = 'existing'
+        candidate = None
         if not (compiler_file or source_repository or from_source) and destination.exists():
             version = validate_compiler(destination, config, target)
         else:
@@ -307,16 +334,25 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False):
                 mode = 'source-build'
                 candidate = build_source(config, root, scratch, target, source_repository)
             version = validate_compiler(candidate, config, target)
-            os.replace(candidate, destination)
         receipt = dict(schema='browniec.toolchain-setup/v2', status='passed', mode=mode, platform=target,
                        recordedAt=datetime.now(timezone.utc).isoformat(),
-                       manifestSha256=digest(root / 'toolchain.json'), compilerSha256=digest(destination),
+                       manifestSha256=digest(root / 'toolchain.json'), compilerSha256=digest(candidate or destination),
                        compilerVersion=version, artifact=destination.relative_to(root).as_posix())
-        write_receipt(receipt_path, receipt)
+        if candidate is None:
+            write_receipt(receipt_path, receipt)
+        else:
+            publish_install(candidate, destination, receipt_path, receipt)
         return receipt
-    except (SetupError, OSError):
+    except (SetupError, OSError, KeyboardInterrupt) as failure:
+        if isinstance(failure, InstallRollbackError):
+            # The scratch directory may hold the only remaining copy of the previous compiler.
+            scratch = None
         # Diagnostics may contain private checkout paths. Keep them on stderr.
-        write_receipt(receipt_path, dict(status='failed'))
+        try:
+            write_receipt(receipt_path, dict(status='failed'))
+        except OSError as receipt_failure:
+            reason = str(failure) or 'Setup cancelled'
+            raise SetupError(f'{reason}. Cannot record the failure receipt ({receipt_failure}).') from failure
         raise
     finally:
         if scratch is not None:

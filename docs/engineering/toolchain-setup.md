@@ -40,6 +40,9 @@ Setup verifies the compiler SHA-256 before running or installing it. Use
 Each Git fetch has a three-minute deadline. The Go source build has a
 15-minute deadline, and other setup commands have 30 seconds. A timeout
 reports the affected stage and stops its processes.
+If recording a successful installation fails, setup restores the previous
+compiler or removes the candidate from a first install. If restoration fails,
+the error reports where setup kept the previous compiler for recovery.
 
 ### Historical stage0.87 Windows release build (2026-11-19)
 

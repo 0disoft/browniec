@@ -56,6 +56,51 @@ subprocess.run([sys.executable, '-B', '-c', *sys.argv[1:]], check=True)
         raise SETUP.SetupError('A child of the timed-out toolchain command survived.')
 
 
+def verify_receipt_rollback(root, compiler, previous=None, *, block_rollback=False):
+    output = root / 'build/toolchain'
+    output.mkdir(parents=True)
+    destination = output / compiler.name
+    if previous is not None:
+        destination.write_bytes(previous)
+
+    write_receipt = SETUP.write_receipt
+    replace = os.replace
+
+    def fail_success_receipt(path, receipt):
+        if receipt['status'] == 'passed':
+            if SETUP.digest(destination) != receipt['compilerSha256']:
+                raise SETUP.SetupError('Fault injection did not reach the installed compiler.')
+            raise PermissionError('injected receipt failure')
+        write_receipt(path, receipt)
+
+    def replace_file(source, target):
+        if block_rollback and Path(source).name == 'previous-compiler':
+            raise PermissionError('injected rollback failure')
+        replace(source, target)
+
+    try:
+        with (patch.object(SETUP, 'write_receipt', side_effect=fail_success_receipt),
+              patch.object(os, 'replace', side_effect=replace_file)):
+            SETUP.setup(root, compiler_file=compiler)
+    except SETUP.InstallRollbackError as exc:
+        if not block_rollback or 'injected receipt failure' not in str(exc) or 'injected rollback failure' not in str(exc):
+            raise
+    except PermissionError as exc:
+        if block_rollback or str(exc) != 'injected receipt failure':
+            raise
+    else:
+        raise SETUP.SetupError('Installation accepted a failed success receipt.')
+
+    if json.loads((output / 'setup-receipt.json').read_bytes()) != {'status': 'failed'}:
+        raise SETUP.SetupError('The receipt did not record the failure.')
+    scratch = list(output.glob('.setup-*'))
+    if block_rollback:
+        if len(scratch) != 1 or (scratch[0] / 'previous-compiler').read_bytes() != previous:
+            raise SETUP.SetupError('The recovery copy was lost after a rollback failure.')
+    elif scratch or (destination.read_bytes() if destination.exists() else None) != previous:
+        raise SETUP.SetupError('Receipt failure left the compiler installation changed.')
+
+
 def verify(source):
     config = SETUP.load_config(ROOT)
     target = SETUP.host_target()
@@ -108,6 +153,13 @@ def verify(source):
         cases.append('verified executable import')
         run(installed, [], True, 'PASS: existing')
         cases.append('existing compiler reuse')
+        previous = b'previous compiler fixture'
+        verify_receipt_rollback(fixture('restore-compiler'), compiler, previous)
+        verify_receipt_rollback(fixture('remove-new-compiler'), compiler)
+        verify_receipt_rollback(fixture('keep-recovery-compiler'), compiler, previous, block_rollback=True)
+        cases.extend(('receipt failure restores the prior compiler',
+                      'receipt failure on first install removes the candidate',
+                      'rollback failure preserves the recovery copy and both errors'))
         bad = scratch / entry['executable']
         bad.write_text('Unverified input must never execute.', encoding='utf-8')
         with patch.object(SETUP, 'run', side_effect=AssertionError('Unverified compiler executed')):
