@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tomllib
 from tempfile import TemporaryDirectory
+import traceback
 
 from cli_package import (CHECKSUMS, LEGAL_FILES, read_archive_snapshot, read_bounded, release_identity_from_files,
                          require_digest, sha256)
@@ -63,6 +64,7 @@ def check_candidate(directory, work, commit):
                          f"browniec-{version}-{system}-amd64-sdk.{extension}")
     snapshots = read_snapshots(directory, {name for pair in names.values() for name in pair})
 
+    products = {}
     for system, (cli_name, sdk_name) in names.items():
         target = f"{system}/amd64"
         exe = "browniec.exe" if system == "windows" else "browniec"
@@ -94,8 +96,10 @@ def check_candidate(directory, work, commit):
                 raise ValueError(f"{target} archive does not match the expected release source")
         if sdk_legal != legal or any(files.get(name) != data for name, data in legal.items()):
             raise ValueError(f"{target} archive carries different licensing text")
+        products[system] = {"cli_sha256": info["executableSha256"],
+                            "archives": {name: sha256(snapshots[name]) for name in (cli_name, sdk_name)}}
     print(f"PASS all four archive checksums and source identities at {commit}", flush=True)
-    return names, snapshots
+    return names, snapshots, products
 
 
 def source_version(commit):
@@ -202,34 +206,56 @@ def check_installed_scalar(system, sdk, work, version):
     print(f"PASS installed i64 vectors and staged scalar tables from {sdk}", flush=True)
 
 
-def check_native(system, names, snapshots, work, adapter, commit):
+def install_native(system, names, snapshots, work):
     directory = work / "cli"
     exe = "browniec.exe" if system == "windows" else "browniec"
-    cli.verify(snapshots[names[0]], directory, system, exe)
+    info = cli.unpack_verified(snapshots[names[0]], directory, system, exe)
     sdk = work / f"{system}-sdk"
+    if system == "linux":
+        linux.extract(snapshots[names[1]], sdk)
+    return (directory / exe, sdk), info
 
-    def run(tool, *args, env=None):
-        subprocess.run([sys.executable, "-B", ROOT / "tools" / tool, *args], cwd=ROOT,
-                       env=env, check=True, timeout=600)
 
+def run_native(tool, *args, trace=False):
+    env = {key: value for key, value in os.environ.items() if key.upper() not in (
+        "BROWNIE_CONTRACT_WORKER_TRACE", "BROWNIE_WORKER_DIAGNOSTICS", "BROWNIE_WORKER_STARTUP_TIMING")}
+    if trace:
+        env["BROWNIE_CONTRACT_WORKER_TRACE"] = "1"
+    subprocess.run([sys.executable, "-B", ROOT / "tools" / tool, *args], cwd=ROOT,
+                   env=env, check=True, timeout=600)
+
+
+def check_native_cli(system, exe, info, adapter, commit):
+    cli.verify_installed(exe.parent, exe.name, info)
+    if system == "windows":
+        run_native("check-cli-contract.py", "--exe", exe, "--adapter-exe", adapter.resolve())
+        run_native("check-verifier-locations.py")
+    else:
+        worker_source = source_file(commit, "native/linux-input-worker.c")
+        flags = ["--configured-isolation"] if b"bc_linux_project_worker_begin(" in worker_source else []
+        run_native("verify-linux-cli.py", exe, *flags)
+    run_native("verify-console-scenarios.py", exe)
+    run_native("verify-interactive-cli.py", exe)
+    run_native("verify-trusted-project-profile.py", exe)
+
+
+def check_native_sdk(system, sdk, work, commit):
     if system == "windows":
         windows.smoke(sdk)
         windows.smoke_sdk(sdk / "embed")
-        run("check-cli-contract.py", "--exe", directory / exe, "--adapter-exe", adapter.resolve(),
-            env=os.environ | {"BROWNIE_CONTRACT_WORKER_TRACE": "1"})
-        run("check-verifier-locations.py")
     else:
-        linux.extract(snapshots[names[1]], sdk)
         linux.builder.verify_sdk("cc", work, sdk)
-        worker_source = source_file(commit, "native/linux-input-worker.c")
-        flags = ["--configured-isolation"] if b"bc_linux_project_worker_begin(" in worker_source else []
-        run("verify-linux-cli.py", directory / exe, *flags)
-    run("verify-console-scenarios.py", directory / exe)
-    run("verify-interactive-cli.py", directory / exe)
-    run("verify-trusted-project-profile.py", directory / exe)
     check_installed_scalar(system, sdk, work / "scalar-sdk", source_version(commit))
-    print(f"PASS native CLI and revision-2 SDK checks from {names[0]}", flush=True)
-    return directory / exe, sdk
+
+
+def check_candidate_discovery(system, sdk, work):
+    host = build_discovery_host(system, sdk, work)
+    check_discovery(system, host, sdk, "candidate")
+    if system == "windows":
+        metadata = json.loads((sdk / windows.SDK_INFO).read_bytes())
+        if release_features.live_cli(sdk / "browniec.exe", cli.runtime_environment(sdk)) != metadata["cli_features"]:
+            raise ValueError("Bundled Windows CLI feature report differs from the SDK archive")
+    return host
 
 
 def check_capabilities(previous, candidate, field):
@@ -318,10 +344,7 @@ def check_linux_abi(products, work):
 
 def check_compatibility(system, current, previous, work):
     work.mkdir()
-    new_exe, new_sdk = current
-    old_exe, old_sdk = previous
-    check_cli_compatibility(old_exe, new_exe, work)
-    products = {"previous": old_sdk, "candidate": new_sdk}
+    products = {"previous": previous[1], "candidate": current[1]}
     if system == "windows":
         abi.verify_installed(work, {name: path / "embed" for name, path in products.items()},
                              {"runs": []}, allow_added_exports=True)
@@ -338,6 +361,83 @@ def resolve_ref(ref):
     ).strip()
 
 
+class ReleaseChecks:
+    def __init__(self, commit, system):
+        self.receipt = {
+            "schema": "browniec.release-check/v1", "source": commit,
+            "runner": {"target": f"{system}/amd64", "os": platform.platform(), "python": platform.python_version()},
+            "artifacts": {}, "stages": {},
+        }
+
+    def run(self, name, check, *, after=()):
+        stages = self.receipt["stages"]
+        blocked = [stage for stage in after if stages[stage]["status"] != "pass"]
+        if blocked:
+            stages[name] = {"status": "blocked", "requires": blocked}
+            print(f"BLOCKED {name} (requires {', '.join(blocked)})", file=sys.stderr, flush=True)
+            return None
+        print(f"CHECK {name}", flush=True)
+        try:
+            result = check()
+        except Exception as error:
+            failure = {"status": "fail", "type": type(error).__name__, "message": str(error)}
+            if isinstance(error, subprocess.CalledProcessError):
+                failure["returncode"] = error.returncode
+            stages[name] = failure
+            print(f"FAIL {name}", file=sys.stderr, flush=True)
+            traceback.print_exception(error)
+            return None
+        stages[name] = {"status": "pass"}
+        print(f"PASS {name}", flush=True)
+        return result
+
+    def artifacts(self, directory, work, commit, system, expected_cli=None):
+        names, snapshots, products = check_candidate(directory, work, commit)
+        self.receipt["artifacts"][commit] = products
+        if expected_cli is not None:
+            products[system]["tested_cli_sha256"] = expected_cli
+            if products[system]["cli_sha256"] != expected_cli:
+                raise ValueError(f"Packaged {system} CLI differs from expected tested SHA-256 {expected_cli}")
+        return names[system], snapshots
+
+    def finish(self, destination):
+        passed = all(stage["status"] == "pass" for stage in self.receipt["stages"].values())
+        self.receipt["status"] = "pass" if passed else "fail"
+        if destination is not None:
+            destination.write_text(json.dumps(self.receipt, indent=2) + "\n", encoding="utf-8", newline="\n")
+        return 0 if passed else 1
+
+
+def check_baseline(checks, system, directory, revision, work, current, discovers, discovery_host):
+    label = f"baseline.{revision[:8]}"
+    archive = f"{label}.archives"
+    installation = f"{label}.install"
+    dependencies = ("candidate.install", installation)
+    bundle = checks.run(archive, lambda: checks.artifacts(directory, work, revision, system))
+    installed = checks.run(installation, lambda: install_native(system, *bundle, work), after=(archive,))
+    previous, info = installed if installed is not None else (None, None)
+    checks.run(f"{label}.cli", lambda: cli.verify_installed(previous[0].parent, previous[0].name, info),
+               after=(installation,))
+    checks.run(f"{label}.sdk", lambda: check_installed_scalar(system, previous[1], work / "scalar-sdk",
+                                                              source_version(revision)), after=(installation,))
+
+    def compare_cli():
+        directory = work / "cli-compatibility"
+        directory.mkdir()
+        check_cli_compatibility(previous[0], current[0], directory)
+
+    checks.run(f"{label}.cli-compatibility", compare_cli, after=dependencies)
+    checks.run(f"{label}.c-abi", lambda: check_compatibility(system, current, previous, work / "abi-compatibility"),
+               after=dependencies)
+    if discovers:
+        checks.run(f"{label}.discovery",
+                   lambda: check_discovery(system, discovery_host, previous[1], f"baseline {revision[:8]}"),
+                   after=("candidate.discovery", installation))
+        checks.run(f"{label}.rollback",
+                   lambda: check_rollback(system, current, previous, discovery_host, work / "rollback"),
+                   after=(*dependencies, "candidate.discovery"))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="directory containing the four archives and SHA256SUMS.txt")
@@ -347,6 +447,8 @@ def main():
     parser.add_argument("--previous-source", help="Git ref identifying the previous release")
     parser.add_argument("--baseline", action="append", nargs=2, default=[], metavar=("DIRECTORY", "SOURCE"),
                         help="compare with another four-archive baseline; repeat as needed")
+    parser.add_argument("--expected-cli-sha256", help="SHA-256 of the tested CLI on this native target")
+    parser.add_argument("--receipt", type=Path, help="write the release verification stages and artifact identities as JSON")
     args = parser.parse_args()
     if bool(args.previous) != bool(args.previous_source):
         parser.error("--previous and --previous-source must be provided together")
@@ -357,6 +459,11 @@ def main():
         parser.error("--adapter-exe is required on Windows and only used on Windows")
     if args.adapter_exe and not args.adapter_exe.is_file():
         parser.error("--adapter-exe must name a built fixture")
+    if args.expected_cli_sha256 is not None:
+        try:
+            require_digest(args.expected_cli_sha256)
+        except ValueError as error:
+            parser.error(str(error))
     commit = resolve_ref(args.source)
     baselines = [(Path(directory).resolve(strict=True), resolve_ref(ref)) for directory, ref in args.baseline]
     if args.previous:
@@ -364,34 +471,32 @@ def main():
     revisions = {baseline for _, baseline in baselines}
     if commit in revisions or len(revisions) != len(baselines):
         parser.error("Candidate and baseline archives must come from distinct Git commits")
+    checks = ReleaseChecks(commit, system)
+    discovers = source_version(commit) >= (0, 39, 0)
     with TemporaryDirectory(prefix="browniec-release-check-") as temporary:
         work = Path(temporary)
-        names, snapshots = check_candidate(args.directory, work, commit)
-        current = check_native(system, names[system], snapshots, work, args.adapter_exe, commit)
+        bundle = checks.run("candidate.archives", lambda: checks.artifacts(args.directory, work, commit, system,
+                                                                           args.expected_cli_sha256))
+        installed = checks.run("candidate.install", lambda: install_native(system, *bundle, work),
+                               after=("candidate.archives",))
+        current, info = installed if installed is not None else (None, None)
+        native = ("candidate.install",)
+        checks.run("candidate.cli", lambda: check_native_cli(system, current[0], info, args.adapter_exe, commit),
+                   after=native)
+        checks.run("candidate.sdk", lambda: check_native_sdk(system, current[1], work, commit), after=native)
         discovery_host = None
-        if source_version(commit) >= (0, 39, 0):
-            discovery_host = build_discovery_host(system, current[1], work / "discovery")
-            check_discovery(system, discovery_host, current[1], "candidate")
-            if system == "windows":
-                metadata = json.loads((current[1] / windows.SDK_INFO).read_bytes())
-                if release_features.live_cli(current[1] / "browniec.exe", cli.runtime_environment(current[1])) != metadata["cli_features"]:
-                    raise ValueError("Bundled Windows CLI feature report differs from the SDK archive")
+        if discovers:
+            checks.run("candidate.worker-lifecycle", lambda: run_native(
+                "check-cli-contract.py", "--exe", current[0], "--worker-lifecycle-only", trace=system == "windows"),
+                       after=native)
+            discovery_host = checks.run("candidate.discovery",
+                                        lambda: check_candidate_discovery(system, current[1], work / "discovery"),
+                                        after=native)
         for index, (directory, revision) in enumerate(baselines):
-            prior = work / f"baseline-{index}"
-            names, snapshots = check_candidate(directory, prior, revision)
-            cli_name, sdk_name = names[system]
-            exe_name = current[0].name
-            cli.verify(snapshots[cli_name], prior / "cli", system, exe_name)
-            prior_sdk = prior / f"{system}-sdk"
-            if system == "linux":
-                linux.extract(snapshots[sdk_name], prior_sdk)
-            check_installed_scalar(system, prior_sdk, prior / "scalar-sdk", source_version(revision))
-            previous = prior / "cli" / exe_name, prior_sdk
-            check_compatibility(system, current, previous, prior / "compatibility")
-            if discovery_host:
-                check_discovery(system, discovery_host, prior_sdk, f"baseline {revision[:8]}")
-                check_rollback(system, current, previous, discovery_host, prior / "rollback")
+            check_baseline(checks, system, directory, revision, work / f"baseline-{index}", current,
+                           discovers, discovery_host)
+    return checks.finish(args.receipt)
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

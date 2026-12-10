@@ -109,7 +109,7 @@ def read_verified(snapshot, system, exe_name):
     return files, info
 
 
-def verify(snapshot, directory, system, exe_name):
+def unpack_verified(snapshot, directory, system, exe_name):
     files, info = read_verified(snapshot, system, exe_name)
     for name, data in files.items():
         path = directory / name
@@ -117,10 +117,19 @@ def verify(snapshot, directory, system, exe_name):
         path.write_bytes(data)
     if system == "linux":
         (directory / exe_name).chmod(0o755)
+    return info
+
+
+def verify_installed(directory, exe_name, info):
     smoke(directory, exe_name)
     if info["schema"] == SCHEMA and release_features.enabled(info["version"]):
         if release_features.live_cli(directory / exe_name, runtime_environment(directory)) != info["features"]:
             raise ValueError("Installed CLI feature report differs from the archive")
+
+
+def verify(snapshot, directory, system, exe_name):
+    info = unpack_verified(snapshot, directory, system, exe_name)
+    verify_installed(directory, exe_name, info)
     return info
 
 

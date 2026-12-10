@@ -87,6 +87,15 @@ python3 -B tools/verify-release-candidate.py dist/candidate --source HEAD
 ```
 
 Use the candidate commit as `--source` before the release tag exists.
+Pass `--expected-cli-sha256` with the executable digest from the native test log
+to verify that the packaged CLI for that host matches the tested executable.
+Use `--receipt build/release-check.json` to retain the commit, host, verified
+archive and executable digests, and the result of each gate. The verifier runs
+the ordinary CLI contract without worker tracing. A separate worker lifecycle
+gate exercises configured execution, fixture replay and cancellation, with
+native tracing on Windows. Each gate runs once. A failed gate blocks its
+dependents, while independent gates still run. A failed or blocked gate makes
+the overall verification fail.
 
 For a later candidate, pass the previous release directory with its original
 `SHA256SUMS.txt` and the previous Git tag. The gate verifies the provenance of

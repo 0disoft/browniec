@@ -2800,10 +2800,21 @@ def main():
     parser.add_argument('--catalog-hash-only', action='store_true', help='Test canonical catalog digests')
     parser.add_argument('--scalar-i64-only', action='store_true', help='Test trusted 64-bit rules')
     parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')
+    parser.add_argument('--worker-lifecycle-only', action='store_true',
+                        help='Test configured worker, fixture replay and isolated scalar lifecycles')
     settings = parser.parse_args()
     exe = settings.exe.resolve(strict=True)
     adapter = settings.adapter_exe.resolve(strict=True) if settings.adapter_exe else None
     print(f'CLI SHA-256: {hashlib.sha256(exe.read_bytes()).hexdigest()}', flush=True)
+
+    if settings.worker_lifecycle_only:
+        with TemporaryDirectory(prefix='browniec-worker-lifecycle-') as temp:
+            folder = Path(temp)
+            check_common_isolation(exe, folder)
+            check_isolated_replay(exe, folder)
+            if sys.platform == 'win32':
+                check_isolated_i64(exe, folder)
+        return
 
     if settings.scalar_i64_only:
         with TemporaryDirectory(prefix='browniec-i64-') as temp:
