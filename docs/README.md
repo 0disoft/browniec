@@ -59,6 +59,7 @@
 | Windows restricted worker launcher | [AppContainer, Job limits and OS verification](engineering/restricted-worker.md) |
 | Windows DLL ABI bootstrap | [Query DLL and C host](engineering/abi-bootstrap.md), [revision-2 declarations](../include/brownie.h) |
 | Windows scalar embedding preview | [DLL build and lifecycle](engineering/embed-preview.md), [C header](../include/brownie_preview.h) |
+| Rust embedding on Windows and Linux AMD64 | [Rust host bindings and SDK compatibility checks](../bindings/rust/README.md) |
 | Evidence and testing | [Validation](../VALIDATION.md), [testing standard](engineering/05-testing-standard.md) |
 | Dependencies and compatibility | [Change policy](engineering/06-dependency-and-change-policy.md) |
 | Failure and operating responsibility | [Failure standard](engineering/07-operability-and-failure-standard.md), [operational contract](ops/00-operational-contract.md) |
