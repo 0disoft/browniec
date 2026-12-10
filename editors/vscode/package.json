@@ -1,0 +1,45 @@
+{
+  "name": "brownie-c",
+  "displayName": "Brownie C",
+  "description": "Brownie C diagnostics for saved files and projects",
+  "publisher": "0disoft",
+  "version": "0.50.0",
+  "license": "Apache-2.0",
+  "repository": { "type": "git", "url": "https://github.com/0disoft/browniec.git", "directory": "editors/vscode" },
+  "engines": { "vscode": "^1.96.0" },
+  "categories": ["Programming Languages"],
+  "main": "./extension.js",
+  "files": ["extension.js", "checks.js", "positions.js", "README.md", "LICENSE"],
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["workspace"],
+  "capabilities": { "untrustedWorkspaces": { "supported": false }, "virtualWorkspaces": false },
+  "scripts": { "test": "node --test test/unit.test.js" },
+  "contributes": {
+    "languages": [{ "id": "brownie-c", "aliases": ["Brownie C"], "extensions": [".brc"] }],
+    "commands": [
+      { "command": "brownieC.check", "title": "Brownie C: Check Saved File or Project" },
+      { "command": "brownieC.showOutput", "title": "Brownie C: Show Check Output" }
+    ],
+    "configuration": {
+      "title": "Brownie C",
+      "properties": {
+        "brownieC.executable": {
+          "type": "string", "default": "browniec", "scope": "machine",
+          "description": "Absolute path to the local Brownie C executable. The default searches PATH."
+        },
+        "brownieC.projectManifest": {
+          "type": "string", "default": "", "scope": "resource",
+          "description": "Optional Brownie C project manifest path relative to the workspace folder."
+        },
+        "brownieC.projectProfile": {
+          "type": "string", "enum": ["ordinary", "expanded", "trusted-16k"],
+          "default": "ordinary", "scope": "resource", "description": "Source limits for project checks."
+        },
+        "brownieC.entryInput": {
+          "type": "boolean", "default": false, "scope": "resource",
+          "description": "Check for a shared-byte entry instead of a zero-argument entry."
+        }
+      }
+    }
+  }
+}
