@@ -13,6 +13,7 @@
 #include <signal.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
 #include <sys/resource.h>
@@ -85,6 +86,12 @@ static bool isolate_worker(rlim_t memory, bool brokered) {
         !lower_limit(RLIMIT_AS, memory, memory) ||
         !lower_limit(RLIMIT_CPU, 2, 3) ||
         prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0)) return false;
+    /* libc may seed its allocator with getrandom on the first allocation.
+       Initialize it under the worker's limits before installing seccomp.
+       Keep the allocation observable even in optimized native builds. */
+    void *volatile heap_probe = malloc(1);
+    if (!heap_probe) return false;
+    free(heap_probe);
     struct sock_filter code[] = {
         BPF_STMT(BPF_LD | BPF_W | BPF_ABS, offsetof(struct seccomp_data, arch)),
         BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, AUDIT_ARCH_X86_64, 1, 0),

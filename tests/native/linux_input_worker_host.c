@@ -2,6 +2,7 @@
 #include "../../native/linux-input-worker.c"
 
 #include <assert.h>
+#include <stdlib.h>
 
 uint32_t bc_cli_enable_cancel(void) { return 1; }
 uint32_t bc_cli_cancel_requested(void) { return 0; }
@@ -26,7 +27,12 @@ static void isolated_exchange(bool denied) {
     uint32_t state = bc_linux_input_worker_begin(&result, 1, &length, 1);
     if (state == WORKER_CHILD) {
         if (denied) (void)open("/dev/null", O_RDONLY);
-        const uint8_t value = 77;
+        /* The worker must be able to make its first guest heap allocation. */
+        uint8_t *volatile data = malloc(64);
+        assert(data);
+        data[0] = 77;
+        const uint8_t value = data[0];
+        free(data);
         (void)bc_linux_input_worker_finish(&value, 1);
         _exit(1);
     }
