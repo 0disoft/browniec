@@ -62,22 +62,16 @@ fn Result<programs::Program,errors::Error> compile(ref u8[] source,bool has_inpu
 }
 fn Result<bytes::Buffer,errors::Error> execute_program(ref programs::Program program,ref u8[] input,usize fuel,usize max_output){
     let growth::Limits limits=growth::Limits{.object=byte_limit(),.instance=1048576,.engine=1048576};
-    let Option<usize> input_length=if(programs::accepts_input(program)){.some(input.len)}else{.none};
-    var invocation::Preparation plan=invocation::plan_entry(program,fuel,0,limits,input_length)?;
-    discard invocation::admit_entry(program,ref mut plan)?;
-    var bool cleanup_failed=false;
-    var invocation::Invocation state=invocation::prepare_entry(program,plan,input,0,ref mut cleanup_failed)?;
-    while(unsafe{bc_cli_cancel_requested()}==0){
-        switch(invocation::advance_buffer(ref mut state,program,max_output)?){
-            case .none:{}
-            case .some(output):{
-                if(unsafe{bc_cli_cancel_requested()}!=0){return .err(cancelled());}
-                return .ok(output);
-            }
-        };
+    var invocation::Invocation state=invocation::prepare_buffer(program,input,fuel,limits)?;
+    var invocation::BufferReturn work=invocation::buffer_return(max_output);
+    var bytes::Buffer result=bytes::empty();
+    while(true){
+        if(invocation::advance_buffer(ref mut state,ref mut work,ref mut result,program,unsafe{bc_cli_cancel_requested()}!=0)?){
+            if(unsafe{bc_cli_cancel_requested()}!=0){return .err(cancelled());}
+            return .ok(result);
+        }
     }
-    let invocation::Outcome closed=invocation::cancel(ref mut state,program);
-    return .err(if(closed.cleanup_failed || closed.phase!=3){errors::absent(5,0)}else{cancelled()});
+    return .err(errors::absent(5,0));
 }
 fn errors::Error cancelled(){return errors::absent(errors::cancelled_kind(),0);}
 @effects(console)

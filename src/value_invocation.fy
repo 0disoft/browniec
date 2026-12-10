@@ -301,6 +301,8 @@ fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_
 // cleanup run in Fairy C. The immutable snapshot must remain pinned on resume.
 @link_name("bc_value_invocation_drive")
 unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
+@link_name("bc_value_invocation_finish_buffer")
+unsafe extern C fn void finish_buffer_raw(ptr mut void owner,ptr void program,ptr mut void terminal);
 
 pub struct Outcome { u8 phase; bool cleanup_failed; bool stopping; i64 value; errors::Error error; }
 struct Cleanup { Outcome terminal; views::Shutdown views; roots::Drain roots; frames::Abort frames;
@@ -322,23 +324,88 @@ pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,us
     }
     return drive(state,program,visits,allowance,0);
 }
-pub fn Result<Option<bytes::Buffer>,errors::Error> advance_buffer(ref mut Invocation state,
-    ref programs::Program program,usize output_limit){
-    if(state.cursor.done || !programs::buffer_output(program)){return .err(errors::absent(5,0));}
-    let Outcome event=drive(state,program,256,256,0);
-    if(event.cleanup_failed){return .err(errors::absent(5,0));}
-    if(event.phase==0){return .ok(.none);}
-    if(event.phase!=1){return .err(event.error);}
-    // The dispatcher paused with exactly one verified return owner still live.
-    // Copy while its quota is held, then drain before publishing the copy.
-    let Result<bytes::Buffer,errors::Error> output=copy_buffer_result(state,program,output_limit);
-    let Outcome closed=cancel(state,program);
-    if(closed.cleanup_failed || closed.phase!=3){discard output;return .err(errors::absent(5,0));}
-    let bytes::Buffer copied=output?;
-    return .ok(.some(copied));
+// Phase: 0 guest, 1 prepare the copy, 2 copy, 3 clean up, 4 complete.
+pub struct BufferReturn {
+    usize serial;
+    usize binding;
+    usize length;
+    usize limit;
+    usize offset;
+    u8 phase;
 }
-fn Result<bytes::Buffer,errors::Error> copy_buffer_result(ref Invocation state,
-    ref programs::Program program,usize output_limit){
+pub fn BufferReturn buffer_return(usize output_limit){
+    return BufferReturn{.serial=0,.binding=0,.length=0,.limit=output_limit,.offset=0,.phase=0};
+}
+pub fn Result<Invocation,errors::Error> prepare_buffer(ref programs::Program program,
+    ref u8[] input,usize fuel,growth::Limits limits){
+    if(!programs::buffer_output(program)){return .err(errors::absent(5,0));}
+    let Option<usize> length=if(programs::accepts_input(program)){.some(input.len)}else{.none};
+    var Preparation plan=plan_entry(program,fuel,0,limits,length)?;
+    discard admit_entry(program,ref mut plan)?;
+    var bool failed=false;
+    return prepare_entry(program,plan,input,0,ref mut failed);
+}
+
+// Use the Engine's existing staged terminal cleanup without changing its
+// Invocation layout or dispatching guest code after reaching the return site.
+fn Result<bool,errors::Error> stop_buffer(ref mut Invocation state,ref mut BufferReturn work,
+    ref programs::Program program,Outcome terminal){
+    var Outcome event=terminal;
+    unsafe{finish_buffer_raw(state as ptr mut void,program as ptr void,ref mut event as ptr mut void);};
+    if(event.cleanup_failed || !event.stopping){return .err(errors::absent(5,0));}
+    work.phase=3;
+    return .ok(false);
+}
+fn Result<bool,errors::Error> drive_buffer(ref mut Invocation state,ref mut BufferReturn work,
+    ref programs::Program program,bool cancelled,bool finishing){
+    let Outcome event=drive(state,program,if(cancelled){0}else{256},256,0);
+    if(event.cleanup_failed){return .err(errors::absent(5,0));}
+    if(event.stopping){work.phase=3;return .ok(false);}
+    if(event.phase==0){return .ok(false);}
+    if(event.phase!=1){return .err(event.error);}
+    work.phase=if(finishing){4}else{1};
+    return .ok(finishing);
+}
+// The caller privately owns the destination for this Invocation. Only a
+// successful terminal step authorizes publication of its initialized bytes.
+pub fn Result<bool,errors::Error> advance_buffer(ref mut Invocation state,ref mut BufferReturn work,
+    ref mut bytes::Buffer output,ref programs::Program program,bool cancelled){
+    if(state.cursor.done || !programs::buffer_output(program)){return .err(errors::absent(5,0));}
+    let ref ir::Program body=ref programs::code(program).body;
+    if(unsafe{(body as ptr void)!=state.program}){return .err(errors::absent(5,0));}
+    if(work.phase==0 || work.phase==3){
+        let bool finishing=work.phase==3;
+        return drive_buffer(state,work,program,cancelled,finishing);
+    }
+    if(work.phase==4){return .err(errors::absent(5,0));}
+    if(cancelled){return stop_buffer(state,work,program,cancelled_buffer());}
+    if(work.phase==1){
+        return switch(begin_buffer_copy(state,work,program,output)){
+            case .ok(_):{work.phase=2;.ok(false)}
+            case .err(e):{stop_buffer(state,work,program,outcome(2,0,e))}
+        };
+    }
+    return switch(advance_buffer_copy(state,work,output)){
+        case .ok(done):{if(done){stop_buffer(state,work,program,outcome(1,0,errors::absent(0,0)))}else{.ok(false)}}
+        case .err(e):{
+            let errors::Error failure=return_failure(e,work.offset);
+            stop_buffer(state,work,program,outcome(2,0,failure))
+        }
+    };
+}
+fn Outcome cancelled_buffer(){return outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
+fn Result<bool,roots::Error> advance_buffer_copy(ref Invocation state,ref BufferReturn work,ref mut bytes::Buffer output){
+    return roots::advance_return(vec::at<roots::State>(ref state.roots,0),ref state.root_data,
+        ref state.root_scratch,work.serial,work.binding,work.length,output);
+}
+fn errors::Error return_failure(roots::Error e,usize offset){
+    return errors::make(switch(e){
+        case .Quota:{13}case .Fuel:{8}case .Allocation:{15}
+        case .State:{5}case .Binding:{5}case .Serial:{5}case .Owners:{5}case .Bounds:{5}
+    },offset);
+}
+fn Result<usize,errors::Error> begin_buffer_copy(ref Invocation state,ref mut BufferReturn work,
+    ref programs::Program program,ref mut bytes::Buffer output){
     let ref ir::Program code=ref programs::code(program).body;
     let usize pc=state.cursor.pc;
     if(pc>=code.count || code.code[pc*8]!=94 || state.cursor.frame!=0){return .err(errors::absent(5,0));}
@@ -356,12 +423,11 @@ fn Result<bytes::Buffer,errors::Error> copy_buffer_result(ref Invocation state,
     let usize length=switch(roots::describe(owners,ref state.root_data,ref state.root_scratch,key.serial,key.binding)){
         case .ok(v):{v.length}case .err(_):{return .err(errors::make(5,offset));}
     };
-    if(length>output_limit){return .err(errors::make(20,offset));}
-    return switch(roots::copy_return(owners,ref state.root_data,ref state.root_scratch,key.serial,key.binding,state.limits,ref mut fuel)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(errors::make(switch(e){
-            case .Quota:{13}case .Fuel:{8}case .Allocation:{15}
-            case .State:{5}case .Binding:{5}case .Serial:{5}case .Owners:{5}case .Bounds:{5}
-        },offset))}
+    if(length>work.limit){return .err(errors::make(20,offset));}
+    return switch(roots::begin_return(owners,ref state.root_data,ref state.root_scratch,
+        key.serial,key.binding,state.limits,ref mut fuel,output)){
+        case .ok(v):{work.serial=key.serial;work.binding=key.binding;work.length=length;work.offset=offset;.ok(v)}
+        case .err(e):{.err(return_failure(e,offset))}
     };
 }
 pub fn Outcome cancel(ref mut Invocation state,ref programs::Program program){
@@ -396,6 +462,11 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     if(cursor.done || !programs::present(program)){*result=outcome(4,0,errors::make(5,0));return;}
     let ref ir::Program body=ref programs::code(program).body;
     if(unsafe{(body as ptr void)!=saved_program}){*result=outcome(4,0,errors::make(5,0));return;}
+    let bool buffer_terminal=staged==2;
+    if(buffer_terminal && (!programs::buffer_output(program) || stopping.terminal.stopping ||
+        cursor.frame!=0 || cursor.pc>=body.count || body.code[cursor.pc*8]!=94)){
+        *result=outcome(4,0,errors::make(5,0));return;
+    }
     if(programs::scalar_entry(program)){
         // No host, aggregate, or borrowed-value authority exists in the eval proof.
         *result=drive_scalar(program,cursor,*limits,arrays,payload,loans,borrows,records,registers,
@@ -441,7 +512,8 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
         };
         terminal.stopping=false;
     }else{
-        if(deadline!=0 && clock::expired(deadline)){terminal=timeout();}
+        if(buffer_terminal){terminal=*result;}
+        else if(deadline!=0 && clock::expired(deadline)){terminal=timeout();}
         else if(visits==0){terminal=outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
         else{
             let Result<Option<i64>,errors::Error> executed=dispatch(program,cursor,*limits,arena,payload,loan,
@@ -461,11 +533,11 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
             }
         }
         cursor.predicate.op=0;
-        if(staged!=0 && !(terminal.phase==2 && terminal.error.kind==5)){
-            switch(begin_cleanup(terminal,views,roots)){
+        if((staged!=0 || programs::buffer_output(program)) && !(terminal.phase==2 && terminal.error.kind==5)){
+            switch(begin_cleanup(terminal,views,roots,vec::len<usize>(place_state))){
                 case .ok(work):{
                     cursor.done=false;
-                    *stopping=work;stopping.place=vec::len<usize>(place_state)%32;
+                    *stopping=work;
                     *result=work.terminal;return;
                 }
                 case .err(e):{view_error=.some(e);}
@@ -498,11 +570,13 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
 }
 
 
-fn Result<Cleanup,errors::Error> begin_cleanup(Outcome terminal,ref vec::Vec<views::Pool> pools,ref vec::Vec<roots::State> stores){
+fn Result<Cleanup,errors::Error> begin_cleanup(Outcome terminal,ref vec::Vec<views::Pool> pools,
+    ref vec::Vec<roots::State> stores,usize place_words){
     let usize count=vec::len<views::Pool>(pools);
     if(count>1 || vec::len<roots::State>(stores)!=1){return .err(errors::make(5,0));}
     var Cleanup work=idle_cleanup();
     work.terminal=terminal;work.terminal.stopping=true;
+    work.place=place_words%32;
     if(count==0){work.phase=1;return .ok(work);}
     work.views=views::begin_shutdown(vec::at<views::Pool>(pools,0));
     return .ok(work);

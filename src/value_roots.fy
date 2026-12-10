@@ -198,24 +198,40 @@ pub fn Result<owners::Owner,Error> describe(ref State s,ref vec::Vec<bytes::Buff
     // No mutation/callback intervenes after the exact root was authenticated.
     return .ok(s.table.slots[s.rows[i].slot]);
 }
-// The publication copy overlaps the live guest root. Preflight both owners
-// against the invocation ledger before allocating an independent result.
-pub fn Result<bytes::Buffer,Error> copy_return(ref State s,ref vec::Vec<bytes::Buffer> roots,
-    ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,growth::Limits limits,ref mut usize fuel){
+// The publication copy overlaps the live guest root. Admit both owners and
+// prepay the entire copy before allocating an independent destination.
+@link_name("fy_std_buffer_initialize_v0")
+unsafe extern C fn u32 initialize_return_raw(usize capacity,ptr mut void output);
+
+pub fn Result<usize,Error> begin_return(ref State s,ref vec::Vec<bytes::Buffer> roots,
+    ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,growth::Limits limits,
+    ref mut usize fuel,ref mut bytes::Buffer output){
     let usize i=resolve(s,roots,scratch,serial,binding)?;
-    let ref u8[] source=bytes::view(vec::at<bytes::Buffer>(roots,i));
-    let usize length=source.len;
+    let usize length=bytes::len(vec::at<bytes::Buffer>(roots,i));
     if(length>limits.object || length>65536){return .err(.Quota);}
     let usize capacity=((length+63)/64)*64;
     var growth::Ledger candidate=s.ledger;
     if(!growth::admit_metadata(capacity+64,limits,ref mut candidate).is_ok){return .err(.Quota);}
     discard pay(create_cost(length)?,fuel)?;
-    var bytes::Buffer result=switch(bytes::with_capacity(capacity)){
-        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
-    };
-    if(bytes::capacity(ref result)!=capacity){return .err(.State);}
-    if(!bytes::append(ref mut result,source).is_ok){return .err(.State);}
-    return .ok(result);
+    // This is the exact-capacity initializer used by bytes::with_capacity.
+    // SDK reserve rounds capacity up, which would escape the admitted charge.
+    if(bytes::capacity(output)!=0 || bytes::len(output)!=0){return .err(.State);}
+    if(unsafe{initialize_return_raw(capacity,output as ptr mut void)}!=0){return .err(.Allocation);}
+    if(bytes::capacity(output)!=capacity){return .err(.State);}
+    return .ok(length);
+}
+pub fn Result<bool,Error> advance_return(ref State s,ref vec::Vec<bytes::Buffer> roots,
+    ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,usize length,ref mut bytes::Buffer output){
+    let usize i=resolve(s,roots,scratch,serial,binding)?;
+    let ref u8[] source=bytes::view(vec::at<bytes::Buffer>(roots,i));
+    let usize start=bytes::len(output);
+    if(source.len!=length || start>length || length>bytes::capacity(output)){
+        return .err(.State);
+    }
+    let usize pending=length-start;
+    let usize end=start+if(pending>256){256}else{pending};
+    if(start!=end && !bytes::append(output,source[start..end]).is_ok){return .err(.State);}
+    return .ok(end==length);
 }
 pub fn Result<usize,Error> copy_out(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,usize start,
     ref mut u8[] output,ref mut usize fuel){

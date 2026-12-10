@@ -38,6 +38,10 @@ void bc_value_invocation_drive(void *raw, const void *program, uintptr_t visits,
     drive_invocation(raw, program, visits, allowance, deadline, 0, result);
 }
 
+void bc_value_invocation_finish_buffer(void *raw, const void *program, void *terminal) {
+    drive_invocation(raw, program, 0, 0, 0, 2, terminal);
+}
+
 /* The Engine owns a one-element typed backing vector after preparation. */
 #ifdef BC_VALUE_ENGINE_OWNER
 void bc_runtime_engine_drive_values(void *raw, const void *program, uintptr_t quantum,

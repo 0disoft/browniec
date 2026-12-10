@@ -19,10 +19,32 @@ The [bounded Buffer result](../cli/configuration.md#bounded-buffer-result)
 profile adds a verified `Buffer` entry return. It shares the standalone source
 and value-flow proof. The verifier requires exactly one live value slot at
 the return site.
-The VM keeps the root and its quota until the output copy has been admitted,
-including the transient overlap of both allocations. The CLI publishes
-after cleanup and a final cancellation check. The Engine's scalar entry
-retention rejects this CLI-specific profile.
+The VM pauses at the return site and keeps the root live while it checks the
+output limit, admits both allocations against the same quota, and prepays
+the copy. Later advances copy up to 256 bytes into the private destination
+without additional Fuel or allocation. The invocation then uses the same
+staged cleanup for success, failure and cancellation. The CLI publishes only
+after cleanup completes and a final cancellation check. The Engine's scalar
+entry retention rejects this CLI-specific profile.
+
+The v0.54.0 CLI passed `tools/verify-buffer-output.py` in locked low and
+optimized builds with MSVC 14.52 on Windows AMD64 and Clang 21.1.8 on Ubuntu
+WSL2 AMD64 (glibc 2.43). The verifier checks byte-exact output up to
+65,536 bytes, the Fuel boundary and output-limit precedence. The Windows
+`tools/verify-value-bottom-smoke.py --selection invocation --profile all`
+probe checks individual advances and cancellation before, during and after
+copying in both native profiles. The optimized Windows executable passed
+`tools/check-cli-contract.py`, and both Linux executables passed
+`tools/verify-linux-cli.py --configured-isolation`. Old and new C SDK hosts
+and libraries passed all four pairings against the local v0.53.0 candidate
+on each host, with identical public exports (49 on Windows and 38 on Linux).
+
+Two cold Clang optimized builds reached Fairy C's shared 60-second C build
+deadline on this WSL host. An isolated compiler with a longer deadline
+populated ccache 4.12.3. The pinned Fairy C v0.39.0 then built using all 36
+cacheable objects as direct hits. The two optimized executables were
+byte-identical, with SHA-256
+`ed6dc684e7714fe72ca57f0d4ba553dc9cbf825e83fa5c0f7207464c8e67030e`.
 
 `tools/verify-standalone-alloc-error.py` builds a verifier-only native image
 with the pinned SDK allocator. Control runs reserve space and copy a Buffer.

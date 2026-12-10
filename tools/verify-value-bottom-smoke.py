@@ -358,7 +358,9 @@ def main():
         IDENTITY = MODULE + '::' + DRIVER
         CHECKS = ('value_invocations_share_code_and_isolate_pending_scans',
                   'guest_failure_keeps_debits_from_the_entire_batch',
-                  'predicates_share_one_scan_allowance_per_batch')
+                  'predicates_share_one_scan_allowance_per_batch',
+                  'buffer_return_resumes_copy_and_finishes_before_publication',
+                  'buffer_return_cancellation_latches_during_copy_and_cleanup')
     elif args.selection == 'fresh-loop-owners':
         TEST = 'tests/m2/value_fresh_loop_owners_source.fy'
         MODULE = 'tests::m2::value_fresh_loop_owners_source'

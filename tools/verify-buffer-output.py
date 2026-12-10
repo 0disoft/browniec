@@ -48,6 +48,19 @@ def verify(exe, folder):
     assert report["status"] == "checked" and report["profile"] == PROFILE and "output_b64" not in report, report
     failed(invoke(exe, ["run", packet_source, "--buffer-output", "6", *FUEL, "--stdin"], 5, packet), "output_limit")
 
+    # The v0.53.0 fixture needs this exact Fuel to return 257 bytes. A short
+    # output limit is diagnosed before the final Fuel charge.
+    split = bytes(range(253))
+    finish_fuel = 224907
+    return_offset = packet_source.read_bytes().index(b"return frame;")
+    completed(invoke(exe, ["run", packet_source, "--buffer-output", "257", "--fuel",
+                           str(finish_fuel), "--stdin"], data=split), b"BC\x00\x01" + split)
+    for limit, kind in ((257, "fuel"), (256, "output_limit")):
+        report = invoke(exe, ["run", packet_source, "--buffer-output", str(limit), "--fuel",
+                              str(finish_fuel - 1), "--stdin"], 5, split)
+        failed(report, kind)
+        assert report["error"]["location"] == {"kind": "source_byte", "offset": return_offset}, report
+
     boundary = bytes(range(256)) * 255 + bytes(range(252))
     completed(invoke(exe, ["run", packet_source, "--buffer-output", "65536", *FUEL, "--stdin"], data=boundary),
               b"BC\x00\x01" + boundary)
