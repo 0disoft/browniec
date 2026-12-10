@@ -1,5 +1,72 @@
 # Linux AMD64 native CLI
 
+## v0.51.0 ARM64 groundwork
+
+The Linux worker selects the seccomp audit architecture at compile time for
+AMD64 and little-endian, LP64 ARM64. The syscall and descriptor rules are shared.
+Unsupported ABIs fail the native C build. The existing
+[`linux_input_worker_host.c`](../../tests/native/linux_input_worker_host.c)
+gate passed at `-O0` and `-O2` on both AMD64 and ARM64. It covers allowed
+results, seccomp denial, broker deadlines, malformed results and child reaping.
+
+For the ARM64 run, Ubuntu 26.04.1 WSL2 hosted GCC 15.2.0 and QEMU 10.2.1
+using TCG. The guest used the Debian `6.12.117+deb13-arm64` kernel and
+Ubuntu glibc 2.43. The worker gate ran as UID 65534 with no new privileges
+in a guest with no network interface. From the repository root, with the
+Ubuntu ARM64 cross toolchain and sysroot installed, build each gate using:
+
+```sh
+for opt in 0 2; do
+    aarch64-linux-gnu-gcc -std=c11 -Wall -Wextra -Werror -I. -O"$opt" \
+        tests/native/linux_input_worker_host.c -o "build/worker-arm64-O$opt"
+done
+```
+
+Run both resulting ELFs on an ARM64 Linux kernel. A userspace-only emulator
+does not verify the kernel's seccomp behavior.
+
+Full ARM64 delivery is blocked on the Fairy C target. The pinned v0.39.0
+source (`f08bfdbc64378eb7de3378a2d11851bd709fa4fe`) was bootstrapped as an
+ARM64 executable with Go 1.27.1 and ran in the guest with SDK 0.9.0 and
+`modified: false`. The following command on the Brownie workspace stops
+before invoking GCC:
+
+```sh
+fairyc experimental build-workspace --target aarch64-linux-gnu --cc gcc \
+    --profile low --output build/browniec-arm64 --locked
+# ARM64 preview supports generated C inputs only and cannot use fairy.linux.json
+```
+
+Fairy C's `internal/cli/workspace_native.go` must admit the Linux companion
+manifest, including its private functions and source inputs. Separately,
+`experimental emit-workspace-c --target aarch64-linux-gnu --locked` on the
+engine project staged by `tools/embed_sdk_build.py::prepare_engine` stops
+at `std::vec::commit_raw`. The target must admit and link the existing SDK
+vector operations, including `fy_private_vector_commit_push_v0` (see Fairy C's
+`internal/cbackend/vector_runtime.go`). The CLI also needs the Linux companion
+symbols admitted through the target's native support linkage.
+
+The vector failure also reproduces in a standalone Fairy C workspace after
+`fairyc check`. Locked C emission succeeds for AMD64 and fails for ARM64:
+
+```fairy
+module main;
+import std::vec as vec;
+fn i32 main() {
+    var vec::Vec<i32> values = vec::empty<i32>();
+    return switch (vec::push<i32>(ref mut values, 7)) {
+        case .ok(_): { 7 }
+        case .err(_): { 2 }
+    };
+}
+```
+
+Once a compiler candidate addresses both paths, build and run the CLI and
+ABI revision 2 SDK on a physical ARM64 host. Validate allow/deny and reaping
+with `tools/verify-linux-cli.py --configured-isolation` and the native gate,
+then verify the SDK clients, exported symbols, ELF machine and archive
+identity before adding ARM64 to the public toolchain and release matrix.
+
 ## v0.45.0 isolated i32 rules
 
 `eval-i32 SOURCE N --isolated` uses the scalar broker already used by
