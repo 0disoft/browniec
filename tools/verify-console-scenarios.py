@@ -1,7 +1,10 @@
 """Exercise compile-only and deterministic console routes through the native CLI."""
 
 import argparse
+from hashlib import file_digest
+from importlib import import_module
 import json
+import os
 from shutil import copytree
 from pathlib import Path
 import subprocess
@@ -104,11 +107,45 @@ def verify_project(exe, folder):
     invoke(exe, check, 4, stderr=b'unavailable')
 
 
-if __name__ == '__main__':
+def verify_windows_profiles(images):
+    executables = [(profile, (images / profile / 'browniec.exe').resolve(strict=True))
+                   for profile in ('development', 'release')]
+    hashes = []
+    for _, exe in executables:
+        with exe.open('rb') as image:
+            hashes.append(file_digest(image, 'sha256').digest())
+    if hashes[0] == hashes[1]:
+        raise ValueError('Development and release must be distinct Windows builds')
+
+    contract = import_module('check-cli-contract')
+    for profile, exe in executables:
+        with TemporaryDirectory(prefix='brownie-console-', dir=exe.parent) as temporary:
+            folder = Path(temporary)
+            verify(exe, folder)
+            verify_project(exe, folder)
+            contract.check_host_project(exe, *contract.make_host_project(folder / 'catalog-project'))
+        print(f'PASS Windows {profile}: live and scripted console, catalog check and replay')
+
+
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('executable', type=Path)
-    exe = parser.parse_args().executable.resolve(strict=True)
+    parser.add_argument('executable', type=Path, nargs='?')
+    parser.add_argument('--windows-profiles', type=Path,
+                        help='test both development/browniec.exe and release/browniec.exe from this directory')
+    args = parser.parse_args()
+    if (args.executable is None) == (args.windows_profiles is None):
+        parser.error('pass one executable or --windows-profiles')
+    if args.windows_profiles:
+        if os.name != 'nt':
+            parser.error('--windows-profiles requires Windows')
+        verify_windows_profiles(args.windows_profiles.resolve(strict=True))
+        return
+    exe = args.executable.resolve(strict=True)
     with TemporaryDirectory(prefix='brownie-console-scenario-') as temporary:
         verify(exe, Path(temporary))
         verify_project(exe, Path(temporary))
     print('PASS single-file and project console checks, scripted play, EOF, CRLF, mismatch positions and file limits')
+
+
+if __name__ == '__main__':
+    main()
