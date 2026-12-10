@@ -7,6 +7,7 @@ import runtime_input as input;
 import runtime_policy_limits as limits;
 import cli_project as projects;
 import anchored_source_loader as anchored;
+import cli_engine_diagnostics as engine_diagnostics;
 import project_manifest as manifest;
 import source_snapshot as sources;
 import source_error as diagnostics;
@@ -65,7 +66,7 @@ pub fn i32 execute(render::Format format,configured::Selection settings,usize ca
         }
     }else{.none};
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return failure(format,running,engine_error(e,true));}
+        case .ok(v):{v}case .err(e):{return failure(format,running,engine_diagnostics::host_error(e,true));}
     };
     if(project){
         return execute_project(format,running,ref mut owner,ref run,imports,ref digest,responses,executable,selection,settings);
@@ -119,7 +120,7 @@ pub fn i32 console_command(usize argc,usize first,bool explain,bool windows){
 
 fn Result<engine::Engine,errors::Error> console_owner(policies::Policy ceiling){
     return switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,true))}
+        case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::host_error(e,true))}
     };
 }
 
@@ -193,7 +194,7 @@ fn i32 console_ready(ConsoleOptions options,ref mut engine::Engine owner,usize p
     let bool scripted=options.scripted;
     let errors::Error check=switch(engine::preview_host_entry(owner,program)){
         case .ok(entry):{errors::absent(if(entry.input || entry.emits){10}else{0},0)}
-        case .err(e):{engine_error(e,true)}
+        case .err(e):{engine_diagnostics::host_error(e,true)}
     };
     if(!running || check.kind!=0){
         if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
@@ -228,7 +229,7 @@ fn Result<usize,errors::Error> compile_source(ref mut engine::Engine owner,ref r
     catalog::Catalog imports,ref u32[] digest,usize source_arg){
     let source_input::Source source=source_input::read_source(source_arg)?;
     return switch(engine::compile_scalar_host(owner,ref source.data[..source.length],imports,digest,run)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,true))}
+        case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::host_error(e,true))}
     };
 }
 
@@ -257,19 +258,8 @@ fn i32 execute_project(render::Format format,bool running,ref mut engine::Engine
 @effects(console)
 pub fn i32 project_failure(render::Format format,bool running,ref manifest::Project project,ref anchored::Root root,
     engine::Error failure_info){
-    let errors::Error problem=if(failure_info.status==1){errors::absent(9,0)}else{engine_error(failure_info,true)};
-    return located_failure(format,running,root,manifest::count(project),problem,failure_info.diagnostic.at);
-}
-
-@effects(console)
-fn i32 located_failure(render::Format format,bool running,ref anchored::Root root,usize count,
-    errors::Error problem,sources::Span at){
-    if(at.source>=count || problem.location!=0){return failure(format,running,problem);}
-    let sources::Snapshot snapshot=switch(anchored::copy_collected(
-        root,count,sources::source_limit(),sources::name_limit())){
-        case .ok(v):{v}case .err(_):{return failure(format,running,problem);}
-    };
-    return render::project_failure(format,running,problem,ref snapshot,at,0);
+    let errors::Error problem=if(failure_info.status==1){errors::absent(9,0)}else{engine_diagnostics::host_error(failure_info,true)};
+    return engine_diagnostics::project_failure(format,running,root,manifest::count(project),problem,failure_info.diagnostic.at,0);
 }
 
 @effects(console,filesystem)
@@ -299,7 +289,7 @@ fn i32 complete_command(render::Format format,bool running,ref mut engine::Engin
     }
     if(problem.kind!=0){
         return switch(root){
-            case .some(project_root):{located_failure(format,running,project_root,source_count,problem,at)}
+            case .some(project_root):{engine_diagnostics::project_failure(format,running,project_root,source_count,problem,at,0)}
             case .none:{failure(format,running,problem)}
         };
     }
@@ -315,7 +305,7 @@ fn Result<Option<engine::Output>,errors::Error> run_selected(ref mut engine::Eng
     binary::Selection selection,
     configured::Selection settings,render::Format format,ref mut i64 value,ref mut sources::Span at){
     let bool emits=switch(engine::host_program_emits(owner,program)){
-        case .ok(v):{v}case .err(e):{return .err(engine_error(e,false));}
+        case .ok(v):{v}case .err(e):{return .err(engine_diagnostics::host_error(e,false));}
     };
     if(emits && render::text_mode(format)){return .err(errors::absent(10,0));}
     if(settings.output_file!=0 && !emits){return .err(errors::absent(19,0));}
@@ -337,7 +327,7 @@ fn Result<Option<engine::Output>,errors::Error> detach_output(ref mut engine::En
     if(!emits){return .ok(.none);}
     return switch(engine::take_output(owner,instance)){
         case .ok(output):{.ok(.some(output))}
-        case .err(e):{.err(engine_error(e,false))}
+        case .err(e):{.err(engine_diagnostics::host_error(e,false))}
     };
 }
 
@@ -346,7 +336,7 @@ fn Result<usize,errors::Error> prepare_guest(ref mut engine::Engine owner,usize 
     binary::Selection selection){
     if(!binary::specified(selection)){
         return switch(engine::prepare_scalar_host(owner,program,run)){
-            case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,false))}
+            case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::host_error(e,false))}
         };
     }
     let limits::RunLimits bounds=runs::run_limits(run);
@@ -354,7 +344,7 @@ fn Result<usize,errors::Error> prepare_guest(ref mut engine::Engine owner,usize 
     let input::Snapshot payload=binary::read_with_limit(selection,limit,bounds.deadline_ms)?;
     return switch(engine::prepare_input_host(owner,program,run,ref payload)){
         case .ok(v):{.ok(v)}
-        case .err(e):{.err(if(e.status==1){errors::absent(10,0)}else{engine_error(e,false)})}
+        case .err(e):{.err(if(e.status==1){errors::absent(10,0)}else{engine_diagnostics::host_error(e,false)})}
     };
 }
 
@@ -408,7 +398,7 @@ fn Result<engine::Event,errors::Error> finish_dispatch(ref mut engine::Engine ow
         let engine::Event checked=step(owner,instance)?;
         if(checked.kind!=4){return .ok(checked);}
     }
-    return .err(status_error(status,false));
+    return .err(engine_diagnostics::host_status(status,false));
 }
 
 fn Result<engine::Event,errors::Error> step(ref mut engine::Engine owner,usize instance){
@@ -417,18 +407,7 @@ fn Result<engine::Event,errors::Error> step(ref mut engine::Engine owner,usize i
     }else{
         engine::step_instance(owner,instance,4096)
     };
-    return switch(action){case .ok(v):{.ok(v)}case .err(e):{.err(engine_error(e,false))}};
-}
-
-pub fn errors::Error engine_error(engine::Error problem,bool compiling){
-    if(problem.diagnostic.code.kind!=0){return problem.diagnostic.code;}
-    return status_error(problem.status,compiling);
-}
-fn errors::Error status_error(u32 status,bool compiling){
-    if(status==5 || status==11){return errors::absent(11,0);}
-    if(status==6){return errors::absent(15,0);}
-    if(status==8){return errors::absent(if(compiling){4}else{errors::memory_limit_kind()},0);}
-    return errors::absent(5,0);
+    return switch(action){case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::host_error(e,false))}};
 }
 
 @effects(console)

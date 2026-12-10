@@ -2,6 +2,7 @@ module cli_check_session;
 
 import anchored_source_loader as anchored;
 import cli_configured_project as configured;
+import cli_engine_diagnostics as engine_diagnostics;
 import cli_local_file as files;
 import cli_project as project;
 import cli_run_configuration as config;
@@ -292,7 +293,7 @@ fn void remember_configured(ref mut vec::Vec<ConfiguredEntry> entries,usize limi
 }
 
 fn project::Check configured_error(engine::Error failure){
-    let errors::Error code=configured::engine_error(failure,true,0);
+    let errors::Error code=engine_diagnostics::configured_error(failure,true,0);
     return project::Check{.error=code,.at=failure.diagnostic.at,.profile=0};
 }
 
@@ -327,7 +328,7 @@ fn bool process_configured(Options options,ref u8[] path,ref mut vec::Vec<Config
         case .ok(v):{v}case .err(e):{return bypass_configured(e,entries);}
     };
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return bypass_configured(configured::engine_error(e,false,0),entries);}
+        case .ok(v):{v}case .err(e):{return bypass_configured(engine_diagnostics::configured_error(e,false,0),entries);}
     };
     let engine::AnchoredProjectCompile plan=switch(engine::plan_anchored_project_output(ref mut owner,ref metadata,ref run)){
         case .ok(v):{v}case .err(e):{return bypass_configured(configured_error(e).error,entries);}
@@ -375,7 +376,7 @@ fn bool check_configured(usize entry_limit,ref mut engine::Engine owner,engine::
         case .ok(v):{v}case .err(e):{return configured_failure(metadata,root,e);}
     };
     let engine::PreviewEntry entry=switch(engine::preview_entry(owner,program)){
-        case .ok(v):{v}case .err(e):{return bypass_configured(configured::engine_error(e,false,0),entries);}
+        case .ok(v):{v}case .err(e):{return bypass_configured(engine_diagnostics::configured_error(e,false,0),entries);}
     };
     let u8 profile=if(entry.tagged){9}else{8};
     if(!configured::finish_check(owner,program)){

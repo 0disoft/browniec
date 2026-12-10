@@ -1,6 +1,7 @@
 module cli_test_project;
 
 import anchored_source_loader as anchored;
+import cli_engine_diagnostics as engine_diagnostics;
 import cli_host_command as hosts;
 import cli_host_replies as replies;
 import cli_configured_project as configured;
@@ -131,7 +132,7 @@ pub fn i32 cli(usize argc){
         case .ok(v):{v}case .err(e):{return failure(e);}
     };
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return failure(hosts::engine_error(e,false));}
+        case .ok(v):{v}case .err(e):{return failure(engine_diagnostics::host_error(e,false));}
     };
     if(flags.catalog_file!=0){
         let catalog::Catalog imports=switch(configuration::read_catalog(flags.catalog_file)){
@@ -156,10 +157,10 @@ pub fn i32 cli(usize argc){
     let usize program=switch(engine::compile_anchored_project_output(
         ref mut owner,ref project,ref mut root,ref run,images::metadata_charge()+images::byte_limit())){
         case .ok(v):{v}
-        case .err(e):{return configured::project_failure(.Text,true,ref project,ref root,configured::engine_error(e,true,0),e.diagnostic.at,0);}
+        case .err(e):{return configured::project_failure(.Text,true,ref project,ref root,engine_diagnostics::configured_error(e,true,0),e.diagnostic.at,0);}
     };
     let engine::PreviewEntry entry=switch(engine::preview_entry(ref owner,program)){
-        case .ok(v):{v}case .err(e):{return failure(hosts::engine_error(e,false));}
+        case .ok(v):{v}case .err(e):{return failure(engine_diagnostics::host_error(e,false));}
     };
     return run_cases(ref mut owner,program,ref run,case_data,ref rows,.none,.none,[0;8],flags.v2,entry.tagged);
 }
@@ -491,7 +492,7 @@ fn i32 run_case(ref mut engine::Engine owner,usize program,ref runs::RunConfig r
     };
     let bool selected=has_input(item);
     let usize instance=switch(prepare(owner,program,run,value,selected,host,tagged)){
-        case .ok(v):{v}case .err(e):{return case_failure(row,hosts::engine_error(e,false));}
+        case .ok(v):{v}case .err(e):{return case_failure(row,engine_diagnostics::host_error(e,false));}
     };
     let hosts::Dispatch dispatch=if(host){.Replay}else{.Pure};
     let Outcome result=switch(hosts::complete(owner,instance,dispatch,table,.none)){
@@ -539,7 +540,7 @@ fn i32 compare(ref engine::Engine owner,usize instance,Outcome result,ref u8[] d
     let i32 code=compare_result(result,item,row);
     if(code!=0 || result.error!=0 || !item.check_output){return code;}
     let ref u8[] actual=switch(engine::preview_output(owner,instance)){
-        case .ok(v):{v}case .err(e):{return case_failure(row,hosts::engine_error(e,false));}
+        case .ok(v):{v}case .err(e):{return case_failure(row,engine_diagnostics::host_error(e,false));}
     };
     return compare_output(cases::view(data,item.output),actual,row);
 }

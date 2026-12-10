@@ -1,5 +1,6 @@
 module cli_host_process;
 
+import cli_engine_diagnostics as engine_diagnostics;
 import errors as errors;
 import host_catalog as catalog;
 import host_process_adapter as adapter;
@@ -34,19 +35,13 @@ pub fn Result<adapter::Route,errors::Error> read(usize argument,ref catalog::Cat
         case .ok(v):{v}case .err(_):{return .err(errors::absent(10,0));}
     };
     return switch(adapter::register_bound(imports,index,ref revision[..size],ref executable[..length],digest)){
-        case .ok(v):{.ok(v)}case .err(e):{.err(problem(e.status))}
+        case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::process_status(e.status))}
     };
-}
-
-fn errors::Error problem(u32 status){
-    if(status==6){return errors::absent(15,0);}
-    if(status==8){return errors::absent(errors::memory_limit_kind(),0);}
-    return errors::absent(11,0);
 }
 
 fn Result<engine::Event,errors::Error> observed(ref engine::Engine owner,usize instance){
     return switch(engine::instance_status(owner,instance)){
-        case .ok(v):{.ok(v.event)}case .err(e):{.err(problem(e.status))}
+        case .ok(v):{.ok(v.event)}case .err(e):{.err(engine_diagnostics::process_status(e.status))}
     };
 }
 
@@ -56,7 +51,7 @@ fn Result<engine::Event,errors::Error> interruption(ref mut engine::Engine owner
     }else{
         engine::step_instance(owner,instance,1)
     };
-    return switch(stopped){case .ok(v):{.ok(v)}case .err(e):{.err(problem(e.status))}};
+    return switch(stopped){case .ok(v):{.ok(v)}case .err(e):{.err(engine_diagnostics::process_status(e.status))}};
 }
 
 fn Result<engine::Event,errors::Error> drive(ref mut engine::Engine owner,usize instance,ref adapter::Session session){
@@ -71,7 +66,7 @@ fn Result<engine::Event,errors::Error> drive(ref mut engine::Engine owner,usize 
             }
             case .err(e):{
                 if(e.status==11){return interruption(owner,instance);}
-                return .err(problem(e.status));
+                return .err(engine_diagnostics::process_status(e.status));
             }
         };
     }
@@ -86,7 +81,7 @@ pub fn Result<engine::Event,errors::Error> dispatch(ref mut engine::Engine owner
             let engine::Event status=observed(owner,instance)?;
             if(status.kind!=4){.ok(status)}
             else if(e.status==11){interruption(owner,instance)}
-            else{.err(problem(e.status))}
+            else{.err(engine_diagnostics::process_status(e.status))}
         }
     };
     if(unsafe{bc_cli_adapter_reap()}==0){

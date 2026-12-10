@@ -1,6 +1,7 @@
 module cli_configured_project;
 
 import anchored_source_loader as anchored;
+import cli_engine_diagnostics as engine_diagnostics;
 import cli_project_input as binary;
 import cli_local_file as files;
 import cli_effective_config as effective;
@@ -46,14 +47,14 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
     let limits::WorkerLimits worker=policies::worker_limits(ref ceiling);
     let usize compile_ms=policies::compile_limits(ref ceiling).deadline_ms;
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
-        case .ok(v):{v}case .err(e):{return failure(format,execute_guest,engine_error(e,false,0),0);}
+        case .ok(v):{v}case .err(e):{return failure(format,execute_guest,engine_diagnostics::configured_error(e,false,0),0);}
     };
     let usize program=switch(engine::compile_anchored_project_output(
         ref mut owner,project,root,ref run,images::metadata_charge()+images::byte_limit())){
         case .ok(v):{v}
-        case .err(e):{return project_failure(format,execute_guest,project,root,engine_error(e,true,0),e.diagnostic.at,0);}
+        case .err(e):{return project_failure(format,execute_guest,project,root,engine_diagnostics::configured_error(e,true,0),e.diagnostic.at,0);}
     };
-    let entry=switch(engine::preview_entry(ref owner,program)){case .ok(v):{v}case .err(e):{return failure(format,execute_guest,engine_error(e,false,0),0);}};
+    let entry=switch(engine::preview_entry(ref owner,program)){case .ok(v):{v}case .err(e):{return failure(format,execute_guest,engine_diagnostics::configured_error(e,false,0),0);}};
     let u8 profile=if(entry.tagged){9}else{8};
     if(isolated && (entry.tagged || !entry.accepts_input)){
         return failure(format,execute_guest,errors::absent(11,0),profile);
@@ -76,7 +77,7 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
     };
     if(entry.tagged){
         let usize instance=switch(engine::prepare_policy_value_instance(ref mut owner,program,ref run,binary::specified(selection),input::view(ref payload))){
-            case .ok(v):{v}case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
+            case .ok(v):{v}case .err(e):{return project_failure(format,true,project,root,engine_diagnostics::configured_error(e,false,profile),e.diagnostic.at,profile);}
         };
         return complete(format,ref mut owner,program,instance,selected,project,root,profile);
     }
@@ -89,7 +90,7 @@ pub fn i32 execute(render::Format format,bool execute_guest,Selection selected,b
     }
     let usize instance=switch(engine::prepare_granted_instance(ref mut owner,program,ref run,payload)){
         case .ok(v):{v}
-        case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
+        case .err(e):{return project_failure(format,true,project,root,engine_diagnostics::configured_error(e,false,profile),e.diagnostic.at,profile);}
     };
     return complete(format,ref mut owner,program,instance,selected,project,root,profile);
 }
@@ -102,7 +103,7 @@ fn wire::Outcome isolated_outcome(ref mut engine::Engine owner,usize instance){
     while(true){
         let engine::Event event=switch(engine::step_instance(owner,instance,4096)){
             case .ok(v):{v}
-            case .err(e):{return wire::Outcome{.value=scalar::failed(engine_error(e,false,8)),.profile=8,.compile_failure=false,.span=e.diagnostic.at};}
+            case .err(e):{return wire::Outcome{.value=scalar::failed(engine_diagnostics::configured_error(e,false,8)),.profile=8,.compile_failure=false,.span=e.diagnostic.at};}
         };
         if(event.kind==0 || event.kind==4){continue;}
         if(event.kind==1){
@@ -116,7 +117,7 @@ fn wire::Outcome isolated_outcome(ref mut engine::Engine owner,usize instance){
 }
 
 fn Result<bytes::Buffer,wire::Error> isolated_error(engine::Error error,bool compiling,bool output){
-    let wire::Outcome outcome=wire::Outcome{.value=scalar::failed(engine_error(error,compiling,8)),.profile=8,.compile_failure=false,.span=error.diagnostic.at};
+    let wire::Outcome outcome=wire::Outcome{.value=scalar::failed(engine_diagnostics::configured_error(error,compiling,8)),.profile=8,.compile_failure=false,.span=error.diagnostic.at};
     return wire::encode_result(outcome,true,output);
 }
 
@@ -231,7 +232,7 @@ fn i32 complete(render::Format format,ref mut engine::Engine owner,usize program
         };
         let engine::Event event=switch(action){
             case .ok(v):{v}
-            case .err(e):{return project_failure(format,true,project,root,engine_error(e,false,profile),e.diagnostic.at,profile);}
+            case .err(e):{return project_failure(format,true,project,root,engine_diagnostics::configured_error(e,false,profile),e.diagnostic.at,profile);}
         };
         if(event.kind==4 || event.kind==0){continue;}
         if(event.kind==3){
@@ -251,7 +252,7 @@ fn i32 complete(render::Format format,ref mut engine::Engine owner,usize program
         return render::selected_outcome(format,true,false,value,errors::absent(0,0),profile);
     }
     let engine::Output output=switch(engine::take_output(owner,instance)){
-        case .ok(v):{v}case .err(e):{return failure(format,true,engine_error(e,false,profile),profile);}
+        case .ok(v):{v}case .err(e):{return failure(format,true,engine_diagnostics::configured_error(e,false,profile),profile);}
     };
     if(!dispose(owner,program,instance)){return failure(format,true,errors::absent(5,0),profile);}
     return publish(format,value,ref output,selected,profile);
@@ -286,16 +287,6 @@ fn bool dispose(ref mut engine::Engine owner,usize program,usize instance){
         engine::destroy(owner).is_ok;
 }
 
-pub fn errors::Error engine_error(engine::Error error,bool compiling,u8 profile){
-    if(error.diagnostic.code.kind!=0){return error.diagnostic.code;}
-    if(error.status==5){return errors::absent(11,0);}
-    if(error.status==6){return errors::absent(15,0);}
-    if(compiling && error.status==1){return errors::absent(9,0);}
-    if(error.status==8){return errors::absent(if(compiling){4}else{errors::memory_limit_kind()},0);}
-    if(profile==0 && error.status==1){return errors::absent(10,0);}
-    return errors::absent(5,0);
-}
-
 @effects(console)
 fn i32 failure(render::Format format,bool run,errors::Error error,u8 profile){
     return render::selected_outcome(format,run,true,0,error,profile);
@@ -304,10 +295,5 @@ fn i32 failure(render::Format format,bool run,errors::Error error,u8 profile){
 @effects(console)
 pub fn i32 project_failure(render::Format format,bool run,ref manifest::Project project,ref anchored::Root root,
     errors::Error error,sources::Span span,u8 profile){
-    if(span.source>=manifest::count(project) || error.location!=0){return failure(format,run,error,profile);}
-    let sources::Snapshot snapshot=switch(anchored::copy_collected(
-        root,manifest::count(project),sources::source_limit(),sources::name_limit())){
-        case .ok(v):{v}case .err(_):{return failure(format,run,error,profile);}
-    };
-    return render::project_failure(format,run,error,ref snapshot,span,profile);
+    return engine_diagnostics::project_failure(format,run,root,manifest::count(project),error,span,profile);
 }
