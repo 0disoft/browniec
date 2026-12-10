@@ -32,33 +32,61 @@ fn i32 evaluate(i32 order_total) {
 
 ## Quickstart
 
-### Build and Run
+Download the CLI ZIP for Windows AMD64 or Linux AMD64 and the matching
+`SHA256SUMS.txt` into the same directory. The ZIP includes the answer and shipping-fee
+examples used here. The CLI runs with the platform's system libraries. [Download the latest release](https://github.com/0disoft/browniec/releases/latest)
 
-Prerequisites: **Python 3.10+**, **Git**, **Go 1.27.4** (for compiler bootstrap), and a C toolchain (**MSVC + Windows SDK** on Windows x64, or **GCC** on Linux AMD64 / Ubuntu WSL). See [toolchain.json](toolchain.json) and [Toolchain Setup](docs/engineering/toolchain-setup.md) for the pinned Fairy C compiler (`v0.31.0`, SDK `stage0.89`).
-
-**Windows (PowerShell):**
+### Windows AMD64
 
 ```powershell
-python -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc.exe build --release --locked
-./build/browniec.exe check examples/answer.brc --json
-./build/browniec.exe run examples/answer.brc --json
+$archives = @(Get-Item .\browniec-*-windows-amd64-????????.zip -ErrorAction SilentlyContinue)
+if ($archives.Count -ne 1) { throw 'Keep one Windows CLI ZIP in this folder' }
+$archive = $archives[0]
+$expected = @(Get-Content .\SHA256SUMS.txt | Where-Object { $_ -like "*  $($archive.Name)" })
+if ($expected.Count -ne 1 -or (Get-FileHash $archive.FullName -Algorithm SHA256).Hash -ne ($expected[0] -split '  ', 2)[0]) {
+    throw 'CLI ZIP checksum mismatch'
+}
+Expand-Archive -LiteralPath $archive.FullName -DestinationPath .\browniec-cli -ErrorAction Stop
+Set-Location .\browniec-cli -ErrorAction Stop
+.\browniec.exe check examples/answer.brc --json
+.\browniec.exe run examples/answer.brc --json
+.\browniec.exe eval-i32 examples/shipping-fee.brc 29999 --json
 ```
 
-**Linux AMD64 (shell):**
+### Linux AMD64
+
+The Linux commands use SHA-256 verification and ZIP extraction tools
+(`sha256sum` and `unzip`).
 
 ```sh
-python3 -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc build --release --locked
-./build/browniec run examples/answer.brc --json
+set -- browniec-*-linux-amd64-????????.zip
+if [ "$#" -eq 1 ] && [ -f "$1" ]; then
+    awk -v archive="$1" '$2 == archive' SHA256SUMS.txt | sha256sum --check &&
+        unzip "$1" -d browniec-cli &&
+        cd browniec-cli &&
+        ./browniec check examples/answer.brc --json &&
+        ./browniec run examples/answer.brc --json &&
+        ./browniec eval-i32 examples/shipping-fee.brc 29999 --json
+else
+    printf '%s\n' 'Keep one Linux CLI ZIP in this folder' >&2
+fi
 ```
 
-Omit `--release` for a development build. Running `examples/answer.brc` exits with status `0` and prints a JSON result with `return_i32: 77`.
+A successful check reports `status: "checked"`. The answer returns `77` and
+the shipping fee returns `3000`. Use the C SDK archive for C embedding.
+[Windows C SDK](docs/embedding/windows-c-sdk.md) · [Linux C SDK](docs/embedding/linux-c-sdk.md)
+
+### Build from source
+
+The build guide covers toolchain setup, locked builds, and development
+commands. [Development guide](DEVELOPMENT.md)
 
 Play the included [take-stones game](examples/take-stones.brc) with the native
 CLI and its [interactive console](docs/cli/interactive-console.md).
 
 ### Evaluate Rules and Examples
+
+These additional examples use a source checkout and its built CLI.
 
 - **Single scalar rule & CSV test batch**:
   ```powershell

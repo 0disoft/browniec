@@ -32,30 +32,19 @@ fn i32 evaluate(i32 order_total) {
 
 ## 빠른 시작
 
-### 빌드 및 실행
+최신 릴리스에서 플랫폼에 맞는 Windows AMD64 또는 Linux AMD64 CLI ZIP과
+`SHA256SUMS.txt`를 같은 폴더에 내려받으세요. 체크섬 검증, 압축 해제와
+`check`·`run`·`eval-i32` 실행 명령을 안내합니다.
+[최신 배포본](https://github.com/0disoft/browniec/releases/latest) · [플랫폼별 빠른 시작](README.md#quickstart)
 
-사전 요구 사항: **Python 3.10+**, **Git**, **Go 1.27.4**(컴파일러 부트스트랩용), C 툴체인(Windows x64는 **MSVC + Windows SDK**, Linux AMD64 / Ubuntu WSL은 **GCC**). 고정된 Fairy C 컴파일러(`v0.31.0`, SDK `stage0.89`) 정보는 [toolchain.json](toolchain.json)과 [툴체인 설정 가이드](docs/engineering/toolchain-setup.md)를 참고하세요.
+C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
+[Windows C SDK](docs/embedding/windows-c-sdk.md) · [Linux C SDK](docs/embedding/linux-c-sdk.md)
 
-**Windows (PowerShell):**
-
-```powershell
-python -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc.exe build --release --locked
-./build/browniec.exe check examples/answer.brc --json
-./build/browniec.exe run examples/answer.brc --json
-```
-
-**Linux AMD64 (shell):**
-
-```sh
-python3 -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc build --release --locked
-./build/browniec run examples/answer.brc --json
-```
-
-개발 빌드를 원하면 `--release`를 생략하세요. `examples/answer.brc` 실행은 종료 코드 `0`과 함께 `return_i32: 77`이 담긴 JSON 결과를 출력합니다.
+소스에서 빌드하려면 [개발 가이드](DEVELOPMENT.md)를 참고하세요.
 
 ### 규칙 평가 및 예제 실행
+
+아래 추가 예제는 소스 체크아웃과 그곳에서 빌드한 CLI를 사용합니다.
 
 - **단일 스칼라 규칙 및 CSV 테스트 배치**:
   ```powershell

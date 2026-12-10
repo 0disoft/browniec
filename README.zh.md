@@ -32,30 +32,19 @@ fn i32 evaluate(i32 order_total) {
 
 ## 快速开始
 
-### 构建与运行
+将对应平台的 Windows AMD64 或 Linux AMD64 CLI ZIP 和同一版本的
+`SHA256SUMS.txt` 下载到同一个目录。快速开始指南说明如何校验、解压并运行
+`check`、`run` 和 `eval-i32`。
+[最新版本](https://github.com/0disoft/browniec/releases/latest) · [分平台操作步骤](README.md#quickstart)
 
-前置要求：**Python 3.10+**、**Git**、**Go 1.27.4**（用于编译器引导构建）以及 C 工具链（Windows x64 需 **MSVC + Windows SDK**，Linux AMD64 / Ubuntu WSL 需 **GCC**）。固定版本的 Fairy C 编译器（`v0.31.0`，SDK `stage0.89`）配置见 [toolchain.json](toolchain.json) 与[工具链配置说明](docs/engineering/toolchain-setup.md)。
+在 C 应用中嵌入 Brownie C 时，请下载相应平台的 C SDK。
+[Windows C SDK](docs/embedding/windows-c-sdk.md) · [Linux C SDK](docs/embedding/linux-c-sdk.md)
 
-**Windows (PowerShell)：**
-
-```powershell
-python -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc.exe build --release --locked
-./build/browniec.exe check examples/answer.brc --json
-./build/browniec.exe run examples/answer.brc --json
-```
-
-**Linux AMD64 (shell)：**
-
-```sh
-python3 -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc build --release --locked
-./build/browniec run examples/answer.brc --json
-```
-
-如需开发构建可省略 `--release`。运行 `examples/answer.brc` 会以退出码 `0` 结束，并输出包含 `return_i32: 77` 的 JSON 结果。
+从源码构建请参阅[开发指南](DEVELOPMENT.md)。
 
 ### 规则求值与示例运行
+
+以下附加示例使用源码工作目录和在该目录构建的 CLI。
 
 - **单标量规则与 CSV 批量测试**：
   ```powershell

@@ -10,26 +10,41 @@ receipts are scoped evidence, not an accumulated full-suite pass.
 
 ## Current reality
 
-The root fairy.toml builds `src/main.fy` into `build/browniec.exe` on Windows. Use
-an installed MSVC x64 toolchain and Windows SDK for that Brownie build. The build
-toolchain uses Fairy C provisioned from the reviewed [toolchain.json](toolchain.json)
-manifest with Python 3.10+. No globally installed Fairy C compiler is required.
-See the [toolchain setup contract](docs/engineering/toolchain-setup.md) for the full
-input, validation, and evidence boundary.
+The root `fairy.toml` builds `src/main.fy` into `build/browniec.exe` on Windows
+and `build/browniec` on Linux. Use MSVC and the Windows SDK on Windows AMD64,
+or a native C toolchain on Linux AMD64. The Fairy C pin and source-bootstrap
+Go version are recorded in [toolchain.json](toolchain.json). Provision the
+compiler with Python 3.10+. [Toolchain setup](docs/engineering/toolchain-setup.md)
 
 From the repository root, provision or reuse the pinned compiler:
 
 ```text
-python3 tools/setup-toolchain.py
+python3 -B tools/setup-toolchain.py
 ```
 
 Use the Python 3.10+ launcher available on the host; on Windows, `py -3` can invoke
 the same script. With no arguments, setup verifies and reuses
-`build/toolchain/fairyc.exe` when its SHA-256 and complete compiler identity match.
-An invalid cache fails without replacement. A missing cache builds the exact source
-revision in `toolchain.json` in isolated scratch. A local `../fairyc` checkout supplies
-that revision when present; the reviewed HTTPS Git URL is the fallback. The checkout's
-current HEAD, changes, and imports are not used as the compiler.
+`build/toolchain/fairyc.exe` on Windows or `build/toolchain/fairyc` on Linux when
+its SHA-256 and compiler identity match. On first install, setup downloads the
+pinned Fairy C release and verifies its archive and executable checksums. Use
+`--from-release` to replace an older installed compiler with the pinned release.
+
+On Windows, use the Python launcher available on your host, such as
+`python -B tools/setup-toolchain.py`. Then build and run the example:
+
+```powershell
+./build/toolchain/fairyc.exe build --release --locked
+./build/browniec.exe run examples/answer.brc --json
+```
+
+On Linux AMD64:
+
+```sh
+./build/toolchain/fairyc build --release --locked
+./build/browniec run examples/answer.brc --json
+```
+
+The answer returns `77`. Omit `--release` for a development build.
 
 To import an exact executable that was verified elsewhere, supply its path:
 
@@ -37,20 +52,17 @@ To import an exact executable that was verified elsewhere, supply its path:
 python3 tools/setup-toolchain.py --compiler-file path/to/fairyc.exe
 ```
 
-To force a source build from an explicit local checkout, use:
+To reproduce the pinned compiler from an explicit local Fairy C checkout, use:
 
 ```text
 python3 tools/setup-toolchain.py --source-repository ../fairyc
 ```
 
-`--compiler-file` and `--source-repository` are mutually exclusive. The source option
-builds the pinned exact revision rather than reusing or importing an existing binary.
-Source bootstrap requires `go1.27.4` to be installed separately, plus Git, access
-to the selected repository, and its Go module dependencies. Setup performs no
-system-wide installation and does not install Go or Git; a successful run provisions
-only the selected host binary under `build/toolchain`. Source-bootstrap Go and Git
-child processes use a sanitized environment with Go toolchain switching disabled; the
-parent environment is unchanged.
+Use `--from-source` to reproduce the compiler with the default repository
+selection. Source builds use the pinned revision in an isolated checkout and
+require Git, the Go version in `toolchain.json`, access to the selected
+repository, and its Go module dependencies. The compiler is installed under
+`build/toolchain`.
 
 Setup checks the candidate SHA-256 before executing it, then checks the full
 `--version` identity: compiler version, revision, SDK, language, runtime ABI, and
@@ -62,7 +74,7 @@ writes a failed setup receipt, and removes its own scratch directory.
 
 The Windows host installs `build/toolchain/fairyc.exe` and the Linux host
 installs `build/toolchain/fairyc`. The
-[source bootstrap recipe and hashes](docs/engineering/toolchain-setup.md#fairy-c-v090-source-bootstrap)
+[source bootstrap recipe and hashes](docs/engineering/toolchain-setup.md#windows-release-build)
 cover native builds on both platforms.
 
 The Windows compatibility wrapper remains available for existing automation:
@@ -79,10 +91,9 @@ and unchanged parent-environment behavior. `tools/verify-toolchain.ps1` is the W
 wrapper. The older [2026-10-24 Windows receipt](docs/evidence/toolchain-windows-20261024.json)
 is retained as historical evidence for the previous setup path.
 
-This manifest covers reproducible project adoption. `fairy.lock` records SDK and
-source identity; it is not a compiler installer. There is no automatic update
-discovery or ZIP download endpoint. Git tracks the manifest and Python setup tools;
-the generated compiler cache remains ignored.
+The manifest selects the exact release archives and compiler identities.
+`fairy.lock` records SDK and source identity. Git tracks both inputs and the
+Python setup tools. The installed compiler cache is ignored.
 
 ```powershell
 ./build/toolchain/fairyc.exe build

@@ -32,30 +32,19 @@ fn i32 evaluate(i32 order_total) {
 
 ## Démarrage rapide
 
-### Compiler et exécuter
+Téléchargez dans le même dossier le ZIP de la CLI Windows AMD64 ou Linux
+AMD64 et le fichier `SHA256SUMS.txt` de la même version. Le guide indique
+comment vérifier et extraire le ZIP, puis lancer `check`, `run` et `eval-i32`.
+[Dernière version](https://github.com/0disoft/browniec/releases/latest) · [Guide de démarrage](README.md#quickstart)
 
-Prérequis : **Python 3.10+**, **Git**, **Go 1.27.4** (pour l'amorçage du compilateur) et une chaîne d'outils C (**MSVC + Windows SDK** sous Windows x64, ou **GCC** sous Linux AMD64 / Ubuntu WSL). Voir [toolchain.json](toolchain.json) et [Configuration de la chaîne d'outils](docs/engineering/toolchain-setup.md) pour la version épinglée de Fairy C (`v0.31.0`, SDK `stage0.89`).
+Pour intégrer Brownie C dans un programme C, utilisez le SDK de votre système.
+[SDK Windows](docs/embedding/windows-c-sdk.md) · [SDK Linux](docs/embedding/linux-c-sdk.md)
 
-**Windows (PowerShell) :**
-
-```powershell
-python -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc.exe build --release --locked
-./build/browniec.exe check examples/answer.brc --json
-./build/browniec.exe run examples/answer.brc --json
-```
-
-**Linux AMD64 (shell) :**
-
-```sh
-python3 -B tools/setup-toolchain.py --from-source
-./build/toolchain/fairyc build --release --locked
-./build/browniec run examples/answer.brc --json
-```
-
-Omettez `--release` pour une compilation de développement. L'exécution de `examples/answer.brc` se termine avec le code `0` et affiche un objet JSON contenant `return_i32: 77`.
+Pour compiler depuis les sources, consultez le [guide de développement](DEVELOPMENT.md).
 
 ### Évaluer des règles et exemples
+
+Les exemples suivants utilisent une copie des sources et la CLI compilée dans celle-ci.
 
 - **Règle scalaire unique et lot de tests CSV** :
   ```powershell
