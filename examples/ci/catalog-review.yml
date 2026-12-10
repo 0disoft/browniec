@@ -1,0 +1,54 @@
+name: Review Brownie C catalog writes
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog-review:
+    runs-on: windows-2025
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Compare catalog snapshots with a verified Brownie C CLI
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CATALOG_PATH: config/host-catalog.json
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($PSVersionTable.PSVersion -lt [version]'7.4') {
+            throw 'PowerShell 7.4 or newer is required for byte-preserving native redirection'
+          }
+          if ($env:BASE_SHA -cnotmatch '^[0-9a-f]{40}$' -or $env:HEAD_SHA -cnotmatch '^[0-9a-f]{40}$') {
+            throw 'Expected exact pull request base and head revisions'
+          }
+
+          $work = Join-Path $env:RUNNER_TEMP 'brownie-catalog-review'
+          New-Item -ItemType Directory -Path $work | Out-Null
+          $before = Join-Path $work 'before.json'
+          $after = Join-Path $work 'after.json'
+          git show "${env:BASE_SHA}:$env:CATALOG_PATH" > $before
+          if ($LASTEXITCODE -ne 0) { throw 'Base catalog is unavailable' }
+          git show "${env:HEAD_SHA}:$env:CATALOG_PATH" > $after
+          if ($LASTEXITCODE -ne 0) { throw 'Head catalog is unavailable' }
+
+          $archive = Join-Path $work 'browniec.zip'
+          $uri = 'https://github.com/0disoft/browniec/releases/download/v0.42.0/browniec-0.42.0-windows-amd64-907bd69a.zip'
+          $expected = '90d49fc3e0fb866f5b9525dd2456e647c37726a118a12299b113d8a65bc2b5b2'
+          Invoke-WebRequest -Uri $uri -OutFile $archive
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) {
+            throw 'Brownie C archive checksum mismatch'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $work
+
+          & (Join-Path $work 'browniec.exe') catalog-diff $before $after --deny-new-write
+          exit $LASTEXITCODE

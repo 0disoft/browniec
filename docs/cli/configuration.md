@@ -289,12 +289,24 @@ the lowercase digest to stdout.
 
 ## Host catalog write changes
 
-On Windows, run `browniec catalog-diff OLD NEW --deny-new-write` before deploying
-a catalog. Both files use the strict [host catalog format](../engineering/host-catalog.md).
+Run `browniec catalog-diff OLD NEW --deny-new-write` on Windows or Linux before
+deploying a catalog. Both files use the strict [host catalog format](../engineering/host-catalog.md).
 New write declarations and read-to-write transitions are compared by decoded
 qualified name. Whitespace, JSON escapes and reassigned import IDs do not
 affect this check. It reads only the two catalogs and starts no guest or host
 code. Runtime grants are outside this comparison.
+
+Use the [catalog review workflow example](../../examples/ci/catalog-review.yml)
+to check proposed catalog changes in GitHub pull requests. Copy it into the
+consumer repository's Actions workflows and set `CATALOG_PATH` to the tracked
+catalog. It compares the exact event base and head snapshots and verifies
+the pinned Brownie C archive before running the check. A missing snapshot,
+invalid catalog, or any other command failure fails the check.
+
+No new writes returns exit `0`. A new write or a read-to-write change returns
+exit `4` and lists the qualified names on standard output. For an enforced
+gate, require the job with repository rules and protect the workflow and
+its CLI pin with review. Review runtime grants separately.
 
 ## Single-source guest input
 
