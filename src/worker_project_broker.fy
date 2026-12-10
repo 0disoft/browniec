@@ -98,7 +98,7 @@ fn usize process_reply(ref procs::Route route,usize run,usize request,ptr u8 dat
     return length-63;
 }
 
-pub struct HostSelection { usize catalog_arg; usize reply_arg; usize adapter_arg; usize adapter_count; }
+pub struct HostSelection { usize catalog_arg; usize reply_arg; usize[64] adapter_args; usize adapter_count; }
 
 pub struct Selection { render::Format format; bool run; usize fuel; usize source_bytes; usize modules; binary::Selection input; usize input_limit; usize input_deadline_ms; bool output; usize output_limit; usize output_file; bool output_text; }
 
@@ -135,9 +135,12 @@ pub fn i32 execute(bool configured,bool input_file,bool host,bool external){
     }
     let binary::Selection input=binary::Selection{.argument=if(input_file){argc-1}else{0},.stdin=false};
     let configured::Selection settings=configured::Selection{.policy_file=4,.run_file=5,.output_file=0,.output_text=false};
+    let usize count=if(external){(argc-7)/3}else{0};
+    var usize[64] arguments=[0;64];
+    var usize i=0;
+    while(i<count){arguments[i]=7+3*i;i+=1;}
     let HostSelection routes=HostSelection{.catalog_arg=if(host){6}else{0},
-        .reply_arg=if(host && run && !external){7}else{0},.adapter_arg=if(external){7}else{0},
-        .adapter_count=if(external){(argc-7)/3}else{0}};
+        .reply_arg=if(host && run && !external){7}else{0},.adapter_args=arguments,.adapter_count=count};
     return configured_project(ref path[..length],.JsonV2,run,input,settings,routes);
 }
 
@@ -223,7 +226,7 @@ fn i32 process_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
     var bool[64] used=[false;64];
     var usize i=0;
     while(i<count){
-        let procs::Route route=switch(child::read(routes.adapter_arg+3*i,imports,digest)){
+        let procs::Route route=switch(child::read(routes.adapter_args[i],imports,digest)){
             case .ok(v):{v}case .err(e):{return selected_failure(selected,e);}
         };
         let usize id=adapters::route_id(procs::signature(ref route));
@@ -266,7 +269,7 @@ fn i32 catalog_project(ref u8[] path,Selection selected,ref u8[] worker,ref u8[]
     let u32[8] digest=switch(catalog::digest(ref imports)){
         case .ok(v):{v}case .err(e):{return selected_failure(selected,configuration::catalog_failure(e));}
     };
-    if(routes.adapter_arg!=0){
+    if(routes.adapter_count!=0){
         return process_project(path,selected,worker,policy_bytes,run_bytes,raw,ref run,ref imports,digest,routes);
     }
     let replies::Replies responses=switch(replies::read(routes.reply_arg,ref imports,digest)){

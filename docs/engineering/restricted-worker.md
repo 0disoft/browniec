@@ -1045,7 +1045,9 @@ Local receipt: `build/restricted-worker/20261122T023548867526Z/receipt.json`.
 
 #### Multiple process routes
 
-The parent registers up to 64 routes by catalog ID, rejects duplicate IDs,
+The public `run --project FILE --isolated` command accepts repeated
+`--host-adapter ID REVISION EXE` on Windows and Linux AMD64. The parent
+registers up to 64 routes by catalog ID, rejects duplicate IDs,
 and checks each registered revision and capability grant. The broker
 selects a route from the import ID in a complete request and validates its
 typed payload before launching the selected executable. The active route
@@ -1057,7 +1059,9 @@ its reply. The next call can then use the same native slot. The parent
 reservation includes the route table, retained route and path storage,
 and the largest launch heap across registered paths. The slot's Job,
 pipe buffers, I/O event, and session-wide launch and wire allowances are
-shared across calls.
+shared across calls. Both brokers preflight the same aggregate framing and
+payload allowance for multiple registrations. The Linux single-registration
+path retains its existing fixed worker-framing charge.
 
 Windows development and /O2 each passed 17 private command cases. Two
 distinct adapter images returned 77 together, including with a 14-byte

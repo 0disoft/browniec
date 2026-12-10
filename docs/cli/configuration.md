@@ -125,9 +125,10 @@ file after accepting the result and reaping the worker. An existing destination
 is preserved.
 
 For projects with host imports, add `--catalog FILE` to select an explicit
-catalog. A run additionally selects `--host-replies FILE` or one
-`--host-adapter ID REVISION EXE`. The parent checks the project requirements
-against the run configuration before opening members and checks adapter
+catalog. A run additionally selects `--host-replies FILE` or registers
+executables with `--host-adapter ID REVISION EXE`. Isolated project runs
+accept repeated registrations with distinct import IDs. The parent checks
+the project requirements against the run configuration before opening members and checks adapter
 grants before dispatch. The selected adapter executable runs in a separate
 Job in the trusted parent context. It owns any external effects it performs.
 
@@ -222,23 +223,31 @@ file uses the usual 64-row and 4,096-byte message limits and is accepted by
 
 ## Process adapters
 
-Select one trusted adapter executable and its catalog import and revision
-explicitly:
+Select each trusted adapter executable by its catalog import and revision.
+A source or trusted project run accepts one registration:
 
     browniec run SOURCE --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
     browniec run --project FILE --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
-    browniec run --project FILE --isolated --catalog CATALOG --policy POLICY --run RUN --host-adapter ID REVISION EXE --json
+
+On Windows and Linux AMD64, an isolated project run accepts up to 64
+registrations. Repeat the flag for each import the parent should serve:
+
+    browniec run --project FILE --isolated --catalog CATALOG --policy POLICY --run RUN --host-adapter 0 v1 EXE0 --host-adapter 1 v2 EXE1 --json
 
 `ID` is a decimal catalog import ID from 0 through 63. `REVISION` must exactly
 match the selected import's `adapter_revision`. Windows accepts an absolute
 drive path for source and project runs. Linux AMD64 accepts an absolute path
-for trusted configured project runs. The Linux path requires a kernel with
+for configured project runs. The Linux path requires a kernel with
 `close_range` support (Linux 5.9 or later). It starts the executable directly
 with stdin and stdout connected to the transport and stderr sent to
 `/dev/null`. The adapter runs with host authority and receives the [BCA1 frame](../engineering/host-exchange.md#detached-adapter-frames)
 on stdin. It writes a single reply to stdout and exits with code 0. A run
-admits one child at a time and starts a fresh child for each request to the
-selected import. Requests for any other import fail.
+admits one child at a time and starts a fresh child for each request. The
+parent selects the registered executable by import ID, reaps it before
+returning the reply to the worker, and fails if an import is unregistered.
+Registration order has no effect on dispatch. Duplicate IDs, mismatched
+revisions, and registrations without their matching capability grant are
+rejected before any adapter starts.
 
 The catalog, policy, run configuration and grants still control admission.
 `--host-adapter` and `--host-replies` are mutually exclusive. Project input and
@@ -247,12 +256,13 @@ Cancellation, expiry or invalid replies stop dispatch. Brownie C discards
 unpublished guest output. External effects may already have occurred.
 The parent sends each claimed request once. On Linux it accepts a complete
 reply only after EOF and exit status zero, then cleans up the process group and
-reaps the adapter. On Linux AMD64, a configured project can combine
-`--isolated` with one explicit adapter. The worker receives frozen project
-and input snapshots. The parent keeps the executable and its admission
-policy, checks each message against the selected catalog, and reaps both
-processes. The existing 4 KiB source ceiling applies. This route accepts
-scalar entries and shared-byte entries with file or pipe input.
+reaps the adapter. The isolated worker receives frozen project and input
+snapshots. The parent keeps the executable paths and validates each request
+and reply against the matching catalog import. All registrations share the
+run's host-call ceiling and the worker's transport budget. The broker admits
+the worst-case framing and payload bytes for all calls before launching the
+worker. The existing 4 KiB source ceiling applies. This route accepts scalar
+entries and shared-byte entries with file or pipe input.
 
 Locked Windows development and /O2 builds passed
 `tools/check-cli-contract.py --exe EXE --adapter-exe FIXTURE` with the

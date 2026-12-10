@@ -22,6 +22,7 @@ on:
       - 'native/windows-runtime-engine.c'
       - 'native/windows-value-invocation.c'
       - 'native/windows-scalar-*'
+      - 'native/project-adapter-routes.h'
       - 'native/restricted_worker*'
       - 'native/runtime-engine/bridge.inc'
       - 'native/runtime-engine/clock.inc'

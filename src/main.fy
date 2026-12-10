@@ -148,7 +148,8 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     var bool effective_config = false;
     var usize catalog_file=0;
     var usize reply_file=0;
-    var usize adapter_arg=0;
+    var usize[64] adapter_args=[0;64];
+    var usize adapter_count=0;
     var configured::Selection settings=configured::Selection{.policy_file=0,.run_file=0,.output_file=0,.output_text=false};
     var project_input::Selection payload=project_input::Selection{.argument=0,.stdin=false};
     var usize fuel = meter::cli_default();
@@ -206,8 +207,10 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
             at+=1;
             reply_file=at;
         }
-        else if (run && !eval && adapter_arg==0 && at+3<argc && lexer::equal(view[..length],b"--host-adapter")) {
-            adapter_arg=at+1;
+        else if (run && !eval && (adapter_count==0 || project) && adapter_count<64 &&
+                 at+3<argc && lexer::equal(view[..length],b"--host-adapter")) {
+            adapter_args[adapter_count]=at+1;
+            adapter_count+=1;
             at+=3;
         }
         else if (lexer::equal(view[..length], b"--fuel") && run && !fuel_seen && at + 1 < argc) {
@@ -237,13 +240,16 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         else { return source_failure(explain,windows,format,run,eval,.Flag,at-first); }
         at += 1;
     }
+    if(adapter_count>1 && !isolated){
+        return source_failure(explain,windows,format,run,eval,.Flag,adapter_args[1]-1-first);
+    }
     if(timeout_ms!=0 && !interactive){return source_failure(explain,windows,format,run,eval,.InteractiveOptions,0);}
     let routes::Request request=routes::Request{.format=format,.run=run,.evaluate=eval,.project=project,
         .isolated=isolated,.common_isolation=switch(isolation_profile){case .ConfiguredProject:{true}case .None:{false}case .ProjectReplay:{false}},
         .replay_isolation=switch(isolation_profile){case .ProjectReplay:{true}case .None:{false}case .ConfiguredProject:{false}},
         .interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
-        .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_arg!=0,
+        .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_count!=0,
         .input=project_input::specified(payload),.output=settings.output_file!=0};
     let routes::Route route=switch(routes::resolve(windows,ref request)){
         case .ok(v):{v}case .err(reason):{return source_failure(explain,windows,format,run,eval,reason,0);}
@@ -262,13 +268,12 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         }
         case .BrokeredProject:{
             let project_broker::HostSelection host=project_broker::HostSelection{
-                .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_arg=adapter_arg,
-                .adapter_count=if(adapter_arg==0){0}else{1}};
+                .catalog_arg=catalog_file,.reply_arg=reply_file,.adapter_args=adapter_args,.adapter_count=adapter_count};
             project_broker::execute_configured(format,run,settings,payload,host)
         }
         case .WindowsProject:{project_broker::execute_managed(format,run,fuel)}
         case .WindowsSource:{broker::execute_managed(format,run,fuel)}
-        case .Host:{hosts::execute(format,settings,catalog_file,reply_file,adapter_arg,project,payload)}
+        case .Host:{hosts::execute(format,settings,catalog_file,reply_file,adapter_args[0],project,payload)}
         case .Interactive:{hosts::execute_console(timeout_ms,project)}
         case .ConfiguredProject:{projects::execute_configured(format,run,settings,payload,false,false)}
         case .EffectiveConfig:{projects::execute_configured(format,run,settings,payload,true,false)}
@@ -294,7 +299,7 @@ fn i32 help(bool windows){
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.adapter && !io::write("browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
-    if(available.isolated_project_adapter && !io::write("browniec run --project FILE --isolated --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
+    if(available.isolated_project_adapter && !io::write("browniec run --project FILE --isolated --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--host-adapter ID REVISION EXE ...] [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec run --project FILE --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(!available.isolated_source_input && available.isolation && !io::write("browniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec run SOURCE --isolated (--input FILE|--stdin) [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}

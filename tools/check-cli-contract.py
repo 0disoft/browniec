@@ -451,6 +451,154 @@ def check_process_adapter(exe, adapter, folder):
                        encoding='utf-8')
         assert check_json(exe, args, 5, version=2)['kind'] == 'deadline'
     print('PASS: Windows process adapters for source and both project routes, revision, authority, reply binding and expiry')
+    check_multiple_process_adapters(exe, adapter, folder / 'multiple')
+
+
+def check_multiple_process_adapters(exe, fixture, folder):
+    windows = os.name == 'nt'
+    check, _ = make_host_project(folder, bounded_transport=True)
+    manifest, catalog, policy, run_config = (check[index] for index in (2, 4, 6, 8))
+    imports = json.loads(catalog.read_bytes())
+    imports['imports'].append(imports['imports'][0] | {
+        'id': 1, 'symbol': 'other', 'capability': 'host.example.other', 'adapter_revision': 'v2',
+    })
+    catalog.write_text(json.dumps(imports), encoding='utf-8')
+    project = json.loads(manifest.read_bytes())
+    ceiling = json.loads(policy.read_bytes())
+    config = json.loads(run_config.read_bytes())
+    capabilities = [*config['requires'], 'host.example.other', 'brownie.output.emit']
+    project['requires'] = capabilities
+    ceiling['capabilities'] = capabilities
+    ceiling['worker'].update(startup_ms=8000, session_ms=12000)
+    config.update(requires=capabilities, grants=capabilities)
+    config['limits'].update(host_calls=3, deadline_ms=5000, output_bytes=64)
+    ceiling['run']['deadline_ms'] = 10000
+    manifest.write_text(json.dumps(project), encoding='utf-8')
+    policy.write_text(json.dumps(ceiling), encoding='utf-8')
+    (folder / 'app.brc').write_bytes(
+        b'module app; import helpers as h; pub fn i32 start(ref u8[] data){'
+        b'output::emit(ref data); let i32 a=h::calculate(); let i32 b=h::other();'
+        b'let i32 c=h::calculate(); return a+b+c;}'
+    )
+    (folder / 'helper.brc').write_bytes(
+        b'module helpers; import host::example as api; pub fn i32 calculate(){return api::check(41);}'
+        b'pub fn i32 other(){return api::other(41);}'
+    )
+    paths = [folder / f'adapter {i}{".exe" if windows else ""}' for i in range(2)]
+    for path in paths:
+        shutil.copy2(fixture, path)
+    first, second = (['--host-adapter', str(i), revision, path]
+                     for i, (revision, path) in enumerate(zip(('v1', 'v2'), paths)))
+    payload = folder / 'payload.bin'
+    payload.write_bytes(b'ok')
+    isolated = ['run', *check[1:], '--isolated']
+    base = [*isolated, '--stdin']
+    args = [*base, *first, '--json-v2', *second]
+    destination = folder / 'output.bin'
+    log = folder / 'launches'
+    output = ['--output', destination]
+
+    def write_config(data):
+        run_config.write_text(json.dumps(data), encoding='utf-8')
+
+    def launches():
+        return [tuple(map(int, row.split())) for row in log.read_text(encoding='ascii').splitlines()]
+
+    def expect_reaped(routes):
+        entries = launches()
+        assert [route for route, _ in entries] == routes, entries
+        if entries:
+            active = set(windows_children(None)) if windows else None
+            for _, pid in entries:
+                assert (pid not in active if windows else not Path(f'/proc/{pid}').exists()), entries
+
+    def run(arguments, code, launched, *, kind=None, mode='binding'):
+        log.write_text('', encoding='ascii')
+        env = {'BC_ADAPTER_MULTI_LOG': str(log),
+               'BC_ENGINE_ADAPTER_FIXTURE': {'binding': 'b', 'success': 'g', 'slow': 's'}[mode],
+               'BC_ADAPTER_TEST_MODE': mode}
+        with patch.dict(os.environ, env):
+            result = invoke(exe, arguments, code, input_bytes=b'ok' if '--stdin' in arguments else None)
+        assert not result.stderr, result
+        row = json.loads(result.stdout)
+        version = 1 if '--json' in arguments else 2
+        assert row['schema'] == f'browniec.result/v{version}' and row['command'] == 'run', row
+        assert row['status'] == ('error' if code else 'completed'), row
+        assert row['return_i32'] == (167 if code == 0 else None), row
+        assert (row['error']['kind'] if row['error'] else None) == kind, row
+        expect_reaped(launched)
+        if code:
+            assert not destination.exists() and 'output_b64' not in row, row
+        return row
+
+    write_config(config)
+    success = run(args, 0, [0, 1, 0], mode='success')
+    assert success['output_b64'] == 'b2s='
+    run([*base, *second, '--json', *first, *output], 0, [0, 1, 0], mode='success')
+    assert destination.read_bytes() == b'ok'
+    destination.unlink()
+    extra_imports = [imports['imports'][0] | {'id': i, 'symbol': f'unused{i:02d}'} for i in range(2, 64)]
+    catalog.write_text(json.dumps({'schema': imports['schema'], 'imports': [*imports['imports'], *extra_imports]}),
+                       encoding='utf-8')
+    extra_routes = [value for i in range(2, 64) for value in ('--host-adapter', str(i), 'v1', paths[0])]
+    run([*args, *extra_routes], 0, [0, 1, 0], mode='success')
+    catalog.write_text(json.dumps(imports), encoding='utf-8')
+    run([*args, *output], 4, [0, 1], kind='unavailable')
+    run([*base, *first, '--json-v2', *output], 4, [0], kind='unavailable', mode='success')
+    for invalid in (first, [*second[:2], 'v1', paths[1]], [*second[:1], '63', 'v2', paths[1]],
+                    [*second[:-1], paths[1].name]):
+        run([*base, *first, '--json-v2', *invalid], 4, [], kind='unavailable')
+    run([*args, '--host-replies', folder / 'unused.json'], 2 if windows else 4, [],
+        kind='usage' if windows else 'unavailable')
+    trusted = ['run', *check[1:], *first, '--json-v2', *second]
+    run(trusted, 2, [], kind='usage')
+    preflight = ['inspect', '--route', '--', *base, '--json-v2', *(first * 64)]
+    preview = invoke(exe, preflight, 0)
+    assert not preview.stderr and json.loads(preview.stdout)['route'] == 'brokered-project', preview
+    crowded = [*base, '--json-v2', *(first * 65)]
+    run(crowded, 2, [], kind='usage')
+    write_config(config | {'grants': [cap for cap in capabilities if cap != 'host.example.other']})
+    run(args, 4, [], kind='unavailable')
+    write_config(config | {'limits': config['limits'] | {'host_calls': 2}})
+    run([*args, *output], 5, [0, 1], kind='allocation', mode='success')
+
+    # Both brokers reserve the aggregate cost of all calls before launch,
+    # with the full BCA1 request and reply allowances on top of worker framing.
+    # The two limits use equal-length decimal fields in the packed request.
+    for calls, code in ((252, 0), (253, 4)):
+        write_config(config | {'limits': config['limits'] | {
+            'host_calls': calls, 'host_request_bytes': 4096, 'host_response_bytes': 4096,
+        }})
+        run(args, code, [0, 1, 0] if not code else [],
+            kind='unavailable' if code else None, mode='success')
+
+    write_config(config | {'limits': config['limits'] | {'deadline_ms': 750}})
+    run([*args, *output], 5, [0, 1], kind='deadline', mode='slow')
+    write_config(config)
+    log.write_text('', encoding='ascii')
+    if windows:
+        with patch.dict(os.environ, {'BC_ADAPTER_MULTI_LOG': str(log)}):
+            check_console_cancellation(exe, [*isolated, *first, *second, '--input', payload, *output],
+                                       folder / 'ready', destination)
+    else:
+        env = os.environ | {'BC_ADAPTER_MULTI_LOG': str(log), 'BC_ADAPTER_TEST_MODE': 'cancel'}
+        command = [*isolated, *first, *second, '--input', payload, '--json-v2', *output]
+        with subprocess.Popen([str(exe), *map(str, command)], env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as parent:
+            try:
+                deadline = monotonic() + 4
+                while len(launches()) < 2 and parent.poll() is None and monotonic() < deadline:
+                    sleep(0.01)
+                assert len(launches()) == 2, launches()
+                parent.send_signal(signal.SIGINT)
+                out, err = parent.communicate(timeout=5)
+                assert parent.returncode == 5 and not err and json.loads(out)['error']['kind'] == 'cancelled', (out, err)
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
+    expect_reaped([0, 1])
+    assert not destination.exists()
+    print('PASS: isolated multi-adapter selection, registration, shared wire limit, expiry, cancellation and reap')
 
 
 def check_host_project(exe, check_args, run_args):
@@ -854,7 +1002,7 @@ def windows_children(parent):
         found = first(handle, ctypes.byref(entry))
         result = []
         while found:
-            if entry.parent == parent:
+            if parent is None or entry.parent == parent:
                 result.append(entry.process)
             found = following(handle, ctypes.byref(entry))
         return result

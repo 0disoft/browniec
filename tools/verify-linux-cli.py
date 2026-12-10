@@ -343,6 +343,7 @@ def process_adapter(exe, folder):
         run([*args, '--isolated', '--stdin', '--output', output], 'duplicate', 4, error='unavailable', input_bytes=payload)
         assert not output.exists(), output
     print('PASS: trusted and isolated Linux adapter framing, authority, one-shot launch, deadline, cancellation and reap')
+    contract.check_multiple_process_adapters(exe, executable, folder / 'multiple-adapters')
 
 
 def main():

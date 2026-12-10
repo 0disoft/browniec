@@ -4,6 +4,7 @@
 #include "native/host_adapter_process_types.h"
 #include "native/linux-cli-io.h"
 #include "native/linux-worker-broker.h"
+#include "native/project-adapter-routes.h"
 #include "native/restricted_worker_payload.h"
 
 #include <sys/random.h>
@@ -19,16 +20,13 @@ extern void *bc_cli_adapter_slot(void);
 extern void bc_cli_adapter_wait(void);
 extern uint32_t bc_cli_adapter_reap(void);
 
-enum { ROUTES = 64, ROUTE_WORDS = 4, TICKS_PER_MS = 10000 };
+enum { TICKS_PER_MS = 10000 };
 
 typedef struct process_route {
-    const project_route *route;
-    const uint8_t *path;
-    size_t length;
+    const uintptr_t *routes;
     uintptr_t run;
     uint64_t deadline_ms;
     uint32_t timeout_ms;
-    uint32_t id;
 } process_route;
 
 static uint32_t read_u32(const uint8_t *p) {
@@ -37,7 +35,7 @@ static uint32_t read_u32(const uint8_t *p) {
 
 void bc_project_broker_store_route(void *table, size_t id, const void *route, const uint8_t *path,
     size_t length, size_t capacity) {
-    uintptr_t *row = (uintptr_t *)table + id * ROUTE_WORDS;
+    uintptr_t *row = (uintptr_t *)table + id * PROJECT_ROUTE_WORDS;
     row[0] = (uintptr_t)route;
     row[1] = (uintptr_t)path;
     row[2] = length;
@@ -46,15 +44,20 @@ void bc_project_broker_store_route(void *table, size_t id, const void *route, co
 
 static size_t respond_process(void *context, uint64_t call, const uint8_t *request, size_t length,
     uint8_t *reply, size_t capacity, uint64_t *idle_deadline) {
-    process_route *route = context;
-    if (read_u32(request) != route->id) return 0;
+    process_route *session = context;
+    if (length < 4 || !capacity) return 0;
+    const uint32_t id = read_u32(request);
+    if (id >= PROJECT_ROUTE_COUNT) return 0;
+    const uintptr_t *row = session->routes + id * PROJECT_ROUTE_WORDS;
+    const project_route *route = (const project_route *)row[0];
+    if (!route) return 0;
     uint8_t header[BC_ADAPTER_HEADER_BYTES];
-    if (!request_header(route->route, route->run, call, request, length, header)) return 0;
-    if (!route->deadline_ms)
-        route->deadline_ms = bc_runtime_engine_monotonic_ticks() / TICKS_PER_MS + route->timeout_ms;
-    if (route->deadline_ms < *idle_deadline) *idle_deadline = route->deadline_ms;
+    if (!request_header(route, session->run, call, request, length, header)) return 0;
+    if (!session->deadline_ms)
+        session->deadline_ms = bc_runtime_engine_monotonic_ticks() / TICKS_PER_MS + session->timeout_ms;
+    if (session->deadline_ms < *idle_deadline) *idle_deadline = session->deadline_ms;
     void *slot = bc_cli_adapter_slot();
-    const uintptr_t generation = bc_adapter_slot_start(slot, context, route->path, route->length,
+    const uintptr_t generation = bc_adapter_slot_start(slot, context, (const uint8_t *)row[1], row[2],
         header, request + 4, length - 4, capacity - 1, *idle_deadline * TICKS_PER_MS);
     if (!generation) return 0;
     bc_adapter_process *process = bc_adapter_slot_process(slot, context, generation);
@@ -69,10 +72,10 @@ static size_t respond_process(void *context, uint64_t call, const uint8_t *reque
         size_t size = 0;
         const uint8_t *frame = bc_adapter_process_frame(process, &size);
         if (state == BC_ADAPTER_READY) {
-            accepted = decode_reply(route->route, route->run, call, frame, size, reply, capacity);
+            accepted = decode_reply(route, session->run, call, frame, size, reply, capacity);
             break;
         }
-        const size_t expected = decode_reply(route->route, route->run, call, frame, size, NULL, capacity - 1);
+        const size_t expected = decode_reply(route, session->run, call, frame, size, NULL, capacity - 1);
         if (!expected || !bc_adapter_process_accept_body(process, expected - 1)) break;
     }
     return bc_cli_adapter_reap() ? accepted : 0;
@@ -130,27 +133,27 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
         return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
     }
     const uintptr_t *routes = route_table;
-    process_route route = {0};
-    for (uint32_t id = 0; id < ROUTES; ++id) {
-        const uintptr_t *row = routes + ROUTE_WORDS * id;
+    if (route_slots > PROJECT_ROUTE_COUNT) return 0;
+    size_t count = 0;
+    bool paths_valid = true;
+    for (size_t id = 0; id < PROJECT_ROUTE_COUNT; ++id) {
+        const uintptr_t *row = routes + PROJECT_ROUTE_WORDS * id;
         if (!row[0]) continue;
-        if (route.route || !row[1] || row[2] < 2 || row[2] > row[3] || row[2] > 4096) return 0;
-        route.route = (const project_route *)row[0];
-        route.path = (const uint8_t *)row[1];
-        route.length = row[2];
-        route.id = id;
+        if (++count > route_slots || !row[1] || row[2] < 2 || row[2] > row[3] || row[2] > 4096) return 0;
+        paths_valid = paths_valid && bc_adapter_path_valid((const uint8_t *)row[1], row[2]);
     }
-    route.timeout_ms = read_u32(host_limits + 16);
-    if (!route.route || !route.timeout_ms) return 0;
-    broker.context = &route;
+    process_route session = {.routes = routes, .timeout_ms = read_u32(host_limits + 16)};
+    if (!count || !session.timeout_ms || (count > 1 && !paths_valid)) return 0;
+    broker.context = &session;
     broker.respond = respond_process;
-    const size_t fixed = 1 + request_length + BC_WORKER_FRAME_BYTES + capacity;
-    const size_t per_call = 2 * (BC_WORKER_FRAME_BYTES + BC_ADAPTER_HEADER_BYTES) +
-        2 * (broker.request_limit + broker.reply_limit) - 4;
-    if (fixed > transport || broker.calls > (transport - fixed) / per_call ||
+    /* Preserve the existing single-route Linux allowance. The multi-route
+       contract reserves the same fixed framing allowance on both hosts. */
+    const size_t fixed = 1 + request_length + capacity +
+        (count == 1 ? 1 : 5) * BC_WORKER_FRAME_BYTES;
+    if (!project_adapter_fits(transport, fixed, broker.calls, broker.request_limit, broker.reply_limit) ||
         getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
-    memcpy(&route.run, broker.nonce, sizeof(route.run));
-    if (!route.run) return 0;
+    memcpy(&session.run, broker.nonce, sizeof(session.run));
+    if (!session.run) return 0;
     const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
     /* The common Fairy C broker maps transport statuses to CLI outcomes. */
     return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;

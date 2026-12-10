@@ -7,6 +7,7 @@
 #include "native/restricted_worker_io.c"
 #include "native/restricted_worker_payload.h"
 #include "native/restricted_worker_process_route.h"
+#include "native/project-adapter-routes.h"
 #include "native/restricted_worker_pipes.c"
 #include "native/restricted_worker_stage.c"
 #include "native/restricted_worker_stream.c"
@@ -54,7 +55,6 @@ static size_t respond_project_host(void *context, uint64_t correlation,
         replay->catalog, replay->run, replay->responses, request, length, reply, capacity);
 }
 
-enum { PROJECT_ROUTE_COUNT = 64, PROJECT_ROUTE_WORDS = 4 };
 typedef fy_private_type_686f73745f636174616c6f673a3a436174616c6f67 project_catalog;
 typedef fy_private_type_72756e74696d655f72756e5f636f6e6669673a3a52756e436f6e666967 project_run_config;
 typedef fy_private_type_636c695f686f73745f7265706c6965733a3a5265706c696573 project_replies;
@@ -416,10 +416,8 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
         exchange.host_parent_bytes = process_parent_bytes(routes, route_slots, &path, &path_length);
         if (!exchange.host_parent_bytes) return 0;
         const size_t fixed = 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1;
-        const size_t per_call = 2 * BC_WORKER_FRAME_BYTES + request_cap + reply_cap;
-        const size_t adapter_wire = 128 + request_cap - 4 + reply_cap;
-        if (fixed > limits.transport_bytes ||
-            calls > (limits.transport_bytes - fixed) / (per_call + adapter_wire) ||
+        const size_t adapter_wire = project_adapter_wire(request_cap, reply_cap);
+        if (!project_adapter_fits(limits.transport_bytes, fixed, calls, request_cap, reply_cap) ||
             BCryptGenRandom(NULL, (uint8_t *)&codec.run, sizeof(codec.run),
                 BCRYPT_USE_SYSTEM_PREFERRED_RNG) < 0 || !codec.run) return 0;
         exchange.adapter_wire_bytes = calls * adapter_wire;

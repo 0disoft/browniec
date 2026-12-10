@@ -78,6 +78,10 @@ static void execute(const char *file, int peer, pid_t parent) {
     _exit(126);
 }
 
+int bc_adapter_path_valid(const uint8_t *path, size_t length) {
+    return path && length >= 2 && length <= 4096 && path[0] == '/' && !memchr(path, 0, length);
+}
+
 uintptr_t bc_adapter_slot_start(void *owner, const void *engine, const uint8_t *path,
     size_t path_length, const uint8_t *header, const uint8_t *body, size_t body_length,
     size_t reply_limit, uintptr_t deadline) {
@@ -85,8 +89,7 @@ uintptr_t bc_adapter_slot_start(void *owner, const void *engine, const uint8_t *
         return 0;
     ++budget.launches;
     budget.wire += wire_size(body_length, reply_limit);
-    if (!path || path_length < 2 || path_length > 4096 || path[0] != '/' ||
-        memchr(path, 0, path_length) || expired(deadline) || bc_cli_cancel_requested()) return 0;
+    if (!bc_adapter_path_valid(path, path_length) || expired(deadline) || bc_cli_cancel_requested()) return 0;
 
     /* An inherited SIG_IGN or SA_NOCLDWAIT must never auto-reap the child. */
     struct sigaction child_signal = {.sa_handler = SIG_DFL};

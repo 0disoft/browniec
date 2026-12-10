@@ -2001,6 +2001,55 @@ adapter contract suite and both public SDK suites passed on v0.35.0.
 | Linux AMD64 development C SDK shared library | `ce1c80bab3a097fd88e4c79bc88287e71d10089a43c35cdb2c35a99828ac0eea` |
 | Linux AMD64 optimized C SDK shared library | `4a17dc61cdf6184876f4b7803cefe4cea045642d5f31fe750061b711f5353d9f` |
 
+## v0.36.0 isolated project adapter registrations
+
+The Windows MSVC optimized and Ubuntu 26.04.1 WSL2 AMD64 Clang 21.1.8
+development and optimized CLIs passed the native multi-adapter cases.
+Two executables were called in guest order `0, 1, 0` and returned a
+combined 167. Reversed registration order retained the same result and
+binary output in both CLI JSON versions. A project admitted all 64
+registrations, and the parser rejected a 65th. The test checked duplicate
+and unknown IDs, a wrong revision, a relative path, an ungranted import,
+an unregistered request, and conflicting host options.
+
+At 4,096 bytes each for the host request and response limits, the common
+4 MiB budget admitted 252 reserved calls and rejected 253 before any
+adapter launched. A two-call run limit prevented a third launch. A binding
+error, expiry, or cancellation during the second adapter call prevented
+the remaining call and left the guest output unpublished. The fixtures
+checked every adapter PID after completion. Windows used CTRL+BREAK and
+Linux used SIGINT.
+
+Both Windows CLI profiles and both Linux CLI profiles built. Fairy C
+v0.31.0 with SDK stage0.89 verified the root and M0 locks on both systems.
+`tools/check-cli-contract.py --exe EXE --adapter-exe FIXTURE` passed on
+Windows optimized, and `tools/verify-linux-cli.py EXE --configured-isolation`
+passed on both Linux profiles with glibc 2.43. The Windows development
+i64 CLI subset passed. The multi-adapter guest in that development CLI
+reported `unavailable` after worker readiness and before the first
+adapter call. The same guest and settings reproduced the failure through
+configured reply replay in both v0.35.0 and v0.36.0 development builds.
+Their optimized replay builds both returned 167.
+
+The optimized CLI comparison against v0.35.0 covered 107 byte-for-byte
+commands and the expected repeat-option addition to `--help` on each OS.
+The separate release compatibility gate passed 19 CLI commands per OS.
+The C SDK suites passed both profiles with
+`tools/build-embed-preview.py --profile all` on Windows and
+`tools/build-linux-c-sdk.py` with GCC 15.2 development and Clang 21.1.8
+optimized on Linux. Each platform's public SDK headers match v0.35.0
+byte for byte, along with all 47 named Windows exports and 36 versioned
+Linux exports. Old and new hosts each returned 77 on both library
+versions on both platforms. The installed scalar API tables passed.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `a2624a9b60b4d76e25a6dc7786ad33c99034e01e166111998a74769d99902299` |
+| Linux AMD64 optimized CLI | `f0394f92a45bd5767751f3a6a66e785a7eb3038860544aea9ff3e19a78dec319` |
+| Windows AMD64 optimized C SDK DLL | `7914bf7fca4d3a35942afcfdf9f79f02cd6e750b52b2114c8ef06804c779673b` |
+| Linux AMD64 development C SDK shared library | `4fbb712a5c7e85c91969b93dc2a2a5ae6d92b44797d80617c71775fc1e7d96ae` |
+| Linux AMD64 optimized C SDK shared library | `1594f43e6632d393a99adc395e7564c266e05702c4f527b905d13d92f1d17b67` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on
