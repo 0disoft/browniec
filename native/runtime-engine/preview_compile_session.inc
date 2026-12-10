@@ -69,6 +69,7 @@ static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,si
         return status;
     }
     *prepared=(preview_preparation){.snapshot=copied.p_0,.state=configured.p_0,.charge=charge};
+    SCALAR_WORK_COUNT(snapshot_bridge_bytes,sizeof(*prepared));
     owner->staged_preparation=prepared;
     return BC_OK;
 }
@@ -89,6 +90,7 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
              module.len>128 || function.len>64){status=BC_RESOURCE_LIMIT;}
     size_t total=0;
     for(size_t i=0;status==BC_OK && i<count;++i){
+        SCALAR_WORK_COUNT(checked_rows,1);
         const bc_source row=rows[i];
         if(!row.module.data || !row.module.len || !row.source_utf8.data || !row.source_utf8.len){
             status=BC_BAD_ARGUMENT;
@@ -128,7 +130,10 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
                         profile==SESSION_SCALAR_PROJECT?STAGED_SCALAR_PROJECT:
                         profile==SESSION_DEFERRED?STAGED_DEFERRED:STAGED_IMMEDIATE;
                     owner->staged_source_count=(uint8_t)count;
-                    for(size_t i=0;i<count;++i){owner->staged_source_sizes[i]=(uint16_t)rows[i].source_utf8.len;}
+                    for(size_t i=0;i<count;++i){
+                        owner->staged_source_sizes[i]=(uint16_t)rows[i].source_utf8.len;
+                        SCALAR_WORK_COUNT(saved_rows,1);
+                    }
                     *token=identity;
                 }else{free_program(program);}
             }
@@ -137,6 +142,20 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
     leave_preview(&admission);
     return compile_diagnostic(diagnostic,status,rows,count,index,start,end);
 }
+
+#ifdef BC_SCALAR_WORK_PROBE
+uint32_t bc_scalar_work_control(bc_handle engine,size_t bytes,bool refund){
+    bc_abi_registry_admission admission;
+    preview_engine *owner;
+    uint32_t status=enter_session(engine,0,&admission,&owner);
+    if(status==BC_OK){
+        if(refund){refund_control(owner,bytes);}
+        else{status=preview_status(P19(&owner->engine,bytes));}
+        leave_preview(&admission);
+    }
+    return status;
+}
+#endif
 
 static uint32_t BC_CALL session_begin(bc_handle engine,bc_slice source,uint64_t *token,bc_diagnostic *diagnostic){
     const bc_source row={main_name,source};

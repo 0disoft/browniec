@@ -721,7 +721,20 @@ static uint32_t step_scalar_project(bc_handle engine,uint64_t token,bc_compile_p
     bc_sdk_compile_measure(&work);
     staged_scalar_error failure={0};
     uintptr_t published=0;
+#ifdef BC_SCALAR_WORK_PROBE
+    /* Entry preparation switches the union arm. The first initialize call
+       is also the one that seeds Fuel, so sample only an initialized cursor. */
+    preview_scalar_project *pending=preparing_scalar_project(owner->staged_mode)?NULL:owner->staged_scalar_project;
+    const bool count_fuel=scalar_work_probe && pending && pending->phase!=BC_COMPILE_INITIALIZE;
+    const size_t fuel_before=count_fuel?pending->fuel:0;
+#endif
     status=advance_scalar_project(owner,&work,&published,&failure);
+#ifdef BC_SCALAR_WORK_PROBE
+    if(count_fuel){
+        if(pending->fuel>fuel_before){preview_invariant();}
+        SCALAR_WORK_COUNT(compile_fuel,fuel_before-pending->fuel);
+    }
+#endif
     size_t index=SIZE_MAX,from=0,to=0;
     if(status!=BC_OK || published){
         preview_child *program=owner->staged_program;

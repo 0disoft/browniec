@@ -85,7 +85,10 @@ def main():
     parser.add_argument('--fairyc-repository', type=Path)
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     parser.add_argument('--profile', choices=['development', 'optimized'], default='optimized')
-    parser.add_argument('--release-source', action='store_true', help='record the clean source revision')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--scalar-work-probe', action='store_true',
+                      help='run the standalone scalar project work verifier')
+    mode.add_argument('--release-source', action='store_true', help='record the clean source revision')
     args = parser.parse_args()
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         parser.error('Linux AMD64 is required')
@@ -123,8 +126,18 @@ def main():
         obj = work / (name + '.o')
         extra = ['-Dfy_runtime_trap=bc_registry_trap', '-Dfy_runtime_trap_at_v0=bc_registry_trap_at'] \
             if name == 'abi_registry' else []
+        if args.scalar_work_probe and name in {'preview', 'runtime'}:
+            extra = ['-DBC_SCALAR_WORK_PROBE']
         subprocess.run([*flags, *extra, '-c', source, '-o', obj], check=True, timeout=900)
         objects.append(obj)
+    if args.scalar_work_probe:
+        host = work / 'scalar-work-probe'
+        subprocess.run([*flags, '-DBC_SCALAR_WORK_PROBE', '-Wall', '-Wextra', '-Werror',
+                        ROOT/'tests/embed/scalar_entry_host.c', *objects, '-o', host],
+                       check=True, timeout=120)
+        shutil.copyfile(ROOT/'tools/runtime-policy/reference/policy.pure.json', work/'policy.json')
+        subprocess.run([host], cwd=work, check=True, timeout=90)
+        return
     library = sdk / 'libbrownie.so.2'
     symbol_map = ROOT / 'native/runtime-engine/linux-sdk.map'
     subprocess.run([args.cc, '-shared', '-pthread', '-Wl,--gc-sections,-z,defs,-z,nodelete',

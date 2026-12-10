@@ -9,6 +9,9 @@
 #else
 #include <time.h>
 #endif
+#ifdef BC_SCALAR_WORK_PROBE
+#define BC_ABI_BOOTSTRAP_INTERNAL
+#endif
 #include "brownie_scalar_entry.h"
 
 static bc_slice text(const char *value) {
@@ -641,6 +644,10 @@ static void scalar_project_v4(bc_slice policy, const bc_scalar_entry_api *narrow
 
 #endif
 
+#ifdef BC_SCALAR_WORK_PROBE
+#include "scalar_work_cases.inc"
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -748,6 +755,9 @@ int main(void) {
 #ifdef BC_SCALAR_PROJECT_COMPILE_SESSION_REVISION_V3
     scalar_project_v3(ceiling, &api);
     scalar_project_v4(ceiling, &api);
+#endif
+#ifdef BC_SCALAR_WORK_PROBE
+    scalar_work_cases(ceiling, &api);
 #endif
     puts("PASS scalar entry query, isolated instances, i32 limits, Fuel, trap spans, cancel and deadline");
     return 0;

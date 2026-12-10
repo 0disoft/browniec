@@ -17,7 +17,10 @@ from embed_sdk_build import ROOT, WINDOWS_TARGET, prepare_engine, prepare_regist
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profile', choices=['development', 'optimized', 'all'], default='all')
-    parser.add_argument('--release-source', action='store_true', help='record the clean source revision')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--scalar-work-probe', action='store_true',
+                      help='run the standalone scalar project work verifier')
+    mode.add_argument('--release-source', action='store_true', help='record the clean source revision')
     args = parser.parse_args()
     if os.name != 'nt' or {key.upper() for key in os.environ} & {'CL', '_CL_', 'LINK'}:
         raise RuntimeError('Windows x64 and the default MSVC compiler/linker environment are required')
@@ -83,10 +86,20 @@ def main():
             subprocess.run([cl, *argv], cwd=folder, env=env, check=True, timeout=900)
 
         objects = []
+        probe_flag = ['/DBC_SCALAR_WORK_PROBE'] if args.scalar_work_probe else []
         for name, path, extra in sources:
             obj = folder / (name + '.obj')
-            native(*flags, *extra, '/Brepro', '/c', path, '/Fo' + obj.name)
+            native(*flags, *extra, *(probe_flag if name in {'preview', 'runtime'} else []),
+                   '/Brepro', '/c', path, '/Fo' + obj.name)
             objects.append(obj)
+        if args.scalar_work_probe:
+            host = folder / 'scalar-work-probe.exe'
+            native(*flags, *probe_flag, '/W4', '/WX', ROOT/'tests/embed/scalar_entry_host.c',
+                   *(obj.name for obj in objects), '/Fe' + str(host),
+                   '/link', '/INCREMENTAL:NO', '/OPT:REF', 'bcrypt.lib', 'ntdll.lib')
+            shutil.copyfile(ROOT/'tools/runtime-policy/reference/policy.pure.json', folder/'policy.json')
+            subprocess.run([host], cwd=folder, check=True, timeout=90)
+            continue
         dll = folder / 'brownie-preview.dll'
         native('/nologo', *(obj.name for obj in objects), '/LD', '/Fe' + dll.name,
                '/link', '/INCREMENTAL:NO', '/OPT:REF', '/Brepro', 'bcrypt.lib', 'ntdll.lib')
@@ -122,10 +135,12 @@ def main():
                '/LD', '/Fe' + str(fixture))
         process_host = folder / 'preview-process-host.exe'
         native(*flags, '/W4', '/WX', process_test, '/Fe' + str(process_host))
-        for args in ([], ['incompatible']):
-            subprocess.run([process_host, *args], cwd=folder, check=True, timeout=30)
+        for arguments in ([], ['incompatible']):
+            subprocess.run([process_host, *arguments], cwd=folder, check=True, timeout=30)
         results[profile] = hashlib.sha256(dll.read_bytes()).hexdigest()
         library_hashes[profile] = hashlib.sha256((folder / 'brownie-preview.lib').read_bytes()).hexdigest()
+    if args.scalar_work_probe:
+        return
     if release and release != checked_release_source(ROOT, 'windows/amd64'):
         raise RuntimeError('Windows SDK source changed during the build')
     write(out / 'receipt.json', json.dumps({

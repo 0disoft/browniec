@@ -14,6 +14,19 @@
 #include <stdlib.h>
 #include <string.h>
 
+#ifdef BC_SCALAR_WORK_PROBE
+#include "scalar_work_probe.h"
+#ifdef _WIN32
+static __declspec(thread) scalar_work_observation *scalar_work_probe;
+#else
+static _Thread_local scalar_work_observation *scalar_work_probe;
+#endif
+void bc_scalar_work_observe(scalar_work_observation *work){scalar_work_probe=work;}
+#define SCALAR_WORK_COUNT(field, amount) do{if(scalar_work_probe){scalar_work_probe->field+=(amount);}}while(0)
+#else
+#define SCALAR_WORK_COUNT(field, amount) ((void)0)
+#endif
+
 #ifdef _WIN32
 #pragma comment(linker, "/EXPORT:bc_engine_create")
 #pragma comment(linker, "/EXPORT:bc_engine_destroy")
@@ -114,6 +127,8 @@ static _Noreturn void preview_invariant(void){
 }
 
 static void *preview_allocate(size_t bytes,bool zero){
+    SCALAR_WORK_COUNT(native_requests,1);
+    SCALAR_WORK_COUNT(native_requested_bytes,bytes);
 #ifdef _WIN32
     return HeapAlloc(GetProcessHeap(),zero?HEAP_ZERO_MEMORY:0,bytes);
 #else
@@ -122,6 +137,7 @@ static void *preview_allocate(size_t bytes,bool zero){
 }
 
 static void preview_free(void *block){
+    SCALAR_WORK_COUNT(native_releases,block!=NULL);
 #ifdef _WIN32
     if(!HeapFree(GetProcessHeap(),0,block)){preview_invariant();}
 #else
@@ -302,6 +318,9 @@ static void free_program(preview_child *program){
 
 const uint8_t *bc_embed_source_data(const void *rows,uintptr_t index,uint32_t module_name){
     const bc_source *source=(const bc_source *)rows+index;
+    SCALAR_WORK_COUNT(source_rows,!module_name);
+    SCALAR_WORK_COUNT(source_bytes,module_name?0:source->source_utf8.len);
+    SCALAR_WORK_COUNT(source_name_bytes,module_name?source->module.len:0);
     return module_name?source->module.data:source->source_utf8.data;
 }
 
@@ -321,6 +340,7 @@ static preview_child *new_program(preview_engine *owner,bc_slice module,bc_slice
     uint8_t *names=(uint8_t *)(program+1);
     memcpy(names,module.data,module.len);
     memcpy(names+module.len,function.data,function.len);
+    SCALAR_WORK_COUNT(entry_name_bytes,module.len+function.len);
     program->program.module=(bc_slice){names,module.len};
     program->program.function=(bc_slice){names+module.len,function.len};
     return program;

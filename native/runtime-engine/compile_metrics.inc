@@ -10,12 +10,23 @@
 #endif
 
 static BC_WORK_LOCAL bc_compile_step_work *compile_measurement;
+#ifdef BC_SCALAR_WORK_PROBE
+#include "scalar_work_probe.h"
+static BC_WORK_LOCAL bool fail_compile_allocation;
+void bc_scalar_work_fail_allocation(void){fail_compile_allocation=true;}
+#endif
 
 static void *measured_malloc(size_t bytes){
     if(compile_measurement){
         ++compile_measurement->heap_requests;
         compile_measurement->heap_requested_bytes+=bytes;
     }
+#ifdef BC_SCALAR_WORK_PROBE
+    if(fail_compile_allocation){
+        fail_compile_allocation=false;
+        return NULL;
+    }
+#endif
     return malloc(bytes);
 }
 

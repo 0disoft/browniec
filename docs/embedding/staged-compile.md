@@ -308,3 +308,56 @@ and the smallest policy `engine.control_bytes` that admitted publication
 stayed at 309,020. The bridge counter covers explicit native bridge copies.
 The measurements do not count all compiler-generated copies or establish an
 elapsed-time improvement.
+
+### Full-call scalar work baseline
+
+The standalone verifier tracks scalar project ABI revisions 1–4 across
+`begin`, each `step`, and `cancel`. It runs the normal native SDK entries
+with private instrumentation linked into a test executable. The SDK
+builds that produce a shared library omit this instrumentation, and
+`bc_compile_step_work` retains its layout and semantics.
+
+```powershell
+python -B tools/build-embed-preview.py --profile all --scalar-work-probe
+```
+
+```sh
+python3 -B tools/build-linux-c-sdk.py --profile development --scalar-work-probe
+python3 -B tools/build-linux-c-sdk.py --profile optimized --scalar-work-probe
+```
+
+The fixture uses four 4,096-byte sources, the eight-function call chain
+where supported, and eight locals in the final function. Its compile
+policy grants 20 million Fuel for the full input. A separate `begin`
+exercises the maximum source identity and entry-selector lengths. The
+verifier overwrites the original source bytes and names after `begin` and
+checks the result of the published rule.
+
+The report distinguishes actual host source-row visits, native and Fairy
+heap requests and frees, explicit bridge copies, compiler Fuel debits
+after initialization, and the existing declared preparation bounds.
+The Windows AMD64 MSVC development and optimized profiles and Ubuntu
+WSL AMD64 (GCC 15.2 development and Clang 21.1.8 optimized) agreed on the
+following per-call peaks. The preparation read figure is a declared
+bound. The Fuel figure is an observed debit.
+
+| Call or phase | Peak work on the fixture |
+| --- | --- |
+| `begin` | Four rows per pass, 16,384 source bytes snapshotted, one Fairy allocation (16,384 bytes) and two native allocations (22,120 bytes total) |
+| Preparation | 266,240 bytes of declared source reads in a single call, and one Fairy allocation of 174,080 bytes during entry binding |
+| Body and verification | 4,096 Fuel per body step, and up to 139,264 Fuel for verification in revisions 1–2 or 90,112 in revisions 3–4 |
+| Publication | One Fairy allocation of 205,504 bytes on the final call |
+| `cancel` | Zero allocations, up to two Fairy frees and three native frees |
+
+For each reported pending phase, the verifier cancels after the first and
+last observed call in that phase. It also cancels before the first step.
+It checks that cancellation invalidates both `step` and `cancel` for the
+old token and restores the exact control quota while an existing Program
+remains runnable. Additional cases cover failure to reserve the snapshot,
+a late invalid source at `begin`, and an allocation failure during the
+final publication call.
+
+The probes cover this fixture and these profiles. Fuel is a compiler work
+unit. The report excludes compiler-generated copies, OS and allocator
+latency, and registry contention. The quota checks run outside the
+measured calls.
