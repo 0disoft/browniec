@@ -5,6 +5,7 @@ The complete private generated transport must match the reviewed hash exactly.
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from importlib import import_module
 import json
 import os
 from pathlib import Path
@@ -94,19 +95,13 @@ def main():
         toolchain = json.loads(inputs['toolchain.json'])
         compiler_sha = toolchain['platforms']['windows/amd64']['sha256']
         revision = toolchain['compiler']['revision']
-        need(sha(compiler.read_bytes()) == compiler_sha, 'Pinned compiler mismatch')
-        version = run([compiler, '--version']).decode('utf-8')
-        sdk = toolchain['sdk']
-        expected = {
-            f"compiler: {toolchain['compiler']['version']}",
-            f"sdk: {sdk['identity']} {sdk['version']}",
-            f"language: {toolchain['language']}",
-            f"runtime: {toolchain['runtimeAbi']}",
-            f"revision: {revision}",
-            'modified: false',
-        }
-        need(expected <= set(version.splitlines()), 'Compiler identity mismatch')
-        receipt['compiler'] = dict(sha256=compiler_sha, revision=revision, version=version)
+        setup = import_module('setup-toolchain')
+
+        def identify(command, *, error):
+            return run(command).decode('utf-8').strip()
+
+        lines = setup.validate_compiler(compiler, toolchain, 'windows/amd64', invoke=identify)
+        receipt['compiler'] = dict(sha256=compiler_sha, revision=revision, version='\n'.join(lines))
         need(all(b'\r' not in b for b in inputs.values()), 'All feature inputs must retain LF')
         need(sha(inputs['src/abi_handles.fy']) == KERNEL and
              sha(inputs['tools/abi-registry/main.fy']) == RETENTION, 'Reviewed kernel/retention mismatch')

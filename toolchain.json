@@ -1,9 +1,10 @@
 {
   "schema": "browniec.toolchain/v2",
   "compiler": {
-    "version": "v0.31.0",
-    "revision": "ceff56af9a4cb5f4dc87e194a6474c0e8e56ccf4",
-    "tag": "v0.31.0"
+    "version": "v0.39.0",
+    "revision": "f08bfdbc64378eb7de3378a2d11851bd709fa4fe",
+    "tag": "v0.39.0",
+    "bundledSdkVersion": "0.9.0"
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
@@ -17,24 +18,33 @@
     "localRepository": "../fairyc"
   },
   "bootstrap": {
-    "goVersion": "go1.27.4",
+    "goVersion": "go1.27.1",
     "package": "./cmd/fairyc",
     "buildFlags": [
       "-mod=readonly",
       "-trimpath",
-      "-buildvcs=true"
+      "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v0.39.0"
     ]
   },
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "a7be91134f305d5bc5f0b9062bee49762a27ec8034c61aef00eff9e39bdaca47",
-      "verification": "native-verified"
+      "sha256": "b709d8b0ab0ce399090a7f3468b95b88d0460c42bbae937ad33943b4451ec19a",
+      "verification": "native-verified",
+      "releaseArchive": {
+        "name": "fairyc-windows-amd64-preview-candidate.zip",
+        "sha256": "cb5704eae298605754a5a0504d8d84605ec542aed52a9418953642268a2dabeb"
+      },
+      "bootstrapBaseTag": "v0.31.0"
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "a15bf1265ce55749154b00285124e5eaaad9de1286852d13226204e60ea06136",
-      "verification": "native-verified"
+      "sha256": "8f1f97e1149dca2225b24f10ffaf52835320a79d9a30f1f282ea4a62fe3ccfe4",
+      "verification": "native-verified",
+      "releaseArchive": {
+        "name": "fairyc-linux-amd64-candidate.tar.gz",
+        "sha256": "554d71d4d78e169c6618d012cb2f7da274a6b6af226171edc0813711242f3f90"
+      }
     }
   }
 }

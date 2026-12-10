@@ -144,6 +144,13 @@ def verify(source):
         edit(data)
         (path / 'toolchain.json').write_text(json.dumps(data), encoding='utf-8')
 
+    def wrong_version(compiler, recipe):
+        actual = compiler['version']
+        wrong = 'v0.0.0-wrong'
+        compiler.update(version=wrong, tag=wrong)
+        recipe['buildFlags'] = [flag.replace(f'Version={actual}', f'Version={wrong}')
+                                for flag in recipe['buildFlags']]
+
     try:
         verify_timeout(scratch)
         cases.append('a stalled command and its child are stopped with a stage-specific timeout')
@@ -173,14 +180,29 @@ def verify(source):
         run(installed, ['--compiler-file', bad], False, 'SHA-256 mismatch')
         preserved(installed)
         cases.append('corrupt input rejected before execution; existing compiler preserved')
-        changed(installed, lambda c: c['compiler'].update(version='v0.0.0-wrong', tag='v0.0.0-wrong'))
+        if 'releaseArchive' in entry:
+            with (patch.object(SETUP, 'urlopen', return_value=bad.open('rb')),
+                  patch.object(SETUP, 'extract_release_compiler', side_effect=AssertionError('Unverified archive opened'))):
+                try:
+                    SETUP.setup(installed, from_release=True)
+                except SETUP.SetupError as exc:
+                    if 'release archive SHA-256 mismatch' not in str(exc):
+                        raise
+                else:
+                    raise SETUP.SetupError('Corrupt release archive accepted.')
+            preserved(installed)
+            cases.append('corrupt release archive rejected before extraction; existing compiler preserved')
+        changed(installed, lambda c: wrong_version(c['compiler'], c['bootstrap']))
         run(installed, ['--compiler-file', compiler], False, 'Compiler identity mismatch')
         preserved(installed)
         cases.append('version metadata mismatch rejected; existing compiler preserved')
         overridden = fixture('platform-override')
         run(overridden, ['--compiler-file', compiler], True, 'PASS: file')
-        changed(overridden, lambda c: c['platforms'][target].update(compiler=dict(
-            c['compiler'], version='v0.0.0-wrong', tag='v0.0.0-wrong')))
+        def override_version(c):
+            compiler, recipe = dict(c['compiler']), dict(c['bootstrap'])
+            wrong_version(compiler, recipe)
+            c['platforms'][target].update(compiler=compiler, bootstrap=recipe)
+        changed(overridden, override_version)
         run(overridden, ['--compiler-file', compiler], False, 'Compiler identity mismatch')
         preserved(overridden)
         cases.append('host-specific identity overrides default; rejected override preserves compiler')

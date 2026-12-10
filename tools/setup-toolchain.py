@@ -11,8 +11,12 @@ import shutil
 import signal
 import stat
 import subprocess
+import tarfile
 import tempfile
+from time import monotonic
 from urllib.parse import urlsplit
+from urllib.request import urlopen
+import zipfile
 
 
 SOURCE_PATCHES = {
@@ -22,6 +26,7 @@ SOURCE_PATCHES = {
 LOCAL_TIMEOUT_SECONDS = 30
 FETCH_TIMEOUT_SECONDS = 180
 BUILD_TIMEOUT_SECONDS = 900
+MAX_RELEASE_BYTES = 64 * 1024 * 1024
 
 
 class SetupError(Exception):
@@ -81,6 +86,13 @@ def load_config(root):
     tag = compiler.get('tag')
     if tag is not None and (tag != compiler['version'] or not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+(?:-[A-Za-z0-9.]+)?', tag)):
         raise SetupError('Invalid compiler tag.')
+    archive = config['platforms'][target].get('releaseArchive')
+    if archive:
+        suffix = 'zip' if target.startswith('windows/') else 'tar.gz'
+        if (tag is None or not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', compiler.get('bundledSdkVersion', ''))
+                or not re.fullmatch(r'[a-z0-9][a-z0-9-]*[.]' + re.escape(suffix), archive['name'])
+                or not re.fullmatch('[0-9a-f]{64}', archive['sha256'])):
+            raise SetupError('Invalid release archive identity.')
     std = [p for p in lock['packages'] if p['role'] == 'standard-library']
     if len(std) != 1 or lock['language'] != config['language'] or any(
         std[0][key] != value for key, value in (
@@ -88,10 +100,19 @@ def load_config(root):
             ('runtimeAbi', config['runtimeAbi']), ('sourceDigest', config['sdk']['sourceDigest']))):
         raise SetupError('toolchain.json and fairy.lock disagree; adopt the SDK and language together.')
     recipe = config['bootstrap']
-    if recipe['package'] != './cmd/fairyc' or recipe['buildFlags'] not in (
-            ['-mod=readonly', '-trimpath', '-buildvcs=true'],
-            ['-mod=readonly', '-trimpath', '-ldflags=-s -w']):
+    recipes = (
+        ['-mod=readonly', '-trimpath', '-buildvcs=true'],
+        ['-mod=readonly', '-trimpath', '-ldflags=-s -w'],
+    )
+    if archive:
+        recipes = (['-mod=readonly', '-trimpath',
+                    f'-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version={tag}'],)
+    if recipe['package'] != './cmd/fairyc' or recipe['buildFlags'] not in recipes:
         raise SetupError('Unsupported bootstrap build recipe.')
+    base_tag = config['platforms'][target].get('bootstrapBaseTag')
+    if base_tag is not None and (not archive or not re.fullmatch(r'v[0-9]+[.][0-9]+[.][0-9]+', base_tag)
+                                 or base_tag == tag):
+        raise SetupError('Invalid bootstrap base tag.')
     if recipe.get('embeddedSourceCrLf', []) not in ([], [
             'internal/cstdlib/stage0_linux_directory.c',
             'internal/cstdlib/stage0_linux_directory_paths.c']):
@@ -197,15 +218,29 @@ def build_source(config, root, scratch, target, source_repository=None):
         error='Cannot initialize isolated compiler source')
     for key, value in [('core.autocrlf', 'false'), ('core.longpaths', 'true')]:
         run(['git', '-C', checkout, 'config', key, value], env=env, error='Cannot configure isolated compiler source')
-    run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, config['compiler']['revision']],
-        env=env, error='Cannot fetch the selected compiler commit', timeout=FETCH_TIMEOUT_SECONDS)
+    entry = config['platforms'][target]
+    archive = entry.get('releaseArchive')
+    base_tag = entry.get('bootstrapBaseTag')
+    shallow = [] if base_tag else ['--depth=1']
+    fetch = ['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', *shallow, '--', source]
+    run([*fetch, config['compiler']['revision']], env=env, error='Cannot fetch the selected compiler commit',
+        timeout=FETCH_TIMEOUT_SECONDS)
     if tag and not local_tag:
         reference = f'refs/tags/{tag}'
-        run(['git', '-C', checkout, 'fetch', '--quiet', '--no-tags', '--depth=1', '--', source, f'{reference}:{reference}'],
-            env=env, error='Cannot fetch the selected compiler tag', timeout=FETCH_TIMEOUT_SECONDS)
-        tagged = run(['git', '-C', checkout, 'rev-parse', reference + '^{commit}'], env=env)
+        # The release tag was published after these binaries were built.
+        # Validate it without exposing it as a version tag to Go.
+        verified = 'refs/brownie/compiler-release' if archive else reference
+        run([*fetch, f'{reference}:{verified}'], env=env,
+            error='Cannot fetch the selected compiler tag', timeout=FETCH_TIMEOUT_SECONDS)
+        tagged = run(['git', '-C', checkout, 'rev-parse', verified + '^{commit}'], env=env)
         if tagged != config['compiler']['revision']:
             raise SetupError('Compiler tag does not match the selected revision.')
+    if base_tag:
+        reference = f'refs/tags/{base_tag}'
+        run([*fetch, f'{reference}:{reference}'], env=env, error='Cannot fetch the compiler bootstrap base tag',
+            timeout=FETCH_TIMEOUT_SECONDS)
+        run(['git', '-C', checkout, 'merge-base', '--is-ancestor', reference, config['compiler']['revision']],
+            env=env, error='Compiler bootstrap base tag is outside the release history')
     run(['git', '-C', checkout, 'checkout', '--quiet', '--detach', config['compiler']['revision']], env=env,
         error='Cannot check out the selected compiler commit')
     revision = run(['git', '-C', checkout, 'rev-parse', 'HEAD'], env=env)
@@ -242,19 +277,76 @@ def build_source(config, root, scratch, target, source_repository=None):
     return candidate
 
 
-def validate_compiler(path, config, target):
+def copy_release_bytes(source, destination):
+    deadline = monotonic() + FETCH_TIMEOUT_SECONDS
+    remaining = MAX_RELEASE_BYTES
+    with destination.open('wb') as output:
+        while block := source.read(1024 * 1024):
+            remaining -= len(block)
+            if remaining < 0 or monotonic() >= deadline:
+                raise SetupError('Compiler release exceeded its size or time limit.')
+            output.write(block)
+
+
+def extract_release_compiler(archive, candidate, target):
+    # Copy only the pinned root executable. No archive paths are extracted.
+    if target.startswith('windows/'):
+        with zipfile.ZipFile(archive) as package:
+            members = [item for item in package.infolist() if item.filename == candidate.name]
+            if len(members) != 1 or members[0].is_dir() or members[0].file_size > MAX_RELEASE_BYTES:
+                raise SetupError('Invalid compiler executable in the release archive.')
+            with package.open(members[0]) as executable:
+                copy_release_bytes(executable, candidate)
+    else:
+        with tarfile.open(archive, 'r:gz') as package:
+            members = [item for item in package if item.name == candidate.name]
+            if len(members) != 1 or not members[0].isfile() or members[0].size > MAX_RELEASE_BYTES:
+                raise SetupError('Invalid compiler executable in the release archive.')
+            with package.extractfile(members[0]) as executable:
+                copy_release_bytes(executable, candidate)
+
+
+def download_release(config, scratch, target):
+    entry = config['platforms'][target]
+    release = entry['releaseArchive']
+    source = config['source']['repository']
+    repo = re.fullmatch(r'(https://github[.]com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)[.]git', source)
+    if repo is None:
+        raise SetupError('Release acquisition requires a GitHub HTTPS source repository.')
+    url = f"{repo[1]}/releases/download/{config['compiler']['tag']}/{release['name']}"
+    archive = scratch / release['name']
+    candidate = scratch / entry['executable']
+    try:
+        with urlopen(url, timeout=LOCAL_TIMEOUT_SECONDS) as response:
+            copy_release_bytes(response, archive)
+        if digest(archive) != release['sha256']:
+            raise SetupError('Compiler release archive SHA-256 mismatch.')
+        extract_release_compiler(archive, candidate, target)
+    except (OSError, tarfile.TarError, zipfile.BadZipFile) as exc:
+        raise SetupError(f'Cannot acquire the pinned compiler release: {exc}') from exc
+    return candidate
+
+
+def validate_compiler(path, config, target, invoke=run):
     config = platform_config(config, target)
-    if digest(path) != config['platforms'][target]['sha256']:
+    entry = config['platforms'][target]
+    if digest(path) != entry['sha256']:
         raise SetupError('Compiler SHA-256 mismatch; no executable was run or installed.')
     if target.startswith('linux/'):
         path.chmod(0o755)
-    lines = run([path, '--version'], error='Cannot identify the verified compiler').splitlines()
+    compiler = config['compiler']
+    lines = invoke([path, '--version'], error='Cannot identify the verified compiler').splitlines()
     patched = 'sourcePatchSha256' in config['bootstrap']
-    version = config['compiler']['version'] + ('+dirty' if patched else '')
-    expected = [f"compiler: {version}",
-                f"sdk: {config['sdk']['identity']} {config['sdk']['version']}",
+    sdk_version = compiler.get('bundledSdkVersion', config['sdk']['version'])
+    expected = [f"sdk: {config['sdk']['identity']} {sdk_version}",
                 f"language: {config['language']}", f"runtime: {config['runtimeAbi']}",
-                f"revision: {config['compiler']['revision']}", f'modified: {str(patched).lower()}']
+                f"revision: {compiler['revision']}", f'modified: {str(patched).lower()}']
+    if 'releaseArchive' in entry:
+        release = invoke([path, '--release-version'], error='Cannot identify the compiler release')
+        if release != compiler['version']:
+            raise SetupError(f"Compiler identity mismatch: release {compiler['version']}")
+    else:
+        expected.append(f"compiler: {compiler['version']}" + ('+dirty' if patched else ''))
     for line in expected:
         if line not in lines:
             raise SetupError(f'Compiler identity mismatch: {line}')
@@ -303,10 +395,10 @@ def remove_scratch(path, parent, prefix):
     shutil.rmtree(path, onerror=writable_retry)
 
 
-def setup(root, compiler_file=None, source_repository=None, from_source=False):
+def setup(root, compiler_file=None, source_repository=None, from_source=False, from_release=False):
     root = Path(root).resolve()
-    if sum(map(bool, (compiler_file, source_repository, from_source))) > 1:
-        raise SetupError('Choose one of --compiler-file, --source-repository, or --from-source.')
+    if sum(map(bool, (compiler_file, source_repository, from_source, from_release))) > 1:
+        raise SetupError('Choose one of --compiler-file, --source-repository, --from-source, or --from-release.')
     config = load_config(root)
     target = host_target()
     if target not in config['platforms']:
@@ -317,12 +409,13 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False):
     output.mkdir(parents=True, exist_ok=True)
     receipt_path = output / 'setup-receipt.json'
     write_receipt(receipt_path, dict(status='incomplete'))
-    destination = output / config['platforms'][target]['executable']
+    entry = config['platforms'][target]
+    destination = output / entry['executable']
     scratch = None
     try:
         mode = 'existing'
         candidate = None
-        if not (compiler_file or source_repository or from_source) and destination.exists():
+        if not (compiler_file or source_repository or from_source or from_release) and destination.exists():
             version = validate_compiler(destination, config, target)
         else:
             scratch = Path(tempfile.mkdtemp(prefix='.setup-', dir=output))
@@ -330,6 +423,11 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False):
                 mode = 'file'
                 candidate = scratch / config['platforms'][target]['executable']
                 shutil.copyfile(Path(compiler_file).resolve(), candidate)
+            elif from_release or ('releaseArchive' in entry and not (from_source or source_repository)):
+                if 'releaseArchive' not in entry:
+                    raise SetupError('No pinned compiler release for this host.')
+                mode = 'release'
+                candidate = download_release(config, scratch, target)
             else:
                 mode = 'source-build'
                 candidate = build_source(config, root, scratch, target, source_repository)
@@ -365,9 +463,10 @@ def main():
     choice.add_argument('--compiler-file')
     choice.add_argument('--source-repository')
     choice.add_argument('--from-source', action='store_true', help='rebuild even when a compiler is installed')
+    choice.add_argument('--from-release', action='store_true', help='download the pinned compiler even when installed')
     args = parser.parse_args()
     try:
-        receipt = setup(Path(__file__).resolve().parent.parent, args.compiler_file, args.source_repository, args.from_source)
+        receipt = setup(Path(__file__).resolve().parent.parent, args.compiler_file, args.source_repository, args.from_source, args.from_release)
     except (SetupError, OSError, ValueError, KeyError, TypeError) as exc:
         parser.exit(1, f'toolchain setup: {exc}\n')
     print(f"PASS: {receipt['mode']}; {receipt['artifact']}")

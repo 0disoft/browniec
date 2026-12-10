@@ -1,7 +1,7 @@
 {
   "schema": "browniec.abi-registry-transport/v1",
-  "compilerRevision": "ceff56af9a4cb5f4dc87e194a6474c0e8e56ccf4",
-  "compilerSha256": "a7be91134f305d5bc5f0b9062bee49762a27ec8034c61aef00eff9e39bdaca47",
+  "compilerRevision": "f08bfdbc64378eb7de3378a2d11851bd709fa4fe",
+  "compilerSha256": "b709d8b0ab0ce399090a7f3468b95b88d0460c42bbae937ad33943b4451ec19a",
   "transportSha256": "cbd0255a1c0277f6e5588835e5a22339dbf8f7ebd7f90b9ea62ad4563a8fffa2",
   "linuxTransportSha256": "50b0640e138c0dfad0c504ea70c1899c3ae4352698b0fcfa220406ade4fc8ab5",
   "kernelSha256": "26c5ae9a50d7b1fd39a4ebd36662e8201a64777f0e3f9328cffad5e674155755",

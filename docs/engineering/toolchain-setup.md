@@ -2,12 +2,11 @@
 
 ## Windows release build
 
-Brownie pins the public Fairy C `v0.31.0` tag with SDK stage0.89.
-The upstream compiler supplies the private application bindings described
-below. Windows builds that request them use 512 KiB function-boundary
-partitions and link their declared companion C sources and libraries.
-Fairy C also provides generic syntax accounting. The [verified source
-recipe and checksums](#fairy-c-v0310-source-bootstrap) cover both platforms.
+Brownie pins the official Fairy C `v0.39.0` compiler on Windows and Linux
+AMD64. The compiler bundles SDK `0.9.0` by default. Brownie's root and M0
+locks select the retained SDK `0.0.0-stage0.89` for locked builds. The two
+versions are verified independently. The C SDK and Engine transport builders
+create independent Fairy C workspaces that use the compiler's bundled SDK.
 
 ### Private Windows application bindings
 
@@ -26,20 +25,28 @@ bridge for trusted native sources.
 call into a Fairy resource reader in both Windows profiles. It inserts another
 reachable function between builds and checks missing and duplicate names.
 
-With Git and Go 1.27.4 on PATH, run these commands in the Brownie checkout.
+Run these commands in the Brownie checkout with Python and the native C
+toolchain installed.
 
-    python -B tools/setup-toolchain.py --from-source
+    python -B tools/setup-toolchain.py
     ./build/toolchain/fairyc.exe build --release --locked
     ./build/browniec.exe run examples/answer.brc --json
 
-Setup fetches the exact commit and public tag into a disposable checkout
-and verifies that the tag resolves to the pinned commit. If an adjacent
-Fairy C checkout lacks the tag, setup uses the configured HTTPS repository.
-Setup verifies the compiler SHA-256 before running or installing it. Use
-`--compiler-file` to install a binary built with the same source recipe.
-Each Git fetch has a three-minute deadline. The Go source build has a
-15-minute deadline, and other setup commands have 30 seconds. A timeout
-reports the affected stage and stops its processes.
+On Linux AMD64, use `python3` and omit the `.exe` suffix on both binaries.
+A first install downloads the GitHub release, verifies the pinned archive
+SHA-256 and copies only the compiler. Use `--from-release` to replace an
+older installed compiler or `--compiler-file` with the matching official
+executable. Every path verifies the executable SHA-256 before running it,
+then checks `--release-version`, revision, bundled SDK, language and runtime.
+
+For an independent source build, run `--from-source` with Git and Go 1.27.1
+on PATH. Setup verifies the public tag against the pinned commit and builds
+that detached source with the distribution linker flags. It uses the
+Windows release's original base tag and the Linux release's shallow history
+to reproduce Go's embedded version metadata. Both routes validate against
+the same executable hashes as the official archives. Git fetches have a
+three-minute deadline and the Go build has a 15-minute deadline.
+
 If recording a successful installation fails, setup restores the previous
 compiler or removes the candidate from a first install. If restoration fails,
 the error reports where setup kept the previous compiler for recovery.
