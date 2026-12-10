@@ -31,8 +31,8 @@ pub fn bool present(ref Program p){return vec::len<Snapshot>(ref p.snapshots)==1
 // No caller-supplied proof or runtime backing participates in admission. Typed
 // instructions use the complete value verifier, without a legacy opcode gate.
 // Finish the large verifier result before introducing owning return slots.
-fn Result<reborrows::Sites,Error> inspect(ref values::Program unit,bool input,usize deadline,ref mut usize fuel){
-    return switch(verifier::inspect_value_entry_metered(unit,input,deadline,fuel)){
+fn Result<reborrows::Sites,Error> inspect(ref values::Program unit,bool input,bool buffer,usize deadline,ref mut usize fuel){
+    return switch(verifier::inspect_value_profile(unit,input,buffer,deadline,fuel)){
         case .ok(proof):{.ok(proof.loans)}
         case .err(e):{.err(Error{.layout=false,.code=e})}
     };
@@ -58,7 +58,18 @@ fn Result<usize,Error> check_deadline(usize deadline){
 }
 pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool input,usize deadline,
     usize publication_work,ref mut usize fuel){
-    let reborrows::Sites loans=inspect(unit,input,deadline,fuel)?;
+    return retain_profile(unit,input,false,deadline,publication_work,fuel);
+}
+pub fn Result<Program,Error> retain_buffer_output(ref values::Program unit,bool input){
+    var usize fuel=budget::unlimited();
+    return retain_profile(unit,input,true,0,0,ref mut fuel);
+}
+pub fn bool buffer_output(ref Program p){
+    return present(p) && code(p).results[code(p).body.entry]!=0;
+}
+fn Result<Program,Error> retain_profile(ref values::Program unit,bool input,bool buffer,usize deadline,
+    usize publication_work,ref mut usize fuel){
+    let reborrows::Sites loans=inspect(unit,input,buffer,deadline,fuel)?;
     discard check_deadline(deadline)?;
     let ref ir::Program body=ref unit.body;
     let Scratch scratch=prepare_scratch(body,deadline,fuel)?;

@@ -1556,7 +1556,7 @@ pub fn Result<usize,Error> retain_values(ref mut Engine e,value_programs::Progra
     return publish_values(e,program,0,empty_entry());
 }
 fn Result<usize,Error> publish_values(ref mut Engine e,value_programs::Program program,usize deadline,EntryBinding binding){
-    if(!value_programs::present(ref program)){return .err(error(1));}
+    if(!value_programs::present(ref program) || value_programs::buffer_output(ref program)){return .err(error(1));}
     var value_programs::Program incoming=program;
     let value_programs::Program empty=value_programs::absent();
     let vec::Vec<host_program::Program> host_empty=vec::empty<host_program::Program>();

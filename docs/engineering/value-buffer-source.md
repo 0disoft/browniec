@@ -1,10 +1,8 @@
 # Private Buffer source operations and argument loans
 
-The private typed-source implementation lowers namespace calls to the existing
-Buffer value instructions. The integration is implemented and
-verified in the focused Windows native profiles below. Public Buffer source
-admission and CLI capability gates remain closed. These calls do
-not introduce general references, native views/slices or a public AllocError.
+The typed-source implementation lowers namespace calls to the existing
+Buffer value instructions. The implementation and verification below include
+private native fixtures and the standalone CLI.
 
 ## Standalone CLI contract
 
@@ -16,6 +14,15 @@ An integer is not an AllocError constructor. Buffer growth returns
 Quota exhaustion, out-of-bounds access and insufficient Fuel remain run errors.
 The standalone limits are 65,536 bytes per Buffer and 1 MiB of accounted
 value storage per invocation. Use `--fuel 16000000` for the tagged VM.
+
+The [bounded Buffer result](../cli/configuration.md#bounded-buffer-result)
+profile adds a verified `Buffer` entry return. It shares the standalone source
+and value-flow proof. The verifier requires exactly one live value slot at
+the return site.
+The VM keeps the root and its quota until the output copy has been admitted,
+including the transient overlap of both allocations. The CLI publishes
+after cleanup and a final cancellation check. The Engine's scalar entry
+retention rejects this CLI-specific profile.
 
 `tools/verify-standalone-alloc-error.py` builds a verifier-only native image
 with the pinned SDK allocator. Control runs reserve space and copy a Buffer.

@@ -1,0 +1,20 @@
+module main;
+
+// Wrap a payload with a four-byte frame marker. An allocator error returns
+// an empty Buffer; quota and Fuel failures still stop the invocation.
+fn Buffer main(ref u8[] payload) {
+    var Buffer frame = bytes::empty();
+    switch (frame.reserve(4)) {
+        case .ok(_): {}
+        case .err(_): { return bytes::empty(); }
+    }
+    _ = frame.push(66);
+    _ = frame.push(67);
+    _ = frame.push(0);
+    _ = frame.push(1);
+    switch (frame.append(ref payload)) {
+        case .ok(_): {}
+        case .err(_): { return bytes::empty(); }
+    }
+    return frame;
+}

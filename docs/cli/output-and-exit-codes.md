@@ -89,7 +89,7 @@ array profile. The result schema and error kinds do not differ from the scalar
 result schema.
 
 For `browniec.result/v1`, command is `check`, `run` or `eval-i32`; status is `checked`, `completed`, or `error`.
-Only completed runs have a numeric return_i32. Failures carry an error object with
+Completed scalar runs have a numeric `return_i32`. Failures carry an error object with
 `kind` and the legacy numeric `byte_offset` field. Kinds are lexical, syntax, type,
 compile_limit, verification, overflow, zero_divisor, fuel, frame_limit, input_io, usage, and
 array_limit, bounds, allocation, and unavailable. Non-source failures use offset 0;
@@ -144,6 +144,24 @@ allocation beyond that arena.
 Result JSON is staged in an owned Buffer before a single console write. If encoding
 or sink writing fails, exit 7 applies; the sink can already hold a partial write.
 No second success/error document is appended to partially written JSON.
+
+## Bounded Buffer results
+
+`--buffer-output LIMIT` selects `brownie.m2-buffer-output/1` in both
+JSON schemas. A successful run has `return_i32: null` and one
+`output_b64` field. An empty successful Buffer has `output_b64: ""`.
+Successful checks and failed runs omit `output_b64`.
+
+```json
+{"schema":"browniec.result/v2","profile":"brownie.m2-buffer-output/1","command":"run","status":"completed","return_i32":null,"error":null,"output_b64":"QkMAAQ=="}
+```
+
+The returned owner stays private while the VM checks the output length and
+admits the publication copy. It releases the guest's owners and views before
+publishing the result. A failure in execution or publication produces the
+ordinary error envelope with no partial Base64 value. Exceeding the requested
+result length reports `output_limit` (exit 5) at the return expression.
+[Command and limits](configuration.md#bounded-buffer-result)
 
 ## Completion and failure
 

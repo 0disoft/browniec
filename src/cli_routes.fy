@@ -4,7 +4,7 @@ import render as render;
 import source_snapshot as snapshots;
 
 pub enum Route {
-    Evaluate; Source; SourceInput; LinuxSourceInput;
+    Evaluate; Source; SourceInput; LinuxSourceInput; BufferOutput;
     Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
     Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
@@ -43,14 +43,14 @@ pub struct Request {
     render::Format format;
     bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool replay_isolation; bool wide_isolation; bool interactive;
     bool fuel; bool expanded; bool wide; bool entry_input; bool source_manifest; bool effective_config;
-    bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
+    bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output; bool buffer_output;
 }
 
 pub fn Request request(){
     return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,
         .replay_isolation=false,.wide_isolation=false,.interactive=false,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
-        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
+        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false,.buffer_output=false};
 }
 
 fn bool configured(ref Request r){return r.policy && r.run_file;}
@@ -86,6 +86,13 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool host=r.catalog || r.replies || r.adapter;
     let bool replay=r.replay_isolation;
     let bool pure=r.common_isolation || r.wide_isolation;
+    if(r.buffer_output){
+        if(r.evaluate || r.project || r.isolated || pure || replay || r.interactive || configuring || host ||
+            r.expanded || r.wide || r.output || r.source_manifest || r.effective_config || render::text_mode(r.format)){
+            return .err(.OutputOptions);
+        }
+        return .ok(.BufferOutput);
+    }
     if(replay || pure){
         if(!r.run || !r.project || !valid_configuration(r) || r.evaluate ||
            r.isolated || r.interactive || r.entry_input || r.source_manifest || r.effective_config || r.expanded || r.wide){
@@ -195,7 +202,7 @@ pub fn bool interactive_available(bool windows){
     let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,
         .replay_isolation=false,.wide_isolation=false,.interactive=true,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
-        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
+        .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false,.buffer_output=false};
     return select(windows,ref r).is_ok;
 }
 

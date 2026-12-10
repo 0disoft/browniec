@@ -316,10 +316,53 @@ fn Cleanup idle_cleanup(){
 }
 fn Outcome timeout(){return outcome(2,0,errors::absent(errors::deadline_kind(),0));}
 pub fn Outcome advance(ref mut Invocation state,ref programs::Program program,usize visits,usize allowance){
-    if(state.cursor.done || visits==0 || visits>4096 || allowance==0 || !programs::present(program)){
+    if(state.cursor.done || visits==0 || visits>4096 || allowance==0 ||
+        !programs::present(program) || programs::buffer_output(program)){
         return outcome(4,0,errors::make(5,0));
     }
     return drive(state,program,visits,allowance,0);
+}
+pub fn Result<Option<bytes::Buffer>,errors::Error> advance_buffer(ref mut Invocation state,
+    ref programs::Program program,usize output_limit){
+    if(state.cursor.done || !programs::buffer_output(program)){return .err(errors::absent(5,0));}
+    let Outcome event=drive(state,program,256,256,0);
+    if(event.cleanup_failed){return .err(errors::absent(5,0));}
+    if(event.phase==0){return .ok(.none);}
+    if(event.phase!=1){return .err(event.error);}
+    // The dispatcher paused with exactly one verified return owner still live.
+    // Copy while its quota is held, then drain before publishing the copy.
+    let Result<bytes::Buffer,errors::Error> output=copy_buffer_result(state,program,output_limit);
+    let Outcome closed=cancel(state,program);
+    if(closed.cleanup_failed || closed.phase!=3){discard output;return .err(errors::absent(5,0));}
+    let bytes::Buffer copied=output?;
+    return .ok(.some(copied));
+}
+fn Result<bytes::Buffer,errors::Error> copy_buffer_result(ref Invocation state,
+    ref programs::Program program,usize output_limit){
+    let ref ir::Program code=ref programs::code(program).body;
+    let usize pc=state.cursor.pc;
+    if(pc>=code.count || code.code[pc*8]!=94 || state.cursor.frame!=0){return .err(errors::absent(5,0));}
+    let usize offset=code.offsets[pc];
+    let frames::Token token=values::token(ref state.frames,0,offset)?;
+    let frames::Address result=frames::Address{.frame=0,.generation=token.generation,.slot=code.code[pc*8+2] as usize};
+    let ref roots::State owners=vec::at<roots::State>(ref state.roots,0);
+    // Only prepaid cleanup follows this final copy. No guest step can reuse the balance.
+    var usize fuel=state.cursor.remaining;
+    let frames::BufferKey key=switch(frames::buffer_view_key(programs::layout(program),
+        vec::at<frames::State>(ref state.frames,0),ref state.frame_data,result,owners,ref state.root_data,
+        ref state.root_scratch,ref mut fuel)){
+        case .ok(v):{v}case .err(e):{return .err(values::failure(e,offset));}
+    };
+    let usize length=switch(roots::describe(owners,ref state.root_data,ref state.root_scratch,key.serial,key.binding)){
+        case .ok(v):{v.length}case .err(_):{return .err(errors::make(5,offset));}
+    };
+    if(length>output_limit){return .err(errors::make(20,offset));}
+    return switch(roots::copy_return(owners,ref state.root_data,ref state.root_scratch,key.serial,key.binding,state.limits,ref mut fuel)){
+        case .ok(v):{.ok(v)}case .err(e):{.err(errors::make(switch(e){
+            case .Quota:{13}case .Fuel:{8}case .Allocation:{15}
+            case .State:{5}case .Binding:{5}case .Serial:{5}case .Owners:{5}case .Bounds:{5}
+        },offset))}
+    };
 }
 pub fn Outcome cancel(ref mut Invocation state,ref programs::Program program){
     if(state.cursor.done || !programs::present(program)){return outcome(4,0,errors::make(5,0));}
@@ -413,6 +456,9 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
             };
             if(terminal.phase<=1 && deadline!=0 && clock::expired(deadline)){terminal=timeout();}
             if(terminal.phase==0){*result=terminal;return;}
+            if(terminal.phase==1 && programs::buffer_output(program)){
+                cursor.done=false;*result=terminal;return;
+            }
         }
         cursor.predicate.op=0;
         if(staged!=0 && !(terminal.phase==2 && terminal.error.kind==5)){

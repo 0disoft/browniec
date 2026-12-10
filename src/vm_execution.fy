@@ -294,6 +294,13 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
         if(op==94){
             if(!typed){return .err(errors::make(5,p.offsets[pc]));}
             let usize ended=place_frames::empty_frame(place_state,frame,p.offsets[pc])?;
+            if(frame==0){
+                if(!value_program::buffer_output(admitted)){return .err(errors::make(5,p.offsets[pc]));}
+                discard leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,
+                    authority,call_sites,child_bindings,records,p.offsets[pc])?;
+                cursor.pc=pc;cursor.frame=0;cursor.done=true;
+                return .ok(.some(0));
+            }
             cursor.remaining=values::prepare_return_views(admitted,frame,a,return_dsts[frame],p.offsets[pc],value_states,owner_states,
                 value_data,value_scratch,value_buffers,root_scratch,view_pools,cursor.remaining)?;
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;

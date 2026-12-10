@@ -1,0 +1,102 @@
+"""Exercise the bounded Buffer result via the installed native CLI."""
+
+import argparse
+import base64
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+
+ROOT = Path(__file__).resolve().parents[1]
+PROFILE = "brownie.m2-buffer-output/1"
+FUEL = ["--fuel", "16000000"]
+
+
+def invoke(exe, args, status=0, data=None, *, format="--json-v2"):
+    result = subprocess.run([exe, *args, format], input=data, capture_output=True, timeout=15)
+    assert result.returncode == status and not result.stderr, result
+    assert len(result.stdout.splitlines()) == 1, result
+    return json.loads(result.stdout)
+
+
+def completed(report, expected):
+    schema = report["schema"]
+    assert schema in {"browniec.result/v1", "browniec.result/v2"}, report
+    assert report == {
+        "schema": schema, "profile": PROFILE, "command": "run", "status": "completed",
+        "return_i32": None, "error": None, "output_b64": base64.b64encode(expected).decode("ascii"),
+    }, report
+
+
+def failed(report, kind):
+    assert report["status"] == "error" and report["return_i32"] is None, report
+    assert report["error"]["kind"] == kind and "output_b64" not in report, report
+
+
+def verify(exe, folder):
+    packet_source = ROOT / "examples/packet-frame.brc"
+    packet = b"\x00\xff\x11"
+    frame = b"BC\x00\x01" + packet
+    file = folder / "packet.bin"
+    file.write_bytes(packet)
+    args = ["run", packet_source, "--buffer-output", str(len(frame)), *FUEL]
+    for format in ("--json", "--json-v2"):
+        completed(invoke(exe, [*args, "--input", file], format=format), frame)
+        completed(invoke(exe, [*args, "--stdin"], data=packet, format=format), frame)
+    report = invoke(exe, ["check", packet_source, "--buffer-output", "0", "--entry-input"])
+    assert report["status"] == "checked" and report["profile"] == PROFILE and "output_b64" not in report, report
+    failed(invoke(exe, ["run", packet_source, "--buffer-output", "6", *FUEL, "--stdin"], 5, packet), "output_limit")
+
+    boundary = bytes(range(256)) * 255 + bytes(range(252))
+    completed(invoke(exe, ["run", packet_source, "--buffer-output", "65536", *FUEL, "--stdin"], data=boundary),
+              b"BC\x00\x01" + boundary)
+    failed(invoke(exe, ["run", packet_source, "--buffer-output", "65536", *FUEL, "--stdin"],
+                  5, boundary + b"12345"), "input_limit")
+    failed(invoke(exe, ["run", packet_source, "--buffer-output", "65536", *FUEL, "--stdin"],
+                  5, boundary + b"1"), "array_limit")
+
+    tiny = folder / "tiny.brc"
+    tiny.write_text("module main; fn Buffer main(){return bytes::empty();}", encoding="utf-8")
+    completed(invoke(exe, ["run", tiny, "--buffer-output", "0", *FUEL]), b"")
+    failed(invoke(exe, ["run", tiny, "--buffer-output", "0", "--fuel", "0"], 5), "fuel")
+    failed(invoke(exe, ["run", tiny, *FUEL], 3), "type")
+
+    array = folder / "array.brc"
+    array.write_text(
+        "module main; fn Buffer main(){let u8[4] a=[0,1,255,67];"
+        "var Buffer b=bytes::empty(); _ = b.push(a[2]); return b;}", encoding="utf-8")
+    completed(invoke(exe, ["run", array, "--buffer-output", "1", *FUEL]), b"\xff")
+
+    bad_entry = folder / "wrong-result.brc"
+    bad_entry.write_text("module main; fn i32 main(){return 77;}", encoding="utf-8")
+    failed(invoke(exe, ["check", bad_entry, "--buffer-output", "1"], 3), "type")
+    legacy = invoke(exe, ["run", bad_entry])
+    assert legacy["return_i32"] == 77 and "output_b64" not in legacy, legacy
+
+    # A fault after allocation must discard the result being assembled.
+    trap = folder / "trap.brc"
+    trap.write_text(
+        "module main; fn Buffer main(ref u8[] input){"
+        "var Buffer b=bytes::empty(); _ = b.push(91);"
+        "let u8 i=input[1]; _ = b.push(i); return b;}", encoding="utf-8")
+    failed(invoke(exe, ["run", trap, "--buffer-output", "8", *FUEL, "--stdin"], 5, b"x"), "bounds")
+
+    missing = folder / "missing.brc"
+    for options in (["--buffer-output", "65537"], ["--buffer-output", "1", "--isolated"],
+                    ["--buffer-output", "1", "--interactive"], ["--buffer-output", "1", "--policy", missing]):
+        # The CLI honors JSON once it has parsed that option.
+        result = subprocess.run([exe, "run", missing, "--json-v2", *options], capture_output=True, timeout=15)
+        assert result.returncode == 2 and not result.stderr, result
+        failed(json.loads(result.stdout), "usage")
+    approved = invoke(exe, ["inspect", "--route", "--", "run", missing, "--buffer-output", "4"])
+    assert approved["route"] == "buffer-output", approved
+    print("PASS Buffer output: opt-in routes, byte-exact JSON, empty and maximum output, failure without publication")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("executable", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="brownie-buffer-output-") as work:
+        verify(args.executable.resolve(strict=True), Path(work))

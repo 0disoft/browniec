@@ -2560,6 +2560,14 @@ pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] sourc
     let Result<usize,errors::Error> lowered=lower(ref mut meter,source,ref mut unit,true,input,true);
     return publish_candidate(ref unit,lowered);
 }
+pub fn Result<values::Program,errors::Error> compile_buffer_output(ref u8[] source,bool input){
+    if(source.len>4096){return .err(errors::make(4,4096));}
+    var values::Program unit=empty_candidate();
+    var signatures::Table table=signatures::scan_buffer_output(source,ref mut unit.catalog,input)?;
+    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    let Result<usize,errors::Error> lowered=lower_table(ref mut meter,source,ref mut unit,ref mut table,true,true);
+    return publish_candidate(ref unit,lowered);
+}
 pub fn Result<values::Program,errors::Error> compile_project(ref collecting::Prepared input,ref modules::Index index,usize selected,bool has_input,bool allocation_errors){
     let ref u8[] source=collecting::source(index);
     var values::Program unit=empty_candidate();

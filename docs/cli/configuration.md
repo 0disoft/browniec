@@ -32,6 +32,32 @@ The positional input to eval-i32 is a signed decimal integer from
 -2147483648 to 2147483647. Invalid input is rejected before the source is opened.
 It uses the same Fuel option and defaults as run.
 
+## Bounded Buffer result
+
+`check SOURCE --buffer-output LIMIT [--entry-input] (--json|--json-v2)`
+verifies a trusted local single-file program with a `Buffer` return.
+`run SOURCE --buffer-output LIMIT (--json|--json-v2)` runs it. Use
+`fn Buffer main()` for a zero-argument entry or `fn Buffer main(ref u8[] input)`
+with `--input FILE` or `--stdin`. The check flag `--entry-input` validates
+the borrowed-input signature without reading input.
+
+`LIMIT` is a decimal byte count from 0 to 65,536. Source is limited to
+4,096 bytes, input and each guest Buffer to 65,536 bytes, and accounted value
+storage to 1 MiB per invocation. The tagged VM includes the publication copy
+in quota and Fuel checks. Use `--fuel 16000000` for the packet example.
+The selector rejects project, interactive, isolated, policy and host options
+before opening the source. [Result format](output-and-exit-codes.md#bounded-buffer-results)
+
+```sh
+browniec check examples/packet-frame.brc --buffer-output 65536 --entry-input --json
+browniec run examples/packet-frame.brc --buffer-output 65536 --stdin --fuel 16000000 --json
+```
+
+The example puts the four bytes `42 43 00 01` before the input. For an empty
+input stream the Base64 output is `QkMAAQ==`. A framing rule can reserve or
+append with the existing `Result<usize,AllocError>` operations and choose
+how to handle allocator errors.
+
 ## Paths and secrets
 
 Policy, catalog, and source paths require explicit selection. Path traversal,

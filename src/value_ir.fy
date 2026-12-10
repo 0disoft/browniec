@@ -105,9 +105,13 @@ pub fn Result<Prepared,errors::Error> prepare_entry_until(ref Program unit,bool 
 }
 pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,bool input,
     usize deadline,ref mut usize fuel){
+    return prepare_entry_profile(unit,input,false,deadline,fuel);
+}
+pub fn Result<Prepared,errors::Error> prepare_entry_profile(ref Program unit,bool input,bool buffer,
+    usize deadline,ref mut usize fuel){
     discard visit(deadline,fuel,1)?;
     let ref ir::Program p=ref unit.body;
-    if(p.count==0 || p.count>256 || p.registers==0 || p.registers>128 || p.constant_count>128 ||
+    if(p.count==0 || p.count>256 || (!buffer && p.registers==0) || p.registers>128 || p.constant_count>128 ||
         p.function_count==0 || p.function_count>16 || p.entry>=p.function_count || p.call_count>32){return .err(invalid(0));}
     let properties::Plan shapes=prepare_properties(ref unit.catalog,deadline,fuel)?;
     var Prepared proof=Prepared{.properties=shapes,.classes=[0;64],.sites=empty()};
@@ -159,8 +163,11 @@ pub fn Result<Prepared,errors::Error> prepare_entry_metered(ref Program unit,boo
         }f+=1;
     }
     discard visit(deadline,fuel,1)?;
-    if(code!=p.count || registers!=p.registers || p.return_types[p.entry]!=1 ||
-        unit.results[p.entry]!=0 || p.arities[p.entry]!=(if(input){1}else{0})){
+    let usize result=unit.results[p.entry] as usize;
+    let bool valid_result=if(buffer){
+        p.return_types[p.entry]==0 && result>0 && result<=16 && unit.catalog.nodes[type_id(unit,result-1)].kind==4
+    }else{p.return_types[p.entry]==1 && result==0};
+    if(code!=p.count || registers!=p.registers || !valid_result || p.arities[p.entry]!=(if(input){1}else{0})){
         return .err(invalid(0));
     }
     if(input){

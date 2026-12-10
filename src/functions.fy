@@ -31,6 +31,7 @@ pub struct Table {
     bool output;
     bool scalar_host_calls;
     bool value_input;
+    bool buffer_output;
     // Fixed aggregate references have one caller-owned origin (low seven bits).
     // The high bit denotes exclusive access.
     u8[16] aggregate_results;
@@ -70,7 +71,7 @@ pub struct Table {
     usize semantic_depth;
 }
 pub fn Table empty() {
-    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false,.aggregate_results=[0;16],.aggregate_projections=[0;16], .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
+    return Table { .context=context::empty(), .literals=literal_collection::empty(), .reference_calls=false, .reference_returns=false, .output=false, .scalar_host_calls=false, .value_input=false,.buffer_output=false,.aggregate_results=[0;16],.aggregate_projections=[0;16], .begins = [0; 16], .ends = [0; 16], .bodies = [0; 16],
         .body_ends = [0; 16], .arities = [0; 16], .return_lengths = [0; 16], .return_records = [0; 16],
         .return_slice_elements = [0; 16], .return_slice_inputs = [0; 16], .return_slice_candidates = [0; 16], .param_begins = [0; 128],
         .param_ends = [0; 128], .return_types = [0; 16], .param_types = [0; 128],
@@ -304,7 +305,8 @@ pub fn Result<usize,errors::Error> verify_main(ref Table table,usize f){
         table.arities[f]==1 && table.param_slices[first] && table.param_slice_elements[first]==10 &&
             table.param_types[first]==0 && table.param_lengths[first]==0 && table.param_records[first]==0
     }else{table.arities[f]==0};
-    if(!signature || table.return_types[f]!=1 || table.return_lengths[f]!=0 ||
+    let bool result=if(table.buffer_output){value_types::typed(table.return_types[f])}else{table.return_types[f]==1};
+    if(!signature || !result || table.return_lengths[f]!=0 ||
         table.return_records[f]!=0 || table.return_slice_elements[f]!=0){
         return .err(errors::make(3,table.begins[f]));
     }
@@ -398,8 +400,20 @@ fn Result<Table,errors::Error> scan_values_mode(ref u8[] source,ref mut value_pr
 }
 pub fn Result<Table,errors::Error> scan_values_metered(ref u8[] source,ref mut value_properties::Catalog catalog,
     bool input,usize deadline,usize max_depth,ref mut usize fuel){
+    return scan_value_profile(source,catalog,input,false,deadline,max_depth,fuel);
+}
+pub fn Result<Table,errors::Error> scan_buffer_output(ref u8[] source,ref mut value_properties::Catalog catalog,bool input){
+    var usize fuel=budget::unlimited();
+    let Table table=scan_value_profile(source,catalog,input,true,0,0,ref mut fuel)?;
+    let usize at=table.begins[table.entry];
+    let usize result=value_types::type_id(table.return_types[table.entry],catalog,at)?;
+    if(catalog.nodes[result].kind!=4){return .err(errors::make(3,at));}
+    return .ok(table);
+}
+fn Result<Table,errors::Error> scan_value_profile(ref u8[] source,ref mut value_properties::Catalog catalog,
+    bool input,bool output,usize deadline,usize max_depth,ref mut usize fuel){
     var value_properties::Catalog candidate=value_properties::empty();var value_staged::State w=value_staged::empty_limited(max_depth);
-    w.functions.result.value_input=input;var budget::State meter=budget::empty();
+    w.functions.result.value_input=input;w.functions.result.buffer_output=output;var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         discard budget::reset_metered(ref mut meter,fuel,0)?;

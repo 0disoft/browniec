@@ -11,6 +11,7 @@ import std::io as io;
 import std::text as text;
 
 pub fn u8 input_limit_kind(){return 31;}
+pub fn u8 buffer_output_profile(){return 10;}
 
 pub fn ref str kind(u8 code) {
     if (code == 1) { return "lexical"; }
@@ -130,7 +131,9 @@ fn Result<bytes::Buffer, bytes::BufferError> encode(Format format,bool run,bool 
     let usize prefix=bytes::append(ref mut output,if(v2(format)){
         b"{\"schema\":\"browniec.result/v2\",\"profile\":"
     }else{b"{\"schema\":\"browniec.result/v1\",\"profile\":"})?;
-    let usize header = bytes::append(ref mut output, if (arrays == 9) {
+    let usize header = bytes::append(ref mut output, if (arrays == buffer_output_profile()) {
+        b"\"brownie.m2-buffer-output/1\",\"command\":"
+    } else if (arrays == 9) {
         b"\"brownie.m2-tagged/1\",\"command\":"
     } else if (arrays == 8) {
         b"\"brownie.m2-reference/1\",\"command\":"
@@ -169,7 +172,8 @@ fn Result<bytes::Buffer, bytes::BufferError> encode(Format format,bool run,bool 
         }
         let usize d = bytes::append(ref mut output, b"}")?;
     } else if (run) {
-        let usize a = bytes::append_i64(ref mut output, value)?;
+        if(arrays==buffer_output_profile()){discard bytes::append(ref mut output,b"null")?;}
+        else{discard bytes::append_i64(ref mut output,value)?;}
         let usize b = bytes::append(ref mut output, b",\"error\":null")?;
         if(with_output){
             discard bytes::append(ref mut output,b",\"output_b64\":\"")?;
@@ -249,6 +253,10 @@ pub fn i32 eval_i64_project_failure(bool json,errors::Error error,ref sources::S
 
 @effects(console)
 pub fn i32 source_failure(Format format,bool run,bool eval,errors::Error error,ref u8[] source){
+    return source_profile_failure(format,run,eval,error,source,0);
+}
+@effects(console)
+pub fn i32 source_profile_failure(Format format,bool run,bool eval,errors::Error error,ref u8[] source,u8 profile){
     var Positions positions=no_positions();
     if(v2(format) || text_mode(format)){
         let usize related=errors::related_offset(error);
@@ -257,7 +265,7 @@ pub fn i32 source_failure(Format format,bool run,bool eval,errors::Error error,r
             positions.related=sources::prefix_position(source[..related]);
         }
     }
-    return command_outcome(format,run,eval,true,0,error,0,positions);
+    return command_outcome(format,run,eval,true,0,error,profile,positions);
 }
 @effects(console)
 fn bool write_position(sources::Position position){

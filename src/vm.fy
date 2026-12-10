@@ -175,7 +175,7 @@ pub fn Result<i64,errors::Error> run_values(ref value_ir::Program unit,usize fue
 // mutable backing, authority, and Fuel belong to this invocation.
 pub fn Result<i64,errors::Error> run_retained_values(ref value_program::Program program,usize fuel,
     usize array_limit,value_limits::Limits limits){
-    if(!value_program::present(program)){return .err(errors::make(5,0));}
+    if(!value_program::present(program) || value_program::buffer_output(program)){return .err(errors::make(5,0));}
     let ref ir::Program p=ref value_program::code(program).body;
     let bool aggregates=p.arrays.count!=0 || p.records.count!=0;
     let usize arena=if(aggregates){array_limit}else{0};

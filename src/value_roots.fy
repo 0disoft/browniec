@@ -198,6 +198,25 @@ pub fn Result<owners::Owner,Error> describe(ref State s,ref vec::Vec<bytes::Buff
     // No mutation/callback intervenes after the exact root was authenticated.
     return .ok(s.table.slots[s.rows[i].slot]);
 }
+// The publication copy overlaps the live guest root. Preflight both owners
+// against the invocation ledger before allocating an independent result.
+pub fn Result<bytes::Buffer,Error> copy_return(ref State s,ref vec::Vec<bytes::Buffer> roots,
+    ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,growth::Limits limits,ref mut usize fuel){
+    let usize i=resolve(s,roots,scratch,serial,binding)?;
+    let ref u8[] source=bytes::view(vec::at<bytes::Buffer>(roots,i));
+    let usize length=source.len;
+    if(length>limits.object || length>65536){return .err(.Quota);}
+    let usize capacity=((length+63)/64)*64;
+    var growth::Ledger candidate=s.ledger;
+    if(!growth::admit_metadata(capacity+64,limits,ref mut candidate).is_ok){return .err(.Quota);}
+    discard pay(create_cost(length)?,fuel)?;
+    var bytes::Buffer result=switch(bytes::with_capacity(capacity)){
+        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
+    };
+    if(bytes::capacity(ref result)!=capacity){return .err(.State);}
+    if(!bytes::append(ref mut result,source).is_ok){return .err(.State);}
+    return .ok(result);
+}
 pub fn Result<usize,Error> copy_out(ref State s,ref vec::Vec<bytes::Buffer> roots,ref vec::Vec<bytes::Buffer> scratch,usize serial,usize binding,usize start,
     ref mut u8[] output,ref mut usize fuel){
     if(output.len>18446744073709551359){return .err(.Bounds);}

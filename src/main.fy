@@ -27,6 +27,7 @@ import ir_inspect as inspect;
 import cli_project as projects;
 import cli_project_input as project_input;
 import cli_source_input as source_input;
+import cli_buffer_output as buffer_output;
 import cli_configured_project as configured;
 import cli_host_command as hosts;
 import cli_console as console;
@@ -146,6 +147,8 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     var bool entry_input = false;
     var bool source_manifest = false;
     var bool effective_config = false;
+    var bool returns_buffer = false;
+    var usize output_limit=0;
     var usize catalog_file=0;
     var usize reply_file=0;
     var usize[64] adapter_args=[0;64];
@@ -184,6 +187,14 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         }
         else if (run && !eval && !project_input::specified(payload) && lexer::equal(view[..length],b"--stdin")) {
             payload.stdin=true;
+        }
+        else if (!eval && !returns_buffer && at+1<argc && lexer::equal(view[..length],b"--buffer-output")) {
+            at+=1;
+            output_limit=switch(buffer_output::output_limit(at)){
+                case .ok(v):{v}
+                case .err(_):{return source_failure(explain,windows,format,run,eval,.OutputOptions,at-first);}
+            };
+            returns_buffer=true;
         }
         else if (run && project && settings.output_file==0 && at+1<argc &&
                  (lexer::equal(view[..length],b"--output") || lexer::equal(view[..length],b"--output-text"))) {
@@ -253,7 +264,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         .interactive=interactive,.fuel=fuel_seen,.expanded=expanded_project,.wide=wide_project,.entry_input=entry_input,
         .source_manifest=source_manifest,.effective_config=effective_config,.policy=settings.policy_file!=0,
         .run_file=settings.run_file!=0,.catalog=catalog_file!=0,.replies=reply_file!=0,.adapter=adapter_count!=0,
-        .input=project_input::specified(payload),.output=settings.output_file!=0};
+        .input=project_input::specified(payload),.output=settings.output_file!=0,.buffer_output=returns_buffer};
     let routes::Route route=switch(routes::resolve(windows,ref request)){
         case .ok(v):{v}case .err(reason):{return source_failure(explain,windows,format,run,eval,reason,0);}
     };
@@ -288,6 +299,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         case .Source:{execute_source(format,run,fuel,payload,false,false)}
         case .SourceInput:{execute_source(format,run,fuel,payload,true,false)}
         case .LinuxSourceInput:{execute_source(format,run,fuel,payload,true,true)}
+        case .BufferOutput:{buffer_output::execute(format,run,fuel,payload,entry_input,output_limit)}
     };
 }
 
@@ -303,6 +315,7 @@ fn i32 help(bool windows){
     if(!io::write("browniec run --project FILE --interactive [--timeout-ms N]\nbrowniec console check (SOURCE|--project FILE)\nbrowniec console test (SOURCE|--project FILE) INPUT EXPECTED\nbrowniec console run (SOURCE|--project FILE) [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
+    if(!io::write("browniec check SOURCE --buffer-output LIMIT [--entry-input] (--json|--json-v2)\nbrowniec run SOURCE --buffer-output LIMIT [--input FILE|--stdin] [--fuel N] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.adapter && !io::write("browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}

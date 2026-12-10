@@ -443,7 +443,8 @@ pub struct Validation {
 fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref statics::Sites static_sites,
     ref value_ir::Sites value_sites,u8 entry_kind,bool host_profile,usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    if (p.count == 0 || p.count > 256 || p.registers == 0 || p.registers > 128 || p.constant_count > 128 ||
+    let bool buffer_output=entry_kind==6 || entry_kind==7;
+    if (p.count == 0 || p.count > 256 || (!buffer_output && p.registers==0) || p.registers > 128 || p.constant_count > 128 ||
         p.function_count == 0 || p.function_count > 16 || p.entry >= p.function_count || p.call_count > 32) { return .err(errors::absent(5,0)); }
     discard budget::prepay(fuel,0)?;
     discard arrays::validate_until(ref p.arrays,deadline)?;
@@ -460,12 +461,13 @@ fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref stati
         if (p.slice_roots[id] as usize > p.arrays.count) { return .err(errors::absent(5,0)); }
         id += 1;
     }
-    if(p.return_types[p.entry]!=(if(entry_kind==5){9}else{1})){return .err(errors::absent(5,0));}
-    if(entry_kind!=0){
+    let bool entry_input=entry_kind!=0 && entry_kind!=6;
+    if(p.return_types[p.entry]!=(if(buffer_output){0}else if(entry_kind==5){9}else{1})){return .err(errors::absent(5,0));}
+    if(entry_input){
         let usize first=p.register_starts[p.entry];
         if(p.arities[p.entry]!=1 || first>=p.registers){return .err(errors::absent(5,0));}
         if(entry_kind==1 && static_sites.parameters[first]!=3){return .err(errors::absent(5,0));}
-        if(entry_kind==4 && (value_sites.parameters[first]<17 || value_sites.parameters[first]>32)){
+        if((entry_kind==4 || entry_kind==7) && (value_sites.parameters[first]<17 || value_sites.parameters[first]>32)){
             return .err(errors::absent(5,0));
         }
         if(entry_kind==3 && (p.types[first]!=14 || p.array_parameters[first]!=0 ||
@@ -491,7 +493,7 @@ fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref stati
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard budget::prepay(fuel,0)?;
     let usize copy_metadata=copying::metadata_until(p,deadline)?;
-    let usize borrowed_parameters = slice_parameters::metadata_until(p,entry_kind!=0,deadline)?;
+    let usize borrowed_parameters = slice_parameters::metadata_until(p,entry_input,deadline)?;
     let reborrows::Sites loans = reborrows::metadata_until(p,deadline)?;
     let usize parameters = array_parameters::metadata_until(p,deadline)?;
     let usize record_parameters = struct_parameters::metadata_until(p,deadline)?;
@@ -547,12 +549,17 @@ pub fn Result<ValueProof,errors::Error> inspect_value_entry_until(ref value_ir::
 }
 pub fn Result<ValueProof,errors::Error> inspect_value_entry_metered(ref value_ir::Program unit,bool input,
     usize deadline,ref mut usize fuel){
+    return inspect_value_profile(unit,input,false,deadline,fuel);
+}
+pub fn Result<ValueProof,errors::Error> inspect_value_profile(ref value_ir::Program unit,bool input,bool buffer,
+    usize deadline,ref mut usize fuel){
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    let value_ir::Prepared values=value_ir::prepare_entry_metered(unit,input,deadline,fuel)?;
+    let value_ir::Prepared values=value_ir::prepare_entry_profile(unit,input,buffer,deadline,fuel)?;
     let usize flow=value_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     let statics::Sites statics=statics::empty();
+    let u8 entry=if(buffer){if(input){7}else{6}}else if(input){4}else{0};
     let reborrows::Sites loans=validate_values_metered(ref unit.body,true,4,ref statics,ref values.sites,
-        if(input){4}else{0},false,deadline,fuel)?;
+        entry,false,deadline,fuel)?;
     let usize views=value_view_flow::inspect_metered(unit,ref values,deadline,fuel)?;
     if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     return .ok(ValueProof{.values=values,.loans=loans});
