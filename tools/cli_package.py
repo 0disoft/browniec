@@ -83,18 +83,43 @@ def release_identity(source, commit, target):
     return release_identity_from_files(lambda name: (source / name).read_bytes(), commit, target)
 
 
+def require_fairy_notice(read, pin, lock_data):
+    compiler, sdk = pin["compiler"], pin["sdk"]
+    revision = compiler["revision"]
+    sdk_packages = [package for package in json.loads(lock_data)["packages"]
+                    if package["role"] == "standard-library"]
+    if [(package["sdkIdentity"], package["version"], package["sourceDigest"])
+            for package in sdk_packages] != [(sdk["identity"], sdk["version"], sdk["sourceDigest"])]:
+        raise ValueError("The pinned Fairy C SDK does not match fairy.lock")
+    transport = json.loads(read("native/runtime-engine/transport.json"))
+    if (transport["compilerRevision"] != revision
+            or {entry["revision"] for entry in transport["runtimeInputs"]} != {revision}):
+        raise ValueError("The pinned Fairy C revision does not match the Engine runtime sources")
+    notice = " ".join(read("THIRD_PARTY_NOTICES.md").decode("utf-8").split())
+    declaration = ("The native Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from "
+                   f'`{compiler["version"]}`, revision `{revision}`, and SDK `{sdk["version"]}`.')
+    repository = pin["source"]["repository"].removesuffix(".git")
+    license_link = f"[Fairy C licensing declaration]({repository}/blob/{revision}/LICENSING.md)"
+    if declaration not in notice or license_link not in notice:
+        raise ValueError("THIRD_PARTY_NOTICES.md must identify the pinned Fairy C compiler, SDK and license")
+
+
 def release_identity_from_files(read: Callable[[str], bytes], commit: str, target: str):
     pin = json.loads(read("toolchain.json"))
     version = tomllib.loads(read("fairy.toml").decode("utf-8"))["package"]["version"]
-    if tuple(map(int, version.split("."))) >= (0, 14, 0):
+    version_tuple = tuple(map(int, version.split(".")))
+    if version_tuple >= (0, 14, 0):
         expected = f'pub fn ref u8[] version(){{return b"{version}";}}'.encode("ascii")
         if expected not in read("src/cli_release.fy").splitlines():
             raise ValueError("The CLI release version must match fairy.toml")
+    lock_data = read("fairy.lock")
+    if version_tuple >= (0, 43, 0):
+        require_fairy_notice(read, pin, lock_data)
     return {
         "commit": commit,
         "version": version,
         "target": target,
-        "lockSha256": sha256(read("fairy.lock")),
+        "lockSha256": sha256(lock_data),
         "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},
         "sdk": pin["sdk"],
     }

@@ -34,6 +34,12 @@ Each new native distribution carries the root [license](../../LICENSE) and
 [third-party notices](../../THIRD_PARTY_NOTICES.md), which identify the Fairy C
 runtime and SDK incorporated into the binaries.
 
+For v0.43.0 and later, release packaging checks that the Fairy C version,
+revision, SDK, and upstream license link in the notices match the selected
+source. The shared release identity also checks the locked SDK and the Engine
+runtime source revisions against the pin. Keep the notices current when
+adopting a new Fairy C toolchain.
+
 ## v0.4.0 publication plan
 
 The reviewed remote `main` base is `3365b832b5804c8a3fd7be747269362194fa7730`.

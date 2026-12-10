@@ -154,6 +154,8 @@ def release_files(cli_archive, digest, profile, embed):
             or receipt.get("release") != source or profile.name != "optimized"
             or receipt["compilerSha256"] != source["compiler"]["sha256"]):
         raise ValueError("Windows CLI and optimized SDK must come from the same clean release source")
+    if any(files[name] != (ROOT / name).read_bytes() for name in LEGAL_FILES):
+        raise ValueError("Windows CLI archive licensing text differs from the release source")
     hashes = {name: sha256(data) for name, data in embed.items() if name in EMBED_FILES}
     hashes["browniec.exe"] = info["executableSha256"]
     metadata = {**source, "schema": SDK_SCHEMA, "abiRevision": 2, "profile": profile.name,
