@@ -3,21 +3,8 @@
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/20",
-  "root": "fypi1-sha256-34adbc525b79f7e3b0def40d3ed555aa3bb3a57e76985ae0e9228b2254508866",
+  "root": "fypi1-sha256-95c0fd91560c0a3461b59ecaf789109bb4bf33abd51d5baec2d902d96f969fcd",
   "packages": [
-    {
-      "id": "fypi1-sha256-34adbc525b79f7e3b0def40d3ed555aa3bb3a57e76985ae0e9228b2254508866",
-      "role": "root",
-      "packageUid": "browniec.cli",
-      "sourceKind": "local",
-      "localPath": ".",
-      "sdkIdentity": "",
-      "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-05195dd242bc2c7e714f339cb2eb946ab6efad098418ab6b206ff8495ef378c9",
-      "sourceDigest": "fysrc1-sha256-05195dd242bc2c7e714f339cb2eb946ab6efad098418ab6b206ff8495ef378c9",
-      "version": "0.40.0",
-      "features": []
-    },
     {
       "id": "fypi1-sha256-42b5cf61a885ba4c6fb2556272d1f33288c558a9ab6cdd9ae76d4e39da901869",
       "role": "standard-library",
@@ -30,11 +17,24 @@
       "sourceDigest": "fysrc1-sha256-f836d252883081cd0c2ba832ee6113214895724c2d3df905cce3c37af028bb52",
       "version": "0.0.0-stage0.89",
       "features": []
+    },
+    {
+      "id": "fypi1-sha256-95c0fd91560c0a3461b59ecaf789109bb4bf33abd51d5baec2d902d96f969fcd",
+      "role": "root",
+      "packageUid": "browniec.cli",
+      "sourceKind": "local",
+      "localPath": ".",
+      "sdkIdentity": "",
+      "runtimeAbi": "",
+      "sourceIdentity": "fysrc1-sha256-d08b50aec150f21d8b07d91d78be15bacd71b41cb8d8c4825881c0093d33bf56",
+      "sourceDigest": "fysrc1-sha256-d08b50aec150f21d8b07d91d78be15bacd71b41cb8d8c4825881c0093d33bf56",
+      "version": "0.40.0",
+      "features": []
     }
   ],
   "dependencies": [
     {
-      "owner": "fypi1-sha256-34adbc525b79f7e3b0def40d3ed555aa3bb3a57e76985ae0e9228b2254508866",
+      "owner": "fypi1-sha256-95c0fd91560c0a3461b59ecaf789109bb4bf33abd51d5baec2d902d96f969fcd",
       "binding": "stdlib",
       "target": "fypi1-sha256-42b5cf61a885ba4c6fb2556272d1f33288c558a9ab6cdd9ae76d4e39da901869"
     }

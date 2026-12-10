@@ -200,21 +200,40 @@ pub fn Result<Program,Error> retain(ref ir::Program code,catalog::Catalog import
 pub fn Result<Program,Error> retain_metered(ref ir::Program code,catalog::Catalog imports,
     ref u32[] expected,ref policy::Policy ceiling,ref runs::RunConfig run,SourceMap map,
     usize deadline,ref mut usize fuel){
-    discard prepay(fuel,deadline)?;
-    let u32[8] digest=switch(catalog::digest(ref imports)){
-        case .ok(v):{v}case .err(_):{return .err(.Catalog);}
-    };
-    if(!same_digest(expected,ref digest)){return .err(.Binding);}
-    let Authority authority=inspect(code,ref imports,deadline,fuel)?;
-    discard prepay(fuel,deadline)?;
-    if(!runs::narrowed_to(run,ceiling) || !allowed_imports(ref imports,authority.required,run) ||
-        (authority.emits && !allows_output(run))){
-        return .err(.Authority);
-    }
+    let Binding binding=verify_binding(code,ref imports,expected,ceiling,run,deadline,fuel)?;
     let ref u8[] module_name=runs::module_name(run);
     let ref u8[] function_name=runs::function_name(run);
     discard prepay_retention(module_name.len,function_name.len,deadline,fuel)?;
-    return publish(code,imports,digest,authority,module_name,function_name,map,deadline);
+    return publish(code,imports,binding.digest,binding.authority,module_name,function_name,map,deadline);
+}
+
+struct Binding { u32[8] digest; Authority authority; }
+fn Result<Binding,Error> verify_binding(ref ir::Program code,ref catalog::Catalog imports,
+    ref u32[] expected,ref policy::Policy ceiling,ref runs::RunConfig run,usize deadline,ref mut usize fuel){
+    discard prepay(fuel,deadline)?;
+    let u32[8] digest=switch(catalog::digest(imports)){
+        case .ok(v):{v}case .err(_):{return .err(.Catalog);}
+    };
+    if(!same_digest(expected,ref digest)){return .err(.Binding);}
+    let Authority authority=inspect(code,imports,deadline,fuel)?;
+    discard prepay(fuel,deadline)?;
+    if(!runs::narrowed_to(run,ceiling) || !allowed_imports(imports,authority.required,run) ||
+        (authority.emits && !allows_output(run))){
+        return .err(.Authority);
+    }
+    return .ok(Binding{.digest=digest,.authority=authority});
+}
+
+pub fn Result<Program,Error> retain_owned_metered(vec::Vec<ir::Program> retained,catalog::Catalog imports,
+    u32[8] digest,ref policy::Policy ceiling,ref runs::RunConfig run,SourceMap map,usize deadline,ref mut usize fuel){
+    let Binding binding=verify_binding(vec::at<ir::Program>(ref retained,0),ref imports,ref digest,ceiling,run,deadline,fuel)?;
+    let ref u8[] module_name=runs::module_name(run);
+    let ref u8[] function_name=runs::function_name(run);
+    discard prepay_retention(module_name.len,function_name.len,deadline,fuel)?;
+    let bytes::Buffer scope=copy_name(module_name,deadline)?;
+    let bytes::Buffer name=copy_name(function_name,deadline)?;
+    return .ok(Program{.code=retained,.catalog=imports,.digest=Digest{.words=binding.digest},.authority=binding.authority,
+        .module_name=scope,.function_name=name,.sources=map});
 }
 
 fn Result<usize,Error> prepay_retention(usize scope,usize name,usize deadline,ref mut usize fuel){

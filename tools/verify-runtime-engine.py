@@ -22,6 +22,7 @@ def closure():
     files = {p.stem: p for p in (ROOT / 'src').glob('*.fy')}
     files.update({p.stem: p for p in (ROOT / 'tools/runtime-engine').glob('*.fy')})
     files['retention_plan_contracts'] = ROOT / 'tests/m2/retention_plan.fy'
+    files['host_program_contracts'] = ROOT / 'tests/m2/host_program.fy'
     files['program_compile_contracts'] = ROOT / 'tests/m2/runtime_program_compile_memory.fy'
     files['control_budget_contracts'] = ROOT / 'tests/m2/runtime_control_budget.fy'
     files['live_memory_contracts'] = ROOT / 'tests/m2/runtime_live_memory.fy'
@@ -433,6 +434,7 @@ def source_copy(path):
         return path.name,text.encode('utf-8')
     adapters = {'runtime_control_budget': 'control_budget_contracts', 'retention_plan': 'retention_plan_contracts',
                 'runtime_program_compile_memory': 'program_compile_contracts',
+                'host_program': 'host_program_contracts',
                 'runtime_live_memory': 'live_memory_contracts',
                 'module_output_memory': 'output_memory_contracts',
                 'runtime_execution_memory': 'execution_memory_contracts',

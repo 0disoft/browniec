@@ -5157,20 +5157,9 @@ fn Result<usize,source_errors::Error> lower_project_host_body(ref u8[] source,re
     var functions::Table signatures=switch(signature_scan::scan_indexed_metered(source,scope,index,selected,false,true,deadline,fuel)){
         case .ok(v):{v}case .err(e):{return .err(input_module_error(index,e,16));}
     };
-    signatures.output=true;
-    let usize entry=signatures.entry;
-    let usize formal=entry*8;
-    let usize arity=signatures.arities[entry];
-    if(signatures.return_types[entry]!=1 || signatures.return_lengths[entry]!=0 ||
-        signatures.return_records[entry]!=0 || signatures.return_slice_elements[entry]!=0 ||
-        (arity!=0 && (arity!=1 || !signatures.param_slices[formal] || signatures.param_slice_elements[formal]!=10))){
-        return .err(input_module_error(index,errors::make(3,signatures.begins[entry]),16));
-    }
-    if(arity==1){
-        // Host byte cells carry only immutable descriptors owned by the exchange.
-        signatures.param_slices[formal]=false;
-        signatures.param_types[formal]=14;
-    }
+    switch(configure_host_entry(ref mut signatures)){
+        case .ok(_):{}case .err(e):{return .err(input_module_error(index,e,16));}
+    };
     let literal_collection::Index literals=literal_collection::empty();
     var usize active=16;
     switch(lower_host_project_bodies(source,ref literals,ref mut signatures,code,ref mut active,deadline,fuel)){
@@ -5179,6 +5168,88 @@ fn Result<usize,source_errors::Error> lower_project_host_body(ref u8[] source,re
     return switch(host_source::finish_metered(source,code,deadline,fuel)){
         case .ok(v):{.ok(v)}case .err(e):{.err(input_module_error(index,e,16))}
     };
+}
+
+fn Result<usize,errors::Error> configure_host_entry(ref mut functions::Table signatures){
+    signatures.output=true;
+    let usize entry=signatures.entry;
+    let usize formal=entry*8;
+    let usize arity=signatures.arities[entry];
+    if(signatures.return_types[entry]!=1 || signatures.return_lengths[entry]!=0 ||
+        signatures.return_records[entry]!=0 || signatures.return_slice_elements[entry]!=0 ||
+        (arity!=0 && (arity!=1 || !signatures.param_slices[formal] || signatures.param_slice_elements[formal]!=10))){
+        return .err(errors::make(3,signatures.begins[entry]));
+    }
+    if(arity==1){
+        // Host byte cells carry only immutable descriptors owned by the exchange.
+        signatures.param_slices[formal]=false;
+        signatures.param_types[formal]=14;
+    }
+    return .ok(entry);
+}
+
+pub struct HostProjectLowering {
+    host_source::ProjectCalls calls; module_source::State context; signature_scan::State signatures;
+    host_source::Finish finish; usize body; u8 phase;
+}
+pub fn HostProjectLowering host_project_lowering(usize selected){
+    return HostProjectLowering{.calls=host_source::project_calls(),.context=module_source::begin(false),
+        .signatures=signature_scan::host_indexed(selected),.finish=host_source::begin_finish(),.body=0,.phase=0};
+}
+pub fn Result<bool,source_errors::Error> advance_host_project_lowering(ref module_index::Index index,
+    ref host_catalog::Catalog imports,ref mut ir::Program code,ref mut HostProjectLowering w,
+    usize deadline,ref mut usize fuel){
+    let ref u8[] source=collecting::source(index);
+    var usize active=16;
+    if(w.phase==0){
+        switch(host_source::advance_project_calls(index,code,imports,ref mut w.calls,ref mut active,deadline,fuel)){
+            case .ok(done):{if(done){w.phase=1;}}
+            case .err(e):{return .err(input_module_error(index,e,active));}
+        };
+        return .ok(false);
+    }
+    if(w.phase==1){
+        var metadata_budget::State meter=metadata_budget::empty();
+        switch(metadata_budget::reset_metered(ref mut meter,fuel,0)){
+            case .ok(_):{}case .err(e):{return .err(source_errors::absent(e));}
+        };
+        if(module_source::advance(index,ref mut w.context,ref mut meter)?){w.phase=2;}
+        return .ok(false);
+    }
+    return switch(advance_host_project_body(index,source,code,w,deadline,fuel,ref mut active)){
+        case .ok(done):{.ok(done)}case .err(e):{.err(input_module_error(index,e,active))}
+    };
+}
+fn Result<bool,errors::Error> advance_host_project_body(ref module_index::Index index,ref u8[] source,
+    ref mut ir::Program code,ref mut HostProjectLowering w,usize deadline,ref mut usize fuel,ref mut usize active){
+    if(w.phase==2 || w.phase==6){
+        var metadata_budget::State meter=metadata_budget::empty();
+        discard metadata_budget::reset_metered(ref mut meter,fuel,0)?;
+        if(w.phase==6){return host_source::advance_finish(source,code,ref mut w.finish,ref mut meter);}
+        let source_context::Table scope=w.context.context.result.context;
+        let bool ready=signature_scan::advance_indexed(source,ref scope,index,ref mut w.signatures,ref mut meter)?;
+        if(ready){w.phase=3;}
+        return .ok(false);
+    }
+    if(w.phase==3){
+        let ref mut functions::Table signatures=ref mut w.signatures.result;
+        discard configure_host_entry(signatures)?;
+        let literal_collection::Index literals=literal_collection::empty();
+        discard metadata_budget::prepay(fuel,0)?;
+        discard prepare_lowering(source,false,false,false,ref literals,signatures,code,0,deadline)?;
+        w.phase=4;
+    }else if(w.phase==4 && w.body<w.signatures.result.count){
+        let usize body=w.body;
+        let ref functions::Table signatures=ref w.signatures.result;
+        discard locate_body(source,signatures,body,active)?;
+        discard lower_body_metered(source,signatures,body,code,false,deadline,fuel)?;
+        w.body=body+1;
+    }else{
+        discard metadata_budget::prepay(fuel,0)?;
+        discard finish_lowering(code,ref w.signatures.result,false,active)?;
+        w.phase=6;
+    }
+    return .ok(false);
 }
 
 fn Result<usize,errors::Error> lower_host_project_bodies(ref u8[] source,ref literal_collection::Index literals,

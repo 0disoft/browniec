@@ -14,6 +14,7 @@ import engine_retention_tests as retention_engine_tests;
 import engine_compile_tests as compile_engine_tests;
 import retention_plan_contracts as retention_tests;
 import program_compile_contracts as compile_contracts;
+import host_program_contracts as staged_host_tests;
 import live_memory_contracts as live_contracts;
 import engine_instance_memory as instance_memory_tests;
 import output_memory_contracts as output_memory_tests;
@@ -290,6 +291,7 @@ fn i32 main(){
     retention_tests::creation_invalid_precedes_quota_and_private_diagnostic_is_stable();
     retention_engine_tests::run();
     compile_engine_tests::run();
+    staged_host_tests::staged_host_project_matches_synchronous_ir();
     compile_contracts::defaults_and_private_working_limits_preserve_existing_limits();
     compile_contracts::overhead_plus_scratch_exact_and_one_less_limits_return_original_phase_zero();
     compile_contracts::overflow_and_rejected_baselines_preserve_every_budget_field();

@@ -259,11 +259,17 @@ pub fn usize scanned_imports(ref ProjectScan scan){return scan.table.import_coun
 // The optional project profile admits one declaration and import per file
 // before this driver starts. Each call scans one file or binds one row.
 pub fn Result<usize,Error> advance_project_scan(ref sources::Snapshot snapshot,ref mut ProjectScan scan){
+    return advance_project_scan_mode(snapshot,scan,false);
+}
+pub fn Result<usize,Error> advance_host_project_scan(ref sources::Snapshot snapshot,ref mut ProjectScan scan){
+    return advance_project_scan_mode(snapshot,scan,true);
+}
+fn Result<usize,Error> advance_project_scan_mode(ref sources::Snapshot snapshot,ref mut ProjectScan scan,bool host){
     if(scan.row<sources::count(snapshot)){
         let usize row=scan.row;let usize tokens=scan.tokens;
         let usize token_limit=scan.token_limit;let usize nesting_limit=scan.nesting_limit;
         var ScanBudget fuel=scan.fuel;
-        let usize consumed=scan_member(snapshot,ref mut scan.table,row,false,tokens,token_limit,nesting_limit,ref mut fuel)?;
+        let usize consumed=scan_member(snapshot,ref mut scan.table,row,host,tokens,token_limit,nesting_limit,ref mut fuel)?;
         scan.tokens=consumed;
         scan.fuel=fuel;
         scan.row+=1;
@@ -271,7 +277,7 @@ pub fn Result<usize,Error> advance_project_scan(ref sources::Snapshot snapshot,r
     }
     if(scan.imports<scan.table.import_count){
         let usize row=scan.imports;
-        let Import bound=bind_import(ref scan.table,row,false,scan.fuel.deadline)?;
+        let Import bound=bind_import(ref scan.table,row,host,scan.fuel.deadline)?;
         scan.table.imports[row]=bound;
         scan.imports+=1;
         return .ok(0);

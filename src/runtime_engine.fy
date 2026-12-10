@@ -942,6 +942,140 @@ fn Result<usize,Error> lower_indexed_host(ref modules::Index index,usize selecte
         case .err(e):{.err(if(e.code.kind==errors::deadline_kind()){compile_timeout()}else{Error{.status=4,.diagnostic=e}})}
     };
 }
+
+// The adapter owns the associated snapshot, catalog, run and IR. Keeping
+// movable owners separate from this plain cursor lets each phase borrow only
+// the inputs it needs and transfer ownership at the two sealing boundaries.
+pub struct HostProjectCompile {
+    usize deadline; usize fuel; policy_limits::CompileLimits limits;
+    modules::ProjectScan scan; usize selected;
+    u32[8] digest; host_program::SourceMap map;
+}
+pub resource HostProjectAdmission {
+    HostProjectCompile work; run_config::RunConfig run; cleanup { }
+}
+pub fn HostProjectCompile host_project_work(ref HostProjectAdmission admitted){return admitted.work;}
+pub fn ref run_config::RunConfig host_project_run(ref HostProjectAdmission admitted){return ref admitted.run;}
+pub fn usize host_project_step_fuel(){return 262144;}
+pub fn usize host_project_file_limit(){return 4;}
+pub fn usize host_project_member_bytes(){return 1024;}
+pub fn usize host_project_json_bytes(){return 4096;}
+fn usize host_project_allowance(usize fuel){
+    return if(fuel<host_project_step_fuel()){fuel}else{host_project_step_fuel()};
+}
+
+pub fn Result<HostProjectAdmission,Error> plan_host_project_compile(ref Engine e,ref sources::Snapshot snapshot,
+    ref host_catalog::Catalog imports,ref u8[] configuration){
+    let u32 guard=unsafe{control_access_raw(e as ptr void)};
+    if(guard!=0){return .err(error(guard));}
+    if(e.meta.closed){return .err(error(2));}
+    if(!e.meta.configured){return .err(error(5));}
+    if(compile_attached(e)){return .err(error(3));}
+    let policy_limits::CompileLimits limits=configured_compile_limits(e)?;
+    let usize count=sources::count(snapshot);
+    if(count==0 || host_catalog::count(imports)==0){return .err(error(1));}
+    if(count>host_project_file_limit() || count>limits.modules ||
+       sources::snapshot_bytes(snapshot)>limits.source_bytes || host_catalog::count(imports)>4 ||
+       configuration.len>host_project_json_bytes()){return .err(error(8));}
+    var usize i=0;
+    while(i<count){
+        let usize length=switch(sources::whole(snapshot,i)){
+            case .ok(span):{span.end}case .err(_):{return .err(error(1));}
+        };
+        if(length>host_project_member_bytes()){return .err(error(8));}
+        i+=1;
+    }
+    let usize deadline=deadline_after(limits.deadline_ms)?;
+    let run_config::RunConfig run=parse_scalar_run(e,configuration)?;
+    let u32[8] digest=switch(host_catalog::digest(imports)){
+        case .ok(v):{v}case .err(_):{return .err(error(6));}
+    };
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    return .ok(HostProjectAdmission{.work=HostProjectCompile{.deadline=deadline,.fuel=limits.fuel,
+        .limits=limits,.scan=modules::project_scan(if(limits.tokens<160){limits.tokens}else{160},limits.depth,
+            limits.fuel,deadline,if(limits.functions<4){limits.functions}else{4},limits.types),
+        .selected=0,.digest=digest,.map=host_program::source_set(snapshot)},.run=run});
+}
+pub fn usize host_project_fuel(ref HostProjectCompile work){return work.fuel;}
+pub fn Result<bool,Error> advance_host_project_index(ref mut HostProjectCompile work,ref sources::Snapshot snapshot){
+    let usize limit=host_project_allowance(work.fuel);
+    work.scan.fuel.remaining=limit;
+    let Result<usize,modules::Error> advanced=modules::advance_host_project_scan(snapshot,ref mut work.scan);
+    work.fuel-=limit-work.scan.fuel.remaining;
+    work.scan.fuel.remaining=work.fuel;
+    switch(advanced){
+        case .ok(_):{}case .err(e):{return .err(staged_host_binding_error(e));}
+    };
+    return .ok(work.scan.names==sources::count(snapshot));
+}
+fn Error staged_host_binding_error(modules::Error e){
+    return if(modules::declaration_limit(e.kind)){error(8)}else{host_binding_error(e)};
+}
+pub fn Result<modules::Index,Error> bind_host_project(ref mut HostProjectCompile work,sources::Snapshot snapshot,
+    ref run_config::RunConfig run){
+    var modules::Index index=switch(modules::seal_project_scan(snapshot,ref work.scan)){
+        case .ok(v):{v}case .err(e):{return .err(staged_host_binding_error(e));}
+    };
+    let usize limit=host_project_allowance(work.fuel);
+    let usize selected=switch(modules::bind_entry(ref mut index,run_config::module_name(run),
+        run_config::function_name(run),work.deadline,limit)){
+        case .ok(v):{v}case .err(e):{return .err(host_binding_error(e));}
+    };
+    work.fuel-=limit-modules::compile_fuel(ref index);
+    work.selected=selected;
+    return .ok(index);
+}
+pub fn Result<vec::Vec<ir::Program>,Error> host_project_image(){
+    var vec::Vec<ir::Program> candidate=vec::empty<ir::Program>();
+    if(!vec::push<ir::Program>(ref mut candidate,ir::empty()).is_ok){return .err(error(6));}
+    return .ok(candidate);
+}
+pub fn compiler::HostProjectLowering host_project_lowering(ref HostProjectCompile work){
+    return compiler::host_project_lowering(work.selected);
+}
+pub fn Result<bool,Error> advance_host_project_lower(ref mut HostProjectCompile work,ref modules::Index index,
+    ref host_catalog::Catalog imports,ref mut vec::Vec<ir::Program> candidate,
+    ref mut compiler::HostProjectLowering lowering){
+    let usize deadline=work.deadline;
+    if(clock::expired(deadline)){return .err(compile_timeout());}
+    let usize limit=host_project_allowance(work.fuel);
+    var usize remaining=limit;
+    let Result<bool,diagnostics::Error> advanced=compiler::advance_host_project_lowering(index,imports,
+        vec::at_mut<ir::Program>(candidate,0),lowering,deadline,ref mut remaining);
+    work.fuel-=limit-remaining;
+    return switch(advanced){
+        case .ok(v):{.ok(v)}case .err(e):{.err(if(e.code.kind==errors::deadline_kind()){compile_timeout()}
+            else{Error{.status=4,.diagnostic=e}})}
+    };
+}
+pub fn Result<host_program::Program,Error> verify_host_project(ref Engine e,ref mut HostProjectCompile work,
+    vec::Vec<ir::Program> candidate,host_catalog::Catalog imports,ref run_config::RunConfig run){
+    discard check_run_policy(e,run)?;
+    if(e.meta.poisoned){return .err(error(14));}
+    let ref ir::Program code=vec::at<ir::Program>(ref candidate,0);
+    if(code.count>32 || code.registers>32){return .err(error(8));}
+    discard check_compile_image_until(code,work.limits,work.deadline)?;
+    let usize limit=host_project_allowance(work.fuel);
+    var usize remaining=limit;
+    // Transfer the provisional IR vector without copying the full image.
+    let Result<host_program::Program,Error> proof=host_verification(host_program::retain_owned_metered(candidate,
+        imports,work.digest,vec::at<policy::Policy>(ref e.policy,0),run,work.map,work.deadline,ref mut remaining));
+    work.fuel-=limit-remaining;
+    let host_program::Program verified=proof?;
+    let usize available=remaining;
+    let Result<usize,Error> fits=admit_host_types(ref verified,work.limits.types,work.deadline,ref mut remaining);
+    work.fuel-=available-remaining;
+    discard fits?;
+    return .ok(verified);
+}
+pub fn Result<usize,Error> publish_host_project(ref mut Engine e,ref mut HostProjectCompile work,host_program::Program verified){
+    if(e.meta.poisoned){return .err(error(14));}
+    let usize limit=host_project_allowance(work.fuel);
+    var usize remaining=limit;
+    let Result<usize,Error> published=publish_verified_host(e,verified,work.deadline,ref mut remaining);
+    work.fuel-=limit-remaining;
+    return published;
+}
 fn Result<usize,Error> retain_limited_host(ref mut Engine e,ref ir::Program code,host_catalog::Catalog imports,
     ref u32[] digest,ref run_config::RunConfig run,policy_limits::CompileLimits limits,
     usize deadline,host_program::SourceMap map,ref mut usize fuel){

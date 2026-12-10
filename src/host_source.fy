@@ -300,29 +300,45 @@ fn Result<usize,errors::Error> scope_mask(ref catalog::Catalog imports,ref u8[] 
 
 pub fn Result<usize,errors::Error> prepare_project(ref modules::Index index,ref mut ir::Program code,
     ref catalog::Catalog imports,ref mut usize active,usize deadline,ref mut usize fuel){
+    var ProjectCalls work=project_calls();
+    while(!work.done){discard advance_project_calls(index,code,imports,ref mut work,active,deadline,fuel)?;}
+    return .ok(work.count);
+}
+
+pub struct ProjectCalls { usize file; usize base; usize count; bool initialized; bool done; }
+pub fn ProjectCalls project_calls(){
+    return ProjectCalls{.file=0,.base=0,.count=0,.initialized=false,.done=false};
+}
+pub fn Result<bool,errors::Error> advance_project_calls(ref modules::Index index,ref mut ir::Program code,
+    ref catalog::Catalog imports,ref mut ProjectCalls work,ref mut usize active,usize deadline,ref mut usize fuel){
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-    discard prepare_signatures(code,imports,deadline,fuel)?;
-    let ref sources::Snapshot snapshot=modules::snapshot(index);
-    var usize base=0;var usize file=0;var usize count=0;
-    while(file<modules::count(index)){
-        *active=file;
-        let sources::Span all=switch(sources::whole(snapshot,file)){
-            case .ok(v):{v}case .err(_):{return .err(errors::make(5,base));}
-        };
-        let ref u8[] source=switch(sources::view(snapshot,all)){
-            case .ok(v):{v}case .err(_):{return .err(errors::make(5,base));}
-        };
-        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
-        discard budget::prepay(fuel,base)?;
-        count=switch(module_calls(source,index,file,base,code,imports,count,deadline,fuel)){
-            case .ok(v):{v}
-            case .err(e):{return .err(if(e.location==errors::absent_location()){e}else{errors::make(e.kind,base+e.offset)});}
-        };
-        base+=source.len;file+=1;
+    if(!work.initialized){
+        discard prepare_signatures(code,imports,deadline,fuel)?;
+        work.initialized=true;
+        return .ok(false);
     }
-    *active=16;
-    store_count(code,count);
-    return .ok(count);
+    if(work.file==modules::count(index)){
+        *active=16;
+        store_count(code,work.count);
+        work.done=true;
+        return .ok(true);
+    }
+    let ref sources::Snapshot snapshot=modules::snapshot(index);
+    let usize file=work.file;let usize base=work.base;
+    *active=file;
+    let sources::Span all=switch(sources::whole(snapshot,file)){
+        case .ok(v):{v}case .err(_):{return .err(errors::make(5,base));}
+    };
+    let ref u8[] source=switch(sources::view(snapshot,all)){
+        case .ok(v):{v}case .err(_):{return .err(errors::make(5,base));}
+    };
+    discard budget::prepay(fuel,base)?;
+    let usize count=switch(module_calls(source,index,file,base,code,imports,work.count,deadline,fuel)){
+        case .ok(v):{v}
+        case .err(e):{return .err(if(e.location==errors::absent_location()){e}else{errors::make(e.kind,base+e.offset)});}
+    };
+    work.count=count;work.base=base+source.len;work.file=file+1;
+    return .ok(false);
 }
 
 fn Result<usize,errors::Error> alias_mask(ref u8[] source,ref Alias[] aliases,usize begin,usize end,usize deadline,ref mut usize fuel){

@@ -26,6 +26,11 @@ fn State seed(u8 mode,usize selected,bool returns){var raw::Table table=raw::emp
         .row=0,.selected=selected,.active=0,.mode=mode,.phase=0,.resume=0,.waiting=false,.parsing=false,.skipping=false,.done=false};}
 pub fn State single(bool returns){return seed(0,0,returns);}
 pub fn State indexed(usize selected,bool returns){return seed(1,selected,returns);}
+pub fn State host_indexed(usize selected){
+    var State work=indexed(selected,false);
+    work.result.scalar_host_calls=true;
+    return work;
+}
 fn bool word(ref u8[] source,ref lexer::State s,ref u8[] name){return s.kind==2 && lexer::equal(source[s.begin..s.end],name);}
 fn void next(ref mut State w,u8 phase){let lexer::State current=w.token;w.scan=tokens::begin(current);w.resume=phase;w.waiting=true;}
 pub fn Result<ref raw::Table,errors::Error> prepared_view(ref State w){
