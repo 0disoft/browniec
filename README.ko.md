@@ -1,0 +1,114 @@
+# Brownie C
+
+[English](README.md) | **한국어** | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
+
+Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 `--fuel` 연산 예산 안에서 실행됩니다.
+
+[문서](docs-site/src/content/docs/ko/index.md) ·
+[CLI 계약](docs/cli/command-contract.md) ·
+[v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) ·
+[릴리스](https://github.com/0disoft/browniec/releases)
+
+## 한눈에 보기
+
+- **실행 전 정적 검사**: 타입 불일치, 누락된 `switch` 분기, 충돌하는 `ref` / `ref mut` 슬라이스 빌림을 VM 실행 전에 차단합니다.
+- **결정적 `--fuel` 계량**: 모든 VM 연산은 Fuel(기본 `256`, 최대 `16,000,000`)을 소모해 무한 루프를 안전하게 중단하며, 정수 오버플로·0으로 나누기·범위 초과 접근도 즉시 트랩됩니다.
+- **격리된 VM 경계**: 바이트코드는 소스로부터 메모리 내에서만 생성되며 JIT, 외부 바이트코드 로딩, GC, 부동소수점 타입, 원시 포인터(`ptr`), 임의 OS I/O가 없습니다.
+- **격리 실행과 호스트 정책**: `--isolated` 실행(Windows AppContainer/Job 워커 또는 Linux 자식 워커)과 구조화된 호스트 접근을 위한 명시적 정책/카탈로그 권한 부여를 지원합니다.
+- **임베딩용 C SDK(리비전 2)**: 신뢰할 수 있는 네이티브 호스트 애플리케이션을 위한 별도의 [Windows](docs/embedding/windows-c-sdk.md) 및 [Linux](docs/embedding/linux-c-sdk.md) C SDK 패키지를 제공합니다.
+
+규칙 예제(`examples/shipping-fee.brc`):
+
+```c
+module main;
+
+fn i32 evaluate(i32 order_total) {
+    if (order_total < 30000) {
+        return 3000;
+    }
+    return 0;
+}
+```
+
+## 빠른 시작
+
+### 빌드 및 실행
+
+사전 요구 사항: **Python 3.10+**, **Git**, **Go 1.27.4**(컴파일러 부트스트랩용), C 툴체인(Windows x64는 **MSVC + Windows SDK**, Linux AMD64 / Ubuntu WSL은 **GCC**). 고정된 Fairy C 컴파일러(`v0.31.0`, SDK `stage0.89`) 정보는 [toolchain.json](toolchain.json)과 [툴체인 설정 가이드](docs/engineering/toolchain-setup.md)를 참고하세요.
+
+**Windows (PowerShell):**
+
+```powershell
+python -B tools/setup-toolchain.py --from-source
+./build/toolchain/fairyc.exe build --release --locked
+./build/browniec.exe check examples/answer.brc --json
+./build/browniec.exe run examples/answer.brc --json
+```
+
+**Linux AMD64 (shell):**
+
+```sh
+python3 -B tools/setup-toolchain.py --from-source
+./build/toolchain/fairyc build --release --locked
+./build/browniec run examples/answer.brc --json
+```
+
+개발 빌드를 원하면 `--release`를 생략하세요. `examples/answer.brc` 실행은 종료 코드 `0`과 함께 `return_i32: 77`이 담긴 JSON 결과를 출력합니다.
+
+### 규칙 평가 및 예제 실행
+
+- **단일 스칼라 규칙 및 CSV 테스트 배치**:
+  ```powershell
+  ./build/browniec.exe eval-i32 examples/shipping-fee.brc 29999 --json
+  ./build/browniec.exe eval-i32 examples/shipping-fee.brc 30000 --json
+  ./build/browniec.exe test-i32 examples/shipping-fee.brc examples/shipping-fee.csv
+  ```
+  `eval-i32`는 각각 `3000`과 `0`을 반환하며, `test-i32`는 한 번만 컴파일해 `test-i32: 2 cases passed`를 출력합니다.
+- **바이너리 주문 원장(`examples/packet-ledger.brc`)**:
+  ```powershell
+  python -c "from pathlib import Path; Path('build/packet-ledger.bin').write_bytes(bytes.fromhex('464201010102030090'))"
+  ./build/browniec.exe run examples/packet-ledger.brc --input build/packet-ledger.bin --fuel 16000000 --json-v2
+  ```
+  mod-251 체크섬이 포함된 프레이밍 바이너리 원장을 검증하고 `return_i32: 6`(형식 오류 시 `-1`~`-5`)을 반환합니다. [회귀 검증 명령](VALIDATION.md#binary-order-ledger-regression)을 참고하세요.
+
+## CLI 명령어
+
+| 명령어 | 용도 |
+| --- | --- |
+| `browniec check SOURCE` / `--project FILE` | 게스트 코드를 실행하지 않고 구문, 타입, 빌림 검증 |
+| `browniec run SOURCE` / `--project FILE` | 프로그램 검증 및 실행(`--input FILE\|--stdin`, `--fuel N`, `--isolated`) |
+| `browniec eval-i32 SOURCE N` | 순수 `i32` `evaluate` 규칙 평가(Windows에서 `--isolated` 지원) |
+| `browniec test-i32` / `test-project` | 단일 컴파일로 CSV/케이스 기대 결과 배치 테스트 |
+| `browniec inspect` | `--ir`, `--limits`, `--capabilities`, `--project-profiles` 조회 |
+| `browniec catalog-hash` / `catalog-diff` | 카탈로그 SHA-256 해시 계산 및 호스트 쓰기 권한 감사 |
+
+기계 판독용 출력이 필요하면 `--json`(`browniec.result/v1`) 또는 `--json-v2`(`browniec.result/v2`)를 전달하세요. 단일 파일 CLI 입력은 최대 `4,096` UTF-8 바이트까지 허용되며, 일반 프로젝트는 동일한 `4,096`바이트 소스 예산 내에서 기본 `16`개 소스(`--project-32`로 `32`개)를 허용합니다. 자세한 내용은 [CLI 계약](docs/cli/command-contract.md)과 [CLI 구성](docs/cli/configuration.md)을 참고하세요.
+
+## 언어 프로필과 제공 범위
+
+`brownie.safe/0.3` 프로필은 애플리케이션 데이터 검증, 바이트 코덱, 규칙 평가를 목표로 합니다.
+
+- **포함**: `bool`, `u8`, `i32`, `i64`, `u32`, `usize`; 스칼라 배열(`1..4096`개 원소); 제한된 비순환 일반 `struct`; `ref` / `ref mut` 빌림과 텍스트·바이트 뷰; `Option` / `Result` 및 `?`; 검사된 산술 연산.
+- **제외**: 사용자 정의 `resource`, 제네릭, 임의 열거형, 원시 포인터, FFI, JIT, 동적 문자열, 맵, 클로저, 스레드, 게스트 GC.
+
+| 계층 | 의도된 역할 | 현재 상태 |
+| --- | --- | --- |
+| `core` | 소스 컴파일러 및 제한된 VM CLI | 실험적 부분집합 활성(`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, 배열, 일반 구조체, 슬라이스, `?`, `--project`, `eval-i32`) |
+| `restricted` | 격리 워커 + 브로커 | 스칼라 규칙·단일 파일·구성 프로젝트를 위한 Windows AppContainer/Job 워커; 바이트 입력 및 구성 프로젝트용 Linux 워커 경로 |
+| `embed` | C ABI 기반 네이티브 호스트 임베딩 | Windows 및 Linux용 신뢰할 수 있는 네이티브 호스트 전용 리비전 2 C SDK 패키지([Windows 가이드](docs/embedding/windows-c-sdk.md), [Linux 가이드](docs/embedding/linux-c-sdk.md)) |
+
+일반 CLI 실행은 **신뢰할 수 있는 로컬 소스** 전용이며, 신뢰할 수 없는 소스에는 OS 격리 워커(`--isolated`)가 필요합니다. VM 검사를 통과했다고 해서 규칙의 비즈니스 타당성이나 외부 호스트 어댑터의 안전성이 보장되지는 않습니다.
+
+## 문서
+
+| 주제 | 문서 |
+| --- | --- |
+| 사용자 가이드 및 언어 둘러보기 | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
+| 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |
+| CLI 및 임베딩 계약 | [명령어 계약](docs/cli/command-contract.md) · [출력 및 종료 코드](docs/cli/output-and-exit-codes.md) · [Linux CLI 참고](docs/engineering/linux-native-cli.md) |
+| 엔지니어링 색인 및 현황 | [docs/README.md](docs/README.md) · [로드맵](docs/product/01-roadmap.md) · [남은 작업](docs/product/04-remaining-work.md) |
+| 개발 및 검증 | [DEVELOPMENT.md](DEVELOPMENT.md) · [VALIDATION.md](VALIDATION.md) · [M0 프로브](probes/m0/README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
+
+## 라이선스
+
+[Apache-2.0](LICENSE) — 제3자 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
