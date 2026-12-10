@@ -436,8 +436,11 @@ uint32_t bc_linux_scalar_worker_begin(uint8_t *result, size_t capacity, size_t *
 size_t bc_scalar_worker_start(uint8_t *request, size_t capacity) {
     if (!worker_broker || capacity != BC_SCALAR_START_MAX) return 0;
     const size_t length = worker_broker->request_length;
-    if (length < BC_SCALAR_I64_HEADER || length > capacity ||
-        worker_broker->request[0] != BC_SCALAR_EVAL_I64) return 0;
+    if (length < BC_SCALAR_I32_HEADER || length > capacity) return 0;
+    const uint8_t operation = worker_broker->request[0];
+    if (operation != BC_SCALAR_EVAL_I32 && operation != BC_SCALAR_EVAL_I64) return 0;
+    const size_t header = operation == BC_SCALAR_EVAL_I64 ? BC_SCALAR_I64_HEADER : BC_SCALAR_I32_HEADER;
+    if (length < header || length - header > BC_SCALAR_SOURCE_MAX) return 0;
     memcpy(request, worker_broker->request, length);
     return length;
 }

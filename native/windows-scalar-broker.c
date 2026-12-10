@@ -317,12 +317,11 @@ uint32_t bc_scalar_broker_invoke(const uint8_t *profile, size_t profile_length,
         (wide && (profile || profile_length)) ||
         fuel > UINT32_MAX || !reply || !reply_length) return 0;
     uint8_t request[BC_SCALAR_START_MAX] = {(uint8_t)operation};
-    const size_t header = wide ? BC_SCALAR_I64_HEADER : operation == BC_SCALAR_EVAL_I32 ? 9 : 5;
-    if (wide) {
-        bc_pack_scalar_i64(request, (uint32_t)fuel, argument);
+    const size_t header = wide ? BC_SCALAR_I64_HEADER : operation == BC_SCALAR_EVAL_I32 ? BC_SCALAR_I32_HEADER : 5;
+    if (operation >= BC_SCALAR_EVAL_I32) {
+        bc_pack_scalar_eval(request, (uint8_t)operation, (uint32_t)fuel, argument);
     } else {
         put_le(request + 1, 4, fuel);
-        if (operation == BC_SCALAR_EVAL_I32) put_le(request + 5, 4, (uint32_t)argument);
     }
     memcpy(request + header, source, source_length);
     const scalar_expectation expected = {operation, source_length};

@@ -241,10 +241,10 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard flag(out,b",\"common_configured_project\":",supported.common_isolated_project)?;
     discard flag(out,b",\"configured_project_replay\":",supported.isolated_project_replay)?;
     discard flag(out,b",\"project_process_adapter\":",supported.isolated_project_adapter)?;
-    discard flag(out,b",\"eval_i64\":",routes::scalar_isolation(windows,.EvalI64))?;
-    discard flag(out,b",\"eval_i32\":",routes::scalar_isolation(windows,.EvalI32))?;
-    discard flag(out,b",\"test_i32\":",routes::scalar_isolation(windows,.TestI32))?;
-    discard flag(out,b",\"test_i64\":",routes::scalar_isolation(windows,.TestI64))?;
+    discard flag(out,b",\"eval_i64\":",routes::scalar_isolation(.EvalI64))?;
+    discard flag(out,b",\"eval_i32\":",routes::scalar_isolation(.EvalI32))?;
+    discard flag(out,b",\"test_i32\":",routes::scalar_isolation(.TestI32))?;
+    discard flag(out,b",\"test_i64\":",routes::scalar_isolation(.TestI64))?;
     let usize reason=append(out,b",\"unavailable_reason\":null")?;
     return append(out,b"}}");
 }

@@ -2109,7 +2109,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
                       'common_configured_project': True,
                       'configured_project_replay': True,
                       'project_process_adapter': True,
-                      'eval_i64': True, 'eval_i32': windows,
+                      'eval_i64': True, 'eval_i32': True,
                       'test_i32': False, 'test_i64': True,
                       'unavailable_reason': None},
     }, report
@@ -2163,7 +2163,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
     assert b'--isolation-profile configured-project' in help_text.stdout, help_text
     eval_i32_help = b'browniec eval-i32 SOURCE N [--isolated]'
-    assert (eval_i32_help in help_text.stdout) == windows, help_text
+    assert eval_i32_help in help_text.stdout, help_text
     assert b'browniec eval-i64 SOURCE N [--isolated]' in help_text.stdout, help_text
     assert b'browniec test-i32 SOURCE CASES [--fuel N]\n' in help_text.stdout, help_text
     assert b'browniec test-i64 SOURCE CASES [--fuel N] [--isolated]\n' in help_text.stdout, help_text
@@ -2257,8 +2257,8 @@ def check_route_preflight(exe, folder):
          'test-i64', f'{platform}-scalar-worker', None, 'legacy', 1, 4096),
     )
     isolated_i32 = ['eval-i32', missing, '1', '--isolated', '--json-v2']
-    if platform == 'windows':
-        cases += ((isolated_i32, 'eval-i32', 'evaluate', None, 'legacy', 1, 4096),)
+    route_i32 = 'evaluate' if platform == 'windows' else 'linux-scalar-worker'
+    cases += ((isolated_i32, 'eval-i32', route_i32, None, 'legacy', 1, 4096),)
     for args, command, route, profile, worker, files, byte_limit in cases:
         assert inspect(args) == {
             **header, 'status': 'accepted', 'command': command, 'route': route,
@@ -2319,13 +2319,8 @@ def check_route_preflight(exe, folder):
         if args[0] == 'check-session':
             invoke(exe, args, status, cwd=folder, stdin=subprocess.DEVNULL)
 
-    direct_i32 = check_json(exe, isolated_i32[:-1], 7 if platform == 'windows' else 4, version=2)
-    assert direct_i32['kind'] == ('input_io' if platform == 'windows' else 'unavailable'), direct_i32
-    if platform != 'windows':
-        assert inspect(isolated_i32, 4) == {
-            **header, 'status': 'rejected',
-            'error': {'kind': 'unavailable', 'reason': 'unavailable_on_platform', 'argument': None},
-        }
+    direct_i32 = check_json(exe, isolated_i32[:-1], 7, version=2)
+    assert direct_i32['kind'] == 'input_io', direct_i32
 
     text_failures = (
         ['eval-i64', missing, 'bad', '--unknown', '--json'],
@@ -2694,6 +2689,49 @@ def check_scalar_i64_project(exe, folder):
     print('PASS: eval-i64 project named entry, 4 x 4 KiB and 8 calls, limits and source locations')
 
 
+def check_isolated_i32(exe, folder):
+    source = folder / 'isolated-i32.brc'
+    prefix = b'module main; fn i32 evaluate(i32 x){'
+    source.write_bytes((prefix + b'return x;}').ljust(4096, b' '))
+    for value in (-(1 << 31), 0, (1 << 31) - 1):
+        args = ['eval-i32', source, value]
+        for flags in ([], ['--json'], ['--json-v2']):
+            trusted = invoke(exe, [*args, *flags], 0)
+            isolated = invoke(exe, [*args, *flags, '--isolated'], 0)
+            assert (isolated.stdout, isolated.stderr) == (trusted.stdout, trusted.stderr), isolated
+            if flags:
+                result = json.loads(isolated.stdout)['return_i32']
+                assert type(result) is int and result == value, isolated
+
+    source.write_bytes(prefix + b'return x+1;}')
+    for value, flags, kind in (((1 << 31) - 1, [], 'overflow'), (7, ['--fuel', 0], 'fuel')):
+        args = ['eval-i32', source, value, *flags, '--json-v2']
+        isolated = invoke(exe, [*args, '--isolated'], 5)
+        assert not isolated.stderr and isolated.stdout == invoke(exe, args, 5).stdout, isolated
+        error = json.loads(isolated.stdout)['error']
+        assert error['kind'] == kind, error
+        if kind == 'overflow':
+            assert error['location'] == {'kind': 'source_byte', 'offset': len(prefix + b'return x')}, error
+
+    source.write_bytes(b'module main; fn i64 evaluate(i64 x){return x;}')
+    args = ['eval-i32', source, 1, '--json-v2']
+    isolated = invoke(exe, [*args, '--isolated'], 3)
+    assert not isolated.stderr and isolated.stdout == invoke(exe, args, 3).stdout, isolated
+    assert json.loads(isolated.stdout)['error']['kind'] == 'type', isolated
+    source.write_bytes(b'module main; import host::example as api; '
+                       b'fn i32 evaluate(i32 x){return api::check(x);}')
+    denied = check_json(exe, ['eval-i32', source, 1, '--isolated'], 3, version=2)
+    assert denied == {'kind': 'syntax', 'location': {'kind': 'source_byte', 'offset': 13}}, denied
+    missing = folder / 'missing-i32.brc'
+    for invalid in (-(1 << 31) - 1, 1 << 31):
+        assert check_json(exe, ['eval-i32', missing, invalid, '--isolated'], 2, version=2)['kind'] == 'usage'
+    assert check_json(exe, ['eval-i32', missing, 1, '--isolated'], 7, version=2)['kind'] == 'input_io'
+    denied = invoke(exe, ['eval-i32', missing, 1, '--isolated', '--json-v2', '--host-replies', missing], 2)
+    assert not denied.stderr and json.loads(denied.stdout)['error']['kind'] == 'usage', denied
+    assert not invoke(exe, ['worker'], 4).stdout
+    print('PASS: isolated eval-i32 input and return bounds, text and JSON, diagnostic locations and pure entry')
+
+
 def check_isolated_i64(exe, folder):
     source = folder / 'isolated-i64.brc'
     prefix = b'module main; fn i64 evaluate(i64 x){'
@@ -2812,6 +2850,7 @@ def main():
             folder = Path(temp)
             check_common_isolation(exe, folder)
             check_isolated_replay(exe, folder)
+            check_isolated_i32(exe, folder)
             if sys.platform == 'win32':
                 check_isolated_i64(exe, folder)
         return
@@ -2917,6 +2956,7 @@ def main():
         for bits in (32, 64):
             check_scalar_batch_frames(exe, Path(temp), bits)
         check_scalar_i64_project(exe, Path(temp))
+        check_isolated_i32(exe, Path(temp))
         check_isolated_i64(exe, Path(temp))
         check_isolated_i64_batch(exe, Path(temp))
 

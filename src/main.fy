@@ -260,6 +260,9 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         }
     }else{0};
     if(explain){
+        if(eval && isolated && !windows){
+            return route_report::approve_named(windows,command_name,routes::scalar_worker_route(windows),ref request);
+        }
         return route_report::approve(windows,command_name,route,ref request);
     }
     return switch(route){
@@ -304,8 +307,7 @@ fn i32 help(bool windows){
     if(!available.isolated_source_input && available.isolation && !io::write("browniec check SOURCE --isolated [--json|--json-v2]\nbrowniec run SOURCE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated [--json|--json-v2]\nbrowniec run --project FILE --isolated [--fuel N] [--json|--json-v2]\nbrowniec check --project FILE --isolated --policy FILE --run FILE [--json|--json-v2]\nbrowniec run --project FILE --isolated --policy FILE --run FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.isolated_source_input && !io::write("browniec run SOURCE --isolated (--input FILE|--stdin) [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(available.isolated_source_input && available.isolated_project_input && !io::write("browniec run --project FILE --isolated --policy FILE --run FILE (--input FILE|--stdin) [--output FILE|--output-text FILE] (--json|--json-v2)\n").is_ok){return 7;}
-    if(routes::scalar_isolation(windows,.EvalI32) && !io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
-    if(!routes::scalar_isolation(windows,.EvalI32) && !io::write("browniec eval-i32 SOURCE N [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
+    if(!io::write("browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec eval-i64 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]\nbrowniec eval-i64 --project FILE N [--fuel N] [--json|--json-v2]\nbrowniec test-i64 SOURCE CASES [--fuel N] [--isolated]\n").is_ok){return 7;}
     if(!io::write("browniec test-i32 SOURCE CASES [--fuel N]\nbrowniec test-project PROJECT CASES --policy FILE --run FILE [--report-json-v2] [--catalog FILE --host-replies FILE]\nbrowniec catalog-hash FILE\nbrowniec catalog-diff OLD NEW --deny-new-write\nbrowniec inspect SOURCE --ir [--json]\nbrowniec inspect SOURCE --limits --json\nbrowniec inspect --capabilities --json\nbrowniec inspect --project-profiles --json\nbrowniec inspect --release --json\n").is_ok){return 7;}
     if(!io::write("browniec host-fixture CATALOG TYPED_FILE\nbrowniec test-project PROJECT CASES --cases-v2 --policy FILE --run FILE [--report-json-v2] [--catalog FILE [--host-replies FILE]]\n").is_ok){return 7;}

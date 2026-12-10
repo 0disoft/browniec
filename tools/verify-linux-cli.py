@@ -68,11 +68,11 @@ def reject_unsafe_paths(exe, folder):
         link.unlink()
 
 
-def expect_failure(code, raw, stderr, expected_code, kind):
+def expect_failure(code, raw, stderr, expected_code, kind, *, command='run', profile=PROFILE):
     assert code == expected_code and not stderr and len(raw.splitlines()) == 1, (code, raw, stderr)
     row = json.loads(raw)
     assert row == {
-        'schema': 'browniec.result/v2', 'profile': PROFILE, 'command': 'run',
+        'schema': 'browniec.result/v2', 'profile': profile, 'command': command,
         'status': 'error', 'return_i32': None,
         'error': {'kind': kind, 'location': {'kind': 'none'}},
     }, row
@@ -121,6 +121,34 @@ def worker_lifecycle(exe, folder):
             finally:
                 if parent.poll() is None:
                     parent.kill()
+
+
+def scalar_i32_lifecycle(exe, folder):
+    source = folder / 'worker-i32.brc'
+    source.write_bytes(b'module main; fn i32 evaluate(i32 x){var i32 i=0; '
+                       b'while(i<16000000){i=i+1;}return x;}')
+    command = 'eval-i32'
+    profile = 'brownie.m1-scalar/1'
+    args = [exe, command, source, '41', '--isolated', '--fuel', '16000000', '--json-v2']
+
+    for kind, exit_code in (('cancelled', 5), ('deadline', 5), ('worker_io', 7)):
+        with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as parent:
+            try:
+                worker = observe_child(parent)
+                if kind == 'cancelled':
+                    parent.send_signal(signal.SIGINT)
+                elif kind == 'deadline':
+                    # Hold the actual child through the scalar worker's wall deadline.
+                    os.kill(worker, signal.SIGSTOP)
+                else:
+                    os.kill(worker, signal.SIGKILL)
+                out, err = parent.communicate(timeout=10)
+                expect_failure(parent.returncode, out, err, exit_code, kind, command=command, profile=profile)
+                assert not Path(f'/proc/{worker}').exists(), f'Unreaped worker {worker}'
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
+    print('PASS: Linux isolated eval-i32 cancellation, deadline, worker loss and reaping')
 
 
 def isolated_input(exe, folder):
@@ -383,6 +411,8 @@ def main():
         contract.check_capabilities(exe, folder, linux_configured_isolation=args.configured_isolation)
         contract.check_scalar_i64(exe, folder)
         contract.check_scalar_i64_project(exe, folder)
+        contract.check_isolated_i32(exe, folder)
+        scalar_i32_lifecycle(exe, folder)
         contract.check_isolated_i64(exe, folder)
         contract.check_isolated_i64_batch(exe, folder)
         source = folder / 'isolated-i64.brc'

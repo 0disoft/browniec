@@ -121,13 +121,13 @@ pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
         case .ok(v):{v}
         case .err(e):{return if(explain){report::reject(windows,e.reason,e.argument)}else{fail(usage)};}
     };
-    if(selected.isolated && !routes::scalar_isolation(windows,.TestI64)){
+    if(selected.isolated && !routes::scalar_isolation(.TestI64)){
         return if(explain){report::reject(windows,.PlatformOptions,0)}else{fail(errors::absent(11,0))};
     }
     if(explain){
         var routes::Request request=routes::request();
         request.isolated=selected.isolated;
-        let ref u8[] route=if(selected.isolated){scalar_worker_route(windows)}else{b"scalar-test"};
+        let ref u8[] route=if(selected.isolated){routes::scalar_worker_route(windows)}else{b"scalar-test"};
         return report::approve_named(windows,if(wide){b"test-i64"}else{b"test-i32"},route,ref request);
     }
     let files::File file=switch(files::open(first+2,if(wide){43000}else{34000},usage.kind)){
@@ -239,11 +239,6 @@ fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
     return .ok(Evaluation{.fuel=fuel,.value=value,.isolated=isolated,.json=json,.project=project});
 }
 
-fn ref u8[] scalar_worker_route(bool windows){
-    if(windows){return b"windows-scalar-worker";}
-    return b"linux-scalar-worker";
-}
-
 @effects(console,filesystem)
 pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
     let Evaluation selected=switch(evaluation(argc,first)){
@@ -257,7 +252,7 @@ pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
         if(explain){return report::approve_scalar_project(windows);}
         return scalar_project::run(first+2,selected.value,selected.fuel,selected.json);
     }
-    if(selected.isolated && !routes::scalar_isolation(windows,.EvalI64)){
+    if(selected.isolated && !routes::scalar_isolation(.EvalI64)){
         if(explain){return report::reject(windows,.PlatformOptions,0);}
         return render::eval_i64_outcome(selected.json,0,errors::absent(11,0));
     }
@@ -265,7 +260,7 @@ pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
         var routes::Request request=routes::request();
         request.isolated=selected.isolated;
         let ref u8[] route=if(!selected.isolated){b"evaluate"}
-            else{scalar_worker_route(windows)};
+            else{routes::scalar_worker_route(windows)};
         return report::approve_named(windows,b"eval-i64",route,ref request);
     }
     return run_i64(first+1,selected.value,selected.fuel,selected.json,selected.isolated);

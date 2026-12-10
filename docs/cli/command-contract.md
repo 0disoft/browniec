@@ -15,7 +15,7 @@
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE | Execute typed host calls with explicit authority and precomputed replies | Windows and Linux AMD64, single-source host dialect, text or JSON |
 | browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE | Execute typed host calls using an explicitly registered executable | Windows, one catalog route, text or JSON |
 | browniec eval-i32 SOURCE N | Evaluate a scalar rule with one signed decimal i32 input | Implemented for `module main` sources with `fn i32 evaluate(i32 ...)` |
-| browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in an AppContainer/Job worker | Windows, signed i32 input and return |
+| browniec eval-i32 SOURCE N --isolated | Evaluate a scalar rule in a native restricted worker | Windows and Linux AMD64, signed i32 input and return |
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows and Linux AMD64, trusted source, one compile and verification per batch |
 | browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Local or opt-in isolated worker on Windows and Linux AMD64 |
 | browniec eval-i64 --project FILE N | Evaluate the named pure i64 entry in a project | Trusted local execution on Windows and Linux AMD64 |
@@ -181,9 +181,9 @@ by mode. `output` reports configured project file output and its grant
 requirement. `host` reports reply fixtures and the platform's process adapter
 availability. Linux reports process adapter support for trusted configured
 projects, and Windows also supports a single source. `isolation` shows
-support for `--isolated` and its input modes. `isolation.eval_i32` is Windows
-only, `isolation.eval_i64` is available on both platforms, and
-`isolation.test_i64` is available on both platforms. `isolation.test_i32` is false.
+support for `--isolated` and its input modes. `isolation.eval_i32`,
+`isolation.eval_i64` and `isolation.test_i64` are available on both platforms.
+`isolation.test_i32` is false.
 `isolation.unavailable_reason` is `null` on both platforms. On Linux the
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and

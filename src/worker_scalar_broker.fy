@@ -138,6 +138,7 @@ fn i32 invoke(ref u8[] profile,ref input::Source snapshot,render::Format format,
     };
     let result::Outcome outcome=profiled.outcome;
     if(operation==2){
+        if(profiled.profile!=0){return failure(format,run,evaluation,errors::absent(11,0));}
         return switch(outcome.status){
             case .Completed:{render::eval_outcome(format,false,outcome.value,errors::absent(0,0))}
             case .Failed:{render::eval_outcome(format,true,0,outcome.error)}

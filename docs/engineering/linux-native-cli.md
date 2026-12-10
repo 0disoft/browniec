@@ -1,5 +1,22 @@
 # Linux AMD64 native CLI
 
+## v0.45.0 isolated i32 rules
+
+`eval-i32 SOURCE N --isolated` uses the scalar broker already used by
+`eval-i64`. The parent snapshots up to 4096 source bytes and sends the
+signed argument and Fuel to the seccomp child. The child uses the i32
+compiler and VM. The broker waits for EOF and clean exit before returning
+the result for i32 schema, value and location validation in the CLI.
+
+On Ubuntu 26.04.1 WSL2 AMD64 (kernel `6.18.58.1-microsoft-standard-WSL2`,
+glibc 2.43), Fairy C v0.39.0 and Clang 21.1.8 built locked development and
+optimized CLIs. Both passed `tools/verify-linux-cli.py EXE
+--configured-isolation` and the v0.44.0 CLI comparison. The i32 cases cover
+signed bounds, overflow and its source offset, Fuel, host import rejection,
+SIGINT, the five-second deadline and unexpected child exit. The last three
+cases also confirm that the worker has been reaped. The standalone native
+worker gate passed with Clang `-O0` and `-O2`.
+
 ## v0.38.0 independent Linux guest
 
 The Linux AMD64 CLI and SDK archives from `aa83b265` passed on Debian

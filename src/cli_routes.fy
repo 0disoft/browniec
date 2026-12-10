@@ -11,11 +11,16 @@ pub enum Route {
 pub enum Isolation { None; ConfiguredProject; ProjectReplay; }
 pub enum ScalarRule { EvalI32; EvalI64; TestI32; TestI64; }
 
-pub fn bool scalar_isolation(bool windows,ScalarRule rule){
+pub fn bool scalar_isolation(ScalarRule rule){
     return switch(rule){
-        case .EvalI32:{windows}case .EvalI64:{true}
+        case .EvalI32:{true}case .EvalI64:{true}
         case .TestI32:{false}case .TestI64:{true}
     };
+}
+
+pub fn ref u8[] scalar_worker_route(bool windows){
+    if(windows){return b"windows-scalar-worker";}
+    return b"linux-scalar-worker";
 }
 
 pub fn ref u8[] isolation_name(Isolation profile){
@@ -100,11 +105,10 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool linux_isolated=!windows && r.isolated;
     let bool linux_configured=linux_isolated && r.project && configured(r);
     if(linux_configured && r.run && r.adapter && valid_host(r)){return .ok(.BrokeredProject);}
-    if(r.evaluate && r.isolated && !scalar_isolation(windows,.EvalI32)){return .err(.PlatformOptions);}
+    if(r.evaluate){return .ok(.Evaluate);}
     if(!windows && ((r.adapter && (!r.project || r.isolated || r.replies)) || linux_isolated &&
         (!r.run || !r.input || host ||
          (!linux_configured && (r.project || configuring || r.output))))){return .err(.PlatformOptions);}
-    if(r.evaluate){return .ok(.Evaluate);}
     if(windows && r.isolated){return select_windows_worker(r,host,configuring);}
     if(host || (!r.project && configuring)){
         if(!valid_host(r) || (!r.project && r.input)){return .err(.HostOptions);}
