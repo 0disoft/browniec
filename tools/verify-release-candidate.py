@@ -13,7 +13,8 @@ import sys
 import tomllib
 from tempfile import TemporaryDirectory
 
-from cli_package import CHECKSUMS, LEGAL_FILES, release_identity_from_files, require_digest, sha256
+from cli_package import (CHECKSUMS, LEGAL_FILES, read_archive_snapshot, read_bounded, release_identity_from_files,
+                         require_digest, sha256)
 import release_features
 
 
@@ -31,12 +32,14 @@ def source_file(commit, path):
 
 def read_snapshots(directory, names):
     snapshots = {}
-    for row in (directory / CHECKSUMS).read_text(encoding="ascii").splitlines():
+    with (directory / CHECKSUMS).open("rb") as stream:
+        manifest = read_bounded(stream, 4096, CHECKSUMS).decode("ascii")
+    for row in manifest.splitlines():
         digest, name = row.split("  ", 1)
         require_digest(digest)
         if name not in names or name in snapshots:
             raise ValueError(f"Unexpected or duplicate release member: {name}")
-        snapshot = (directory / name).read_bytes()
+        snapshot = read_archive_snapshot(directory / name)
         if sha256(snapshot) != digest:
             raise ValueError(f"Release checksum mismatch: {name}")
         snapshots[name] = snapshot

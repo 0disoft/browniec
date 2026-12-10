@@ -13,7 +13,8 @@ import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, publish_archive,
+from cli_package import (ARCHIVE_CONTENT_LIMIT, ARCHIVE_FILE_LIMIT, CHECKSUMS, LEGAL_FILES, archive_metadata,
+                         checked_release_source, checksums, publish_archive, read_archive_snapshot, read_bounded,
                          require_digest, require_identity, runtime_environment, sha256)
 import release_features
 
@@ -33,7 +34,7 @@ FILES = SDK_FILES | LEGAL_FILES | {README}
 
 
 def require_receipt(files, *, require_features=True):
-    receipt = json.loads(files[RECEIPT])
+    receipt = archive_metadata(files[RECEIPT])
     release = receipt["release"]
     require_identity(release, "linux/amd64")
     if (receipt["target"] != builder.TARGET or receipt["profile"] != "optimized" or receipt["abiRevision"] != 2
@@ -87,22 +88,29 @@ def assemble(sdk):
 
 
 def read_verified(snapshot):
-    with tarfile.open(fileobj=BytesIO(snapshot), mode="r:gz") as archive:
-        members = archive.getmembers()
-        names = FILES | {CHECKSUMS, LINK}
-        actual = {member.name for member in members}
-        if len(members) != len(actual) or actual not in (names, names - {SCALAR_HEADER}, names - {SCALAR_HEADER} - SESSION_FILES):
-            raise ValueError("Unexpected Linux SDK archive entries")
+    if len(snapshot) > ARCHIVE_FILE_LIMIT:
+        raise ValueError(f"Linux SDK archive exceeds the {ARCHIVE_FILE_LIMIT}-byte limit")
+    with GzipFile(fileobj=BytesIO(snapshot)) as compressed:
+        expanded = read_bounded(compressed, ARCHIVE_CONTENT_LIMIT, "Expanded Linux SDK archive")
+    names = FILES | {CHECKSUMS, LINK}
+    actual = set()
+    with tarfile.open(fileobj=BytesIO(expanded), mode="r:") as archive:
         files = {}
-        for member in members:
+        for member in archive:
+            if member.name not in names or member.name in actual:
+                raise ValueError("Unexpected Linux SDK archive entries")
+            actual.add(member.name)
             if member.name == LINK:
-                if not member.issym() or member.linkname != LIBRARY:
+                if not member.issym() or member.linkname != LIBRARY or member.size:
                     raise ValueError("Unexpected Linux SDK link target")
             else:
-                if member.type != tarfile.REGTYPE or member.mode != 0o644:
-                    raise ValueError(f"Unexpected Linux SDK file type or mode: {member.name}")
+                if (member.type != tarfile.REGTYPE or member.mode != 0o644
+                        or not 0 <= member.size <= len(expanded) - member.offset_data):
+                    raise ValueError(f"Unexpected Linux SDK file type, mode or size: {member.name}")
                 with archive.extractfile(member) as stream:
                     files[member.name] = stream.read()
+    if actual not in (names, names - {SCALAR_HEADER}, names - {SCALAR_HEADER} - SESSION_FILES):
+        raise ValueError("Unexpected Linux SDK archive entries")
     if files.pop(CHECKSUMS) != checksums(files):
         raise ValueError("Linux SDK file checksum mismatch")
     require_receipt(files)
@@ -147,7 +155,7 @@ def main():
             parser.error("--verify requires --sha256 and takes no --output")
         digest = args.sha256.lower()
         require_digest(digest)
-        snapshot = args.verify.read_bytes()
+        snapshot = read_archive_snapshot(args.verify)
         if sha256(snapshot) != digest:
             raise ValueError("Linux SDK archive differs from the expected SHA-256")
     else:

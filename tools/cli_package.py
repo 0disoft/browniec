@@ -12,11 +12,47 @@ import struct
 import subprocess
 from tempfile import TemporaryDirectory
 import tomllib
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 
 CHECKSUMS = "SHA256SUMS.txt"
 LEGAL_FILES = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
+ARCHIVE_FILE_LIMIT = 32 * 1024 * 1024
+ARCHIVE_CONTENT_LIMIT = 64 * 1024 * 1024
+ARCHIVE_METADATA_LIMIT = 64 * 1024
+
+
+def read_bounded(stream, limit, name):
+    data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError(f"{name} exceeds the {limit}-byte limit")
+    return data
+
+
+def read_archive_snapshot(path):
+    with path.open("rb") as stream:
+        return read_bounded(stream, ARCHIVE_FILE_LIMIT, path.name)
+
+
+def checked_zip_names(archive):
+    entries = archive.infolist()
+    if sum(entry.file_size for entry in entries) > ARCHIVE_CONTENT_LIMIT:
+        raise ValueError(f"Expanded ZIP exceeds the {ARCHIVE_CONTENT_LIMIT}-byte limit")
+    if any(entry.compress_type not in (ZIP_STORED, ZIP_DEFLATED) for entry in entries):
+        raise ValueError("Unexpected ZIP compression method")
+    return [entry.filename for entry in entries]
+
+
+def read_zip_member(archive, name):
+    member = archive.getinfo(name)
+    with archive.open(member) as stream:
+        return read_bounded(stream, member.file_size, name)
+
+
+def archive_metadata(data):
+    if len(data) > ARCHIVE_METADATA_LIMIT:
+        raise ValueError(f"Release archive metadata exceeds the {ARCHIVE_METADATA_LIMIT}-byte limit")
+    return json.loads(data)
 
 
 def sha256(data):

@@ -13,8 +13,9 @@ import subprocess
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, json_bytes, require_digest,
-                         require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
+from cli_package import (CHECKSUMS, LEGAL_FILES, archive_metadata, checked_release_source, checked_zip_names, checksums, json_bytes,
+                         read_archive_snapshot, read_zip_member, require_digest, require_identity, require_windows_x64,
+                         runtime_environment, sha256, write_archive)
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,22 +38,22 @@ SDK_SCHEMA = "browniec.windows-sdk-artifact/v1"
 
 def unpack_verified(archive, destination, expected_embed):
     with ZipFile(archive) as bundle:
-        members = bundle.namelist()
+        members = checked_zip_names(bundle)
         names = set(members) - {CHECKSUMS}
         modern = (CLI_FILES, CLI_FILES | EMBED_FILES, CLI_FILES | EMBED_FILES | SDK_FILES, RELEASE_FILES)
         staged = tuple(entries - {SCALAR_HEADER_PATH} for entries in modern)
         earlier = tuple(entries - {SESSION_HEADER_PATH} - SESSION_FIXTURES for entries in staged)
         if len(members) != len(names) + 1 or CHECKSUMS not in members or names not in (*modern, *staged, *earlier):
             raise ValueError("Unexpected Windows candidate ZIP entries")
-        files = {name: bundle.read(name) for name in names}
-        if checksums(files) != bundle.read(CHECKSUMS):
+        files = {name: read_zip_member(bundle, name) for name in names}
+        if checksums(files) != read_zip_member(bundle, CHECKSUMS):
             raise ValueError("Windows candidate ZIP checksum mismatch")
     require_windows_x64(files["browniec.exe"])
     embedded = names & EMBED_FILES
     if embedded:
         require_windows_x64(files["embed/brownie-preview.dll"], dll=True)
     if SDK_INFO in files:
-        info = json.loads(files[SDK_INFO])
+        info = archive_metadata(files[SDK_INFO])
         require_identity(info, "windows/amd64")
         require_digest(info["cliArchiveSha256"])
         hashes = {name: sha256(files[name]) for name in sorted(embedded | {"browniec.exe"})}
@@ -143,7 +144,7 @@ def sdk_files(profile):
 
 def release_files(cli_archive, digest, profile, embed):
     cli = import_module("package-cli")
-    snapshot = cli_archive.read_bytes()
+    snapshot = read_archive_snapshot(cli_archive)
     if sha256(snapshot) != digest:
         raise ValueError("Windows CLI archive differs from the expected SHA-256")
     files, info = cli.read_verified(snapshot, "windows", "browniec.exe")
@@ -217,14 +218,15 @@ def assemble(files, output, profile, expected_embed):
         directory = Path(temporary)
         archive = directory / "candidate.zip"
         write_archive(archive, {**files, CHECKSUMS: checksums(files)})
-        embedded = verify_candidate(archive, directory / "installed", profile, expected_embed)
-        digest = sha256(archive.read_bytes())
+        snapshot = read_archive_snapshot(archive)
+        embedded = verify_candidate(BytesIO(snapshot), directory / "installed", profile, expected_embed)
+        digest = sha256(snapshot)
         archive.rename(output)
     return digest, embedded
 
 
 def verify_existing(archive, digest, profile, expected_embed):
-    snapshot = archive.read_bytes()
+    snapshot = read_archive_snapshot(archive)
     if sha256(snapshot) != digest:
         raise ValueError("Windows candidate ZIP differs from the expected SHA-256")
     with BytesIO(snapshot) as stream, TemporaryDirectory(prefix="browniec-candidate-") as temporary:

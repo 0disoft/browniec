@@ -68,7 +68,10 @@ advance only when publication is authorized.
 
 Run this from the checkout that will drive the publication on each target OS.
 Both invocations check four archive checksums, the tagged source identity, and
-the licensing files. The host-specific checks run the extracted CLI contract
+the licensing files. Verification limits the checksum manifest to 4 KiB,
+archive metadata to 64 KiB, and each archive to 32 MiB on disk and 64 MiB
+after decompression.
+The host-specific checks run the extracted CLI contract
 and revision-2 SDK examples. Windows also builds the internal verifier fixture
 from the current checkout with the pinned compiler. Build the process adapter
 with MSVC as in Windows quick start before invoking the check.

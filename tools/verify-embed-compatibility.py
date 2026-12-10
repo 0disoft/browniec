@@ -11,6 +11,8 @@ import shutil
 import subprocess
 from tempfile import mkdtemp
 
+from cli_package import read_archive_snapshot
+
 package = import_module("package-windows")
 native = import_module("verify-runtime-store-probe")
 ROOT = Path(__file__).resolve().parents[1]
@@ -19,7 +21,7 @@ FIXTURES = ROOT / "tools/runtime-policy/reference"
 
 
 def extract(archive, digest, destination):
-    snapshot = archive.read_bytes()
+    snapshot = read_archive_snapshot(archive)
     if package.sha256(snapshot) != digest:
         raise ValueError(f"ZIP digest mismatch: {archive}")
     if not package.unpack_verified(BytesIO(snapshot), destination, {}):

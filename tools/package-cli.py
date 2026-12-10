@@ -12,8 +12,9 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, checksums, json_bytes, publish_archive, release_identity,
-                         require_identity, require_windows_x64, runtime_environment, sha256, write_archive)
+from cli_package import (CHECKSUMS, LEGAL_FILES, archive_metadata, checked_zip_names, checksums, json_bytes, publish_archive,
+                         read_archive_snapshot, read_zip_member, release_identity, require_identity, require_windows_x64,
+                         runtime_environment, sha256, write_archive)
 import release_features
 
 
@@ -83,8 +84,8 @@ def smoke(directory, exe_name):
 def read_verified(snapshot, system, exe_name):
     names = {exe_name, BUILD_INFO, *EXAMPLES}
     with ZipFile(BytesIO(snapshot)) as archive:
-        entries = archive.namelist()
-        info = json.loads(archive.read(BUILD_INFO))
+        entries = checked_zip_names(archive)
+        info = archive_metadata(read_zip_member(archive, BUILD_INFO))
         commands = [list(BUILD)]
         if info["schema"] == SCHEMA:
             names |= LEGAL_FILES
@@ -96,8 +97,8 @@ def read_verified(snapshot, system, exe_name):
             raise ValueError("Unknown CLI archive schema")
         if len(entries) != len(names) + 1 or set(entries) != names | {CHECKSUMS}:
             raise ValueError("Unexpected CLI ZIP entries")
-        files = {name: archive.read(name) for name in names}
-        if archive.read(CHECKSUMS) != checksums(files):
+        files = {name: read_zip_member(archive, name) for name in names}
+        if read_zip_member(archive, CHECKSUMS) != checksums(files):
             raise ValueError("CLI ZIP file checksum mismatch")
         if system == "linux" and archive.getinfo(exe_name).external_attr >> 16 != 0o100755:
             raise ValueError("CLI ZIP does not record the executable mode")
@@ -146,7 +147,7 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     files[BUILD_INFO] = json_bytes(info)
     candidate = directory / "candidate.zip"
     write_archive(candidate, {**files, CHECKSUMS: checksums(files)}, exe_name if system == "linux" else None)
-    return candidate.read_bytes()
+    return read_archive_snapshot(candidate)
 
 
 def main():
@@ -177,7 +178,7 @@ def main():
             snapshot = assemble(directory, compiler.resolve(strict=True), args.commit or "HEAD", system, exe_name,
                                 args.linux_cc)
         else:
-            snapshot = args.verify.read_bytes()
+            snapshot = read_archive_snapshot(args.verify)
             if sha256(snapshot) != args.sha256.lower():
                 raise ValueError("CLI ZIP differs from the expected SHA-256")
         info = verify(snapshot, directory / "installed", system, exe_name)
