@@ -39,6 +39,8 @@ def verify(exe, root, *, reuse=False, metrics=False):
     cases = project / "cases.tsv"
     data = project / "nonempty.bin"
     data.write_bytes(b"A\x00\xff")
+    full = project / "full-row.bin"
+    full.write_bytes(b"A" + bytes(range(255, -1, -1)) * 15 + b"\x00" * 255)
     empty = project / "empty.bin"
     empty.write_bytes(b"")
     args = ["test-project", manifest, cases, "--policy", policy, "--run", run]
@@ -47,7 +49,8 @@ def verify(exe, root, *, reuse=False, metrics=False):
         modes += (["--isolated", "--reuse-worker"],)
     observed = {"return_i32": 1, "error": None}
     trap = {"return_i32": None, "error": "bounds"}
-    cases.write_text(f"file:{data}\treturn\t1\t4100ff\nfile:{empty}\terror\tbounds\nstdin\treturn\t1\t4100ff\n",
+    cases.write_text(f"file:{full}\treturn\t1\t{full.read_bytes().hex()}\nfile:{empty}\terror\tbounds\n"
+                     "stdin\treturn\t1\t4100ff\n",
                      encoding="utf-8")
     success = [row(1, observed=observed), row(2, observed=trap), row(3, observed=observed),
                dict(schema=SCHEMA, passed=3)]
@@ -64,9 +67,10 @@ def verify(exe, root, *, reuse=False, metrics=False):
                                 ["--batch-metrics", "--isolated", "--report-json-v2", "--batch-metrics"]):
             assert not contract.invoke(exe, [*args, *invalid_options], 2).stdout
     legacy_schema = "browniec.test-project-report/v1"
-    legacy = read_report(exe, args, modes[1], 0, report="--report-json", stdin=data.read_bytes())
-    assert legacy == [row(i) | {"schema": legacy_schema} for i in range(1, 4)] + [
+    legacy = [row(i) | {"schema": legacy_schema} for i in range(1, 4)] + [
         dict(schema=legacy_schema, passed=3)]
+    for mode in modes[1:]:
+        assert read_report(exe, args, mode, 0, report="--report-json", stdin=data.read_bytes()) == legacy
     for flags in (["--report-json"], ["--isolated", "--report-json", "--report-json-v2"],
                   ["--report-json-v2", "--report-json-v2"]):
         invalid = contract.invoke(exe, [*args, *flags], 2)
@@ -77,6 +81,11 @@ def verify(exe, root, *, reuse=False, metrics=False):
     difference = [row(1, observed=observed), row(2, "output", 1, "output_mismatch", output_byte=1, observed=observed)]
     for mode in modes:
         assert read_report(exe, args, mode, 1) == difference
+    for mode in modes[1:]:
+        assert read_report(exe, args, mode, 1, report="--report-json") == [
+            row(1) | {"schema": legacy_schema},
+            row(2, "output", 1, "output_mismatch", output_byte=1) | {"schema": legacy_schema},
+        ]
     if metrics:
         require_metrics(exe, args, modes[1], "per_row", 1, difference, 2, 2, "output")
         require_metrics(exe, args, modes[-1], "reused", 1, difference, 1, 1, "output")
@@ -99,6 +108,11 @@ def verify(exe, root, *, reuse=False, metrics=False):
         assert result["schema"] == SCHEMA and result["row"] == (1 if mode else None), result
         assert result["stage"] == "compile" and result["error"] == "type", result
         assert result["location"]["source_index"] == 0 and result["location"]["start"] == broken_offset, result
+    legacy_compile = [read_report(exe, args, mode, 3, report="--report-json") for mode in modes[1:]]
+    assert legacy_compile == [legacy_compile[0]] * (len(modes) - 1)
+    prior, = legacy_compile[0]
+    assert prior["schema"] == legacy_schema and prior["row"] == 1 and prior["stage"] == "compile", prior
+    assert prior["error"] == "type" and prior["location"]["start"] == broken_offset, prior
     if metrics:
         for mode, mode_name in ((modes[1], "per_row"), (modes[-1], "reused")):
             baseline = read_report(exe, args, mode, 3)
@@ -147,10 +161,12 @@ def verify(exe, root, *, reuse=False, metrics=False):
             {"input": "none", "expect_return": 77},
         ]}), encoding="utf-8")
         replay_with_fallback = [*replay_args, "--host-replies", replay[-1]]
-        assert read_report(exe, replay_with_fallback, modes[-1], 0) == [
+        expected = [
             row(i, observed={"return_i32": value, "error": None})
             for i, value in enumerate((77, 88, 77), 1)
         ] + [dict(schema=SCHEMA, passed=3)]
+        for mode in modes[1:]:
+            assert read_report(exe, replay_with_fallback, mode, 0) == expected
         verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings)
     print("PASS test-project v2 report parity, observed values, source locations, authority, fail-fast and legacy modes")
 

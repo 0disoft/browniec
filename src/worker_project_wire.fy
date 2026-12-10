@@ -79,14 +79,21 @@ pub fn Result<Header,Error> header(ref u8[] wire){
 pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project project,
     ref sources::Snapshot snapshot,bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,ref u8[] payload,ref mut u8[] lengths){
     var bytes::Buffer frame=bytes::empty();
-    discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,ref mut frame)?;
+    discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,false,ref mut frame)?;
+    return .ok(frame);
+}
+
+pub fn Result<bytes::Buffer,Error> pack_reused_start(ref u8[] raw,ref manifest::Project project,
+    ref sources::Snapshot snapshot,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,ref mut u8[] lengths){
+    var bytes::Buffer frame=bytes::empty();
+    discard pack_into(raw,project,snapshot,true,fuel,policy,request,imports,imports.len==0,b"",lengths,true,ref mut frame)?;
     return .ok(frame);
 }
 
 // The parent fixes the file order to the decoded manifest rows before copying.
 fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,
     bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,
-    ref u8[] payload,ref mut u8[] lengths,ref mut bytes::Buffer wire){
+    ref u8[] payload,ref mut u8[] lengths,bool reused,ref mut bytes::Buffer wire){
     let usize count=manifest::count(project);
     if(count==0 || count>sources::file_limit() || count!=sources::count(snapshot) ||
        lengths.len!=2*count || raw.len==0 || raw.len>json::byte_limit() ||
@@ -107,8 +114,10 @@ fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref 
     le::write_le(request.len,ref mut prefix[13..17]);
     le::write_le(payload.len,ref mut prefix[17..21]);
     le::write_le(imports.len,ref mut prefix[21..25]);
-    let usize size=start+raw.len+policy.len+request.len+imports.len+2*count+sources::snapshot_bytes(snapshot)+payload.len;
+    let usize size=start+raw.len+policy.len+request.len+imports.len+2*count+sources::snapshot_bytes(snapshot)+payload.len+
+        if(reused){1}else{0};
     if(!bytes::reserve(wire,size).is_ok || !bytes::clear(wire).is_ok ||
+       (reused && !bytes::append_byte(wire,batch_version()).is_ok) ||
        !bytes::append(wire,ref prefix[..start]).is_ok || !bytes::append(wire,raw).is_ok ||
        !bytes::append(wire,policy).is_ok || !bytes::append(wire,request).is_ok ||
        !bytes::append(wire,imports).is_ok){
@@ -158,7 +167,7 @@ pub fn Result<usize,Error> pack_case(ref mut bytes::Buffer frame,ref mut BatchLa
     if(count>sources::file_limit()){return .err(.Shape);}
     let usize length_bytes=2*count;
     let usize size=pack_into(raw,project,snapshot,true,fuel,policy,request,imports,has_input,payload,
-        ref mut lengths[..length_bytes],frame)?;
+        ref mut lengths[..length_bytes],false,frame)?;
     batch.lengths=lengths;
     batch.lengths_count=length_bytes;
     batch.fixed_end=size-payload.len;

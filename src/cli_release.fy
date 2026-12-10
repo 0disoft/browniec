@@ -1,7 +1,7 @@
 module cli_release;
 
 // Mirror of fairy.toml, checked by release_identity.
-pub fn ref u8[] version(){return b"0.45.0";}
+pub fn ref u8[] version(){return b"0.46.0";}
 
 // Archive tools read these JSON literals from the selected source revision.
 pub fn ref u8[] windows_runtimes(){return b"[{\"os\":\"Windows 11 Pro\",\"build\":\"26300\",\"environment\":\"native\"}]";}

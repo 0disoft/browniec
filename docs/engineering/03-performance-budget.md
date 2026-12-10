@@ -721,3 +721,29 @@ The table uses the repeat after local builds finished. Setup p95 ranges
 overlapped. The native fixtures also check that a two-frame Program
 uses the same peak under a larger quota, that a one-frame quota still traps,
 and that allocation failure and cancellation unwind pending state.
+
+## v0.46.0 reusable project worker start frame
+
+`worker_project_wire::pack_reused_start` writes the batch tag into the
+same reserved buffer as the configured start frame. The previous path
+copied the complete start frame into a second buffer after serialization.
+For the checked-in `examples/projects/configured-output` fixture, the
+removed copy is 2,181 bytes per reused worker session. The worker still
+receives the same 2,182-byte framed request. Hosted and pure frame checks
+compare the entire request and its file-length table with the old encoding.
+
+The default remains one worker per row. Both modes now use the same JSON
+formatter for isolated compile and worker failures. The native report
+checks compare v1 and v2 reports, first failure locations, and launch and
+compile counts. They also cover 4,096-byte, empty, and short inputs in one
+batch and a host reply override followed by the fallback fixture.
+
+On Ubuntu 26.04.1 WSL2 AMD64 with Clang 21.1.8 optimized builds, the
+workflow benchmark alternated v0.45.0 and v0.46.0 over three rounds of
+20 samples per batch size. For the reused worker, the per-round p50
+range was 4.89–6.57 ms before and 5.09–6.06 ms after for one row, and
+17.12–21.29 ms before and 15.03–19.23 ms after for 16 rows. The timing
+ranges overlap. Every run checked the expected output and worker counts.
+Run `tools/bench-cli-workflows.py --exe EXE --samples 20
+--isolated-project-batches --batch-rows 1 16` on each build to repeat
+the comparison.

@@ -349,13 +349,13 @@ fn i32 isolated_case(reports::Mode report,ref mut bytes::Buffer frame,ref mut wi
         case .ok(v):{v}case .err(e):{return report_error(report,row,"worker",e);}
     };
     if(broker::compile_observed(ref reply)){stats.compiles+=1;}
-    return isolated_result(report,snapshot,data,item,row,broker::outcome(ref reply),broker::output(ref reply),stats);
+    return isolated_result(report,snapshot,data,item,row,broker::outcome(ref reply),broker::output(ref reply),ref mut stats.stage);
 }
 
 @effects(console)
 fn i32 isolated_result(reports::Mode report,ref sources::Snapshot snapshot,ref u8[] data,
-    ref cases::Case item,usize row,wire::Outcome result,ref u8[] actual_output,ref mut BatchStats stats){
-    stats.stage=stage_worker;
+    ref cases::Case item,usize row,wire::Outcome result,ref u8[] actual_output,ref mut u8 stage){
+    *stage=stage_worker;
     let errors::Error e=result.value.error;
     if(unsafe{bc_cli_cancel_requested()}!=0 || e.kind==errors::cancelled_kind()){
         return report_error(report,row,"worker",errors::absent(errors::cancelled_kind(),0));
@@ -363,23 +363,20 @@ fn i32 isolated_result(reports::Mode report,ref sources::Snapshot snapshot,ref u
     if(reports::enabled(report)){
         if(e.kind!=0 && (result.compile_failure || result.profile==0 ||
            (!reports::v2(report) && e.kind==errors::deadline_kind()))){
-            if(result.compile_failure){stats.stage=stage_compile;}
-            let ref str stage=if(result.compile_failure){"compile"}else{"worker"};
-            return reports::write(report,row,stage,render::exit_code(e.kind),render::kind(e.kind),e,result.span,.none,.none);
+            return isolated_worker_failure(report,snapshot,row,result,stage);
         }
         let Outcome actual=Outcome{.value=result.value.value,.error=e.kind};
         let Option<usize> difference=if(compare_bytes(actual,item)){
             cases::output_difference(cases::view(data,item.output),actual_output)
         }else{.none};
-        stats.stage=if(!result_matches(actual,item)){
+        *stage=if(!result_matches(actual,item)){
             if(e.kind!=0){stage_run}else{stage_result}
         }else{switch(difference){case .some(_):{stage_output}case .none:{stage_result}}};
         return report_comparison(report,item,row,actual,e,result.span,difference);
     }
     if(e.kind==errors::deadline_kind()){return case_failure(row,e);}
     if(e.kind!=0 && result.profile==0){
-        if(!row_prefix(row)){return 7;}
-        return render::project_failure(.Text,true,e,snapshot,result.span,result.profile);
+        return isolated_worker_failure(report,snapshot,row,result,stage);
     }
     let i32 code=compare_result(Outcome{.value=result.value.value,.error=e.kind},item,row);
     if(code!=0){
@@ -389,6 +386,19 @@ fn i32 isolated_result(reports::Mode report,ref sources::Snapshot snapshot,ref u
     }
     if(e.kind!=0 || !item.check_output){return 0;}
     return compare_output(cases::view(data,item.output),actual_output,row);
+}
+
+@effects(console)
+fn i32 isolated_worker_failure(reports::Mode report,ref sources::Snapshot snapshot,usize row,
+    wire::Outcome result,ref mut u8 stage){
+    let errors::Error error=result.value.error;
+    if(result.compile_failure){*stage=stage_compile;}
+    if(reports::enabled(report)){
+        return reports::write(report,row,if(result.compile_failure){"compile"}else{"worker"},
+            render::exit_code(error.kind),render::kind(error.kind),error,result.span,.none,.none);
+    }
+    if(!row_prefix(row)){return 7;}
+    return render::project_failure(.Text,true,error,snapshot,result.span,result.profile);
 }
 
 struct BatchProgress {
@@ -431,10 +441,10 @@ fn usize batch_exchange(ref mut BatchProgress step,ref mut vec::Vec<replies::Rep
         };
         if(frame.outcome.compile_failure){return 0;}
         let usize row=step.row;
-        var BatchStats stats=batch_stats();
+        var u8 stage=step.stage;
         let i32 code=isolated_result(step.report,snapshot,data,vec::at<cases::Case>(rows,row-1),row,
-            frame.outcome,raw[4+frame.output_start..],ref mut stats);
-        step.stage=stats.stage;
+            frame.outcome,raw[4+frame.output_start..],ref mut stage);
+        step.stage=stage;
         step.code=code;
     }
     var usize available=capacity;
@@ -495,16 +505,13 @@ fn i32 reused_rows(reports::Mode report,broker::Selection selected,ref u8[] work
     let usize count=vec::len<cases::Case>(rows);
     let usize bound_count=2*sources::count(snapshot);
     var u8[32] bounds=[0;32];
-    let bytes::Buffer start=switch(wire::pack(raw,project,snapshot,true,selected.fuel,policy,run_bytes,imports,
-        imports.len==0,b"",ref mut bounds[..bound_count])){
+    let bytes::Buffer frame=switch(wire::pack_reused_start(raw,project,snapshot,selected.fuel,policy,run_bytes,imports,
+        ref mut bounds[..bound_count])){
         case .ok(v):{v}case .err(_):{return report_error(report,0,"prepare",errors::absent(15,0));}
     };
-    var bytes::Buffer frame=bytes::empty();
-    let u8[1] version=[wire::batch_version()];
     let usize capacity=wire::reply_capacity(selected.output,wire::batch_payload_limit());
     var bytes::Buffer result=bytes::empty();
-    if(!bytes::append(ref mut frame,ref version).is_ok || !bytes::append(ref mut frame,bytes::view(ref start)).is_ok ||
-        !bytes::resize_zeroed(ref mut result,capacity).is_ok){
+    if(!bytes::resize_zeroed(ref mut result,capacity).is_ok){
         return report_error(report,0,"prepare",errors::absent(15,0));
     }
     var BatchProgress step=BatchProgress{.report=report,.selected=selected,.digest=digest,.bounds=bounds,
@@ -540,15 +547,7 @@ fn i32 reused_rows(reports::Mode report,broker::Selection selected,ref u8[] work
         };
         if(failure.compile_observed){stats.compiles+=1;}
         if(failure.outcome.value.error.kind!=0){
-            if(failure.outcome.compile_failure){stats.stage=stage_compile;}
-            let bool text_result=!reports::enabled(report);
-            let errors::Error problem=failure.outcome.value.error;
-            if(text_result){
-                if(!row_prefix(1)){return 7;}
-                return render::project_failure(.Text,true,problem,snapshot,failure.outcome.span,failure.outcome.profile);
-            }
-            return reports::write(report,1,if(failure.outcome.compile_failure){"compile"}else{"worker"},
-                render::exit_code(problem.kind),render::kind(problem.kind),problem,failure.outcome.span,.none,.none);
+            return isolated_worker_failure(report,snapshot,1,failure.outcome,ref mut stats.stage);
         }
     }
     if(!step.stopped || step.row!=count || end.len!=1 || end[0]!=wire::batch_version()){

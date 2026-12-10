@@ -31,6 +31,16 @@ fn void compare_frames(bool hosted){
         assert(bytes::equal(bytes::view(ref frame),bytes::view(ref expected)));
         row+=1;
     }
+    var u8[2] reused_lengths=[0;2];
+    let bytes::Buffer reused=switch(wire::pack_reused_start(raw,ref project,ref snapshot,256,policy,run,catalog,
+        ref mut reused_lengths[..])){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var u8[2] start_lengths=[0;2];
+    let bytes::Buffer start=switch(wire::pack(raw,ref project,ref snapshot,true,256,policy,run,catalog,!hosted,b"",
+        ref mut start_lengths[..])){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    let ref u8[] framed=bytes::view(ref reused);
+    assert(framed[0]==wire::batch_version());
+    assert(bytes::equal(framed[1..],bytes::view(ref start)));
+    assert(bytes::equal(ref reused_lengths[..],ref start_lengths[..]));
 }
 
 @test fn void case_payload_changes_preserve_the_exact_configured_and_host_frames(){
