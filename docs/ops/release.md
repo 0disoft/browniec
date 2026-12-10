@@ -195,17 +195,26 @@ and keep the platform, candidate hash, fixture hashes, sample count and p95
 from the JSON output alongside the candidate's checksums.
 
 ```powershell
-python -B tools/bench-cli-workflows.py --exe PATH/browniec.exe --configured-isolated --windows-rss
+python -B tools/bench-cli-workflows.py --exe PATH/browniec.exe --configured-isolated --host-replay --windows-rss
+python -B tools/bench-cli-workflows.py --exe PATH/browniec.exe --isolated-project-batches --batch-rows 1 16 --windows-rss
 ```
 
 ```sh
-python3 -B tools/bench-cli-workflows.py --exe PATH/browniec --configured-isolated --linux-rss
+python3 -B tools/bench-cli-workflows.py --exe PATH/browniec --configured-isolated --host-replay --linux-rss
+python3 -B tools/bench-cli-workflows.py --exe PATH/browniec --isolated-project-batches --batch-rows 1 16 --linux-rss
 ```
 
-The benchmark checks each workflow's result, including the returned bytes
-from the configured worker. Windows memory samples cover the CLI parent's
-peak working set. Linux uses GNU time's maximum RSS. These counters describe
-process peaks and use samples taken separately from the latency runs.
+The benchmark checks each result, including the configured worker's output
+bytes and the host replay's returned value. The host project check measures
+end-to-end preparation. Host fixture execution and isolated replay also include
+parent startup, source admission, compilation, and result validation. To time
+compile, Instance preparation, and execution separately, use the C ABI phase
+probe. [Workload baseline and phase probe](../evidence/v0.44.0-workflow-baseline.md)
+
+The batch benchmark checks every row and the worker and compile counts. Use
+the same case sizes and sample count when comparing two candidates. Windows
+memory samples cover the CLI parent's peak working set. Linux uses GNU time's
+maximum RSS. These process peaks are sampled separately from latency.
 
 ## Local source publication scope
 

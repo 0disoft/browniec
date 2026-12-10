@@ -19,6 +19,7 @@ import packet_ledger as ledger
 
 ROOT = Path(__file__).resolve().parents[1]
 SHIPPING = import_module("bench-cli-test-i32")
+CONTRACT = import_module("check-cli-contract")
 
 
 def summary(timings):
@@ -55,7 +56,26 @@ def windows_memory_sample(argv, directory, env, payload, *, timeout=ledger.TIMEO
         return subprocess.CompletedProcess(argv, process.returncode, stdout, stderr), counters.peak_working_set
 
 
-def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, configured_isolated):
+def cli_sample(argv, directory, env, payload=None, *, memory=False, windows_rss=False,
+               timeout=ledger.TIMEOUT_SECONDS):
+    if memory and windows_rss:
+        return windows_memory_sample(argv, directory, env, payload, timeout=timeout)
+    rss = directory / "rss.txt"
+    prefix = ("/usr/bin/time", "-q", "-f", "%M", "-o", rss, "--") if memory else ()
+    started = perf_counter_ns()
+    result = subprocess.run([*prefix, *argv], cwd=directory, env=env, input=payload,
+                            stdin=subprocess.DEVNULL if payload is None else None,
+                            capture_output=True, timeout=timeout)
+    elapsed = perf_counter_ns() - started
+    return result, int(rss.read_text(encoding="ascii")) * 1024 if memory else elapsed
+
+
+def fixture_hashes(directory):
+    return {path.name: sha256(path.read_bytes()) for path in sorted(directory.iterdir()) if path.is_file()}
+
+
+def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, configured_isolated,
+            host_replay):
     source = directory / "packet-ledger.brc"
     source.write_bytes((ROOT / "examples/packet-ledger.brc").read_bytes())
     data = ledger.packet([(i, 1 + i % 5, 50 * i) for i in range(1, 65)])
@@ -65,6 +85,9 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
     chunks = (data[:2], data[2:4], data[4:8], data[8:-1], data[-1:])
     policy, csv, cases = SHIPPING.shipping_cases(directory)
     env = runtime_environment(directory)
+    if sys.platform == "win32" and (configured_isolated or host_replay):
+        # AppContainer resolves the current user's profile directories.
+        env.update({name: os.environ[name] for name in ("LOCALAPPDATA", "USERPROFILE")})
 
     version = [exe, "--version"]
     check = [exe, "check", source.name, "--entry-input", "--json-v2"]
@@ -75,9 +98,6 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
     batch_message = f"test-i32: {len(cases)} cases passed\n".encode("ascii")
     isolated = None
     if configured_isolated:
-        if sys.platform == "win32":
-            # AppContainer resolves the current user's profile directories.
-            env.update({name: os.environ[name] for name in ("LOCALAPPDATA", "USERPROFILE")})
         project = directory / "configured"
         shutil.copytree(ROOT / "examples/projects/configured-output", project)
         input_data = b"A\x00"
@@ -85,16 +105,7 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
                     "--run", project / "run.json", "--isolation-profile", "configured-project", "--stdin", "--json-v2"]
 
     def invoke(argv, payload=None, *, memory=False):
-        if memory and windows_rss:
-            return windows_memory_sample(argv, directory, env, payload)
-        rss = directory / "rss.txt"
-        wrapper = ("/usr/bin/time", "-f", "%M", "-o", rss, "--") if memory else ()
-        start = perf_counter_ns()
-        result = subprocess.run([*wrapper, *argv], cwd=directory, env=env, input=payload,
-                                stdin=subprocess.DEVNULL if payload is None else None,
-                                capture_output=True, timeout=ledger.TIMEOUT_SECONDS)
-        elapsed = perf_counter_ns() - start
-        return result, int(rss.read_text(encoding="ascii")) * 1024 if memory else elapsed
+        return cli_sample(argv, directory, env, payload, memory=memory, windows_rss=windows_rss)
 
     def version_sample():
         result, elapsed = invoke(version)
@@ -132,6 +143,19 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
             raise ValueError(f"Unexpected configured isolation result: {result}")
         return sample
 
+    def host_sample(arguments, *, memory=False):
+        result, sample = cli_sample([exe, *arguments, "--json-v2"], directory, env, memory=memory,
+                                    windows_rss=windows_rss, timeout=20)
+        checking = arguments[0] == "check"
+        profile = "brownie.m2-reference/1" if "--isolation-profile" in arguments else "brownie.m1-scalar/1"
+        expected = {"schema": "browniec.result/v2", "profile": profile,
+                    "command": arguments[0], "status": "checked" if checking else "completed",
+                    "return_i32": None if checking else 77, "error": None}
+        if (result.returncode or result.stderr or result.stdout.count(b"\n") != 1
+                or json.loads(result.stdout) != expected):
+            raise ValueError(f"Unexpected host replay result: {result}")
+        return sample
+
     first_version = version_sample()
     probes = {
         "cli_version": version_sample,
@@ -146,6 +170,17 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
         probes["ledger_isolated_stdin"] = lambda: ledger_sample([*stdin, "--isolated"], expected, data)
     if isolated:
         probes["configured_isolated_stdin"] = isolated_sample
+    host_probes = {}
+    if host_replay:
+        host_dir = directory / "host-replay"
+        host_check, host_run = CONTRACT.make_host_project(host_dir, bounded_transport=True)
+        host_policy = host_check[host_check.index("--policy") + 1]
+        ceiling = json.loads(host_policy.read_bytes())
+        ceiling["worker"].update(startup_ms=8000, io_idle_ms=3000, session_ms=15000, shutdown_grace_ms=1000)
+        host_policy.write_text(json.dumps(ceiling), encoding="utf-8")
+        host_probes = {"host_project_check": host_check, "host_project_fixture": host_run,
+                       "host_project_isolated_replay": [*host_run, "--isolation-profile", "configured-project-replay"]}
+        probes.update({name: (lambda argv=argv: host_sample(argv)) for name, argv in host_probes.items()})
     timings = {name: [] for name in probes}
     for _ in range(samples):
         for name, probe in probes.items():
@@ -162,8 +197,12 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
     if isolated:
         result["configuredIsolation"] = {
             "fixtureSha256": sha256(input_data), "expectedI32": 77, "expectedOutputB64": "QQA=",
-            "files": {p.name: sha256(p.read_bytes()) for p in sorted(project.iterdir()) if p.is_file()},
+            "files": fixture_hashes(project),
         }
+    if host_probes:
+        fixture = json.loads(host_run[-1].read_bytes())
+        result["hostReplay"] = {"catalogSha256": fixture["catalog_sha256"], "expectedI32": 77,
+                                "hostCalls": len(fixture["replies"]), "files": fixture_hashes(host_dir)}
     if linux_rss or windows_rss:
         memory = {
             "ledger_check": ledger_sample(check, None, memory=True),
@@ -172,11 +211,12 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
         }
         if isolated:
             memory["configured_isolated_stdin"] = isolated_sample(memory=True)
+        memory.update({name: host_sample(argv, memory=True) for name, argv in host_probes.items()})
         result["linuxPeakRssBytes" if linux_rss else "windowsParentPeakWorkingSetBytes"] = memory
     return result
 
 
-def measure_project_batches(exe, directory, samples, linux_rss, windows_rss):
+def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row_counts):
     project = directory / "project-batches"
     shutil.copytree(ROOT / "examples/projects/configured-output", project)
     case_file = project / "cases.tsv"
@@ -191,43 +231,43 @@ def measure_project_batches(exe, directory, samples, linux_rss, windows_rss):
     policy_file.write_text(json.dumps(policy), encoding="utf-8")
     common = [exe, "test-project", project / "project.json", case_file, "--policy", policy_file,
               "--run", project / "run.json", "--isolated", "--report-json-v2", "--batch-metrics"]
-    result = {"samplesPerWorkflow": samples, "rows": {}}
+    result = {"samplesPerWorkflow": samples, "rows": {}, "fixture": {
+        "files": fixture_hashes(project), "expectedI32": 77, "expectedOutputHex": "4100",
+    }}
 
-    def sample(argv, count, *, memory=False):
-        memory_file = directory / "project-rss.txt"
-        if memory and windows_rss:
-            process, amount = windows_memory_sample(argv, directory, env, None, timeout=60)
-        else:
-            prefix = ["/usr/bin/time", "-f", "%M", "-o", memory_file, "--"] if memory else []
-            started = perf_counter_ns()
-            process = subprocess.run([*prefix, *argv], cwd=directory, env=env, stdin=subprocess.DEVNULL,
-                                     capture_output=True, timeout=60)
-            duration = perf_counter_ns() - started
-            amount = int(memory_file.read_text(encoding="ascii")) * 1024 if memory else duration
-        if process.returncode:
+    def sample(argv, count, mode, launches, *, memory=False):
+        process, amount = cli_sample(argv, project, env, memory=memory, windows_rss=windows_rss, timeout=60)
+        if process.returncode or not process.stdout.endswith(b"\n") or not process.stderr.endswith(b"\n"):
             raise ValueError(f"Project batch failed: {process}")
         records = [json.loads(line) for line in process.stdout.splitlines()]
         metrics = json.loads(process.stderr)
-        if ([record["observed"] for record in records[:-1]] != [{"return_i32": 77, "error": None}] * count
-                or records[-1]["passed"] != count or metrics["failure_stage"] is not None):
+        schema = "browniec.test-project-report/v2"
+        expected = [{"schema": schema, "row": row, "stage": "pass", "exit_code": 0,
+                     "error": None, "location": None, "observed": {"return_i32": 77, "error": None}}
+                    for row in range(1, count + 1)]
+        expected.append({"schema": schema, "passed": count})
+        expected_metrics = {"schema": "browniec.test-project-batch-metrics/v1", "mode": mode,
+                            "worker_starts": launches, "compiles_observed": launches, "failure_stage": None}
+        if records != expected or metrics != expected_metrics:
             raise ValueError(f"Unexpected project batch output: {process}")
-        return amount, metrics
+        return amount
 
-    for count in (1, 16, 64):
-        case_file.write_text(f"file:{payload}\treturn\t77\t4100\n" * count, encoding="utf-8")
+    for count in row_counts:
+        case_bytes = b"file:row.bin\treturn\t77\t4100\n" * count
+        case_file.write_bytes(case_bytes)
         modes = (("perRow", common, count), ("reused", [*common, "--reuse-worker"], 1))
         clocks = {mode: [] for mode, _, _ in modes}
         for _ in range(samples):
             for mode, argv, launches in modes:
-                duration, metrics = sample(argv, count)
-                assert metrics["worker_starts"] == launches and metrics["compiles_observed"] == launches, metrics
-                clocks[mode].append(duration)
+                clocks[mode].append(sample(argv, count, "per_row" if mode == "perRow" else mode, launches))
         entry = {mode: {"elapsed": summary(clocks[mode]), "workerStarts": starts, "compilesObserved": starts}
                  for mode, _, starts in modes}
+        entry["casesSha256"] = sha256(case_bytes)
         if linux_rss or windows_rss:
             key = "linuxPeakRssBytes" if linux_rss else "windowsParentPeakWorkingSetBytes"
-            for mode, argv, _ in modes:
-                entry[mode][key] = max(sample(argv, count, memory=True)[0] for _ in range(3))
+            for mode, argv, launches in modes:
+                metric_mode = "per_row" if mode == "perRow" else mode
+                entry[mode][key] = max(sample(argv, count, metric_mode, launches, memory=True) for _ in range(3))
         result["rows"][str(count)] = entry
     return result
 
@@ -240,8 +280,10 @@ def main():
     parser.add_argument("--linux-isolated", action="store_true", help="also measure the Linux isolated worker")
     parser.add_argument("--windows-rss", action="store_true", help="sample the CLI parent's peak working set")
     parser.add_argument("--configured-isolated", action="store_true", help="measure the common configured worker route")
+    parser.add_argument("--host-replay", action="store_true", help="measure host project check, fixture run and worker replay")
     parser.add_argument("--isolated-project-batches", action="store_true",
                         help="compare per-row and reused workers on project batches of 1, 16 and 64 rows")
+    parser.add_argument("--batch-rows", type=int, nargs="+", help="select project batch sizes, from 1 to 64 rows")
     args = parser.parse_args()
     if not 20 <= args.samples <= 1000:
         parser.error("use 20–1,000 samples per workflow")
@@ -251,6 +293,12 @@ def main():
         parser.error("--linux-isolated requires Linux")
     if args.windows_rss and sys.platform != "win32":
         parser.error("--windows-rss requires Windows")
+    if args.batch_rows is not None and (not args.isolated_project_batches
+                                        or not all(1 <= count <= 64 for count in args.batch_rows)
+                                        or len(set(args.batch_rows)) != len(args.batch_rows)):
+        parser.error("--batch-rows requires --isolated-project-batches and distinct sizes from 1 to 64")
+    if args.host_replay and args.isolated_project_batches:
+        parser.error("--host-replay measures single runs and cannot be combined with --isolated-project-batches")
 
     exe = args.exe.resolve(strict=True)
     digest = sha256(exe.read_bytes())
@@ -260,10 +308,11 @@ def main():
         raise ValueError("Executable does not match its BUILD-INFO.json")
     with TemporaryDirectory(prefix="browniec-workflow-bench-") as work:
         if args.isolated_project_batches:
-            result = measure_project_batches(exe, Path(work), args.samples, args.linux_rss, args.windows_rss)
+            result = measure_project_batches(exe, Path(work), args.samples, args.linux_rss, args.windows_rss,
+                                             args.batch_rows or (1, 16, 64))
         else:
             result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated,
-                             args.windows_rss, args.configured_isolated)
+                             args.windows_rss, args.configured_isolated, args.host_replay)
     print(json.dumps({"schema": "browniec.workflow-benchmark/v1", "artifact": info,
                       "executableSha256": digest, "platform": platform.platform(), **result}, indent=2))
 
