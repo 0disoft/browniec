@@ -9,11 +9,12 @@ import os
 from pathlib import Path
 import platform
 import struct
+import subprocess
 import tarfile
 from tempfile import TemporaryDirectory
 
 from cli_package import (CHECKSUMS, LEGAL_FILES, checked_release_source, checksums, publish_archive,
-                         require_digest, require_identity, sha256)
+                         require_digest, require_identity, runtime_environment, sha256)
 
 
 builder = import_module("build-linux-c-sdk")
@@ -105,6 +106,15 @@ def extract(snapshot, installed):
     (installed / LINK).symlink_to(LIBRARY)
 
 
+def verify_runtime_host(host, sdk):
+    environment = runtime_environment(sdk) | {"LD_LIBRARY_PATH": str(sdk)}
+    for mode, expected in (("bytes", b"PASS bytes: 77 (41 00)\n"), ("host", b"PASS host: 77\n")):
+        result = subprocess.run([host, mode], cwd=sdk, env=environment, capture_output=True, timeout=30)
+        if (result.returncode, result.stdout, result.stderr) != (0, expected, b""):
+            raise ValueError(f"Packaged SDK runtime example failed ({mode}): {result}")
+        print(expected.decode("ascii"), end="")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -112,10 +122,14 @@ def main():
     mode.add_argument("--verify", type=Path, metavar="TAR.GZ")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--sha256")
-    parser.add_argument("--cc", default=os.environ.get("CC", "cc"), help="C compiler for extracted SDK smoke tests")
+    parser.add_argument("--cc", help="C compiler for extracted SDK smoke tests (defaults to CC or cc)")
+    parser.add_argument("--runtime-host", type=Path, metavar="EXE",
+                        help="verify the installed archive with a prelinked sdk-host example and no compiler")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         parser.error("Linux AMD64 is required")
+    if args.runtime_host and (not args.verify or args.cc):
+        parser.error("--runtime-host requires --verify and cannot be combined with --cc")
     if args.verify:
         if args.output or not args.sha256:
             parser.error("--verify requires --sha256 and takes no --output")
@@ -133,7 +147,11 @@ def main():
         work = Path(temporary)
         installed = work / "sdk"
         extract(snapshot, installed)
-        builder.verify_sdk(args.cc, work, installed)
+        if args.runtime_host:
+            verify_runtime_host(args.runtime_host.resolve(strict=True), installed)
+        else:
+            compiler = args.cc if args.cc is not None else os.environ.get("CC", "cc")
+            builder.verify_sdk(compiler, work, installed)
     destination = args.verify or args.output
     if args.sdk:
         destination.parent.mkdir(parents=True, exist_ok=True)
