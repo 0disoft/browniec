@@ -1,8 +1,8 @@
 #include "clock.inc"
 #include <stdbool.h>
 #include <stdlib.h>
-#ifdef BC_SDK_COMPILE_METRICS
 #include <string.h>
+#ifdef BC_SDK_COMPILE_METRICS
 void bc_sdk_compile_memory(size_t bytes,int clear);
 static void bc_bridge_measure_copy(void *destination,const void *source,size_t count){
     bc_sdk_compile_memory(count,0);
@@ -18,6 +18,77 @@ static void bc_bridge_measure_clear(void *destination,int value,size_t count){
 #ifdef __linux__
 #include <unistd.h>
 #endif
+
+#ifdef BC_SCALAR_WORK_PROBE
+#include "output_run_probe.h"
+#ifdef _WIN32
+static __declspec(thread) bc_output_work_probe *output_work;
+#else
+static _Thread_local bc_output_work_probe *output_work;
+#endif
+
+void bc_output_work_observe(bc_output_work_probe *work){output_work=work;}
+
+typedef struct output_work_sample {
+ size_t dispatches, metadata, copied;
+ uint32_t phase;
+} output_work_sample;
+
+static output_work_sample sample_pending(const bc_pending_machine *owner){
+ const __typeof__(((bc_pending_machine *)0)->f_7) *meta=&owner->f_7;
+ /* Machine.meta.stats.dispatched, cursor.metadata.total, cursor.output.total,
+    and lifecycle.phase. Read counters while the machine remains owned here. */
+ return (output_work_sample){meta->f_1.f_2,meta->f_0.f_6.f_0,
+                            meta->f_0.f_2.f_6,(uint32_t)meta->f_6.f_3};
+}
+
+static void record_pending(const bc_pending_machine *owner,output_work_sample before){
+ const output_work_sample after=sample_pending(owner);
+ output_work->dispatches+=after.dispatches-before.dispatches;
+ output_work->metadata+=after.metadata-before.metadata;
+ output_work->copied+=after.copied-before.copied;
+ output_work->after=after.phase;
+}
+#endif
+
+/* Called with the corresponding typed Vec locked by the Engine owner.
+ * Same-type initialized rows exchange positions. Vec length, provenance,
+ * and the destructor for each resource stay with the typed caller. */
+static bool swap_owner_rows(void *data,size_t capacity,size_t count,size_t stride,
+                            void *temporary,size_t width,size_t index){
+ if(!data || !width || stride!=width || count>capacity/width || index>=count)return false;
+ if(index==count-1)return true;
+#ifdef BC_SCALAR_WORK_PROBE
+ if(output_work){++output_work->owner_swaps;output_work->moved_bytes+=3*width;}
+#endif
+ unsigned char *head=(unsigned char *)data+index*width;
+ unsigned char *tail=(unsigned char *)data+(count-1)*width;
+ memcpy(temporary,head,width);
+ memcpy(head,tail,width);
+ memcpy(tail,temporary,width);
+ return true;
+}
+
+uint32_t bc_runtime_engine_swap_owner_tail(void *rows,uint32_t kind,uintptr_t index){
+ switch(kind){
+ case 0:{
+  bc_engine_outputs *v=rows;
+  bc_engine_output temporary;
+  return swap_owner_rows(v->f_0,v->f_1,v->f_3,v->f_4,&temporary,sizeof(temporary),index)?0:1;
+ }
+ case 1:{
+  __typeof__(((bc_engine *)0)->f_4) *v=rows;
+  bc_engine_bound_input temporary;
+  return swap_owner_rows(v->f_0,v->f_1,v->f_3,v->f_4,&temporary,sizeof(temporary),index)?0:1;
+ }
+ case 2:{
+  __typeof__(((bc_engine *)0)->f_1) *v=rows;
+  bc_engine_program temporary;
+  return swap_owner_rows(v->f_0,v->f_1,v->f_3,v->f_4,&temporary,sizeof(temporary),index)?0:1;
+ }
+ default:return 1;
+ }
+}
 
 typedef struct bc_engine_ticket { bc_abi_thread_identity owner; uintptr_t epoch; } bc_engine_ticket;
 uint32_t bc_runtime_engine_bind(void *raw){
@@ -666,8 +737,7 @@ uint32_t bc_runtime_pending_reserve_machine(void *raw){
  /* Leave length zero. Only the typed push can initialize and publish the Machine. */
  return reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
 }
-uint32_t bc_runtime_pending_advance(void *raw,const void *program,const void *input,uint32_t operation,uintptr_t quantum,uint32_t has_calls){
- bc_pending_machine *owner=raw;
+static uint32_t advance_pending_machine(bc_pending_machine *owner,const void *program,const void *input,uint32_t operation,uintptr_t quantum,uint32_t has_calls){
  if(operation==1 && owner->f_7.f_6.f_3<=2)
   return B34(program,input,&owner->f_7,&owner->f_0,&owner->f_1,&owner->f_2,&owner->f_3,&owner->f_4,&owner->f_5,&owner->f_6,quantum);
  bc_pending_core *c=owner->f_0.f_0;
@@ -688,9 +758,41 @@ uint32_t bc_runtime_pending_advance(void *raw,const void *program,const void *in
   (fy_mut_i64_slice){registers,register_count},&c->f_2,copy_plan,
   &owner->f_1,&owner->f_2,&owner->f_3,&owner->f_4,&owner->f_5,&owner->f_6,operation,quantum);
 }
-uint32_t bc_runtime_pending_maintenance(void *raw,uint32_t operation,void *outgoing){
- bc_pending_machine *owner=raw;bc_pending_core *c=owner->f_0.f_0;
+uint32_t bc_runtime_pending_advance(void *raw,const void *program,const void *input,uint32_t operation,uintptr_t quantum,uint32_t has_calls){
+ bc_pending_machine *owner=raw;
+#ifdef BC_SCALAR_WORK_PROBE
+ if(output_work){
+  const output_work_sample before=sample_pending(owner);
+  if(!output_work->advances && !output_work->cancels && !output_work->expires)output_work->before=before.phase;
+  ++output_work->advances;
+  const uint32_t status=advance_pending_machine(owner,program,input,operation,quantum,has_calls);
+  record_pending(owner,before);
+  return status;
+ }
+#endif
+ return advance_pending_machine(owner,program,input,operation,quantum,has_calls);
+}
+
+static uint32_t maintain_pending_machine(bc_pending_machine *owner,uint32_t operation,void *outgoing){
+ bc_pending_core *c=owner->f_0.f_0;
  return B27(&owner->f_7,&c->f_1,&owner->f_1,&owner->f_4,&owner->f_6,outgoing,operation,&c->f_2.f_1);
+}
+
+uint32_t bc_runtime_pending_maintenance(void *raw,uint32_t operation,void *outgoing){
+ bc_pending_machine *owner=raw;
+#ifdef BC_SCALAR_WORK_PROBE
+ if(output_work){
+  const output_work_sample before=sample_pending(owner);
+  if(!output_work->advances && !output_work->cancels && !output_work->expires && !output_work->seals)output_work->before=before.phase;
+  if(operation==0)++output_work->cancels;
+  if(operation==1)++output_work->seals;
+  if(operation==2)++output_work->expires;
+  const uint32_t status=maintain_pending_machine(owner,operation,outgoing);
+  record_pending(owner,before);
+  return status;
+ }
+#endif
+ return maintain_pending_machine(owner,operation,outgoing);
 }
 
 uint32_t bc_runtime_pending_initialize(void *raw,const void *state,uint32_t has_calls){

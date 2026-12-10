@@ -3588,7 +3588,7 @@ fn u32 drive_host(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instan
     target.event=next.event;
     if(terminal){
         if(next.scalar.phase!=3 || !target.output_allowed){
-            remove_output(outputs,scratch,id);
+            remove_output(outputs,id);
             target.output_owned=false;
         }
         release_payload(m,before.output_bytes-retained);
@@ -3643,13 +3643,20 @@ fn void output_to_scratch(ref mut vec::Vec<Output> v,ref mut vec::Vec<Output> sc
 fn void restore_output(ref mut vec::Vec<Output> v,ref mut vec::Vec<Output> scratch){
     while(vec::len<Output>(scratch)>0){let Output run=pop_output(scratch);assert(vec::push<Output>(v,run).is_ok);}
 }
-fn void remove_output(ref mut vec::Vec<Output> v,ref mut vec::Vec<Output> scratch,usize id){
+// These tables are keyed by stable handles. Move only the tail into the
+// vacancy and let the typed pop run the displaced owner's destructor.
+@link_name("bc_runtime_engine_swap_owner_tail")
+unsafe extern C fn u32 swap_owner_tail_raw(ptr mut void rows,u32 kind,usize index);
+
+fn void remove_output(ref mut vec::Vec<Output> v,usize id){
     let usize i=switch(output_index(v,id)){case .ok(value):{value}case .err(_):{return;}};
-    remove_output_at(v,scratch,i);
+    remove_output_at(v,i);
 }
-fn void remove_output_at(ref mut vec::Vec<Output> v,ref mut vec::Vec<Output> scratch,usize i){
-    output_to_scratch(v,scratch,i);{let Output disposed=pop_output(v);}restore_output(v,scratch);
+fn void remove_output_at(ref mut vec::Vec<Output> v,usize i){
+    assert(unsafe{swap_owner_tail_raw(v as ptr mut void,0,i)}==0);
+    let Output disposed=pop_output(v);
 }
+
 struct OutputTake { usize instance; usize owner; live::Plan refund; }
 fn Result<OutputTake,u32> plan_output_take(ref mut Meta m,ref vec::Vec<Instance> instances,
     ref vec::Vec<Output> outputs,usize id,usize transport){
@@ -3750,19 +3757,15 @@ fn u32 input_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut v
 fn BoundInput pop_bound(ref mut vec::Vec<BoundInput> v){return switch(vec::pop<BoundInput>(v)){
     case .some(value):{value}case .none:{assert(false);pop_bound(v)}
 };}
-fn void remove_input_at(ref mut vec::Vec<BoundInput> v,ref mut vec::Vec<BoundInput> scratch,usize i){
-    assert(vec::len<BoundInput>(scratch)==0);
-    while(vec::len<BoundInput>(v)>i+1){let BoundInput input=pop_bound(v);assert(vec::push<BoundInput>(scratch,input).is_ok);}
-    {let BoundInput disposed=pop_bound(v);}
-    while(vec::len<BoundInput>(scratch)>0){let BoundInput input=pop_bound(scratch);assert(vec::push<BoundInput>(v,input).is_ok);}
+fn void remove_input_at(ref mut vec::Vec<BoundInput> v,usize i){
+    assert(unsafe{swap_owner_tail_raw(v as ptr mut void,1,i)}==0);
+    let BoundInput disposed=pop_bound(v);
 }
 fn Program pop(ref mut vec::Vec<Program> v){return switch(vec::pop<Program>(v)){case .some(p):{p}case .none:{assert(false);pop(v)}};}
-fn void push(ref mut vec::Vec<Program> v,Program p){assert(vec::push<Program>(v,p).is_ok);}
-fn void remove(ref mut Meta m,ref mut vec::Vec<Program> v,ref mut vec::Vec<Program> scratch,usize index){
-    assert(vec::len<Program>(scratch)==0);
-    while(vec::len<Program>(v)>index+1){let Program p=pop(v);push(scratch,p);}
-    {let Program disposed=pop(v);assert(memory::release(ref mut m.programs,disposed.bytes).is_ok);}
-    while(vec::len<Program>(scratch)>0){let Program p=pop(scratch);push(v,p);}
+fn void remove(ref mut Meta m,ref mut vec::Vec<Program> v,usize index){
+    assert(unsafe{swap_owner_tail_raw(v as ptr mut void,2,index)}==0);
+    let Program disposed=pop(v);
+    assert(memory::release(ref mut m.programs,disposed.bytes).is_ok);
 }
 fn bool pins_match(ref Program code,ref vec::Vec<Instance> instances){
     var usize pins=0;
@@ -3805,7 +3808,7 @@ fn u32 release_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec
     if(!pins_match(code,v)){return contain_execution_fault(m,p,v,outputs);}
     if(code.pins==0){
         if(!program_reclaimable(m,p,scratch,i)){return contain_execution_fault(m,p,v,outputs);}
-        remove(m,p,scratch,i);
+        remove(m,p,i);
     }else{let ref mut Program target=vec::at_mut<Program>(p,i);target.released=true;}
     return success(m,id);
 }
@@ -3857,10 +3860,10 @@ fn u32 destroy_instance_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut
     {let ref mut Program code=vec::at_mut<Program>(p,pi);code.pins=pins-1;}
     let Instance last=switch(vec::pop<Instance>(v)){case .some(x):{x}case .none:{assert(false);current}};
     if(ii<vec::len<Instance>(v)){let ref mut Instance target=vec::at_mut<Instance>(v,ii);*target=last;}
-    switch(output){case .some(i):{remove_output_at(outputs,output_scratch,i);}case .none:{}};
-    switch(bound){case .some(i):{remove_input_at(inputs,input_scratch,i);}case .none:{}};
+    switch(output){case .some(i):{remove_output_at(outputs,i);}case .none:{}};
+    switch(bound){case .some(i):{remove_input_at(inputs,i);}case .none:{}};
     release_payload(m,current.input_bytes+current.output_bytes);
-    if(reclaim){remove(m,p,scratch,pi);}return success(m,id);
+    if(reclaim){remove(m,p,pi);}return success(m,id);
 }
 fn u32 execute_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Instance> v,ref vec::Vec<BoundInput> inputs,ref mut vec::Vec<Output> outputs,usize id){
     let usize ii=switch(instance_index(v,id)){case .ok(x):{x}case .err(s):{return failed(m,s);}};
@@ -4239,7 +4242,7 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
     let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
     let bool finished=!outcome.stopping && kind!=4;
     if(finished){
-        remove_output_at(owners,scratch,oi);
+        remove_output_at(owners,oi);
         release_payload(m,before.output_bytes);
     }
     {let ref mut Instance target=vec::at_mut<Instance>(instances,ii);
@@ -4353,7 +4356,7 @@ fn u32 cancel_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec::Vec<Inst
         // and retained-output path as step, even if the caller repeats cancel.
         if(status==13){return step_instance_inner(m,p,v,inputs,outputs,scratch,id,1);}
         if(status!=0){return contain_execution_fault(m,p,v,outputs);}
-        remove_output(outputs,scratch,id);
+        remove_output_at(outputs,oi);
         release_payload(m,before.output_bytes);
         let ref mut Instance target=vec::at_mut<Instance>(v,ii);target.output_bytes=0;target.output_owned=false;
         target.event=Event{.kind=3,.value=0,.diagnostic=absent(),.remaining=before.event.remaining,.fuel_known=true};target.phase=2;

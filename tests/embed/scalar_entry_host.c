@@ -834,6 +834,10 @@ static void staged_output_project(bc_slice pure) {
 #endif
 
 
+#ifdef BC_SCALAR_WORK_PROBE
+#include "output_run_work_cases.inc"
+#endif
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -944,6 +948,7 @@ int main(void) {
 #endif
 #ifdef BC_SCALAR_WORK_PROBE
     scalar_work_cases(ceiling, &api);
+    output_run_work_cases();
 #endif
 #ifdef BC_PROJECT_OUTPUT_COMPILE_SESSION_REVISION
     staged_output_project(ceiling);

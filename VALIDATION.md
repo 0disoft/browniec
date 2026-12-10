@@ -1936,6 +1936,71 @@ passed, with the same 64 reviewed bindings and 81 layouts.
 | Linux AMD64 development C SDK shared library | `616f70fa6252d855b2f86b0c266a315af8b8ff13e4a372fee5ebe98f44cb6324` |
 | Linux AMD64 optimized C SDK shared library | `371183325e837746940342f2a1f06d188bd7a4e7049fee7d1d10411741a60ade` |
 
+## v0.35.0 byte-output execution work
+
+The standalone SDK work verifier runs the v0.34 fixed-prefix profile via the
+public C API. It uses a two-file rule that emits 4,096 binary bytes and
+returns 77. With quanta 1, 64 and 4,096, success consumes exactly 753,819
+Fuel. One less unit fails at seal, leaves the 512-unit seal charge unpaid
+and exposes no payload. The verifier also denies a 4,095-byte run output
+limit, cancels after all output bytes have been staged and before seal,
+and repeats cancellation during both cancellation and Fuel-trap cleanup.
+First cause, Fuel, terminal event and the existing payload lifetime are
+checked. Each instance releases its allocation balance, restores the
+control quota and leaves a stale handle after destroy.
+
+The MSVC and GCC development probes on Windows and Ubuntu WSL2 AMD64
+observed a peak of five dispatches, 4,096 guest output bytes copied and
+4,096 metadata units admitted per API call. Step and cancel requested zero
+heap bytes and released at most six allocations per call for this fixture.
+Seal used one fresh metadata allowance, moved the existing backing into
+the preallocated slot and performed zero recorded bridge copies or clears.
+The probes measure explicit copies and runtime counters.
+
+With 64 Programs, bound inputs and output owners, cancelling an early live
+instance swapped one pair of owner rows (864 bridge bytes). Destroying the
+first instance and reclaiming its previously released Program swapped three
+pairs (2,880 bytes). The other sealed output kept its exact pointer and
+bytes, and all remaining handles were finalized. These totals measure the
+owner swaps and exclude compiler-generated assignments and allocator work.
+
+Fairy C v0.31.0 and SDK stage0.89 verified the root and M0 locks on
+Windows and WSL. Both CLI profiles built on Windows AMD64 with MSVC and
+Ubuntu 26.04.1 WSL2 AMD64 with Clang 21.1.8 and glibc 2.43. The focused
+Windows development suite passed on retry after one worker deadline. The
+Windows optimized CLI passed `tools/check-cli-contract.py` with the adapter
+fixture. Both Linux profiles passed `tools/verify-linux-cli.py` with
+`--configured-isolation`. The pinned optimized Linux build passed after
+warming an isolated Clang object cache across attempts that reached the
+compiler's 60-second partition limit. The optimized CLIs matched v0.34.0
+in 108 scalar commands on each OS (exit, stdout and stderr), plus 19
+release compatibility cases on each OS.
+
+Both profiles passed the native C SDK suites. Windows used
+`tools/build-embed-preview.py --profile all` with MSVC, and Linux used
+`tools/build-linux-c-sdk.py` with GCC 15.2 development and Clang 21.1.8
+optimized. The standalone work verifier uses `--profile development
+--scalar-work-probe` with the corresponding build commands. Public SDK
+headers match v0.34.0 byte for byte. The 47 named Windows DLL exports
+and the 36 versioned Linux ELF exports match. Old and current hosts each
+returned 77 against both library versions on each OS. The installed scalar
+tables ran successfully. The private transport review retained 64 bindings
+and 81 layouts.
+
+The separate Windows `tools/verify-runtime-engine.py` harness reproduced
+the same failures on v0.34.0 and v0.35.0. Development exits with stack
+overflow (`0xc00000fd`), and release traps at the adapter progress
+assertion in `tools/runtime-engine/engine_host_tests.fy:1495`. The CLI
+adapter contract suite and both public SDK suites passed on v0.35.0.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `7c299fbc2a4094aef1737f7d3b20af2b2323864320f9065b10d0f6abfa4a501f` |
+| Linux AMD64 optimized CLI | `3dc9292260a2603f224268d473b637c0a6fd8042cc6e2099046bddf2c4d226ab` |
+| Windows AMD64 optimized C SDK DLL | `7913cce42acdd912345adfbddf51adc3b95e83b9b251fcc6d30b4b0ef0d2ddfe` |
+| Linux AMD64 development C SDK shared library | `ce1c80bab3a097fd88e4c79bc88287e71d10089a43c35cdb2c35a99828ac0eea` |
+| Linux AMD64 optimized C SDK shared library | `4a17dc61cdf6184876f4b7803cefe4cea045642d5f31fe750061b711f5353d9f` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on

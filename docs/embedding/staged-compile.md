@@ -412,3 +412,38 @@ Use `bc_instance_create` and `bc_step` on the resulting ABI 2 Program.
 The run configuration must require and grant `brownie.output.emit`.
 Its own output limit and the actual input length apply at runtime. After a
 successful run, `BC_DONE` carries the binary output with its exact length.
+
+### Byte-output execution work
+
+For the fixed-prefix profile, `bc_step` dispatches at most the requested
+work units, with a ceiling of 4,096. An owning machine call copies at most
+4,096 guest output bytes and admits at most 4,096 metadata units. These
+are separate units. Execution setup and cleanup have their own resumable
+stages. Seal consumes a fresh allowance and moves the backing into the
+preallocated publication slot. A yield exposes an empty payload, even
+after the bytes have been staged. Terminal polls reuse the stored event.
+
+On cancellation before seal, the same continuation enters cleanup with
+the remaining Fuel and keeps output private. A pending cleanup call
+advances one zero-Fuel stage. The host may drive it with `bc_step` or
+repeat `bc_cancel`. The successful event owns its bytes through
+`bc_instance_destroy`. Closing an unfinished Instance drops its private
+owners through the existing destroy operation.
+
+Engine handle lookups and ledger checks use tables capped at 64 rows
+each. A normal cancellation moves at most one pair of fixed-size owner
+rows. Destroy moves at most three pairs, one each for Output, bound
+input and a released Program's last pin. The C bridge swaps initialized
+rows within each typed vector and the typed pop performs destruction.
+Other Instances retain their handles and any sealed payload views. The
+old cleanup path moved every following row through scratch and back.
+
+The private work probe measures dispatches, metadata admissions, guest
+output copies, bridge moves and heap requests/releases through the real
+C SDK calls. The bounds cover cooperative machine work and fixed
+Engine bookkeeping for this admitted profile. Allocator internals, OS
+scheduling, native instruction count and fail-closed Engine quarantine
+are outside the measured units. Instance creation still reserves from
+the caller's existing run-policy limits. The run policy can admit up to
+1 MiB of input or output backing, independently of this profile's actual
+4,096-byte maximum emission.
