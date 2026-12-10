@@ -43,7 +43,7 @@ void bc_scalar_work_observe(scalar_work_observation *work){scalar_work_probe=wor
 enum {PREVIEW_SOURCE_LIMIT=16};
 enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY,
     STAGED_SCALAR_PROJECT_V2, STAGED_SCALAR_PROJECT_BODY_V2, STAGED_SCALAR_PROJECT_V3, STAGED_SCALAR_PROJECT_BODY_V3,
-    STAGED_SCALAR_PROJECT_V4, STAGED_SCALAR_PROJECT_BODY_V4, STAGED_PROJECT_OUTPUT};
+    STAGED_SCALAR_PROJECT_V4, STAGED_SCALAR_PROJECT_BODY_V4, STAGED_PROJECT_OUTPUT, STAGED_HOST_PROJECT};
 static unsigned scalar_project_revision(unsigned mode){
     switch(mode){
     case STAGED_SCALAR_PROJECT: case STAGED_SCALAR_PROJECT_BODY: return 1;
@@ -71,6 +71,7 @@ typedef struct preview_engine {
         struct preview_preparation *staged_preparation;
         struct preview_scalar_compile *staged_scalar;
         struct preview_scalar_project *staged_scalar_project;
+        struct preview_host_compile *staged_host_project;
     };
     uint64_t staged_preparation_batches;
     uint8_t staged_mode;
@@ -114,6 +115,7 @@ enum {ENGINE_HANDLE=1, PROGRAM_HANDLE=2, INSTANCE_HANDLE=3};
 /* Embedding keeps the revision 2 source limit. */
 
 void bc_embed_binding(uint32_t id){(void)id;}
+void bc_embed_host_binding(uint32_t id){(void)id;}
 void bc_runtime_engine_binding(uint32_t id){(void)id;}
 const uint8_t *bc_embed_witness_source(void){return NULL;}
 
@@ -873,6 +875,7 @@ static uint32_t BC_CALL owner_bc_engine_destroy(bc_handle engine){
 #undef BC_REVISION_TWO_ONLY
 #endif
 #include "preview_compile_session.inc"
+#include "preview_host_compile_session.inc"
 #include "preview_scalar_entry.inc"
 
 #ifdef BC_SCALAR_WORK_PROBE

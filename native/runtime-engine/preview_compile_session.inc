@@ -259,7 +259,8 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
-    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) ||
+    if(owner->staged_mode==STAGED_HOST_PROJECT || owner->staged_mode==STAGED_SCALAR ||
+       staged_scalar_project(owner->staged_mode) ||
        (owner->staged_mode==STAGED_PROJECT_OUTPUT)!=output ||
        (owner->staged_mode==STAGED_DEFERRED || output)!=(work!=NULL)){
         leave_preview(&admission);
@@ -343,7 +344,8 @@ static uint32_t session_cancel_impl(bc_handle engine,uint64_t token,bool output)
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return status;}
-    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) ||
+    if(owner->staged_mode==STAGED_HOST_PROJECT || owner->staged_mode==STAGED_SCALAR ||
+       staged_scalar_project(owner->staged_mode) ||
        (owner->staged_mode==STAGED_PROJECT_OUTPUT)!=output){
         leave_preview(&admission);return BC_INVALID_HANDLE;
     }

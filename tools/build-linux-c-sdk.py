@@ -64,6 +64,10 @@ def verify_sdk(cc, work, sdk):
                (ROOT / 'tests/embed/linux_sdk_host.c', 'linux-sdk-host', [()]))
     if (sdk / 'include/brownie_scalar_entry.h').is_file():
         clients += ((ROOT / 'tests/embed/scalar_entry_host.c', 'scalar-entry-host', [()]),)
+    session_header = sdk / 'include/brownie_compile_session.h'
+    if session_header.is_file() and b'BC_HOST_PROJECT_COMPILE_SESSION_REVISION' in session_header.read_bytes():
+        clients += ((ROOT / 'tests/embed/host_compile_session.c', 'host-compile-session',
+                     [('examples/policy-host.json', 'examples/run-host.json', 'run.json')]),)
     for source, name, cases in clients:
         exe = tests / name
         subprocess.run([cc, '-std=c11', '-Wall', '-Wextra', '-Werror', '-pthread',

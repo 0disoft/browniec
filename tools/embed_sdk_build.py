@@ -38,22 +38,22 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     return destination.read_text(encoding='utf-8')
 
 
-def preview_bindings(source: str) -> str:
-    markers = re.findall(r'bc_embed_binding\(UINT32_C\((\d+)\)\);\s+'
+def preview_bindings(source: str, marker='bc_embed_binding', prefix='P', count=68) -> str:
+    markers = re.findall(rf'{marker}\(UINT32_C\((\d+)\)\);\s+'
                          r'goto (fy_b_\d+);', source)
-    if sorted(int(number) for number, _ in markers) != list(range(1, 69)):
-        raise RuntimeError('Unrecognized scalar preview transport')
+    if sorted(int(number) for number, _ in markers) != list(range(1, count + 1)):
+        raise RuntimeError(f'Unrecognized preview transport {marker}')
     # Block labels repeat across functions. All markers must be in the same
     # owner, but branch targets can be emitted out of marker order.
-    first = source.index('bc_embed_binding(UINT32_C(')
+    first = source.index(f'{marker}(UINT32_C(')
     owner = source[source.rfind('\n}', 0, first):source.index('\n}', first)]
     blocks = dict(re.findall(r'^(fy_b_\d+):\n((?:    [^\n]*\n)+)', owner, re.MULTILINE))
     result = []
     for number, label in markers:
         calls = re.findall(r'\b(fy_fn_\d+)\(', blocks.get(label, ''))
         if len(calls) != 1:
-            raise RuntimeError(f'Unrecognized scalar preview binding P{number}')
-        result.append(f'#define P{number} {calls[0]}\n')
+            raise RuntimeError(f'Unrecognized preview binding {prefix}{number}')
+        result.append(f'#define {prefix}{number} {calls[0]}\n')
     return ''.join(result)
 
 
@@ -64,7 +64,8 @@ def prepare_engine(compiler: Path, out: Path, contract, target: str) -> None:
     shutil.copyfile(ROOT / 'fairy.toml', engine / 'fairy.toml')
     source = emit(compiler, engine, out / 'generated.c', target)
     project_layouts(source, contract)
-    write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source))
+    write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source) +
+          preview_bindings(source, 'bc_embed_host_binding', 'H', 19))
     write(out / 'preview.c', '#define main bc_preview_unused_main\n#include "generated.c"\n#undef main\n'
           '#include "abi_thread_identity.h"\n#include "bindings.h"\n'
           '#define BC_SDK_COMPILE_METRICS\n#include "bridge.inc"\n#define BC_VALUE_TRANSPORT\n#define BC_VALUE_ENGINE_OWNER\n'

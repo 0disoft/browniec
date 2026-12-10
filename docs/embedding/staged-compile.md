@@ -455,3 +455,43 @@ are outside the measured units. Instance creation still reserves from
 the caller's existing run-policy limits. The run policy can admit up to
 1 MiB of input or output backing, independently of this profile's actual
 4,096-byte maximum emission.
+
+
+## Catalog-backed projects
+
+Resolve `bc_get_host_project_compile_session_api_v1` for optional staged
+compilation of small catalog-backed projects. The base ABI remains revision 2.
+Use the synchronous host compile entry points for projects outside this profile.
+
+Begin takes a source set, a `brownie.catalog/1` JSON catalog, a
+`brownie.run/0.3` JSON configuration and the selected module and function.
+The names must agree with the run configuration. Begin copies the sources
+and names and owns the parsed catalog and run configuration before returning.
+It performs no guest execution or host calls. The profile accepts up to four
+files of 1,024 bytes each, one to four catalog imports, 160 scanned tokens
+and four functions. Each JSON input is limited to 4,096 bytes. Verification accepts
+an IR with at most 32 instructions and 32 registers. The Engine policy can
+further restrict admission.
+
+A session occupies the Engine's existing compile slot. Previously published
+Programs remain available. Initialize `bc_compile_progress`,
+`bc_host_project_compile_work` and `bc_diagnostic` with their exact
+`struct_size` values. A step reports the phase it ran. Indexing advances one
+source, import or name. Binding seals the index and selects the entry.
+Lowering advances one catalog, source context, signature, body or literal
+unit. Verification checks the catalog digest, required capabilities and IR.
+Publish makes the verified Program available as an ordinary ABI 2 handle.
+
+Each step may consume at most 262,144 compile Fuel, further limited by the
+remaining Engine compile Fuel. `compile_fuel_used` reports charges recorded
+by the phase, including any recorded before failure. The hard profile sizes
+bound the other work such as fixed table initialization and copying, bounded
+JSON parsing at Begin, and freeing private owners. Fuel measures compiler
+work. Allocator latency, OS scheduling and native instruction counts have
+separate costs. The Engine compile deadline continues between calls.
+
+Only `BC_COMPILE_READY` returns a Program. A terminal compile failure releases
+the provisional owners and returns the diagnostic. Cancel releases the same
+owners without publishing. Both invalidate the token. Use ABI 2
+`bc_instance_create` with a valid run configuration to execute a published
+Program. Instance admission independently checks its capabilities and limits.

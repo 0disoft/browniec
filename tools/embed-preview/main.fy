@@ -14,6 +14,9 @@ import static_image as images;
 import fuel as fuel;
 import runtime_policy as policies;
 import host_catalog as catalog;
+import host_program as host_program;
+import runtime_run_config as runs;
+import std::vec as vec;
 import host_exchange as host;
 import staged_compile_profile as staged_profile;
 import compiler as compiler;
@@ -23,6 +26,7 @@ import module_source_work as module_source;
 import value_ir as value_ir;
 import std::bytes as bytes;
 
+unsafe extern C fn void bc_embed_host_binding(u32 id);
 unsafe extern C fn void bc_embed_binding(u32 id);
 unsafe extern C fn ptr u8 bc_embed_witness_source();
 unsafe extern C fn ptr u8 bc_embed_source_data(ptr void rows,usize row,u32 module_name);
@@ -172,15 +176,11 @@ fn Result<OutputSlice,engine::Error> output_slice(ref engine::Engine owner,usize
     return .ok(OutputSlice{.data=if(data.len==0){null}else{unsafe{data as ptr u8}},.length=data.len});
 }
 
-fn Result<usize,engine::Error> compile_host(ref mut engine::Engine owner,ptr void rows,usize count,
-    ptr u8 catalog_data,usize catalog_size,
-    ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
-    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
-    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+fn Result<catalog::Catalog,engine::Error> parse_host_catalog(ptr u8 catalog_data,usize catalog_size){
     let usize catalog_lifetime=catalog_size;
     let ref u8[] json=unsafe{byte_slice::from_raw_parts(ref catalog_lifetime,catalog_data,catalog_size)};
-    let catalog::Catalog imports=switch(catalog::parse(json)){
-        case .ok(v):{v}case .err(e):{
+    return switch(catalog::parse(json)){
+        case .ok(v):{.ok(v)}case .err(e):{
             return .err(failed(switch(e.kind){
                 case .Allocation:{6}case .Limit:{8}
                 case .Json:{5}case .Unknown:{5}case .Duplicate:{5}case .Missing:{5}
@@ -188,6 +188,70 @@ fn Result<usize,engine::Error> compile_host(ref mut engine::Engine owner,ptr voi
             }));
         }
     };
+}
+
+fn Result<engine::HostProjectAdmission,engine::Error> plan_host_session(ref engine::Engine owner,
+    ref sources::Snapshot snapshot,ref catalog::Catalog imports,ptr u8 data,usize length,
+    ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
+    let ref u8[] config=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+    let engine::HostProjectAdmission admitted=engine::plan_host_project_compile(owner,snapshot,imports,config)?;
+    let ref runs::RunConfig run=engine::host_project_run(ref admitted);
+    if(!bytes::equal(runs::module_name(run),module_name) || !bytes::equal(runs::function_name(run),function_name)){
+        return .err(failed(5));
+    }
+    return .ok(admitted);
+}
+
+fn void drop_host_catalog(catalog::Catalog owned){}
+fn void drop_host_admission(engine::HostProjectAdmission owned){}
+fn void drop_host_index(modules::Index owned){}
+fn void drop_host_image(vec::Vec<ir::Program> owned){}
+fn void drop_host_verified(host_program::Program owned){}
+
+fn Result<usize,engine::Error> witness_host_session(ref mut engine::Engine owner,ptr u8 source){
+    let sources::Snapshot snapshot=staged_project_snapshot(owner,null,0,0)?;
+    unsafe{bc_embed_host_binding(15)};discard engine::host_project_step_fuel();
+    unsafe{bc_embed_host_binding(16)};discard engine::host_project_file_limit();
+    unsafe{bc_embed_host_binding(17)};discard engine::host_project_member_bytes();
+    unsafe{bc_embed_host_binding(18)};discard engine::host_project_json_bytes();
+    unsafe{bc_embed_host_binding(1)};
+    let catalog::Catalog imports=parse_host_catalog(source,1)?;
+    if(source==null){unsafe{bc_embed_host_binding(10)};drop_host_catalog(imports);return .ok(0);}
+    unsafe{bc_embed_host_binding(2)};
+    let engine::HostProjectAdmission admitted=plan_host_session(owner,ref snapshot,ref imports,
+        source,1,source,1,source,1)?;
+    if(source==null){unsafe{bc_embed_host_binding(11)};drop_host_admission(admitted);return .ok(0);}
+    var engine::HostProjectCompile work=engine::host_project_work(ref admitted);
+    let ref runs::RunConfig run=engine::host_project_run(ref admitted);
+    unsafe{bc_embed_host_binding(3)};
+    discard engine::advance_host_project_index(ref mut work,ref snapshot)?;
+    unsafe{bc_embed_host_binding(4)};
+    let modules::Index index=engine::bind_host_project(ref mut work,snapshot,run)?;
+    if(source==null){unsafe{bc_embed_host_binding(12)};drop_host_index(index);return .ok(0);}
+    unsafe{bc_embed_host_binding(19)};
+    var compiler::HostProjectLowering lowering=engine::host_project_lowering(ref work);
+    unsafe{bc_embed_host_binding(5)};
+    var vec::Vec<ir::Program> image=engine::host_project_image()?;
+    if(source==null){unsafe{bc_embed_host_binding(13)};drop_host_image(image);return .ok(0);}
+    unsafe{bc_embed_host_binding(6)};
+    discard engine::advance_host_project_lower(ref mut work,ref index,ref imports,ref mut image,ref mut lowering)?;
+    unsafe{bc_embed_host_binding(7)};
+    let host_program::Program verified=engine::verify_host_project(owner,ref mut work,image,imports,run)?;
+    if(source==null){unsafe{bc_embed_host_binding(14)};drop_host_verified(verified);return .ok(0);}
+    unsafe{bc_embed_host_binding(9)};
+    discard engine::host_project_fuel(ref work);
+    unsafe{bc_embed_host_binding(8)};
+    return engine::publish_host_project(owner,ref mut work,verified);
+}
+
+fn Result<usize,engine::Error> compile_host(ref mut engine::Engine owner,ptr void rows,usize count,
+    ptr u8 catalog_data,usize catalog_size,
+    ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+    let catalog::Catalog imports=parse_host_catalog(catalog_data,catalog_size)?;
     let sources::Snapshot snapshot=source_snapshot(owner,rows,count)?;
     return engine::compile_preview_host(owner,snapshot,imports,module_name,function_name);
 }
@@ -383,6 +447,7 @@ fn i32 main(){
         }
         case .err(_):{}
     };
+    discard witness_host_session(ref mut owner,source);
     unsafe{bc_embed_binding(2)};discard compile(ref mut owner,null,1,true,source,1,source,1);
     unsafe{bc_embed_binding(3)};discard instance(ref mut owner,1,1);
     unsafe{bc_embed_binding(4)};discard step(ref mut owner,1,1);

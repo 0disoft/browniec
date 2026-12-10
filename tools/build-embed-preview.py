@@ -121,6 +121,11 @@ def main():
         host_run['requires'] = host_run['grants'] = host_policy['capabilities']
         write(folder/'run-host.json', json.dumps(host_run, separators=(',', ':')))
         subprocess.run([host], cwd=folder, check=True, timeout=30)
+        host_session = folder / 'host-compile-session.exe'
+        native(*flags, '/W4', '/WX', ROOT/'tests/embed/host_compile_session.c', '/Fe' + str(host_session),
+               '/link', folder/'brownie-preview.lib')
+        subprocess.run([host_session, 'policy-host.json', 'run-host.json', 'run.json'],
+                       cwd=folder, check=True, timeout=30)
         scalar_host = folder / 'scalar-entry-host.exe'
         native(*flags, '/W4', '/WX', ROOT/'tests/embed/scalar_entry_host.c', '/Fe' + str(scalar_host),
                '/link', folder/'brownie-preview.lib')
