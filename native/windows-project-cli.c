@@ -7,6 +7,9 @@
 #include <bcrypt.h>
 
 uint32_t bc_cli_windows_features(void){return 1;}
+uint32_t bc_linux_cli_read_source(const uint8_t *path,size_t length,uint8_t *data,size_t limit,size_t *used){
+    (void)path;(void)length;(void)data;(void)limit;(void)used;return 1;
+}
 uint32_t bc_linux_input_worker_begin(uint8_t *result,size_t capacity,size_t *length,uint32_t isolated){
     (void)result;(void)capacity;(void)length;return isolated?0:4;
 }

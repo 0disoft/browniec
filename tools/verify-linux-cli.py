@@ -26,6 +26,24 @@ def reject_unsafe_paths(exe, folder):
     payload.write_bytes(b'abc')
     fifo = folder / 'fifo'
     os.mkfifo(fifo)
+    linked_fifo = folder / 'fifo-link.brc'
+    linked_fifo.symlink_to(fifo)
+    for name in (folder, fifo, linked_fifo):
+        for args in (['check', name], ['eval-i64', name, '1'], ['inspect', name, '--ir']):
+            result = contract.invoke(exe, [*args, '--json'], 7, cwd=folder)
+            assert not result.stderr and json.loads(result.stdout)['error']['kind'] == 'input_io', result
+    ordinary = folder / 'rule.brc'
+    ordinary.write_bytes(b'module main; fn i32 main(){return 77;}')
+    linked_source = folder / 'rule-link.brc'
+    linked_source.symlink_to(ordinary)
+    result = contract.invoke(exe, ['run', linked_source, '--json'], 0, cwd=folder)
+    assert not result.stderr and json.loads(result.stdout)['return_i32'] == 77, result
+    ordinary.write_bytes(ordinary.read_bytes().ljust(4096))
+    contract.invoke(exe, ['check', linked_source, '--json'], 0, cwd=folder)
+    ordinary.write_bytes(ordinary.read_bytes() + b' ')
+    result = contract.invoke(exe, ['check', linked_source, '--json'], 3, cwd=folder)
+    assert not result.stderr and json.loads(result.stdout)['error']['kind'] == 'compile_limit', result
+
     symbolic_payload = folder / 'payload-link.bin'
     symbolic_payload.symlink_to(payload)
     for name in (folder, fifo, symbolic_payload):

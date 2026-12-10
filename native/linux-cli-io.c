@@ -138,6 +138,24 @@ static uint32_t read_bytes(int fd, uint8_t *data, size_t limit, size_t *used, ui
     }
 }
 
+uint32_t bc_linux_cli_read_source(const uint8_t *path, size_t length, uint8_t *data,
+                                 size_t limit, size_t *used) {
+    char name[4097];
+    if (!length || length >= sizeof(name) || memchr(path, 0, length)) return BC_LINUX_INPUT_IO;
+    memcpy(name, path, length);
+    name[length] = 0;
+    int fd;
+    do { fd = open(name, O_RDONLY | O_NONBLOCK | O_CLOEXEC); } while (fd < 0 && errno == EINTR);
+    if (fd < 0) return BC_LINUX_INPUT_IO;
+    struct stat kind;
+    uint32_t status = BC_LINUX_INPUT_IO;
+    if (fstat(fd, &kind) == 0 && S_ISREG(kind.st_mode)) {
+        status = read_bytes(fd, data, limit, used, 0, false);
+    }
+    close(fd);
+    return status;
+}
+
 uint32_t bc_linux_read(int fd, uint8_t *data, size_t limit, size_t *used) {
     struct stat before, after;
     if (fstat(fd, &before) || !S_ISREG(before.st_mode) || before.st_size < 0) return BC_LINUX_INPUT_IO;
