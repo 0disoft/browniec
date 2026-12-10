@@ -488,6 +488,9 @@ def main():
         checks.run("candidate.cli", lambda: check_native_cli(system, current[0], info, args.adapter_exe, commit),
                    after=native)
         checks.run("candidate.sdk", lambda: check_native_sdk(system, current[1], work, commit), after=native)
+        if source_version(commit) >= (0, 53, 0):
+            checks.run("candidate.buffer-output",
+                       lambda: run_native("verify-buffer-output.py", current[0]), after=native)
         discovery_host = None
         if discovers:
             checks.run("candidate.worker-lifecycle", lambda: run_native(

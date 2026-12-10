@@ -123,6 +123,30 @@ builds consumers against both SDKs and runs each against both runtime
 libraries. Running it on Windows and Linux covers both shipped targets.
 Linux needs `cc`, `nm` and `ldd` for the ABI comparison.
 
+### Two-platform promotion check
+
+For v0.53.0, download the four native v0.42.0 archives and their original
+`SHA256SUMS.txt` from GitHub Releases. Assemble the Windows and Linux CLI and
+C SDK candidates from the same source commit, then create one
+`SHA256SUMS.txt` for the four candidate archives.
+
+Run the pre-publication check on each native AMD64 host with
+`--previous dist/v0.42.0 --previous-source v0.42.0`. Use `--receipt` to
+save each result. Starting with v0.53.0, both native checks also run the
+bounded Buffer return contract against the installed CLI, including file
+and stdin input, both JSON envelopes, and failures without output.
+
+Pass the two local receipts and the same archives to the promotion check.
+
+```text
+python -B tools/verify-release-promotion.py dist/candidate --source HEAD --previous dist/v0.42.0 --previous-source v0.42.0 --windows-receipt build/release-windows.json --linux-receipt build/release-linux.json
+```
+
+The check reads back the archive provenance and checksums for both releases.
+Both receipts must identify those exact artifacts and report passing native
+CLI, SDK, worker, discovery, rollback and compatibility checks. Keep the
+receipts alongside the candidate checksums for local review before publication.
+
 ### Package features and rollback
 
 Starting with 0.39.0, a CLI ZIP's `BUILD-INFO.json` has a `features` record.
