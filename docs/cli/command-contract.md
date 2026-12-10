@@ -42,6 +42,7 @@
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE --isolated | Verify project host imports in the restricted worker | Windows, text or JSON |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE --isolated | Execute with explicitly supplied host replies | Windows, text or JSON and optional binary input and granted output |
 | browniec run --project FILE --isolation-profile configured-project-replay --catalog FILE --policy FILE --run FILE --host-replies FILE --json-v2 | Replay an explicit fixture in the common isolated worker | Windows and Linux AMD64, JSON and optional binary input and granted output |
+| browniec run --project FILE --isolation-profile configured-project-16k --policy FILE --run FILE (--input FILE or --stdin) --json-v2 | Execute a staged byte rule in the common isolated worker | Windows and Linux AMD64, JSON, up to 16 KiB of source and explicit binary input |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute a configured isolated project with one parent-side adapter | Windows and Linux AMD64, text or JSON, optional binary input and granted output |
 | browniec run --project FILE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE --isolated | Execute with one registered parent-side process adapter | Windows, text or JSON and optional binary input and granted output |
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
@@ -149,6 +150,29 @@ normal output grant and sink rules apply. A failed run, including a missing
 match, leaves the output destination untouched. Select this profile with
 `--host-replies`, a catalog, policy, run configuration and a JSON result
 format. Its source limits are the same as `configured-project`.
+
+```sh
+browniec run --project project.json --isolation-profile configured-project-16k \
+  --policy policy.json --run run.json --input payload.bin --json-v2
+```
+
+`configured-project-16k` uses AppContainer/Job on Windows AMD64 and a
+resource-limited seccomp child on Linux AMD64. It accepts up to 16 UTF-8
+members, up to 4,096 bytes in one member and 16,384 bytes in total. A smaller
+policy source or module limit takes precedence. The public entry takes one
+`ref u8[] data` parameter and returns `i32`. Supply `--input FILE` or `--stdin`,
+including an explicit empty input if the entry accepts it. Each module uses
+the staged byte-rule grammar with one public function, at most one import,
+bounded scalar arithmetic, and qualified zero-argument calls in terminal
+returns. The manifest requirements and the run requirements and grants must
+be empty. Catalogs, adapters, output sinks, legacy isolation and other source
+profile flags are usage errors in this mode.
+
+The parent snapshots anchored files and the worker verifies their module
+identities before beginning staged compilation. Compile Fuel, the compile
+deadline, Engine storage limits, the native worker's memory cap and the
+4 MiB transport quota still apply. `inspect --route` reports project profile
+`isolated-16k` and the separate isolation selector.
 
 Ordinary check and run support `--project-32` on both platforms. For example,
 `browniec run --project project.json --project-32` accepts up to 32 sources.

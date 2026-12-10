@@ -44,11 +44,11 @@ pub fn i32 execute(){
 
 fn i32 respond(ref u8[] request,bool batch){
     let wire::Header header=switch(wire::header(request)){case .ok(v):{v}case .err(_):{return 4;}};
-    if(batch && (!header.run || header.input_start!=request.len || header.manifest_end==header.policy_end)){return 4;}
+    if(batch && (header.wide || !header.run || header.input_start!=request.len || header.manifest_end==header.policy_end)){return 4;}
     let manifest::Project project=switch(manifest::parse(request[header.manifest_start..header.manifest_end])){
         case .ok(v):{v}case .err(_):{return 4;}
     };
-    let sources::Snapshot snapshot=switch(wire::unpack(request[header.catalog_end..header.input_start],ref project)){
+    let sources::Snapshot snapshot=switch(wire::unpack(request[header.catalog_end..header.input_start],ref project,header.wide)){
         case .ok(v):{v}case .err(_):{return 4;}
     };
     let Result<bytes::Buffer,wire::Error> encoded=if(header.policy_end==header.manifest_end){
@@ -77,6 +77,7 @@ fn Result<bytes::Buffer,wire::Error> configured(ref manifest::Project project,so
     let bool host=imports.len!=0;
     let bool output=if(host){runs::declares(ref run,b"brownie.output.emit") && runs::grants(ref run,b"brownie.output.emit")}
         else{wire::output_granted(ref run)};
+    if(header.wide && output){return wire::encode_result(denied(),true,false);}
     if(!host && (!wire::project_authorized(project,output) || !bytes::equal(manifest::entry_module(project),runs::module_name(ref run)) ||
        !bytes::equal(manifest::entry_function(project),runs::function_name(ref run)) ||
        (!output && (runs::requires_count(ref run)!=0 || runs::grants_count(ref run)!=0)))){
@@ -129,8 +130,9 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
 fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine owner,ref manifest::Project project,
     sources::Snapshot snapshot,wire::Header header,ref runs::RunConfig run,ref u8[] input,bool output,bool batch){
     unsafe{bc_project_worker_compile_begin();}
-    let Result<usize,engine::Error> compiled=engine::compile_project_snapshot_output(owner,project,snapshot,run,
-        images::metadata_charge()+images::byte_limit());
+    let usize limit=images::metadata_charge()+images::byte_limit();
+    let Result<usize,engine::Error> compiled=if(header.wide){compile_wide(owner,snapshot,run,limit)}
+        else{engine::compile_project_snapshot_output(owner,project,snapshot,run,limit)};
     unsafe{bc_project_worker_compile_end();}
     let usize program=switch(compiled){
         case .ok(v):{v}case .err(e):{return wire::encode_result(compile_failure(e,0),header.run,output);}
@@ -149,6 +151,39 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
     }
     if(!batch){wire::mark_compiled(ref mut result);}
     return .ok(result);
+}
+
+fn Result<usize,engine::Error> begin_wide(ref mut engine::Engine owner,sources::Snapshot snapshot,
+    ref runs::RunConfig run,usize image_limit){
+    var engine::ProjectPreparation prepared=engine::prepare_preview_project(owner,sources::count(ref snapshot),
+        sources::snapshot_bytes(ref snapshot))?;
+    while(engine::project_preparation_work(ref prepared,ref snapshot).phase!=5){
+        discard engine::advance_preview_project(ref mut prepared,ref snapshot)?;
+    }
+    return engine::lower_prepared_preview_project(owner,ref prepared,snapshot,
+        runs::module_name(run),runs::function_name(run),image_limit);
+}
+
+fn Result<usize,engine::Error> compile_wide(ref mut engine::Engine owner,sources::Snapshot snapshot,
+    ref runs::RunConfig run,usize image_limit){
+    let usize job=begin_wide(owner,snapshot,run,image_limit)?;
+    while(true){
+        let engine::CompileStatus step=switch(engine::step_compile(owner,job)){
+            case .ok(v):{v}
+            case .err(e):{
+                discard engine::cancel_compile(owner,job);
+                discard engine::detach_compile(owner,job);
+                return .err(e);
+            }
+        };
+        switch(step.state){
+            case .Completed:{discard engine::detach_compile(owner,job)?;return .ok(step.program);}
+            case .Failed:{discard engine::detach_compile(owner,job)?;return .err(step.failure);}
+            case .Cancelled:{discard engine::detach_compile(owner,job)?;return .err(step.failure);}
+            case .Preparing:{}case .Prepared:{}case .Lowering:{}case .Lowered:{}case .Proving:{}
+        };
+    }
+    return .err(transport_error());
 }
 
 // Row requests share the existing framed broker transport. The parent

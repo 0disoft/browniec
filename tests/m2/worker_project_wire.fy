@@ -47,3 +47,36 @@ fn void compare_frames(bool hosted){
     compare_frames(false);
     compare_frames(true);
 }
+
+@test fn void wide_input_has_one_distinct_start_tag_and_only_wide_decode_admits_4097_bytes(){
+    let ref u8[] raw=b"{\"schema\":\"brownie.project/0.3\",\"name\":\"project\",\"entry\":{\"module\":\"app\",\"function\":\"run\"},\"sources\":[{\"module\":\"app\",\"path\":\"app.brc\"},{\"module\":\"helper\",\"path\":\"h.brc\"}],\"requires\":[]}";
+    let manifest::Project project=switch(manifest::parse(raw)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var sources::Builder builder=switch(sources::wide_builder(4096)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var bytes::Buffer payload=bytes::empty();
+    assert(bytes::resize_zeroed(ref mut payload,4097).is_ok);
+    assert(sources::record_wide(ref mut builder,ref payload,b"app.brc",4096).is_ok);
+    assert(sources::record_wide(ref mut builder,ref payload,b"h.brc",1).is_ok);
+    let sources::Snapshot snapshot=switch(sources::freeze_wide(ref builder,payload)){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    var u8[4] lengths=[0;4];
+    var bytes::Buffer frame=switch(wire::pack_wide(raw,ref project,ref snapshot,256,b"{}",b"{}",b"\x00\xff",ref mut lengths[..])){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let wire::Header header=switch(wire::header(bytes::view(ref frame))){case .ok(v):{v}case .err(_):{assert(false);return;}};
+    assert(bytes::view(ref frame)[0]==11 && header.wide && header.has_input && header.run && header.catalog_end==header.run_end);
+    assert(bytes::equal(bytes::view(ref frame)[header.input_start..],b"\x00\xff"));
+    {
+        let ref u8[] members=bytes::view(ref frame)[header.catalog_end..header.input_start];
+        assert(!wire::unpack(members,ref project,false).is_ok);
+        let sources::Snapshot decoded=switch(wire::unpack(members,ref project,true)){
+            case .ok(v):{v}case .err(_):{assert(false);return;}
+        };
+        assert(sources::count(ref decoded)==2 && sources::snapshot_bytes(ref decoded)==4097);
+        assert(switch(sources::name(ref decoded,1)){case .ok(v):{bytes::equal(v,b"helper")}case .err(_):{false}});
+    }
+    {
+        let ref mut u8[] members=bytes::view_mut(ref mut frame)[header.catalog_end..header.input_start];
+        members[0]=1;
+        members[2]=0;
+        assert(!wire::unpack(members,ref project,true).is_ok);
+    }
+}

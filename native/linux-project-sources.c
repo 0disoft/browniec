@@ -115,7 +115,7 @@ uint32_t bc_asl_collect_until(void *raw, size_t limit, size_t deadline) {
     return bc_asl_collect_with_files(raw, limit, deadline, DEFAULT_FILES);
 }
 
-static uint32_t collect(project_sources *owner, size_t limit, size_t deadline, size_t files) {
+static uint32_t collect(project_sources *owner, size_t limit, size_t member_limit, size_t deadline, size_t files) {
     if (!owner || owner->attempted || !owner->count) return AS_ARGUMENT;
     if ((files != DEFAULT_FILES && files != MAX_FILES) || owner->count > files) return AS_LIMIT;
     owner->attempted = true;
@@ -131,7 +131,8 @@ static uint32_t collect(project_sources *owner, size_t limit, size_t deadline, s
         if (deadline && bc_runtime_engine_monotonic_ticks() >= deadline) { status = AS_DEADLINE; break; }
         member *entry = &owner->members[i];
         entry->offset = offset;
-        status = read_member(owner->directory, entry->name, data + offset, limit - offset,
+        const size_t remaining = limit - offset;
+        status = read_member(owner->directory, entry->name, data + offset, remaining < member_limit ? remaining : member_limit,
                              &entry->length, &entry->device, &entry->inode);
         for (size_t j = 0; !status && j < i; ++j)
             if (entry->device == owner->members[j].device && entry->inode == owner->members[j].inode)
@@ -147,11 +148,12 @@ static uint32_t collect(project_sources *owner, size_t limit, size_t deadline, s
 
 uint32_t bc_asl_collect_with_files(void *raw, size_t limit, size_t deadline, size_t files) {
     if (limit > MAX_SOURCE) return AS_ARGUMENT;
-    return collect(raw, limit, deadline, files);
+    return collect(raw, limit, limit, deadline, files);
 }
 
-uint32_t bc_asl_collect_trusted(void *raw, size_t deadline) {
-    return collect(raw, TRUSTED_SOURCE, deadline, DEFAULT_FILES);
+uint32_t bc_asl_collect_wide(void *raw, size_t limit, size_t member_limit, size_t deadline) {
+    if (limit > TRUSTED_SOURCE) return AS_ARGUMENT;
+    return collect(raw, limit, member_limit, deadline, DEFAULT_FILES);
 }
 
 uint32_t bc_asl_collect(void *raw, size_t limit) {

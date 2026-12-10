@@ -250,7 +250,7 @@ fn i32 isolated_batch(Options flags,ref u8[] data,ref vec::Vec<cases::Case> rows
     let bool host=flags.catalog_file!=0;
     let broker::Selection selected=switch(broker::selection(.Text,true,
         configured::Selection{.policy_file=flags.policy,.run_file=flags.run,.output_file=0,.output_text=false},
-        binary::Selection{.argument=0,.stdin=false},ref policy,ref run,host)){
+        binary::Selection{.argument=0,.stdin=false},ref policy,ref run,host,false)){
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",e);}
     };
     let u8[28] worker=broker::worker_configuration(policies::worker_limits(ref policy));

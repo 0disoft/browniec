@@ -110,7 +110,8 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     const size_t transport = read_u32(configuration + 24);
     bc_linux_worker_broker broker = {.request = request, .request_length = request_length,
         .run_child = worker_entry, .starts = starts};
-    if (request[0] == 6) {
+    if (request[0] == 6 || request[0] == BC_PROJECT_WIDE_INPUT) {
+        if (request[0] == BC_PROJECT_WIDE_INPUT && (output || request_length > BC_PROJECT_WIDE_START_MAX)) return 0;
         if (catalog || route_table || route_slots || 5 * BC_WORKER_FRAME_BYTES + request_length + capacity + 1 > transport ||
             getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
         const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);

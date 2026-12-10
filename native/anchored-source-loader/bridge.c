@@ -92,10 +92,10 @@ uint32_t bc_asl_collect_with_files(void *owner,size_t source_bytes,size_t deadli
     s=bc_as_collect_with_files(p->root,p->paths,p->count,source_bytes,deadline,files,&p->snapshot,NULL);
     bc_as_root_close(p->root);p->root=NULL;return (uint32_t)s;
 }
-uint32_t bc_asl_collect_trusted(void *owner,size_t deadline){
+uint32_t bc_asl_collect_wide(void *owner,size_t limit,size_t member_limit,size_t deadline){
     loader *p=owner;
     if(!p||p->attempted){return BC_AS_ARGUMENT;}p->attempted=1;
-    const bc_as_status status=bc_as_collect_trusted(p->root,p->paths,p->count,deadline,&p->snapshot,NULL);
+    const bc_as_status status=bc_as_collect_wide(p->root,p->paths,p->count,limit,member_limit,deadline,&p->snapshot,NULL);
     bc_as_root_close(p->root);p->root=NULL;return (uint32_t)status;
 }
 size_t bc_asl_copy(void *owner,size_t index,uint32_t part,uint8_t *out,size_t capacity){

@@ -125,6 +125,15 @@ unless a file sink is selected. Use `--output FILE` for raw bytes or
 file after accepting the result and reaping the worker. An existing destination
 is preserved.
 
+For a larger input-only project, select `--isolation-profile configured-project-16k`
+instead of `--isolated`. It uses the same policy and run files and requires
+explicit byte input and a JSON result. Keep the manifest requirements and run
+requirements and grants empty. The source ceiling is 16 KiB across at most 16
+members, with at most 4 KiB per member. The worker uses the staged byte-rule
+grammar and honors any narrower policy limits. See the
+[command contract](command-contract.md#surface-and-availability) for the route and
+source profile names.
+
 For projects with host imports, add `--catalog FILE` to select an explicit
 catalog. A run additionally selects `--host-replies FILE` or registers
 executables with `--host-adapter ID REVISION EXE`. Isolated project runs

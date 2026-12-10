@@ -58,8 +58,8 @@ bc_as_status bc_as_collect_until(const bc_as_root *root,const bc_as_path *paths,
                                 size_t source_bytes,uint64_t deadline,bc_as_snapshot **out,bc_as_error *error);
 bc_as_status bc_as_collect_with_files(const bc_as_root *root,const bc_as_path *paths,size_t count,
     size_t source_bytes,uint64_t deadline,size_t files,bc_as_snapshot **out,bc_as_error *error);
-bc_as_status bc_as_collect_trusted(const bc_as_root *root,const bc_as_path *paths,size_t count,
-    uint64_t deadline,bc_as_snapshot **out,bc_as_error *error);
+bc_as_status bc_as_collect_wide(const bc_as_root *root,const bc_as_path *paths,size_t count,
+    size_t budget,size_t member_limit,uint64_t deadline,bc_as_snapshot **out,bc_as_error *error);
 size_t bc_as_count(const bc_as_snapshot *snapshot);
 size_t bc_as_size(const bc_as_snapshot *snapshot);
 bc_as_status bc_as_file(const bc_as_snapshot *snapshot,size_t index,bc_as_view *out);

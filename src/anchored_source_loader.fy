@@ -8,7 +8,7 @@ unsafe extern C fn ptr mut void bc_asl_open_project(ptr u8 path,usize length,ptr
     usize capacity,ptr mut usize used,ptr mut u32 status);
 unsafe extern C fn u32 bc_asl_member(ptr mut void owner,ptr u8 name,usize length);
 unsafe extern C fn u32 bc_asl_collect_with_files(ptr mut void owner,usize source_bytes,usize deadline,usize files);
-unsafe extern C fn u32 bc_asl_collect_trusted(ptr mut void owner,usize deadline);
+unsafe extern C fn u32 bc_asl_collect_wide(ptr mut void owner,usize limit,usize member_limit,usize deadline);
 unsafe extern C fn usize bc_asl_copy(ptr mut void owner,usize index,u32 part,ptr mut u8 out,usize capacity);
 unsafe extern C fn void bc_asl_close(ptr mut void owner);
 pub resource Root { ptr mut void owner; usize manifest_bytes; cleanup { unsafe {bc_asl_close(this.owner)}; } }
@@ -83,17 +83,16 @@ fn Result<usize,Error> register(ref mut Root owner,ref u8[] names,ref usize[] en
     return .ok(i);
 }
 fn Error collect_error(u32 status){return if(status==3){.Limit}else if(status==11){.Deadline}else{.Native};}
-pub fn Result<sources::Snapshot,Error> load_trusted(ref mut Root owner,ref u8[] names,ref usize[] ends,
-    usize name_bytes,usize deadline){
-    if(!valid(names,ends,sources::source_limit(),name_bytes,sources::file_limit())){return .err(.Request);}
+pub fn Result<sources::Snapshot,Error> load_wide(ref mut Root owner,ref u8[] names,ref usize[] ends,
+    usize name_bytes,usize limit,usize member_limit,usize deadline){
+    if(limit>sources::wide_limit() || !valid(names,ends,0,name_bytes,sources::file_limit())){return .err(.Request);}
     discard register(owner,names,ends)?;
-    let u32 status=unsafe{bc_asl_collect_trusted(owner.owner,deadline)};
+    let u32 status=unsafe{bc_asl_collect_wide(owner.owner,limit,member_limit,deadline)};
     if(status!=0){return .err(collect_error(status));}
     var sources::Builder builder=switch(sources::wide_builder(name_bytes)){
         case .ok(v):{v}case .err(_):{return .err(.Admission);}
     };
     var bytes::Buffer data=bytes::empty();
-    let usize limit=sources::wide_limit();
     if(!bytes::resize_zeroed(ref mut data,limit).is_ok){return .err(.Admission);}
     var u8[240] name=[0;240];var usize i=0;
     while(i<ends.len){

@@ -14,11 +14,14 @@ import worker_scalar_result as scalar;
 import std::bytes as bytes;
 
 pub enum Error { Shape; Limit; Allocation; }
-pub struct Header { bool run; bool has_input; usize input_start; usize fuel; usize manifest_start; usize manifest_end; usize policy_end; usize run_end; usize catalog_end; }
+pub struct Header { bool run; bool has_input; bool wide; usize input_start; usize fuel; usize manifest_start; usize manifest_end; usize policy_end; usize run_end; usize catalog_end; }
 pub struct Outcome { scalar::Outcome value; u8 profile; sources::Span span; bool compile_failure; }
 pub struct ResultFrame { Outcome outcome; bool has_output; usize output_start; bool compile_observed; }
 
 pub fn usize request_limit(){return 25+3*65536+catalog::byte_limit()+2*16+4096+input::hard_limit();}
+// The configured input header without a catalog fits the existing frame ceiling.
+fn u8 wide_start(){return 11;}
+fn usize wide_request_limit(){return 21+3*json::byte_limit()+2*sources::file_limit()+sources::wide_limit()+input::hard_limit();}
 // Versioned reuse envelope around the existing configured start frame.
 pub fn u8 batch_version(){return 10;}
 pub fn usize batch_payload_limit(){return 4096;}
@@ -49,10 +52,12 @@ pub fn bool project_authorized(ref manifest::Project project,bool allow_output){
 fn usize u16_at(ref u8[] data,usize at){return data[at] as usize+256*(data[at+1] as usize);}
 
 pub fn Result<Header,Error> header(ref u8[] wire){
-    if(wire.len<9 || wire.len>request_limit() || wire[0]<2 || wire[0]>9){return .err(.Shape);}
+    if(wire.len<9 || wire.len>request_limit()){return .err(.Shape);}
+    let bool wide=wire[0]==wide_start();
+    if(if(wide){wire.len>wide_request_limit()}else{wire[0]<2 || wire[0]>9}){return .err(.Shape);}
     let bool configured=wire[0]>=4;
-    let bool host=wire[0]>=7;
-    let bool has_input=wire[0]==6 || wire[0]==9;
+    let bool host=wire[0]>=7 && !wide;
+    let bool has_input=wire[0]==6 || wire[0]==9 || wide;
     let bool run=wire[0]==3 || wire[0]==5 || wire[0]==6 || wire[0]>=8;
     let usize start=if(host){25}else if(has_input){21}else if(configured){17}else{9};
     if(wire.len<start){return .err(.Shape);}
@@ -71,7 +76,7 @@ pub fn Result<Header,Error> header(ref u8[] wire){
     if((host && (catalog_size==0 || catalog_size>catalog::byte_limit())) ||
         (!has_input && input_size!=0) || input_size>input::hard_limit() ||
         catalog_size+input_size>wire.len-run_end){return .err(.Shape);}
-    return .ok(Header{.run=run,.has_input=has_input,.input_start=wire.len-input_size,
+    return .ok(Header{.run=run,.has_input=has_input,.wide=wide,.input_start=wire.len-input_size,
         .fuel=fuel,.manifest_start=start,.manifest_end=manifest_end,
         .policy_end=manifest_end+policy,.run_end=run_end,.catalog_end=run_end+catalog_size});
 }
@@ -79,21 +84,31 @@ pub fn Result<Header,Error> header(ref u8[] wire){
 pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project project,
     ref sources::Snapshot snapshot,bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,ref u8[] payload,ref mut u8[] lengths){
     var bytes::Buffer frame=bytes::empty();
-    discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,false,ref mut frame)?;
+    discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,false,false,ref mut frame)?;
+    return .ok(frame);
+}
+
+pub fn Result<bytes::Buffer,Error> pack_wide(ref u8[] raw,ref manifest::Project project,
+    ref sources::Snapshot snapshot,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] payload,ref mut u8[] lengths){
+    if(manifest::requirements(project)!=0 || sources::snapshot_bytes(snapshot)>sources::wide_limit()){
+        return .err(.Shape);
+    }
+    var bytes::Buffer frame=bytes::empty();
+    discard pack_into(raw,project,snapshot,true,fuel,policy,request,b"",true,payload,lengths,false,true,ref mut frame)?;
     return .ok(frame);
 }
 
 pub fn Result<bytes::Buffer,Error> pack_reused_start(ref u8[] raw,ref manifest::Project project,
     ref sources::Snapshot snapshot,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,ref mut u8[] lengths){
     var bytes::Buffer frame=bytes::empty();
-    discard pack_into(raw,project,snapshot,true,fuel,policy,request,imports,imports.len==0,b"",lengths,true,ref mut frame)?;
+    discard pack_into(raw,project,snapshot,true,fuel,policy,request,imports,imports.len==0,b"",lengths,true,false,ref mut frame)?;
     return .ok(frame);
 }
 
 // The parent fixes the file order to the decoded manifest rows before copying.
 fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref sources::Snapshot snapshot,
     bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,
-    ref u8[] payload,ref mut u8[] lengths,bool reused,ref mut bytes::Buffer wire){
+    ref u8[] payload,ref mut u8[] lengths,bool reused,bool wide,ref mut bytes::Buffer wire){
     let usize count=manifest::count(project);
     if(count==0 || count>sources::file_limit() || count!=sources::count(snapshot) ||
        lengths.len!=2*count || raw.len==0 || raw.len>json::byte_limit() ||
@@ -106,7 +121,7 @@ fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref 
     var u8[25] prefix=[0;25];
     let bool host=imports.len!=0;
     let usize start=if(host){25}else if(has_input){21}else if(policy.len!=0){17}else{9};
-    prefix[0]=if(host){if(has_input){9}else if(run){8}else{7}}
+    prefix[0]=if(wide){wide_start()}else if(host){if(has_input){9}else if(run){8}else{7}}
         else if(has_input){6}else if(policy.len==0){if(run){3}else{2}}else{if(run){5}else{4}};
     le::write_le(fuel,ref mut prefix[1..5]);
     le::write_le(raw.len,ref mut prefix[5..9]);
@@ -129,6 +144,7 @@ fn Result<usize,Error> pack_into(ref u8[] raw,ref manifest::Project project,ref 
         let ref u8[] name=switch(sources::name(snapshot,i)){case .ok(v):{v}case .err(_):{return .err(.Shape);}};
         if(!bytes::equal(name,path)){return .err(.Shape);}
         let sources::Span span=switch(sources::whole(snapshot,i)){case .ok(v):{v}case .err(_):{return .err(.Shape);}};
+        if(wide && span.end>sources::source_limit()){return .err(.Limit);}
         le::write_le(span.end,lengths[2*i..2*i+2]);
         i+=1;
     }
@@ -167,7 +183,7 @@ pub fn Result<usize,Error> pack_case(ref mut bytes::Buffer frame,ref mut BatchLa
     if(count>sources::file_limit()){return .err(.Shape);}
     let usize length_bytes=2*count;
     let usize size=pack_into(raw,project,snapshot,true,fuel,policy,request,imports,has_input,payload,
-        ref mut lengths[..length_bytes],false,frame)?;
+        ref mut lengths[..length_bytes],false,false,frame)?;
     batch.lengths=lengths;
     batch.lengths_count=length_bytes;
     batch.fixed_end=size-payload.len;
@@ -187,33 +203,49 @@ fn Result<usize,Error> replace_case(ref mut bytes::Buffer backing,ref mut BatchL
     return .ok(size);
 }
 
-pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Project project){
+pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Project project,bool wide){
     let usize count=manifest::count(project);
     let usize directory=2*count;
+    let usize limit=if(wide){sources::wide_limit()}else{sources::source_limit()};
     if(count==0 || count>sources::file_limit() || directory>files.len ||
-       files.len-directory>sources::source_limit()){return .err(.Shape);}
+       files.len-directory>limit){return .err(.Shape);}
     var usize end=directory;
     var usize row=0;
     while(row<count){
         let usize length=u16_at(files,2*row);
-        if(length>files.len-end){return .err(.Shape);}
+        if(length>sources::source_limit() || length>files.len-end){return .err(.Shape);}
         end+=length;
         row+=1;
     }
     if(end!=files.len){return .err(.Shape);}
-    var sources::Builder builder=switch(sources::builder(end-directory,sources::name_limit())){
+    var sources::Builder builder=switch(if(wide){sources::wide_builder(sources::name_limit())}
+        else{sources::builder(end-directory,sources::name_limit())}){
         case .ok(v):{v}case .err(_):{return .err(.Limit);}
     };
+    let bytes::Buffer payload=if(wide){switch(bytes::copy(files[directory..])){
+        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
+    }}else{bytes::empty()};
     var usize at=directory;
     row=0;
     while(row<count){
         let usize length=u16_at(files,2*row);
-        let ref u8[] path=switch(manifest::path(project,row)){case .ok(v):{v}case .err(_):{return .err(.Shape);}};
-        if(!sources::add(ref mut builder,path,files[at..at+length]).is_ok){return .err(.Shape);}
+        // The staged compiler checks module identities. The parent retains
+        // the original paths for diagnostic rendering.
+        let ref u8[] name=switch(if(wide){manifest::module_name(project,row)}else{manifest::path(project,row)}){
+            case .ok(v):{v}case .err(_):{return .err(.Shape);}
+        };
+        let bool added=if(wide){sources::record_wide(ref mut builder,ref payload,name,length).is_ok}
+            else{sources::add(ref mut builder,name,files[at..at+length]).is_ok};
+        if(!added){return .err(.Shape);}
         at+=length;
         row+=1;
     }
-    return switch(sources::freeze(ref builder)){case .ok(v):{.ok(v)}case .err(_):{.err(.Shape)}};
+    if(wide){
+        return switch(sources::freeze_wide(ref builder,payload)){case .ok(v):{.ok(v)}case .err(_):{.err(.Shape)}};
+    }
+    return switch(sources::freeze(ref builder)){
+        case .ok(v):{.ok(v)}case .err(_):{.err(.Shape)}
+    };
 }
 
 // Prefix: profile (bit 4 marks a compile failure, bit 5 an observed compile),

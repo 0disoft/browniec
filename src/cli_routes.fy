@@ -8,7 +8,7 @@ pub enum Route {
     Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
     Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
-pub enum Isolation { None; ConfiguredProject; ProjectReplay; }
+pub enum Isolation { None; ConfiguredProject; ProjectReplay; ConfiguredProject16k; }
 pub enum ScalarRule { EvalI32; EvalI64; TestI32; TestI64; }
 
 pub fn bool scalar_isolation(ScalarRule rule){
@@ -28,21 +28,27 @@ pub fn ref u8[] isolation_name(Isolation profile){
         case .None:{return b"";}
         case .ConfiguredProject:{return b"configured-project";}
         case .ProjectReplay:{return b"configured-project-replay";}
+        case .ConfiguredProject16k:{return b"configured-project-16k";}
     };
     return b"";
+}
+pub fn bool wide_isolation(Isolation profile){
+    return switch(profile){case .ConfiguredProject16k:{true}case .None:{false}
+        case .ConfiguredProject:{false}case .ProjectReplay:{false}};
 }
 
 // All options are already parsed. A route decision does not open files or
 // resolve grants. Those checks belong to the selected execution path.
 pub struct Request {
     render::Format format;
-    bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool replay_isolation; bool interactive;
+    bool run; bool evaluate; bool project; bool isolated; bool common_isolation; bool replay_isolation; bool wide_isolation; bool interactive;
     bool fuel; bool expanded; bool wide; bool entry_input; bool source_manifest; bool effective_config;
     bool policy; bool run_file; bool catalog; bool replies; bool adapter; bool input; bool output;
 }
 
 pub fn Request request(){
-    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.replay_isolation=false,.interactive=false,
+    return Request{.format=.Json,.run=false,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,
+        .replay_isolation=false,.wide_isolation=false,.interactive=false,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
 }
@@ -79,13 +85,14 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool configuring=r.policy || r.run_file;
     let bool host=r.catalog || r.replies || r.adapter;
     let bool replay=r.replay_isolation;
-    let bool pure=r.common_isolation;
+    let bool pure=r.common_isolation || r.wide_isolation;
     if(replay || pure){
         if(!r.run || !r.project || !valid_configuration(r) || r.evaluate ||
            r.isolated || r.interactive || r.entry_input || r.source_manifest || r.effective_config || r.expanded || r.wide){
             return .err(.CommonIsolationOptions);
         }
-        if(pure && (!r.input || host || replay) || replay && (!valid_host(r) || !r.replies)){
+        if((pure && (!r.input || host || replay)) || (replay && (!valid_host(r) || !r.replies)) ||
+            (r.wide_isolation && r.output)){
             return .err(.CommonIsolationOptions);
         }
         return .ok(.BrokeredProject);
@@ -141,7 +148,7 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
     };
 }
 
-pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; ScalarI64; }
+pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; ScalarI64; Isolated16k; }
 pub struct SourceLimits { usize files; usize bytes; }
 
 pub fn ProjectProfile project_profile(bool expanded,bool wide){
@@ -153,23 +160,27 @@ pub fn ref u8[] profile_name(ProjectProfile profile){
         case .Expanded:{return b"expanded";}
         case .Trusted16k:{return b"trusted-16k";}
         case .ScalarI64:{return b"scalar-i64";}
+        case .Isolated16k:{return b"isolated-16k";}
     };
     return b"";
 }
 pub fn SourceLimits project_limits(ProjectProfile profile){
     let usize files=switch(profile){
         case .Ordinary:{snapshots::file_limit()}case .Expanded:{snapshots::expanded_file_limit()}
-        case .Trusted16k:{snapshots::file_limit()} case .ScalarI64:{4}
+        case .Trusted16k:{snapshots::file_limit()} case .ScalarI64:{4}case .Isolated16k:{snapshots::file_limit()}
     };
     let usize bytes=switch(profile){
         case .Ordinary:{snapshots::source_limit()}case .Expanded:{snapshots::source_limit()}
-        case .Trusted16k:{snapshots::wide_limit()} case .ScalarI64:{snapshots::wide_limit()}
+        case .Trusted16k:{snapshots::wide_limit()} case .ScalarI64:{snapshots::wide_limit()}case .Isolated16k:{snapshots::wide_limit()}
     };
     return SourceLimits{.files=files,.bytes=bytes};
 }
 pub fn SourceLimits source_limits(ref Request request){
-    if(request.project){return project_limits(project_profile(request.expanded,request.wide));}
+    if(request.project){return project_limits(requested_project_profile(request));}
     return SourceLimits{.files=1,.bytes=snapshots::source_limit()};
+}
+pub fn ProjectProfile requested_project_profile(ref Request request){
+    return if(request.wide_isolation){.Isolated16k}else{project_profile(request.expanded,request.wide)};
 }
 
 pub struct Capabilities {
@@ -177,10 +188,12 @@ pub struct Capabilities {
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
     bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project; bool isolated_project_replay;
+    bool isolated_project_16k;
 }
 
 pub fn bool interactive_available(bool windows){
-    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,.replay_isolation=false,.interactive=true,
+    let Request r=Request{.format=.Text,.run=true,.evaluate=false,.project=false,.isolated=false,.common_isolation=false,
+        .replay_isolation=false,.wide_isolation=false,.interactive=true,
         .fuel=false,.expanded=false,.wide=false,.entry_input=false,.source_manifest=false,.effective_config=false,
         .policy=false,.run_file=false,.catalog=false,.replies=false,.adapter=false,.input=false,.output=false};
     return select(windows,ref r).is_ok;
@@ -206,6 +219,9 @@ pub fn Capabilities capabilities(bool windows){
     r.common_isolation=true;
     let bool common_project=select(windows,ref r).is_ok;
     r.common_isolation=false;
+    r.wide_isolation=true;
+    let bool wide_project=select(windows,ref r).is_ok;
+    r.wide_isolation=false;
     r.replay_isolation=true;
     r.catalog=true;
     r.replies=true;
@@ -235,5 +251,5 @@ pub fn Capabilities capabilities(bool windows){
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,
         .isolated_project_adapter=isolated_adapter,
         .isolation=isolated_source || isolated_project,.isolated_source_input=isolated_source,.isolated_project_input=isolated_project,
-        .common_isolated_project=common_project,.isolated_project_replay=isolated_replay};
+        .common_isolated_project=common_project,.isolated_project_replay=isolated_replay,.isolated_project_16k=wide_project};
 }

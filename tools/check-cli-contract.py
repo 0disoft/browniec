@@ -1011,7 +1011,8 @@ def windows_children(parent):
         kernel.CloseHandle(handle)
 
 
-def check_interrupted_worker(args, *, batch_error=None, batch_command='test-project', batch_row=1, cancel=True):
+def check_interrupted_worker(args, *, batch_error=None, batch_command='test-project', batch_row=1, cancel=True,
+                             error='cancelled'):
     windows = os.name == 'nt'
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0) as parent:
@@ -1047,7 +1048,7 @@ def check_interrupted_worker(args, *, batch_error=None, batch_command='test-proj
             else:
                 assert not err, err
                 row = json.loads(out)
-                assert row['error'] == {'kind': 'cancelled', 'location': {'kind': 'none'}}, row
+                assert row['error'] == {'kind': error, 'location': {'kind': 'none'}}, row
                 assert row['return_i32'] is None and 'output_b64' not in row, row
             if windows:
                 assert _winapi.WaitForSingleObject(worker, 0) == _winapi.WAIT_OBJECT_0
@@ -2107,7 +2108,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
                       'configured_project_byte_input': windows or linux_configured_isolation,
                       'common_configured_project': True,
-                      'configured_project_replay': True,
+                      'configured_project_replay': True, 'configured_project_16k': True,
                       'project_process_adapter': True,
                       'eval_i64': True, 'eval_i32': True,
                       'test_i32': False, 'test_i64': True,

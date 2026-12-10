@@ -389,8 +389,10 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
         capacity != BC_PROJECT_RESULT_BASE + (output ? 3 + output_limit : 0)) return 0;
     if ((routes != NULL) != (route_slots != 0) || (routes && (catalog || !run))) return 0;
     const bool dispatch = routes || catalog;
+    const bool wide = request[0] == BC_PROJECT_WIDE_INPUT;
+    if (wide && (output || request_length > BC_PROJECT_WIDE_START_MAX)) return 0;
     const bool host = config_size && request_length >= 25 && request[0] >= 7 && request[0] <= 9;
-    const bool input_run = config_size && run && request[0] == 6 && request_length >= 21;
+    const bool input_run = config_size && run && (request[0] == 6 || wide) && request_length >= 21;
     if (host) {
         if ((run != 0) != (request[0] != 7) || dispatch != (run != 0)) return 0;
     } else if (dispatch || (!input_run && request[0] != (config_size ? 4u : 2u) + run)) {

@@ -237,6 +237,8 @@ def check_native_cli(system, exe, info, adapter, commit):
     run_native("verify-console-scenarios.py", exe)
     run_native("verify-interactive-cli.py", exe)
     run_native("verify-trusted-project-profile.py", exe)
+    if source_version(commit) >= (0, 48, 0):
+        run_native("verify-isolated-project-16k.py", exe)
     if source_version(commit) >= (0, 40, 0):
         run_native("verify-test-project-report.py", exe)
 

@@ -75,7 +75,7 @@ pub fn i32 approve(bool windows,ref u8[] command,routes::Route route,ref routes:
 
 @effects(console)
 pub fn i32 approve_named(bool windows,ref u8[] command,ref u8[] route,ref routes::Request request){
-    return approve_profile(windows,command,route,request,routes::project_profile(request.expanded,request.wide));
+    return approve_profile(windows,command,route,request,routes::requested_project_profile(request));
 }
 
 @effects(console)
@@ -89,7 +89,7 @@ pub fn i32 approve_scalar_project(bool windows){
 fn i32 approve_profile(bool windows,ref u8[] command,ref u8[] route,ref routes::Request request,routes::ProjectProfile profile){
     let routes::SourceLimits limits=if(request.project){routes::project_limits(profile)}else{routes::source_limits(request)};
     let ref u8[] scope=if(request.project){b"project"}else{b"source"};
-    let ref u8[] isolation=routes::isolation_name(if(request.replay_isolation){.ProjectReplay}
+    let ref u8[] isolation=routes::isolation_name(if(request.wide_isolation){.ConfiguredProject16k}else if(request.replay_isolation){.ProjectReplay}
         else if(request.common_isolation){.ConfiguredProject}else{.None});
     var bytes::Buffer out=bytes::empty();
     if(!start(ref mut out,windows) ||

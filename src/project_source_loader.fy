@@ -48,8 +48,13 @@ pub fn Result<sources::Snapshot,Error> load_from_with_files(ref project::Project
     };
 }
 pub fn Result<sources::Snapshot,Error> load_trusted(ref project::Project metadata,ref mut anchored::Root root,usize deadline){
+    let usize limit=sources::wide_limit();
+    return load_wide(metadata,root,limit,limit,deadline);
+}
+pub fn Result<sources::Snapshot,Error> load_wide(ref project::Project metadata,ref mut anchored::Root root,
+    usize source_bytes,usize member_bytes,usize deadline){
     let Members paths=members(metadata,sources::source_limit(),maximum_sources())?;
-    return switch(anchored::load_trusted(root,ref paths.names[..paths.used],ref paths.ends[..paths.count],3840,deadline)){
+    return switch(anchored::load_wide(root,ref paths.names[..paths.used],ref paths.ends[..paths.count],3840,source_bytes,member_bytes,deadline)){
         case .ok(v):{.ok(v)}case .err(e):{.err(switch(e){case .Limit:{.Limit}case .Deadline:{.Deadline}case .Request:{.Acquisition}case .Native:{.Acquisition}case .Admission:{.Acquisition}})}
     };
 }
