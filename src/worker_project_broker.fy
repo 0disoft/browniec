@@ -37,7 +37,7 @@ unsafe extern C fn u32 bc_project_broker_invoke(ptr u8 request,usize request_len
 unsafe extern C fn void bc_project_broker_store_route(ptr mut void table,usize id,ptr void route,ptr u8 path,
     usize length,usize capacity);
 
-fn usize respond_host(ref catalog::Catalog imports,ref runs::RunConfig run,ref replies::Replies responses,
+pub fn usize respond_host(ref catalog::Catalog imports,ref runs::RunConfig run,ref replies::Replies responses,
     ptr u8 request,usize length,ptr mut u8 reply,usize size){
     var usize capacity=size;
     if(request==null || reply==null || length<4 || length-4>adapters::byte_limit() ||

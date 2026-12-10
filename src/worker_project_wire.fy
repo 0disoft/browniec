@@ -19,6 +19,14 @@ pub struct Outcome { scalar::Outcome value; u8 profile; sources::Span span; bool
 pub struct ResultFrame { Outcome outcome; bool has_output; usize output_start; }
 
 pub fn usize request_limit(){return 25+3*65536+catalog::byte_limit()+2*16+4096+input::hard_limit();}
+// Versioned reuse envelope around the existing configured start frame.
+pub fn u8 batch_version(){return 10;}
+pub fn usize batch_payload_limit(){return 4096;}
+pub fn usize batch_request_limit(){return 4+reply_capacity(true,batch_payload_limit());}
+pub fn u8 batch_next(){return 64;}
+pub fn Result<bytes::Buffer,Error> batch_finished(){
+    return switch(bytes::copy(b"\x0a")){case .ok(v):{.ok(v)}case .err(_):{.err(.Allocation)}};
+}
 pub fn usize result_limit(){return 4+scalar::byte_limit();}
 pub fn usize reply_capacity(bool allow_output,usize output_limit){
     return result_limit()+if(allow_output){3+output_limit}else{0};

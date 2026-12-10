@@ -12,6 +12,7 @@
     "native/linux-windows-features.c"
   ],
   "privateFunctions": [
+    "cli_test_project::batch_exchange",
     "worker_project_broker::respond_host",
     "worker_project_broker::process_header",
     "worker_project_broker::process_reply",

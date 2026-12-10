@@ -13,6 +13,7 @@ import cli_test_project_cases as cases;
 import cli_test_project_report as reports;
 import errors as errors;
 import host_catalog as catalog;
+import host_wire as le;
 import lexer as lexer;
 import project_manifest as manifest;
 import render as render;
@@ -34,12 +35,17 @@ import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
+unsafe extern C fn u32 bc_project_batch_invoke(ptr u8 request,usize length,ptr u8 configuration,
+    ptr u8 bounds,usize bound_count,u32 output,usize output_limit,usize rows,ptr mut void state,
+    ptr mut void active,ptr void cases,ptr void run,ptr void binding,ptr void fallback,ptr void snapshot,
+    ptr u8 data,ptr mut u8 result,usize capacity,ptr mut usize written);
 
-struct Options { usize policy; usize run; usize catalog_file; usize replies_file; bool v2; bool isolated; u8 report; }
+
+struct Options { usize policy; usize run; usize catalog_file; usize replies_file; bool v2; bool isolated; bool reuse; u8 report; }
 
 fn Result<Options,usize> options(usize argc){
-    if(argc<8 || argc>15){return .err(0);}
-    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0,.v2=false,.isolated=false,.report=0};
+    if(argc<8 || argc>16){return .err(0);}
+    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0,.v2=false,.isolated=false,.reuse=false,.report=0};
     var usize at=4;
     while(at<argc){
         var u8[24] arg=[0;24];
@@ -50,6 +56,9 @@ fn Result<Options,usize> options(usize argc){
         }
         if(!selected.isolated && lexer::equal(flag,b"--isolated")){
             selected.isolated=true;at+=1;continue;
+        }
+        if(!selected.reuse && lexer::equal(flag,b"--reuse-worker")){
+            selected.reuse=true;at+=1;continue;
         }
         if(selected.report==0 && lexer::equal(flag,b"--report-json")){
             selected.report=1;at+=1;continue;
@@ -67,7 +76,7 @@ fn Result<Options,usize> options(usize argc){
     }
     if(selected.policy==0 || selected.run==0 || (selected.replies_file!=0 && selected.catalog_file==0) ||
        (!selected.v2 && selected.catalog_file!=0 && selected.replies_file==0) ||
-       (selected.report==1 && !selected.isolated)){return .err(0);}
+       ((selected.report==1 || selected.reuse) && !selected.isolated)){return .err(0);}
     return .ok(selected);
 }
 
@@ -207,7 +216,7 @@ fn i32 isolated_batch(Options flags,ref u8[] data,ref vec::Vec<cases::Case> rows
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",e);}
     };
     let u8[28] worker=broker::worker_configuration(policies::worker_limits(ref policy));
-    if(!host){return isolated_rows(report,selected,ref worker,policy_bytes,run_bytes,b"",data,rows,ref run,.none,.none,[0;8]);}
+    if(!host){return isolated_rows(report,flags.reuse,selected,ref worker,policy_bytes,run_bytes,b"",data,rows,ref run,.none,.none,[0;8]);}
     let files::File catalog_file=switch(files::open(flags.catalog_file,catalog::byte_limit(),10)){
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",e);}
     };
@@ -219,16 +228,16 @@ fn i32 isolated_batch(Options flags,ref u8[] data,ref vec::Vec<cases::Case> rows
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",configuration::catalog_failure(e));}
     };
     if(flags.replies_file==0){
-        return isolated_rows(report,selected,ref worker,policy_bytes,run_bytes,raw,data,rows,ref run,.some(ref imports),.none,digest);
+        return isolated_rows(report,flags.reuse,selected,ref worker,policy_bytes,run_bytes,raw,data,rows,ref run,.some(ref imports),.none,digest);
     }
     let replies::Replies table=switch(replies::read(flags.replies_file,ref imports,digest)){
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",e);}
     };
-    return isolated_rows(report,selected,ref worker,policy_bytes,run_bytes,raw,data,rows,ref run,.some(ref imports),.some(ref table),digest);
+    return isolated_rows(report,flags.reuse,selected,ref worker,policy_bytes,run_bytes,raw,data,rows,ref run,.some(ref imports),.some(ref table),digest);
 }
 
 @effects(console,filesystem)
-fn i32 isolated_rows(reports::Mode report,broker::Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
+fn i32 isolated_rows(reports::Mode report,bool reuse,broker::Selection selected,ref u8[] worker,ref u8[] policy_bytes,ref u8[] run_bytes,
     ref u8[] imports,ref u8[] data,ref vec::Vec<cases::Case> rows,ref runs::RunConfig run,
     Option<ref catalog::Catalog> binding,Option<ref replies::Replies> table,u32[8] digest){
     var u8[3072] path=[0;3072];
@@ -248,6 +257,8 @@ fn i32 isolated_rows(reports::Mode report,broker::Selection selected,ref u8[] wo
         case .ok(v):{v}case .err(e):{return report_error(report,0,"prepare",e);}
     };
     if(unsafe{bc_cli_enable_cancel()}==0){return report_error(report,0,"prepare",errors::absent(5,0));}
+    if(reuse){return reused_rows(report,selected,worker,raw,ref project,ref snapshot,policy_bytes,
+        run_bytes,imports,data,rows,run,binding,table,digest);}
     let usize count=vec::len<cases::Case>(rows);
     var bytes::Buffer frame=bytes::empty();
     var wire::BatchLayout batch=wire::empty_batch();
@@ -292,7 +303,12 @@ fn i32 isolated_case(reports::Mode report,ref mut bytes::Buffer frame,ref mut wi
         imports,run,binding,table,input_selected,input::view(ref payload))){
         case .ok(v):{v}case .err(e):{return report_error(report,row,"worker",e);}
     };
-    let wire::Outcome result=broker::outcome(ref reply);
+    return isolated_result(report,snapshot,data,item,row,broker::outcome(ref reply),broker::output(ref reply));
+}
+
+@effects(console)
+fn i32 isolated_result(reports::Mode report,ref sources::Snapshot snapshot,ref u8[] data,
+    ref cases::Case item,usize row,wire::Outcome result,ref u8[] actual_output){
     let errors::Error e=result.value.error;
     if(unsafe{bc_cli_cancel_requested()}!=0 || e.kind==errors::cancelled_kind()){
         return report_error(report,row,"worker",errors::absent(errors::cancelled_kind(),0));
@@ -305,7 +321,7 @@ fn i32 isolated_case(reports::Mode report,ref mut bytes::Buffer frame,ref mut wi
         }
         let Outcome actual=Outcome{.value=result.value.value,.error=e.kind};
         let Option<usize> difference=if(compare_bytes(actual,item)){
-            cases::output_difference(cases::view(data,item.output),broker::output(ref reply))
+            cases::output_difference(cases::view(data,item.output),actual_output)
         }else{.none};
         return report_comparison(report,item,row,actual,e,result.span,difference);
     }
@@ -321,7 +337,161 @@ fn i32 isolated_case(reports::Mode report,ref mut bytes::Buffer frame,ref mut wi
         return code;
     }
     if(e.kind!=0 || !item.check_output){return 0;}
-    return compare_output(cases::view(data,item.output),broker::output(ref reply),row);
+    return compare_output(cases::view(data,item.output),actual_output,row);
+}
+
+struct BatchProgress {
+    reports::Mode report; broker::Selection selected; u32[8] digest;
+    u8[32] bounds; usize bound_count; usize data_bytes;
+    usize row; bool hosted; bool compiled; bool stopped; i32 code;
+}
+
+@effects(console,filesystem)
+fn usize batch_exchange(ref mut BatchProgress step,ref mut vec::Vec<replies::Replies> active,
+    ref vec::Vec<cases::Case> rows,ref runs::RunConfig run,ref catalog::Catalog binding,
+    ref replies::Replies fallback,ref sources::Snapshot snapshot,ptr u8 case_data,
+    ptr u8 request,usize length,ptr mut u8 response,usize capacity){
+    if(step.stopped || length<4 || length>wire::batch_request_limit() || capacity!=1+wire::batch_payload_limit()){
+        return 0;
+    }
+    let ref u8[] raw=unsafe{byte_slice::from_raw_parts(ref length,request,length)};
+    if(le::read_u32(raw[..4])!=wire::batch_next() as usize){
+        if(step.row==0 || !step.hosted){return 0;}
+        let limits::RunLimits limits=runs::run_limits(run);
+        if(length-4>limits.host_request_bytes){return 0;}
+        let usize reply_limit=if(limits.host_response_bytes<capacity-1){1+limits.host_response_bytes}else{capacity};
+        let ref replies::Replies table=if(vec::len<replies::Replies>(active)!=0){
+            vec::at<replies::Replies>(active,0)
+        }else{fallback};
+        return broker::respond_host(binding,run,table,request,length,response,reply_limit);
+    }
+    let usize data_bytes=step.data_bytes;
+    let ref u8[] data=if(data_bytes==0){b""}else{unsafe{byte_slice::from_raw_parts(ref data_bytes,case_data,data_bytes)}};
+    if(!step.compiled){
+        if(length!=4){return 0;}
+        step.compiled=true;
+    }else{
+        if(step.row==0){return 0;}
+        let u8[32] bounds=step.bounds;
+        let usize count=step.bound_count;
+        let wire::ResultFrame frame=switch(wire::parse_frame(raw[4..],true,ref bounds[..count],
+            step.selected.output,step.selected.output_limit)){
+            case .ok(v):{v}case .err(_):{return 0;}
+        };
+        if(frame.outcome.compile_failure){return 0;}
+        let usize row=step.row;
+        let i32 code=isolated_result(step.report,snapshot,data,vec::at<cases::Case>(rows,row-1),row,
+            frame.outcome,raw[4+frame.output_start..]);
+        step.code=code;
+    }
+    var usize available=capacity;
+    let ref mut u8[] reply=unsafe{byte_slice::from_raw_parts_mut(ref mut available,response,capacity)};
+    if(step.code!=0 || step.row==vec::len<cases::Case>(rows)){return stop_batch(step,reply);}
+    let usize row=step.row+1;
+    let ref cases::Case item=vec::at<cases::Case>(rows,row-1);
+    discard vec::pop<replies::Replies>(active);
+    if(step.hosted && item.fixture.end!=item.fixture.begin){
+        let replies::Replies table=switch(replies::read_path(cases::view(data,item.fixture),binding,step.digest)){
+            case .ok(v):{v}
+            case .err(e):{
+                step.code=report_error(step.report,row,"fixture",e);
+                return stop_batch(step,reply);
+            }
+        };
+        if(!vec::push<replies::Replies>(active,table).is_ok){
+            step.code=report_error(step.report,row,"fixture",errors::absent(15,0));
+            return stop_batch(step,reply);
+        }
+    }
+    if(!step.hosted && !has_input(item)){
+        step.code=report_error(step.report,row,"input",errors::absent(10,0));
+        return stop_batch(step,reply);
+    }
+    let usize limit=step.selected.input_limit;
+    let input::Snapshot payload=switch(read_payload(data,item,if(limit<wire::batch_payload_limit()){limit}else{wire::batch_payload_limit()},
+        step.selected.input_deadline_ms)){
+        case .ok(v):{v}
+        case .err(e):{
+            step.code=report_error(step.report,row,"input",e);
+            return stop_batch(step,reply);
+        }
+    };
+    let ref u8[] input_bytes=input::view(ref payload);
+    if(input_bytes.len>=capacity){return 0;}
+    reply[0]=if(has_input(item)){2}else{1};
+    var usize i=0;
+    while(i<input_bytes.len){reply[1+i]=input_bytes[i];i+=1;}
+    step.row=row;
+    return 1+input_bytes.len;
+}
+
+fn usize stop_batch(ref mut BatchProgress step,ref mut u8[] reply){
+    step.stopped=true;
+    reply[0]=0;
+    return 1;
+}
+
+@effects(console,filesystem)
+fn i32 reused_rows(reports::Mode report,broker::Selection selected,ref u8[] worker,ref u8[] raw,
+    ref manifest::Project project,ref sources::Snapshot snapshot,ref u8[] policy,ref u8[] run_bytes,
+    ref u8[] imports,ref u8[] data,ref vec::Vec<cases::Case> rows,ref runs::RunConfig run,
+    Option<ref catalog::Catalog> binding,Option<ref replies::Replies> fallback,u32[8] digest){
+    let usize count=vec::len<cases::Case>(rows);
+    let usize bound_count=2*sources::count(snapshot);
+    var u8[32] bounds=[0;32];
+    let bytes::Buffer start=switch(wire::pack(raw,project,snapshot,true,selected.fuel,policy,run_bytes,imports,
+        imports.len==0,b"",ref mut bounds[..bound_count])){
+        case .ok(v):{v}case .err(_):{return report_error(report,0,"prepare",errors::absent(15,0));}
+    };
+    var bytes::Buffer frame=bytes::empty();
+    let u8[1] version=[wire::batch_version()];
+    let usize capacity=wire::reply_capacity(selected.output,wire::batch_payload_limit());
+    var bytes::Buffer result=bytes::empty();
+    if(!bytes::append(ref mut frame,ref version).is_ok || !bytes::append(ref mut frame,bytes::view(ref start)).is_ok ||
+        !bytes::resize_zeroed(ref mut result,capacity).is_ok){
+        return report_error(report,0,"prepare",errors::absent(15,0));
+    }
+    var BatchProgress step=BatchProgress{.report=report,.selected=selected,.digest=digest,.bounds=bounds,
+        .bound_count=bound_count,.data_bytes=data.len,.row=0,.hosted=imports.len!=0,.compiled=false,.stopped=false,.code=0};
+    var vec::Vec<replies::Replies> active=vec::empty<replies::Replies>();
+    var usize written=0;
+    let catalog::Catalog empty_catalog=switch(catalog::parse(b"{\"schema\":\"brownie.catalog/1\",\"imports\":[]}")){
+        case .ok(v):{v}case .err(_):{return report_error(report,0,"prepare",errors::absent(15,0));}
+    };
+    let replies::Replies empty_replies=replies::empty();
+    let ref catalog::Catalog selected_catalog=switch(binding){case .some(v):{v}case .none:{ref empty_catalog}};
+    let ref replies::Replies selected_replies=switch(fallback){case .some(v):{v}case .none:{ref empty_replies}};
+    let ref u8[] request=bytes::view(ref frame);
+    let u32 status=unsafe{bc_project_batch_invoke(request as ptr u8,request.len,worker as ptr u8,
+        ref bounds[..bound_count] as ptr u8,bound_count,if(selected.output){1}else{0},selected.output_limit,count,
+        ref mut step as ptr mut void,ref mut active as ptr mut void,rows as ptr void,run as ptr void,
+        selected_catalog as ptr void,selected_replies as ptr void,snapshot as ptr void,data as ptr u8,
+        bytes::view_mut(ref mut result) as ptr mut u8,capacity,ref mut written as ptr mut usize)};
+    if(step.code!=0){return step.code;}
+    if(status!=1 || written==0 || written>capacity){
+        let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}else{11};
+        return report_error(report,if(step.row==0){1}else{step.row},"worker",errors::absent(kind,0));
+    }
+    let ref u8[] end=bytes::view(ref result)[..written];
+    if(!step.compiled){
+        let wire::ResultFrame failure=switch(wire::parse_frame(end,true,ref bounds[..bound_count],selected.output,selected.output_limit)){
+            case .ok(v):{v}case .err(_):{return report_error(report,1,"worker",errors::absent(11,0));}
+        };
+        if(failure.outcome.value.error.kind!=0){
+            let bool text_result=!reports::enabled(report);
+            let errors::Error problem=failure.outcome.value.error;
+            if(text_result){
+                if(!row_prefix(1)){return 7;}
+                return render::project_failure(.Text,true,problem,snapshot,failure.outcome.span,failure.outcome.profile);
+            }
+            return reports::write(report,1,if(failure.outcome.compile_failure){"compile"}else{"worker"},
+                render::exit_code(problem.kind),render::kind(problem.kind),problem,failure.outcome.span,.none,.none);
+        }
+    }
+    if(!step.stopped || step.row!=count || end.len!=1 || end[0]!=wire::batch_version()){
+        return report_error(report,if(step.row==0){1}else{step.row},"worker",errors::absent(11,0));
+    }
+    return if(reports::enabled(report)){reports::summary(report,count)}else{passed(count)};
 }
 
 @effects(console)

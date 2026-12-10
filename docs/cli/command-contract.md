@@ -338,6 +338,15 @@ The worker's startup, idle and session limits apply to each case. The batch
 stops after the first mismatch, transport failure or cancellation and does not
 publish guest output. Isolation uses recorded replies only.
 
+With `--isolated --reuse-worker`, the parent starts one worker for the
+batch. The worker compiles the fixed source, policy, run configuration and
+catalog once. Each row prepares a fresh Instance with its own input, Fuel
+and recorded replies. The parent compares a row before it opens the next
+input or fixture. The batch uses one worker session and transport allowance.
+This opt-in profile admits inputs and captured outputs up to 4,096 bytes
+per row, subject to the configured limits. Catalog-backed reuse accepts
+recorded replies. External process adapters use their existing routes.
+
 ### Test reports
 
 Add `--report-json` to `test-project --isolated` to write newline-delimited JSON to

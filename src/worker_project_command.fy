@@ -31,17 +31,20 @@ unsafe extern C fn u32 bc_scalar_worker_finish(ptr u8 result,usize length);
 
 pub fn i32 execute(){
     let usize length=unsafe{bc_project_worker_begin()};
-    if(length==0 || length>wire::request_limit()){return 4;}
+    if(length==0 || length>1+wire::request_limit()){return 4;}
     var bytes::Buffer request=switch(bytes::with_capacity(length)){
         case .ok(v):{v}case .err(_):{return 4;}
     };
     if(!bytes::resize_zeroed(ref mut request,length).is_ok ||
        unsafe{bc_project_worker_read(bytes::view_mut(ref mut request) as ptr mut u8,length)}==0){return 4;}
-    return respond(bytes::view(ref request));
+    let ref u8[] data=bytes::view(ref request);
+    let bool batch=data[0]==wire::batch_version();
+    return respond(if(batch){data[1..]}else{data},batch);
 }
 
-fn i32 respond(ref u8[] request){
+fn i32 respond(ref u8[] request,bool batch){
     let wire::Header header=switch(wire::header(request)){case .ok(v):{v}case .err(_):{return 4;}};
+    if(batch && (!header.run || header.input_start!=request.len || header.manifest_end==header.policy_end)){return 4;}
     let manifest::Project project=switch(manifest::parse(request[header.manifest_start..header.manifest_end])){
         case .ok(v):{v}case .err(_):{return 4;}
     };
@@ -54,7 +57,7 @@ fn i32 respond(ref u8[] request){
     }else{
         configured(ref project,snapshot,header,request[header.manifest_end..header.policy_end],
             request[header.policy_end..header.run_end],request[header.run_end..header.catalog_end],
-            request[header.input_start..request.len])
+            request[header.input_start..request.len],batch)
     };
     let bytes::Buffer payload=switch(encoded){
         case .ok(v):{v}case .err(_):{return 4;}
@@ -64,7 +67,7 @@ fn i32 respond(ref u8[] request){
 }
 
 fn Result<bytes::Buffer,wire::Error> configured(ref manifest::Project project,sources::Snapshot snapshot,wire::Header header,
-    ref u8[] policy,ref u8[] request,ref u8[] imports,ref u8[] input){
+    ref u8[] policy,ref u8[] request,ref u8[] imports,ref u8[] input,bool batch){
     let policies::Policy ceiling=switch(policies::parse(policy)){
         case .ok(v):{v}case .err(_):{return wire::encode_result(denied(),header.run,false);}
     };
@@ -86,12 +89,12 @@ fn Result<bytes::Buffer,wire::Error> configured(ref manifest::Project project,so
     var engine::Engine owner=switch(engine::create_with_policy(ceiling)){
         case .ok(v):{v}case .err(e):{return wire::encode_result(engine_failure(e,true),header.run,output);}
     };
-    if(host){return execute_host(ref mut owner,project,snapshot,header,ref run,imports,input,output);}
-    return execute_configured(ref mut owner,project,snapshot,header,ref run,input,output);
+    if(host){return execute_host(ref mut owner,project,snapshot,header,ref run,imports,input,output,batch);}
+    return execute_configured(ref mut owner,project,snapshot,header,ref run,input,output,batch);
 }
 
 fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,ref manifest::Project project,
-    sources::Snapshot snapshot,wire::Header header,ref runs::RunConfig run,ref u8[] imports,ref u8[] input,bool output){
+    sources::Snapshot snapshot,wire::Header header,ref runs::RunConfig run,ref u8[] imports,ref u8[] input,bool output,bool batch){
     let catalog::Catalog selected=switch(catalog::parse(imports)){
         case .ok(v):{v}case .err(_):{return wire::encode_result(denied(),header.run,output);}
     };
@@ -107,6 +110,7 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
     let Result<bytes::Buffer,wire::Error> encoded=switch(engine::preview_host_entry(owner,program)){
         case .ok(profile):{
             if(profile.emits!=output){wire::encode_result(denied(),header.run,output)}
+            else if(batch){batch_instances(owner,program,run,header,output,true,8)}
             else if(header.run){
                 let Result<usize,engine::Error> prepared=engine::prepare_project_snapshot_host(owner,program,run,header.has_input,input);
                 finish_instance(owner,prepared,output,true,8)
@@ -122,7 +126,7 @@ fn Result<bytes::Buffer,wire::Error> execute_host(ref mut engine::Engine owner,r
 }
 
 fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine owner,ref manifest::Project project,
-    sources::Snapshot snapshot,wire::Header header,ref runs::RunConfig run,ref u8[] input,bool output){
+    sources::Snapshot snapshot,wire::Header header,ref runs::RunConfig run,ref u8[] input,bool output,bool batch){
     unsafe{bc_project_worker_compile_begin();}
     let Result<usize,engine::Error> compiled=engine::compile_project_snapshot_output(owner,project,snapshot,run,
         images::metadata_charge()+images::byte_limit());
@@ -135,13 +139,51 @@ fn Result<bytes::Buffer,wire::Error> execute_configured(ref mut engine::Engine o
     };
     let Result<bytes::Buffer,wire::Error> encoded=if(profile.emits!=output){
         wire::encode_result(denied(),header.run,false)
-    }else if(header.run){run_instance(owner,program,run,header,input,output,if(profile.tagged){9}else{8})}
+    }else if(batch){batch_instances(owner,program,run,header,output,false,if(profile.tagged){9}else{8})}
+    else if(header.run){run_instance(owner,program,run,header,input,output,if(profile.tagged){9}else{8})}
     else{wire::encode_result(success(scalar::checked(),if(profile.tagged){9}else{8}),false,output)};
     let bytes::Buffer result=encoded?;
     if(!engine::release_program(owner,program).is_ok || !engine::destroy(owner).is_ok){
         return wire::encode_result(denied(),header.run,false);
     }
     return .ok(result);
+}
+
+// Row requests share the existing framed broker transport. The parent
+// first acknowledges compilation, then accepts one result before supplying
+// the next row's owned input. The VM never sees the batch protocol.
+fn Result<bytes::Buffer,wire::Error> batch_instances(ref mut engine::Engine owner,usize program,
+    ref runs::RunConfig run,wire::Header base,bool output,bool host,u8 profile){
+    var bytes::Buffer request=switch(bytes::with_capacity(wire::batch_request_limit())){
+        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
+    };
+    var bytes::Buffer response=switch(bytes::with_capacity(1+wire::batch_payload_limit())){
+        case .ok(v):{v}case .err(_):{return .err(.Allocation);}
+    };
+    if(!bytes::resize_zeroed(ref mut response,1+wire::batch_payload_limit()).is_ok){return .err(.Allocation);}
+    var bytes::Buffer result=bytes::empty();
+    let u8[4] next=[wire::batch_next(),0,0,0];
+    while(true){
+        if(!bytes::clear(ref mut request).is_ok || !bytes::append(ref mut request,ref next).is_ok ||
+           !bytes::append(ref mut request,bytes::view(ref result)).is_ok){return .err(.Allocation);}
+        let ref u8[] raw=bytes::view(ref request);
+        var usize count=0;
+        let u32 status=unsafe{bc_project_worker_host(raw as ptr u8,raw.len,bytes::view_mut(ref mut response) as ptr mut u8,
+            1+wire::batch_payload_limit(),ref mut count as ptr mut usize,18446744073709551615)};
+        if(status!=1 || count==0 || count>1+wire::batch_payload_limit()){return .err(.Shape);}
+        let ref u8[] row=bytes::view(ref response)[..count];
+        if(row[0]==0 && count==1){return wire::batch_finished();}
+        if(!((row[0]==1 && count==1 && host) || row[0]==2)){return .err(.Shape);}
+        var wire::Header header=base;
+        header.has_input=row[0]==2;
+        result=if(host){
+            let Result<usize,engine::Error> prepared=engine::prepare_project_snapshot_host(owner,program,run,
+                header.has_input,row[1..]);
+            finish_instance(owner,prepared,output,true,profile)?
+        }else{run_instance(owner,program,run,header,row[1..],output,profile)?};
+        if(bytes::len(ref result)>wire::batch_request_limit()-4){return .err(.Limit);}
+    }
+    return .err(.Shape);
 }
 
 fn Result<bytes::Buffer,wire::Error> run_instance(ref mut engine::Engine owner,usize program,ref runs::RunConfig run,

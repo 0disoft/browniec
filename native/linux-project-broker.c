@@ -7,6 +7,8 @@
 #include "native/project-adapter-routes.h"
 #include "native/restricted_worker_payload.h"
 
+#include "native/project-batch-exchange.h"
+
 #include <sys/random.h>
 #include <string.h>
 
@@ -156,5 +158,32 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
     if (!session.run) return 0;
     const uint32_t status = bc_linux_worker_broker_begin(reply, capacity, reply_length, configuration, &broker);
     /* The common Fairy C broker maps transport statuses to CLI outcomes. */
+    return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
+}
+
+static size_t respond_batch(void *context, uint64_t call, const uint8_t *request, size_t length,
+    uint8_t *reply, size_t capacity, uint64_t *idle) {
+    (void)call;
+    (void)idle;
+    return exchange_batch(context, request, length, reply, capacity);
+}
+
+uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const uint8_t *configuration,
+    const uint8_t *bounds, size_t bound_count, uint32_t output, size_t output_limit, size_t rows,
+    void *state, void *active, const void *cases, const void *run, const void *catalog,
+    const void *fallback, const void *source, const uint8_t *data,
+    uint8_t *result, size_t capacity, size_t *written) {
+    (void)bounds;
+    (void)bound_count;
+    (void)output;
+    (void)output_limit;
+    if (length < 23 || length > 1 + BC_PROJECT_START_MAX || request[0] != BC_PROJECT_BATCH_VERSION) return 0;
+    const size_t calls = batch_calls(read_u32(configuration + 24), length, capacity, rows);
+    project_batch_exchange exchange = {state, active, cases, run, catalog, fallback, source, data};
+    bc_linux_worker_broker broker = {.request = request, .request_length = length, .calls = calls,
+        .request_limit = BC_PROJECT_BATCH_REQUEST_MAX, .reply_limit = 1 + BC_PROJECT_BATCH_INPUT_MAX,
+        .run_child = worker_entry, .respond = respond_batch, .context = &exchange};
+    if (!calls || getrandom(broker.nonce, sizeof(broker.nonce), 0) != (ssize_t)sizeof(broker.nonce)) return 0;
+    const uint32_t status = bc_linux_worker_broker_begin(result, capacity, written, configuration, &broker);
     return status == 2 ? 1 : status == 6 ? 2 : status == 3 ? 3 : 0;
 }

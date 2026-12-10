@@ -8,6 +8,7 @@
 #include "native/restricted_worker_payload.h"
 #include "native/restricted_worker_process_route.h"
 #include "native/project-adapter-routes.h"
+#include "native/project-batch-exchange.h"
 #include "native/restricted_worker_pipes.c"
 #include "native/restricted_worker_stage.c"
 #include "native/restricted_worker_stream.c"
@@ -437,4 +438,37 @@ uint32_t bc_project_broker_invoke(const uint8_t *request, size_t request_length,
         routes ? (void *)&route.adapter : (void *)&context,
         NULL, NULL, request_cap, reply_cap, calls};
     return invoke_broker(NULL, 0, &exchange, &limits, reply, capacity, reply_length);
+}
+
+static size_t respond_batch(void *context, uint64_t call, const uint8_t *request, size_t length,
+    uint8_t *reply, size_t capacity) {
+    (void)call;
+    return exchange_batch(context, request, length, reply, capacity);
+}
+
+static bool validate_batch(const void *expected, const uint8_t *body, size_t length) {
+    if (length == 1) return body[0] == BC_PROJECT_BATCH_VERSION;
+    return validate_project(expected, body, length);
+}
+
+uint32_t bc_project_batch_invoke(const uint8_t *request, size_t length, const uint8_t *configuration,
+    const uint8_t *bounds, size_t bound_count, uint32_t output, size_t output_limit, size_t rows,
+    void *state, void *active, const void *cases, const void *run, const void *catalog,
+    const void *fallback, const void *source, const uint8_t *data,
+    uint8_t *result, size_t capacity, size_t *written) {
+    worker_limits limits;
+    if (length < 23 || length > 1 + BC_PROJECT_START_MAX || request[0] != BC_PROJECT_BATCH_VERSION ||
+        !read_worker_limits(configuration, 28, &limits)) return 0;
+    const size_t calls = batch_calls(limits.transport_bytes, length, capacity, rows);
+    if (!calls) return 0;
+    const project_expectation expected = {1, bounds, bound_count, output, output_limit};
+    project_batch_exchange context = {state, active, cases, run, catalog, fallback, source, data};
+    const worker_exchange exchange = {
+        .request = request, .request_length = length, .project = true,
+        .validate = validate_batch, .expectation = &expected, .expectation_bytes = sizeof(expected) + bound_count,
+        .host_parent_bytes = sizeof(context),
+        .host = {respond_batch, &context, NULL, NULL, BC_PROJECT_BATCH_REQUEST_MAX,
+            1 + BC_PROJECT_BATCH_INPUT_MAX, (uint32_t)calls}
+    };
+    return invoke_broker(NULL, 0, &exchange, &limits, result, capacity, written);
 }

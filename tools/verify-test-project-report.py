@@ -3,8 +3,11 @@
 import argparse
 from importlib import import_module
 import json
+import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 
@@ -22,7 +25,7 @@ def row(number, stage="pass", exit_code=0, error=None, location=None, **extra):
     return dict(schema=SCHEMA, row=number, stage=stage, exit_code=exit_code, error=error, location=location, **extra)
 
 
-def verify(exe, root):
+def verify(exe, root, *, reuse=False):
     project = root / "report-project"
     shutil.copytree(contract.CONFIGURED, project)
     manifest, policy, run = (project / name for name in ("project.json", "policy.json", "run.json"))
@@ -40,6 +43,8 @@ def verify(exe, root):
     empty.write_bytes(b"")
     args = ["test-project", manifest, cases, "--policy", policy, "--run", run]
     modes = ([], ["--isolated"])
+    if reuse:
+        modes += (["--isolated", "--reuse-worker"],)
     observed = {"return_i32": 1, "error": None}
     trap = {"return_i32": None, "error": "bounds"}
     cases.write_text(f"file:{data}\treturn\t1\t4100ff\nfile:{empty}\terror\tbounds\nstdin\treturn\t1\t4100ff\n",
@@ -108,15 +113,52 @@ def verify(exe, root):
             row(1, observed={"return_i32": 77, "error": None}), row(2, "fixture", 7, "input_io")]
         text = contract.invoke(exe, [*replay_args, *mode], 7)
         assert not text.stdout and text.stderr == b"test-project: row 2: browniec: input_io\n", text
+    if reuse:
+        for flags in (["--reuse-worker"], ["--isolated", "--reuse-worker", "--reuse-worker"]):
+            invalid = contract.invoke(exe, [*args, *flags], 2)
+            assert not invalid.stdout and invalid.stderr
+        replay_cases.write_text(json.dumps({"schema": "brownie.test-project/2", "cases": [
+            {"input": "none", "expect_return": 77, "host_replies": str(replay[-1])},
+            {"input": "none", "expect_return": 77, "host_replies": str(replay[-1])},
+        ]}), encoding="utf-8")
+        assert read_report(exe, replay_args, modes[-1], 0) == [
+            row(i, observed={"return_i32": 77, "error": None}) for i in (1, 2)
+        ] + [dict(schema=SCHEMA, passed=2)]
+        verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings)
     print("PASS test-project v2 report parity, observed values, source locations, authority, fail-fast and legacy modes")
+
+
+def verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings):
+    source.write_bytes(b"module app;pub fn i32 transform(ref u8[] b){output::emit(ref b);"
+                       b"var i32 i=0;while(i<100000000){i+=1;}return 77;}")
+    cases.write_text(f"file:{data}\treturn\t77\nfile:must-not-open.bin\treturn\t77\n", encoding="utf-8")
+    limits["run"]["fuel"] = settings["limits"]["fuel"] = 16_000_000
+    policy.write_text(json.dumps(limits), encoding="utf-8")
+    run.write_text(json.dumps(settings), encoding="utf-8")
+    command = [exe, *args, "--isolated", "--reuse-worker"]
+    if os.name == "nt":
+        code = ('import runpy,sys; runpy.run_path(sys.argv[1])["check_interrupted_worker"]('
+                'sys.argv[2:],batch_error="cancelled")')
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        subprocess.run([sys.executable, "-B", "-c", code, contract.__file__, *map(str, command)],
+                       startupinfo=startup, creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=15)
+    else:
+        contract.check_interrupted_worker(command, batch_error="cancelled")
+    settings["limits"]["deadline_ms"] = 1
+    run.write_text(json.dumps(settings), encoding="utf-8")
+    contract.check_interrupted_worker(command, batch_error="deadline", cancel=False)
+    print("PASS reused worker cancellation and deadline reap the child before returning")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("exe", type=Path)
+    parser.add_argument("--reuse-worker", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="browniec-test-report-") as temporary:
-        verify(args.exe.resolve(strict=True), Path(temporary))
+        verify(args.exe.resolve(strict=True), Path(temporary), reuse=args.reuse_worker)
 
 
 if __name__ == "__main__":

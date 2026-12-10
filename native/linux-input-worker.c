@@ -256,7 +256,7 @@ static bool send_frame(int fd, const bc_worker_frame *frame, const uint8_t *body
 
 static bool read_broker_result(int fd, uint8_t *result, size_t capacity, size_t *length,
     const worker_limits *limits, uint64_t *idle, const bc_linux_worker_broker *broker) {
-    uint8_t raw[BC_WORKER_FRAME_BYTES], request[4100], reply[4097];
+    uint8_t raw[BC_WORKER_FRAME_BYTES], request[BC_PROJECT_BATCH_REQUEST_MAX], reply[1 + BC_PROJECT_BATCH_INPUT_MAX];
     for (uint64_t call = 1; ; ++call) {
         bc_worker_frame frame;
         if (!transfer(fd, raw, NULL, sizeof(raw), limits, idle)) return false;

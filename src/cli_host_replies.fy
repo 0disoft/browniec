@@ -16,6 +16,7 @@ resource Row {
     cleanup { }
 }
 pub resource Replies { bytes::Buffer wire; vec::Vec<Row> rows; cleanup { } }
+pub fn Replies empty(){return Replies{.wire=bytes::empty(),.rows=vec::empty<Row>()};}
 pub fn usize wire_capacity(ref Replies responses){return bytes::capacity(ref responses.wire);}
 pub fn usize row_capacity(ref Replies responses){return vec::capacity<Row>(ref responses.rows);}
 

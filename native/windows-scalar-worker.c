@@ -92,7 +92,7 @@ static size_t begin(bool project) {
     expected = session;
     expected.kind = BC_WORKER_START;
     expected.sequence = 2;
-    expected.length = project ? BC_PROJECT_START_MAX : BC_SCALAR_START_MAX;
+    expected.length = project ? 1 + BC_PROJECT_START_MAX : BC_SCALAR_START_MAX;
     if (!receive(input, &expected, &session) || session.length < (project ? 9u : 5u)) return 0;
     input_pipe = input;
     start_length = session.length;
