@@ -84,12 +84,12 @@ pub fn Result<i64, errors::Error> run(ref ir::Program p, usize fuel) {
 pub fn Result<i64,errors::Error> eval_i32(ref ir::Program p,i64 argument,usize fuel){
     if(argument< -2147483648 || argument>2147483647){return .err(errors::absent(10,0));}
     let usize checked=verifier::verify_eval_i32(p)?;
-    return eval_entry(p,argument,fuel,.none);
+    return eval_once(p,argument,fuel);
 }
 
 pub fn Result<i64,errors::Error> eval_i64(ref ir::Program p,i64 argument,usize fuel){
     discard verify_wide_eval(p)?;
-    return eval_entry(p,argument,fuel,.none);
+    return eval_once(p,argument,fuel);
 }
 pub fn Result<i64,errors::Error> eval_i64_project(ref ir::Program p,i64 argument,usize fuel,ref mut usize compile_fuel){
     var verifier::Validation validation=verifier::begin_scalar_validation(p,0,compile_fuel,true)?;
@@ -97,7 +97,7 @@ pub fn Result<i64,errors::Error> eval_i64_project(ref ir::Program p,i64 argument
     discard verifier::finish_scalar_validation(p,ref validation,0,compile_fuel)?;
     var verifier::ScalarGraphWork graph=verifier::scalar_graph_work();
     while(!verifier::advance_scalar_project_graph(p,ref mut graph,0,compile_fuel)?){}
-    return eval_entry(p,argument,fuel,.none);
+    return eval_once(p,argument,fuel);
 }
 fn Result<usize,errors::Error> verify_wide_eval(ref ir::Program p){
     var usize fuel=compile_budget::unlimited();
@@ -108,7 +108,8 @@ fn Result<usize,errors::Error> verify_wide_eval(ref ir::Program p){
 pub struct EvalCase { i64 input; i64 expected; }
 pub struct EvalFailure { usize row; errors::Error error; i64 actual; }
 
-// Verify and plan the immutable Program once. Each evaluation starts with new VM state.
+// Verify and plan the immutable Program once. Each row starts with fresh VM
+// state except for register storage, whose reads are covered by the verifier.
 pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases,usize fuel){
     return test_scalar(p,cases,fuel,false);
 }
@@ -121,6 +122,7 @@ fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,
         case .ok(_):{}
         case .err(e):{return .err(EvalFailure{.row=0,.error=e,.actual=0});}
     };
+    var i64[4096] registers=[0;4096];
     var Option<value_program::Scratch> scratch=.none;
     var usize i=0;
     while(i<cases.len){
@@ -134,7 +136,7 @@ fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,
                 case .err(e):{return .err(EvalFailure{.row=1,.error=e,.actual=0});}
             });
         }
-        let i64 value=switch(eval_entry(p,argument,fuel,scratch)){
+        let i64 value=switch(eval_entry(p,argument,fuel,scratch,ref mut registers)){
             case .ok(v):{v}
             case .err(e):{return .err(EvalFailure{.row=i+1,.error=e,.actual=0});}
         };
@@ -146,12 +148,18 @@ fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,
     return .ok(i);
 }
 
-fn Result<i64,errors::Error> eval_entry(ref ir::Program p,i64 argument,usize fuel,Option<value_program::Scratch> scratch){
+fn Result<i64,errors::Error> eval_once(ref ir::Program p,i64 argument,usize fuel){
+    var i64[4096] registers=[0;4096];
+    return eval_entry(p,argument,fuel,.none,ref mut registers);
+}
+
+fn Result<i64,errors::Error> eval_entry(ref ir::Program p,i64 argument,usize fuel,
+    Option<value_program::Scratch> scratch,ref mut i64[] registers){
     var array_vm::State arrays=array_vm::empty(0);
     var bytes::Buffer payload=bytes::empty();
     var slices::State loans=slices::empty();
     var borrowed::Frames frames=borrowed::empty();
-    return execution::execute_entry(p,fuel,ref mut arrays,ref mut payload,ref mut loans,ref mut frames,argument,scratch);
+    return execution::execute_entry(p,fuel,ref mut arrays,ref mut payload,ref mut loans,ref mut frames,argument,scratch,registers);
 }
 // Private native typed-value entry. Retains the complete independent proof and
 // exact code/layout, then reuses ordinary aggregate/loan/place execution. Public

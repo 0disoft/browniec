@@ -2539,6 +2539,22 @@ def check_test_i32(exe, directory, identity, shipping):
     print('PASS: test-i32 batch, bounded CSV and Fuel, mismatches and guest diagnostics')
 
 
+def check_scalar_batch_frames(exe, folder, bits):
+    source = folder / f'scalar-frames-i{bits}.brc'
+    cases = source.with_suffix('.csv')
+    if bits == 32:
+        source.write_bytes(b'module main; fn i32 helper(i32 x) { return x * 3; } '
+                           b'fn i32 evaluate(i32 x) { '
+                           b'if (x > 0) { return helper(x) + helper(x + 1); } return x - 7; }')
+        cases.write_bytes(b'4,27\n-3,-10\n2,15\n0,-7\n' * 250)
+    else:
+        source.write_bytes(b'module main; fn i64 evaluate(i64 x) { return x + 1; }')
+        cases.write_bytes(b'9007199254740993,9007199254740994\n-3,-2\n' * 500)
+    command = f'test-i{bits}'
+    ran = invoke(exe, [command, source, cases], 0)
+    assert not ran.stdout and ran.stderr == f'{command}: 1000 cases passed\n'.encode('ascii'), ran
+
+
 def check_scalar_i64(exe, folder):
     source = folder / 'scalar-i64.brc'
     prefix = b'module main; fn i64 evaluate(i64 x){'
@@ -2792,6 +2808,7 @@ def main():
     if settings.scalar_i64_only:
         with TemporaryDirectory(prefix='browniec-i64-') as temp:
             check_scalar_i64(exe, Path(temp))
+            check_scalar_batch_frames(exe, Path(temp), 64)
             check_scalar_i64_project(exe, Path(temp))
             check_isolated_i64(exe, Path(temp))
             check_isolated_i64_batch(exe, Path(temp))
@@ -2886,6 +2903,8 @@ def main():
         print('PASS: eval-i32 shipping and i32 boundaries (0), invalid input (2), Fuel exhaustion (5)')
         check_test_i32(exe, Path(temp), identity, shipping)
         check_scalar_i64(exe, Path(temp))
+        for bits in (32, 64):
+            check_scalar_batch_frames(exe, Path(temp), bits)
         check_scalar_i64_project(exe, Path(temp))
         check_isolated_i64(exe, Path(temp))
         check_isolated_i64_batch(exe, Path(temp))
