@@ -149,13 +149,17 @@ def check_rollback(system, current, previous, host, work):
     active, restore = (work / name for name in ("active", "restore"))
     for (exe, sdk), destination in ((current, active), (previous, restore)):
         shutil.copytree(exe.parent, destination / "cli")
-        shutil.copytree(sdk, destination / "sdk")
+        shutil.copytree(sdk, destination / "sdk", symlinks=True)
     active.rename(work / "superseded")
     restore.rename(active)
     old_exe, old_sdk = previous
     if ((active / "cli" / old_exe.name).read_bytes() != old_exe.read_bytes()
             or sdk_library(system, active / "sdk").read_bytes() != sdk_library(system, old_sdk).read_bytes()):
         raise ValueError("Restored executable or library differs from the verified baseline")
+    if system == "linux":
+        alias = active / "sdk" / linux.LINK
+        if not alias.is_symlink() or alias.readlink() != Path(linux.LIBRARY):
+            raise ValueError("Restored Linux SDK linker alias differs from the verified baseline")
     cli.smoke(active / "cli", old_exe.name)
     check_discovery(system, host, active / "sdk", "restored baseline")
     print("PASS candidate installation rolled back to the previous CLI and SDK", flush=True)
