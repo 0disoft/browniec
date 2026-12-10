@@ -3,7 +3,7 @@
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/20",
-  "root": "fypi1-sha256-65da5f49ad699f4dc797797b27ae8b69ba169b62ce9b6495e904eb66423ed80c",
+  "root": "fypi1-sha256-f756813ba02b4bf8951e0bc179785048a0553cd68438f3195088a89c2b62dad2",
   "packages": [
     {
       "id": "fypi1-sha256-42b5cf61a885ba4c6fb2556272d1f33288c558a9ab6cdd9ae76d4e39da901869",
@@ -19,22 +19,22 @@
       "features": []
     },
     {
-      "id": "fypi1-sha256-65da5f49ad699f4dc797797b27ae8b69ba169b62ce9b6495e904eb66423ed80c",
+      "id": "fypi1-sha256-f756813ba02b4bf8951e0bc179785048a0553cd68438f3195088a89c2b62dad2",
       "role": "root",
       "packageUid": "browniec.cli",
       "sourceKind": "local",
       "localPath": ".",
       "sdkIdentity": "",
       "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-69e86d1f0f3b24bcfb8199f5e70dafe53bd65cf798cfc73ccddf83fc168f1189",
-      "sourceDigest": "fysrc1-sha256-69e86d1f0f3b24bcfb8199f5e70dafe53bd65cf798cfc73ccddf83fc168f1189",
-      "version": "0.32.0",
+      "sourceIdentity": "fysrc1-sha256-bdf1ef28962bba00c464295a47c82c0839f922c6b5108b105b1d1e6143271cfb",
+      "sourceDigest": "fysrc1-sha256-bdf1ef28962bba00c464295a47c82c0839f922c6b5108b105b1d1e6143271cfb",
+      "version": "0.33.0",
       "features": []
     }
   ],
   "dependencies": [
     {
-      "owner": "fypi1-sha256-65da5f49ad699f4dc797797b27ae8b69ba169b62ce9b6495e904eb66423ed80c",
+      "owner": "fypi1-sha256-f756813ba02b4bf8951e0bc179785048a0553cd68438f3195088a89c2b62dad2",
       "binding": "stdlib",
       "target": "fypi1-sha256-42b5cf61a885ba4c6fb2556272d1f33288c558a9ab6cdd9ae76d4e39da901869"
     }

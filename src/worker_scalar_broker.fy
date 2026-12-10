@@ -63,23 +63,31 @@ fn i32 acquire(ref u8[] profile,usize argument,render::Format format,bool run,us
     return invoke(profile,ref source,format,run,fuel,evaluation);
 }
 
-@effects(console)
-pub fn i32 eval_i64(ref input::Source snapshot,i64 argument,usize fuel,bool json){
+// Return the authenticated worker result for both single evaluation and batch.
+pub fn Result<i64,errors::Error> evaluate_i64(ref input::Source snapshot,i64 argument,usize fuel){
     let ref u8[] source=ref snapshot.data[..snapshot.length];
     var u8[256] reply=[0;256];
     var usize length=0;
     let u32 status=unsafe{bc_scalar_broker_invoke(null,0,source as ptr u8,source.len,3,fuel,argument,
         ref mut reply[..] as ptr mut u8,ref mut length as ptr mut usize)};
     if(status!=1 || length==0 || length>result::byte_limit()){
-        return render::eval_i64_outcome(json,0,transport_error(status));
+        return .err(transport_error(status));
     }
     let result::Outcome outcome=switch(result::parse_i64(ref reply[..length],source.len)){
-        case .ok(v):{v}case .err(_):{return render::eval_i64_outcome(json,0,transport_error(4));}
+        case .ok(v):{v}case .err(_):{return .err(transport_error(4));}
     };
     return switch(outcome.status){
-        case .Completed:{render::eval_i64_outcome(json,outcome.value,errors::absent(0,0))}
-        case .Failed:{render::eval_i64_outcome(json,0,outcome.error)}
-        case .Checked:{render::eval_i64_outcome(json,0,transport_error(4))}
+        case .Completed:{.ok(outcome.value)}
+        case .Failed:{.err(outcome.error)}
+        case .Checked:{.err(transport_error(4))}
+    };
+}
+
+@effects(console)
+pub fn i32 eval_i64(ref input::Source snapshot,i64 argument,usize fuel,bool json){
+    return switch(evaluate_i64(snapshot,argument,fuel)){
+        case .ok(value):{render::eval_i64_outcome(json,value,errors::absent(0,0))}
+        case .err(error):{render::eval_i64_outcome(json,0,error)}
     };
 }
 

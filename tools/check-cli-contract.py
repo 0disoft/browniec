@@ -863,7 +863,7 @@ def windows_children(parent):
         kernel.CloseHandle(handle)
 
 
-def check_interrupted_worker(args, *, batch_error=None, cancel=True):
+def check_interrupted_worker(args, *, batch_error=None, batch_command='test-project', batch_row=1, cancel=True):
     windows = os.name == 'nt'
     with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                           creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if windows else 0) as parent:
@@ -887,13 +887,15 @@ def check_interrupted_worker(args, *, batch_error=None, cancel=True):
                 sleep(0.005 if windows else 0.0002)
             if worker is None:
                 out, err = parent.communicate(timeout=2)
-                raise AssertionError(('The isolated replay worker did not start', parent.returncode, out, err))
+                raise AssertionError(('The isolated worker did not start', parent.returncode, out, err))
             if cancel:
                 parent.send_signal(signal.CTRL_BREAK_EVENT if windows else signal.SIGINT)
             out, err = parent.communicate(timeout=5)
             assert parent.returncode == 5, (parent.returncode, out, err)
             if batch_error is not None:
-                assert not out and err == f'test-project: row 1: browniec: {batch_error}\n'.encode(), (out, err)
+                row = str(batch_row) if batch_row is not None else r'[1-9][0-9]*'
+                message = f'{batch_command}: row {row}: browniec: {batch_error}\n'
+                assert not out and re.fullmatch(message.encode(), err), (out, err)
             else:
                 assert not err, err
                 row = json.loads(out)
@@ -1960,7 +1962,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
                       'configured_project_replay': True,
                       'project_process_adapter': True,
                       'eval_i64': True, 'eval_i32': windows,
-                      'test_i32': False, 'test_i64': False,
+                      'test_i32': False, 'test_i64': True,
                       'unavailable_reason': None},
     }, report
     profiles = invoke(exe, ['inspect', '--project-profiles', '--json'], 0, cwd=folder)
@@ -1994,8 +1996,8 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     eval_i32_help = b'browniec eval-i32 SOURCE N [--isolated]'
     assert (eval_i32_help in help_text.stdout) == windows, help_text
     assert b'browniec eval-i64 SOURCE N [--isolated]' in help_text.stdout, help_text
-    for width in (b'i32', b'i64'):
-        assert b'browniec test-' + width + b' SOURCE CASES [--fuel N]\n' in help_text.stdout, help_text
+    assert b'browniec test-i32 SOURCE CASES [--fuel N]\n' in help_text.stdout, help_text
+    assert b'browniec test-i64 SOURCE CASES [--fuel N] [--isolated]\n' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
     assert any(line.startswith(b'browniec run --project FILE --isolated ') for line in adapter_lines), help_text
@@ -2082,6 +2084,8 @@ def check_route_preflight(exe, folder):
         (['test-i32', missing, missing], 'test-i32', 'scalar-test', None, None, 1, 4096),
         (['test-i64', missing, missing, '--fuel', '16000000'],
          'test-i64', 'scalar-test', None, None, 1, 4096),
+        (['test-i64', missing, missing, '--isolated', '--fuel', '16000000'],
+         'test-i64', f'{platform}-scalar-worker', None, 'legacy', 1, 4096),
     )
     isolated_i32 = ['eval-i32', missing, '1', '--isolated', '--json-v2']
     if platform == 'windows':
@@ -2131,8 +2135,10 @@ def check_route_preflight(exe, folder):
         (['test-i64', missing], 2, 'missing_cases', 2),
         (['test-i32', missing, missing, '--fuel'], 2, 'invalid_or_conflicting_option', 3),
         (['test-i64', missing, missing, '--fuel', '16000001'], 2, 'invalid_fuel', 4),
+        (['test-i64', missing, missing, '--isolated', '--fuel', '16000001'], 2, 'invalid_fuel', 5),
+        (['test-i64', missing, missing, '--isolated', '--isolated'], 2, 'invalid_or_conflicting_option', 4),
+        (['test-i32', missing, missing, '--isolated'], 2, 'invalid_or_conflicting_option', 3),
         (['test-i32', missing, missing, '--fuel', '1', '--fuel', '2'], 2, 'invalid_or_conflicting_option', 5),
-        (['test-i64', missing, missing, '--isolated'], 2, 'invalid_or_conflicting_option', 3),
         (['console', 'run', *project, '--timeout-ms', '0'], 2, 'invalid_timeout', 5),
         (['run', *project, '--isolated', '--input', missing], 4, 'unavailable_on_platform', None),
     )
@@ -2156,7 +2162,7 @@ def check_route_preflight(exe, folder):
         ['eval-i64', missing, 'bad', '--unknown', '--json'],
         ['test-i32', missing, missing, '--fuel'],
         ['test-i64', missing, missing, '--fuel', '16000001'],
-        ['test-i64', missing, missing, '--isolated'],
+        ['test-i64', missing, missing, '--isolated', '--isolated'],
     )
     for args in text_failures:
         ran = invoke(exe, args, 2, cwd=folder)
@@ -2535,6 +2541,70 @@ def check_isolated_i64(exe, folder):
     print('PASS: isolated eval-i64 boundary values, failure locations, option ordering and direct worker denial')
 
 
+def check_isolated_i64_batch(exe, folder):
+    source = folder / 'isolated-batch-i64.brc'
+    cases = folder / 'isolated-batch-i64.csv'
+    identity = b'module main; fn i64 evaluate(i64 x){return x;}'
+    source.write_bytes(identity.ljust(4096, b' '))
+    base = ['test-i64', source, cases]
+    isolated = [*base, '--isolated']
+    cases.write_bytes('\r\n'.join(f'{n},{n}' for n in I64_VECTORS).encode())
+    local = invoke(exe, base, 0)
+    assert not local.stdout and local.stderr == b'test-i64: 3 cases passed\n'
+
+    def compare(args, status, message, workers):
+        if os.name == 'nt':
+            result = subprocess.run([exe, *map(str, args)], capture_output=True, timeout=15,
+                                    env=os.environ | {'BROWNIE_WORKER_STARTUP_TIMING': '1'})
+            lines = result.stderr.splitlines(keepends=True)
+            traces = [line for line in lines if line.startswith(b'browniec worker startup ')]
+            assert len(traces) == workers and all(line.rstrip(b'\r\n').endswith(b' reaped=1') for line in traces), result
+            stderr = b''.join(line for line in lines if not line.startswith(b'browniec worker startup '))
+        else:
+            result = invoke(exe, args, status)
+            stderr = result.stderr
+        assert result.returncode == status and not result.stdout and stderr == message, result
+
+    compare([*base, '--fuel', 256, '--isolated'], 0, local.stderr, 3)
+    cases.write_text('0,0\n9007199254740993,0\n2,2\n', encoding='ascii')
+    compare([*isolated, '--fuel', 256], 1,
+            b'test-i64: row 2: expected 0, got 9007199254740993\n', 2)
+
+    divide = identity.replace(b'return x;', b'return 1/x;')
+    source.write_bytes(divide)
+    cases.write_text('1,1\n0,0\n-1,-1\n', encoding='ascii')
+    for args, message, workers in (
+        (isolated, f'test-i64: row 2: browniec: zero_divisor at byte {divide.index(b"/")}\n'.encode(), 2),
+        ([*isolated, '--fuel', 0], invoke(exe, [*base, '--fuel', 0], 5).stderr, 1),
+    ):
+        compare(args, 5, message, workers)
+
+    source.write_bytes(identity.replace(b"i64", b"i32"))
+    invalid = invoke(exe, ['eval-i64', source, 1], 6)
+    compare(isolated, 6, b'test-i64: row 1: ' + invalid.stderr, 1)
+    compare([*isolated, '--fuel', 8000001], 2, b'browniec: usage\n', 0)
+    cases.write_text('1,1\ninvalid,1\n', encoding='ascii')
+    compare(['test-i64', folder / 'missing.brc', cases, '--isolated'], 2,
+            b'test-i64: row 2: browniec: usage\n', 0)
+    cases.write_bytes(b'1,1\n' * 1001)
+    compare(isolated, 2, b'test-i64: row 1001: browniec: usage\n', 0)
+
+    source.write_bytes(identity.ljust(4096, b' '))
+    cases.write_bytes(b'1,1\n' * 32)
+    cancel_args = [exe, *map(str, isolated)]
+    if os.name == 'nt':
+        driver = ('import runpy,sys; runpy.run_path(sys.argv[1])["check_interrupted_worker"]('
+                  'sys.argv[2:],batch_error="cancelled",batch_command="test-i64",batch_row=None)')
+        startup = subprocess.STARTUPINFO()
+        startup.dwFlags = subprocess.STARTF_USESHOWWINDOW
+        startup.wShowWindow = subprocess.SW_HIDE
+        subprocess.run([sys.executable, '-B', '-c', driver, __file__, *map(str, cancel_args)],
+                       startupinfo=startup, creationflags=subprocess.CREATE_NEW_CONSOLE, check=True, timeout=15)
+    else:
+        check_interrupted_worker(cancel_args, batch_error='cancelled', batch_command='test-i64', batch_row=None)
+    print('PASS: isolated test-i64 vectors, first failure, Fuel, cancellation and reap')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--exe', type=Path, required=True)
@@ -2555,6 +2625,7 @@ def main():
             check_scalar_i64(exe, Path(temp))
             check_scalar_i64_project(exe, Path(temp))
             check_isolated_i64(exe, Path(temp))
+            check_isolated_i64_batch(exe, Path(temp))
         return
 
     if settings.project_source_limit_only:
@@ -2648,6 +2719,7 @@ def main():
         check_scalar_i64(exe, Path(temp))
         check_scalar_i64_project(exe, Path(temp))
         check_isolated_i64(exe, Path(temp))
+        check_isolated_i64_batch(exe, Path(temp))
 
 
 if __name__ == '__main__':

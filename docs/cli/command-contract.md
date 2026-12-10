@@ -19,7 +19,7 @@
 | browniec test-i32 SOURCE CASES | Compare a scalar rule's results with a local file of input and expected value pairs | Windows and Linux AMD64, trusted source, one compile and verification per batch |
 | browniec eval-i64 SOURCE N | Evaluate a pure rule with one signed decimal i64 input | Local or opt-in isolated worker on Windows and Linux AMD64 |
 | browniec eval-i64 --project FILE N | Evaluate the named pure i64 entry in a project | Trusted local execution on Windows and Linux AMD64 |
-| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Windows and Linux AMD64, trusted local batch |
+| browniec test-i64 SOURCE CASES | Check up to 1,000 signed i64 input and expected pairs | Local or opt-in isolated workers on Windows and Linux AMD64 |
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
@@ -70,7 +70,7 @@ output, or adapter. For example:
 ```sh
 browniec inspect --route -- run --project project.json --project-16k --stdin --json-v2
 browniec inspect --route -- eval-i64 rule.brc 9007199254740993 --isolated
-browniec inspect --route -- test-i64 rule.brc cases.csv --fuel 12000
+browniec inspect --route -- test-i64 rule.brc cases.csv --fuel 12000 --isolated
 ```
 
 Stdout contains one `browniec.route/v1` JSON object regardless of the nested
@@ -83,7 +83,7 @@ tied to a single argument gives its one-based position after the command.
 Errors concerning the whole command use JSON `null`. Acceptance confirms
 the command's options. Scalar preflight checks option syntax, declared Fuel,
 and the signed input to an eval command. Trusted evals report `evaluate`,
-scalar batches report `scalar-test`, and isolated i64 eval reports
+local scalar batches report `scalar-test`, and isolated i64 eval and batches report
 `windows-scalar-worker` or `linux-scalar-worker`. The plain `--isolated` flag
 is recorded as `"legacy"` in `isolation_profile`. File access, CSV contents
 and batch Fuel validation, grant checks, and execution happen when the
@@ -173,7 +173,7 @@ availability. Linux reports process adapter support for trusted configured
 projects, and Windows also supports a single source. `isolation` shows
 support for `--isolated` and its input modes. `isolation.eval_i32` is Windows
 only, `isolation.eval_i64` is available on both platforms, and
-`isolation.test_i32` and `isolation.test_i64` are both false.
+`isolation.test_i64` is available on both platforms. `isolation.test_i32` is false.
 `isolation.unavailable_reason` is `null` on both platforms. On Linux the
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and
@@ -220,11 +220,17 @@ conditional. It admits no imports or host calls.
   Both JSON flags select `browniec.scalar-result/v1`. A completed evaluation
   puts the exact decimal value in the string `return_i64`. An error carries
   a null result and a diagnostic kind and location.
-- `browniec test-i64 SOURCE CASES [--fuel N]` accepts 1–1,000 unquoted
-  `input,expected` pairs with LF or CRLF lines. It verifies the rule once,
-  starts a fresh local invocation for each row, and stops at the first trap
-  or mismatch. A mismatch returns 1 and identifies the row, expected value and
-  actual value. Input is checked before reading the source file.
+- `browniec test-i64 SOURCE CASES [--fuel N] [--isolated]` accepts 1–1,000
+  unquoted `input,expected` pairs with LF or CRLF lines. The default batch
+  verifies the rule once and starts a fresh local invocation per row. With
+  `--isolated`, the command reads the source once and sends that snapshot to
+  a fresh scalar worker for each row. Each worker compiles the rule and
+  finishes and is reaped before the next row. Worker deadlines apply per
+  invocation. The batch validates all CSV rows and its total Fuel budget
+  before reading the source. It stops at the first failure or mismatch. A
+  mismatch returns 1 and reports the row, expected value and actual value.
+  Isolated worker failures report the failing row and the corresponding
+  scalar diagnostic, including a source byte offset when one is available.
 
 ### Evaluate an i64 project
 

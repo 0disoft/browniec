@@ -365,6 +365,7 @@ def main():
         contract.check_scalar_i64(exe, folder)
         contract.check_scalar_i64_project(exe, folder)
         contract.check_isolated_i64(exe, folder)
+        contract.check_isolated_i64_batch(exe, folder)
         source = folder / 'isolated-i64.brc'
         source.write_bytes(b'module main; fn i64 evaluate(i64 x){return x;}')
 
@@ -376,6 +377,26 @@ def main():
         assert denied.returncode == 4 and not denied.stderr, denied
         report = json.loads(denied.stdout)
         assert report['status'] == 'error' and report['return_i64'] is None and report['error']['kind'] == 'unavailable', report
+        batch_source = folder / 'snapshot-i64.brc'
+        batch_cases = folder / 'snapshot-i64.csv'
+        batch_source.write_bytes(source.read_bytes().ljust(4096, b' '))
+        batch_cases.write_bytes(b'5,5\n' * 40)
+        batch = [exe, 'test-i64', batch_source, batch_cases, '--isolated']
+        denied_batch = subprocess.run(batch, preexec_fn=limit_scalar_descriptors, capture_output=True, timeout=10)
+        assert (denied_batch.returncode, denied_batch.stdout, denied_batch.stderr) == (
+            4, b'', b'test-i64: row 1: browniec: unavailable\n'), denied_batch
+        with subprocess.Popen(batch, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as parent:
+            try:
+                child = observe_child(parent)
+                # Later workers must see the snapshot even after the source path disappears.
+                batch_source.unlink()
+                out, err = parent.communicate(timeout=10)
+                assert (parent.returncode, out, err) == (0, b'', b'test-i64: 40 cases passed\n'), (out, err)
+                assert not Path(f'/proc/{child}').exists(), child
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
+        print('PASS: Linux isolated scalar batch uses one snapshot and fails closed on worker launch')
         contract.check_option_preflight(exe, folder)
         contract.check_route_preflight(exe, folder)
         contract.check_test_project(exe, folder)

@@ -17,6 +17,9 @@ import std::io as io;
 import std::num as num;
 import std::process as process;
 
+unsafe extern C fn u32 bc_cli_enable_cancel();
+unsafe extern C fn u32 bc_cli_cancel_requested();
+
 fn Result<i64,usize> decimal(ref u8[] text,bool wide){
     let i64 n=switch(num::parse_i64_decimal(text)){
         case .ok(v):{v} case .err(_):{return .err(0);}
@@ -57,23 +60,32 @@ fn Result<usize,usize> parse_cases(ref u8[] data,ref mut vm::EvalCase[] cases,bo
 }
 
 struct ArgumentFailure { routes::Rejection reason; usize argument; bool json; }
+struct Batch { usize fuel; bool isolated; }
 struct Evaluation { usize fuel; i64 value; bool isolated; bool json; bool project; }
 
 fn ArgumentFailure rejection(routes::Rejection reason,usize argument,bool json){
     return ArgumentFailure{.reason=reason,.argument=argument,.json=json};
 }
 
-fn Result<usize,ArgumentFailure> batch_fuel(usize argc,usize first){
-    let usize option=first+3;
+fn Result<Batch,ArgumentFailure> batch_options(usize argc,usize first,bool wide){
+    var usize next=first+3;
     if(argc<first+2){return .err(rejection(.MissingSource,1,false));}
-    if(argc<option){return .err(rejection(.MissingCases,2,false));}
-    if(argc==option){return .ok(meter::cli_default());}
-    if(!report::requested(option,b"--fuel") || argc==option+1){return .err(rejection(.Flag,3,false));}
-    let usize fuel=switch(parse_fuel(option+1)){
-        case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,4,false));}
-    };
-    if(argc>option+2){return .err(rejection(.Flag,5,false));}
-    return .ok(fuel);
+    if(argc<next){return .err(rejection(.MissingCases,2,false));}
+    var Batch batch=Batch{.fuel=meter::cli_default(),.isolated=false};
+    var bool fuel_seen=false;
+    while(next<argc){
+        if(wide && !batch.isolated && report::requested(next,b"--isolated")){
+            batch.isolated=true;
+            next+=1;
+        }else if(!fuel_seen && next+1<argc && report::requested(next,b"--fuel")){
+            batch.fuel=switch(parse_fuel(next+1)){
+                case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,next+1-first,false));}
+            };
+            fuel_seen=true;
+            next+=2;
+        }else{return .err(rejection(.Flag,next-first,false));}
+    }
+    return .ok(batch);
 }
 
 pub fn Result<i64,usize> eval_argument(usize index,bool wide){
@@ -105,13 +117,18 @@ fn i32 fail(errors::Error e){return render::eval_outcome(.Text,true,0,e);}
 @effects(console,filesystem)
 pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
     let errors::Error usage=errors::absent(10,0);
-    let usize fuel=switch(batch_fuel(argc,first)){
+    let Batch selected=switch(batch_options(argc,first,wide)){
         case .ok(v):{v}
         case .err(e):{return if(explain){report::reject(windows,e.reason,e.argument)}else{fail(usage)};}
     };
+    if(selected.isolated && !routes::scalar_isolation(windows,.TestI64)){
+        return if(explain){report::reject(windows,.PlatformOptions,0)}else{fail(errors::absent(11,0))};
+    }
     if(explain){
-        let routes::Request request=routes::request();
-        return report::approve_named(windows,if(wide){b"test-i64"}else{b"test-i32"},b"scalar-test",ref request);
+        var routes::Request request=routes::request();
+        request.isolated=selected.isolated;
+        let ref u8[] route=if(selected.isolated){scalar_worker_route(windows)}else{b"scalar-test"};
+        return report::approve_named(windows,if(wide){b"test-i64"}else{b"test-i32"},route,ref request);
     }
     let files::File file=switch(files::open(first+2,if(wide){43000}else{34000},usage.kind)){
         case .ok(v):{v} case .err(e):{return fail(e);}
@@ -121,9 +138,37 @@ pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
         case .ok(v):{v}
         case .err(row):{if(!row_prefix(row,wide)){return 7;} return fail(usage);}
     };
-    if(fuel>meter::cli_limit()/count){return fail(usage);}
-    let ref vm::EvalCase[] rows=ref cases;
-    return run_cases(first+1,rows[..count],fuel,wide);
+    if(selected.fuel>meter::cli_limit()/count){return fail(usage);}
+    let ref vm::EvalCase[] rows=ref cases[..count];
+    if(selected.isolated){return run_isolated_cases(first+1,rows,selected.fuel);}
+    return run_cases(first+1,rows,selected.fuel,wide);
+}
+
+@effects(console,filesystem)
+fn i32 run_isolated_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel){
+    let input::Source source=switch(input::read_source(source_arg)){
+        case .ok(v):{v}case .err(e):{return fail(e);}
+    };
+    if(unsafe{bc_cli_enable_cancel()}==0){return fail(errors::absent(11,0));}
+    return report_cases(evaluate_isolated_rows(ref source,cases,fuel),cases,true);
+}
+
+fn Result<usize,vm::EvalFailure> evaluate_isolated_rows(ref input::Source source,ref vm::EvalCase[] cases,usize fuel){
+    var usize i=0;
+    while(i<cases.len){
+        let Result<i64,errors::Error> evaluated=if(unsafe{bc_cli_cancel_requested()}!=0){
+            .err(errors::absent(errors::cancelled_kind(),0))
+        }else{broker::evaluate_i64(source,cases[i].input,fuel)};
+        let i64 actual=switch(evaluated){
+            case .ok(value):{value}
+            case .err(e):{return .err(vm::EvalFailure{.row=i+1,.error=e,.actual=0});}
+        };
+        if(actual!=cases[i].expected){
+            return .err(vm::EvalFailure{.row=i+1,.error=errors::absent(0,0),.actual=actual});
+        }
+        i+=1;
+    }
+    return .ok(i);
 }
 
 @effects(console,filesystem)
@@ -139,6 +184,11 @@ fn i32 run_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel,bool wide)
     };
     let Result<usize,vm::EvalFailure> checked=if(wide){vm::test_i64(ref program,cases,fuel)}
         else{vm::test_i32(ref program,cases,fuel)};
+    return report_cases(checked,cases,wide);
+}
+
+@effects(console)
+fn i32 report_cases(Result<usize,vm::EvalFailure> checked,ref vm::EvalCase[] cases,bool wide){
     return switch(checked){
         case .ok(count):{
             if(!io::write_stderr(if(wide){"test-i64: "}else{"test-i32: "}).is_ok || !io::write_stderr_usize(count).is_ok ||
@@ -189,6 +239,11 @@ fn Result<Evaluation,ArgumentFailure> evaluation(usize argc,usize first){
     return .ok(Evaluation{.fuel=fuel,.value=value,.isolated=isolated,.json=json,.project=project});
 }
 
+fn ref u8[] scalar_worker_route(bool windows){
+    if(windows){return b"windows-scalar-worker";}
+    return b"linux-scalar-worker";
+}
+
 @effects(console,filesystem)
 pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
     let Evaluation selected=switch(evaluation(argc,first)){
@@ -210,7 +265,7 @@ pub fn i32 eval_i64(usize argc,usize first,bool explain,bool windows){
         var routes::Request request=routes::request();
         request.isolated=selected.isolated;
         let ref u8[] route=if(!selected.isolated){b"evaluate"}
-            else if(windows){b"windows-scalar-worker"}else{b"linux-scalar-worker"};
+            else{scalar_worker_route(windows)};
         return report::approve_named(windows,b"eval-i64",route,ref request);
     }
     return run_i64(first+1,selected.value,selected.fuel,selected.json,selected.isolated);

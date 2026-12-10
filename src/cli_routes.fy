@@ -14,7 +14,7 @@ pub enum ScalarRule { EvalI32; EvalI64; TestI32; TestI64; }
 pub fn bool scalar_isolation(bool windows,ScalarRule rule){
     return switch(rule){
         case .EvalI32:{windows}case .EvalI64:{true}
-        case .TestI32:{false}case .TestI64:{false}
+        case .TestI32:{false}case .TestI64:{true}
     };
 }
 

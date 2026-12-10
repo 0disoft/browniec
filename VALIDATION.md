@@ -1844,6 +1844,44 @@ snapshot vector changes are generated identifier updates.
 | Windows AMD64 optimized C SDK DLL | `82051b11209ad0a942a80ac3ed8a108a83570fd8381cb6b439edd6be4b6814c5` |
 | Linux AMD64 development C SDK shared library | `9517384d4e94437a6bb8b784cf4b24cfd775c428627cc99d2cc8aef5fe08ed2b` |
 
+## v0.33.0 isolated i64 batches
+
+`test-i64 --isolated` passed the signed endpoints, exact large decimal
+mismatches, first failing row, trap byte location, per-row and total Fuel
+limits, malformed and oversized CSV, duplicate options, and cancellation.
+Windows worker lifecycle records confirmed the expected worker count and
+reap before the next row. The Linux verifier removed a source file after
+its first worker started and the 40-row batch still completed. Lowering
+the Linux descriptor limit rejected worker launch with exit 4 at row 1.
+A separate optimized Linux run also completed 1,000 isolated rows.
+
+Root and M0 locked checks passed with Fairy C v0.31.0 and SDK stage0.89.
+Both CLI profiles built on Windows AMD64 and Ubuntu 26.04.1 WSL2 AMD64
+with glibc 2.43. Windows `tools/check-cli-contract.py` passed on the
+release executable with the adapter fixture. The Windows development
+executable passed `--scalar-i64-only` on retry after one single-eval
+worker deadline. Linux `tools/verify-linux-cli.py --configured-isolation`
+passed on both Clang 21.1.8 profiles. On each OS, 108 previous CLI cases
+matched the v0.32.0 exit status and both output streams after accounting
+for the new help option. Capability and route checks confirm isolated
+batch discovery and preserve the local batch route.
+
+`tools/build-embed-preview.py --profile optimized` and
+`tools/build-linux-c-sdk.py --profile development --cc gcc` passed their
+native C SDK tests. Public headers and 45 Windows and 34 Linux named
+exports matched v0.32.0. All four old/new C host and library pairings
+returned 77 on each OS. The installed scalar entry and project tables
+also passed, including project revision 4. The private Engine transport
+review found the same 64 bindings and 81 layouts, with an updated
+generated identifier for the snapshot vector.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `f6f52768a0c7092188b347274bb86d1910278c6c821e07817c9eb59fd8d64c44` |
+| Linux AMD64 optimized CLI | `14f462c4bf12adee13c50f60a01e96e8ac71b590e0f3b62eba417c6e53ad36a4` |
+| Windows AMD64 optimized C SDK DLL | `8aa8692b1efa986ee876c7c1e6c2add80abd864399eb1c84a176ef10f1fae822` |
+| Linux AMD64 development C SDK shared library | `6f13f17aa5dae75fb789c8663e164f7efd7a781229b02a4870dcac5896fb58c6` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on
