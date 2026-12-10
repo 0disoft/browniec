@@ -2001,6 +2001,57 @@ adapter contract suite and both public SDK suites passed on v0.35.0.
 | Linux AMD64 development C SDK shared library | `ce1c80bab3a097fd88e4c79bc88287e71d10089a43c35cdb2c35a99828ac0eea` |
 | Linux AMD64 optimized C SDK shared library | `4a17dc61cdf6184876f4b7803cefe4cea045642d5f31fe750061b711f5353d9f` |
 
+## v0.39.0 release feature discovery
+
+The four AMD64 candidates identify source
+`3ad8d310208275667077890d605bdfe44c652f14`. Fairy C v0.31.0 and SDK
+stage0.89 verified the root and M0 locks on Windows and WSL2. Windows used
+MSVC. Linux used Clang 21.1.8. Both built development and optimized CLIs.
+
+| Archive | SHA-256 |
+| --- | --- |
+| `browniec-0.39.0-linux-amd64-3ad8d310.zip` | `3d8c7fb7a22d07b14d9227afbe46e6fd43007b505f0eb2a36fbab7f7511fb4d2` |
+| `browniec-0.39.0-linux-amd64-sdk.tar.gz` | `d7a547bf5431d71517d941e1923f8a734770ed4b342295bdb1cd4ca901e2b878` |
+| `browniec-0.39.0-windows-amd64-3ad8d310.zip` | `392049b70f78ef3f4d962979fbab223f701869372003e2342bc0e74f983473d4` |
+| `browniec-0.39.0-windows-amd64-sdk.zip` | `f11dacd4f1763508950363df3b8626fe2d8a19c791a011f7e4a9ee879d63f471` |
+
+The installed optimized CLIs matched 108 v0.38.0 scalar invocations on each
+OS in exit code, stdout and stderr. The v1 release query retained its exact
+output on both platforms apart from the version. All public headers matched
+v0.38.0 byte for byte. The 47 named DLL exports and 36 versioned ELF exports
+matched exactly. Each old or new host returned 77 with either SDK library.
+
+On Ubuntu 26.04.1 WSL2, `tools/verify-release-candidate.py` passed with
+`--source 3ad8d310` and the publicly downloaded v0.10.0 archives selected by
+`--previous` and `--previous-source v0.10.0`. The installed CLI passed the
+configured isolation, console, interactive and trusted project suites.
+The SDK advertised 12 optional tables. The candidate host confirmed each
+with the requested revision and size. It found zero in the old library
+before and after restoring its archives. All four host/library pairings
+returned 77. GCC built and ran the source worker gate at `-O0` and `-O2`.
+The development CLI passed `tools/verify-linux-cli.py --configured-isolation`.
+
+On Windows 11 Pro build 26300, the same gate used the MSVC adapter fixture.
+The SDK bundle's CLI matched the standalone package's v2 report. The full
+CLI, verifier locations, console, interactive and trusted project checks
+passed. The installed SDK's scalar tests and 12 optional table queries
+passed. The published v0.10.0 archive comparison returned 77 in all four
+host/library pairings. The candidate host found zero optional tables before
+and after restoring the v0.10.0 SDK. The development CLI passed release
+discovery and the i64 CLI subset.
+
+The independent Debian 13.8 QEMU/KVM guest used kernel
+`6.12.121+deb13-cloud-amd64`, glibc 2.41 and ext4 with 4 KiB pages. Running
+as UID 65534 with no new privileges, the installed Linux CLI matched its
+v2 archive report and passed configured isolation. The SDK's prelinked
+example returned 77 for byte output and typed replies. Both worker gate
+builds passed. The guest ran without a compiler or a network interface
+beyond loopback.
+
+The candidate verification rejected a missing CLI command and a mismatched
+SDK table revision in feature metadata. The private Engine transport review
+changed only generated identifiers in two declarations and one layout.
+
 ## v0.38.0 Linux AMD64 runtime coverage
 
 The tested Linux CLI and SDK archives identify source
