@@ -382,11 +382,10 @@ fn i32 report_comparison(ref cases::Case item,ref u8[] data,ref u8[] output,usiz
     }
     let errors::Error absent=errors::absent(0,0);
     if(e.kind==0 && item.check_output){
-        let ref u8[] expected=cases::view(data,item.output);
-        let usize offset=cases::output_prefix(expected,output);
-        if(offset!=expected.len/2 || offset!=output.len){
-            return write_report(row,"output",1,"output_mismatch",absent,sources::no_source(),.some(offset));
-        }
+        switch(cases::output_difference(cases::view(data,item.output),output)){
+            case .some(offset):{return write_report(row,"output",1,"output_mismatch",absent,sources::no_source(),.some(offset));}
+            case .none:{}
+        };
     }
     return write_report(row,"pass",0,"",absent,sources::no_source(),.none);
 }
@@ -564,11 +563,13 @@ fn i32 compare_result(Outcome result,ref cases::Case item,usize row){
 
 @effects(console)
 fn i32 compare_output(ref u8[] expected,ref u8[] actual,usize row){
-    let usize prefix=cases::output_prefix(expected,actual);
-    if(prefix==expected.len/2 && prefix==actual.len){return 0;}
-    if(!row_prefix(row) || !io::write_stderr("output differs at byte ").is_ok || !io::write_stderr_usize(prefix).is_ok ||
-        !io::write_stderr("\n").is_ok){return 7;}
-    return 1;
+    return switch(cases::output_difference(expected,actual)){
+        case .none:{0}
+        case .some(offset):{
+            if(row_prefix(row) && io::write_stderr("output differs at byte ").is_ok && io::write_stderr_usize(offset).is_ok &&
+                io::write_stderr("\n").is_ok){1}else{7}
+        }
+    };
 }
 
 @effects(console)

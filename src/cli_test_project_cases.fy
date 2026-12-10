@@ -51,13 +51,14 @@ fn bool valid_hex(ref u8[] hex){
     return true;
 }
 
-pub fn usize output_prefix(ref u8[] hex,ref u8[] actual){
+pub fn Option<usize> output_difference(ref u8[] hex,ref u8[] actual){
+    let usize expected_length=hex.len/2;
     var usize at=0;
-    while(at<actual.len && at<hex.len/2){
+    while(at<actual.len && at<expected_length){
         if(nibble(hex[at*2])*16+nibble(hex[at*2+1])!=actual[at]){break;}
         at+=1;
     }
-    return at;
+    return if(at==expected_length && at==actual.len){.none}else{.some(at)};
 }
 
 fn Result<Case,usize> row(ref u8[] data,usize start,usize end){
