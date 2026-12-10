@@ -6,6 +6,19 @@
   "root": "fypi1-sha256-624f8f0d1b47ad11ec8d56465a74ce607bc84af412886acc0834cd187c1b8d96",
   "packages": [
     {
+      "id": "fypi1-sha256-11cc5393ec96758bd2f2a1cea085c4231ebfe4e01c6ddb50263c0891dfbffa01",
+      "role": "standard-library",
+      "packageUid": "fairyc.std",
+      "sourceKind": "sdk",
+      "localPath": "",
+      "sdkIdentity": "fairyc-sdk-stdlib/0",
+      "runtimeAbi": "fairyc-runtime/0",
+      "sourceIdentity": "fairyc-sdk-stdlib/0;fairyc-runtime/0;fysrc1-sha256-8cbec996c599ae19997a5411cc0053ec3bc39012e0b88c8b65a1d5ee3cb22cf9",
+      "sourceDigest": "fysrc1-sha256-8cbec996c599ae19997a5411cc0053ec3bc39012e0b88c8b65a1d5ee3cb22cf9",
+      "version": "0.9.0",
+      "features": []
+    },
+    {
       "id": "fypi1-sha256-624f8f0d1b47ad11ec8d56465a74ce607bc84af412886acc0834cd187c1b8d96",
       "role": "root",
       "packageUid": "browniec.native-m0",
@@ -17,26 +30,13 @@
       "sourceDigest": "fysrc1-sha256-778c27646d6d5c6abba7934e8f9e584499a5f6345f2015fe45c0599bc440b847",
       "version": "0.1.0",
       "features": []
-    },
-    {
-      "id": "fypi1-sha256-a094f92bd1f73fa7b4ecba1af970066fc059f7a5e06e399057daab529bd54ae8",
-      "role": "standard-library",
-      "packageUid": "fairyc.std",
-      "sourceKind": "sdk",
-      "localPath": "",
-      "sdkIdentity": "fairyc-sdk-stdlib/0",
-      "runtimeAbi": "fairyc-runtime/0",
-      "sourceIdentity": "fairyc-sdk-stdlib/0;fairyc-runtime/0;fysrc1-sha256-d48a993e6343050416ad172108afff68086b1c67d84258e5bb83007e8bfe2199",
-      "sourceDigest": "fysrc1-sha256-d48a993e6343050416ad172108afff68086b1c67d84258e5bb83007e8bfe2199",
-      "version": "0.0.0-stage0.89",
-      "features": []
     }
   ],
   "dependencies": [
     {
       "owner": "fypi1-sha256-624f8f0d1b47ad11ec8d56465a74ce607bc84af412886acc0834cd187c1b8d96",
       "binding": "stdlib",
-      "target": "fypi1-sha256-a094f92bd1f73fa7b4ecba1af970066fc059f7a5e06e399057daab529bd54ae8"
+      "target": "fypi1-sha256-11cc5393ec96758bd2f2a1cea085c4231ebfe4e01c6ddb50263c0891dfbffa01"
     }
   ]
 }

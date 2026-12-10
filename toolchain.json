@@ -8,8 +8,8 @@
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
-    "version": "0.0.0-stage0.89",
-    "sourceDigest": "fysrc1-sha256-f836d252883081cd0c2ba832ee6113214895724c2d3df905cce3c37af028bb52"
+    "version": "0.9.0",
+    "sourceDigest": "fysrc1-sha256-f8aaa7779950f0460a8f2e06f4d9fbf2d92ff755cf36e4c5407f5837885a1db4"
   },
   "language": "fairyc-language/20",
   "runtimeAbi": "fairyc-runtime/0",

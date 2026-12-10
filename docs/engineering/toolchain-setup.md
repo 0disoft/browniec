@@ -3,10 +3,11 @@
 ## Windows release build
 
 Brownie pins the official Fairy C `v0.39.0` compiler on Windows and Linux
-AMD64. The compiler bundles SDK `0.9.0` by default. Brownie's root and M0
-locks select the retained SDK `0.0.0-stage0.89` for locked builds. The two
-versions are verified independently. The C SDK and Engine transport builders
-create independent Fairy C workspaces that use the compiler's bundled SDK.
+AMD64. The compiler bundles SDK `0.9.0`, which Brownie selects in both
+the root and M0 locks. The root uses the vector bundle and M0 uses the core
+bundle. Their distinct source digests come from `fairyc sdk info --json`.
+The C SDK and Engine transport builders create independent Fairy C workspaces
+that use the same bundled SDK.
 
 ### Private Windows application bindings
 
