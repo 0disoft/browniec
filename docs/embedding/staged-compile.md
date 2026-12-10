@@ -361,3 +361,54 @@ The probes cover this fixture and these profiles. Fuel is a compiler work
 unit. The report excludes compiler-generated copies, OS and allocator
 latency, and registry contention. The quota checks run outside the
 measured calls.
+
+## Byte-input projects with staged output
+
+From Brownie C v0.34.0, the Windows and Linux AMD64 C SDKs expose the optional
+`bc_get_project_output_compile_session_api_v1` query in
+[brownie_compile_session.h](../../include/brownie_compile_session.h). Request
+revision 1 and pass the exact output table size. Resolve the symbol
+dynamically when supporting older SDKs. Existing project session queries
+and synchronous `bc_compile` keep their contracts.
+
+Pass the named entry to `begin` with an explicit `output_bytes` cap of
+1–4,096 bytes. The Engine policy must allow `brownie.output.emit` and its
+run output ceiling must cover the requested cap. The selected entry belongs
+to a project of up to four files, 4,096 bytes each and 16,384 bytes in total,
+subject to the Engine's source limits. For example:
+
+```c
+module main;
+import helper as h;
+pub fn i32 main(ref u8[] data) {
+    output::emit(ref data[0..2]);
+    return h::answer();
+}
+```
+
+Pass this source row as `main` and the following row as `helper`.
+
+```c
+module helper;
+pub fn i32 answer() { return 77; }
+```
+
+The first statement emits one prefix of the input. Its upper endpoint must
+be a positive decimal literal within the cap passed to `begin`. The remaining
+statements and the other files use the bounded byte-project grammar. That
+grammar admits limited scalar locals, a final return or conditional, and
+qualified zero-argument guest calls. Host imports, dynamic output ranges and
+additional output statements are outside the profile. The entry module
+reserves the import alias `output` for the built-in.
+
+`begin` copies the sources and entry names. Initialize `bc_compile_progress`,
+`bc_compile_step_work`, and `bc_diagnostic` with their exact sizes. Keep
+calling `step` until it reports ready or failed. The Engine meters lowering
+and output proof, then retains the verified image before returning a Program.
+Any failed compilation or successful cancel consumes its token. The previous
+Program stays usable. Tokens only work with their originating table.
+
+Use `bc_instance_create` and `bc_step` on the resulting ABI 2 Program.
+The run configuration must require and grant `brownie.output.emit`.
+Its own output limit and the actual input length apply at runtime. After a
+successful run, `BC_DONE` carries the binary output with its exact length.

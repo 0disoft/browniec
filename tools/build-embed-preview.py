@@ -98,6 +98,7 @@ def main():
                    *(obj.name for obj in objects), '/Fe' + str(host),
                    '/link', '/INCREMENTAL:NO', '/OPT:REF', 'bcrypt.lib', 'ntdll.lib')
             shutil.copyfile(ROOT/'tools/runtime-policy/reference/policy.pure.json', folder/'policy.json')
+            shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.output.json', folder / 'policy-output.json')
             subprocess.run([host], cwd=folder, check=True, timeout=90)
             continue
         dll = folder / 'brownie-preview.dll'

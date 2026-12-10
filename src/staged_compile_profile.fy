@@ -2,6 +2,7 @@ module staged_compile_profile;
 
 import errors as errors;
 import lexer as lexer;
+import std::num as num;
 
 // Restrict the first externally driven profile before indexing can discover
 // declarations, calls, or expression children that still lower synchronously.
@@ -83,7 +84,7 @@ fn Result<usize,errors::Error> project_parameters(ref u8[] source,ref mut lexer:
     return word(source,token,b"data");
 }
 
-fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::State token,bool scalar,ref u8[] kind){
+fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::State token,bool scalar,ref u8[] kind,bool output){
     if(source.len>source_bytes()){return .err(errors::make(4,source_bytes()));}
     discard lexer::next(source,token)?;
     discard word(source,token,b"module")?;
@@ -93,6 +94,7 @@ fn Result<bool,errors::Error> project_header(ref u8[] source,ref mut lexer::Stat
         discard word(source,token,b"import")?;
         discard identifier(source,token)?;
         discard word(source,token,b"as")?;
+        if(output && at_word(source,token,b"output")){return .err(errors::make(5,token.begin));}
         discard identifier(source,token)?;
         discard punctuation(source,token,59)?;
     }
@@ -151,7 +153,7 @@ fn Result<usize,errors::Error> signed_literal(ref u8[] source,ref mut lexer::Sta
 // Revision 1 retains its single-return admission and diagnostic positions.
 pub fn Result<bool,errors::Error> admit_project_file(ref u8[] source){
     var lexer::State token=lexer::empty();
-    let bool input=project_header(source,ref mut token,false,b"i32")?;
+    let bool input=project_header(source,ref mut token,false,b"i32",false)?;
     discard word(source,ref mut token,b"return")?;
     if(token.kind==2){
         let bool index=input && lexer::equal(source[token.begin..token.end],b"data");
@@ -217,21 +219,51 @@ fn Result<usize,errors::Error> rule_return(ref u8[] source,ref mut lexer::State 
 // general expression, block, call-argument or capture recursion is admitted.
 pub fn Result<bool,errors::Error> admit_rule_file(ref u8[] source){
     var lexer::State token=lexer::empty();
-    let bool input=project_header(source,ref mut token,false,b"i32")?;
+    let bool input=project_header(source,ref mut token,false,b"i32",false)?;
     discard rule_body(source,ref mut token,input,1,b"i32")?;
     return .ok(input);
 }
 
+// The entry emits one compile-time-sized input prefix before its scalar
+// body. Other modules keep the existing no-output staged rule grammar.
+pub fn Result<usize,errors::Error> admit_output_entry(ref u8[] source,usize maximum){
+    var lexer::State token=lexer::empty();
+    if(!project_header(source,ref mut token,false,b"i32",true)?){return .err(errors::make(5,token.begin));}
+    discard word(source,ref mut token,b"output")?;
+    discard punctuation(source,ref mut token,58)?;
+    discard punctuation(source,ref mut token,58)?;
+    discard word(source,ref mut token,b"emit")?;
+    discard punctuation(source,ref mut token,40)?;
+    discard word(source,ref mut token,b"ref")?;
+    discard word(source,ref mut token,b"data")?;
+    discard punctuation(source,ref mut token,91)?;
+    if(token.kind!=1 || token.end-token.begin!=1 || token.value!=0){return .err(errors::make(5,token.begin));}
+    discard lexer::next(source,ref mut token)?;
+    discard punctuation(source,ref mut token,46)?;
+    discard punctuation(source,ref mut token,46)?;
+    let usize at=token.begin;
+    let i64 limit=switch(num::i64_from_usize(maximum)){
+        case .ok(v):{v}case .err(_):{return .err(errors::make(4,at));}
+    };
+    let bool bounded=token.kind==1 && token.end-token.begin<=4 && token.value>0 && token.value<=limit;
+    discard integer(source,ref mut token,4)?;
+    if(!bounded){return .err(errors::make(4,at));}
+    discard punctuation(source,ref mut token,93)?;
+    discard punctuation(source,ref mut token,41)?;
+    discard punctuation(source,ref mut token,59)?;
+    return rule_body(source,ref mut token,true,1,b"i32");
+}
+
 pub fn Result<usize,errors::Error> admit_scalar_project_file(ref u8[] source){
     var lexer::State token=lexer::empty();
-    discard project_header(source,ref mut token,true,b"i32")?;
+    discard project_header(source,ref mut token,true,b"i32",false)?;
     return rule_body(source,ref mut token,false,2,b"i32");
 }
 
 pub fn Result<usize,errors::Error> admit_scalar_project_with_helpers(ref u8[] source,bool wide){
     let ref u8[] kind=if(wide){b"i64"}else{b"i32"};
     var lexer::State token=lexer::empty();
-    discard project_header(source,ref mut token,true,kind)?;
+    discard project_header(source,ref mut token,true,kind,false)?;
     discard rule_function_body(source,ref mut token,false,3,kind)?;
     if(token.kind==0){return .ok(1);}
     discard project_function(source,ref mut token,true,kind)?;

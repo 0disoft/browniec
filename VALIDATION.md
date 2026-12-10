@@ -1882,6 +1882,60 @@ generated identifier for the snapshot vector.
 | Windows AMD64 optimized C SDK DLL | `8aa8692b1efa986ee876c7c1e6c2add80abd864399eb1c84a176ef10f1fae822` |
 | Linux AMD64 development C SDK shared library | `6f13f17aa5dae75fb789c8663e164f7efd7a781229b02a4870dcac5896fb58c6` |
 
+## v0.34.0 staged byte-output compilation
+
+The optional output project C table compiles a named byte entry with a
+fixed input-prefix emit and an explicit 1–4,096 byte cap. The native SDK
+fixture changes the caller's source after `begin`, exercises preparation,
+body, verification, image retention and publication, and checks that
+only the final step produces a Program. Test runs match the synchronous
+fixture's result 77, bytes `41 00` and runtime Fuel. A short input traps at
+the original source row and leaves the output empty. A body error matches
+the first synchronous diagnostic's code and source byte span. Separate
+cases exercise the cap, missing Engine capability, import alias and
+session-table separation.
+
+The standalone `--scalar-work-probe` also compares the two retained
+verified instruction streams, typed operands, function/call tables and
+slice metadata directly. It checks exact control quota recovery with the
+original Program live after cancellation and after the failure cases.
+Cancellation checkpoints cover the call before preparation, lowering,
+verification and image retention. The test fixture is aggregate-free.
+
+Fairy C v0.31.0 and SDK stage0.89 verified the root and M0 locks.
+Windows AMD64 MSVC and Ubuntu 26.04.1 WSL2 AMD64 built both CLI profiles with
+the default stack. The Windows development CLI passed the focused i64
+suite. The Windows optimized CLI passed `tools/check-cli-contract.py`
+with the Windows adapter fixture on retry after one transient `input_io`
+during the configured compile-denial test. The Linux Clang 21.1.8 CLI
+passed `tools/verify-linux-cli.py` with `--configured-isolation` on both
+profiles, with glibc 2.43.
+The optimized CLIs matched v0.33.0 in 108 scalar commands on each OS
+(exit, stdout and stderr), alongside 19 release compatibility cases.
+
+The native C SDK suites passed both profiles with
+`tools/build-embed-preview.py --profile all` on Windows MSVC and
+`tools/build-linux-c-sdk.py` with GCC 15.2 development and Clang 21.1.8
+optimized on Linux. The private probe runs use the same build commands
+with the development profile and `--scalar-work-probe`.
+
+The public headers retain all previous declarations and the old library
+exports remain available. Windows adds the new query and its private
+owner entry, and Linux adds the query and its ELF symbol version. All
+four v0.33/v0.34 host and library pairings return 77 on both OSes.
+The Windows old-owner-first and new-owner-first processes also resolve
+the extension according to the elected DLL while serving the old table.
+The installed scalar tests and the private Engine transport review
+passed, with the same 64 reviewed bindings and 81 layouts.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| Windows AMD64 optimized CLI | `d197e45d21260773d2520d61fb087f526adfbd231326b2da921cf809b9d53047` |
+| Linux AMD64 optimized CLI | `ec6939629434ce3b5c40937e051b5032a3bd2a4ed6fcd86c918f13a7d0dae34e` |
+| Windows AMD64 optimized C SDK DLL | `668bbe77c2659d30a907e9ac0233852e91579fda8c0105d357fdf473ded95c17` |
+| Linux AMD64 development C SDK shared library | `616f70fa6252d855b2f86b0c266a315af8b8ff13e4a372fee5ebe98f44cb6324` |
+| Linux AMD64 optimized C SDK shared library | `371183325e837746940342f2a1f06d188bd7a4e7049fee7d1d10411741a60ade` |
+
 ## Toolchain provisioning
 
 `python -B tools/verify-toolchain.py` passed 11 Windows native provisioning cases on

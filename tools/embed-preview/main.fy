@@ -270,6 +270,20 @@ fn Result<usize,engine::Error> lower_project(ref mut engine::Engine owner,ref en
         images::metadata_charge()+images::byte_limit());
 }
 
+fn Result<usize,engine::Error> advance_output_project(ref mut engine::ProjectPreparation state,
+    ref sources::Snapshot snapshot,usize maximum,ptr u8 module_data,usize module_size){
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    return engine::advance_preview_output_project(state,snapshot,maximum,module_name);
+}
+
+fn Result<usize,engine::Error> lower_output_project(ref mut engine::Engine owner,ref engine::ProjectPreparation state,
+    sources::Snapshot snapshot,ptr u8 module_data,usize module_size,ptr u8 function_data,usize function_size){
+    let ref u8[] module_name=unsafe{byte_slice::from_raw_parts(ref module_size,module_data,module_size)};
+    let ref u8[] function_name=unsafe{byte_slice::from_raw_parts(ref function_size,function_data,function_size)};
+    return engine::lower_prepared_preview_output_project(owner,state,snapshot,module_name,function_name,
+        images::metadata_charge()+images::byte_limit());
+}
+
 fn usize drop_project_snapshot(sources::Snapshot snapshot){return sources::snapshot_bytes(ref snapshot);}
 
 struct StagedProgress { bool terminal; usize batches; usize program; engine::Error failure; }
@@ -397,6 +411,7 @@ fn i32 main(){
     unsafe{bc_embed_binding(27)};discard sources::wide_limit();
     unsafe{bc_embed_binding(28)};discard staged_project_snapshot(ref owner,null,1,1);
     unsafe{bc_embed_binding(29)};discard engine::prepare_preview_project(ref mut owner,1,1);
+    unsafe{bc_embed_binding(66)};discard engine::prepare_preview_output_project(ref mut owner,1,1,1);
     // The C adapter calls these only with the owning value from binding 28.
     switch(staged_project_snapshot(ref owner,null,1,1)){
         case .ok(snapshot):{
@@ -407,6 +422,11 @@ fn i32 main(){
                     unsafe{bc_embed_binding(31)};discard engine::advance_preview_project(ref mut state,ref snapshot);
                     if(source!=null){
                         unsafe{bc_embed_binding(32)};discard lower_project(ref mut owner,ref state,snapshot,source,1,source,1);
+                        return 0;
+                    }
+                    unsafe{bc_embed_binding(67)};discard advance_output_project(ref mut state,ref snapshot,1,source,1);
+                    if(unsafe{bc_embed_witness_source()}!=source){
+                        unsafe{bc_embed_binding(68)};discard lower_output_project(ref mut owner,ref state,snapshot,source,1,source,1);
                         return 0;
                     }
                     unsafe{bc_embed_binding(41)};discard engine::advance_scalar_project(ref mut state,ref snapshot);

@@ -570,6 +570,21 @@ pub fn Result<ProjectPreparation,Error> prepare_preview_project(ref mut Engine e
         limits.fuel,deadline,limits.functions,limits.types),.checked=0,.deadline=deadline});
 }
 
+pub fn Result<ProjectPreparation,Error> prepare_preview_output_project(ref mut Engine e,usize count,usize total,usize maximum){
+    let ProjectPreparation prepared=prepare_preview_project(e,count,total)?;
+    discard check_preview_output_limit(e,maximum)?;
+    return .ok(prepared);
+}
+
+fn Result<usize,Error> check_preview_output_limit(ref Engine e,usize maximum){
+    if(!policy::contains_capability(vec::at<policy::Policy>(ref e.policy,0),b"brownie.output.emit")){
+        return .err(error(5));
+    }
+    let usize limit=policy::run_limits(vec::at<policy::Policy>(ref e.policy,0)).output_bytes;
+    if(maximum==0 || maximum>staged_profile::source_bytes() || maximum>limit){return .err(error(8));}
+    return .ok(maximum);
+}
+
 pub fn ProjectPreparationWork project_preparation_work(ref ProjectPreparation p,ref sources::Snapshot snapshot){
     let usize count=sources::count(snapshot);
     if(p.checked<count || p.scan.row<count){
@@ -590,18 +605,24 @@ pub fn ProjectPreparationWork project_preparation_work(ref ProjectPreparation p,
 }
 
 pub fn Result<usize,Error> advance_preview_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
-    return advance_project_preparation(p,snapshot,0);
+    return advance_project_preparation(p,snapshot,0,0,b"");
 }
 
 pub fn Result<usize,Error> advance_scalar_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot){
-    return advance_project_preparation(p,snapshot,1);
+    return advance_project_preparation(p,snapshot,1,0,b"");
 }
 
 pub fn Result<usize,Error> advance_scalar_project_with_helpers(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,bool wide){
-    return advance_project_preparation(p,snapshot,if(wide){3}else{2});
+    return advance_project_preparation(p,snapshot,if(wide){3}else{2},0,b"");
 }
 
-fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,u8 profile){
+pub fn Result<usize,Error> advance_preview_output_project(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,
+    usize maximum,ref u8[] entry_module){
+    return advance_project_preparation(p,snapshot,4,maximum,entry_module);
+}
+
+fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,ref sources::Snapshot snapshot,u8 profile,
+    usize maximum,ref u8[] entry_module){
     if(clock::expired(p.deadline)){return .err(compile_timeout());}
     if(p.checked<sources::count(snapshot)){
         let sources::Span whole=switch(sources::whole(snapshot,p.checked)){
@@ -610,7 +631,11 @@ fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,
         let ref u8[] source=switch(sources::view(snapshot,whole)){
             case .ok(v):{v}case .err(_):{return .err(error(7));}
         };
-        let Result<usize,errors::Error> admitted=if(profile>=2){staged_profile::admit_scalar_project_with_helpers(source,profile==3)}
+        let bool output_entry=profile==4 && switch(sources::name(snapshot,p.checked)){
+            case .ok(name):{bytes::equal(name,entry_module)}case .err(_):{false}
+        };
+        let Result<usize,errors::Error> admitted=if(output_entry){staged_profile::admit_output_entry(source,maximum)}
+        else if(profile==2 || profile==3){staged_profile::admit_scalar_project_with_helpers(source,profile==3)}
         else if(profile==1){staged_profile::admit_scalar_project_file(source)}else{
             switch(staged_profile::admit_rule_file(source)){case .ok(_):{.ok(0)}case .err(e):{.err(e)}}
         };
@@ -629,6 +654,16 @@ fn Result<usize,Error> advance_project_preparation(ref mut ProjectPreparation p,
 
 pub fn Result<usize,Error> lower_prepared_preview_project(ref mut Engine e,ref ProjectPreparation prepared,
     sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name,usize image_limit){
+    return lower_prepared_input_project(e,prepared,snapshot,module_name,function_name,image_limit,2);
+}
+
+pub fn Result<usize,Error> lower_prepared_preview_output_project(ref mut Engine e,ref ProjectPreparation prepared,
+    sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name,usize image_limit){
+    return lower_prepared_input_project(e,prepared,snapshot,module_name,function_name,image_limit,3);
+}
+
+fn Result<usize,Error> lower_prepared_input_project(ref mut Engine e,ref ProjectPreparation prepared,
+    sources::Snapshot snapshot,ref u8[] module_name,ref u8[] function_name,usize image_limit,u32 mode){
     if(project_preparation_work(prepared,ref snapshot).phase!=5){return .err(error(7));}
     if(clock::expired(prepared.deadline)){return .err(compile_timeout());}
     let usize deadline=prepared.deadline;
@@ -643,7 +678,7 @@ pub fn Result<usize,Error> lower_prepared_preview_project(ref mut Engine e,ref P
     let input_entries::InputEntry selected=switch(input_entries::select_i32_input_symbol(index,entry)){
         case .ok(v):{v}case .err(reason):{return .err(preview_binding_error(reason));}
     };
-    return begin_selected_input_compile(e,selected,image_limit,2,deadline);
+    return begin_selected_input_compile(e,selected,image_limit,mode,deadline);
 }
 
 pub fn Result<usize,Error> begin_preview_staged_project(ref mut Engine e,sources::Snapshot snapshot,

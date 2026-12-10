@@ -57,6 +57,7 @@ def verify_sdk(cc, work, sdk):
     tests.mkdir()
     shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.pure.json', tests / 'policy.json')
     shutil.copyfile(ROOT / 'tools/runtime-policy/reference/run-base.json', tests / 'run.json')
+    shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.output.json', tests / 'policy-output.json')
     (tests / 'examples').symlink_to(sdk / 'examples', target_is_directory=True)
     clients = ((sdk / 'examples/sdk-host.c', 'sdk-host', [('bytes',), ('host',)]),
                (ROOT / 'tests/embed/compatibility_host.c', 'compatibility-host', [()]),
@@ -136,6 +137,7 @@ def main():
                         ROOT/'tests/embed/scalar_entry_host.c', *objects, '-o', host],
                        check=True, timeout=120)
         shutil.copyfile(ROOT/'tools/runtime-policy/reference/policy.pure.json', work/'policy.json')
+        shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.output.json', work / 'policy-output.json')
         subprocess.run([host], cwd=work, check=True, timeout=90)
         return
     library = sdk / 'libbrownie.so.2'

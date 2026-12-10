@@ -44,20 +44,27 @@ typedef struct preview_preparation {
     size_t charge;
 } preview_preparation;
 
+typedef struct preview_output_preparation {
+    preview_preparation base;
+    size_t output_limit;
+} preview_output_preparation;
+
 enum {SESSION_SOURCE, SESSION_PROJECT, SESSION_DEFERRED, SESSION_SCALAR_PROJECT, SESSION_SCALAR_PROJECT_V2, SESSION_SCALAR_PROJECT_V3,
-    SESSION_SCALAR_PROJECT_V4};
-enum {SCALAR_PROJECT_SOURCE_LIMIT=4};
+    SESSION_SCALAR_PROJECT_V4, SESSION_PROJECT_OUTPUT};
+enum {SCALAR_PROJECT_SOURCE_LIMIT=4, OUTPUT_PROJECT_SOURCE_LIMIT=4, OUTPUT_PROJECT_BYTE_LIMIT=4096};
 
 static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,size_t count,size_t total,
-                                  size_t *index,size_t *start,size_t *end){
-    __typeof__(P29(&owner->engine,count,total)) configured=P29(&owner->engine,count,total);
+                                  size_t output_limit,size_t *index,size_t *start,size_t *end){
+    __typeof__(P29(&owner->engine,count,total)) configured=output_limit?
+        P66(&owner->engine,count,total,output_limit):P29(&owner->engine,count,total);
     if(configured.tag!=FY_RESULT_OK){return preview_status(configured.p_1.f_0);}
     /* The only dynamic data retained here is the copied wide source buffer.
        Charge the storage before taking ownership from caller memory. */
-    const size_t charge=sizeof(preview_preparation)+total;
+    const size_t width=output_limit?sizeof(preview_output_preparation):sizeof(preview_preparation);
+    const size_t charge=width+total;
     uint32_t status=preview_status(P19(&owner->engine,charge));
     if(status!=BC_OK){return status;}
-    preview_preparation *prepared=preview_allocate(sizeof(*prepared),false);
+    preview_preparation *prepared=preview_allocate(width,false);
     if(!prepared){refund_control(owner,charge);return BC_ALLOCATION_ERROR;}
     __typeof__(P28(&owner->engine,rows,count,total)) copied=P28(&owner->engine,rows,count,total);
     if(copied.tag!=FY_RESULT_OK){
@@ -69,13 +76,14 @@ static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,si
         return status;
     }
     *prepared=(preview_preparation){.snapshot=copied.p_0,.state=configured.p_0,.charge=charge};
-    SCALAR_WORK_COUNT(snapshot_bridge_bytes,sizeof(*prepared));
+    if(output_limit){((preview_output_preparation *)prepared)->output_limit=output_limit;}
+    SCALAR_WORK_COUNT(snapshot_bridge_bytes,width);
     owner->staged_preparation=prepared;
     return BC_OK;
 }
 
-static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t count,bc_slice module,bc_slice function,
-                              uint64_t *token,bc_diagnostic *diagnostic,unsigned profile){
+static uint32_t begin_session_impl(bc_handle engine,const bc_source *rows,size_t count,bc_slice module,bc_slice function,
+    uint64_t *token,bc_diagnostic *diagnostic,unsigned profile,size_t output_limit){
     if(token){*token=0;}
     if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
     uint32_t status=BC_OK;
@@ -83,11 +91,15 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
     preview_engine *owner=NULL;
     size_t index=SIZE_MAX,start=0,end=0;
     const size_t file_limit=P25(), total_limit=profile!=SESSION_SOURCE?P27():file_limit;
-    const bool scalar=profile>=SESSION_SCALAR_PROJECT;
-    if(!token || !rows || !count || !module.data || !module.len || !function.data || !function.len){
+    const bool output=profile==SESSION_PROJECT_OUTPUT;
+    const bool scalar=profile>=SESSION_SCALAR_PROJECT && !output;
+    const size_t source_limit=output?OUTPUT_PROJECT_SOURCE_LIMIT:scalar?SCALAR_PROJECT_SOURCE_LIMIT:PREVIEW_SOURCE_LIMIT;
+    if(!token || !rows || !count || !module.data || !module.len || !function.data || !function.len ||
+       (output && !output_limit)){
         status=BC_BAD_ARGUMENT;
-    }else if(count>(scalar?SCALAR_PROJECT_SOURCE_LIMIT:PREVIEW_SOURCE_LIMIT) ||
-             module.len>128 || function.len>64){status=BC_RESOURCE_LIMIT;}
+    }else if(count>source_limit || module.len>128 || function.len>64 || output_limit>OUTPUT_PROJECT_BYTE_LIMIT){
+        status=BC_RESOURCE_LIMIT;
+    }
     size_t total=0;
     for(size_t i=0;status==BC_OK && i<count;++i){
         SCALAR_WORK_COUNT(checked_rows,1);
@@ -107,8 +119,8 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
         else{
             preview_child *program=new_program(owner,module,function,&status);
             if(program){
-                if(profile==SESSION_DEFERRED || scalar){
-                    status=begin_preparation(owner,rows,count,total,&index,&start,&end);
+                if(profile==SESSION_DEFERRED || scalar || output){
+                    status=begin_preparation(owner,rows,count,total,output_limit,&index,&start,&end);
                 }else{
                     __typeof__(P21(&owner->engine,rows)) started=profile==SESSION_PROJECT?
                         P26(&owner->engine,rows,count,total,program->program.module.data,module.len,
@@ -124,7 +136,8 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
                 if(status==BC_OK){
                     owner->staged_program=program;
                     owner->staged_token=identity;
-                    owner->staged_mode=profile==SESSION_SCALAR_PROJECT_V4?STAGED_SCALAR_PROJECT_V4:
+                    owner->staged_mode=output?STAGED_PROJECT_OUTPUT:
+                        profile==SESSION_SCALAR_PROJECT_V4?STAGED_SCALAR_PROJECT_V4:
                         profile==SESSION_SCALAR_PROJECT_V3?STAGED_SCALAR_PROJECT_V3:
                         profile==SESSION_SCALAR_PROJECT_V2?STAGED_SCALAR_PROJECT_V2:
                         profile==SESSION_SCALAR_PROJECT?STAGED_SCALAR_PROJECT:
@@ -141,6 +154,16 @@ static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t coun
     }
     leave_preview(&admission);
     return compile_diagnostic(diagnostic,status,rows,count,index,start,end);
+}
+
+static uint32_t begin_session(bc_handle engine,const bc_source *rows,size_t count,bc_slice module,bc_slice function,
+    uint64_t *token,bc_diagnostic *diagnostic,unsigned profile){
+    return begin_session_impl(engine,rows,count,module,function,token,diagnostic,profile,0);
+}
+
+static uint32_t BC_CALL output_session_begin(bc_handle engine,const bc_source *rows,uint32_t count,
+    bc_slice module,bc_slice function,uint32_t output_bytes,uint64_t *token,bc_diagnostic *diagnostic){
+    return begin_session_impl(engine,rows,count,module,function,token,diagnostic,SESSION_PROJECT_OUTPUT,output_bytes);
 }
 
 #ifdef BC_SCALAR_WORK_PROBE
@@ -191,6 +214,8 @@ static uint32_t step_preparation(preview_engine *owner,bc_compile_progress *prog
                                  size_t *index,size_t *start,size_t *end){
     preview_preparation *prepared=owner->staged_preparation;
     preview_child *program=owner->staged_program;
+    const bool output=owner->staged_mode==STAGED_PROJECT_OUTPUT;
+    const bc_slice module=program->program.module,function=program->program.function;
     __typeof__(P30(&prepared->state,&prepared->snapshot)) report=P30(&prepared->state,&prepared->snapshot);
     *work=(bc_project_compile_work){.struct_size=sizeof(*work),.phase=report.f_0,
         .metadata_bound=(uint32_t)report.f_1,.read_bytes_bound=(uint32_t)report.f_2,.copied_bytes_bound=(uint32_t)report.f_3};
@@ -202,11 +227,14 @@ static uint32_t step_preparation(preview_engine *owner,bc_compile_progress *prog
            owner admission. The typed Fairy call consumes it even on failure. */
         owner->staged_preparation=NULL;
         refund_control(owner,prepared->charge);
-        const bc_slice module=program->program.module,function=program->program.function;
-        result=P32(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,
-                   function.data,function.len);
+        result=output?
+            P68(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,function.data,function.len):
+            P32(&owner->engine,&prepared->state,prepared->snapshot,module.data,module.len,function.data,function.len);
         if(result.tag==FY_RESULT_OK){program->id=result.p_0;}
         preview_free(prepared);
+    }else if(output){
+        result=P67(&prepared->state,&prepared->snapshot,
+            ((const preview_output_preparation *)prepared)->output_limit,module.data,module.len);
     }else{
         result=P31(&prepared->state,&prepared->snapshot);
     }
@@ -222,7 +250,7 @@ static uint32_t step_preparation(preview_engine *owner,bc_compile_progress *prog
 }
 
 static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_progress *progress,
-                                  bc_project_compile_work *work,uint32_t *detail,bc_diagnostic *diagnostic){
+                                  bc_project_compile_work *work,uint32_t *detail,bc_diagnostic *diagnostic,bool output){
     if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
     if(!progress || progress->struct_size!=sizeof(*progress) || !token){
         return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
@@ -232,7 +260,8 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return compile_diagnostic(diagnostic,status,NULL,0,SIZE_MAX,0,0);}
     if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) ||
-       (owner->staged_mode==STAGED_DEFERRED)!=(work!=NULL)){
+       (owner->staged_mode==STAGED_PROJECT_OUTPUT)!=output ||
+       (owner->staged_mode==STAGED_DEFERRED || output)!=(work!=NULL)){
         leave_preview(&admission);
         return compile_diagnostic(diagnostic,BC_INVALID_HANDLE,NULL,0,SIZE_MAX,0,0);
     }
@@ -271,9 +300,11 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
         program->id=stepped.p_0.f_2;
         if(program->id){
             __typeof__(P24(&owner->engine,program->id)) profile=P24(&owner->engine,program->id);
-            if(profile.tag!=FY_RESULT_OK || profile.p_0.f_1 || profile.p_0.f_2){preview_invariant();}
+            if(profile.tag!=FY_RESULT_OK || (profile.p_0.f_1!=0)!=output || profile.p_0.f_2 ||
+               (output && !profile.p_0.f_0)){preview_invariant();}
             program->program.input_kind=profile.p_0.f_0?BC_INPUT_BYTES:BC_INPUT_NONE;
-            program->program.capabilities=(bc_slice){no_capabilities,sizeof(no_capabilities)-1};
+            program->program.capabilities=output?(bc_slice){emit_capabilities,sizeof(emit_capabilities)-1}:
+                (bc_slice){no_capabilities,sizeof(no_capabilities)-1};
             status=bc_abi_registry_insert(&admission,PROGRAM_HANDLE,(uintptr_t)program,&next.program);
             if(status==BC_OK){++owner->children;}
             else if(P7(&owner->engine,program->id).tag!=FY_RESULT_OK){preview_invariant();}
@@ -294,7 +325,7 @@ static uint32_t session_step_impl(bc_handle engine,uint64_t token,bc_compile_pro
 
 static uint32_t BC_CALL session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
                                     bc_diagnostic *diagnostic){
-    return session_step_impl(engine,token,progress,NULL,NULL,diagnostic);
+    return session_step_impl(engine,token,progress,NULL,NULL,diagnostic,false);
 }
 
 static uint32_t BC_CALL deferred_session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
@@ -303,16 +334,17 @@ static uint32_t BC_CALL deferred_session_step(bc_handle engine,uint64_t token,bc
     if(!work || work->struct_size!=sizeof(*work)){
         return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
     }
-    return session_step_impl(engine,token,progress,work,NULL,diagnostic);
+    return session_step_impl(engine,token,progress,work,NULL,diagnostic,false);
 }
 
-static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
+static uint32_t session_cancel_impl(bc_handle engine,uint64_t token,bool output){
     if(!token){return BC_BAD_ARGUMENT;}
     bc_abi_registry_admission admission;
     preview_engine *owner;
     uint32_t status=enter_session(engine,token,&admission,&owner);
     if(status!=BC_OK){return status;}
-    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode)){
+    if(owner->staged_mode==STAGED_SCALAR || staged_scalar_project(owner->staged_mode) ||
+       (owner->staged_mode==STAGED_PROJECT_OUTPUT)!=output){
         leave_preview(&admission);return BC_INVALID_HANDLE;
     }
     preview_child *program=owner->staged_program;
@@ -330,6 +362,10 @@ static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
     }else{status=preview_status(stopped.p_1.f_0);}
     leave_preview(&admission);
     return status;
+}
+
+static uint32_t BC_CALL session_cancel(bc_handle engine,uint64_t token){
+    return session_cancel_impl(engine,token,false);
 }
 
 static uint32_t BC_CALL local_session_api(bc_compile_session_api *out){
@@ -361,8 +397,8 @@ static void finish_measurement(bc_compile_step_work *work,uint64_t start){
     work->elapsed_ns=start && now>=start?now-start:0;
 }
 
-static uint32_t BC_CALL measured_session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
-                                             bc_compile_step_work *out,bc_diagnostic *diagnostic){
+static uint32_t measured_session_step_impl(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+    bc_compile_step_work *out,bc_diagnostic *diagnostic,bool output){
     if(!diagnostic || diagnostic->struct_size!=sizeof(*diagnostic)){return BC_BAD_ARGUMENT;}
     if(!out || out->struct_size!=sizeof(*out)){
         return compile_diagnostic(diagnostic,BC_BAD_ARGUMENT,NULL,0,SIZE_MAX,0,0);
@@ -371,7 +407,7 @@ static uint32_t BC_CALL measured_session_step(bc_handle engine,uint64_t token,bc
     bc_compile_step_work work={.struct_size=sizeof(work)};
     const uint64_t start=bc_sdk_compile_clock();
     bc_sdk_compile_measure(&work);
-    uint32_t status=session_step_impl(engine,token,progress,&bound,&work.phase,diagnostic);
+    uint32_t status=session_step_impl(engine,token,progress,&bound,&work.phase,diagnostic,output);
     finish_measurement(&work,start);
     if(bound.struct_size){
         if(!work.phase){work.phase=bound.phase;}
@@ -383,15 +419,36 @@ static uint32_t BC_CALL measured_session_step(bc_handle engine,uint64_t token,bc
     return status;
 }
 
-static uint32_t BC_CALL measured_session_cancel(bc_handle engine,uint64_t token,bc_compile_step_work *out){
+static uint32_t measured_session_cancel_impl(bc_handle engine,uint64_t token,bc_compile_step_work *out,bool output){
     if(!out || out->struct_size!=sizeof(*out)){return BC_BAD_ARGUMENT;}
     bc_compile_step_work work={.struct_size=sizeof(work),.phase=BC_COMPILE_CLEANUP};
     const uint64_t start=bc_sdk_compile_clock();
     bc_sdk_compile_measure(&work);
-    uint32_t status=session_cancel(engine,token);
+    uint32_t status=session_cancel_impl(engine,token,output);
     finish_measurement(&work,start);
     if(status==BC_OK){*out=work;}
     return status;
+}
+
+static uint32_t BC_CALL measured_session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+    bc_compile_step_work *work,bc_diagnostic *diagnostic){
+    return measured_session_step_impl(engine,token,progress,work,diagnostic,false);
+}
+static uint32_t BC_CALL measured_session_cancel(bc_handle engine,uint64_t token,bc_compile_step_work *work){
+    return measured_session_cancel_impl(engine,token,work,false);
+}
+static uint32_t BC_CALL output_session_step(bc_handle engine,uint64_t token,bc_compile_progress *progress,
+    bc_compile_step_work *work,bc_diagnostic *diagnostic){
+    return measured_session_step_impl(engine,token,progress,work,diagnostic,true);
+}
+static uint32_t BC_CALL output_session_cancel(bc_handle engine,uint64_t token,bc_compile_step_work *work){
+    return measured_session_cancel_impl(engine,token,work,true);
+}
+static uint32_t BC_CALL local_output_api(bc_project_output_compile_session_api *out){
+    *out=(bc_project_output_compile_session_api){.struct_size=sizeof(*out),.revision=BC_PROJECT_OUTPUT_COMPILE_SESSION_REVISION,
+        .max_source_bytes=(uint32_t)P27(),.max_source_files=OUTPUT_PROJECT_SOURCE_LIMIT,.max_file_bytes=(uint32_t)P25(),
+        .max_output_bytes=OUTPUT_PROJECT_BYTE_LIMIT,.begin=output_session_begin,.step=output_session_step,.cancel=output_session_cancel};
+    return BC_OK;
 }
 
 static uint32_t BC_CALL local_measured_api(bc_project_compile_session_api_v3 *out){
@@ -420,6 +477,10 @@ __declspec(dllexport) uint32_t BC_CALL bc_private_project_compile_session_owner_
     return local_measured_api(out);
 }
 #pragma comment(linker, "/EXPORT:bc_get_project_compile_session_api_v3")
+__declspec(dllexport) uint32_t BC_CALL bc_private_project_output_compile_session_owner_v1(bc_project_output_compile_session_api *out){
+    return local_output_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_project_output_compile_session_api_v1")
 static uint32_t session_owner_module(HMODULE *module){
     const bc_preview_dispatch *owner;
     const uint32_t status=get_process_owner(&owner);
@@ -486,5 +547,21 @@ uint32_t BC_CALL bc_get_project_compile_session_api_v3(uint32_t revision,uint32_
     return query?query(out):BC_ABI_MISMATCH;
 #else
     return local_measured_api(out);
+#endif
+}
+
+uint32_t BC_CALL bc_get_project_output_compile_session_api_v1(uint32_t revision,uint32_t capacity,
+    bc_project_output_compile_session_api *out){
+    if(revision!=BC_PROJECT_OUTPUT_COMPILE_SESSION_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_project_output_compile_session_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_project_output_compile_session_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_output_api(out);
 #endif
 }

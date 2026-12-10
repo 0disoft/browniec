@@ -96,6 +96,21 @@ typedef struct bc_project_compile_session_api_v3 {
 BC_API uint32_t BC_CALL bc_get_project_compile_session_api_v3(uint32_t requested_revision,
     uint32_t out_capacity, bc_project_compile_session_api_v3 *out);
 
+#define BC_PROJECT_OUTPUT_COMPILE_SESSION_REVISION 1u
+typedef struct bc_project_output_compile_session_api {
+    uint32_t struct_size, revision, max_source_bytes, max_source_files, max_file_bytes, max_output_bytes;
+    uint32_t (BC_CALL *begin)(bc_handle engine, const bc_source *sources, uint32_t count,
+        bc_slice module, bc_slice function, uint32_t output_bytes, uint64_t *session, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *step)(bc_handle engine, uint64_t session, bc_compile_progress *progress,
+        bc_compile_step_work *work, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *cancel)(bc_handle engine, uint64_t session, bc_compile_step_work *work);
+} bc_project_output_compile_session_api;
+
+/* The named byte-input entry emits one fixed prefix within output_bytes.
+   Resolve dynamically when loading an earlier SDK. */
+BC_API uint32_t BC_CALL bc_get_project_output_compile_session_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_project_output_compile_session_api *out);
+
 #ifdef __cplusplus
 }
 #endif

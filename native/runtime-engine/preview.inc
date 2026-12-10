@@ -43,7 +43,7 @@ void bc_scalar_work_observe(scalar_work_observation *work){scalar_work_probe=wor
 enum {PREVIEW_SOURCE_LIMIT=16};
 enum {STAGED_IMMEDIATE, STAGED_DEFERRED, STAGED_SCALAR, STAGED_SCALAR_PROJECT, STAGED_SCALAR_PROJECT_BODY,
     STAGED_SCALAR_PROJECT_V2, STAGED_SCALAR_PROJECT_BODY_V2, STAGED_SCALAR_PROJECT_V3, STAGED_SCALAR_PROJECT_BODY_V3,
-    STAGED_SCALAR_PROJECT_V4, STAGED_SCALAR_PROJECT_BODY_V4};
+    STAGED_SCALAR_PROJECT_V4, STAGED_SCALAR_PROJECT_BODY_V4, STAGED_PROJECT_OUTPUT};
 static unsigned scalar_project_revision(unsigned mode){
     switch(mode){
     case STAGED_SCALAR_PROJECT: case STAGED_SCALAR_PROJECT_BODY: return 1;
@@ -874,3 +874,49 @@ static uint32_t BC_CALL owner_bc_engine_destroy(bc_handle engine){
 #endif
 #include "preview_compile_session.inc"
 #include "preview_scalar_entry.inc"
+
+#ifdef BC_SCALAR_WORK_PROBE
+/* Compare the retained, verified output IR for the aggregate-free fixture.
+ * Borrow the objects on the owner thread; no public inspection API is needed. */
+static const bc_output_stored *staged_output_ir(bc_handle engine,bc_handle handle){
+    bc_abi_registry_admission admission;
+    if(bc_abi_registry_enter(handle,PROGRAM_HANDLE,engine,&admission)!=BC_OK){return NULL;}
+    const preview_child *child=(const preview_child *)(uintptr_t)admission.object;
+    const bc_engine *owner=&child->owner->engine;
+    const bc_engine_program *programs=owner->f_1.f_0;
+    const bc_output_stored *stored=NULL;
+    for(size_t i=0;i<owner->f_1.f_3;++i){
+        const bc_engine_program *program=&programs[i];
+        if(program->f_0!=child->id || program->f_5.f_3!=1){continue;}
+        const bc_output_program *output=program->f_5.f_0;
+        if(output->f_0.f_3==1){stored=output->f_0.f_0;}
+        break;
+    }
+    leave_preview(&admission);
+    return stored;
+}
+
+bool bc_output_project_same_ir(bc_handle engine,bc_handle sync,bc_handle staged){
+    const bc_output_stored *left=staged_output_ir(engine,sync);
+    const bc_output_stored *right=staged_output_ir(engine,staged);
+    if(!left || !right || !left->f_3 || !left->f_4 || !right->f_3 || !right->f_4){return false;}
+    typedef __typeof__(((bc_output_stored *)0)->f_1.f_0) output_ir_body;
+    const output_ir_body *a=&left->f_1.f_0,*b=&right->f_1.f_0;
+    /* Compare typed operands and slice metadata as well as the instructions,
+     * constants, function and call tables. Ignore native padding. */
+#define SAME(field) (memcmp(&a->field,&b->field,sizeof(a->field))==0)
+    const bool body=a->f_3!=0 && a->f_13==2 && a->f_19.f_1==0 && b->f_19.f_1==0 &&
+        a->f_20.f_3==0 && b->f_20.f_3==0 &&
+        SAME(f_0) && SAME(f_1) && SAME(f_2) && SAME(f_3) && SAME(f_4) && SAME(f_5) &&
+        SAME(f_6) && SAME(f_7) && SAME(f_8) && SAME(f_9) && SAME(f_10) && SAME(f_11) &&
+        SAME(f_12) && SAME(f_13) && SAME(f_14) && SAME(f_15) && SAME(f_16) && SAME(f_17) &&
+        SAME(f_18) && SAME(f_21) && SAME(f_22) && SAME(f_23) && SAME(f_24) && SAME(f_25) &&
+        SAME(f_26) && SAME(f_27) && SAME(f_28) && SAME(f_29) && SAME(f_30) && SAME(f_31) &&
+        SAME(f_32) && SAME(f_33);
+#undef SAME
+    return body &&
+        memcmp(&left->f_1.f_1,&right->f_1.f_1,sizeof(left->f_1.f_1))==0 &&
+        memcmp(&left->f_1.f_2,&right->f_1.f_2,sizeof(left->f_1.f_2))==0 &&
+        memcmp(&left->f_1.f_3,&right->f_1.f_3,sizeof(left->f_1.f_3))==0;
+}
+#endif
