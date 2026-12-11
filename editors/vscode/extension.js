@@ -80,7 +80,7 @@ async function executablePath(setting) {
       return candidate;
     } catch { /* Keep searching the host PATH. */ }
   }
-  throw new Error('Brownie C executable was not found on PATH. Set Brownie C: Executable.');
+  throw new Error("Brownie C was not found on VS Code's PATH. Set Brownie C: Executable in User Settings to the absolute path of browniec.");
 }
 
 function rangeOf(snapshot, location) {
@@ -177,7 +177,8 @@ class Diagnostics {
     const project = Boolean(isManifest || members.some(member => member && fileKey(member) === fileKey(file)));
     if ((!project && !isSource) || epoch !== this.epoch) return;
     const route = project ? { file: manifest, project, members, manifest, manifestSnapshot }
-      : { file, project, manifest, manifestSnapshot };
+      : { file, project, manifest, manifestSnapshot,
+          bufferOutput: Boolean(folder) && config.get('bufferOutput', false) === true };
     const scope = `${project ? 'project' : 'file'}:${fileKey(route.file)}`;
     return this.latest.submit(scope, ticket, current => this.perform(scope, route, config, current));
   }
@@ -209,7 +210,8 @@ class Diagnostics {
         checked = reply.checked;
         this.output.appendLine(`${route.file}: project check (${reply.cache})`);
       } else {
-        checked = await checkFile(executable, route.file, entryInput, this.controller.signal);
+        checked = await checkFile(executable, route.file,
+          { entryInput, bufferOutput: route.bufferOutput }, this.controller.signal);
       }
       const after = await snapshot();
       if (!live() || !before.every((previous, i) => matches(previous, after[i]))) return;
@@ -220,8 +222,14 @@ class Diagnostics {
       this.publish(scope, dependencies, checked.error ? presentation(checked.error, route, snapshots) : null);
     } catch (error) {
       if (!live()) return;
-      this.output.appendLine(`${route.file}: ${error.message}`);
-      const diagnostic = new vscode.Diagnostic(origin, error.message, vscode.DiagnosticSeverity.Error);
+      let message = error.message;
+      if (error.path && error.code === 'ENOENT') {
+        message = `Could not start Brownie C at ${error.path}. Check that the binary exists and set its absolute path in Brownie C: Executable.`;
+      } else if (error.path && error.code === 'EACCES') {
+        message = `Could not execute Brownie C at ${error.path}. Check that the configured path points to an executable file.`;
+      }
+      this.output.appendLine(`${route.file}: ${message}`);
+      const diagnostic = new vscode.Diagnostic(origin, message, vscode.DiagnosticSeverity.Error);
       diagnostic.source = 'Brownie C';
       diagnostic.code = 'check_tool';
       this.publish(scope, dependencies, { uri: vscode.Uri.file(route.file), diagnostic });

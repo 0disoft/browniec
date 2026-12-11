@@ -19,8 +19,10 @@ function open(executable, args, input) {
   return spawn(executable, args, { windowsHide: true, stdio: [input, 'pipe', 'pipe'] });
 }
 
-function checkFile(executable, file, entryInput, signal) {
+function checkFile(executable, file, { entryInput, bufferOutput }, signal) {
   const args = ['check', file, ...(entryInput ? ['--entry-input'] : []), '--json-v2'];
+  // Checking a Buffer entry selects the return profile without producing output.
+  if (bufferOutput) args.push('--buffer-output', '0');
   return new Promise((resolve, reject) => {
     const child = open(executable, args, 'ignore');
     const stdout = [];
@@ -51,7 +53,12 @@ function checkFile(executable, file, entryInput, signal) {
     child.on('close', code => {
       try {
         if (stderr) throw new Error(stderr.trim());
-        end(null, result(JSON.parse(Buffer.concat(stdout).toString('utf8')), code));
+        const checked = result(JSON.parse(Buffer.concat(stdout).toString('utf8')), code);
+        if (bufferOutput && code === 2 && checked.error?.kind === 'usage'
+            && checked.error.location?.kind === 'none' && checked.profile !== 'brownie.m2-buffer-output/1') {
+          throw new Error(`Brownie C at ${executable} rejected --buffer-output. Set Brownie C: Executable to a v0.52.0 or later build that supports this option.`);
+        }
+        end(null, checked);
       } catch (error) {
         end(error);
       }
