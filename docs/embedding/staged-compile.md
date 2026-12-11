@@ -135,6 +135,10 @@ original single-return grammar.
 
 ### Per-call work reports
 
+Rust hosts can query `Engine::project_compiler` and interleave a candidate
+with existing requests. See the [Rust project example](../../bindings/rust/examples/project.rs)
+and [session ownership guide](../../bindings/rust/README.md#replace-a-byte-input-project-in-stages).
+
 The optional `bc_get_project_compile_session_api_v3` table uses the same
 project grammar, limits and compile-token lifecycle as v2. The step and
 cancel calls take an exact-size `bc_compile_step_work`. Step distinguishes
@@ -497,3 +501,23 @@ the provisional owners and returns the diagnostic. Cancel releases the same
 owners without publishing. Both invalidate the token. Use ABI 2
 `bc_instance_create` with a valid run configuration to execute a published
 Program. Instance admission independently checks its capabilities and limits.
+
+## Rust project v3 check on Ubuntu
+
+On 2026-12-12, Ubuntu 26.04.1 AMD64, Cargo 1.100.1, the v0.62.0 host
+passed two unit tests and six compile-fail ownership tests. The release
+examples passed the synchronous ABI 2 and catalog paths, project
+replacement (77 during compilation, 88 after publication), explicit
+and drop cancellation, deferred diagnostics and missing-export handling.
+
+```sh
+python3 -B tools/verify-rust-embedding.py --previous BASE --without-project BASE --candidate SDK/libbrownie.so.2 --fixtures SDK/examples
+```
+
+The existing development SDK had SHA-256
+`b79eb8763a1f51aa21ef5e6341c7ebc7aedde7796a125082dad509a71b4ce1a2`.
+BASE was a test library linked from the same objects using only the
+`BROWNIE_2` export block in `native/runtime-engine/linux-sdk.map`, SHA-256
+`dbc52a5e4c7dad5e324d351e492b933bfcf8104f15a5cd084eb7c000f5111803`.
+Historical SDK binaries, Windows execution and the full suite were outside
+this check.

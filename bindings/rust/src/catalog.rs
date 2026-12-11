@@ -107,14 +107,15 @@ pub struct CompileWork {
     pub compile_fuel_used: u64,
 }
 
-pub enum CompileProgress<'engine> {
+/// A pending batch or a published Program. Catalog sessions use the default work type.
+pub enum CompileProgress<'engine, W = CompileWork> {
     Pending {
         batches: u64,
-        work: CompileWork,
+        work: W,
     },
     Ready {
         batches: u64,
-        work: CompileWork,
+        work: W,
         program: Program<'engine>,
     },
 }

@@ -204,6 +204,67 @@ pub(crate) struct CatalogApi {
     pub(crate) cancel: CompileCancel,
 }
 
+pub(crate) const PROJECT_REVISION: u32 = 3;
+
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct StepWork {
+    pub(crate) struct_size: u32,
+    pub(crate) phase: u32,
+    pub(crate) metadata_bound: u32,
+    pub(crate) preparation_read_bytes_bound: u32,
+    pub(crate) preparation_copy_bytes_bound: u32,
+    pub(crate) reserved: u32,
+    pub(crate) heap_requests: u64,
+    pub(crate) heap_requested_bytes: u64,
+    pub(crate) heap_releases: u64,
+    pub(crate) bridge_copied_bytes: u64,
+    pub(crate) bridge_cleared_bytes: u64,
+    pub(crate) elapsed_ns: u64,
+}
+
+impl StepWork {
+    pub(crate) fn new() -> Self {
+        Self {
+            struct_size: struct_size::<Self>(),
+            ..Self::default()
+        }
+    }
+}
+
+pub(crate) type ProjectBegin = unsafe extern "C" fn(
+    Handle,
+    *const Source,
+    u32,
+    Slice,
+    Slice,
+    *mut Handle,
+    *mut Diagnostic,
+) -> u32;
+pub(crate) type ProjectStep = unsafe extern "C" fn(
+    Handle,
+    Handle,
+    *mut CompileProgress,
+    *mut StepWork,
+    *mut Diagnostic,
+) -> u32;
+pub(crate) type ProjectCancel = unsafe extern "C" fn(Handle, Handle, *mut StepWork) -> u32;
+
+#[repr(C)]
+#[derive(Default)]
+pub(crate) struct RawProjectApi {
+    pub(crate) struct_size: u32,
+    pub(crate) revision: u32,
+    pub(crate) max_source_bytes: u32,
+    pub(crate) max_source_files: u32,
+    pub(crate) max_file_bytes: u32,
+    pub(crate) reserved: u32,
+    pub(crate) begin: Option<ProjectBegin>,
+    pub(crate) step: Option<ProjectStep>,
+    pub(crate) cancel: Option<ProjectCancel>,
+}
+
+type GetProject = unsafe extern "C" fn(u32, u32, *mut RawProjectApi) -> u32;
 type GetAbi = unsafe extern "C" fn(u32, u32, *mut AbiInfo) -> u32;
 type GetCatalog = unsafe extern "C" fn(u32, u32, *mut RawCatalogApi) -> u32;
 type CreateEngine = unsafe extern "C" fn(u32, Slice, *mut Handle, *mut Diagnostic) -> u32;
@@ -280,6 +341,18 @@ impl Module {
 
     fn symbol(&self, name: &[u8]) -> Option<NonNull<c_void>> {
         NonNull::new(unsafe { platform::symbol(self.0, name.as_ptr()) })
+    }
+
+    pub(crate) fn project_table(&self) -> Result<Option<RawProjectApi>, Error> {
+        let Some(address) = self.symbol(b"bc_get_project_compile_session_api_v3\0") else {
+            return Ok(None);
+        };
+        // This optional query has its own revision, independent of ABI 2.
+        let query = unsafe { transmute::<*mut c_void, GetProject>(address.as_ptr()) };
+        let mut table = RawProjectApi::default();
+        let status = unsafe { query(PROJECT_REVISION, struct_size::<RawProjectApi>(), &mut table) };
+        crate::check(status, None)?;
+        Ok(Some(table))
     }
 
     pub(crate) fn catalog_table(&self) -> Result<Option<RawCatalogApi>, Error> {

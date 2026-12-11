@@ -47,6 +47,11 @@ compile_error!("brownie-embed supports Windows AMD64 and Linux GNU AMD64");
 
 mod catalog;
 mod ffi;
+mod project;
+
+pub use project::{
+    ProjectCompiler, ProjectLimits, ProjectPhase, ProjectProgress, ProjectSession, ProjectWork,
+};
 
 pub use catalog::{
     CatalogCompiler, CatalogLimits, CompilePhase, CompileProgress, CompileSession, CompileWork,
@@ -242,6 +247,16 @@ impl Engine<'_> {
             engine: self,
             handle: present_handle(handle)?,
         })
+    }
+
+    /// Discover revision 3 staged compilation for trusted byte-input projects.
+    /// A missing export is normal on older SDKs. Incompatible tables are errors.
+    pub fn project_compiler(&self) -> Result<Option<ProjectCompiler<'_>>, Error> {
+        self.library
+            .module
+            .project_table()?
+            .map(|table| ProjectCompiler::checked(self, table))
+            .transpose()
     }
 
     /// Query the optional catalog-backed project extension in the loaded SDK.

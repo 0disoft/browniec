@@ -3,8 +3,21 @@
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/20",
-  "root": "fypi1-sha256-cb4540e80e0d6a5fbf95f59d8fc1707da96585f39015010da447d0b252af5b9f",
+  "root": "fypi1-sha256-07eab8ffb8d2d9269254ce0829cb051bcb10a1c3730b7332249e3fc14b6ab98b",
   "packages": [
+    {
+      "id": "fypi1-sha256-07eab8ffb8d2d9269254ce0829cb051bcb10a1c3730b7332249e3fc14b6ab98b",
+      "role": "root",
+      "packageUid": "browniec.cli",
+      "sourceKind": "local",
+      "localPath": ".",
+      "sdkIdentity": "",
+      "runtimeAbi": "",
+      "sourceIdentity": "fysrc1-sha256-fbbcd17ab5a59eaa8dfc97c08b3599c1271502a579937c20ff674358d2169e2f",
+      "sourceDigest": "fysrc1-sha256-fbbcd17ab5a59eaa8dfc97c08b3599c1271502a579937c20ff674358d2169e2f",
+      "version": "0.62.0",
+      "features": []
+    },
     {
       "id": "fypi1-sha256-7e3e69a8045bc06e9635931c535f4380eb70441f05b36b9e72276d2be394ebe8",
       "role": "standard-library",
@@ -17,24 +30,11 @@
       "sourceDigest": "fysrc1-sha256-f8aaa7779950f0460a8f2e06f4d9fbf2d92ff755cf36e4c5407f5837885a1db4",
       "version": "0.9.0",
       "features": []
-    },
-    {
-      "id": "fypi1-sha256-cb4540e80e0d6a5fbf95f59d8fc1707da96585f39015010da447d0b252af5b9f",
-      "role": "root",
-      "packageUid": "browniec.cli",
-      "sourceKind": "local",
-      "localPath": ".",
-      "sdkIdentity": "",
-      "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-bf4437f0089f091f2b8b642a5d66b8c75c815f2125f6eb111b3246414c92ac97",
-      "sourceDigest": "fysrc1-sha256-bf4437f0089f091f2b8b642a5d66b8c75c815f2125f6eb111b3246414c92ac97",
-      "version": "0.61.0",
-      "features": []
     }
   ],
   "dependencies": [
     {
-      "owner": "fypi1-sha256-cb4540e80e0d6a5fbf95f59d8fc1707da96585f39015010da447d0b252af5b9f",
+      "owner": "fypi1-sha256-07eab8ffb8d2d9269254ce0829cb051bcb10a1c3730b7332249e3fc14b6ab98b",
       "binding": "stdlib",
       "target": "fypi1-sha256-7e3e69a8045bc06e9635931c535f4380eb70441f05b36b9e72276d2be394ebe8"
     }
