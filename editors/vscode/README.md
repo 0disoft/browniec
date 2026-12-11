@@ -24,6 +24,19 @@ Use **Brownie C: Check Saved File or Project** to check the active saved file
 on demand. **Brownie C: Show Check Output** shows CLI failures and project
 cache activity.
 
+## CLI compatibility
+
+On the first check, the extension reads `inspect --release --json-v2` once
+per executable. It checks project session and profile availability before
+opening a session. Replacing the CLI at the same path refreshes the report
+and restarts project sessions on the next check.
+
+For Buffer entries, v0.55.0 and newer CLIs report support directly.
+With older builds the extension probes `inspect --route` without opening
+the source. If discovery is unavailable, it uses the regular check command.
+CLI setup and option failures appear as `check_tool` in Problems and in
+**Brownie C: Show Check Output**. Source errors retain their compiler codes.
+
 ## Check a Buffer-returning file
 
 Use a CLI build with `--buffer-output` support (v0.52.0 or later). Open the

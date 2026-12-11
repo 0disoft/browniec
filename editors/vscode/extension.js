@@ -4,7 +4,7 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const { constants } = require('node:fs');
 const path = require('node:path');
-const { checkFile, ProjectSession, LatestChecks } = require('./checks');
+const { executableIdentity, WorkspaceCli, LatestChecks } = require('./checks');
 const { sourceRange } = require('./positions');
 
 const manifestLimit = 65536;
@@ -122,11 +122,10 @@ class Diagnostics {
     this.collection = collection;
     this.output = output;
     this.latest = new LatestChecks();
-    this.sessions = new Map();
+    this.cli = null;
     this.displayed = new Map();
     this.sequence = 0;
     this.epoch = 0;
-    this.controller = new AbortController();
   }
 
   publish(scope, dependencies, item) {
@@ -151,10 +150,8 @@ class Diagnostics {
 
   reset() {
     ++this.epoch;
-    this.controller.abort();
-    this.controller = new AbortController();
-    for (const session of this.sessions.values()) session.dispose();
-    this.sessions.clear();
+    this.cli?.dispose();
+    this.cli = null;
     this.latest.clear();
     this.displayed.clear();
     this.collection.clear();
@@ -193,35 +190,31 @@ class Diagnostics {
     const live = () => current() && documents().every(doc => !doc.isDirty && (versions.get(doc) ?? doc.version) === doc.version);
     const snapshot = () => Promise.all(files.map(file => fileSnapshot(file,
       file === route.manifest ? manifestLimit : sourceLimit)));
+    let cli;
     try {
       const before = await snapshot();
       if (!live() || (route.manifest && !matches(route.manifestSnapshot, before[route.project ? 0 : 1]))) return;
       const executable = await executablePath(config.get('executable', 'browniec'));
+      const identity = await executableIdentity(executable);
       if (!live()) return;
-      const entryInput = config.get('entryInput', false);
-      let checked;
-      if (route.project) {
-        let session = this.sessions.get(scope);
-        if (!session || session.closed) {
-          session = new ProjectSession(executable, route.file);
-          this.sessions.set(scope, session);
-        }
-        const reply = await session.request({ profile: config.get('projectProfile', 'ordinary'), entry_input: entryInput });
-        checked = reply.checked;
-        this.output.appendLine(`${route.file}: project check (${reply.cache})`);
-      } else {
-        checked = await checkFile(executable, route.file,
-          { entryInput, bufferOutput: route.bufferOutput }, this.controller.signal);
+      if (this.cli?.identity !== identity) {
+        this.cli?.dispose();
+        this.cli = new WorkspaceCli(executable, identity);
       }
+      cli = this.cli;
+      const { checked, cache } = await cli.check(route, config.get('entryInput', false),
+        config.get('projectProfile', 'ordinary'));
+      if (cli !== this.cli || !live() || await executableIdentity(executable) !== identity) return;
+      if (route.project) this.output.appendLine(`${route.file}: project check (${cache})`);
       const after = await snapshot();
-      if (!live() || !before.every((previous, i) => matches(previous, after[i]))) return;
+      if (cli !== this.cli || !live() || !before.every((previous, i) => matches(previous, after[i]))) return;
       for (const member of route.members?.filter(Boolean) ?? []) {
         this.publish(`file:${fileKey(member)}`, dependencies, null);
       }
       const snapshots = new Map(files.map((file, i) => [file, after[i]]));
       this.publish(scope, dependencies, checked.error ? presentation(checked.error, route, snapshots) : null);
     } catch (error) {
-      if (!live()) return;
+      if (!live() || (cli && cli !== this.cli)) return;
       let message = error.message;
       if (error.path && error.code === 'ENOENT') {
         message = `Could not start Brownie C at ${error.path}. Check that the binary exists and set its absolute path in Brownie C: Executable.`;
