@@ -1,4 +1,4 @@
-"""Check all four release identities and exercise the current native target."""
+"""Check selected release identities and exercise the current native target."""
 
 import argparse
 from importlib import import_module
@@ -12,9 +12,11 @@ import subprocess
 import sys
 import tomllib
 from tempfile import TemporaryDirectory
+from zipfile import ZipFile
+from xml.etree import ElementTree
 import traceback
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, read_archive_snapshot, read_bounded, release_identity_from_files,
+from cli_package import (CHECKSUMS, LEGAL_FILES, checked_zip_names, read_zip_member, read_archive_snapshot, read_bounded, release_identity_from_files,
                          require_digest, sha256)
 import release_features
 
@@ -31,25 +33,29 @@ def source_file(commit, path):
     return subprocess.check_output(["git", "show", f"{commit}:{path}"], cwd=ROOT, timeout=15)
 
 
-def read_snapshots(directory, names):
+def read_snapshots(directory, names, *, omitted=frozenset()):
     snapshots = {}
     with (directory / CHECKSUMS).open("rb") as stream:
         manifest = read_bounded(stream, 4096, CHECKSUMS).decode("ascii")
+    seen = set()
     for row in manifest.splitlines():
         digest, name = row.split("  ", 1)
         require_digest(digest)
-        if name not in names or name in snapshots:
+        if name not in (names | omitted) or name in seen:
             raise ValueError(f"Unexpected or duplicate release member: {name}")
+        seen.add(name)
+        if name in omitted:
+            continue
         snapshot = read_archive_snapshot(directory / name)
         if sha256(snapshot) != digest:
             raise ValueError(f"Release checksum mismatch: {name}")
         snapshots[name] = snapshot
-    if snapshots.keys() != names:
-        raise ValueError("The release checksum file must list all four native archives")
+    if snapshots.keys() != names or seen not in (names, names | omitted):
+        raise ValueError("The release checksum file must list the selected pair or all four native archives")
     return snapshots
 
 
-def check_candidate(directory, work, commit):
+def check_candidate(directory, work, commit, *, linux_only=False):
     def read(name):
         return source_file(commit, name)
 
@@ -62,7 +68,8 @@ def check_candidate(directory, work, commit):
         version = identity["version"]
         names[system] = (f"browniec-{version}-{system}-amd64-{commit[:8]}.zip",
                          f"browniec-{version}-{system}-amd64-sdk.{extension}")
-    snapshots = read_snapshots(directory, {name for pair in names.values() for name in pair})
+    omitted = set(names.pop("windows")) if linux_only else set()
+    snapshots = read_snapshots(directory, {name for pair in names.values() for name in pair}, omitted=omitted)
 
     products = {}
     for system, (cli_name, sdk_name) in names.items():
@@ -98,8 +105,37 @@ def check_candidate(directory, work, commit):
             raise ValueError(f"{target} archive carries different licensing text")
         products[system] = {"cli_sha256": info["executableSha256"],
                             "archives": {name: sha256(snapshots[name]) for name in (cli_name, sdk_name)}}
-    print(f"PASS all four archive checksums and source identities at {commit}", flush=True)
+    print(f"PASS {len(snapshots)} archive checksums and source identities at {commit}", flush=True)
     return names, snapshots, products
+
+
+def check_vsix(path, commit, work):
+    snapshot = read_archive_snapshot(path)
+    root = "editors/vscode/"
+    package = json.loads(source_file(commit, root + "package.json"))
+    version = ".".join(map(str, source_version(commit)))
+    if package["version"] != version:
+        raise ValueError("Editor version differs from the CLI")
+    members = {"extension/package.json": "package.json", "extension/readme.md": "README.md",
+               "extension/LICENSE.txt": "LICENSE", **{"extension/" + name: name for name in
+                                                      ("extension.js", "positions.js", "checks.js")}}
+    with ZipFile(BytesIO(snapshot)) as archive:
+        expected = set(members) | {"extension.vsixmanifest", "[Content_Types].xml"}
+        if sorted(checked_zip_names(archive)) != sorted(expected):
+            raise ValueError("Unexpected VSIX contents")
+        identity = ElementTree.fromstring(read_zip_member(archive, "extension.vsixmanifest")).find(".//{*}Identity")
+        if identity is None or any(identity.get(key) != package[field] for key, field in
+                                   (("Id", "name"), ("Publisher", "publisher"), ("Version", "version"))):
+            raise ValueError("VSIX manifest does not match package.json")
+        (work / "test").mkdir(parents=True)
+        for member, name in members.items():
+            data = read_zip_member(archive, member)
+            if data != source_file(commit, root + name):
+                raise ValueError(f"VSIX source mismatch: {name}")
+            (work / name).write_bytes(data)
+    (work / "test/unit.test.js").write_bytes(source_file(commit, root + "test/unit.test.js"))
+    subprocess.run(["node", "--test", "test/unit.test.js"], cwd=work, check=True, timeout=60)
+    return {"name": path.name, "version": version, "sha256": sha256(snapshot)}
 
 
 def source_version(commit):
@@ -240,7 +276,10 @@ def check_native_cli(system, exe, info, adapter, commit):
     if source_version(commit) >= (0, 48, 0):
         run_native("verify-isolated-project-16k.py", exe)
     if source_version(commit) >= (0, 40, 0):
-        run_native("verify-test-project-report.py", exe)
+        flags = ["--batch-metrics"] if source_version(commit) >= (0, 61, 0) else []
+        run_native("verify-test-project-report.py", exe, *flags)
+    if source_version(commit) >= (0, 63, 0):
+        run_native("check-cli-contract.py", "--exe", exe, "--catalog-diff-only")
 
 
 def check_native_sdk(system, sdk, work, commit):
@@ -366,12 +405,16 @@ def resolve_ref(ref):
 
 
 class ReleaseChecks:
-    def __init__(self, commit, system):
+    def __init__(self, commit, system, *, linux_only=False):
+        self.linux_only = linux_only
         self.receipt = {
             "schema": "browniec.release-check/v1", "source": commit,
             "runner": {"target": f"{system}/amd64", "os": platform.platform(), "python": platform.python_version()},
             "artifacts": {}, "stages": {},
         }
+
+        if linux_only:
+            self.receipt["scope"] = "linux-only"
 
     def run(self, name, check, *, after=()):
         stages = self.receipt["stages"]
@@ -396,7 +439,7 @@ class ReleaseChecks:
         return result
 
     def artifacts(self, directory, work, commit, system, expected_cli=None):
-        names, snapshots, products = check_candidate(directory, work, commit)
+        names, snapshots, products = check_candidate(directory, work, commit, linux_only=self.linux_only)
         self.receipt["artifacts"][commit] = products
         if expected_cli is not None:
             products[system]["tested_cli_sha256"] = expected_cli
@@ -444,8 +487,10 @@ def check_baseline(checks, system, directory, revision, work, current, discovers
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory containing the four archives and SHA256SUMS.txt")
-    parser.add_argument("--source", required=True, help="candidate Git ref to compare with all four archives")
+    parser.add_argument("directory", type=Path, help="directory containing native archives and SHA256SUMS.txt")
+    parser.add_argument("--source", required=True, help="candidate Git ref to compare with the selected archives")
+    parser.add_argument("--linux-only", action="store_true", help="check only Linux archives, insufficient for promotion")
+    parser.add_argument("--vsix", type=Path, help="verify the packaged editor against the candidate commit and run its Node tests")
     parser.add_argument("--adapter-exe", type=Path, help="Windows quick-start adapter fixture built with MSVC")
     parser.add_argument("--previous", type=Path, help="directory containing the previous release and checksums")
     parser.add_argument("--previous-source", help="Git ref identifying the previous release")
@@ -475,10 +520,14 @@ def main():
     revisions = {baseline for _, baseline in baselines}
     if commit in revisions or len(revisions) != len(baselines):
         parser.error("Candidate and baseline archives must come from distinct Git commits")
-    checks = ReleaseChecks(commit, system)
+    if args.linux_only and system != "linux":
+        parser.error("--linux-only requires a Linux AMD64 host")
+    checks = ReleaseChecks(commit, system, linux_only=args.linux_only)
     discovers = source_version(commit) >= (0, 39, 0)
     with TemporaryDirectory(prefix="browniec-release-check-") as temporary:
         work = Path(temporary)
+        if args.vsix:
+            checks.receipt["vsix"] = checks.run("candidate.vsix", lambda: check_vsix(args.vsix, commit, work / "vsix"))
         bundle = checks.run("candidate.archives", lambda: checks.artifacts(args.directory, work, commit, system,
                                                                            args.expected_cli_sha256))
         installed = checks.run("candidate.install", lambda: install_native(system, *bundle, work),

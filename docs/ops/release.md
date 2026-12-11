@@ -460,3 +460,29 @@ For other delivery targets, define promotion authority, the tested compatibility
 scope, verification and stop conditions before publication. Define activation,
 observation and recovery procedures for releases that operate a service.
 See the [validation guide](../../VALIDATION.md) for project-wide evidence.
+
+## Ubuntu candidate without Windows artifacts
+
+Build the Linux CLI and optimized C SDK from the same clean commit using
+the commands above. Place the ZIP and SDK tarball in a new candidate
+directory. The native checksum file covers these two archives. Package
+the editor from the same commit with VSCE and keep its digest in the
+receipt. For the previous release use the published Linux pair and its
+original checksum file. Verify the downloaded checksum file separately.
+
+```sh
+(cd candidate && sha256sum browniec-*-linux-amd64-*.zip browniec-*-linux-amd64-sdk.tar.gz > SHA256SUMS.txt)
+(cd editors/vscode && vsce package --no-dependencies --out ../../candidate/brownie-c-0.64.0.vsix)
+python3 -B tools/verify-release-candidate.py candidate --source HEAD --linux-only \
+  --vsix candidate/brownie-c-0.64.0.vsix --previous previous --previous-source v0.42.0 \
+  --receipt ubuntu-check.json
+```
+
+The Linux-only check accepts the exact native pair or the four expected
+names in the checksum file. Only Linux archives are opened and recorded.
+The optional VSIX check compares packaged files with Git and runs the
+Node unit tests against those files. It does not launch VS Code.
+The receipt records the scope, commit, SHA-256 digests and stage results.
+For promotion, preserve the exact Linux archives and run the standard
+four-archive verifier on both systems. A Linux-only receipt lacks the
+Windows artifact identities required for promotion.
