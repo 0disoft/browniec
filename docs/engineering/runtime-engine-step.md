@@ -37,9 +37,12 @@ emit count. Failure preserves the original Program-mapped diagnostic and never
 publishes a staged prefix, including when the final seal exhausts Fuel.
 
 Terminal steps drop Core, Machine, input windows and execution scratch, then
-release the empty Machine Vec backing. Only the ordinary retained Execution
-remains: Published Vec8 (576 bytes), plus output_limit reserved payload on
-success. Failure retains the empty 576-byte vector. The Instance input remains
+release the empty Machine Vec backing. Since v0.58.0, preparation reserves
+one 72-byte Published slot for this path. A successful Execution keeps the
+slot and its reserved payload. Failure and cancellation release the empty
+slot after the Machine is removed. A yield keeps the slot for later sealing.
+The [Ubuntu measurements](03-performance-budget.md#pending-publication-slot-on-ubuntu)
+cover the stepped C SDK path. The Instance input remains
 charged until teardown. All instance, aggregate and combined ledgers shrink to
 the actual remaining ownership without a new allocation or quota request.
 

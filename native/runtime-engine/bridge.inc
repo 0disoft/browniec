@@ -736,12 +736,19 @@ _Static_assert(sizeof(bc_call_copy_plan)%_Alignof(int64_t)==0, "aligned register
 uintptr_t bc_runtime_pending_copy_plan_stride(void){return sizeof(bc_call_copy_plan);}
 uintptr_t bc_runtime_pending_core_stride(void){return sizeof(bc_pending_core);}
 uintptr_t bc_runtime_pending_machine_stride(void){return sizeof(bc_pending_machine);}
-uint32_t bc_runtime_pending_reserve_machine(void *raw){
+uint32_t bc_runtime_pending_reserve_slots(void *raw,void *execution){
  __typeof__(((bc_engine_output *)0)->f_2) *storage=raw;
+ __typeof__(((bc_engine_output *)0)->f_1) *run=execution;
+ __typeof__(run->f_1) *published=&run->f_1;
  const size_t size=sizeof(bc_pending_machine),align=_Alignof(bc_pending_machine);
  if(storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 || storage->f_4!=size || storage->f_5!=align)return 1;
- /* Leave length zero. Only the typed push can initialize and publish the Machine. */
- return reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+ if(published->f_0 || published->f_1 || published->f_2 || published->f_3 ||
+    published->f_4!=72 || published->f_5!=_Alignof(uint64_t))return 1;
+ /* Both vectors stay empty until typed pushes. Fairy owns each allocation
+    immediately, including the first slot if the second reservation fails. */
+ const uint32_t status=reserve_single_slot(&storage->f_0,&storage->f_1,&storage->f_2,size,align);
+ if(status)return status;
+ return reserve_single_slot(&published->f_0,&published->f_1,&published->f_2,published->f_4,published->f_5);
 }
 static uint32_t advance_pending_machine(bc_pending_machine *owner,const void *program,const void *input,uint32_t operation,uintptr_t quantum,uint32_t has_calls){
  if(operation==1 && owner->f_7.f_6.f_3<=2)
@@ -810,7 +817,9 @@ uint32_t bc_runtime_pending_initialize(void *raw,const void *state,uint32_t has_
 uint32_t bc_runtime_engine_step_output(void *raw,const void *program,const void *input,uintptr_t quantum,uintptr_t deadline){
  bc_engine_output *owner=raw;
  uint32_t status=B31(&owner->f_2,&owner->f_1.f_0,&owner->f_1.f_1,program,input,quantum,deadline);
- owner->f_2=B32(owner->f_2);owner->f_1.f_1=B36(owner->f_1.f_1,owner->f_1.f_0.f_6);return status;
+ owner->f_2=B32(owner->f_2);
+ owner->f_1.f_1=B36(owner->f_1.f_1,owner->f_2.f_3==0);
+ return status;
 }
 uint32_t bc_runtime_engine_cancel_output(void *raw,uintptr_t deadline){
  bc_engine_output *owner=raw;return B33(&owner->f_2,deadline);

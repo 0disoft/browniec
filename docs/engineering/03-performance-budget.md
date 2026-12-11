@@ -1,6 +1,6 @@
 # Performance Budget
 
-- Status: Initial targets and measured Windows embedding workloads
+- Status: Initial targets and measured Windows and Ubuntu embedding workloads
 - Scope: small reused runs, pure compilation, scalar loops, and retained builds
 
 ## Workloads
@@ -747,3 +747,37 @@ ranges overlap. Every run checked the expected output and worker counts.
 Run `tools/bench-cli-workflows.py --exe EXE --samples 20
 --isolated-project-batches --batch-rows 1 16` on each build to repeat
 the comparison.
+
+## Pending publication slot on Ubuntu
+
+On 2026-12-12 the Linux AMD64 revision-2 SDK used one 72-byte result
+slot per stepped Instance. The previous vector reserved eight slots.
+The 40-byte staging header and output capacity are charged separately.
+
+| Workload | v0.57.0 peak bytes | v0.58.0 peak bytes | Fuel in both builds |
+| --- | ---: | ---: | ---: |
+| Empty, return 77 | 123,656 | 123,152 | 345,090 |
+| Call loop, return 120 | 134,952 | 134,448 | 5,850,394 |
+
+The empty case remains 90,384 bytes above the 32 KiB target. These are
+Engine-accounted peaks. Timing varied between runs. No latency gain is claimed.
+
+Ubuntu 26.04.1 LTS, kernel 7.0.0-48-generic, GCC 15.2.0, Fairy C v0.39.0.
+Built each SDK with `python3 -B tools/build-linux-c-sdk.py --profile development`.
+Linked `tools/bench-embed-reuse.c` with GCC -O2 against each SDK and passed
+`tools/runtime-policy/reference/policy.pure.json` and
+`tools/runtime-policy/reference/run-base.json` with `--empty` and `--calls`.
+Two runs of 201 Instances per workload and build gave identical memory and
+Fuel readings. The call loop alternated quanta 64 and 1.
+
+Library SHA-256 values for `libbrownie.so.2`:
+
+- v0.57.0 (5300dcaa) `0089e87774890f167795727119bebdf42b27d1b500aff617601695defa1befa7`
+- v0.58.0 `b79eb8763a1f51aa21ef5e6341c7ebc7aedde7796a125082dad509a71b4ce1a2`
+
+A separate local SDK heap probe rejected the 72-byte allocation and observed
+BC_ALLOCATION_ERROR with zero live-byte increase. After a one-unit yield,
+a successful empty return retained 72 bytes, cancellation and divide-by-zero
+retained zero extra bytes, and stepping made zero SDK heap requests. Engine
+teardown left zero tracked bytes. The seven pending-memory arithmetic tests
+passed in a focused native workspace. Windows and optimized SDK runs are pending.

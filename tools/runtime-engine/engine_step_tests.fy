@@ -245,9 +245,10 @@ fn engine::Event finish(ref mut engine::Engine e,usize i,usize quantum){
     while(state.kind==4){assert(calls<10000);state=tick(e,i,quantum);calls+=1;}return state;
 }
 fn void sealed_balance(ref engine::Engine e,ref Heap ready,usize input,bool success,usize limit){
-    let usize bytes=576+if(success){limit}else{0};ledger(e,input+bytes);
+    let usize bytes=if(success){72+limit}else{0};ledger(e,input+bytes);
     assert(unsafe{probe_live_bytes()}==ready.bytes+bytes);
-    assert(unsafe{probe_live()}==ready.blocks+1+if(success && limit!=0){1}else{0});
+    let usize blocks=if(!success){0}else if(limit==0){1}else{2};
+    assert(unsafe{probe_live()}==ready.blocks+blocks);
 }
 fn void frozen(ref mut engine::Engine e,usize i,engine::Event first){
     let Heap h=heap();let usize attempts=unsafe{probe_attempts()};

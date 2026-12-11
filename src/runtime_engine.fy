@@ -170,7 +170,7 @@ unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usi
     ptr mut void outcome,ptr mut usize remaining);
 @link_name("bc_runtime_engine_step_output") unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
 @link_name("bc_runtime_engine_cancel_output") unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
-@link_name("bc_runtime_pending_reserve_machine") unsafe extern C fn u32 reserve_pending_machine_raw(ptr mut void owner);
+@link_name("bc_runtime_pending_reserve_slots") unsafe extern C fn u32 reserve_pending_slots_raw(ptr mut void owner,ptr mut void execution);
 // Retention markers are used only by the dedicated native transport fixture.
 @link_name("bc_runtime_engine_control_access") unsafe extern C fn u32 control_access_raw(ptr void owner);
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
@@ -4147,10 +4147,10 @@ fn u32 prepare_instance_inner(ref mut Meta m,ref vec::Vec<Program> p,ref mut vec
     // Everything remains local until all allocations and entry preparation
     // succeed. Resource refusals leave the Ready Instance and its input intact.
     var vec::Vec<machines::Machine> saved=vec::empty<machines::Machine>();
-    if(unsafe{reserve_pending_machine_raw(ref mut saved as ptr mut void)}!=0){return failed(m,6);}
-    let output_programs::Execution slot=switch(output_programs::pending_slot(before.fuel)){
-        case .ok(v):{v}case .err(_):{return failed(m,6);}
-    };
+    var output_programs::Execution slot=output_programs::vacant(before.fuel);
+    if(unsafe{reserve_pending_slots_raw(ref mut saved as ptr mut void,ref mut slot as ptr mut void)}!=0){
+        return failed(m,6);
+    }
     let machines::Machine machine=switch(open_instance_machine(retained,inputs,bound,before.fuel,before.output_limit,before.output_allowed,limits)){
         case .ok(v):{v}case .err(e):{
             if(e.code.kind==15){return failed(m,6);}
@@ -4231,8 +4231,10 @@ fn u32 step_output_owner(ref mut vec::Vec<machines::Machine> saved,ref mut outpu
 fn vec::Vec<machines::Machine> compact_pending_storage(vec::Vec<machines::Machine> saved){
     if(vec::len<machines::Machine>(ref saved)!=0){return saved;}return vec::empty<machines::Machine>();
 }
-fn vec::Vec<pending_output::Published> compact_cancelled_storage(vec::Vec<pending_output::Published> saved,bool cancelled){
-    if(cancelled){return vec::empty<pending_output::Published>();}return saved;
+// Keep the reserved slot across yields and the sealed owner across successful completion.
+fn vec::Vec<pending_output::Published> compact_cancelled_storage(vec::Vec<pending_output::Published> saved,bool terminal){
+    if(terminal && vec::len<pending_output::Published>(ref saved)==0){return vec::empty<pending_output::Published>();}
+    return saved;
 }
 fn u32 cancel_output_owner(ref mut vec::Vec<machines::Machine> saved,usize deadline){
     if(vec::len<machines::Machine>(saved)!=1){return 7;}

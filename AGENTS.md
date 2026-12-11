@@ -1,5 +1,5 @@
-- Latest runtime checkpoint (2026-11-22): [Pending static slots](docs/engineering/03-performance-budget.md#pending-static-slots-on-windows)
-  saves 2,160 more accounted bytes per Instance in both Windows profiles for the measured workloads without calls.
+- Latest runtime checkpoint (2026-12-12): [Pending publication slot](docs/engineering/03-performance-budget.md#pending-publication-slot-on-ubuntu)
+  saves 504 accounted bytes per stepped Instance on the Ubuntu empty and call-loop workloads.
 
 # Brownie C agent guidance
 
