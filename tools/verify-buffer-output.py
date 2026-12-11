@@ -34,6 +34,29 @@ def failed(report, kind):
     assert report["error"]["kind"] == kind and "output_b64" not in report, report
 
 
+def verify_compile_budget(exe, tiny, packet_source, folder):
+    # The fixed empty source reaches snapshot sealing with exactly one stage left.
+    required = 4_437_681
+    for fmt in ("--json", "--json-v2"):
+        check = ["check", tiny, "--buffer-output", "0", "--compile-fuel"]
+        assert invoke(exe, [*check, str(required)], format=fmt)["status"] == "checked"
+        failed(invoke(exe, [*check, str(required - 1)], 3, format=fmt), "compile_limit")
+        run = ["run", tiny, "--compile-fuel", str(required), "--buffer-output", "0"]
+        completed(invoke(exe, [*run, *FUEL], format=fmt), b"")
+        failed(invoke(exe, [*run, "--fuel", "0"], 5, format=fmt), "fuel")
+
+    missing = folder / "absent.bin"
+    failed(invoke(exe, ["run", packet_source, "--buffer-output", "4", "--input", missing,
+                        "--compile-fuel", "0", *FUEL], 3), "compile_limit")
+    completed(invoke(exe, ["run", packet_source, "--buffer-output", "4", "--stdin",
+                           "--compile-fuel", "100000000", *FUEL], data=b""), b"BC\x00\x01")
+    for options in (["--compile-fuel", "1"], ["--buffer-output", "0", "--compile-fuel", "-1"],
+                    ["--buffer-output", "0", "--compile-fuel", "100000001"],
+                    ["--buffer-output", "0", "--compile-fuel", "1", "--compile-fuel", "2"]):
+        rejected = invoke(exe, ["inspect", "--route", "--", "check", missing, *options], 2)
+        assert rejected["error"]["kind"] == "usage", rejected
+
+
 def verify(exe, folder):
     packet_source = ROOT / "examples/packet-frame.brc"
     packet = b"\x00\xff\x11"
@@ -71,6 +94,9 @@ def verify(exe, folder):
 
     tiny = folder / "tiny.brc"
     tiny.write_text("module main; fn Buffer main(){return bytes::empty();}", encoding="utf-8")
+    release = invoke(exe, ["inspect", "--release"])
+    if tuple(map(int, release["version"].split("."))) >= (0, 57, 0):
+        verify_compile_budget(exe, tiny, packet_source, folder)
     completed(invoke(exe, ["run", tiny, "--buffer-output", "0", *FUEL]), b"")
     failed(invoke(exe, ["run", tiny, "--buffer-output", "0", "--fuel", "0"], 5), "fuel")
     failed(invoke(exe, ["run", tiny, *FUEL], 3), "type")

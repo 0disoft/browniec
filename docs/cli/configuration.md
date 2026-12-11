@@ -34,9 +34,9 @@ It uses the same Fuel option and defaults as run.
 
 ## Bounded Buffer result
 
-`check SOURCE --buffer-output LIMIT [--entry-input] (--json|--json-v2)`
+`check SOURCE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json|--json-v2)`
 verifies a trusted local single-file program with a `Buffer` return.
-`run SOURCE --buffer-output LIMIT (--json|--json-v2)` runs it. Use
+`run SOURCE --buffer-output LIMIT [--compile-fuel N] (--json|--json-v2)` runs it. Use
 `fn Buffer main()` for a zero-argument entry or `fn Buffer main(ref u8[] input)`
 with `--input FILE` or `--stdin`. The check flag `--entry-input` validates
 the borrowed-input signature without reading input.
@@ -52,6 +52,17 @@ before opening the source. [Result format](output-and-exit-codes.md#bounded-buff
 browniec check examples/packet-frame.brc --buffer-output 65536 --entry-input --json
 browniec run examples/packet-frame.brc --buffer-output 65536 --stdin --fuel 16000000 --json
 ```
+
+Starting with v0.57.0, both commands accept `--compile-fuel N` with
+`--buffer-output`. The default and maximum are 100,000,000 units. Zero
+selects an empty budget. A single balance covers source bytes, signature
+scanning, lowering, type counting, verification and Program retention.
+Execution uses its own `--fuel` balance. Compile Fuel exhaustion reports
+`compile_limit` (exit 3) before file or stdin payload acquisition.
+The compiler also applies a depth ceiling of 128, 64 distinct types,
+64 MiB of metered lowering workspace and a 2,000 ms cooperative deadline.
+Workspace exhaustion and expiry report `memory_limit` and `deadline`
+respectively (exit 5). These failures omit `output_b64`.
 
 The example puts the four bytes `42 43 00 01` before the input. For an empty
 input stream the Base64 output is `QkMAAQ==`. A framing rule can reserve or

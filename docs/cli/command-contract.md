@@ -48,8 +48,8 @@
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
 | browniec inspect SOURCE --limits --json | Report consumed and remaining compile capacity without executing | Implemented for the same public M1/M2 admission as check |
 | browniec inspect --project-profiles --json | Report selectable trusted project profiles and their source limits | Windows and Linux AMD64 |
-| browniec check SOURCE --buffer-output LIMIT [--entry-input] (--json or --json-v2) | Verify a Buffer entry | Trusted single file, Windows and Linux AMD64 |
-| browniec run SOURCE --buffer-output LIMIT (--json or --json-v2) | Return bounded bytes as Base64, optionally reading a file or stdin | Trusted single file, Windows and Linux AMD64 |
+| browniec check SOURCE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json or --json-v2) | Verify a Buffer entry | Trusted single file, Windows and Linux AMD64 |
+| browniec run SOURCE --buffer-output LIMIT [--compile-fuel N] (--json or --json-v2) | Return bounded bytes as Base64, optionally reading a file or stdin | Trusted single file, Windows and Linux AMD64 |
 | browniec inspect --capabilities --json | Report CLI mode availability, Buffer limits and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec inspect --route -- COMMAND ARGUMENTS | Explain the route or option rejection before acquiring input | Windows and Linux AMD64, JSON |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
@@ -224,12 +224,16 @@ records it under `features.capabilities` in `BUILD-INFO.json`.
     "check": true, "run": true, "scope": "trusted-single-file",
     "option": "--buffer-output", "max_source_bytes": 4096,
     "max_input_bytes": 65536, "max_output_bytes": 65536,
-    "max_storage_bytes": 1048576
+    "max_storage_bytes": 1048576,
+    "max_compile_fuel": 100000000, "max_compile_types": 64,
+    "max_compile_depth": 128, "max_compile_working_bytes": 67108864,
+    "compile_deadline_ms": 2000
   }
 }
 ```
 
-Read the flag for the requested command. An absent member means support
+The five compile limits were added in v0.57.0. Check for `max_compile_fuel`
+before passing `--compile-fuel`. Read the flag for the requested command. An absent member means support
 is unknown, including on v0.52–v0.54. Use `inspect --route -- check sample.brc
 --buffer-output 0 --json-v2` to probe an older CLI without opening the file.
 The output limit is inclusive from zero. Storage covers accounted values

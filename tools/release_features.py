@@ -61,6 +61,11 @@ def check_cli(info, read=None):
                 or any(type(buffer.get(key)) is not int or buffer[key] <= 0 for key in
                        ("max_source_bytes", "max_input_bytes", "max_output_bytes", "max_storage_bytes"))):
             raise ValueError("Missing or invalid CLI Buffer output capabilities")
+        if tuple(map(int, info["version"].split("."))) >= (0, 57, 0):
+            limits = ("max_compile_fuel", "max_compile_types", "max_compile_depth",
+                      "max_compile_working_bytes", "compile_deadline_ms")
+            if any(type(buffer.get(key)) is not int or buffer[key] <= 0 for key in limits):
+                raise ValueError("Missing or invalid CLI Buffer compile limits")
     if read and (commands != source_literal(read, "commands")
                  or report["verified_runtimes"] != verified_runtimes(read, info["target"])):
         raise ValueError("CLI feature report does not match the selected source")

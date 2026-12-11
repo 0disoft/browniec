@@ -2107,7 +2107,9 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'buffer_output': {
             'check': True, 'run': True, 'scope': 'trusted-single-file', 'option': '--buffer-output',
             'max_source_bytes': 4096, 'max_input_bytes': 65536, 'max_output_bytes': 65536,
-            'max_storage_bytes': 1048576,
+            'max_storage_bytes': 1048576, 'max_compile_fuel': 100000000,
+            'max_compile_types': 64, 'max_compile_depth': 128,
+            'max_compile_working_bytes': 67108864, 'compile_deadline_ms': 2000,
         },
         'host': {'replies': True, 'process_adapter': True},
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
@@ -2170,6 +2172,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --release --json-v2\n' in help_text.stdout, help_text
     buffer = json.loads(report.stdout)['buffer_output']
     maximum = buffer['max_output_bytes']
+    assert f"--compile-fuel N: 0..{buffer['max_compile_fuel']}".encode() in help_text.stdout
     assert f'--buffer-output LIMIT: trusted single file, 0..{maximum} bytes'.encode() in help_text.stdout
     for command, limit in [('check', 0), ('run', maximum), ('run', maximum + 1)]:
         assert f'browniec {command} SOURCE --buffer-output LIMIT'.encode() in help_text.stdout

@@ -27,6 +27,16 @@ staged cleanup for success, failure and cancellation. The CLI publishes only
 after cleanup completes and a final cancellation check. The Engine's scalar
 entry retention rejects this CLI-specific profile.
 
+In v0.57.0 the CLI starts a monotonic deadline after source acquisition.
+`compile_buffer_output_limited` charges the source length before the staged
+signature scan. It passes the remaining balance to the lowering meter and
+returns its balance to the caller. `fits_values` checks distinct types before
+`retain_buffer_output_metered` verifies the candidate, prepares scratch and
+frame layouts, and charges one 4,096-unit metadata stage to seal the fixed
+snapshot. The workspace cap covers metered lowering allocations. Process
+RSS, the fixed compiler structures and the VM value quota are separate.
+See the [CLI limits](../cli/configuration.md#bounded-buffer-result).
+
 The v0.54.0 CLI passed `tools/verify-buffer-output.py` in locked low and
 optimized builds with MSVC 14.52 on Windows AMD64 and Clang 21.1.8 on Ubuntu
 WSL2 AMD64 (glibc 2.43). The verifier checks byte-exact output up to

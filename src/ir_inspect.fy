@@ -241,6 +241,11 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard property(out,b",\"max_input_bytes\":",buffer_output::byte_limit())?;
     discard property(out,b",\"max_output_bytes\":",buffer_output::byte_limit())?;
     discard property(out,b",\"max_storage_bytes\":",buffer_output::storage_limit())?;
+    discard property(out,b",\"max_compile_fuel\":",buffer_output::compile_fuel_limit())?;
+    discard property(out,b",\"max_compile_types\":",buffer_output::compile_type_limit())?;
+    discard property(out,b",\"max_compile_depth\":",buffer_output::compile_depth_limit())?;
+    discard property(out,b",\"max_compile_working_bytes\":",buffer_output::compile_working_limit())?;
+    discard property(out,b",\"compile_deadline_ms\":",buffer_output::compile_deadline_ms())?;
     discard flag(out,b"},\"host\":{\"replies\":",supported.replies)?;
     discard flag(out,b",\"process_adapter\":",supported.adapter)?;
     discard flag(out,b"},\"isolation\":{\"available\":",supported.isolation)?;

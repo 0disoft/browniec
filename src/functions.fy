@@ -402,9 +402,9 @@ pub fn Result<Table,errors::Error> scan_values_metered(ref u8[] source,ref mut v
     bool input,usize deadline,usize max_depth,ref mut usize fuel){
     return scan_value_profile(source,catalog,input,false,deadline,max_depth,fuel);
 }
-pub fn Result<Table,errors::Error> scan_buffer_output(ref u8[] source,ref mut value_properties::Catalog catalog,bool input){
-    var usize fuel=budget::unlimited();
-    let Table table=scan_value_profile(source,catalog,input,true,0,0,ref mut fuel)?;
+pub fn Result<Table,errors::Error> scan_buffer_output(ref u8[] source,ref mut value_properties::Catalog catalog,
+    bool input,usize deadline,usize depth,ref mut usize fuel){
+    let Table table=scan_value_profile(source,catalog,input,true,deadline,depth,fuel)?;
     let usize at=table.begins[table.entry];
     let usize result=value_types::type_id(table.return_types[table.entry],catalog,at)?;
     if(catalog.nodes[result].kind!=4){return .err(errors::make(3,at));}

@@ -2561,11 +2561,19 @@ pub fn Result<values::Program,errors::Error> compile_buffer_entry(ref u8[] sourc
     return publish_candidate(ref unit,lowered);
 }
 pub fn Result<values::Program,errors::Error> compile_buffer_output(ref u8[] source,bool input){
+    var usize fuel=budget::unlimited();
+    return compile_buffer_output_limited(source,input,0,0,budget::unlimited(),ref mut fuel);
+}
+pub fn Result<values::Program,errors::Error> compile_buffer_output_limited(ref u8[] source,bool input,
+    usize deadline,usize depth,usize working,ref mut usize fuel){
     if(source.len>4096){return .err(errors::make(4,4096));}
+    discard compile_checkpoint(deadline)?;
+    discard budget::charge(fuel,source.len,0)?;
     var values::Program unit=empty_candidate();
-    var signatures::Table table=signatures::scan_buffer_output(source,ref mut unit.catalog,input)?;
-    var branches::Meter meter=branches::meter(0,0,budget::unlimited(),budget::unlimited());
+    var signatures::Table table=signatures::scan_buffer_output(source,ref mut unit.catalog,input,deadline,depth,fuel)?;
+    var branches::Meter meter=branches::meter(deadline,depth,working,*fuel);
     let Result<usize,errors::Error> lowered=lower_table(ref mut meter,source,ref mut unit,ref mut table,true,true);
+    *fuel=meter.fuel;
     return publish_candidate(ref unit,lowered);
 }
 pub fn Result<values::Program,errors::Error> compile_project(ref collecting::Prepared input,ref modules::Index index,usize selected,bool has_input,bool allocation_errors){

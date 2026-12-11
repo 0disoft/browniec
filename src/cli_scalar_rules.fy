@@ -97,11 +97,14 @@ pub fn Result<i64,usize> eval_argument(usize index,bool wide){
 }
 
 pub fn Result<usize,usize> parse_fuel(usize index){
+    return parse_fuel_limit(index,meter::cli_limit());
+}
+pub fn Result<usize,usize> parse_fuel_limit(usize index,usize maximum){
     let i64 n=eval_argument(index,false)?;
     let usize fuel=switch(num::usize_from_i64(n)){
         case .ok(v):{v} case .err(_):{return .err(0);}
     };
-    if(fuel>meter::cli_limit()){return .err(0);}
+    if(fuel>maximum){return .err(0);}
     return .ok(fuel);
 }
 

@@ -148,6 +148,8 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
     var bool source_manifest = false;
     var bool effective_config = false;
     var bool returns_buffer = false;
+    var bool compile_fuel_seen=false;
+    var usize compile_fuel=buffer_output::compile_fuel_limit();
     var usize output_limit=0;
     var usize catalog_file=0;
     var usize reply_file=0;
@@ -187,6 +189,14 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         }
         else if (run && !eval && !project_input::specified(payload) && lexer::equal(view[..length],b"--stdin")) {
             payload.stdin=true;
+        }
+        else if (!eval && !compile_fuel_seen && at+1<argc && lexer::equal(view[..length],b"--compile-fuel")) {
+            at+=1;
+            compile_fuel=switch(scalar_rules::parse_fuel_limit(at,buffer_output::compile_fuel_limit())){
+                case .ok(v):{v}
+                case .err(_):{return source_failure(explain,windows,format,run,eval,.Fuel,at-first);}
+            };
+            compile_fuel_seen=true;
         }
         else if (!eval && !returns_buffer && at+1<argc && lexer::equal(view[..length],b"--buffer-output")) {
             at+=1;
@@ -252,6 +262,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         else { return source_failure(explain,windows,format,run,eval,.Flag,at-first); }
         at += 1;
     }
+    if(compile_fuel_seen && !returns_buffer){return source_failure(explain,windows,format,run,eval,.OutputOptions,0);}
     if(adapter_count>1 && !isolated){
         return source_failure(explain,windows,format,run,eval,.Flag,adapter_args[1]-1-first);
     }
@@ -299,7 +310,7 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         case .Source:{execute_source(format,run,fuel,payload,false,false)}
         case .SourceInput:{execute_source(format,run,fuel,payload,true,false)}
         case .LinuxSourceInput:{execute_source(format,run,fuel,payload,true,true)}
-        case .BufferOutput:{buffer_output::execute(format,run,fuel,payload,entry_input,output_limit)}
+        case .BufferOutput:{buffer_output::execute(format,run,fuel,payload,entry_input,output_limit,compile_fuel)}
     };
 }
 
@@ -315,11 +326,13 @@ fn i32 help(bool windows){
     if(!io::write("browniec run --project FILE --interactive [--timeout-ms N]\nbrowniec console check (SOURCE|--project FILE)\nbrowniec console test (SOURCE|--project FILE) INPUT EXPECTED\nbrowniec console run (SOURCE|--project FILE) [--timeout-ms N]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE --project-16k [--entry-input] [--json|--json-v2]\nbrowniec run --project FILE --project-16k [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
-    if(available.buffer_check && !io::write("browniec check SOURCE --buffer-output LIMIT [--entry-input] (--json|--json-v2)\n").is_ok){return 7;}
-    if(available.buffer_run && !io::write("browniec run SOURCE --buffer-output LIMIT [--input FILE|--stdin] [--fuel N] (--json|--json-v2)\n").is_ok){return 7;}
+    if(available.buffer_check && !io::write("browniec check SOURCE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json|--json-v2)\n").is_ok){return 7;}
+    if(available.buffer_run && !io::write("browniec run SOURCE --buffer-output LIMIT [--compile-fuel N] [--input FILE|--stdin] [--fuel N] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.buffer_check || available.buffer_run){
         if(!io::write("  --buffer-output LIMIT: trusted single file, 0..").is_ok ||
            !io::write_usize(buffer_output::byte_limit()).is_ok || !io::write(" bytes\n").is_ok){return 7;}
+        if(!io::write("  --compile-fuel N: 0..").is_ok || !io::write_usize(buffer_output::compile_fuel_limit()).is_ok ||
+           !io::write(" (separate from --fuel)\n").is_ok){return 7;}
     }
     if(available.source_adapter && !io::write("browniec run SOURCE --catalog FILE --policy FILE --run FILE --host-adapter ID REVISION EXE [--json|--json-v2]\n").is_ok){return 7;}
     if(!io::write("browniec check --project FILE [--entry-input] [--json|--json-v2]\nbrowniec check --project FILE [--entry-input] --source-manifest --json\nbrowniec check --project FILE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec check --project FILE --policy FILE --run FILE --effective-config --json\nbrowniec run --project FILE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run --project FILE --catalog FILE --policy FILE --run FILE --host-replies FILE [--input FILE|--stdin] [--output FILE|--output-text FILE] [--json|--json-v2]\n").is_ok){return 7;}

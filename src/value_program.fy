@@ -62,7 +62,12 @@ pub fn Result<Program,Error> retain_entry_metered(ref values::Program unit,bool 
 }
 pub fn Result<Program,Error> retain_buffer_output(ref values::Program unit,bool input){
     var usize fuel=budget::unlimited();
-    return retain_profile(unit,input,true,0,0,ref mut fuel);
+    return retain_buffer_output_metered(unit,input,0,ref mut fuel);
+}
+pub fn Result<Program,Error> retain_buffer_output_metered(ref values::Program unit,bool input,
+    usize deadline,ref mut usize fuel){
+    // Prepay one metadata stage for the fixed snapshot at seal time.
+    return retain_profile(unit,input,true,deadline,budget::limit(),fuel);
 }
 pub fn bool buffer_output(ref Program p){
     return present(p) && code(p).results[code(p).body.entry]!=0;
