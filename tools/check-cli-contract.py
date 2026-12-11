@@ -197,7 +197,9 @@ def check_output_table(exe, identity, host_check, host_run, project_host_check, 
     for row in rows:
         command = row['command']
         adapter_row = '--host-adapter' in row['arguments']
-        if command == 'inspect':
+        if command == 'catalog-diff' and row['arguments'] == 'OLD NEW':
+            args = [host_check[3], host_check[3]]
+        elif command == 'inspect':
             args = [answer, row['arguments'].split()[-1]]
         elif adapter_row:
             if adapter is None:
@@ -802,6 +804,77 @@ def check_catalog_diff(exe, catalog, folder):
         invalid = invoke(exe, bad, 2)
         assert not invalid.stdout and b'usage' in invalid.stderr, invalid
     print('PASS: catalog write changes by decoded name, stable across reassigned IDs')
+
+    def declaration(entry):
+        return {k: v for k, v in entry.items() if k not in ('module', 'symbol')}
+
+    def review():
+        result = invoke(exe, [*args[:-1], '--json'], 0)
+        assert not result.stderr and result.stdout.count(b'\n') == 1 and result.stdout.endswith(b'\n'), result
+        report = json.loads(result.stdout)
+        assert report['schema'] == 'browniec.catalog-diff/v1' and report['command'] == 'catalog-diff', report
+        for label, path in (('old', old), ('new', new)):
+            digest = invoke(exe, ['catalog-hash', path], 0).stdout.decode().strip()
+            assert report[label + '_sha256'] == digest, report
+        names = [row['name'] for row in report['changes']]
+        assert names == sorted(set(names)), names
+        writes = [row['name'] for row in report['changes'] if row['new_write']]
+        assert report['new_write_count'] == len(writes), report
+        expect(4 if writes else 0, ''.join(name + '\n' for name in writes).encode() if writes else clear)
+        return report
+
+    write(old, [read])
+    new.write_text(json.dumps(original, indent=2, sort_keys=True).replace('"check"', r'"\u0063heck"'), encoding='utf-8')
+    same = review()
+    assert same['old_sha256'] == same['new_sha256'] and same['changes'] == []
+    write(new, [earlier, read])
+    assert review()['changes'] == [dict(name='host::example0::added', reasons=['added'], new_write=False,
+                                       before=None, after=declaration(earlier))]
+    updated = dict(writer, capability='host.example.update', parameters=['u8', 'ref u8[]'],
+                   result='Result<u32,u32>', adapter_revision='v2')
+    write(new, [updated])
+    fields = ['effect', 'capability', 'parameters', 'result', 'adapter_revision']
+    assert review()['changes'] == [dict(name='host::example::check', reasons=fields, new_write=True,
+                                       before=declaration(read), after=declaration(updated))]
+    write(old, [writer])
+    for field in fields:
+        changed = dict(writer, **{field: read[field] if field == 'effect' else updated[field]})
+        write(new, [changed])
+        assert review()['changes'] == [dict(name='host::example::check', reasons=[field], new_write=False,
+                                           before=declaration(writer), after=declaration(changed))]
+    write(old, [updated])
+    write(new, [dict(updated, parameters=list(reversed(updated['parameters'])))])
+    assert review()['changes'][0]['reasons'] == ['parameters']
+    write(new, [dict(earlier, effect='write')])
+    assert [r['reasons'] for r in review()['changes']] == [['added'], ['removed']]
+    write(old, [dict(read, symbol=f'a{i:02d}') for i in range(64)])
+    write(new, [dict(writer, symbol=f'b{i:02d}') for i in range(64)])
+    full = review()
+    assert len(full['changes']) == 128 and full['new_write_count'] == 64
+    new.write_bytes(b'{}')
+    assert not invoke(exe, [*args[:-1], '--json'], 2).stdout
+    new.unlink()
+    assert not invoke(exe, [*args[:-1], '--json'], 7).stdout
+
+    # Even a revision-only edit invalidates a previously bound reply fixture.
+    fixture_dir = folder / 'catalog-review'
+    fixture_dir.mkdir()
+    check = make_host_check(fixture_dir)
+    replies = fixture_dir / 'replies.json'
+    run = make_host_run(check, replies)
+    example = ROOT / 'examples/catalog-review'
+    shutil.copyfile(example / 'before.json', old)
+    shutil.copyfile(example / 'after.json', new)
+    report = review()
+    assert [r['reasons'] for r in report['changes']] == [['adapter_revision']], report
+    assert json.loads(replies.read_bytes())['catalog_sha256'] == report['old_sha256']
+    run[3] = new
+    assert check_json(exe, run, 2, version=2)['kind'] == 'usage'
+    typed = example / 'typed-replies.json'
+    replies.write_bytes(invoke(exe, ['host-fixture', new, typed], 0).stdout)
+    assert json.loads(replies.read_bytes())['catalog_sha256'] == report['new_sha256']
+    assert check_json(exe, run, 0, version=2, value=77) is None
+    print('PASS: catalog JSON reasons, canonical digests, 128 changes and reply fixture rebinding')
 
 
 def check_host_catalog(exe, args):
@@ -2861,7 +2934,7 @@ def main():
     parser.add_argument('--adapter-exe', type=Path, help='Built tools/runtime-engine/adapter-fixture.c')
     parser.add_argument('--stdin-deadline-only', action='store_true',
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
-    parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog write comparisons')
+    parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog reports, write checks and fixture rebinding')
     parser.add_argument('--catalog-hash-only', action='store_true', help='Test canonical catalog digests')
     parser.add_argument('--scalar-i64-only', action='store_true', help='Test trusted 64-bit rules')
     parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')

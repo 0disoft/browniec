@@ -111,7 +111,7 @@ These additional examples use a source checkout and its built CLI.
 | `browniec eval-i32 SOURCE N` | Evaluate a pure `i32` `evaluate` rule (`--isolated` supported on Windows) |
 | `browniec test-i32` / `test-project` | Run expected-result CSV/case batches with a single compilation |
 | `browniec inspect` | Inspect `--ir`, `--limits`, `--capabilities`, or `--project-profiles` |
-| `browniec catalog-hash` / `catalog-diff` | Compute catalog SHA-256 digests and audit host write permissions |
+| `browniec catalog-hash` / `catalog-diff` | Compute catalog SHA-256 digests, [review contract changes](docs/cli/configuration.md#review-host-contract-changes) and audit host writes |
 
 Pass `--json` (`browniec.result/v1`) or `--json-v2` (`browniec.result/v2`) for machine-readable output. Single-file CLI inputs allow up to `4,096` UTF-8 bytes; ordinary projects accept `16` sources by default (`32` with `--project-32`) within the same `4,096`-byte source budget. See [CLI Contract](docs/cli/command-contract.md) and [Configuration](docs/cli/configuration.md).
 

@@ -50,6 +50,30 @@ Result at scope/return/overwrite and early propagation boundaries independently
 of native ownership. This mapping does not select the private compiler in the
 public CLI or enable the public `must_use_result` capability.
 
+## Catalog diff JSON
+
+`catalog-diff OLD NEW --json` returns one LF-terminated JSON object on
+stdout and exits 0 for a valid comparison, including one with new writes.
+The two output options are mutually exclusive. Invalid arguments or
+catalogs exit 2 and file or output I/O failures exit 7. Input errors go
+to stderr without a partial JSON report.
+
+| Field | Meaning |
+| --- | --- |
+| `schema`, `command` | `browniec.catalog-diff/v1`, `catalog-diff` |
+| `old_sha256`, `new_sha256` | Lowercase canonical digests matching `catalog-hash` |
+| `changes` | Zero to 128 entries sorted by decoded qualified `name` |
+| `new_write_count` | Number of changes with `new_write: true` |
+
+Each entry includes `name`, `reasons`, `new_write`, `before` and `after`.
+An absent declaration is `null`. Present declarations include the import
+`id` and the five compared fields. A new or removed name has the single
+reason `added` or `removed`. A matched name lists all changed fields in
+order — `effect`, `capability`, `parameters`, `result`, `adapter_revision`.
+Parameter order matters. An ID shift alone does not emit a change.
+A rename produces a removal and an addition. Only added writes and
+read-to-write transitions set `new_write`.
+
 ## Implemented result profiles
 
 `--json` emits one object followed by a newline on stdout, with empty stderr:

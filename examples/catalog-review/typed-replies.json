@@ -1,0 +1,6 @@
+{
+  "schema": "brownie.host-replies.typed/1",
+  "replies": [
+    {"import_id": 0, "request": [41], "reply": {"ok": 42}}
+  ]
+}

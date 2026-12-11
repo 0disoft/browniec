@@ -23,7 +23,8 @@
 | browniec test-project PROJECT CASES --policy FILE --run FILE | Check project returns, runtime errors and emitted bytes in a local batch | Windows and Linux AMD64, trusted source and fixtures |
 | browniec catalog-hash FILE | Print the canonical SHA-256 digest of a host catalog | One local catalog file, no guest or host execution |
 | browniec host-fixture CATALOG TYPED_FILE | Convert typed host replies to the existing replay format | Validates the catalog and fixture, writes JSON to stdout |
-| browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows, two local catalog files, no guest or host execution |
+| browniec catalog-diff OLD NEW --deny-new-write | Check for newly declared host writes | Windows and Linux AMD64, two local catalog files, no guest or host execution |
+| browniec catalog-diff OLD NEW --json | Report canonical hashes and declaration changes | Windows and Linux AMD64, [catalog review](configuration.md#review-host-contract-changes) |
 | browniec check --project FILE | Check an explicit source map and its named entry | Windows and Linux AMD64, zero-argument i32 entry, empty requirements |
 | browniec run --project FILE [--input FILE or --stdin] | Run the checked named entry | Windows and Linux AMD64, zero-argument i32 entry or one shared-byte parameter with explicit input, empty requirements |
 | browniec check --project FILE --catalog FILE --policy FILE --run FILE | Verify a project and its typed host imports | Windows and Linux AMD64, public i32 entry, text or JSON |

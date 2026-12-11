@@ -380,6 +380,33 @@ exit `4` and lists the qualified names on standard output. For an enforced
 gate, require the job with repository rules and protect the workflow and
 its CLI pin with review. Review runtime grants separately.
 
+## Review host contract changes
+
+Since v0.63.0, run `catalog-diff OLD NEW --json` to review all declaration
+changes. Keep `--deny-new-write` as a separate enforcement step. A changed
+capability on an existing write can require review even when the gate passes.
+Neither command starts a guest, grants authority or invokes an adapter.
+
+Try the [catalog review example](../../examples/catalog-review) from the
+repository root with a locally built CLI.
+
+```sh
+example=examples/catalog-review
+build/browniec catalog-diff "$example/before.json" "$example/after.json" --json
+build/browniec catalog-diff "$example/before.json" "$example/after.json" --deny-new-write
+build/browniec host-fixture "$example/after.json" "$example/typed-replies.json"
+```
+
+Here `host::example::check` remains a read. Its adapter revision changes
+from `v1` to `v2`, so the report gives `["adapter_revision"]` and
+`new_write_count` is zero. The two digests differ. A reply table bound
+to the earlier digest is rejected. After reviewing the adapter contract,
+regenerate replies and compare their `catalog_sha256` with `new_sha256`.
+For signature or ID changes, review the typed request, result and import
+ID first. A matching digest alone cannot verify adapter behavior.
+
+See the [JSON fields and exit codes](output-and-exit-codes.md#catalog-diff-json).
+
 ## Single-source guest input
 
 `run SOURCE --input FILE` and `run SOURCE --stdin` select

@@ -119,3 +119,22 @@ Main integrated the patch in `41144d7`. [Recorded evidence](../evidence/host-cat
 retains the exact two-profile worker snapshots and matching dependency closure.
 The [final composed release check](parallel-integration.md) executes the actual
 catalog-to-wire integration after the other patches and root lock refresh.
+
+## CLI review check on Ubuntu
+
+On 2026-12-12 the Ubuntu 26.04.1 AMD64 v0.63.0 development CLI
+(SHA-256 `a5b61a9c8ee1ad3234dc5aaf0b68288122354c75dece696d274e66fba9475068`)
+passed the focused comparison and digest checks.
+
+```sh
+build/toolchain/fairyc build
+python3 -B tools/check-cli-contract.py --exe build/browniec --catalog-diff-only
+python3 -B tools/check-cli-contract.py --exe build/browniec --catalog-hash-only
+```
+
+The checks cover 128 changes, canonical name ordering, simultaneous field
+edits and write-gate parity. The [review example](../cli/configuration.md#review-host-contract-changes)
+rejects stale replies before dispatch. A regenerated fixture returns 42
+for argument 41 and the guest adds 35 to produce 77. The comparison
+itself never enters `host_exchange::receive_scalar_reply`. The full suite,
+live adapters and Windows execution were outside this check.

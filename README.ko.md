@@ -69,7 +69,7 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
 | `browniec eval-i32 SOURCE N` | 순수 `i32` `evaluate` 규칙 평가(Windows에서 `--isolated` 지원) |
 | `browniec test-i32` / `test-project` | 단일 컴파일로 CSV/케이스 기대 결과 배치 테스트 |
 | `browniec inspect` | `--ir`, `--limits`, `--capabilities`, `--project-profiles` 조회 |
-| `browniec catalog-hash` / `catalog-diff` | 카탈로그 SHA-256 해시 계산 및 호스트 쓰기 권한 감사 |
+| `browniec catalog-hash` / `catalog-diff` | 카탈로그 SHA-256 해시 계산, [호스트 계약 변경 검토](docs/cli/configuration.md#review-host-contract-changes) 및 쓰기 권한 감사 |
 
 기계 판독용 출력이 필요하면 `--json`(`browniec.result/v1`) 또는 `--json-v2`(`browniec.result/v2`)를 전달하세요. 단일 파일 CLI 입력은 최대 `4,096` UTF-8 바이트까지 허용되며, 일반 프로젝트는 동일한 `4,096`바이트 소스 예산 내에서 기본 `16`개 소스(`--project-32`로 `32`개)를 허용합니다. 자세한 내용은 [CLI 계약](docs/cli/command-contract.md)과 [CLI 구성](docs/cli/configuration.md)을 참고하세요.
 

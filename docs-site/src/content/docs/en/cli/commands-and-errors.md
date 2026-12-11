@@ -82,6 +82,7 @@ Use `check` to verify and `run` to execute. Both accept `--project FILE`; add `-
 | `browniec eval-i32 SOURCE N [--fuel N] --isolated` | `--json` | `stdout` | `browniec.result/v1` |
 | `browniec eval-i32 SOURCE N [--fuel N] --isolated` | `--json-v2` | `stdout` | `browniec.result/v2` |
 | `browniec catalog-diff OLD NEW --deny-new-write` | — | `stdout` | — |
+| `browniec catalog-diff OLD NEW` | `--json` | `stdout` | `browniec.catalog-diff/v1` |
 | `browniec test-i32 SOURCE CASES [--fuel N]` | — | `stderr` | — |
 | `browniec inspect SOURCE --ir` | — | `stdout` | — |
 | `browniec inspect SOURCE --ir` | `--json` | `stdout` | `browniec.ir/v1` |

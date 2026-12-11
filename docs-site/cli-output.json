@@ -522,6 +522,17 @@
     ]
   },
   {
+    "command": "catalog-diff",
+    "arguments": "OLD NEW",
+    "formats": [
+      {
+        "option": "--json",
+        "channel": "stdout",
+        "schema": "browniec.catalog-diff/v1"
+      }
+    ]
+  },
+  {
     "command": "test-i32",
     "arguments": "SOURCE CASES [--fuel N]",
     "formats": [
