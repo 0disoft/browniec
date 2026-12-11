@@ -15,7 +15,8 @@ import std::process as process;
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
 
-fn usize byte_limit(){return 65536;}
+pub fn usize byte_limit(){return 65536;}
+pub fn usize storage_limit(){return 1048576;}
 
 pub fn Result<usize,usize> output_limit(usize argument){
     var u8[5] raw=[0;5];
@@ -61,7 +62,7 @@ fn Result<programs::Program,errors::Error> compile(ref u8[] source,bool has_inpu
     };
 }
 fn Result<bytes::Buffer,errors::Error> execute_program(ref programs::Program program,ref u8[] input,usize fuel,usize max_output){
-    let growth::Limits limits=growth::Limits{.object=byte_limit(),.instance=1048576,.engine=1048576};
+    let growth::Limits limits=growth::Limits{.object=byte_limit(),.instance=storage_limit(),.engine=storage_limit()};
     var invocation::Invocation state=invocation::prepare_buffer(program,input,fuel,limits)?;
     var invocation::BufferReturn work=invocation::buffer_return(max_output);
     var bytes::Buffer result=bytes::empty();

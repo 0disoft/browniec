@@ -1,6 +1,7 @@
 module ir_inspect;
 
 import cli_routes as routes;
+import cli_buffer_output as buffer_output;
 import cli_release as release;
 import abi_bootstrap as abi;
 import ir as ir;
@@ -233,6 +234,13 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard flag(out,b",\"catalog_source\":",supported.catalog_source_input)?;
     discard flag(out,b"},\"output\":{\"configured_project_file\":",supported.configured_project_output)?;
     discard flag(out,b",\"grant_required\":",true)?;
+    discard flag(out,b"},\"buffer_output\":{\"check\":",supported.buffer_check)?;
+    discard flag(out,b",\"run\":",supported.buffer_run)?;
+    discard append(out,b",\"scope\":\"trusted-single-file\",\"option\":\"--buffer-output\"")?;
+    discard property(out,b",\"max_source_bytes\":",snapshots::source_limit())?;
+    discard property(out,b",\"max_input_bytes\":",buffer_output::byte_limit())?;
+    discard property(out,b",\"max_output_bytes\":",buffer_output::byte_limit())?;
+    discard property(out,b",\"max_storage_bytes\":",buffer_output::storage_limit())?;
     discard flag(out,b"},\"host\":{\"replies\":",supported.replies)?;
     discard flag(out,b",\"process_adapter\":",supported.adapter)?;
     discard flag(out,b"},\"isolation\":{\"available\":",supported.isolation)?;

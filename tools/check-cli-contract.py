@@ -2104,6 +2104,11 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'byte_input': {'ordinary_source': True, 'ordinary_project': True, 'configured_project': True,
                        'catalog_project': True, 'catalog_source': False},
         'output': {'configured_project_file': True, 'grant_required': True},
+        'buffer_output': {
+            'check': True, 'run': True, 'scope': 'trusted-single-file', 'option': '--buffer-output',
+            'max_source_bytes': 4096, 'max_input_bytes': 65536, 'max_output_bytes': 65536,
+            'max_storage_bytes': 1048576,
+        },
         'host': {'replies': True, 'process_adapter': True},
         'isolation': {'available': True, 'ordinary_byte_input': not windows,
                       'configured_project_byte_input': windows or linux_configured_isolation,
@@ -2162,6 +2167,18 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --capabilities --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --project-profiles --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
+    assert b'browniec inspect --release --json-v2\n' in help_text.stdout, help_text
+    buffer = json.loads(report.stdout)['buffer_output']
+    maximum = buffer['max_output_bytes']
+    assert f'--buffer-output LIMIT: trusted single file, 0..{maximum} bytes'.encode() in help_text.stdout
+    for command, limit in [('check', 0), ('run', maximum), ('run', maximum + 1)]:
+        assert f'browniec {command} SOURCE --buffer-output LIMIT'.encode() in help_text.stdout
+        args = ['inspect', '--route', '--', command, 'missing.brc', '--json-v2', buffer['option'], limit]
+        route = json.loads(invoke(exe, args, 0 if limit <= maximum else 2, cwd=folder).stdout)
+        if limit <= maximum:
+            assert route['route'] == 'buffer-output' and route['limits']['total_source_bytes'] == buffer['max_source_bytes']
+        else:
+            assert route['error']['reason'] == 'output_options'
     assert b'--isolation-profile configured-project' in help_text.stdout, help_text
     eval_i32_help = b'browniec eval-i32 SOURCE N [--isolated]'
     assert eval_i32_help in help_text.stdout, help_text

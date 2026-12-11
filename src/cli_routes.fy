@@ -195,7 +195,7 @@ pub struct Capabilities {
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
     bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project; bool isolated_project_replay;
-    bool isolated_project_16k;
+    bool isolated_project_16k; bool buffer_check; bool buffer_run;
 }
 
 pub fn bool interactive_available(bool windows){
@@ -212,6 +212,12 @@ pub fn Capabilities capabilities(bool windows){
     r.run=true;
     r.input=true;
     let bool ordinary_source=select(windows,ref r).is_ok;
+    var Request buffer=request();
+    buffer.buffer_output=true;
+    let bool buffer_check=select(windows,ref buffer).is_ok;
+    buffer.run=true;
+    buffer.input=true;
+    let bool buffer_run=select(windows,ref buffer).is_ok;
     r.isolated=true;
     let bool isolated_source=select(windows,ref r).is_ok;
     r.isolated=false;
@@ -253,7 +259,8 @@ pub fn Capabilities capabilities(bool windows){
     let bool adapter=select(windows,ref r).is_ok;
     r.isolated=true;
     let bool isolated_adapter=select(windows,ref r).is_ok;
-    return Capabilities{.ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
+    return Capabilities{.buffer_check=buffer_check,.buffer_run=buffer_run,
+        .ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
         .configured_project_input=configured_project,.catalog_project_input=catalog_project,
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,
         .isolated_project_adapter=isolated_adapter,

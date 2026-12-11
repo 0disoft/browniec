@@ -2,7 +2,7 @@
 
 - Status: accepted design baseline
 - Decision date: 2026-10-23
-- Implementation: Reconciled 2026-11-03; native scalar/array/record/scalar-slice subsets; private Buffer/return-origin foundations; M3-M5 pending
+- Implementation: v0.55.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
 
 ## Intent
 
@@ -17,9 +17,17 @@ Its explicit Fairy-like syntax is its own safe profile.
 
 The public native frontend/verifier/VM also handles six-scalar arrays, nominal
 scalar/nested records, aggregate parameters/results, shared/exclusive scalar slices
-and whole/ranged/temporary CALL borrows. Private Buffer resources/leases/UTF-8
-sessions and returned-origin analysis are foundations; guest Buffer and actual
-returned references remain unavailable. The
+and whole/ranged/temporary CALL borrows. The trusted single-file
+[Buffer result profile](docs/cli/configuration.md#bounded-buffer-result)
+uses `value_source::compile_buffer_output` and `value_program::retain_buffer_output`.
+The VM stages the result and completes cleanup before the CLI publishes bytes.
+Configured project output uses its own policy and grant checks.
+
+The CLI probes `cli_routes::resolve` through `select` for Buffer check and run
+availability. Help and [capability reports](docs/cli/command-contract.md)
+use these flags. Release reports and packaged feature records carry the same
+limits. The [C SDK](docs/embedding/staged-compile.md) exposes optional compile
+sessions for specific profiles. The
 [remaining-work audit](docs/product/04-remaining-work.md) owns the complete gap list.
 
 The scalar foundation below explains the M1 checkpoint. Its dated receipts remain

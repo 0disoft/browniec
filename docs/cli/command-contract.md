@@ -48,7 +48,9 @@
 | browniec inspect SOURCE --ir | Compile/verify and emit bounded private IR diagnostics without executing | Implemented for the same public M1/M2 admission as check; optional --json |
 | browniec inspect SOURCE --limits --json | Report consumed and remaining compile capacity without executing | Implemented for the same public M1/M2 admission as check |
 | browniec inspect --project-profiles --json | Report selectable trusted project profiles and their source limits | Windows and Linux AMD64 |
-| browniec inspect --capabilities --json | Report static CLI mode availability and ordinary project ceilings | Windows and Linux AMD64 |
+| browniec check SOURCE --buffer-output LIMIT [--entry-input] (--json or --json-v2) | Verify a Buffer entry | Trusted single file, Windows and Linux AMD64 |
+| browniec run SOURCE --buffer-output LIMIT (--json or --json-v2) | Return bounded bytes as Base64, optionally reading a file or stdin | Trusted single file, Windows and Linux AMD64 |
+| browniec inspect --capabilities --json | Report CLI mode availability, Buffer limits and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec inspect --route -- COMMAND ARGUMENTS | Explain the route or option rejection before acquiring input | Windows and Linux AMD64, JSON |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
 
@@ -212,6 +214,27 @@ support for `--isolated` and its input modes. `isolation.eval_i32`,
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and
 `--run`. See the [Linux worker contract](configuration.md#linux-amd64-input-worker).
+Starting in v0.55.0, the capability object includes the following member.
+Both release reports carry it under `capabilities`, and the CLI archive
+records it under `features.capabilities` in `BUILD-INFO.json`.
+
+```json
+{
+  "buffer_output": {
+    "check": true, "run": true, "scope": "trusted-single-file",
+    "option": "--buffer-output", "max_source_bytes": 4096,
+    "max_input_bytes": 65536, "max_output_bytes": 65536,
+    "max_storage_bytes": 1048576
+  }
+}
+```
+
+Read the flag for the requested command. An absent member means support
+is unknown, including on v0.52–v0.54. Use `inspect --route -- check sample.brc
+--buffer-output 0 --json-v2` to probe an older CLI without opening the file.
+The output limit is inclusive from zero. Storage covers accounted values
+including the publication copy. See [Buffer results](configuration.md#bounded-buffer-result).
+
 The report describes the current CLI build's supported modes. A check or run
 still verifies its source, supplied policy, grants, and runtime prerequisites.
 Unconfigured run grants no guest host capability. SOURCE selects one local disk file with a

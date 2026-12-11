@@ -54,6 +54,13 @@ def check_cli(info, read=None):
             or not commands or commands != sorted(set(commands))):
         raise ValueError("CLI feature report does not match the archive")
     require_runtimes(report["verified_runtimes"])
+    if tuple(map(int, info["version"].split("."))) >= (0, 55, 0):
+        buffer = report["capabilities"].get("buffer_output")
+        if (not isinstance(buffer, dict) or buffer.get("check") is not True or buffer.get("run") is not True
+                or buffer.get("scope") != "trusted-single-file" or buffer.get("option") != "--buffer-output"
+                or any(type(buffer.get(key)) is not int or buffer[key] <= 0 for key in
+                       ("max_source_bytes", "max_input_bytes", "max_output_bytes", "max_storage_bytes"))):
+            raise ValueError("Missing or invalid CLI Buffer output capabilities")
     if read and (commands != source_literal(read, "commands")
                  or report["verified_runtimes"] != verified_runtimes(read, info["target"])):
         raise ValueError("CLI feature report does not match the selected source")
