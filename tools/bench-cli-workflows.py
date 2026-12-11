@@ -216,12 +216,18 @@ def measure(exe, directory, samples, linux_rss, linux_isolated, windows_rss, con
     return result
 
 
-def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row_counts):
+def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row_counts,
+                            *, reuse_only=False, timings=False, input_bytes=2):
     project = directory / "project-batches"
     shutil.copytree(ROOT / "examples/projects/configured-output", project)
     case_file = project / "cases.tsv"
     payload = project / "row.bin"
-    payload.write_bytes(b"A\x00")
+    payload.write_bytes(b"A\x00" + bytes(input_bytes - 2))
+    if input_bytes != 2:
+        # Keep the output comparison fixed while varying input transfer size.
+        (project / "app.brc").write_bytes(
+            b"module app; pub fn i32 transform(ref u8[] data){"
+            b"let ref u8[] prefix=data[0..2]; output::emit(ref prefix); return 77;}")
     env = runtime_environment(directory)
     if sys.platform == "win32":
         env.update({name: os.environ[name] for name in ("LOCALAPPDATA", "USERPROFILE")})
@@ -234,6 +240,9 @@ def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row
     result = {"samplesPerWorkflow": samples, "rows": {}, "fixture": {
         "files": fixture_hashes(project), "expectedI32": 77, "expectedOutputHex": "4100",
     }}
+
+    phase_keys = ("start_pack_ticks", "startup_compile_ticks", "input_pack_ticks", "row_roundtrip_ticks")
+    result["fixture"]["inputBytes"] = input_bytes
 
     def sample(argv, count, mode, launches, *, memory=False):
         process, amount = cli_sample(argv, project, env, memory=memory, windows_rss=windows_rss, timeout=60)
@@ -248,6 +257,14 @@ def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row
         expected.append({"schema": schema, "passed": count})
         expected_metrics = {"schema": "browniec.test-project-batch-metrics/v1", "mode": mode,
                             "worker_starts": launches, "compiles_observed": launches, "failure_stage": None}
+        if timings and mode == "reused":
+            expected_metrics["schema"] = "browniec.test-project-batch-timings/v1"
+            for key in phase_keys:
+                ticks = metrics.pop(key, None)
+                if type(ticks) is not int or ticks < 0:
+                    raise ValueError(f"Invalid {key}: {ticks}")
+                if not memory:
+                    phases[key].append(ticks * 100)
         if records != expected or metrics != expected_metrics:
             raise ValueError(f"Unexpected project batch output: {process}")
         return amount
@@ -255,13 +272,19 @@ def measure_project_batches(exe, directory, samples, linux_rss, windows_rss, row
     for count in row_counts:
         case_bytes = b"file:row.bin\treturn\t77\t4100\n" * count
         case_file.write_bytes(case_bytes)
-        modes = (("perRow", common, count), ("reused", [*common, "--reuse-worker"], 1))
+        reused = [*common[:-1], "--reuse-worker", "--batch-timings" if timings else "--batch-metrics"]
+        modes = [] if reuse_only else [("perRow", common, count)]
+        modes.append(("reused", reused, 1))
+        phases = {key: [] for key in phase_keys}
         clocks = {mode: [] for mode, _, _ in modes}
         for _ in range(samples):
             for mode, argv, launches in modes:
                 clocks[mode].append(sample(argv, count, "per_row" if mode == "perRow" else mode, launches))
         entry = {mode: {"elapsed": summary(clocks[mode]), "workerStarts": starts, "compilesObserved": starts}
                  for mode, _, starts in modes}
+        if timings:
+            entry["reused"]["phases"] = {key.removesuffix("_ticks"): summary(values)
+                                         for key, values in phases.items()}
         entry["casesSha256"] = sha256(case_bytes)
         if linux_rss or windows_rss:
             key = "linuxPeakRssBytes" if linux_rss else "windowsParentPeakWorkingSetBytes"
@@ -283,6 +306,9 @@ def main():
     parser.add_argument("--host-replay", action="store_true", help="measure host project check, fixture run and worker replay")
     parser.add_argument("--isolated-project-batches", action="store_true",
                         help="compare per-row and reused workers on project batches of 1, 16 and 64 rows")
+    parser.add_argument("--reuse-only", action="store_true", help="measure only the reused project worker")
+    parser.add_argument("--batch-timings", action="store_true", help="measure parent-observed reused batch phases")
+    parser.add_argument("--batch-input-bytes", type=int, default=2, help="2 to 4096 bytes per project row")
     parser.add_argument("--batch-rows", type=int, nargs="+", help="select project batch sizes, from 1 to 64 rows")
     args = parser.parse_args()
     if not 20 <= args.samples <= 1000:
@@ -293,6 +319,10 @@ def main():
         parser.error("--linux-isolated requires Linux")
     if args.windows_rss and sys.platform != "win32":
         parser.error("--windows-rss requires Windows")
+    if not 2 <= args.batch_input_bytes <= 4096:
+        parser.error("--batch-input-bytes requires 2 to 4096 bytes")
+    if (args.reuse_only or args.batch_timings or args.batch_input_bytes != 2) and not args.isolated_project_batches:
+        parser.error("batch options require --isolated-project-batches")
     if args.batch_rows is not None and (not args.isolated_project_batches
                                         or not all(1 <= count <= 64 for count in args.batch_rows)
                                         or len(set(args.batch_rows)) != len(args.batch_rows)):
@@ -309,7 +339,8 @@ def main():
     with TemporaryDirectory(prefix="browniec-workflow-bench-") as work:
         if args.isolated_project_batches:
             result = measure_project_batches(exe, Path(work), args.samples, args.linux_rss, args.windows_rss,
-                                             args.batch_rows or (1, 16, 64))
+                                             args.batch_rows or (1, 16, 64), reuse_only=args.reuse_only,
+                                             timings=args.batch_timings, input_bytes=args.batch_input_bytes)
         else:
             result = measure(exe, Path(work), args.samples, args.linux_rss, args.linux_isolated,
                              args.windows_rss, args.configured_isolated, args.host_replay)

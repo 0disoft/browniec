@@ -61,7 +61,17 @@ def verify(exe, root, *, reuse=False, metrics=False):
     if metrics:
         for mode, mode_name, count in ((modes[1], "per_row", 3), (modes[-1], "reused", 1)):
             require_metrics(exe, args, mode, mode_name, 0, success, count, count, stdin=data.read_bytes())
-        for invalid_options in (["--batch-metrics", "--report-json-v2"],
+        require_timings(exe, args, modes[-1], 0, success, stdin=data.read_bytes())
+        original_cases = cases.read_bytes()
+        oversized = project / "oversized.bin"
+        oversized.write_bytes(bytes(4097))
+        cases.write_text(f"file:{oversized}\treturn\t1\n", encoding="utf-8")
+        require_timings(exe, args, modes[-1], 5, [row(1, "input", 5, "input_limit")], stage="input")
+        cases.write_bytes(original_cases)
+        for invalid_options in (["--batch-timings", "--isolated", "--report-json-v2"],
+                                [*modes[-1], "--report-json-v2", "--batch-metrics", "--batch-timings"],
+                                [*modes[-1], "--report-json-v2", "--batch-timings", "--batch-timings"],
+                                ["--batch-metrics", "--report-json-v2"],
                                 ["--batch-metrics", "--isolated"],
                                 ["--batch-metrics", "--isolated", "--report-json"],
                                 ["--batch-metrics", "--isolated", "--report-json-v2", "--batch-metrics"]):
@@ -169,6 +179,19 @@ def verify(exe, root, *, reuse=False, metrics=False):
             assert read_report(exe, replay_with_fallback, mode, 0) == expected
         verify_reused_cancellation(exe, args, source, data, cases, policy, run, limits, settings)
     print("PASS test-project v2 report parity, observed values, source locations, authority, fail-fast and legacy modes")
+
+
+def require_timings(exe, args, mode, status, expected, *, stage=None, stdin=None):
+    result = contract.invoke(exe, [*args, *mode, "--report-json-v2", "--batch-timings"], status, input_bytes=stdin)
+    assert [json.loads(line) for line in result.stdout.splitlines()] == expected, result
+    report = json.loads(result.stderr)
+    for key in ("start_pack_ticks", "startup_compile_ticks", "input_pack_ticks", "row_roundtrip_ticks"):
+        value = report.pop(key)
+        assert type(value) is int and value >= 0, result
+        if stage == "input" and key in ("input_pack_ticks", "row_roundtrip_ticks"):
+            assert value == 0, result
+    assert report == {"schema": "browniec.test-project-batch-timings/v1", "mode": "reused",
+                      "worker_starts": 1, "compiles_observed": 1, "failure_stage": stage}, result
 
 
 def require_metrics(exe, args, mode, mode_name, exit_code, report, starts, compiles, stage=None, *, stdin=None):

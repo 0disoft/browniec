@@ -104,9 +104,12 @@ pub fn i32 summary(Mode mode,usize count){
         io::write("\",\"passed\":").is_ok && io::write_usize(count).is_ok && io::write("}\n").is_ok){0}else{7};
 }
 
-fn Result<bytes::Buffer,bytes::BufferError> encode_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status){
+pub struct Timing { bool enabled; usize pack; usize ready; usize input; usize rows; }
+
+fn Result<bytes::Buffer,bytes::BufferError> encode_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status,Timing timing){
     var bytes::Buffer out=bytes::with_capacity(192)?;
-    discard bytes::append(ref mut out,b"{\"schema\":\"browniec.test-project-batch-metrics/v1\",\"mode\":\"")?;
+    discard bytes::append(ref mut out,if(timing.enabled){b"{\"schema\":\"browniec.test-project-batch-timings/v1\",\"mode\":\""}
+        else{b"{\"schema\":\"browniec.test-project-batch-metrics/v1\",\"mode\":\""})?;
     discard bytes::append(ref mut out,if(reuse){b"reused"}else{b"per_row"})?;
     discard bytes::append(ref mut out,b"\",\"worker_starts\":")?;
     discard bytes::append_usize(ref mut out,starts)?;
@@ -119,13 +122,23 @@ fn Result<bytes::Buffer,bytes::BufferError> encode_metrics(usize starts,usize co
         discard bytes::append(ref mut out,stage)?;
         discard bytes::append(ref mut out,b"\"")?;
     }
+    if(timing.enabled){
+        discard bytes::append(ref mut out,b",\"start_pack_ticks\":")?;
+        discard bytes::append_usize(ref mut out,timing.pack)?;
+        discard bytes::append(ref mut out,b",\"startup_compile_ticks\":")?;
+        discard bytes::append_usize(ref mut out,timing.ready)?;
+        discard bytes::append(ref mut out,b",\"input_pack_ticks\":")?;
+        discard bytes::append_usize(ref mut out,timing.input)?;
+        discard bytes::append(ref mut out,b",\"row_roundtrip_ticks\":")?;
+        discard bytes::append_usize(ref mut out,timing.rows)?;
+    }
     discard bytes::append(ref mut out,b"}\n")?;
     return .ok(out);
 }
 
 @effects(console)
-pub fn bool write_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status){
-    let bytes::Buffer encoded=switch(encode_metrics(starts,compiles,stage,reuse,status)){
+pub fn bool write_metrics(usize starts,usize compiles,ref u8[] stage,bool reuse,i32 status,Timing timing){
+    let bytes::Buffer encoded=switch(encode_metrics(starts,compiles,stage,reuse,status,timing)){
         case .ok(v):{v}case .err(_):{return false;}
     };
     let ref u8[] data=bytes::view(ref encoded);

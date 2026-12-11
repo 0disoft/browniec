@@ -451,10 +451,30 @@ worker's first row request. If a worker stops before acknowledging compilation,
 the count can understate the compilations it started. The row and summary records
 on standard output stay the same.
 
+For phase timings in v0.61.0, replace `--batch-metrics` with
+`--batch-timings` and include `--isolated --reuse-worker --report-json-v2`.
+The single stderr record uses `browniec.test-project-batch-timings/v1`.
+It includes the same counts and failure stage plus these parent clock
+durations in 100 ns ticks.
+
+| Field | Interval |
+| --- | --- |
+| `start_pack_ticks` | Encode the project start request |
+| `startup_compile_ticks` | Invoke the broker through the first request for a row, including worker startup and compilation |
+| `input_pack_ticks` | Sum of successful input reads and reply packing, including stdin waits |
+| `row_roundtrip_ticks` | Sum from a prepared row reply to the next row request, including IPC, execution and any host callbacks |
+
+Only finished intervals contribute. A failed compile can leave the startup
+interval at zero. The fields exclude parent result checks and reporting,
+so their sum is not total elapsed time. The ordinary metrics schema stays
+unchanged.
+
 To compare 1, 16, and 64 rows with local p50 and p95 timings, use
 `tools/bench-cli-workflows.py --isolated-project-batches` with the locally built
 executable. Use `--windows-rss` for the parent process peak working set on
-Windows or `--linux-rss` with GNU time on Linux.
+Windows or `--linux-rss` with GNU time on Linux. Use `--reuse-only` to
+skip per-row worker launches, `--batch-input-bytes N` to vary input from
+2 to 4,096 bytes and `--batch-timings` for phase summaries in nanoseconds.
 
 ## Execution rules
 

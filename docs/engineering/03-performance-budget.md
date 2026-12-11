@@ -781,3 +781,53 @@ a successful empty return retained 72 bytes, cancellation and divide-by-zero
 retained zero extra bytes, and stepping made zero SDK heap requests. Engine
 teardown left zero tracked bytes. The seven pending-memory arithmetic tests
 passed in a focused native workspace. Windows and optimized SDK runs are pending.
+
+## Reused project row input on Ubuntu
+
+On 2026-12-12, Ubuntu 26.04.1 LTS AMD64 development builds processed
+64 rows of 4,096 bytes each. The configured rule emits the first two
+bytes and returns 77. The benchmark checks every row, output comparison,
+summary, worker start and compile count. Each batch used one worker and
+one observed compile. The worker still creates and destroys an Instance
+for each row.
+
+The parent now copies from the bounded file or stdin owner directly to
+the broker reply. This removes one intermediate input snapshot per
+nonempty row and a cumulative 256 KiB of redundant payload copies per
+64-row batch. That count describes copy volume, not peak RSS.
+
+| Parent observation, ms per batch | Before p50 / p95 | v0.61.0 p50 / p95 |
+| --- | ---: | ---: |
+| End to end, ordinary metrics | 110.504 / 142.606 | 100.670 / 132.444 |
+| Start request packing | 0.015 / 0.022 | 0.016 / 0.022 |
+| Worker startup through compile acknowledgement | 3.133 / 3.794 | 3.422 / 4.065 |
+| Row input reads and packing | 2.212 / 2.920 | 0.825 / 1.160 |
+| Row round trips including execution | 94.100 / 122.604 | 91.840 / 115.450 |
+
+Each comparison used 30 paired launches with alternating order through
+`measure_project_batches`. The first row compares v0.60.0 with v0.61.0.
+The remaining rows compare a timing-enabled build before the copy change
+with v0.61.0 using the same instrumentation. The worker round trip remains
+the largest cost. Scheduling and process startup vary, so the end-to-end
+difference cannot be attributed entirely to copying. These measurements
+do not establish throughput for smaller inputs, release builds or Windows.
+
+Reproduce each workload with the following commands. For phase summaries,
+add `--batch-timings` on timing-enabled builds.
+
+```sh
+build/toolchain/fairyc build
+python3 -B tools/bench-cli-workflows.py --exe build/browniec --isolated-project-batches --reuse-only --batch-rows 64 --batch-input-bytes 4096 --samples 30
+python3 -B tools/verify-test-project-report.py build/browniec --batch-metrics
+```
+
+CLI SHA-256 identities in comparison order
+
+- v0.60.0 at `f6eaecde` – `1375be16fac328746016e985c112c4cf2db74f1275db4a647ed49256068dffad`
+- Instrumented before optimization – `55f3b48be6e80b87bd4dca65a56a8f876e612436e4c319e9a7a27c6e1105497e`
+- v0.61.0 – `27cf28db24eae0f1efdce6d842b8c8cc4a139e6a020c4e3eaf88a8129b683438`
+
+The focused report verifier passed file, stdin, empty input, oversize
+rejection, replay, fail-fast, cancellation and deadline cases. A separate
+native copy probe checked null, empty, full, oversize and short-capacity
+boundaries. No full suite or Windows isolation run was performed.

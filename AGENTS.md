@@ -1,5 +1,5 @@
-- Latest runtime checkpoint (2026-12-12): [Pending publication slot](docs/engineering/03-performance-budget.md#pending-publication-slot-on-ubuntu)
-  saves 504 accounted bytes per stepped Instance on the Ubuntu empty and call-loop workloads.
+- Latest runtime checkpoint (2026-12-12): [Reused project row input](docs/engineering/03-performance-budget.md#reused-project-row-input-on-ubuntu)
+  removes one parent input snapshot per nonempty row in reused isolated batches.
 
 # Brownie C agent guidance
 

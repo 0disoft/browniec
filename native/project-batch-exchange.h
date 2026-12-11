@@ -1,6 +1,18 @@
 #ifndef BC_PROJECT_BATCH_EXCHANGE_H
 #define BC_PROJECT_BATCH_EXCHANGE_H
 
+#include <string.h>
+
+/* The input owner lives through this synchronous copy. The broker owns
+   a distinct response buffer. Byte zero is the input-presence tag. */
+size_t bc_project_batch_input(const uint8_t *data, size_t length, uint8_t *reply, size_t capacity) {
+    if (!reply || capacity != 1 + BC_PROJECT_BATCH_INPUT_MAX || length >= capacity ||
+        (length && !data)) return 0;
+    reply[0] = 2;
+    if (length) memcpy(reply + 1, data, length);
+    return 1 + length;
+}
+
 /* Caller-owned state stays pinned for this synchronous broker invocation. */
 typedef struct project_batch_exchange {
     void *state, *active;

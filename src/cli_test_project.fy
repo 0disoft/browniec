@@ -18,6 +18,7 @@ import lexer as lexer;
 import project_manifest as manifest;
 import render as render;
 import runtime_engine as engine;
+import runtime_clock as clock;
 import runtime_input as input;
 import runtime_policy as policies;
 import runtime_policy_json as json;
@@ -35,6 +36,7 @@ import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
+unsafe extern C fn usize bc_project_batch_input(ptr u8 data,usize length,ptr mut u8 reply,usize capacity);
 unsafe extern C fn u32 bc_project_batch_invoke(ptr u8 request,usize length,ptr u8 configuration,
     ptr u8 bounds,usize bound_count,u32 output,usize output_limit,usize rows,ptr mut void state,
     ptr mut void active,ptr void cases,ptr void run,ptr void binding,ptr void fallback,ptr void snapshot,
@@ -51,15 +53,22 @@ const u8 stage_run=6;
 const u8 stage_result=7;
 const u8 stage_output=8;
 
-struct BatchStats { usize starts; usize compiles; u8 stage; }
+struct BatchStats { usize starts; usize compiles; u8 stage; reports::Timing timing; }
 
-fn BatchStats batch_stats(){return BatchStats{.starts=0,.compiles=0,.stage=stage_cases};}
+fn BatchStats batch_stats(bool timed){
+    return BatchStats{.starts=0,.compiles=0,.stage=stage_cases,
+        .timing=reports::Timing{.enabled=timed,.pack=0,.ready=0,.input=0,.rows=0}};
+}
+fn usize elapsed(usize start){
+    let usize end=clock::now();
+    return if(end>=start){end-start}else{0};
+}
 
-struct Options { usize policy; usize run; usize catalog_file; usize replies_file; bool v2; bool isolated; bool reuse; bool metrics; u8 report; }
+struct Options { usize policy; usize run; usize catalog_file; usize replies_file; bool v2; bool isolated; bool reuse; bool metrics; bool timed; u8 report; }
 
 fn Result<Options,usize> options(usize argc){
     if(argc<8 || argc>17){return .err(0);}
-    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0,.v2=false,.isolated=false,.reuse=false,.metrics=false,.report=0};
+    var Options selected=Options{.policy=0,.run=0,.catalog_file=0,.replies_file=0,.v2=false,.isolated=false,.reuse=false,.metrics=false,.timed=false,.report=0};
     var usize at=4;
     while(at<argc){
         var u8[24] arg=[0;24];
@@ -73,6 +82,9 @@ fn Result<Options,usize> options(usize argc){
         }
         if(!selected.reuse && lexer::equal(flag,b"--reuse-worker")){
             selected.reuse=true;at+=1;continue;
+        }
+        if(!selected.metrics && lexer::equal(flag,b"--batch-timings")){
+            selected.metrics=true;selected.timed=true;at+=1;continue;
         }
         if(!selected.metrics && lexer::equal(flag,b"--batch-metrics")){
             selected.metrics=true;at+=1;continue;
@@ -94,7 +106,7 @@ fn Result<Options,usize> options(usize argc){
     if(selected.policy==0 || selected.run==0 || (selected.replies_file!=0 && selected.catalog_file==0) ||
        (!selected.v2 && selected.catalog_file!=0 && selected.replies_file==0) ||
        ((selected.report==1 || selected.reuse || selected.metrics) && !selected.isolated) ||
-       (selected.metrics && selected.report!=2)){return .err(0);}
+       (selected.timed && !selected.reuse) || (selected.metrics && selected.report!=2)){return .err(0);}
     return .ok(selected);
 }
 
@@ -117,7 +129,7 @@ fn i32 case_failure(usize row,errors::Error e){
 pub fn i32 cli(usize argc){
     let errors::Error usage=errors::absent(10,0);
     let Options flags=switch(options(argc)){case .ok(v):{v}case .err(_):{return failure(usage);}};
-    var BatchStats stats=batch_stats();
+    var BatchStats stats=batch_stats(flags.timed);
     let i32 status=execute(flags,ref mut stats);
     if(flags.metrics){
         let u8 code=stats.stage;
@@ -125,7 +137,7 @@ pub fn i32 cli(usize argc){
             else if(code==stage_fixture){b"fixture"}else if(code==stage_input){b"input"}
             else if(code==stage_worker){b"worker"}else if(code==stage_compile){b"compile"}
             else if(code==stage_run){b"run"}else if(code==stage_output){b"output"}else{b"result"};
-        if(!reports::write_metrics(stats.starts,stats.compiles,stage,flags.reuse,status)){return 7;}
+        if(!reports::write_metrics(stats.starts,stats.compiles,stage,flags.reuse,status,stats.timing)){return 7;}
     }
     return status;
 }
@@ -405,6 +417,7 @@ struct BatchProgress {
     reports::Mode report; broker::Selection selected; u32[8] digest;
     u8[32] bounds; usize bound_count; usize data_bytes;
     usize row; bool hosted; bool compiled; bool stopped; i32 code; u8 stage;
+    bool timed; usize sent; usize ready; usize input_ticks; usize row_ticks;
 }
 
 @effects(console,filesystem)
@@ -428,6 +441,11 @@ fn usize batch_exchange(ref mut BatchProgress step,ref mut vec::Vec<replies::Rep
     }
     let usize data_bytes=step.data_bytes;
     let ref u8[] data=if(data_bytes==0){b""}else{unsafe{byte_slice::from_raw_parts(ref data_bytes,case_data,data_bytes)}};
+    // Measure in the parent. Host callbacks fall inside their row's round trip.
+    if(step.timed){
+        if(step.compiled){step.row_ticks+=elapsed(step.sent);}
+        else{step.ready=elapsed(step.sent);}
+    }
     if(!step.compiled){
         if(length!=4){return 0;}
         step.compiled=true;
@@ -472,22 +490,35 @@ fn usize batch_exchange(ref mut BatchProgress step,ref mut vec::Vec<replies::Rep
         step.code=report_error(step.report,row,"input",errors::absent(10,0));
         return stop_batch(step,reply);
     }
+    let usize started=if(step.timed){clock::now()}else{0};
     let usize limit=step.selected.input_limit;
-    let input::Snapshot payload=switch(read_payload(data,item,if(limit<wire::batch_payload_limit()){limit}else{wire::batch_payload_limit()},
-        step.selected.input_deadline_ms)){
+    let usize size=switch(pack_input(data,item,if(limit<wire::batch_payload_limit()){limit}else{wire::batch_payload_limit()},
+        step.selected.input_deadline_ms,reply)){
         case .ok(v):{v}
         case .err(e):{
             step.code=report_error(step.report,row,"input",e);
             return stop_batch(step,reply);
         }
     };
-    let ref u8[] input_bytes=input::view(ref payload);
-    if(input_bytes.len>=capacity){return 0;}
-    reply[0]=if(has_input(item)){2}else{1};
-    var usize i=0;
-    while(i<input_bytes.len){reply[1+i]=input_bytes[i];i+=1;}
+    if(size==0){return 0;}
     step.row=row;
-    return 1+input_bytes.len;
+    if(step.timed){
+        step.input_ticks+=elapsed(started);
+        step.sent=clock::now();
+    }
+    return size;
+}
+
+// File already owns a bounded snapshot. Only the worker needs an Instance input.
+@effects(filesystem)
+fn Result<usize,errors::Error> pack_input(ref u8[] data,ref cases::Case item,usize limit,usize deadline,ref mut u8[] reply){
+    if(!has_input(item)){reply[0]=1;return .ok(1);}
+    let bool stdin=switch(item.input){case .None:{false}case .File:{false}case .Stdin:{true}};
+    let files::File file=(if(stdin){files::open_stdin(limit,render::input_limit_kind(),deadline)}
+        else{files::open_path(cases::view(data,item.path),limit,render::input_limit_kind())})?;
+    let ref u8[] payload=files::view(ref file);
+    if(payload.len>limit){return .err(errors::absent(render::input_limit_kind(),0));}
+    return .ok(unsafe{bc_project_batch_input(payload as ptr u8,payload.len,reply as ptr mut u8,reply.len)});
 }
 
 fn usize stop_batch(ref mut BatchProgress step,ref mut u8[] reply){
@@ -505,17 +536,20 @@ fn i32 reused_rows(reports::Mode report,broker::Selection selected,ref u8[] work
     let usize count=vec::len<cases::Case>(rows);
     let usize bound_count=2*sources::count(snapshot);
     var u8[32] bounds=[0;32];
+    let usize packing=if(stats.timing.enabled){clock::now()}else{0};
     let bytes::Buffer frame=switch(wire::pack_reused_start(raw,project,snapshot,selected.fuel,policy,run_bytes,imports,
         ref mut bounds[..bound_count])){
         case .ok(v):{v}case .err(_):{return report_error(report,0,"prepare",errors::absent(15,0));}
     };
+    let usize packed=if(stats.timing.enabled){elapsed(packing)}else{0};
     let usize capacity=wire::reply_capacity(selected.output,wire::batch_payload_limit());
     var bytes::Buffer result=bytes::empty();
     if(!bytes::resize_zeroed(ref mut result,capacity).is_ok){
         return report_error(report,0,"prepare",errors::absent(15,0));
     }
     var BatchProgress step=BatchProgress{.report=report,.selected=selected,.digest=digest,.bounds=bounds,
-        .bound_count=bound_count,.data_bytes=data.len,.row=0,.hosted=imports.len!=0,.compiled=false,.stopped=false,.code=0,.stage=stage_worker};
+        .bound_count=bound_count,.data_bytes=data.len,.row=0,.hosted=imports.len!=0,.compiled=false,.stopped=false,.code=0,.stage=stage_worker,
+        .timed=stats.timing.enabled,.sent=0,.ready=0,.input_ticks=0,.row_ticks=0};
     var vec::Vec<replies::Replies> active=vec::empty<replies::Replies>();
     var usize written=0;
     var usize starts=0;
@@ -526,11 +560,13 @@ fn i32 reused_rows(reports::Mode report,broker::Selection selected,ref u8[] work
     let ref catalog::Catalog selected_catalog=switch(binding){case .some(v):{v}case .none:{ref empty_catalog}};
     let ref replies::Replies selected_replies=switch(fallback){case .some(v):{v}case .none:{ref empty_replies}};
     let ref u8[] request=bytes::view(ref frame);
+    if(step.timed){step.sent=clock::now();}
     let u32 status=unsafe{bc_project_batch_invoke(request as ptr u8,request.len,worker as ptr u8,
         ref bounds[..bound_count] as ptr u8,bound_count,if(selected.output){1}else{0},selected.output_limit,count,
         ref mut step as ptr mut void,ref mut active as ptr mut void,rows as ptr void,run as ptr void,
         selected_catalog as ptr void,selected_replies as ptr void,snapshot as ptr void,data as ptr u8,
         bytes::view_mut(ref mut result) as ptr mut u8,capacity,ref mut written as ptr mut usize,ref mut starts as ptr mut usize)};
+    stats.timing=reports::Timing{.enabled=step.timed,.pack=packed,.ready=step.ready,.input=step.input_ticks,.rows=step.row_ticks};
     stats.stage=step.stage;
     if(step.compiled){stats.compiles+=1;}
     stats.starts+=starts;
