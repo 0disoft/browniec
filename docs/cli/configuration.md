@@ -41,16 +41,27 @@ verifies a trusted local single-file program with a `Buffer` return.
 with `--input FILE` or `--stdin`. The check flag `--entry-input` validates
 the borrowed-input signature without reading input.
 
+Since v0.59.0, replace `SOURCE` with `--project FILE` for a trusted local
+manifest with an empty `requires` list. Its named public entry must have
+the signature `pub fn Buffer encode(ref u8[] payload)`, with the function
+name chosen by the manifest. Project checks infer the input requirement.
+Runs require `--input FILE` or `--stdin`, even for an empty payload.
+The project may contain up to four files totaling 4,096 source bytes.
+Compilation charges module binding and verification to the same budget
+before reading the payload.
+
 `LIMIT` is a decimal byte count from 0 to 65,536. Source is limited to
 4,096 bytes, input and each guest Buffer to 65,536 bytes, and accounted value
 storage to 1 MiB per invocation. The tagged VM includes the publication copy
 in quota and Fuel checks. Use `--fuel 16000000` for the packet example.
-The selector rejects project, interactive, isolated, policy and host options
+The selector rejects expanded project profiles, interactive, isolated, policy and host options
 before opening the source. [Result format](output-and-exit-codes.md#bounded-buffer-results)
 
 ```sh
 browniec check examples/packet-frame.brc --buffer-output 65536 --entry-input --json
 browniec run examples/packet-frame.brc --buffer-output 65536 --stdin --fuel 16000000 --json
+browniec check --project examples/projects/packet-frame/project.json --buffer-output 0 --json-v2
+printf abc | browniec run --project examples/projects/packet-frame/project.json --buffer-output 7 --stdin --fuel 16000000 --json-v2
 ```
 
 Starting with v0.57.0, both commands accept `--compile-fuel N` with

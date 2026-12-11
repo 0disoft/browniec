@@ -135,8 +135,10 @@ pub fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bo
     if(manifest::requirements(ref project)!=0){return .err(errors::absent(11,0));}
     let usize count=manifest::count(ref project);
     if(count>maximum){return .err(errors::project_sources_limit(maximum,count));}
+    // Smaller profiles enforce the manifest count above, then use the standard loader bank.
+    let usize bank=if(maximum<loader::maximum_sources()){loader::maximum_sources()}else{maximum};
     let sources::Snapshot snapshot=switch(if(wide){loader::load_trusted(ref project,ref mut root,0)}
-        else{loader::load_from_with_files(ref project,ref mut root,sources::source_limit(),0,maximum)}){
+        else{loader::load_from_with_files(ref project,ref mut root,sources::source_limit(),0,bank)}){
         case .ok(v):{v}case .err(e):{return .err(errors::absent(acquisition_kind(e),0));}
     };
     return .ok(ProjectInput{.metadata=project,.snapshot=snapshot});

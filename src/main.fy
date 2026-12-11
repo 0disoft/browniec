@@ -310,7 +310,10 @@ fn i32 source_command(usize argc,usize first,bool explain,bool windows){
         case .Source:{execute_source(format,run,fuel,payload,false,false)}
         case .SourceInput:{execute_source(format,run,fuel,payload,true,false)}
         case .LinuxSourceInput:{execute_source(format,run,fuel,payload,true,true)}
-        case .BufferOutput:{buffer_output::execute(format,run,fuel,payload,entry_input,output_limit,compile_fuel)}
+        case .BufferOutput:{
+            if(project){buffer_output::execute_project(format,run,fuel,payload,output_limit,compile_fuel)}
+            else{buffer_output::execute(format,run,fuel,payload,entry_input,output_limit,compile_fuel)}
+        }
     };
 }
 
@@ -328,8 +331,10 @@ fn i32 help(bool windows){
     if(!io::write("browniec check SOURCE [--entry-input] [--json|--json-v2]\nbrowniec check SOURCE --catalog FILE --policy FILE --run FILE [--json|--json-v2]\nbrowniec run SOURCE [--input FILE|--stdin] [--fuel N] [--json|--json-v2]\nbrowniec run SOURCE --catalog FILE --policy FILE --run FILE --host-replies FILE [--json|--json-v2]\n").is_ok){return 7;}
     if(available.buffer_check && !io::write("browniec check SOURCE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.buffer_run && !io::write("browniec run SOURCE --buffer-output LIMIT [--compile-fuel N] [--input FILE|--stdin] [--fuel N] (--json|--json-v2)\n").is_ok){return 7;}
+    if(available.buffer_project_check && !io::write("browniec check --project FILE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json|--json-v2)\n").is_ok){return 7;}
+    if(available.buffer_project_run && !io::write("browniec run --project FILE --buffer-output LIMIT (--input FILE|--stdin) [--compile-fuel N] [--fuel N] (--json|--json-v2)\n").is_ok){return 7;}
     if(available.buffer_check || available.buffer_run){
-        if(!io::write("  --buffer-output LIMIT: trusted single file, 0..").is_ok ||
+        if(!io::write("  --buffer-output LIMIT: trusted local sources, 0..").is_ok ||
            !io::write_usize(buffer_output::byte_limit()).is_ok || !io::write(" bytes\n").is_ok){return 7;}
         if(!io::write("  --compile-fuel N: 0..").is_ok || !io::write_usize(buffer_output::compile_fuel_limit()).is_ok ||
            !io::write(" (separate from --fuel)\n").is_ok){return 7;}

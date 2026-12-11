@@ -66,6 +66,13 @@ def check_cli(info, read=None):
                       "max_compile_working_bytes", "compile_deadline_ms")
             if any(type(buffer.get(key)) is not int or buffer[key] <= 0 for key in limits):
                 raise ValueError("Missing or invalid CLI Buffer compile limits")
+        if tuple(map(int, info["version"].split("."))) >= (0, 59, 0):
+            project = report["capabilities"].get("project_buffer_output")
+            if (not isinstance(project, dict) or project.get("scope") != "trusted-project"
+                    or any(project.get(key) is not True for key in ("check", "run", "input_required"))
+                    or any(type(project.get(key)) is not int or project[key] <= 0
+                           for key in ("max_source_files", "max_source_bytes"))):
+                raise ValueError("Missing or invalid project Buffer output capabilities")
     if read and (commands != source_literal(read, "commands")
                  or report["verified_runtimes"] != verified_runtimes(read, info["target"])):
         raise ValueError("CLI feature report does not match the selected source")

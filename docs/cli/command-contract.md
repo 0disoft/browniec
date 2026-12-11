@@ -50,6 +50,8 @@
 | browniec inspect --project-profiles --json | Report selectable trusted project profiles and their source limits | Windows and Linux AMD64 |
 | browniec check SOURCE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json or --json-v2) | Verify a Buffer entry | Trusted single file, Windows and Linux AMD64 |
 | browniec run SOURCE --buffer-output LIMIT [--compile-fuel N] (--json or --json-v2) | Return bounded bytes as Base64, optionally reading a file or stdin | Trusted single file, Windows and Linux AMD64 |
+| browniec check --project FILE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json or --json-v2) | Verify a public Buffer entry with borrowed byte input | Trusted project, up to four files |
+| browniec run --project FILE --buffer-output LIMIT (--input FILE or --stdin) [--compile-fuel N] [--fuel N] (--json or --json-v2) | Return bounded bytes as Base64 | Trusted project, up to four files |
 | browniec inspect --capabilities --json | Report CLI mode availability, Buffer limits and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec inspect --route -- COMMAND ARGUMENTS | Explain the route or option rejection before acquiring input | Windows and Linux AMD64, JSON |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
@@ -214,9 +216,10 @@ support for `--isolated` and its input modes. `isolation.eval_i32`,
 ordinary single-source route accepts `--input` or `--stdin`. Configured
 project isolation accepts the same explicit input with `--policy` and
 `--run`. See the [Linux worker contract](configuration.md#linux-amd64-input-worker).
-Starting in v0.55.0, the capability object includes the following member.
-Both release reports carry it under `capabilities`, and the CLI archive
-records it under `features.capabilities` in `BUILD-INFO.json`.
+The capability object includes `buffer_output` from v0.55.0 and
+`project_buffer_output` from v0.59.0. Projects share the single-file
+input, output, storage and compile limits. Both release reports carry
+these members under `capabilities`, and the CLI archive records them under `features.capabilities` in `BUILD-INFO.json`.
 
 ```json
 {
@@ -228,6 +231,10 @@ records it under `features.capabilities` in `BUILD-INFO.json`.
     "max_compile_fuel": 100000000, "max_compile_types": 64,
     "max_compile_depth": 128, "max_compile_working_bytes": 67108864,
     "compile_deadline_ms": 2000
+  },
+  "project_buffer_output": {
+    "check": true, "run": true, "scope": "trusted-project",
+    "input_required": true, "max_source_files": 4, "max_source_bytes": 4096
   }
 }
 ```

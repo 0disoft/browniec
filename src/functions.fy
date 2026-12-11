@@ -405,10 +405,15 @@ pub fn Result<Table,errors::Error> scan_values_metered(ref u8[] source,ref mut v
 pub fn Result<Table,errors::Error> scan_buffer_output(ref u8[] source,ref mut value_properties::Catalog catalog,
     bool input,usize deadline,usize depth,ref mut usize fuel){
     let Table table=scan_value_profile(source,catalog,input,true,deadline,depth,fuel)?;
-    let usize at=table.begins[table.entry];
-    let usize result=value_types::type_id(table.return_types[table.entry],catalog,at)?;
-    if(catalog.nodes[result].kind!=4){return .err(errors::make(3,at));}
+    discard verify_buffer_result(ref table,catalog)?;
     return .ok(table);
+}
+pub fn Result<usize,errors::Error> verify_buffer_result(ref Table table,ref value_properties::Catalog catalog){
+    let usize entry=verify_main(table,table.entry)?;
+    let usize at=table.begins[entry];
+    let usize result=value_types::type_id(table.return_types[entry],catalog,at)?;
+    if(catalog.nodes[result].kind!=4){return .err(errors::make(3,at));}
+    return .ok(result);
 }
 fn Result<Table,errors::Error> scan_value_profile(ref u8[] source,ref mut value_properties::Catalog catalog,
     bool input,bool output,usize deadline,usize max_depth,ref mut usize fuel){

@@ -87,7 +87,7 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool replay=r.replay_isolation;
     let bool pure=r.common_isolation || r.wide_isolation;
     if(r.buffer_output){
-        if(r.evaluate || r.project || r.isolated || pure || replay || r.interactive || configuring || host ||
+        if(r.evaluate || (r.project && r.run && !r.input) || r.isolated || pure || replay || r.interactive || configuring || host ||
             r.expanded || r.wide || r.output || r.source_manifest || r.effective_config || render::text_mode(r.format)){
             return .err(.OutputOptions);
         }
@@ -155,7 +155,7 @@ pub fn Result<Route,u8> select(bool windows,ref Request r){
     };
 }
 
-pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; ScalarI64; Isolated16k; }
+pub enum ProjectProfile { Ordinary; Expanded; Trusted16k; ScalarI64; Isolated16k; BufferProject; }
 pub struct SourceLimits { usize files; usize bytes; }
 
 pub fn ProjectProfile project_profile(bool expanded,bool wide){
@@ -166,6 +166,7 @@ pub fn ref u8[] profile_name(ProjectProfile profile){
         case .Ordinary:{return b"ordinary";}
         case .Expanded:{return b"expanded";}
         case .Trusted16k:{return b"trusted-16k";}
+        case .BufferProject:{return b"buffer-project";}
         case .ScalarI64:{return b"scalar-i64";}
         case .Isolated16k:{return b"isolated-16k";}
     };
@@ -174,11 +175,11 @@ pub fn ref u8[] profile_name(ProjectProfile profile){
 pub fn SourceLimits project_limits(ProjectProfile profile){
     let usize files=switch(profile){
         case .Ordinary:{snapshots::file_limit()}case .Expanded:{snapshots::expanded_file_limit()}
-        case .Trusted16k:{snapshots::file_limit()} case .ScalarI64:{4}case .Isolated16k:{snapshots::file_limit()}
+        case .Trusted16k:{snapshots::file_limit()} case .BufferProject:{4}case .ScalarI64:{4}case .Isolated16k:{snapshots::file_limit()}
     };
     let usize bytes=switch(profile){
         case .Ordinary:{snapshots::source_limit()}case .Expanded:{snapshots::source_limit()}
-        case .Trusted16k:{snapshots::wide_limit()} case .ScalarI64:{snapshots::wide_limit()}case .Isolated16k:{snapshots::wide_limit()}
+        case .Trusted16k:{snapshots::wide_limit()} case .BufferProject:{snapshots::source_limit()}case .ScalarI64:{snapshots::wide_limit()}case .Isolated16k:{snapshots::wide_limit()}
     };
     return SourceLimits{.files=files,.bytes=bytes};
 }
@@ -187,6 +188,7 @@ pub fn SourceLimits source_limits(ref Request request){
     return SourceLimits{.files=1,.bytes=snapshots::source_limit()};
 }
 pub fn ProjectProfile requested_project_profile(ref Request request){
+    if(request.project && request.buffer_output){return .BufferProject;}
     return if(request.wide_isolation){.Isolated16k}else{project_profile(request.expanded,request.wide)};
 }
 
@@ -195,7 +197,7 @@ pub struct Capabilities {
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
     bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project; bool isolated_project_replay;
-    bool isolated_project_16k; bool buffer_check; bool buffer_run;
+    bool isolated_project_16k; bool buffer_check; bool buffer_run; bool buffer_project_check; bool buffer_project_run;
 }
 
 pub fn bool interactive_available(bool windows){
@@ -218,6 +220,10 @@ pub fn Capabilities capabilities(bool windows){
     buffer.run=true;
     buffer.input=true;
     let bool buffer_run=select(windows,ref buffer).is_ok;
+    buffer.project=true;
+    let bool project_run=select(windows,ref buffer).is_ok;
+    buffer.run=false;buffer.input=false;
+    let bool project_check=select(windows,ref buffer).is_ok;
     r.isolated=true;
     let bool isolated_source=select(windows,ref r).is_ok;
     r.isolated=false;
@@ -260,6 +266,7 @@ pub fn Capabilities capabilities(bool windows){
     r.isolated=true;
     let bool isolated_adapter=select(windows,ref r).is_ok;
     return Capabilities{.buffer_check=buffer_check,.buffer_run=buffer_run,
+        .buffer_project_check=project_check,.buffer_project_run=project_run,
         .ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
         .configured_project_input=configured_project,.catalog_project_input=catalog_project,
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,

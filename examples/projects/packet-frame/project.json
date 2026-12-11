@@ -1,0 +1,10 @@
+{
+  "schema": "brownie.project/0.3",
+  "name": "packet-frame",
+  "entry": {"module": "app", "function": "encode"},
+  "sources": [
+    {"module": "app", "path": "app.brc"},
+    {"module": "header", "path": "header.brc"}
+  ],
+  "requires": []
+}

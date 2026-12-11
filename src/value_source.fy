@@ -2589,10 +2589,19 @@ pub fn Result<values::Program,errors::Error> compile_project(ref collecting::Pre
 }
 pub fn Result<values::Program,errors::Error> compile_project_observed(ref collecting::Prepared input,ref modules::Index index,
     usize selected,bool has_input,bool allocation_errors,usize deadline,usize depth,usize working,ref mut usize peak,ref mut usize fuel){
+    return compile_project_profile(input,index,selected,has_input,allocation_errors,false,deadline,depth,working,peak,fuel);
+}
+pub fn Result<values::Program,errors::Error> compile_project_profile(ref collecting::Prepared input,ref modules::Index index,
+    usize selected,bool has_input,bool allocation_errors,bool buffer_output,usize deadline,usize depth,usize working,
+    ref mut usize peak,ref mut usize fuel){
     let ref u8[] source=collecting::source(index);
     var values::Program unit=empty_candidate();
     {let records=record_scan::scan_scoped_metered(source,ref input.context,deadline,depth,fuel)?;unit.catalog.records=records.layouts;}
     var signatures::Table table=signature_scan::scan_index_values(source,ref input.context,index,selected,has_input,ref mut unit.catalog,deadline,depth,fuel)?;
+    if(buffer_output){
+        table.buffer_output=true;
+        discard signatures::verify_buffer_result(ref table,ref unit.catalog)?;
+    }
     var branches::Meter meter=branches::meter(deadline,depth,working,*fuel);
     let result=lower_table(ref mut meter,source,ref mut unit,ref mut table,allocation_errors,true);
     *peak=working-meter.low;*fuel=meter.fuel;

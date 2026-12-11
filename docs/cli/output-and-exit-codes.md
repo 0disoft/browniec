@@ -148,7 +148,7 @@ No second success/error document is appended to partially written JSON.
 ## Bounded Buffer results
 
 `--buffer-output LIMIT` selects `brownie.m2-buffer-output/1` in both
-JSON schemas. A successful run has `return_i32: null` and one
+JSON schemas for single files and trusted projects. A successful run has `return_i32: null` and one
 `output_b64` field. An empty successful Buffer has `output_b64: ""`.
 Successful checks and failed runs omit `output_b64`.
 

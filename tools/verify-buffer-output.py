@@ -4,6 +4,7 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import shutil
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -57,6 +58,58 @@ def verify_compile_budget(exe, tiny, packet_source, folder):
         assert rejected["error"]["kind"] == "usage", rejected
 
 
+def verify_project(exe, folder, file, packet, frame):
+    root = folder / "project"
+    shutil.copytree(ROOT / "examples/projects/packet-frame", root)
+    manifest = root / "project.json"
+    project = ["--project", manifest, "--buffer-output", str(len(frame))]
+    run = ["run", *project, *FUEL]
+    check = ["check", *project]
+    route = invoke(exe, ["inspect", "--route", "--", *run, "--stdin"])
+    assert route["route"] == "buffer-output" and route["project_profile"] == "buffer-project", route
+    assert route["limits"] == {"source_files": 4, "total_source_bytes": 4096}, route
+    for fmt in ("--json", "--json-v2"):
+        assert invoke(exe, check, format=fmt)["status"] == "checked"
+        completed(invoke(exe, [*run, "--input", file], format=fmt), frame)
+        completed(invoke(exe, [*run, "--stdin"], data=packet, format=fmt), frame)
+    failed(invoke(exe, [*run, "--input", folder / "missing", "--compile-fuel", "0"], 3), "compile_limit")
+    report = invoke(exe, [*run, "--stdin"], 5, packet + b"x")
+    failed(report, "output_limit")
+    assert report["error"]["location"]["path"] == "app.brc", report
+    for extra in ([], ["--stdin", "--isolated"], ["--stdin", "--project-32"], ["--stdin", "--policy", file]):
+        failed(invoke(exe, [*run, *extra], 2), "usage")
+
+    app = root / "app.brc"
+    original = app.read_text(encoding="utf-8")
+    for body in ("pub fn Buffer encode(){return bytes::empty();}",
+                 "pub fn i32 encode(ref u8[] data){return 0;}",
+                 "fn Buffer encode(ref u8[] data){return bytes::empty();}"):
+        app.write_text("module app; " + body, encoding="utf-8")
+        failed(invoke(exe, check, 3), "type")
+    app.write_text(original, encoding="utf-8")
+    helper = root / "header.brc"
+    good = helper.read_text(encoding="utf-8")
+    helper.write_text(good.replace("return 1", "return unknown"), encoding="utf-8")
+    report = invoke(exe, check, 3)
+    failed(report, "type")
+    assert report["error"]["location"]["path"] == "header.brc", report
+    helper.write_text(good, encoding="utf-8")
+    metadata = json.loads(manifest.read_bytes())
+    metadata["sources"].reverse()
+    for name in ("third", "fourth", "fifth"):
+        metadata["sources"].append({"module": name, "path": name + ".brc"})
+        if name != "fifth":
+            (root / (name + ".brc")).write_text(f"module {name}; pub fn i32 f(){{return 0;}}", encoding="utf-8")
+    manifest.write_text(json.dumps(metadata), encoding="utf-8")
+    report = invoke(exe, check, 3)
+    failed(report, "compile_limit")
+    assert report["error"]["limit"] == {"kind": "project_sources", "maximum": 4, "actual": 5}, report
+    metadata["sources"].pop()
+    manifest.write_text(json.dumps(metadata), encoding="utf-8")
+    completed(invoke(exe, [*run, "--stdin"], data=packet), frame)
+    print("PASS project Buffer output: named entry, imports, diagnostics, limits and input ordering")
+
+
 def verify(exe, folder):
     packet_source = ROOT / "examples/packet-frame.brc"
     packet = b"\x00\xff\x11"
@@ -97,6 +150,8 @@ def verify(exe, folder):
     release = invoke(exe, ["inspect", "--release"])
     if tuple(map(int, release["version"].split("."))) >= (0, 57, 0):
         verify_compile_budget(exe, tiny, packet_source, folder)
+    if tuple(map(int, release["version"].split("."))) >= (0, 59, 0):
+        verify_project(exe, folder, file, packet, frame)
     completed(invoke(exe, ["run", tiny, "--buffer-output", "0", *FUEL]), b"")
     failed(invoke(exe, ["run", tiny, "--buffer-output", "0", "--fuel", "0"], 5), "fuel")
     failed(invoke(exe, ["run", tiny, *FUEL], 3), "type")

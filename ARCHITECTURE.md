@@ -17,9 +17,14 @@ Its explicit Fairy-like syntax is its own safe profile.
 
 The public native frontend/verifier/VM also handles six-scalar arrays, nominal
 scalar/nested records, aggregate parameters/results, shared/exclusive scalar slices
-and whole/ranged/temporary CALL borrows. The trusted single-file
+and whole/ranged/temporary CALL borrows. The trusted
 [Buffer result profile](docs/cli/configuration.md#bounded-buffer-result)
-uses `value_source::compile_buffer_output` and `value_program::retain_buffer_output`.
+uses `value_source::compile_buffer_output_limited` for single files.
+For projects, `cli_project::acquire` captures the anchored sources,
+`project_sources::index_limited` binds the public entry and
+`value_source::compile_project_profile` lowers the indexed functions.
+Both paths use `value_program::retain_buffer_output_metered` for verification
+and retention before reading any payload.
 The VM stages the result and completes cleanup before the CLI publishes bytes.
 Configured project output uses its own policy and grant checks.
 

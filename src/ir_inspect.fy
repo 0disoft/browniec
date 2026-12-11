@@ -246,6 +246,12 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard property(out,b",\"max_compile_depth\":",buffer_output::compile_depth_limit())?;
     discard property(out,b",\"max_compile_working_bytes\":",buffer_output::compile_working_limit())?;
     discard property(out,b",\"compile_deadline_ms\":",buffer_output::compile_deadline_ms())?;
+    let routes::SourceLimits project_buffer=routes::project_limits(.BufferProject);
+    discard flag(out,b"},\"project_buffer_output\":{\"check\":",supported.buffer_project_check)?;
+    discard flag(out,b",\"run\":",supported.buffer_project_run)?;
+    discard append(out,b",\"scope\":\"trusted-project\",\"input_required\":true")?;
+    discard property(out,b",\"max_source_files\":",project_buffer.files)?;
+    discard property(out,b",\"max_source_bytes\":",project_buffer.bytes)?;
     discard flag(out,b"},\"host\":{\"replies\":",supported.replies)?;
     discard flag(out,b",\"process_adapter\":",supported.adapter)?;
     discard flag(out,b"},\"isolation\":{\"available\":",supported.isolation)?;
