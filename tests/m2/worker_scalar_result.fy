@@ -111,3 +111,27 @@ fn void project_output_requires_an_authorized_successful_frame(){
     };
     assert(project::parse_frame(bytes::view(ref empty),true,lengths,true,0).is_ok);
 }
+
+@test
+fn void buffer_worker_accepts_only_bounded_profile_ten_completions(){
+    let ref u8[] lengths=b"\x09\x00";
+    let project::Outcome done=project::Outcome{.value=worker::completed(0),.profile=10,.compile_failure=false,.span=sources::no_source()};
+    let bytes::Buffer frame=switch(project::encode_output(done,b"ab")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    let ref u8[] data=bytes::view(ref frame);
+    assert(project::parse_reply(data,true,lengths,true,2,true).is_ok);
+    assert(!project::parse_reply(data,true,lengths,true,1,true).is_ok);
+    assert(!project::parse_frame(data,true,lengths,true,2).is_ok);
+    assert(!project::parse_reply(data[3..data.len-2],true,lengths,true,2,true).is_ok);
+    let project::Outcome nonzero=project::Outcome{.value=worker::completed(77),.profile=10,.compile_failure=false,.span=sources::no_source()};
+    let bytes::Buffer wrong=switch(project::encode_output(nonzero,b"ab")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(!project::parse_reply(bytes::view(ref wrong),true,lengths,true,2,true).is_ok);
+    let project::Outcome legacy=project::Outcome{.value=worker::completed(0),.profile=8,.compile_failure=false,.span=sources::no_source()};
+    let bytes::Buffer ordinary=switch(project::encode_output(legacy,b"ab")){
+        case .ok(v):{v}case .err(_):{assert(false);return;}
+    };
+    assert(!project::parse_reply(bytes::view(ref ordinary),true,lengths,true,2,true).is_ok);
+}

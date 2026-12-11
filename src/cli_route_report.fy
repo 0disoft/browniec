@@ -20,6 +20,7 @@ fn ref u8[] name(routes::Route route){
     switch(route){
         case .Evaluate:{return b"evaluate";}case .Source:{return b"source";}case .SourceInput:{return b"source-input";}
         case .LinuxSourceInput:{return b"linux-source-worker";}case .Project:{return b"project";}
+        case .LinuxBufferOutput:{return b"linux-buffer-worker";}
         case .BufferOutput:{return b"buffer-output";}
         case .ConfiguredProject:{return b"configured-project";}case .EffectiveConfig:{return b"effective-config";}
         case .LinuxConfiguredProject:{return b"linux-configured-worker";}case .Host:{return b"host";}

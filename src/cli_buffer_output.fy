@@ -5,6 +5,7 @@ import cli_input as files;
 import cli_project_input as binary;
 import cli_project as projects;
 import cli_routes as routes;
+import project_manifest as manifest;
 import project_sources as binding;
 import module_index as modules;
 import module_source_work as source_work;
@@ -78,37 +79,44 @@ pub fn i32 execute_project(render::Format format,bool run,usize fuel,binary::Sel
         case .ok(v):{v}case .err(e):{return failure(format,run,e);}
     };
     let ref sources::Snapshot snapshot=projects::snapshot(ref project);
-    let sources::Snapshot owned=switch(sources::duplicate(snapshot)){
-        case .ok(v):{v}case .err(_):{return failure(format,run,errors::absent(15,0));}
-    };
-    let usize deadline=switch(compile_deadline()){
-        case .ok(v):{v}case .err(e):{return failure(format,run,e);}
-    };
-    var usize selected=0;
-    let modules::Index index=switch(binding::index_limited(projects::metadata(ref project),owned,false,
-        1024,16,32,compile_depth_limit(),compile_fuel,deadline,ref mut selected)){
+    let programs::Program program=switch(prepare_project(projects::metadata(ref project),snapshot,compile_fuel)){
         case .ok(v):{v}
-        case .err(e):{return render::project_failure(format,run,diagnostics::binding(e),snapshot,e.at,render::buffer_output_profile());}
-    };
-    var usize remaining=modules::compile_fuel(ref index);
-    var source_work::State work=source_work::begin(false);
-    switch(source_work::finish_metered(ref index,ref mut work,deadline,ref mut remaining)){
-        case .ok(_):{}
         case .err(e):{return render::project_failure(format,run,e.code,snapshot,e.at,render::buffer_output_profile());}
-    };
-    let programs::Program program=switch(compile_project(ref work,ref index,selected,deadline,ref mut remaining)){
-        case .ok(v):{v}
-        case .err(e):{return project_failure(format,run,snapshot,e);}
     };
     if(!run){return render::selected_outcome(format,false,false,0,errors::absent(0,0),render::buffer_output_profile());}
     return run_program(format,fuel,selection,limit,ref program,.some(snapshot));
 }
 
-@effects(console)
-fn i32 project_failure(render::Format format,bool run,ref sources::Snapshot snapshot,errors::Error e){
+pub fn Result<programs::Program,diagnostics::Error> prepare_project(ref manifest::Project project,
+    ref sources::Snapshot snapshot,usize compile_fuel){
+    let sources::Snapshot owned=switch(sources::duplicate(snapshot)){
+        case .ok(v):{v}case .err(_):{return .err(diagnostics::absent(errors::absent(15,0)));}
+    };
+    let usize deadline=switch(compile_deadline()){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::absent(e));}
+    };
+    var usize selected=0;
+    let modules::Index index=switch(binding::index_limited(project,owned,false,
+        1024,16,32,compile_depth_limit(),compile_fuel,deadline,ref mut selected)){
+        case .ok(v):{v}
+        case .err(e):{return .err(diagnostics::Error{.code=diagnostics::binding(e),.at=e.at});}
+    };
+    var usize remaining=modules::compile_fuel(ref index);
+    var source_work::State work=source_work::begin(false);
+    switch(source_work::finish_metered(ref index,ref mut work,deadline,ref mut remaining)){
+        case .ok(_):{}
+        case .err(e):{return .err(e);}
+    };
+    return switch(compile_project(ref work,ref index,selected,deadline,ref mut remaining)){
+        case .ok(v):{.ok(v)}
+        case .err(e):{.err(mapped(snapshot,e))}
+    };
+}
+
+pub fn diagnostics::Error mapped(ref sources::Snapshot snapshot,errors::Error e){
     let errors::Error diagnostic=if(e.kind==errors::compile_depth_kind()){errors::make(4,e.offset)}else{e};
     let at=if(diagnostic.location==0){diagnostics::map_unscoped(snapshot,diagnostic).at}else{sources::no_source()};
-    return render::project_failure(format,run,diagnostic,snapshot,at,render::buffer_output_profile());
+    return diagnostics::Error{.code=diagnostic,.at=at};
 }
 
 fn Result<programs::Program,errors::Error> compile_project(ref source_work::State work,ref modules::Index index,
@@ -129,7 +137,7 @@ fn i32 run_program(render::Format format,usize fuel,binary::Selection selection,
     return switch(execute_program(program,input::view(ref payload),fuel,limit)){
         case .ok(out):{render::published_output_profile(format,0,bytes::view(ref out),render::buffer_output_profile())}
         case .err(e):{switch(snapshot){
-            case .some(v):{project_failure(format,true,v,e)}
+            case .some(v):{render::project_failure(format,true,e,v,mapped(v,e).at,render::buffer_output_profile())}
             case .none:{failure(format,true,e)}
         }}
     };
@@ -155,7 +163,7 @@ fn Result<programs::Program,errors::Error> retain(ref values::Program unit,bool 
         case .ok(v):{.ok(v)}case .err(e):{.err(e.code)}
     };
 }
-fn Result<bytes::Buffer,errors::Error> execute_program(ref programs::Program program,ref u8[] input,usize fuel,usize max_output){
+pub fn Result<bytes::Buffer,errors::Error> execute_program(ref programs::Program program,ref u8[] input,usize fuel,usize max_output){
     let growth::Limits limits=growth::Limits{.object=byte_limit(),.instance=storage_limit(),.engine=storage_limit()};
     var invocation::Invocation state=invocation::prepare_buffer(program,input,fuel,limits)?;
     var invocation::BufferReturn work=invocation::buffer_return(max_output);

@@ -54,7 +54,7 @@ before reading the payload.
 4,096 bytes, input and each guest Buffer to 65,536 bytes, and accounted value
 storage to 1 MiB per invocation. The tagged VM includes the publication copy
 in quota and Fuel checks. Use `--fuel 16000000` for the packet example.
-The selector rejects expanded project profiles, interactive, isolated, policy and host options
+The selector rejects expanded project profiles, interactive, policy and host options
 before opening the source. [Result format](output-and-exit-codes.md#bounded-buffer-results)
 
 ```sh
@@ -64,12 +64,26 @@ browniec check --project examples/projects/packet-frame/project.json --buffer-ou
 printf abc | browniec run --project examples/projects/packet-frame/project.json --buffer-output 7 --stdin --fuel 16000000 --json-v2
 ```
 
+On Linux AMD64 since v0.60.0, use `--isolated` with a project run to
+compile, verify and execute the same entry in a restricted worker.
+The parent captures the manifest, sources and bounded input before
+starting the worker. This consumes stdin even if compilation fails.
+Only a validated completion from a successfully exited worker can publish
+output. An unavailable worker fails with exit 4. No local retry occurs.
+The worker has a 256 MiB address space ceiling and a five-second session
+limit. The four-file and byte limits above still apply. This option does
+not extend to Buffer checks, individual source files or host calls.
+
+```sh
+printf abc | browniec run --project examples/projects/packet-frame/project.json --isolated --buffer-output 7 --stdin --fuel 16000000 --json-v2
+```
+
 Starting with v0.57.0, both commands accept `--compile-fuel N` with
 `--buffer-output`. The default and maximum are 100,000,000 units. Zero
 selects an empty budget. A single balance covers source bytes, signature
 scanning, lowering, type counting, verification and Program retention.
 Execution uses its own `--fuel` balance. Compile Fuel exhaustion reports
-`compile_limit` (exit 3) before file or stdin payload acquisition.
+`compile_limit` (exit 3). Local runs compile before reading file or stdin payloads.
 The compiler also applies a depth ceiling of 128, 64 distinct types,
 64 MiB of metered lowering workspace and a 2,000 ms cooperative deadline.
 Workspace exhaustion and expiry report `memory_limit` and `deadline`

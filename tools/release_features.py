@@ -73,6 +73,9 @@ def check_cli(info, read=None):
                     or any(type(project.get(key)) is not int or project[key] <= 0
                            for key in ("max_source_files", "max_source_bytes"))):
                 raise ValueError("Missing or invalid project Buffer output capabilities")
+            if tuple(map(int, info["version"].split("."))) >= (0, 60, 0):
+                if project.get("isolated_run") is not (system == "linux"):
+                    raise ValueError("Invalid isolated Buffer project availability")
     if read and (commands != source_literal(read, "commands")
                  or report["verified_runtimes"] != verified_runtimes(read, info["target"])):
         raise ValueError("CLI feature report does not match the selected source")

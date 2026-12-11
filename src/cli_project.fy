@@ -130,8 +130,14 @@ pub fn i32 execute_configured(render::Format format,bool run,configured::Selecti
 
 pub fn Result<ProjectInput,errors::Error> acquire(ref u8[] path,usize maximum,bool wide){
     var bytes::Buffer data=bytes::empty();
-    var anchored::Root root=open_manifest(path,ref mut data)?;
-    let manifest::Project project=parse_manifest(ref root,bytes::view(ref data))?;
+    return acquire_raw(path,maximum,wide,ref mut data);
+}
+pub fn Result<ProjectInput,errors::Error> acquire_raw(ref u8[] path,usize maximum,bool wide,ref mut bytes::Buffer data){
+    var anchored::Root root=open_manifest(path,data)?;
+    let manifest::Project project=parse_manifest(ref root,bytes::view(data))?;
+    switch(bytes::resize_zeroed(data,anchored::manifest_bytes(ref root))){
+        case .ok(_):{}case .err(_):{return .err(errors::absent(15,0));}
+    };
     if(manifest::requirements(ref project)!=0){return .err(errors::absent(11,0));}
     let usize count=manifest::count(ref project);
     if(count>maximum){return .err(errors::project_sources_limit(maximum,count));}

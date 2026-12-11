@@ -4,7 +4,7 @@ import render as render;
 import source_snapshot as snapshots;
 
 pub enum Route {
-    Evaluate; Source; SourceInput; LinuxSourceInput; BufferOutput;
+    Evaluate; Source; SourceInput; LinuxSourceInput; BufferOutput; LinuxBufferOutput;
     Project; ConfiguredProject; EffectiveConfig; LinuxConfiguredProject;
     Host; Interactive; WindowsSource; WindowsProject; BrokeredProject;
 }
@@ -87,11 +87,11 @@ pub fn Result<Route,Rejection> resolve(bool windows,ref Request r){
     let bool replay=r.replay_isolation;
     let bool pure=r.common_isolation || r.wide_isolation;
     if(r.buffer_output){
-        if(r.evaluate || (r.project && r.run && !r.input) || r.isolated || pure || replay || r.interactive || configuring || host ||
+        if(r.evaluate || (r.project && r.run && !r.input) || (r.isolated && (!r.run || !r.project || windows)) || pure || replay || r.interactive || configuring || host ||
             r.expanded || r.wide || r.output || r.source_manifest || r.effective_config || render::text_mode(r.format)){
             return .err(.OutputOptions);
         }
-        return .ok(.BufferOutput);
+        return .ok(if(r.isolated){.LinuxBufferOutput}else{.BufferOutput});
     }
     if(replay || pure){
         if(!r.run || !r.project || !valid_configuration(r) || r.evaluate ||
@@ -197,7 +197,7 @@ pub struct Capabilities {
     bool catalog_project_input; bool catalog_source_input; bool configured_project_output;
     bool replies; bool adapter; bool source_adapter; bool isolated_project_adapter;
     bool isolation; bool isolated_source_input; bool isolated_project_input; bool common_isolated_project; bool isolated_project_replay;
-    bool isolated_project_16k; bool buffer_check; bool buffer_run; bool buffer_project_check; bool buffer_project_run;
+    bool isolated_project_16k; bool buffer_check; bool buffer_run; bool buffer_project_check; bool buffer_project_run; bool isolated_buffer_run;
 }
 
 pub fn bool interactive_available(bool windows){
@@ -222,7 +222,9 @@ pub fn Capabilities capabilities(bool windows){
     let bool buffer_run=select(windows,ref buffer).is_ok;
     buffer.project=true;
     let bool project_run=select(windows,ref buffer).is_ok;
-    buffer.run=false;buffer.input=false;
+    buffer.isolated=true;
+    let bool isolated_buffer=select(windows,ref buffer).is_ok;
+    buffer.isolated=false;buffer.run=false;buffer.input=false;
     let bool project_check=select(windows,ref buffer).is_ok;
     r.isolated=true;
     let bool isolated_source=select(windows,ref r).is_ok;
@@ -266,7 +268,7 @@ pub fn Capabilities capabilities(bool windows){
     r.isolated=true;
     let bool isolated_adapter=select(windows,ref r).is_ok;
     return Capabilities{.buffer_check=buffer_check,.buffer_run=buffer_run,
-        .buffer_project_check=project_check,.buffer_project_run=project_run,
+        .buffer_project_check=project_check,.buffer_project_run=project_run,.isolated_buffer_run=isolated_buffer,
         .ordinary_source_input=ordinary_source,.ordinary_project_input=ordinary_project,
         .configured_project_input=configured_project,.catalog_project_input=catalog_project,
         .catalog_source_input=catalog_source,.configured_project_output=output,.replies=replies,.adapter=adapter,.source_adapter=source_adapter,

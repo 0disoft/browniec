@@ -252,6 +252,7 @@ fn Result<usize,Error> append_capabilities(ref mut bytes::Buffer out,bool window
     discard append(out,b",\"scope\":\"trusted-project\",\"input_required\":true")?;
     discard property(out,b",\"max_source_files\":",project_buffer.files)?;
     discard property(out,b",\"max_source_bytes\":",project_buffer.bytes)?;
+    discard flag(out,b",\"isolated_run\":",supported.isolated_buffer_run)?;
     discard flag(out,b"},\"host\":{\"replies\":",supported.replies)?;
     discard flag(out,b",\"process_adapter\":",supported.adapter)?;
     discard flag(out,b"},\"isolation\":{\"available\":",supported.isolation)?;

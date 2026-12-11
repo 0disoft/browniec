@@ -23,6 +23,7 @@ pub fn usize request_limit(){return 25+3*65536+catalog::byte_limit()+2*16+4096+i
 fn u8 wide_start(){return 11;}
 fn usize wide_request_limit(){return 21+3*json::byte_limit()+2*sources::file_limit()+sources::wide_limit()+input::hard_limit();}
 // Versioned reuse envelope around the existing configured start frame.
+pub fn u8 buffer_version(){return 12;}
 pub fn u8 batch_version(){return 10;}
 pub fn usize batch_payload_limit(){return 4096;}
 pub fn usize batch_request_limit(){return 4+reply_capacity(true,batch_payload_limit());}
@@ -85,6 +86,23 @@ pub fn Result<bytes::Buffer,Error> pack(ref u8[] raw,ref manifest::Project proje
     ref sources::Snapshot snapshot,bool run,usize fuel,ref u8[] policy,ref u8[] request,ref u8[] imports,bool has_input,ref u8[] payload,ref mut u8[] lengths){
     var bytes::Buffer frame=bytes::empty();
     discard pack_into(raw,project,snapshot,run,fuel,policy,request,imports,has_input,payload,lengths,false,false,ref mut frame)?;
+    return .ok(frame);
+}
+
+// Version 12 wraps an ordinary run followed by an explicit byte input.
+// The ordinary decoder still owns manifest offsets and source lengths.
+pub fn Result<bytes::Buffer,Error> pack_buffer(ref u8[] raw,ref manifest::Project project,
+    ref sources::Snapshot snapshot,usize fuel,usize compile_fuel,usize limit,ref u8[] payload,ref mut u8[] lengths){
+    let bytes::Buffer base=pack(raw,project,snapshot,true,fuel,b"",b"",b"",false,b"",lengths)?;
+    var u8[13] prefix=[0;13];
+    prefix[0]=buffer_version();
+    le::write_le(compile_fuel,ref mut prefix[1..5]);
+    le::write_le(limit,ref mut prefix[5..9]);
+    le::write_le(payload.len,ref mut prefix[9..13]);
+    var bytes::Buffer frame=bytes::empty();
+    if(!bytes::append(ref mut frame,ref prefix).is_ok ||
+       !bytes::append(ref mut frame,bytes::view(ref base)).is_ok ||
+       !bytes::append(ref mut frame,payload).is_ok){return .err(.Allocation);}
     return .ok(frame);
 }
 
@@ -252,11 +270,14 @@ pub fn Result<sources::Snapshot,Error> unpack(ref u8[] files,ref manifest::Proje
 // source index (16 means absent), little-endian span end.
 // The outer output frame uses bit 7.
 pub fn Result<Outcome,Error> parse_result(ref u8[] wire,bool run,ref u8[] lengths,bool allow_output){
+    return parse_metadata(wire,run,lengths,allow_output,false);
+}
+fn Result<Outcome,Error> parse_metadata(ref u8[] wire,bool run,ref u8[] lengths,bool allow_output,bool buffer){
     if(wire.len<=4 || wire.len>result_limit() || wire[0]>=64 || wire[1]>16 ||
        lengths.len==0 || lengths.len>32 || lengths.len%2!=0){return .err(.Shape);}
     let u8 profile=wire[0]&15;
     let bool compile_failure=(wire[0]&16)!=0;
-    if(profile>9 || (profile==9 && allow_output)){return .err(.Shape);}
+    if(if(buffer){wire[0]!=10 || !run || !allow_output}else{profile>9 || (profile==9 && allow_output)}){return .err(.Shape);}
     let usize source=wire[1] as usize;
     let bool located=source!=16;
     if(located && 2*source+2>lengths.len){return .err(.Shape);}
@@ -300,9 +321,13 @@ pub fn Result<bytes::Buffer,Error> encode_result(Outcome outcome,bool run,bool a
 // framing and must be a successful run before a byte tail can be exposed.
 pub fn Result<ResultFrame,Error> parse_frame(ref u8[] wire,bool run,ref u8[] lengths,
     bool allow_output,usize output_limit){
+    return parse_reply(wire,run,lengths,allow_output,output_limit,false);
+}
+pub fn Result<ResultFrame,Error> parse_reply(ref u8[] wire,bool run,ref u8[] lengths,
+    bool allow_output,usize output_limit,bool buffer){
     if(wire.len==0 || output_limit>output::hard_limit()){return .err(.Shape);}
     if(wire[0]!=128){
-        let Outcome result=parse_result(wire,run,lengths,allow_output)?;
+        let Outcome result=parse_metadata(wire,run,lengths,allow_output,buffer)?;
         if(run && allow_output && scalar::is_completed(result.value)){return .err(.Shape);}
         return .ok(ResultFrame{.outcome=result,.has_output=false,.output_start=wire.len,.compile_observed=(wire[0]&48)!=0});
     }
@@ -311,8 +336,8 @@ pub fn Result<ResultFrame,Error> parse_frame(ref u8[] wire,bool run,ref u8[] len
     if(meta>result_limit() || meta>wire.len-3){return .err(.Shape);}
     let usize start=3+meta;
     if(wire.len-start>output_limit){return .err(.Limit);}
-    let Outcome result=parse_result(wire[3..start],true,lengths,allow_output)?;
-    if(!scalar::is_completed(result.value)){return .err(.Shape);}
+    let Outcome result=parse_metadata(wire[3..start],true,lengths,allow_output,buffer)?;
+    if(!scalar::is_completed(result.value) || (buffer && result.value.value!=0)){return .err(.Shape);}
     return .ok(ResultFrame{.outcome=result,.has_output=true,.output_start=start,.compile_observed=(wire[3]&48)!=0});
 }
 

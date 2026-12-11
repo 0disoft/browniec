@@ -4,7 +4,10 @@ import argparse
 import base64
 import json
 from pathlib import Path
+import os
+import signal
 import shutil
+from time import monotonic, sleep
 import subprocess
 from tempfile import TemporaryDirectory
 
@@ -58,7 +61,56 @@ def verify_compile_budget(exe, tiny, packet_source, folder):
         assert rejected["error"]["kind"] == "usage", rejected
 
 
-def verify_project(exe, folder, file, packet, frame):
+def verify_isolated(exe, root, project, file, packet, frame):
+    worker = ["run", *project, "--isolated"]
+    args = [*worker, *FUEL]
+    route = invoke(exe, ["inspect", "--route", "--", *args, "--stdin"])
+    assert route["route"] == "linux-buffer-worker", route
+    completed(invoke(exe, [*args, "--stdin"], data=packet), frame)
+    completed(invoke(exe, [*args, "--input", file], format="--json"), frame)
+    failed(invoke(exe, [*args, "--stdin"], 5, packet + b"x"), "output_limit")
+    failed(invoke(exe, [*args, "--stdin", "--compile-fuel", "0"], 3, packet), "compile_limit")
+    failed(invoke(exe, [*worker, "--fuel", "0", "--stdin"], 5, packet), "fuel")
+    base = ["run", "--project", root / "project.json", "--isolated", "--stdin", *FUEL, "--buffer-output"]
+    large = bytes(range(256)) * 255 + bytes(range(252))
+    completed(invoke(exe, [*base, "65536"], data=large), frame[:4] + large)
+    app = root / "app.brc"
+    original = app.read_bytes()
+    prefix = b"module app; pub fn Buffer encode(ref u8[] x){var Buffer b=bytes::empty();"
+    app.write_bytes(prefix + b"return b;}")
+    completed(invoke(exe, [*base, "0"], data=b""), b"")
+    app.write_bytes(prefix + b"_ = b.push(42); let u8 v=x[5]; _ = b.push(v); return b;}")
+    trap = invoke(exe, [*args, "--stdin"], 5, packet)
+    failed(trap, "bounds")
+    assert trap["error"]["location"]["path"] == "app.brc", trap
+    app.write_bytes(prefix + b"var i32 i=0; while(i<16000000){i=i+1;} return b;}")
+    for cancel in (True, False):
+        with subprocess.Popen([exe, *args, "--input", file, "--json-v2"],
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE) as parent:
+            try:
+                children = Path(f"/proc/{parent.pid}/task/{parent.pid}/children")
+                deadline = monotonic() + 5
+                while not (ids := children.read_text().split()):
+                    assert parent.poll() is None and monotonic() < deadline
+                    sleep(0.001)
+                assert len(ids) == 1
+                child = int(ids[0])
+                if cancel:
+                    parent.send_signal(signal.SIGINT)
+                else:
+                    os.kill(child, signal.SIGKILL)
+                out, err = parent.communicate(timeout=6)
+                assert not err and parent.returncode == (5 if cancel else 4), (out, err)
+                failed(json.loads(out), "cancelled" if cancel else "unavailable")
+                assert not Path(f"/proc/{child}").exists()
+            finally:
+                if parent.poll() is None:
+                    parent.kill()
+    app.write_bytes(original)
+    print("PASS Linux Buffer worker: byte limits, trap, cancellation, worker death and cleanup")
+
+
+def verify_project(exe, folder, file, packet, frame, isolated):
     root = folder / "project"
     shutil.copytree(ROOT / "examples/projects/packet-frame", root)
     manifest = root / "project.json"
@@ -76,7 +128,13 @@ def verify_project(exe, folder, file, packet, frame):
     report = invoke(exe, [*run, "--stdin"], 5, packet + b"x")
     failed(report, "output_limit")
     assert report["error"]["location"]["path"] == "app.brc", report
-    for extra in ([], ["--stdin", "--isolated"], ["--stdin", "--project-32"], ["--stdin", "--policy", file]):
+    if isolated:
+        verify_isolated(exe, root, project, file, packet, frame)
+        failed(invoke(exe, [*check, "--isolated"], 2), "usage")
+        failed(invoke(exe, [*run, "--stdin", "--isolated", "--policy", file], 2), "usage")
+    else:
+        failed(invoke(exe, [*run, "--stdin", "--isolated"], 2), "usage")
+    for extra in ([], ["--stdin", "--project-32"], ["--stdin", "--policy", file]):
         failed(invoke(exe, [*run, *extra], 2), "usage")
 
     app = root / "app.brc"
@@ -93,6 +151,10 @@ def verify_project(exe, folder, file, packet, frame):
     report = invoke(exe, check, 3)
     failed(report, "type")
     assert report["error"]["location"]["path"] == "header.brc", report
+    if isolated:
+        report = invoke(exe, [*run, "--isolated", "--stdin"], 3, packet)
+        failed(report, "type")
+        assert report["error"]["location"]["path"] == "header.brc", report
     helper.write_text(good, encoding="utf-8")
     metadata = json.loads(manifest.read_bytes())
     metadata["sources"].reverse()
@@ -151,7 +213,9 @@ def verify(exe, folder):
     if tuple(map(int, release["version"].split("."))) >= (0, 57, 0):
         verify_compile_budget(exe, tiny, packet_source, folder)
     if tuple(map(int, release["version"].split("."))) >= (0, 59, 0):
-        verify_project(exe, folder, file, packet, frame)
+        isolated = (tuple(map(int, release["version"].split("."))) >= (0, 60, 0)
+                    and release["capabilities"]["platform"] == "linux")
+        verify_project(exe, folder, file, packet, frame, isolated)
     completed(invoke(exe, ["run", tiny, "--buffer-output", "0", *FUEL]), b"")
     failed(invoke(exe, ["run", tiny, "--buffer-output", "0", "--fuel", "0"], 5), "fuel")
     failed(invoke(exe, ["run", tiny, *FUEL], 3), "type")

@@ -5,6 +5,8 @@ import cli_local_file as files;
 import cli_host_process as child;
 import host_process_adapter as procs;
 import cli_project as cli;
+import cli_buffer_output as buffers;
+import cli_routes as routes;
 import cli_project_input as binary;
 import cli_configured_project as configured;
 import cli_run_configuration as configuration;
@@ -29,6 +31,8 @@ import std::bytes as bytes;
 import std::process as process;
 import std::vec as vec;
 
+unsafe extern C fn u32 bc_cli_enable_cancel();
+unsafe extern C fn u32 bc_cli_cancel_requested();
 unsafe extern C fn u32 bc_project_broker_invoke(ptr u8 request,usize request_length,u32 run,
     ptr u8 lengths,usize lengths_count,ptr u8 configuration,usize config_size,
     u32 output,usize output_limit,ptr u8 host_limits,ptr void imports,ptr void host_run,ptr void responses,
@@ -391,7 +395,51 @@ pub fn Result<Reply,errors::Error> invoke_case(ref mut bytes::Buffer frame,ref m
         case .err(e):{return .err(pack_failure(e));}
     };
     return invoke_packed(bytes::view(frame),wire::batch_lengths(batch),selected,worker,
-        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0,unsafe{starts as ptr mut usize});
+        if(imports.len==0){.none}else{.some(run)},binding,responses,null,0,unsafe{starts as ptr mut usize},false);
+}
+
+@effects(console,filesystem)
+pub fn i32 execute_buffer(render::Format format,usize fuel,binary::Selection selection,usize limit,usize compile_fuel){
+    let u8 profile=render::buffer_output_profile();
+    var u8[3072] path=[0;3072];
+    let usize size=switch(process::arg(3,ref mut path)){
+        case .ok(v):{v}case .err(_):{return render::selected_outcome(format,true,true,0,errors::absent(10,0),profile);}
+    };
+    let routes::SourceLimits bounds=routes::project_limits(.BufferProject);
+    var bytes::Buffer raw=bytes::empty();
+    let cli::ProjectInput project=switch(cli::acquire_raw(ref path[..size],bounds.files,false,ref mut raw)){
+        case .ok(v):{v}case .err(e):{return render::selected_outcome(format,true,true,0,e,profile);}
+    };
+    let Selection selected=Selection{.format=format,.run=true,.wide=false,.fuel=fuel,
+        .source_bytes=bounds.bytes,.modules=bounds.files,.input=selection,.input_limit=buffers::byte_limit(),
+        .input_deadline_ms=30000,.output=true,.output_limit=limit,.output_file=0,.output_text=false};
+    let Reply reply=switch(invoke_buffer(bytes::view(ref raw),ref project,selected,compile_fuel)){
+        case .ok(v):{v}case .err(e):{return render::selected_outcome(format,true,true,0,e,profile);}
+    };
+    let wire::Outcome result=outcome(ref reply);
+    if(!reply.has_output){
+        return render::project_failure(format,true,result.value.error,cli::snapshot(ref project),result.span,profile);
+    }
+    if(unsafe{bc_cli_cancel_requested()}!=0){
+        return render::selected_outcome(format,true,true,0,errors::absent(errors::cancelled_kind(),0),profile);
+    }
+    return render::published_output_profile(format,0,output(ref reply),profile);
+}
+
+@effects(filesystem)
+fn Result<Reply,errors::Error> invoke_buffer(ref u8[] raw,ref cli::ProjectInput project,Selection selected,usize compile_fuel){
+    if(unsafe{bc_cli_enable_cancel()}==0){return .err(errors::absent(5,0));}
+    let input::Snapshot payload=binary::read_with_limit(selected.input,selected.input_limit,selected.input_deadline_ms)?;
+    let ref sources::Snapshot snapshot=cli::snapshot(project);
+    var u8[8] lengths=[0;8];
+    let usize count=2*sources::count(snapshot);
+    let bytes::Buffer frame=switch(wire::pack_buffer(raw,cli::metadata(project),snapshot,selected.fuel,
+        compile_fuel,selected.output_limit,input::view(ref payload),ref mut lengths[..count])){
+        case .ok(v):{v}case .err(e):{return .err(pack_failure(e));}
+    };
+    let u8[28] worker=worker_configuration(limits::WorkerLimits{.memory_bytes=268435456,.user_cpu_time_ms=5000,
+        .max_processes=1,.transport_bytes=262144,.startup_ms=1000,.io_idle_ms=5000,.shutdown_grace_ms=500,.session_ms=5000});
+    return invoke_packed(bytes::view(ref frame),ref lengths[..count],selected,ref worker,.none,.none,.none,null,0,null,true);
 }
 
 fn errors::Error pack_failure(wire::Error error){
@@ -413,12 +461,12 @@ fn Result<Reply,errors::Error> invoke_worker(ref u8[] manifest_bytes,ref manifes
         case .err(e):{return .err(pack_failure(e));}
     };
     return invoke_packed(bytes::view(ref request),ref limits[..limit_bytes],
-        selected,worker,host_run,binding,responses,bindings,route_slots,null);
+        selected,worker,host_run,binding,responses,bindings,route_slots,null,false);
 }
 
 fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Selection selected,ref u8[] worker,
     Option<ref runs::RunConfig> host_run,Option<ref catalog::Catalog> binding,Option<ref replies::Replies> responses,
-    ptr void bindings,usize route_slots,ptr mut usize starts){
+    ptr void bindings,usize route_slots,ptr mut usize starts,bool buffer){
     let bool run=selected.run;
     let bool output=run && selected.output;
     let usize capacity=wire::reply_capacity(output,selected.output_limit);
@@ -464,7 +512,7 @@ fn Result<Reply,errors::Error> invoke_packed(ref u8[] input,ref u8[] bounds,Sele
         let u8 kind=if(status==2){errors::deadline_kind()}else if(status==3){errors::cancelled_kind()}else{11};
         return .err(errors::absent(kind,0));
     }
-    let wire::ResultFrame frame=switch(wire::parse_frame(bytes::view(ref reply)[..length],run,bounds,output,selected.output_limit)){
+    let wire::ResultFrame frame=switch(wire::parse_reply(bytes::view(ref reply)[..length],run,bounds,output,selected.output_limit,buffer)){
         case .ok(v):{v}case .err(_):{return .err(errors::absent(11,0));}
     };
     if(!bytes::resize_zeroed(ref mut reply,length).is_ok){return .err(errors::absent(15,0));}

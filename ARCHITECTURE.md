@@ -24,7 +24,13 @@ For projects, `cli_project::acquire` captures the anchored sources,
 `project_sources::index_limited` binds the public entry and
 `value_source::compile_project_profile` lowers the indexed functions.
 Both paths use `value_program::retain_buffer_output_metered` for verification
-and retention before reading any payload.
+and retention. Local runs compile before reading the payload.
+Linux isolated project runs capture the input in the parent. The version 12
+worker request wraps an ordinary project run with compile Fuel, output
+limit and payload length. The worker validates the request and stages
+the result. The parent checks the worker exit, source spans, Buffer
+profile, completion status, zero scalar placeholder and output length
+before publication.
 The VM stages the result and completes cleanup before the CLI publishes bytes.
 Configured project output uses its own policy and grant checks.
 

@@ -52,6 +52,7 @@
 | browniec run SOURCE --buffer-output LIMIT [--compile-fuel N] (--json or --json-v2) | Return bounded bytes as Base64, optionally reading a file or stdin | Trusted single file, Windows and Linux AMD64 |
 | browniec check --project FILE --buffer-output LIMIT [--compile-fuel N] [--entry-input] (--json or --json-v2) | Verify a public Buffer entry with borrowed byte input | Trusted project, up to four files |
 | browniec run --project FILE --buffer-output LIMIT (--input FILE or --stdin) [--compile-fuel N] [--fuel N] (--json or --json-v2) | Return bounded bytes as Base64 | Trusted project, up to four files |
+| browniec run --project FILE --isolated --buffer-output LIMIT (--input FILE or --stdin) [--compile-fuel N] [--fuel N] (--json or --json-v2) | Compile and run a Buffer entry in a restricted worker | Linux AMD64, up to four files, empty requirements |
 | browniec inspect --capabilities --json | Report CLI mode availability, Buffer limits and ordinary project ceilings | Windows and Linux AMD64 |
 | browniec inspect --route -- COMMAND ARGUMENTS | Explain the route or option rejection before acquiring input | Windows and Linux AMD64, JSON |
 | browniec worker | Broker-only restricted IPC endpoint | Windows, scalar protocol, no arguments |
@@ -234,10 +235,16 @@ these members under `capabilities`, and the CLI archive records them under `feat
   },
   "project_buffer_output": {
     "check": true, "run": true, "scope": "trusted-project",
-    "input_required": true, "max_source_files": 4, "max_source_bytes": 4096
+    "input_required": true, "max_source_files": 4, "max_source_bytes": 4096,
+    "isolated_run": true
   }
 }
 ```
+
+The example shows Linux AMD64. From v0.60.0, check
+`project_buffer_output.isolated_run` separately from local support.
+It is false on Windows. A successful isolated route probe returns
+`linux-buffer-worker`. The probe does not start the worker.
 
 The five compile limits were added in v0.57.0. Check for `max_compile_fuel`
 before passing `--compile-fuel`. Read the flag for the requested command. An absent member means support

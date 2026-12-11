@@ -2106,7 +2106,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
         'output': {'configured_project_file': True, 'grant_required': True},
         'project_buffer_output': {
             'check': True, 'run': True, 'scope': 'trusted-project', 'input_required': True,
-            'max_source_files': 4, 'max_source_bytes': 4096,
+            'max_source_files': 4, 'max_source_bytes': 4096, 'isolated_run': not windows,
         },
         'buffer_output': {
             'check': True, 'run': True, 'scope': 'trusted-single-file', 'option': '--buffer-output',
@@ -2175,6 +2175,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     assert b'browniec inspect --release --json\n' in help_text.stdout, help_text
     assert b'browniec inspect --release --json-v2\n' in help_text.stdout, help_text
     buffer = json.loads(report.stdout)['buffer_output']
+    assert (b'run --project FILE --isolated --buffer-output LIMIT' in help_text.stdout) == (not windows)
     maximum = buffer['max_output_bytes']
     assert f"--compile-fuel N: 0..{buffer['max_compile_fuel']}".encode() in help_text.stdout
     assert f'--buffer-output LIMIT: trusted local sources, 0..{maximum} bytes'.encode() in help_text.stdout

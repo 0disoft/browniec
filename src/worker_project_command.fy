@@ -1,6 +1,9 @@
 module worker_project_command;
 
 import errors as errors;
+import cli_buffer_output as buffers;
+import cli_routes as routes;
+import render as render;
 import module_program as programs;
 import module_entry as entries;
 import module_index as modules;
@@ -38,6 +41,9 @@ pub fn i32 execute(){
     if(!bytes::resize_zeroed(ref mut request,length).is_ok ||
        unsafe{bc_project_worker_read(bytes::view_mut(ref mut request) as ptr mut u8,length)}==0){return 4;}
     let ref u8[] data=bytes::view(ref request);
+    if(data[0]==wire::buffer_version()){
+        return switch(buffer_run(data)){case .ok(v):{finish_reply(ref v)}case .err(_):{4}};
+    }
     let bool batch=data[0]==wire::batch_version();
     return respond(if(batch){data[1..]}else{data},batch);
 }
@@ -62,7 +68,43 @@ fn i32 respond(ref u8[] request,bool batch){
     let bytes::Buffer payload=switch(encoded){
         case .ok(v):{v}case .err(_):{return 4;}
     };
-    let ref u8[] data=bytes::view(ref payload);
+    return finish_reply(ref payload);
+}
+
+fn Result<bytes::Buffer,wire::Error> buffer_run(ref u8[] data){
+    if(data.len<22 || data[13]!=3){return .err(.Shape);}
+    let usize compile_fuel=le::read_u32(data[1..5]);
+    let usize limit=le::read_u32(data[5..9]);
+    let usize size=le::read_u32(data[9..13]);
+    if(compile_fuel>buffers::compile_fuel_limit() || limit>buffers::byte_limit() ||
+       size>buffers::byte_limit() || size>data.len-22){return .err(.Limit);}
+    let usize end=data.len-size;
+    let ref u8[] request=data[13..end];
+    let wire::Header header=wire::header(request)?;
+    let manifest::Project project=switch(manifest::parse(request[header.manifest_start..header.manifest_end])){
+        case .ok(v):{v}case .err(_):{return .err(.Shape);}
+    };
+    let routes::SourceLimits bounds=routes::project_limits(.BufferProject);
+    if(manifest::count(ref project)>bounds.files || !wire::project_authorized(ref project,false)){return .err(.Shape);}
+    let sources::Snapshot snapshot=wire::unpack(request[header.manifest_end..],ref project,false)?;
+    let u8 profile=render::buffer_output_profile();
+    unsafe{bc_project_worker_compile_begin();}
+    let compiled=buffers::prepare_project(ref project,ref snapshot,compile_fuel);
+    unsafe{bc_project_worker_compile_end();}
+    let program=switch(compiled){
+        case .ok(v):{v}
+        case .err(e):{return wire::encode_result(failed(e,profile),true,true);}
+    };
+    let bytes::Buffer output=switch(buffers::execute_program(ref program,data[end..],header.fuel,limit)){
+        case .ok(v):{v}
+        case .err(e):{return wire::encode_result(failed(buffers::mapped(ref snapshot,e),profile),true,true);}
+    };
+    if(bytes::len(ref output)>limit){return .err(.Limit);}
+    return wire::encode_output(success(scalar::completed(0),profile),bytes::view(ref output));
+}
+
+fn i32 finish_reply(ref bytes::Buffer payload){
+    let ref u8[] data=bytes::view(payload);
     return if(unsafe{bc_scalar_worker_finish(data as ptr u8,data.len)}!=0){0}else{4};
 }
 
