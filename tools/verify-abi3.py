@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from abi3.host import identity, snapshot
+from abi3.host import identity, parse, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT/'tools/abi3'
@@ -26,7 +26,27 @@ def save(path, obj):
     path.write_text(json.dumps(obj), encoding='utf-8')
 
 
+def check_json_limits():
+    # Valid punctuation and escaped quotes inside strings do not add depth.
+    obj = {'project': {'sources': [{'path': 'x"[[[[]]]],\\'}]}}
+    assert parse(json.dumps(obj).encode()) == obj
+    full = b'[' + b'0,' * 16383 + b'0]'
+    assert len(parse(full, bulk=True)) == 16384
+    for raw, bulk, reason in (
+        (b'[[[[[0]]]]]', False, 'JSON depth outside profile'),
+        (b'[[0]]', True, 'JSON depth outside profile'),
+        (full[:-1] + b',0]', True, 'expected 1..16384 rows'),
+    ):
+        try:
+            parse(raw, bulk=bulk)
+        except ValueError as exc:
+            assert str(exc) == reason, exc
+        else:
+            raise AssertionError('out-of-profile JSON decoded')
+
+
 def verify(sdk, work):
+    check_json_limits()
     host = work/'host'
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',
@@ -104,6 +124,11 @@ def verify(sdk, work):
         group=[sdk/'host.py','bulk','--library',library,manifest,inputs,
                '--policy',policy,'--run',run,'--deployment',deployed,
                '--workers','2','--chunk-rows','33','--deadline-ms','5000','--total-fuel']
+        if profile=='coupon':
+            for invalid in ([[1]], [0]*16385):
+                save(inputs,invalid)
+                call(*group,str(maximum*16385),expected=2)
+            save(inputs,[30000]*71)
         summary=call(*group,str(maximum*71))
         assert summary['completed']==71 and summary['fuel_reserved']==maximum*71
         assert summary['fuel_used']==result['fuel_used']*71

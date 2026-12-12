@@ -15,6 +15,7 @@ F = c.CFUNCTYPE
 DIGEST = r'[0-9a-f]{64}'
 SOURCE = r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\.brc'
 MAX_FUEL, MAX_MS = 16_000_000, 60_000
+MAX_BULK_ROWS = 16384
 
 
 class Program(c.Structure):
@@ -77,7 +78,32 @@ def read(path, maximum=16384, directory=None):
         os.close(fd)
 
 
-def parse(data):
+def parse(data: bytes, *, bulk: bool = False):
+    # A deployment can contain a project, its sources array and one member.
+    # Bulk accepts only a flat array of integers. Check both quotas before
+    # the JSON decoder allocates containers, leaving syntax checks to it.
+    depth_limit = 1 if bulk else 4
+    depth = separators = 0
+    quoted = escaped = False
+    for byte in data:
+        if quoted:
+            if escaped:
+                escaped = False
+            elif byte == ord('\\'):
+                escaped = True
+            elif byte == ord('"'):
+                quoted = False
+        elif byte == ord('"'):
+            quoted = True
+        elif byte in b'[{':
+            depth += 1
+            require(depth <= depth_limit, 'JSON depth outside profile')
+        elif byte in b']}':
+            depth -= 1
+            require(depth >= 0, 'invalid JSON nesting')
+        elif bulk and byte == ord(','):
+            separators += 1
+            require(separators < MAX_BULK_ROWS, 'expected 1..16384 rows')
     return json.loads(data.decode('utf-8'), object_pairs_hook=unique)
 
 
@@ -233,8 +259,8 @@ class API12(c.Structure):
 
 
 def bulk_request(args, bound, strict):
-    values = parse(read(args.inputs, 512 * 1024))
-    require(type(values) is list and 1 <= len(values) <= 16384, 'expected 1..16384 rows')
+    values = parse(read(args.inputs, 512 * 1024), bulk=True)
+    require(type(values) is list and 1 <= len(values) <= MAX_BULK_ROWS, 'expected 1..16384 rows')
     require(all(type(x) is int and -bound <= x < bound for x in values), 'input out of range')
     number(args.total_fuel, 2**64-1)
     number(args.deadline_ms, MAX_MS)
