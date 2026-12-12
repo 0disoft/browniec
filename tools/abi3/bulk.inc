@@ -18,9 +18,15 @@ static void *run_lane(void *arg){
     slot local={.state=job->state};
     active=s;
     for(size_t i=0;i<job->count;i++){
-        if(bc3_revoked()){job->status=BC3_REVOKED;break;}
+        if(bc3_revoked()){
+            job->status=BC3_REVOKED;
+            break;
+        }
         uint64_t now=bc_runtime_engine_monotonic_ticks();
-        if(now>=job->until){job->status=BC3_DEADLINE;break;}
+        if(now>=job->until){
+            job->status=BC3_DEADLINE;
+            break;
+        }
         uint64_t duration=s->terms.ms*10000;
         uint64_t until=duration<job->until-now?now+duration:job->until;
         bc3_event e=evaluate_row(s,&local,job->input[i],until,job->fast);
@@ -47,14 +53,24 @@ static void *worker(void *arg){
     pthread_mutex_lock(&t->lock);
     unsigned k=++t->next, seen=0;
     for(;;){
-        while(!t->stop && seen==t->round)pthread_cond_wait(&t->work,&t->lock);
-        if(t->stop)break;
+        while(!t->stop && seen==t->round){
+            pthread_cond_wait(&t->work,&t->lock);
+        }
+        if(t->stop){
+            break;
+        }
         seen=t->round;
-        if(k>=t->lanes)continue;
+        if(k>=t->lanes){
+            continue;
+        }
+
         pthread_mutex_unlock(&t->lock);
         run_lane(&t->jobs[k]);
         pthread_mutex_lock(&t->lock);
-        if(!--t->pending)pthread_cond_signal(&t->done);
+
+        if(!--t->pending){
+            pthread_cond_signal(&t->done);
+        }
     }
     pthread_mutex_unlock(&t->lock);
     return NULL;
@@ -62,7 +78,9 @@ static void *worker(void *arg){
 
 static uint32_t start_team(team *t,unsigned workers,const pthread_attr_t *attr){
     while(t->launched+1<workers){
-        if(pthread_create(&t->threads[t->launched],attr,worker,t))return BC3_LIMIT;
+        if(pthread_create(&t->threads[t->launched],attr,worker,t)){
+            return BC3_LIMIT;
+        }
         t->launched++;
     }
     return BC3_OK;
@@ -74,7 +92,9 @@ static void stop_team(team *t){
         t->stop=1;
         pthread_cond_broadcast(&t->work);
         pthread_mutex_unlock(&t->lock);
-        for(unsigned k=0;k<t->launched;k++)pthread_join(t->threads[k],NULL);
+        for(unsigned k=0;k<t->launched;k++){
+            pthread_join(t->threads[k],NULL);
+        }
     }
     pthread_cond_destroy(&t->done);
     pthread_cond_destroy(&t->work);
@@ -95,7 +115,9 @@ static uint32_t run_window(team *t,unsigned lanes,uint64_t *used){
     run_lane(&jobs[0]);
     if(lanes>1){
         pthread_mutex_lock(&t->lock);
-        while(t->pending)pthread_cond_wait(&t->done,&t->lock);
+        while(t->pending){
+            pthread_cond_wait(&t->done,&t->lock);
+        }
         pthread_mutex_unlock(&t->lock);
     }
     for(unsigned k=0;k<lanes;k++){
@@ -128,8 +150,11 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         return BC3_LIMIT;
     size_t state=bc3_state_size();
     uint64_t fixed=window*sizeof(*out)+state+BC3_WORKERS_MAX*(sizeof(lane)+sizeof(pthread_t));
-    if(fixed>limits->workspace_bytes || stack>UINT64_MAX-state ||
-       guard_size>UINT64_MAX-state-stack)return BC3_LIMIT;
+    if(fixed>limits->workspace_bytes ||
+       stack>UINT64_MAX-state ||
+       guard_size>UINT64_MAX-state-stack){
+        return BC3_LIMIT;
+    }
     uint64_t lane_bytes=state+stack+guard_size;
     uint64_t extra=(limits->workspace_bytes-fixed)/lane_bytes;
     unsigned workers=lane_limit(limits->workers,window);
@@ -140,7 +165,12 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     }
     bc3_event *rows=malloc(window*sizeof(*rows));
     unsigned char *states=workers>1?malloc((workers-1)*state):NULL;
-    if(!rows || (workers>1 && !states)){free(rows);free(states);return BC3_LIMIT;}
+    if(!rows || (workers>1 && !states)){
+        free(rows);
+        free(states);
+        return BC3_LIMIT;
+    }
+
     report->fuel_reserved=count*per_row;
     report->workers=workers;
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
@@ -162,8 +192,11 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         status=run_window(&t,lanes,&report->fuel_used);
         /* Revoke and commit serialize exactly as in the 64-row API. */
         pthread_mutex_lock(&guard);
-        if(plan_revoked(s))status=BC3_REVOKED;
-        else if(bc_runtime_engine_monotonic_ticks()>=until)status=BC3_DEADLINE;
+        if(plan_revoked(s)){
+            status=BC3_REVOKED;
+        }else if(bc_runtime_engine_monotonic_ticks()>=until){
+            status=BC3_DEADLINE;
+        }
         if(!status){
             memcpy(out+first,rows,n*sizeof(*rows));
             report->completed+=n;
@@ -181,10 +214,14 @@ static uint32_t bulk(uint64_t context_id,uint64_t plan_id,const int64_t *inputs,
                      size_t capacity,bc3_progress *report){
     if(!report)return BC3_ARGUMENT;
     *report=(bc3_progress){0};
-    if(!limits || !inputs || !out || !count || count>BC3_BULK_MAX || capacity<count ||
-       !limits->workers || limits->workers>BC3_WORKERS_MAX || !limits->chunk_rows ||
-       limits->chunk_rows>BC3_CHUNK_MAX || !limits->deadline_ms || limits->deadline_ms>BC3_MS_MAX ||
-       limits->reserved || (limits->flags&~(BC3_REFERENCE|BC3_REQUIRE_PROOF)))return BC3_ARGUMENT;
+    if(!limits || !inputs || !out ||
+       !count || count>BC3_BULK_MAX || capacity<count ||
+       !limits->workers || limits->workers>BC3_WORKERS_MAX ||
+       !limits->chunk_rows || limits->chunk_rows>BC3_CHUNK_MAX ||
+       !limits->deadline_ms || limits->deadline_ms>BC3_MS_MAX ||
+       limits->reserved || (limits->flags&~(BC3_REFERENCE|BC3_REQUIRE_PROOF))){
+        return BC3_ARGUMENT;
+    }
     if(count>limits->output_bytes/sizeof(*out))return BC3_LIMIT;
     uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=limits->deadline_ms*10000;
     if(start>=UINT64_MAX-duration)return BC3_DEADLINE;
