@@ -59,7 +59,10 @@ static slot *reserve(unsigned kind){
     return NULL;
 }
 static void drop(program *p){
-    if(!--p->refs){free(p->image);free(p);}
+    if(!--p->refs){
+        free(p->image);
+        free(p);
+    }
 }
 
 static uint32_t compile_snapshot(unsigned project,const uint8_t *data,size_t n,uint32_t bits,bc3_program *out,bc3_event *diag){
@@ -71,11 +74,18 @@ static uint32_t compile_snapshot(unsigned project,const uint8_t *data,size_t n,u
     p->refs=1;
     atomic_init(&p->revoked,0);
     p->image=malloc(bc3_image_size());
-    if(!p->image){free(p);return BC3_LIMIT;}
+    if(!p->image){
+        free(p);
+        return BC3_LIMIT;
+    }
     uint8_t snapshot[BC3_PROJECT_MAX];
     memcpy(snapshot,data,n);
     bc3_event result=bc3_build(p->image,snapshot,n,(bits==32?1:9)+16*project,p->digest);
-    if(result.error){*diag=result;drop(p);return BC3_COMPILE;}
+    if(result.error){
+        *diag=result;
+        drop(p);
+        return BC3_COMPILE;
+    }
     pthread_mutex_lock(&guard);
     slot *s=reserve(PROGRAM);
     if(s){
@@ -211,7 +221,11 @@ static uint32_t context(uint64_t *out){
     pthread_mutex_lock(&guard);
     if(!thread_id && thread_serial<UINT64_MAX)thread_id=thread_serial++;
     slot *s=thread_id?reserve(CONTEXT):NULL;
-    if(s){s->owner=thread_id;s->state=state;*out=s->id;}
+    if(s){
+        s->owner=thread_id;
+        s->state=state;
+        *out=s->id;
+    }
     pthread_mutex_unlock(&guard);
     if(!s)free(state);
     return s?BC3_OK:BC3_LIMIT;
@@ -275,8 +289,11 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
         for(size_t i=0;i<count && !bc3_revoked();i++)
             rows[i]=evaluate_row(s,c,inputs[i],deadline(s),fast);
         pthread_mutex_lock(&guard);
-        if(bc3_revoked())status=BC3_REVOKED;
-        else memcpy(out,rows,count*sizeof(*out));
+        if(bc3_revoked()){
+            status=BC3_REVOKED;
+        }else{
+            memcpy(out,rows,count*sizeof(*out));
+        }
         active=NULL;
         finish(c,s);
     }
@@ -303,9 +320,11 @@ static uint32_t resume_or_cancel(uint64_t ctx,uint32_t blocks,bc3_event *out){
     uint32_t status=BC3_INVALID;
     if(c && c->kind==CONTEXT && c->pending){
         slot *s=lookup(c->pending);
-        if(c->owner!=thread_id)status=BC3_WRONG_THREAD;
-        else if(active)status=BC3_BUSY;
-        else if(!blocks){
+        if(c->owner!=thread_id){
+            status=BC3_WRONG_THREAD;
+        }else if(active){
+            status=BC3_BUSY;
+        }else if(!blocks){
             finish(c,s);
             status=BC3_OK;
         }else{
@@ -313,11 +332,19 @@ static uint32_t resume_or_cancel(uint64_t ctx,uint32_t blocks,bc3_event *out){
             pthread_mutex_unlock(&guard);
             bc3_event e=advance(s,c,c->until,blocks);
             pthread_mutex_lock(&guard);
-            if(bc3_revoked())status=BC3_REVOKED;
-            else if(e.error==255)status=BC3_YIELD;
-            else {*out=e;status=BC3_OK;}
+
+            if(bc3_revoked()){
+                status=BC3_REVOKED;
+            }else if(e.error==255){
+                status=BC3_YIELD;
+            }else{
+                *out=e;
+                status=BC3_OK;
+            }
             active=NULL;
-            if(status!=BC3_YIELD)finish(c,s);
+            if(status!=BC3_YIELD){
+                finish(c,s);
+            }
         }
     }
     pthread_mutex_unlock(&guard);
@@ -345,11 +372,17 @@ static uint32_t release(uint64_t id){
     slot *s=lookup(id);
     uint32_t status=BC3_INVALID;
     if(s && s->kind!=SNAPSHOT){
-        if(s->kind==CONTEXT && s->owner!=thread_id)status=BC3_WRONG_THREAD;
-        else if(s->busy)status=BC3_BUSY;
-        else {
-            if(s->kind==ROUTE)retire(lookup(s->current));
-            if(s->p)drop(s->p);
+        if(s->kind==CONTEXT && s->owner!=thread_id){
+            status=BC3_WRONG_THREAD;
+        }else if(s->busy){
+            status=BC3_BUSY;
+        }else{
+            if(s->kind==ROUTE){
+                retire(lookup(s->current));
+            }
+            if(s->p){
+                drop(s->p);
+            }
             free(s->state);
             *s=(slot){0};
             status=BC3_OK;
