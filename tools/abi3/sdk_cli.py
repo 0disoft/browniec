@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Manage a trusted Brownie C SDK and pure scalar projects on Linux AMD64."""
+"""Manage a trusted Brownie C SDK and pure projects on Linux AMD64."""
 import argparse
 import hashlib
 import json
@@ -15,7 +15,7 @@ import host
 import migrate
 
 LIBRARY = SDK/'lib/libbrownie.so.3'
-TEMPLATES = {'coupon': 'coupon-checkout.brc', 'shipping': 'shipping-fee.brc'}
+TEMPLATES = {'packet': 'packet-evaluate.brc', 'coupon': 'coupon-checkout.brc', 'shipping': 'shipping-fee.brc'}
 
 
 def doctor():
@@ -27,23 +27,31 @@ def doctor():
     for name in ('include/brownie_v3.h', 'lib/pkgconfig/brownie.pc',
                  'lib/cmake/Brownie/BrownieConfig.cmake', 'bindings/rust-v3/Cargo.toml',
                  *(f'schemas/{s}.schema.json' for s in ('project', 'deployment', 'policy', 'run', 'review')),
+                 *(f'schemas/v2/{s}.schema.json' for s in ('project', 'deployment', 'policy', 'run')),
+                 'examples/abi3-commerce.c',
                  *(f'examples/{s}' for s in TEMPLATES.values())):
         host.require((SDK/name).is_file(), f'missing SDK file: {name}')
     digest = hashlib.sha256(LIBRARY.read_bytes()).hexdigest()
     host.require(digest == receipt.get('librarySha256'), 'library checksum mismatch')
     host.require(LIBRARY.samefile(SDK/'libbrownie.so.3') and LIBRARY.samefile(SDK/'lib/libbrownie.so'),
                  'inconsistent SDK library links')
-    lib, table = host.load_api(LIBRARY, details=True)
-    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.base.revision,
+    lib, table = host.load_api(LIBRARY, binary=True)
+    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.previous.base.revision,
                 library=str(LIBRARY), target=receipt['target'], librarySha256=digest)
 
 
 def init(template, directory):
     name = TEMPLATES[template]
     source = host.read(SDK/'examples'/name, 4096)
-    project = host.project_data('scalar', name, 32)
+    if template == 'packet':
+        project = host.byte_project('packet', name, 261)
+        frame = b'FB' + bytes([1, 1, 1, 2, 21, 0])
+        sample = ('packet.bin', frame + bytes([sum(frame) % 251]))
+    else:
+        project = host.project_data('scalar', name, 32)
+        sample = ('inputs.json', b'[29999, 30000, 33334]\n')
     directory.mkdir(mode=0o700)
-    for filename, data in ((name, source), ('inputs.json', b'[29999, 30000, 33334]\n'),
+    for filename, data in ((name, source), sample,
                            ('project.json', (json.dumps(project, indent=2)+'\n').encode())):
         with (directory/filename).open('xb') as stream:
             stream.write(data)

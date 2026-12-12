@@ -9,7 +9,7 @@ enum { PROGRAM=1, PLAN, CONTEXT, ROUTE, SNAPSHOT, CAPACITY=1024 };
 typedef struct {
     void *image;
     char digest[64];
-    uint32_t bits, refs;
+    uint32_t bits, refs, max_length;
     _Atomic uint64_t revoked;
 } program;
 typedef struct {
@@ -60,12 +60,13 @@ static slot *reserve(unsigned kind){
 }
 static void drop(program *p){
     if(!--p->refs){
+        if(p->max_length)bc3_drop_bytes(p->image);
         free(p->image);
         free(p);
     }
 }
 
-static uint32_t compile_snapshot(unsigned project,const uint8_t *data,size_t n,uint32_t bits,bc3_program *out,bc3_event *diag){
+static uint32_t compile_snapshot(unsigned project,uint32_t max_length,const uint8_t *data,size_t n,uint32_t bits,bc3_program *out,bc3_event *diag){
     if(!data || !n || n>(project?BC3_PROJECT_MAX:BC3_SOURCE_MAX) || (bits!=32 && bits!=64) || !out || !diag)
         return BC3_ARGUMENT;
     program *p=calloc(1,sizeof(*p));
@@ -73,14 +74,23 @@ static uint32_t compile_snapshot(unsigned project,const uint8_t *data,size_t n,u
     p->bits=bits;
     p->refs=1;
     atomic_init(&p->revoked,0);
-    p->image=malloc(bc3_image_size());
+    p->max_length=max_length;
+    p->image=malloc(max_length?bc3_bytes_size():bc3_image_size());
     if(!p->image){
         free(p);
         return BC3_LIMIT;
     }
     uint8_t snapshot[BC3_PROJECT_MAX];
-    memcpy(snapshot,data,n);
-    bc3_event result=bc3_build(p->image,snapshot,n,(bits==32?1:9)+16*project,p->digest);
+    bc3_event result;
+    if(max_length){
+        _Static_assert(BC3_PROJECT_MAX>=BC3_SOURCE_MAX+4,"byte source frame");
+        for(unsigned i=0;i<4;i++)snapshot[i]=(uint8_t)(max_length>>(8*i));
+        memcpy(snapshot+4,data,n);
+        result=bc3_build_bytes(p->image,snapshot,n+4,p->digest);
+    }else{
+        memcpy(snapshot,data,n);
+        result=bc3_build(p->image,snapshot,n,(bits==32?1:9)+16*project,p->digest);
+    }
     if(result.error){
         *diag=result;
         drop(p);
@@ -98,10 +108,15 @@ static uint32_t compile_snapshot(unsigned project,const uint8_t *data,size_t n,u
 }
 
 static uint32_t compile(const uint8_t *data,size_t n,uint32_t bits,bc3_program *out,bc3_event *diag){
-    return compile_snapshot(0,data,n,bits,out,diag);
+    return compile_snapshot(0,0,data,n,bits,out,diag);
 }
 static uint32_t compile_project(const uint8_t *data,size_t n,uint32_t bits,bc3_program *out,bc3_event *diag){
-    return compile_snapshot(1,data,n,bits,out,diag);
+    return compile_snapshot(1,0,data,n,bits,out,diag);
+}
+
+static uint32_t compile_bytes(const uint8_t *data,size_t n,uint32_t limit,bc3_program *out,bc3_event *diag){
+    if(!limit || limit>BC3_INPUT_MAX)return BC3_ARGUMENT;
+    return compile_snapshot(0,limit,data,n,32,out,diag);
 }
 
 static slot *reserve_execution(unsigned kind,program *p,plan_terms terms){
@@ -142,7 +157,7 @@ static uint32_t analyze(uint64_t id,uint64_t budget,bc3_cost *out){
     slot *s=lookup(id);
     uint32_t status=BC3_INVALID;
     if(s && s->kind==PROGRAM){
-        *out=bc3_bound(s->p->image,budget);
+        *out=s->p->max_length?(bc3_cost){.status=BC3_UNKNOWN}:bc3_bound(s->p->image,budget);
         status=BC3_OK;
     }
     pthread_mutex_unlock(&guard);
@@ -155,8 +170,11 @@ static uint32_t explain(uint64_t id,bc3_trace *out){
     slot *s=lookup(id);
     uint32_t status=BC3_INVALID;
     if(s && s->kind==PROGRAM){
-        bc3_trace_copy(s->p->image,out);
-        status=BC3_OK;
+        if(s->p->max_length)status=BC3_MISMATCH;
+        else{
+            bc3_trace_copy(s->p->image,out);
+            status=BC3_OK;
+        }
     }
     pthread_mutex_unlock(&guard);
     return status;
@@ -223,9 +241,9 @@ static void revoke_generation(slot *s){
 static uint32_t install(slot *r,slot *candidate,uint32_t mode){
     if(!candidate || candidate->kind!=PLAN)return BC3_INVALID;
     slot *old=lookup(r->current);
-    if(old && old->p->bits!=candidate->p->bits)return BC3_MISMATCH;
+    if(old && (old->p->bits!=candidate->p->bits || old->p->max_length!=candidate->p->max_length))return BC3_MISMATCH;
     if(plan_revoked(candidate))return BC3_REVOKED;
-    if(r->strict && bc3_bound(candidate->p->image,candidate->terms.fuel).status!=BC3_PROVEN)
+    if(r->strict && (candidate->p->max_length || bc3_bound(candidate->p->image,candidate->terms.fuel).status!=BC3_PROVEN))
         return BC3_DENIED;
     if(old && mode==BC3_REVOKE_OLD && old->p==candidate->p &&
        candidate->terms.generation<=old->terms.generation)return BC3_DENIED;
@@ -293,7 +311,11 @@ static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
     if(c->owner!=thread_id)return BC3_WRONG_THREAD;
     if(c->busy || active)return BC3_BUSY;
     if(plan_revoked(s))return BC3_REVOKED;
-    if(s->p->bits==32){
+    if(s->p->max_length){
+        if(inputs)return BC3_MISMATCH;
+        if(n>s->p->max_length)return BC3_ARGUMENT;
+    }else if(!inputs)return BC3_MISMATCH;
+    else if(s->p->bits==32){
         for(size_t i=0;i<n;i++){
             if(inputs[i]<INT32_MIN || inputs[i]>INT32_MAX)return BC3_ARGUMENT;
         }
@@ -308,6 +330,29 @@ static void finish(slot *c,slot *s){
     if(s->retired && !s->busy)retire(s);
     c->busy=0;
     c->pending=0;
+}
+static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t length,bc3_event *out){
+    static const uint8_t empty=0;
+    if(!out || (!input && length))return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *s=resolve(id), *c=lookup(ctx);
+    uint32_t status=admit(c,s,NULL,length);
+    if(!status){
+        active=s;
+        pthread_mutex_unlock(&guard);
+        uint64_t until=deadline(s);
+        bc3_event e=until?bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until)
+                         :(bc3_event){.error=30};
+        if(bc_runtime_engine_monotonic_ticks()>=until)
+            e=(bc3_event){.error=30,.fuel_used=e.fuel_used};
+        pthread_mutex_lock(&guard);
+        if(bc3_revoked())status=BC3_REVOKED;
+        else *out=e;
+        active=NULL;
+        finish(c,s);
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
 }
 static bc3_event advance(slot *s,slot *c,uint64_t until,uint64_t blocks){
     if(!until)return (bc3_event){.error=30};
@@ -460,7 +505,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
             if(capacity>=sizeof(bc3_api_111)){
                 full.previous.base.size=sizeof(bc3_api_111);
                 bc3_api_111 details={full,explain,describe};
-                memcpy(out,&details,sizeof(details));
+                if(capacity>=sizeof(bc3_api_113)){
+                    details.previous.previous.base.size=sizeof(bc3_api_113);
+                    bc3_api_113 typed={details,compile_bytes,eval_bytes};
+                    memcpy(out,&typed,sizeof(typed));
+                }else memcpy(out,&details,sizeof(details));
             }else memcpy(out,&full,sizeof(full));
         }else memcpy(out,&table,sizeof(table));
     }else *out=base;

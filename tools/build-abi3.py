@@ -8,7 +8,7 @@ import platform
 import shutil
 import tempfile
 
-from abi3.domains import fairy_domains
+from abi3.domains import BYTE_PREFIX, fairy_domains
 from embed_sdk_build import ROOT, LINUX_TARGET, emit, linux_stage, preview_bindings, write
 
 
@@ -23,6 +23,7 @@ def package(sdk, version):
     (sdk/'libbrownie.so').symlink_to('libbrownie.so.3')
     shutil.copyfile(ROOT/'include/brownie_v3.h', sdk/'include/brownie_v3.h')
     shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')
+    shutil.copytree(ROOT/'schemas/v2', sdk/'schemas/v2')
     shutil.copyfile(ROOT/'LICENSE', sdk/'LICENSE')
     for name in ('domains.py', 'host.py', 'migrate.py', 'review.py'):
         shutil.copyfile(tools/name, sdk/name)
@@ -31,6 +32,9 @@ def package(sdk, version):
     launcher.chmod(0o755)
     for name in ('coupon-checkout.brc', 'shipping-fee.brc'):
         shutil.copyfile(ROOT/'examples'/name, sdk/'examples'/name)
+    packet = (ROOT/'examples/packet-ledger.brc').read_text()
+    write(sdk/'examples/packet-evaluate.brc', packet.replace('pub fn i32 main(', 'pub fn i32 evaluate('))
+    shutil.copyfile(ROOT/'examples/embed/abi3-commerce.c', sdk/'examples/abi3-commerce.c')
     rust = ROOT/'bindings/rust-v3'
     target = sdk/'bindings/rust-v3'
     shutil.copytree(rust/'src', target/'src')
@@ -62,11 +66,14 @@ def build():
     tools = ROOT/'tools/abi3'
     if fairy_domains().encode() not in (tools/'main.fy').read_bytes():
         raise ValueError('Stale seal() domains. Regenerate the prefix block with python3 tools/abi3/domains.py')
+    if f'b"{BYTE_PREFIX}"' not in (tools/'byte_rules.fy').read_text():
+        raise ValueError('Stale byte deployment domain')
     shutil.copytree(ROOT/'src', engine/'src')
     shutil.copyfile(tools/'main.fy', engine/'src/main.fy')
+    shutil.copyfile(tools/'byte_rules.fy', engine/'src/byte_rules.fy')
     shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
     source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)
-    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 6))
+    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 9))
     runtime = import_module('build-linux-c-sdk').runtime_source
     write(out/'runtime.c', runtime(ROOT/pin['source']['localRepository'], revision, contract['runtimeInputs']))
     flags = ['gcc', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-pthread', '-ffunction-sections',

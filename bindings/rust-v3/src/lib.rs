@@ -89,24 +89,29 @@ pub struct Plan(Handle);
 pub struct Context(Handle, PhantomData<Rc<()>>);
 impl Program {
     pub fn compile(source: &[u8], bits: u32) -> Result<Self, (u32, Event)> {
-        Self::build(source, bits, false)
+        Self::build(source, bits, |api| api.compile)
     }
     pub fn compile_project(snapshot: &[u8], bits: u32) -> Result<Self, (u32, Event)> {
-        Self::build(snapshot, bits, true)
+        Self::build(snapshot, bits, |api| api.compile_project)
     }
-    fn build(source: &[u8], bits: u32, project: bool) -> Result<Self, (u32, Event)> {
+    pub fn compile_bytes(source: &[u8], max_length: u32) -> Result<Self, (u32, Event)> {
+        let typed = typed_api().map_err(|s| (s, Event::default()))?;
+        Self::build(source, max_length, |_| typed.compile_bytes)
+    }
+    fn build(
+        source: &[u8],
+        parameter: u32,
+        select: impl FnOnce(Api) -> Compile,
+    ) -> Result<Self, (u32, Event)> {
         let mut diag = Event::default();
         let api = api().map_err(|s| (s, diag))?;
         let mut p = Image {
             id: 0,
             digest: [0; 64],
         };
-        let compile = if project {
-            api.compile_project
-        } else {
-            api.compile
-        };
-        let status = unsafe { compile(source.as_ptr(), source.len(), bits, &mut p, &mut diag) };
+        let compile = select(api);
+        let status =
+            unsafe { compile(source.as_ptr(), source.len(), parameter, &mut p, &mut diag) };
         if status != 0 {
             return Err((status, diag));
         }
@@ -660,4 +665,67 @@ fn proof_and_diagnostics() {
     assert_eq!(d.name, "zero_divisor");
     assert_eq!(d.location.unwrap().0, 2);
     assert_eq!(e.describe(Stage::Execute, &[]).unwrap().location, None);
+}
+
+#[repr(C)]
+struct Api113 {
+    previous: Api111,
+    compile_bytes: Compile,
+    eval_bytes: unsafe extern "C" fn(u64, u64, *const u8, usize, *mut Event) -> u32,
+}
+
+fn typed_api() -> Result<Api113, u32> {
+    let mut raw = MaybeUninit::<Api113>::uninit();
+    let base = raw.as_mut_ptr().cast::<Api>();
+    let size = size_of::<Api113>();
+    let status = unsafe { bc_get_api_v3(3, size, base) };
+    if status != 0 {
+        return Err(status);
+    }
+    // Older tables initialize only their prefix.
+    if unsafe { (*base).revision != 3 || (*base).size as usize != size } {
+        return Err(9);
+    }
+    Ok(unsafe { raw.assume_init() })
+}
+
+impl Context {
+    pub fn eval_bytes(&mut self, plan: &Plan, input: &[u8]) -> Result<Event, u32> {
+        let api = typed_api()?;
+        let mut event = Event::default();
+        let status = unsafe {
+            (api.eval_bytes)(
+                self.0.id,
+                plan.0.id,
+                input.as_ptr(),
+                input.len(),
+                &mut event,
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(event)
+    }
+}
+
+#[test]
+fn borrowed_bytes() {
+    let source = b"module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}";
+    let program = Program::compile_bytes(source, 2).unwrap();
+    let approval = Approval {
+        digest: program.digest(),
+        generation: 1,
+        fuel_ceiling: 1000000,
+        deadline_ceiling_ms: 1000,
+    };
+    let plan = program.plan(&approval, 1000000, 1000).unwrap();
+    drop(program);
+    let mut ctx = Context::new().unwrap();
+    assert_eq!(ctx.eval_bytes(&plan, &[255, 0]).unwrap().value, 255);
+    assert_eq!(ctx.eval_bytes(&plan, &[]).unwrap().error, 14);
+    assert_eq!(ctx.eval_bytes(&plan, &[1, 2, 3]).unwrap_err(), 1);
+    assert_eq!(ctx.eval(&plan, 1).unwrap_err(), 9);
+    plan.revoke().unwrap();
+    assert_eq!(ctx.eval_bytes(&plan, &[1]).unwrap_err(), 6);
 }

@@ -121,6 +121,55 @@ def check_review(work, command):
     print('PASS review-only CSV diffs, mismatches, policy refusals and scalar/bulk diagnostics')
 
 
+def check_bytes(work, command):
+    command('init', 'packet')
+    project = work/'packet/project.json'
+    path = work/'packet/packet.bin'
+    dep = command('inspect', project)
+    assert dep['schema'] == 'brownie.deployment/2' and dep['project']['input']['max_length'] == 261
+    assert command('analyze', project)['status'] == 'unknown'
+    command('analyze', project, '--explain', expected=2)
+    save(work/'bytes.json', dep)
+    args = ['--deployment', 'bytes.json', '--policy', 'allow.json', '--run', 'request.json']
+    limits = dict(fuel=2000000, deadline_ms=1000, input_bytes=9)
+    ref = dict(deployment_digest=identity(dep), generation=1, limits=limits)
+    policy = dict(ref, schema='brownie.policy/2', capabilities=[])
+    run = dict(ref, schema='brownie.run/2')
+    save(work/'allow.json', policy)
+    save(work/'request.json', run)
+    evaluate = ['eval-bytes', project, path, *args]
+    result = command(*evaluate)
+    assert result['value'] == 42 and result['input_bytes'] == 9 and result['fuel_used'] > 9
+    save(work/'request.json', dict(run, limits=dict(limits, fuel=1000000)))
+    exhausted = command(*evaluate, expected=3)
+    assert exhausted['error'] == 8 and 9 < exhausted['fuel_used'] <= 1000000
+    save(work/'request.json', run)
+    command('eval', project, '1', *args, expected=2)
+    for change in [dict(schema='brownie.policy/1'), dict(capabilities=['host.file.read']),
+                   dict(generation=2), dict(require_proof=True),
+                   dict(limits=dict(limits, input_bytes=8))]:
+        save(work/'allow.json', dict(policy, **change))
+        command(*evaluate, expected=2)
+    save(work/'allow.json', policy)
+    save(work/'request.json', dict(run, limits=dict(limits, fuel=8)))
+    trap = command(*evaluate, '--diagnostics', expected=3)
+    assert trap['error'] == 8 and trap['value'] is None and trap['fuel_used'] == 0
+    save(work/'request.json', run)
+    path.write_bytes(bytes(10))
+    command(*evaluate, expected=2)
+    path.write_bytes(b'')
+    assert command(*evaluate)['value'] == -1
+    manifest = dep['project']
+    manifest['input']['max_length'] = 260
+    save(project, manifest)
+    assert command('inspect', project)['program_digest'] != dep['program_digest']
+    command(*evaluate, expected=2)
+    manifest['input']['max_length'] = True
+    save(project, manifest)
+    command('inspect', project, expected=2)
+    print('PASS byte deployment identity, approval ceilings, empty input and Fuel')
+
+
 def check_installed_sdk(sdk, work):
     relocated = work/'relocated sdk'
     shutil.copytree(sdk, relocated, symlinks=True)
@@ -134,6 +183,7 @@ def check_installed_sdk(sdk, work):
             return
         return json.loads(result.stdout)
 
+    check_bytes(work, command)
     info = command('doctor')
     assert info['status'] == 'ok' and info['abiRevision'] == 3
     assert info['version'] == json.loads((sdk/'receipt.json').read_bytes())['version']
@@ -213,6 +263,12 @@ def verify(sdk, work):
     check_installed_sdk(sdk, work)
     check_json_limits()
     check_output_budget(work)
+    for source in [sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c']:
+        executable = work/source.stem
+        subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                        '-I'+str(sdk/'include'), source, '-L'+str(sdk), '-Wl,-rpath,'+str(sdk),
+                        '-lbrownie', '-o', executable], check=True)
+        subprocess.run([executable], cwd=sdk, timeout=15, check=True)
     host = work/'host'
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',

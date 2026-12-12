@@ -1,0 +1,138 @@
+module byte_rules;
+
+import std::bytes as bytes;
+import std::vec as vec;
+import errors as errors;
+import ir as ir;
+import source_error as diagnostics;
+import source_snapshot as sources;
+import module_index as modules;
+import module_input_entry as entries;
+import module_input_program as programs;
+import retention_plan as retention;
+import static_image as images;
+import metadata_budget as budget;
+import catalog_digest as sha;
+import runtime_clock as clock;
+import verifier as verifier;
+import slice_result_execution as execution;
+import slice_result_cursor as cursors;
+import slice_result_frames as frames;
+import slice_result_runtime as runtime;
+import input_reference_views as views;
+import runtime_output as output;
+import array_vm as backing;
+import array_list_vm as lists;
+import place_dispatch as places;
+import struct_call_vm as calls;
+import fuel as meter;
+
+unsafe extern C fn u32 bc3_revoked();
+
+struct Digest { u8[64] hex; }
+pub resource Store { Digest digest; vec::Vec<programs::Program> programs; cleanup { } }
+pub fn Store empty(){return Store{.digest=Digest{.hex=[0;64]},.programs=vec::empty<programs::Program>()};}
+pub fn void dispose(Store store){}
+
+// The four little-endian limit bytes precede the source hash in the identity.
+fn Result<u8[64],errors::Error> identity(ref u8[] framed){
+    let ref u8[] prefix=b"brownie.deployment/2|bytes/1|main::evaluate|i32|pure|byte-fuel/1|";
+    let u8[64] hash=switch(sha::digest(framed[4..])){
+        case .ok(v):{sha::hexadecimal(v)}
+        case .err(_):{return .err(errors::absent(5,0));}
+    };
+    var u8[160] encoded=[0;160];
+    var usize i=0;
+    while(i<prefix.len){encoded[i]=prefix[i];i+=1;}
+    var usize j=0;
+    while(j<4){encoded[i+j]=framed[j];j+=1;}
+    while(j<68){encoded[i+j]=hash[j-4];j+=1;}
+    return switch(sha::digest(ref encoded[..i+j])){
+        case .ok(v):{.ok(sha::hexadecimal(v))}
+        case .err(_):{.err(errors::absent(5,0))}
+    };
+}
+
+pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
+    if(framed.len<=4 || framed.len>4100){return .err(errors::absent(10,0));}
+    var sources::Builder builder=switch(sources::builder(4096,64)){
+        case .ok(v):{v}case .err(_):{return .err(errors::absent(4,0));}
+    };
+    if(!sources::add(ref mut builder,b"main",framed[4..]).is_ok){return .err(errors::absent(1,0));}
+    let sources::Snapshot snapshot=switch(sources::freeze(ref builder)){
+        case .ok(v):{v}case .err(_):{return .err(errors::absent(4,0));}
+    };
+    let modules::Index index=switch(modules::build_metered(snapshot,false,1024,32,budget::unlimited(),deadline)){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::binding(e));}
+    };
+    let entries::InputEntry entry=switch(entries::select_i32_input(index,b"main",b"evaluate")){
+        case .ok(v):{v}case .err(e):{return .err(diagnostics::binding(e));}
+    };
+    var retention::Plan plan=retention::unlimited();
+    let programs::Program retained=switch(programs::compile_with_retention_until(entry,
+        images::metadata_charge()+images::byte_limit(),ref mut plan,deadline)){
+        case .ok(v):{v}case .err(e):{return .err(e.code);}
+    };
+    let u8[64] digest=identity(framed)?;
+    var vec::Vec<programs::Program> items=vec::empty<programs::Program>();
+    if(!vec::push<programs::Program>(ref mut items,retained).is_ok){return .err(errors::absent(15,0));};
+    return .ok(Store{.digest=Digest{.hex=digest},.programs=items});
+}
+
+// Reuse the verified input dialect and saved VM. Input remains borrowed only
+// during this synchronous call. No output transaction or host grant is opened.
+pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut usize remaining,usize deadline){
+    if(*remaining<input.len){return .err(errors::absent(8,0));};
+    *remaining-=input.len;
+    let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
+    let ref images::Image image=programs::literals(program);
+    let proof=verifier::inspect_input_returns(programs::code(program),image)?;
+    let ref ir::Program body=ref programs::code(program).body;
+    let usize capacity=if(body.arrays.count!=0 || body.records.count!=0){65536}else{0};
+    let usize preparation=if(capacity==0){0}else{1+capacity};
+    let lists::Requirement list=lists::requirement(body)?;
+    let places::Requirement place=places::requirement(body)?;
+    let usize work=calls::cost(body,body.entry,0)?+body.arities[body.entry];
+    if(*remaining<preparation+meter::input_prepare()+runtime::cost()+work+list.cost+place.cost){
+        return .err(errors::absent(8,0));
+    }
+    var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{backing::prepare(capacity)?};
+    *remaining-=preparation;
+    var views::State windows=views::open(input.len)?;
+    *remaining-=meter::input_prepare();
+    var vec::Vec<i64> cells=lists::prepare_values(ref list)?;
+    var bytes::Buffer scratch=lists::prepare_encoded(ref list)?;
+    *remaining-=list.cost;
+    var vec::Vec<usize> places_state=places::prepare_metered(ref place,*remaining)?;
+    *remaining-=place.cost;
+    var runtime::State state=runtime::empty(capacity);
+    var frames::Frames bindings=frames::empty(ref state);
+    var output::Transaction disabled=output::disabled();
+    var cursors::Cursor cursor=cursors::empty();
+    var cursors::Stats stats=cursors::stats();
+    var usize[32] live=[0;32];
+    var u32[512] words=[0;512];
+    var i64[4096] registers=[0;4096];
+    discard execution::start_output_saved(body,ref proof.statics,true,input.len,ref mut state,
+        bytes::view_mut(ref mut payload),ref mut bindings,ref mut windows,remaining,
+        ref mut cursor,ref mut live,ref mut words,ref mut registers)?;
+    while(cursor.active){
+        if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
+            execution::abort_saved(ref mut state,capacity,ref mut places_state);
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        let next=switch(execution::step_output_saved(body,ref mut bindings,ref mut state,
+            bytes::view_mut(ref mut payload),ref proof.statics,images::payload(image),
+            ref mut cells,ref mut scratch,ref mut places_state,ref mut windows,input,
+            ref proof.recipes.site_origins,remaining,ref mut disabled,ref mut cursor,
+            ref mut live,ref mut words,ref mut registers,16,ref mut stats)){
+            case .ok(v):{v}
+            case .err(e):{
+                execution::abort_saved(ref mut state,capacity,ref mut places_state);
+                return .err(e);
+            }
+        };
+        switch(next){case .some(done):{return .ok(done.value);}case .none:{}};
+    }
+    return .err(errors::absent(5,0));
+}

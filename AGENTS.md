@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-12): [Prepared execution and tuning](docs/embedding/abi3.md#prepared-execution-and-tuning-in-112)
-  for pure i32/i64 rules on Ubuntu (1.12.0-dev.1). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-12): [Read-only byte rules](docs/embedding/abi3.md#read-only-byte-rules-in-113)
+  for pure integer and byte rules on Ubuntu (1.13.0-dev.1). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.14.1 lock workflow.

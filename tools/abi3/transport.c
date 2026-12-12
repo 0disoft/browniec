@@ -65,3 +65,18 @@ void bc3_trace_copy(const void *storage,bc3_trace *out){
     _Static_assert(sizeof(p->f_5.f_0.data[0])==sizeof(bc3_block),"block layout");
     memcpy(out,&p->f_5,sizeof(*out));
 }
+
+typedef __typeof__(V7((event *)0,(const uint8_t *)0,0,0)) byte_image;
+_Static_assert(sizeof(((byte_image *)0)->f_0)==64,"byte digest width");
+size_t bc3_bytes_size(void){return sizeof(byte_image);}
+bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest[64]){
+    byte_image *p=storage;
+    event e={0};
+    *p=V7(&e,data,n,bc_runtime_engine_monotonic_ticks()+20000000);
+    if(!e.f_3)memcpy(digest,&p->f_0,64);
+    return convert(e);
+}
+bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
+    return convert(V8(p,input,n,fuel,deadline));
+}
+void bc3_drop_bytes(void *storage){V9(*(byte_image *)storage);}

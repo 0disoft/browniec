@@ -1,10 +1,10 @@
-# Brownie C 1.12.0-dev.1 on Linux AMD64
+# Brownie C 1.13.0-dev.1 on Linux AMD64
 
-This is a development SDK for trusted hosts running pure signed scalar rules.
+This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
 only `bc_get_api_v3`. No ABI 2 handles, grants or Fuel budgets carry over.
 The [C table](../../include/brownie_v3.h) and
-[Rust crate](../../bindings/rust-v3/src/lib.rs) support 32- and 64-bit rules.
+[Rust crate](../../bindings/rust-v3/src/lib.rs) support 32- and 64-bit integers and [binary inputs](#read-only-byte-rules-in-113).
 
 ## Build
 
@@ -45,7 +45,7 @@ to the template name. Each contains source, project.json and inputs.json
 without a grant. Use `browniec-sdk migrate path/to/rule.brc --bits 32`
 to print a candidate manifest for an existing source. The original
 `migrate.py`, `host.py --help`, explicit `--library` and root library
-links remain available. The `schemas/` files still describe version 1.
+links remain available. Scalar schemas remain in `schemas/`. Byte schemas live in `schemas/v2/`.
 
 CMake consumers can set `-DCMAKE_PREFIX_PATH="$SDK"`, call
 `find_package(Brownie CONFIG REQUIRED)` and link with
@@ -488,3 +488,68 @@ passed on CLI SHA-256
 `ee32a9ee9f82e8d8f12877600bb1c2be5a7ef6461e8ae886f5589c19d5ff25db`.
 The optimized ABI 3 build, Windows, full regression and packaging remain
 unverified.
+
+## Read-only byte rules in 1.13
+
+Use a single source of up to 4096 bytes declaring `module main;` and
+`pub fn i32 evaluate(ref u8[] packet)`. The [commerce host](../../examples/embed/abi3-commerce.c)
+checks shipping and coupon boundaries, then validates packet totals, truncation,
+checksum failure and empty data on the same Context. It also checks a Fuel
+trap and rejection of a file import. Its local approvals are for trusted
+fixtures only.
+
+```sh
+demo=$(mktemp -d)
+(cd "$SDK" && cc -std=c11 -Iinclude examples/abi3-commerce.c -Llib -lbrownie -o "$demo/commerce" &&
+ LD_LIBRARY_PATH="$SDK/lib" "$demo/commerce")
+"$SDK/bin/browniec-sdk" init packet "$demo/packet"
+"$SDK/bin/browniec-sdk" inspect "$demo/packet/project.json" > "$demo/deployment.json"
+```
+
+The template adapts [packet-ledger](../../examples/packet-ledger.brc) to
+the public entry name. It contains a nine-byte sample with total 42 and
+allows up to 261 bytes. Review the deployment and use its canonical digest
+printed on stderr. Keep the policy under operator control. An example
+policy for this sample, with the placeholder replaced after review, is
+
+```json
+{
+  "schema": "brownie.policy/2",
+  "deployment_digest": "<reviewed digest>",
+  "generation": 1,
+  "limits": {"fuel": 2000000, "deadline_ms": 1000, "input_bytes": 261},
+  "capabilities": []
+}
+```
+
+For the request use `brownie.run/2` with the same digest and generation,
+omit `capabilities` and choose limits at or below the policy. The input
+ceiling must be positive and cannot exceed the project's `input.max_length`.
+After supplying both files, run
+
+```sh
+"$SDK/bin/browniec-sdk" eval-bytes "$demo/packet/project.json" "$demo/packet/packet.bin" \
+  --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json"
+```
+
+A negative guest value such as -2 for a truncated record is a successful
+evaluation. An over-limit file fails admission (exit 2). Guest traps
+return a null value and exit 3. The byte meter charges one Fuel per input
+byte before VM preparation and execution. The sample consumed 1,427,890
+Fuel on Ubuntu. Analyze reports unknown and a required proof prevents
+execution. Scalar diff, explanations, bulk, tuning and resumable calls
+are unavailable for byte inputs.
+
+Request `sizeof(bc3_api_113)` and check the returned size before accessing
+`compile_bytes` or `eval_bytes`. The Rust equivalents are
+`Program::compile_bytes` and `Context::eval_bytes`. Compile with an input
+ceiling in 1..1,048,576. Plan approval binds this ceiling. Native callers
+enforce any stricter per-request limit before calling. Keep the borrowed
+buffer immutable through return. Empty input is allowed. The VM checks
+revocation and deadline between 16-step quanta. Results are discarded on
+revocation. Route replacement requires the same profile and ceiling.
+The program digest is SHA-256 over the ASCII prefix
+`brownie.deployment/2|bytes/1|main::evaluate|i32|pure|byte-fuel/1|`,
+the four-byte little-endian ceiling and the lowercase hexadecimal SHA-256
+of the exact source. The deployment digest additionally binds the manifest.
+Rollback to an earlier SDK requires withdrawing byte deployments first.

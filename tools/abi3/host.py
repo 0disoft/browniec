@@ -1,4 +1,4 @@
-"""Linux trusted host for the pure scalar ABI 3 development SDK."""
+"""Linux trusted host for the pure ABI 3 development SDK."""
 import argparse
 import ctypes as c
 import hashlib
@@ -73,13 +73,13 @@ def unique(items):
     return result
 
 
-def read(path, maximum=16384, directory=None):
+def read(path, maximum=16384, directory=None, *, allow_empty=False):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
     try:
         with os.fdopen(fd, 'rb', closefd=False) as stream:
             require(stat.S_ISREG(os.fstat(fd).st_mode), 'regular file required')
             data = stream.read(maximum + 1)
-            require(0 < len(data) <= maximum, 'file size outside profile')
+            require((allow_empty or data) and len(data) <= maximum, 'file size outside profile')
             return data
     finally:
         os.close(fd)
@@ -138,6 +138,13 @@ def project_data(name, source, bits):
                 entry='main::evaluate', bits=bits, requires=[])
 
 
+def byte_project(name, source, limit):
+    project_data(name, source, 32)
+    number(limit, 1048576)
+    return dict(schema='brownie.project/2', name=name, source=source, entry='main::evaluate',
+                input=dict(type='bytes', max_length=limit), output=dict(type='i32'), requires=[])
+
+
 def project_snapshot(obj, fd):
     fields(obj, 'schema', 'name', 'sources', 'entry', 'bits', 'requires')
     require(obj['schema']=='brownie.project/1' and obj['requires']==[], 'pure project required')
@@ -178,10 +185,16 @@ def snapshot(path, allow_deployment=False):
     try:
         obj = parse(read(path.name, directory=fd))
         descriptor = None
-        if allow_deployment and type(obj) is dict and obj.get('schema') == domains.SCHEMA:
+        if allow_deployment and type(obj) is dict and obj.get('schema') in (domains.SCHEMA, domains.BYTE_SCHEMA):
             descriptor = obj
             obj = obj.get('project')
-        if type(obj) is dict and 'sources' in obj:
+        if type(obj) is dict and obj.get('schema') == 'brownie.project/2':
+            fields(obj, 'schema', 'name', 'source', 'entry', 'input', 'output', 'requires')
+            fields(obj['input'], 'type', 'max_length')
+            require(obj == byte_project(obj['name'], obj['source'], obj['input']['max_length']),
+                    'invalid byte project')
+            data = read(obj['source'], 4096, fd)
+        elif type(obj) is dict and 'sources' in obj:
             data = project_snapshot(obj, fd)
         else:
             fields(obj, 'schema', 'name', 'source', 'entry', 'bits', 'requires')
@@ -196,6 +209,12 @@ def snapshot(path, allow_deployment=False):
 
 def deployment(project, data):
     source = hashlib.sha256(data).hexdigest()
+    if project.get('schema') == 'brownie.project/2':
+        frame = project['input']['max_length'].to_bytes(4, 'little')
+        digest = hashlib.sha256(domains.BYTE_PREFIX.encode() + frame + source.encode()).hexdigest()
+        return dict(schema=domains.BYTE_SCHEMA, project=project, source_digest=source,
+                    program_digest=digest, cost_model='brownie.' + domains.BYTE_FUEL,
+                    verifier=domains.BYTE_VERIFIER)
     domain = domains.prefix('sources' in project, project['bits'])
     digest = hashlib.sha256((domain + source).encode()).hexdigest()
     return dict(schema=domains.SCHEMA, project=project, source_digest=source,
@@ -208,13 +227,19 @@ def authorize(dep, policy, run):
     fields(policy, 'schema', 'deployment_digest', 'generation', 'limits', 'capabilities', *optional)
     require(type(policy.get('require_proof', False)) is bool, 'invalid proof requirement')
     fields(run, 'schema', 'deployment_digest', 'generation', 'limits')
-    require(policy['schema'] == 'brownie.policy/1' and run['schema'] == 'brownie.run/1'
-            and policy['capabilities'] == [], 'pure scalar policy required')
+    binary = dep['schema'] == domains.BYTE_SCHEMA
+    version = 2 if binary else 1
+    require(policy['schema'] == f'brownie.policy/{version}' and run['schema'] == f'brownie.run/{version}'
+            and policy['capabilities'] == [], 'matching pure policy required')
     for obj in (policy, run):
         string(obj['deployment_digest'], DIGEST)
         require(obj['deployment_digest'] == identity(dep), 'deployment mismatch')
         number(obj['generation'], 2**64-1)
-        fields(obj['limits'], 'fuel', 'deadline_ms')
+        if binary:
+            fields(obj['limits'], 'fuel', 'deadline_ms', 'input_bytes')
+            number(obj['limits']['input_bytes'], dep['project']['input']['max_length'])
+        else:
+            fields(obj['limits'], 'fuel', 'deadline_ms')
         number(obj['limits']['fuel'], MAX_FUEL)
         number(obj['limits']['deadline_ms'], MAX_MS)
     require(policy['generation'] == run['generation'], 'stale authorization')
@@ -485,10 +510,16 @@ def run_review(full, p, dep, session, side):
                 checked(api.release(handle))
 
 
-def load_api(library, details=False):
+class API113(c.Structure):
+    _fields_ = [('previous', API111),
+                ('compile_bytes', F(U, c.c_char_p, H, U, P(Program), P(Event))),
+                ('eval_bytes', F(U, H, H, c.c_char_p, H, P(Event)))]
+
+
+def load_api(library, details=False, binary=False):
     lib = c.CDLL(str(library.resolve(strict=True)))
-    full = API111() if details else API12()
-    api = full.previous.previous.base if details else full.previous.base
+    full = API113() if binary else API111() if details else API12()
+    api = c.cast(c.byref(full), P(API)).contents
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
     checked(lib.bc_get_api_v3(3, c.sizeof(full), c.byref(api)))
@@ -499,27 +530,40 @@ def load_api(library, details=False):
 def invoke(args, path, session=None, side=None):
     project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
-    if args.command in ('eval', 'bulk', 'tune'):
+    binary = dep['schema'] == domains.BYTE_SCHEMA
+    if binary:
+        require(args.command in ('inspect', 'analyze', 'eval-bytes') and not getattr(args, 'explain', False),
+                'byte rules support inspect, analyze without --explain and eval-bytes')
+    else:
+        require(args.command != 'eval-bytes', 'byte project required')
+    if args.command in ('eval', 'eval-bytes', 'bulk', 'tune'):
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
         policy = parse(read(args.policy))
         approval = authorize(dep, policy, run)
         require(identity(parse(read(args.deployment))) == run['deployment_digest'],
                 'deployment contents changed')
-        bound = 1 << (project['bits'] - 1)
+        if binary:
+            payload = read(args.input, run['limits']['input_bytes'], allow_empty=True)
+        else:
+            bound = 1 << (project['bits'] - 1)
         if args.command == 'bulk':
             request = bulk_request(args, bound, policy.get('require_proof', False))
         elif args.command == 'eval':
             require(-bound <= args.input < bound, 'input out of range')
     detailed = getattr(args, 'explain', False) or args.diagnostics
-    lib, table = load_api(args.library, detailed)
-    full = table.previous if detailed else table
+    lib, requested = load_api(args.library, detailed, binary)
+    table = requested.previous if binary else requested
+    full = table.previous if detailed or binary else table
     parts = source_parts(project, data) if detailed else []
     extension = full.previous
     api = extension.base
     p, event, plan, ctx = Program(), Event(), H(), H()
     compile_source = api.compile_project if 'sources' in project else api.compile
-    status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
+    if binary:
+        status = requested.compile_bytes(data, len(data), project['input']['max_length'], c.byref(p), c.byref(event))
+    else:
+        status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
     if status and args.diagnostics and event.error:
         fault = describe(table, event, parts, 0)
         if 'sources' in project and event.offset == 0:
@@ -531,9 +575,13 @@ def invoke(args, path, session=None, side=None):
         require(p.digest.decode() == dep['program_digest'], 'compiler identity mismatch')
         if args.command in ('analyze', 'diff'):
             cost = dict(schema='browniec.cost/1', deployment_digest=identity(dep),
-                        entry=project['entry'], bits=project['bits'], requires=project['requires'],
+                        entry=project['entry'], requires=project['requires'],
                         source_digest=dep['source_digest'], cost_model=dep['cost_model'],
                         **analyze(extension, p, args.fuel))
+            if binary:
+                cost.update(schema='browniec.cost/2', input=project['input'], output=project['output'])
+            else:
+                cost['bits'] = project['bits']
             if getattr(args, 'explain', False):
                 cost['explanation'] = explain(table, p, parts, cost['maximum_fuel'])
             if session is not None:
@@ -559,11 +607,16 @@ def invoke(args, path, session=None, side=None):
                         fault = Event(0, row['fuel_used'], row['offset'], row['error'], 0)
                         row['diagnostic'] = describe(table, fault, parts, 1)
             return result
-        checked(api.eval(ctx, plan, args.input, c.byref(event)))
+        if binary:
+            checked(requested.eval_bytes(ctx, plan, payload, len(payload), c.byref(event)))
+        else:
+            checked(api.eval(ctx, plan, args.input, c.byref(event)))
         result = dict(schema='browniec.scalar-result/1', deployment_digest=identity(dep),
                     generation=run['generation'], fuel_used=event.fuel_used,
                     value=None if event.error else event.value, error=event.error,
                     offset=event.offset if event.error else None)
+        if binary:
+            result.update(schema='browniec.byte-result/1', input_bytes=len(payload))
         if args.diagnostics and event.error:
             result['diagnostic'] = describe(table, event, parts, 1)
         return result
@@ -574,7 +627,7 @@ def invoke(args, path, session=None, side=None):
 
 
 def add_commands(commands, library=None):
-    for cmd in ('inspect', 'eval', 'analyze', 'diff', 'bulk', 'tune'):
+    for cmd in ('inspect', 'eval', 'eval-bytes', 'analyze', 'diff', 'bulk', 'tune'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
@@ -587,9 +640,11 @@ def add_commands(commands, library=None):
             sub.add_argument('candidate', type=Path)
             sub.add_argument('--cases', type=Path, help='headerless CSV input[,expected]')
             sub.add_argument('--review-policy', type=Path, help='trusted brownie.review/1 JSON')
-        if cmd in ('eval', 'bulk', 'tune'):
+        if cmd in ('eval', 'eval-bytes', 'bulk', 'tune'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
+        if cmd == 'eval-bytes':
+            sub.add_argument('input', type=Path)
         if cmd == 'eval':
             sub.add_argument('input', type=int)
         if cmd in ('bulk', 'tune'):

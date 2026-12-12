@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "requires",
+    "entry",
+    "source",
+    "input",
+    "output"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.project/2"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80,
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "requires": {
+      "const": []
+    },
+    "entry": {
+      "const": "main::evaluate"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 240,
+      "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.brc$"
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "max_length"
+      ],
+      "properties": {
+        "type": {
+          "const": "bytes"
+        },
+        "max_length": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1048576
+        }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "const": "i32"
+        }
+      }
+    }
+  }
+}

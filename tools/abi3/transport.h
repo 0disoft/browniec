@@ -4,6 +4,10 @@
 
 void bc3_trace_copy(const void *,bc3_trace *);
 bc3_cost bc3_bound(const void *,uint64_t);
+size_t bc3_bytes_size(void);
+bc3_event bc3_build_bytes(void *,const uint8_t *,size_t,char *);
+void bc3_drop_bytes(void *);
+bc3_event bc3_eval_bytes(const void *,const uint8_t *,size_t,uint64_t,uint64_t);
 size_t bc3_image_size(void);
 bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
 int bc3_leaf_eligible(const void *,uint64_t);

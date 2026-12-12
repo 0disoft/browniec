@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project",
+    "source_digest",
+    "program_digest",
+    "cost_model",
+    "verifier"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.deployment/2"
+    },
+    "project": {
+      "$ref": "project.schema.json"
+    },
+    "source_digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "program_digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "cost_model": {
+      "const": "brownie.byte-fuel/1"
+    },
+    "verifier": {
+      "const": "bytes/1"
+    }
+  }
+}

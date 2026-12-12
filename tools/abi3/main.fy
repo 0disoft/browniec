@@ -1,6 +1,7 @@
 module main;
 
 import ir as ir;
+import byte_rules as binary;
 import runtime_engine as engine;
 import source_snapshot as sources;
 import module_index as modules;
@@ -450,6 +451,22 @@ fn Event run_leaf(ref Program program,i64 argument,usize fuel,usize deadline,ref
     return failure(errors::absent(5,0),used);
 }
 
+fn binary::Store compile_bytes(ref mut Event diagnostic,ptr u8 data,usize length,usize deadline){
+    let ref u8[] source=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    return switch(binary::compile(source,deadline)){
+        case .ok(v):{v}
+        case .err(e):{*diagnostic=failure(e,0);binary::empty()}
+    };
+}
+fn Event eval_bytes(ref binary::Store store,ptr u8 data,usize length,usize fuel,usize deadline){
+    let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    var usize remaining=fuel;
+    return switch(binary::evaluate(store,input,ref mut remaining,deadline)){
+        case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
+        case .err(e):{failure(e,fuel-remaining)}
+    };
+}
+
 // Transport roots, never called by a host.
 fn i32 main(){
     unsafe{bc3_marker(1)};
@@ -465,5 +482,12 @@ fn i32 main(){
     discard step(ref program,ref mut state,1,0,1);
     unsafe{bc3_marker(5)};
     discard leaf(ref program,0,1,0);
+    var Event diagnostic=Event{.value=0,.used=0,.offset=0,.error=0};
+    unsafe{bc3_marker(7)};
+    let binary::Store store=compile_bytes(ref mut diagnostic,source,1,0);
+    unsafe{bc3_marker(8)};
+    discard eval_bytes(ref store,source,1,1,0);
+    unsafe{bc3_marker(9)};
+    binary::dispose(store);
     return 0;
 }

@@ -24,3 +24,8 @@ def fairy_domains() -> str:
 
 if __name__ == '__main__':
     print(fairy_domains(), end='')
+
+BYTE_SCHEMA = 'brownie.deployment/2'
+BYTE_FUEL = 'byte-fuel/1'
+BYTE_VERIFIER = 'bytes/1'
+BYTE_PREFIX = f'{BYTE_SCHEMA}|{BYTE_VERIFIER}|main::evaluate|i32|pure|{BYTE_FUEL}|'

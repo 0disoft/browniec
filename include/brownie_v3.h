@@ -129,6 +129,17 @@ typedef struct bc3_api_111 {
     uint32_t (*describe)(uint32_t stage, const bc3_event *event,
                          const uint8_t *source, size_t length, bc3_diagnostic *out);
 } bc3_api_111;
+/* Optional 1.13 table. The byte limit (1..BC3_INPUT_MAX) is sealed in
+   the program digest. Only eval_bytes accepts these Plans or Routes.
+   Input must remain immutable until return. NULL is valid for length zero. */
+#define BC3_INPUT_MAX 1048576u
+typedef struct bc3_api_113 {
+    bc3_api_111 previous;
+    uint32_t (*compile_bytes)(const uint8_t *source, size_t length, uint32_t max_length,
+                              bc3_program *out, bc3_event *diagnostic);
+    uint32_t (*eval_bytes)(bc3_handle context, bc3_handle plan, const uint8_t *input,
+                           size_t length, bc3_event *out);
+} bc3_api_113;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

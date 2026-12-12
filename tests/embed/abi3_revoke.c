@@ -8,6 +8,8 @@
 
 static pthread_barrier_t barrier;
 static bc3_api api;
+static bc3_api_113 typed;
+static int binary;
 static bc3_handle plan;
 static unsigned polls;
 uint32_t __real_bc3_revoked(void);
@@ -23,19 +25,25 @@ static void *run(void *unused){
     bc3_handle ctx;
     bc3_event e={.value=77};
     assert(!api.context(&ctx));
-    assert(api.eval(ctx,plan,1,&e)==BC3_REVOKED && e.value==77);
+    const uint8_t input=1;
+    uint32_t status=binary?typed.eval_bytes(ctx,plan,&input,1,&e):api.eval(ctx,plan,1,&e);
+    assert(status==BC3_REVOKED && e.value==77);
     assert(!api.release(ctx));
     return NULL;
 }
-int main(void){
-    const char src[]="module main; fn i32 evaluate(i32 x){while(x>0){}return x;}";
-    assert(!bc_get_api_v3(3,sizeof api,&api));
+static void exercise(int bytes){
+    polls=0;
+    binary=bytes;
+    const char *src=binary?"module main;pub fn i32 evaluate(ref u8[] x){while(x.len>0){}return 0;}"
+                          :"module main; fn i32 evaluate(i32 x){while(x>0){}return x;}";
     bc3_program p;
     bc3_event diagnostic;
-    assert(!api.compile((const uint8_t *)src,strlen(src),32,&p,&diagnostic));
-    bc3_approval approval={.generation=3,.fuel_ceiling=256,.deadline_ceiling_ms=1000};
+    uint64_t fuel=binary?BC3_FUEL_MAX:256;
+    if(binary)assert(!typed.compile_bytes((const uint8_t *)src,strlen(src),1,&p,&diagnostic));
+    else assert(!api.compile((const uint8_t *)src,strlen(src),32,&p,&diagnostic));
+    bc3_approval approval={.generation=3,.fuel_ceiling=fuel,.deadline_ceiling_ms=1000};
     memcpy(approval.digest,p.digest,64);
-    assert(!api.plan(p.id,&approval,256,1000,&plan));
+    assert(!api.plan(p.id,&approval,fuel,1000,&plan));
     assert(!pthread_barrier_init(&barrier,NULL,2));
     pthread_t thread;
     assert(!pthread_create(&thread,NULL,run,NULL));
@@ -48,5 +56,11 @@ int main(void){
     assert(!pthread_barrier_destroy(&barrier));
     assert(polls==2);
     assert(!api.release(plan));
-    puts("PASS in-flight generation revocation before publication");
+}
+int main(void){
+    assert(!bc_get_api_v3(3,sizeof api,&api));
+    assert(!bc_get_api_v3(3,sizeof typed,&typed.previous.previous.previous.base));
+    exercise(0);
+    exercise(1);
+    puts("PASS scalar and byte in-flight generation revocation before publication");
 }
