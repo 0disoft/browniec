@@ -38,6 +38,8 @@ typedef struct {
     pthread_cond_t work, done;
     unsigned next, round, lanes, pending, stop;
     lane jobs[BC3_WORKERS_MAX];
+    pthread_t threads[BC3_WORKERS_MAX];
+    unsigned launched;
 } team;
 
 static void *worker(void *arg){
@@ -56,6 +58,51 @@ static void *worker(void *arg){
     }
     pthread_mutex_unlock(&t->lock);
     return NULL;
+}
+
+static uint32_t start_team(team *t,unsigned workers,const pthread_attr_t *attr){
+    while(t->launched+1<workers){
+        if(pthread_create(&t->threads[t->launched],attr,worker,t))return BC3_LIMIT;
+        t->launched++;
+    }
+    return BC3_OK;
+}
+
+static void stop_team(team *t){
+    if(t->launched){
+        pthread_mutex_lock(&t->lock);
+        t->stop=1;
+        pthread_cond_broadcast(&t->work);
+        pthread_mutex_unlock(&t->lock);
+        for(unsigned k=0;k<t->launched;k++)pthread_join(t->threads[k],NULL);
+    }
+    pthread_cond_destroy(&t->done);
+    pthread_cond_destroy(&t->work);
+    pthread_mutex_destroy(&t->lock);
+}
+
+static uint32_t run_window(team *t,unsigned lanes,uint64_t *used){
+    lane *jobs=t->jobs;
+    uint32_t status=BC3_OK;
+    if(lanes>1){
+        pthread_mutex_lock(&t->lock);
+        t->lanes=lanes;
+        t->pending=lanes-1;
+        t->round++;
+        pthread_cond_broadcast(&t->work);
+        pthread_mutex_unlock(&t->lock);
+    }
+    run_lane(&jobs[0]);
+    if(lanes>1){
+        pthread_mutex_lock(&t->lock);
+        while(t->pending)pthread_cond_wait(&t->done,&t->lock);
+        pthread_mutex_unlock(&t->lock);
+    }
+    for(unsigned k=0;k<lanes;k++){
+        *used+=jobs[k].used;
+        if(jobs[k].status)status=jobs[k].status;
+    }
+    return status;
 }
 
 static unsigned lane_limit(unsigned requested,size_t chunk){
@@ -98,18 +145,9 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     report->workers=workers;
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
     report->fast=!(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->terms.fuel);
-    uint32_t status=BC3_OK;
     team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,
             .done=PTHREAD_COND_INITIALIZER};
-    pthread_t threads[BC3_WORKERS_MAX];
-    unsigned launched=0;
-    while(launched+1<workers){
-        if(pthread_create(&threads[launched],attr,worker,&t)){
-            status=BC3_LIMIT;
-            break;
-        }
-        launched++;
-    }
+    uint32_t status=start_team(&t,workers,attr);
     while(report->completed<count && !status){
         size_t first=report->completed, n=count-first;
         if(n>window)n=window;
@@ -121,24 +159,7 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
                            .input=inputs+first+lo,.rows=rows+lo,.count=hi-lo,
                            .until=until,.fast=report->fast};
         }
-        if(lanes>1){
-            pthread_mutex_lock(&t.lock);
-            t.lanes=lanes;
-            t.pending=lanes-1;
-            t.round++;
-            pthread_cond_broadcast(&t.work);
-            pthread_mutex_unlock(&t.lock);
-        }
-        run_lane(&jobs[0]);
-        if(lanes>1){
-            pthread_mutex_lock(&t.lock);
-            while(t.pending)pthread_cond_wait(&t.done,&t.lock);
-            pthread_mutex_unlock(&t.lock);
-        }
-        for(unsigned k=0;k<lanes;k++){
-            report->fuel_used+=jobs[k].used;
-            if(jobs[k].status)status=jobs[k].status;
-        }
+        status=run_window(&t,lanes,&report->fuel_used);
         /* Revoke and commit serialize exactly as in the 64-row API. */
         pthread_mutex_lock(&guard);
         if(plan_revoked(s))status=BC3_REVOKED;
@@ -149,16 +170,7 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         }
         pthread_mutex_unlock(&guard);
     }
-    if(launched){
-        pthread_mutex_lock(&t.lock);
-        t.stop=1;
-        pthread_cond_broadcast(&t.work);
-        pthread_mutex_unlock(&t.lock);
-        for(unsigned k=0;k<launched;k++)pthread_join(threads[k],NULL);
-    }
-    pthread_cond_destroy(&t.done);
-    pthread_cond_destroy(&t.work);
-    pthread_mutex_destroy(&t.lock);
+    stop_team(&t);
     free(states);
     free(rows);
     return status;
