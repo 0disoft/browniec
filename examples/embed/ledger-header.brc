@@ -1,0 +1,10 @@
+module main;
+
+// FB v1 envelope. Four bytes per record plus a final checksum.
+pub fn i32 main(ref u8[] data) {
+    if (data.len > 261) { return -2; }
+    if (data.len < 5) { return -1; }
+    if (data[0] != 70 || data[1] != 66 || data[2] != 1) { return -1; }
+    if (data.len != 5 + 4 * (data[3] as usize)) { return -2; }
+    return 0;
+}

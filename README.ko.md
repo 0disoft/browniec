@@ -46,6 +46,9 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
 
 아래 추가 예제는 소스 체크아웃과 그곳에서 빌드한 CLI를 사용합니다.
 
+[Linux SDK 통합 C 예제](docs/embedding/linux-c-sdk.md#commerce-host)는 한 엔진에서 배송비와 쿠폰을 계산하고 바이너리 원장을 검사합니다.
+실행 예산 소진과 파일 읽기 권한 거부도 재현합니다. 권한을 허용한 대조 사례는 메모리에서 모의 응답을 돌려줍니다.
+
 - **단일 스칼라 규칙 및 CSV 테스트 배치**:
   ```powershell
   ./build/browniec.exe eval-i32 examples/shipping-fee.brc 29999 --json

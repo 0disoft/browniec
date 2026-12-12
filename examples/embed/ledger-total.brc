@@ -1,0 +1,19 @@
+module main;
+
+// Called only after the envelope and checksum pass on the same bytes.
+pub fn i32 main(ref u8[] data) {
+    var usize offset = 4;
+    var u8 previous = 0;
+    var i32 total = 0;
+    while (offset + 4 < data.len) {
+        let u8 id = data[offset];
+        if (id <= previous) { return -4; }
+        let i32 quantity = data[offset + 1] as i32;
+        if (quantity == 0) { return -5; }
+        let i32 price = (data[offset + 2] as i32) + 256 * (data[offset + 3] as i32);
+        total = total + quantity * price;
+        previous = id;
+        offset = offset + 4;
+    }
+    return total;
+}

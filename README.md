@@ -84,6 +84,13 @@ commands. [Development guide](DEVELOPMENT.md)
 Play the included [take-stones game](examples/take-stones.brc) with the native
 CLI and its [interactive console](docs/cli/interactive-console.md).
 
+### Run checkout and ledger rules in one C host
+
+The [Linux SDK commerce example](docs/embedding/linux-c-sdk.md#commerce-host)
+runs shipping and coupon CSVs, validates binary records and demonstrates
+overflow, Fuel exhaustion and a denied file capability. It uses one in-process
+Engine. The granted control uses an in-memory reply.
+
 ### Evaluate Rules and Examples
 
 These additional examples use a source checkout and its built CLI.

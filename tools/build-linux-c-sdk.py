@@ -11,6 +11,7 @@ import subprocess
 import sys
 from tempfile import mkdtemp
 
+import packet_ledger
 from cli_package import checked_release_source
 from embed_sdk_build import LINUX_TARGET as TARGET
 from embed_sdk_build import ROOT, prepare_engine, prepare_registry, runtime_chunk, verify_rule_replacement, write
@@ -35,10 +36,48 @@ def runtime_source(repository, revision, inputs):
     return '\n'.join(runtime)
 
 
+RULE_FILES = ('shipping-fee.brc', 'shipping-fee.csv', 'coupon-checkout.brc', 'coupon-checkout.csv')
+HOST_FILES = ('commerce-host.c', 'ledger-header.brc', 'ledger-checksum.brc', 'ledger-total.brc')
+COMMERCE_FILES = (*RULE_FILES, *HOST_FILES, 'ledger-cases.h', 'policy-commerce.json',
+                  'run-scalar.json', 'run-denied.json', 'run-granted.json')
+
+
+def commerce_examples(examples, reference):
+    for name in RULE_FILES:
+        shutil.copyfile(ROOT / 'examples' / name, examples / name)
+    for name in HOST_FILES:
+        shutil.copyfile(ROOT / 'examples/embed' / name, examples / name)
+
+    # Preserve the CLI oracle, including the exact record with only its checksum removed.
+    cases = packet_ledger.fixed_cases()
+    good = next(c.data for c in cases if c.name == 'single-record')
+    cases.append(packet_ledger.Case('missing-last-byte', good[:-1], packet_ledger.expected_value(good[:-1])))
+    rows = ['/* Generated from tools/packet_ledger.py. */']
+    for case in cases:
+        data = ','.join(str(b) for b in case.data) or '0'
+        rows.append(f'{{"{case.name}", {case.expected}, {len(case.data)}, {{{data}}}}},')
+    write(examples / 'ledger-cases.h', '\n'.join(rows) + '\n')
+
+    policy = json.loads((reference / 'policy.pure.json').read_bytes())
+    policy['capabilities'] = ['host.file.read']
+    write(examples / 'policy-commerce.json', json.dumps(policy, indent=2) + '\n')
+    for mode in ('scalar', 'denied', 'granted'):
+        run = json.loads((reference / 'run-base.json').read_bytes())
+        if mode == 'scalar':
+            run['entry']['function'] = 'evaluate'
+            run['limits'].update(fuel=256, input_bytes=0, output_bytes=0, host_calls=0)
+        else:
+            run['requires'] = policy['capabilities']
+            if mode == 'granted':
+                run['grants'] = run['requires']
+        write(examples / f'run-{mode}.json', json.dumps(run, indent=2) + '\n')
+
+
 def package_examples(sdk):
     examples = sdk / 'examples'
     examples.mkdir()
     reference = ROOT / 'tools/runtime-policy/reference'
+    commerce_examples(examples, reference)
     shutil.copyfile(ROOT / 'examples/embed/sdk-host.c', examples / 'sdk-host.c')
     shutil.copyfile(reference / 'policy.output.json', examples / 'policy-output.json')
     shutil.copyfile(reference / 'policy.host-test.json', examples / 'policy-host.json')
@@ -62,6 +101,8 @@ def verify_sdk(cc, work, sdk):
     clients = ((sdk / 'examples/sdk-host.c', 'sdk-host', [('bytes',), ('host',)]),
                (ROOT / 'tests/embed/compatibility_host.c', 'compatibility-host', [()]),
                (ROOT / 'tests/embed/linux_sdk_host.c', 'linux-sdk-host', [()]))
+    if (sdk / 'examples/commerce-host.c').is_file():
+        clients += ((sdk / 'examples/commerce-host.c', 'commerce-host', [()]),)
     if (sdk / 'include/brownie_scalar_entry.h').is_file():
         clients += ((ROOT / 'tests/embed/scalar_entry_host.c', 'scalar-entry-host', [()]),)
     session_header = sdk / 'include/brownie_compile_session.h'

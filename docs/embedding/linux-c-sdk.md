@@ -36,6 +36,53 @@ The builder runs an ABI query and lifecycle check and tests typed replies,
 grant denial, token correlation, cancellation and wrong-thread rejection. It
 records the compiler, header and library SHA-256 in `sdk/receipt.json`.
 
+## Commerce host
+
+From the root of a built or extracted Linux SDK (v0.66.0 or later), run
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -Iinclude examples/commerce-host.c -L. -lbrownie \
+  -Wl,-rpath,'$ORIGIN' -o commerce-host
+./commerce-host
+```
+
+The example checks its own results and exits 0 after printing
+`PASS commerce-host`. Run it from the SDK root so that `examples/` resolves
+to the packaged rules, CSVs, generated ledger fixtures and configurations.
+
+| Observation | Interpretation |
+| --- | --- |
+| Shipping 29999 and 30000 | Fees of 3000 and 0 |
+| Coupon -1 | `BC_DONE` with the rule's rejection value -1 |
+| Single record and maximum ledger | Totals of 6 and 1069531200 |
+| Missing final byte or wrong checksum | `BC_DONE` with -2 or -3 |
+| Signed overflow or loop | `BC_TRAP` with code 6 or 8 |
+| File read without a grant | `BC_POLICY_ERROR` before an Instance exists |
+| Same read with a grant | One typed mock request, then `BC_DONE` with 42 |
+
+The Engine policy permits `host.file.read`. Both run files declare it in
+`requires`. Only `run-granted.json` grants it. The host checks the import
+and file ID before replying from memory. The guest never opens an OS file.
+This is a capability check inside a trusted process. OS isolation is separate.
+
+[commerce-host.c](../../examples/embed/commerce-host.c) compiles each rule
+once. The scalar table handles `evaluate(i32)`. ABI 2 handles `main` with
+byte input or imports. Each run creates a fresh Instance. The shared driver
+uses a 64-unit step quantum and copies terminal scalars before teardown.
+The scalar run has a total budget of 256 Fuel. Traps carry no checkout value.
+
+The CLI's multi-function `packet-ledger.brc` is outside this synchronous SDK
+example's accepted profile. The host instead runs three small byte programs
+on the same immutable input. It checks the envelope and length, then the
+checksum, then the ordered IDs, quantities and little-endian prices.
+A failed stage stops that packet. The host publishes only the final value
+or the rejection. Each stage has its own run budget. The total rule assumes
+both earlier checks passed.
+
+The SDK builder copies the CLI scalar CSVs and generates `ledger-cases.h`
+from [the CLI ledger oracle](../../tools/packet_ledger.py), adding a record
+missing just its final byte. Build the SDK first to generate these inputs.
+
 ## Host process rules
 
 This SDK runs guest code inside the trusted host process. Use `bc_cancel` and

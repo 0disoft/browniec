@@ -31,6 +31,11 @@ SESSION_FILES = {SESSION_HEADER, "examples/policy-staged.json", "examples/run-st
 SDK_FILES = SESSION_FILES | {SCALAR_HEADER, LIBRARY, HEADER, RECEIPT, *(f"examples/{name}" for name in (
     "sdk-host.c", "policy-output.json", "run-output.json", "policy-host.json", "run-host.json"))}
 FILES = SDK_FILES | LEGAL_FILES | {README}
+COMMERCE = {f"examples/{name}" for name in builder.COMMERCE_FILES}
+
+
+def has_commerce(release):
+    return tuple(map(int, release["version"].split("."))) >= (0, 66, 0)
 
 
 def require_receipt(files, *, require_features=True):
@@ -63,6 +68,8 @@ def assemble(sdk):
     release = require_receipt(files, require_features=False)
     if release != checked_release_source(builder.ROOT, "linux/amd64"):
         raise ValueError("Linux SDK must come from the selected clean release source")
+    if has_commerce(release):
+        files.update({name: (sdk / name).read_bytes() for name in COMMERCE})
     if release_features.enabled(release["version"]):
         receipt = json.loads(files[RECEIPT])
         headers = {name: files["include/" + name] for name in release_features.SDK_HEADERS}
@@ -93,11 +100,12 @@ def read_verified(snapshot):
     with GzipFile(fileobj=BytesIO(snapshot)) as compressed:
         expanded = read_bounded(compressed, ARCHIVE_CONTENT_LIMIT, "Expanded Linux SDK archive")
     names = FILES | {CHECKSUMS, LINK}
+    known = names | COMMERCE
     actual = set()
     with tarfile.open(fileobj=BytesIO(expanded), mode="r:") as archive:
         files = {}
         for member in archive:
-            if member.name not in names or member.name in actual:
+            if member.name not in known or member.name in actual:
                 raise ValueError("Unexpected Linux SDK archive entries")
             actual.add(member.name)
             if member.name == LINK:
@@ -109,11 +117,14 @@ def read_verified(snapshot):
                     raise ValueError(f"Unexpected Linux SDK file type, mode or size: {member.name}")
                 with archive.extractfile(member) as stream:
                     files[member.name] = stream.read()
-    if actual not in (names, names - {SCALAR_HEADER}, names - {SCALAR_HEADER} - SESSION_FILES):
+    legacy = (names, names - {SCALAR_HEADER}, names - {SCALAR_HEADER} - SESSION_FILES)
+    if actual != known and actual not in legacy:
         raise ValueError("Unexpected Linux SDK archive entries")
     if files.pop(CHECKSUMS) != checksums(files):
         raise ValueError("Linux SDK file checksum mismatch")
-    require_receipt(files)
+    release = require_receipt(files)
+    if has_commerce(release) != (actual == known):
+        raise ValueError("Linux SDK example set does not match the release version")
     return files
 
 

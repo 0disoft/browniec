@@ -1,0 +1,12 @@
+module main;
+
+pub fn i32 main(ref u8[] data) {
+    if (data.len < 5 || data.len > 261) { return -2; }
+    let usize end = data.len - 1;
+    var i32 sum = 0;
+    for (var usize i = 0; i < end; i = i + 1) {
+        sum = sum + (data[i] as i32);
+    }
+    if (sum % 251 != (data[end] as i32)) { return -3; }
+    return 0;
+}
