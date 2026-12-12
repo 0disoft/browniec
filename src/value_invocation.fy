@@ -88,6 +88,8 @@ fn usize place_words(ref places::Requirement place){
 
 @link_name("bc_value_invocation_width")
 unsafe extern C fn usize width_raw();
+// Preserve the original eight-slot admission charge for existing policies.
+// The Engine's single-slot backing does not expand the guest heap allowance.
 pub fn usize owner_vector_bytes(){return 8*unsafe{width_raw()};}
 
 // Eager backing is charged separately from the typed heap allowance.

@@ -479,9 +479,9 @@ original checksum file. Verify the downloaded checksum file separately.
 
 ```sh
 (cd candidate && sha256sum browniec-*-linux-amd64-*.zip browniec-*-linux-amd64-sdk.tar.gz > SHA256SUMS.txt)
-(cd editors/vscode && vsce package --no-dependencies --out ../../candidate/brownie-c-0.70.0.vsix)
+(cd editors/vscode && vsce package --no-dependencies --out ../../candidate/brownie-c-0.71.0.vsix)
 python3 -B tools/verify-release-candidate.py candidate --source HEAD --linux-only \
-  --vsix candidate/brownie-c-0.70.0.vsix --previous previous --previous-source v0.42.0 \
+  --vsix candidate/brownie-c-0.71.0.vsix --previous previous --previous-source v0.42.0 \
   --receipt ubuntu-check.json
 ```
 

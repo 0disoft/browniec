@@ -1202,3 +1202,77 @@ rows per mode against v0.69.0 and v0.70.0 using the scalar host above.
 The locked release CLI passed the focused contract and Buffer checks
 (SHA-256 `704eb2301fe5dbdc76c71cf2f8cf89a9b8a338bd804382c2e22490c801f91737`).
 No Windows execution, full regression suite or release packaging was performed.
+
+## Single-slot invocation storage on Ubuntu
+
+The [Engine](../../src/runtime_engine.fy) publishes one Invocation per value
+Output and rejects any other live count in `drive_value_inner`. Previously
+`prepare_value_owner` used the standard vector's initial capacity of eight.
+The [shared native projector](../../native/windows-value-invocation.c) now
+checks the empty descriptor, element width and alignment, then requests one
+element through the Engine's existing `reserve_single_slot` allocator. Fairy
+still owns the vector, including cleanup on preparation failure. The previous
+[admission charge](../../src/value_invocation.fy) remains conservative, so
+this optimization does not increase guest heap limits.
+
+The [SDK](../../native/runtime-engine/preview.inc) can keep one cleared
+scalar Instance control block per Engine. Successful destruction drops the
+VM state and retires the public handle before clearing the block. A later
+scalar create takes exclusive ownership and publishes a fresh handle.
+Concurrent live Instances still use separate storage. Failed creation frees
+the block and refunds its charge. Idle storage remains charged until reuse,
+another control reservation or Engine teardown. A new compile or configuration
+reservation first evicts the spare so it cannot exclude that request.
+Registers, Fuel, deadline and terminal events are fresh for each evaluation.
+
+### Coupon measurements
+
+[Raw samples and resource traces](measurements/checkout-0.71.0-ubuntu.json)
+cover the same command as v0.70 above with the optimized v0.71.0 and
+v0.70.0 Linux SDKs. Ubuntu 26.04.1 AMD64, GCC 15.2, CPU 2, seven rounds
+in alternating order. The host checks 10,000 in-process evaluations per
+round after warmup. Resource counts subtract the one-call trace from the
+101-call trace and divide by 100. This excludes the first control allocation.
+Requested bytes measure allocation traffic, not resident memory.
+
+| Coupon checkout | v0.70 JSON | v0.71 JSON | v0.70 prepared | v0.71 prepared | Lua 5.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prepare once, µs | 417.98 | 429.62 | 421.65 | 461.79 | 29.91 |
+| 10,000 calls, ms | 99.16 | 99.38 | 48.19 | 47.46 | 0.885 |
+| Allocations per call | 5 | 4 | 3 | 2 | 0 |
+| Requested bytes per call | 14,232 | 1,968 | 14,208 | 1,944 | 0 |
+| Additional gettid calls per evaluation | 0 | 0 | 0 | 0 | 0 |
+
+The prepared path requested 86.3% fewer bytes per evaluation. Seven unused
+1,688-byte slots and one 448-byte SDK control block account for the 12,264
+bytes saved. Two allocations remain for the Invocation and register bank.
+Maximum process RSS for the prepared host rose from 5,271,552 to 5,332,992
+bytes. The prepared median fell 1.5%, while per-call JSON took 0.2% longer.
+The sample ranges overlap, so these timings provide little evidence of a
+repeatable speedup. The prepared batch still took 53.6 times as long as Lua.
+
+### Verification of ownership and reuse
+
+The [scalar host](../../tests/embed/scalar_entry_host.c) tests cancellation
+followed by reuse, rejection of stale handles, overlapping live Instances,
+overflow, malformed configuration with a spare available, and recovery.
+The optimized Linux SDK host suite passed, including quota rollback, typed
+replies, i64 results, staged compilation and the commerce example. Public
+symbol names and versions matched v0.70.0. Both vector modes matched all
+1,512 rows against v0.70.0, including result, trap, Fuel and diagnostic spans.
+
+```sh
+python3 -B tools/build-linux-c-sdk.py
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+python3 -B tools/verify-buffer-output.py build/browniec
+# From the new SDK build's sdk-checks directory, using absolute SDK paths
+for mode in leaf prepared; do
+  LD_LIBRARY_PATH="$PREVIOUS_SDK" ./scalar-entry-host --"$mode"-vectors > "old-$mode.txt"
+  LD_LIBRARY_PATH="$SDK" ./scalar-entry-host --"$mode"-vectors > "new-$mode.txt"
+  cmp "old-$mode.txt" "new-$mode.txt"
+done
+```
+
+The locked release CLI passed the focused contract and Buffer checks
+(SHA-256 `62a752c6c890b97f8317a35af33ed4eadd3fd4eaa021e35071ab59c62291af7d`).
+Windows execution, full regression and release packaging remain unverified.

@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Linux thread identity reuse](docs/engineering/03-performance-budget.md#linux-thread-identity-reuse)
-  covers thread lifetime checks, fork behavior and the paired v0.69.0,
-  v0.70.0 and Lua coupon benchmark.
+- Latest runtime checkpoint (2026-12-12): [Single-slot invocation storage on Ubuntu](docs/engineering/03-performance-budget.md#single-slot-invocation-storage-on-ubuntu)
+  covers exact backing for one Invocation, scalar control block reuse and
+  the paired v0.70.0, v0.71.0 and Lua measurements.
 
 # Brownie C agent guidance
 

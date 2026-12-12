@@ -911,7 +911,19 @@ static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_h
     assert(runs.instance_i32(engine, token, 1, &instance, &diag) == BC_OK);
     assert(bc_cancel(instance) == BC_OK);
     assert(drive(instance).diagnostic.code == 33 && bc_instance_destroy(instance) == BC_OK);
+    /* Reuse after cancellation must clear the terminal event. A second live
+       Instance has independent storage, even across a failed create. */
+    const bc_handle cancelled = instance;
     assert(runs.instance_i32(engine, token, 6, &instance, &diag) == BC_OK);
+    assert(instance != cancelled && bc_cancel(cancelled) == BC_INVALID_HANDLE);
+    bc_handle overlap = 0;
+    assert(runs.instance_i32(engine, token, INT32_MAX, &overlap, &diag) == BC_OK);
+    assert(drive(overlap).trap_code == 6 && bc_instance_destroy(overlap) == BC_OK);
+    bc_handle refused = 1;
+    assert(api->instance_create(engine, program, 0, text("{"), &refused, &diag) != BC_OK && !refused);
+    assert(bc_instance_destroy(overlap) == BC_INVALID_HANDLE);
+    assert(runs.instance_i32(engine, token, -3, &overlap, &diag) == BC_OK);
+    assert(drive(overlap).return_i32 == -2 && bc_instance_destroy(overlap) == BC_OK);
     assert(runs.release(engine, token) == BC_OK && runs.release(engine, token) == BC_INVALID_HANDLE);
     assert(drive(instance).return_i32 == 7 && bc_instance_destroy(instance) == BC_OK);
     run = config(buffer, sizeof(buffer), 1, 1000);

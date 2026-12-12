@@ -67,6 +67,7 @@ typedef struct preview_engine {
     uint64_t staged_token;
     uint16_t staged_source_sizes[PREVIEW_SOURCE_LIMIT];
     uint8_t staged_source_count;
+    uint8_t staged_mode;
     union {
         struct preview_preparation *staged_preparation;
         struct preview_scalar_compile *staged_scalar;
@@ -74,7 +75,7 @@ typedef struct preview_engine {
         struct preview_host_compile *staged_host_project;
     };
     uint64_t staged_preparation_batches;
-    uint8_t staged_mode;
+    struct preview_run *idle_scalar;
 } preview_engine;
 
 static const uint8_t emit_capability[]="brownie.output.emit";
@@ -272,8 +273,24 @@ static void free_control(preview_engine *owner,void *block,size_t bytes){
     refund_control(owner,bytes);
 }
 
+/* Keep at most one cleared control block per Engine, still charged to the
+   original control and retention budgets. Return it before another consumer
+   requests control memory, including compilation and configuration binding. */
+static void discard_idle_scalar(preview_engine *owner){
+    if(owner->idle_scalar){
+        preview_run *idle=owner->idle_scalar;
+        owner->idle_scalar=NULL;
+        free_control(owner,idle,sizeof(*idle));
+    }
+}
+
+static uint32_t reserve_control(preview_engine *owner,size_t bytes){
+    discard_idle_scalar(owner);
+    return preview_status(P19(&owner->engine,bytes));
+}
+
 static void *allocate_control(preview_engine *owner,size_t bytes,bool zero,uint32_t *status){
-    *status=owner->revision==BC_ABI_REVISION?preview_status(P19(&owner->engine,bytes)):BC_OK;
+    *status=owner->revision==BC_ABI_REVISION?reserve_control(owner,bytes):BC_OK;
     if(*status!=BC_OK){return NULL;}
     void *block=preview_allocate(bytes,zero);
     if(!block){refund_control(owner,bytes);*status=BC_ALLOCATION_ERROR;}
@@ -542,7 +559,13 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     }
     status=preparation_status(cancel_event);
     if(status!=BC_OK){leave_preview(&admission);return status;}
-    preview_run *instance=allocate_control(owner,sizeof(*instance),true,&status);
+    preview_run *instance;
+    if(scalar_entry && owner->idle_scalar){
+        instance=owner->idle_scalar;
+        owner->idle_scalar=NULL;
+    }else{
+        instance=allocate_control(owner,sizeof(*instance),true,&status);
+    }
     if(!instance){leave_preview(&admission);return status;}
     uint8_t failure=0;
     if(revision==BC_ABI_REVISION){
@@ -862,7 +885,13 @@ static uint32_t release_child(bc_handle child,bc_handle engine,uint32_t kind,uin
         remove_preview(&admission);
         --owner->children;
         if(kind==PROGRAM_HANDLE){free_program(object);}
-        else{free_control(owner,object,sizeof(preview_run));}
+        else if(((preview_run *)object)->scalar_entry && !owner->idle_scalar &&
+                !owner->staged_program && owner->children){
+            /* P6 has dropped the VM state and remove_preview retired the
+               handle generation. Never retain event data or an owner link. */
+            owner->idle_scalar=(preview_run *)object;
+            memset(owner->idle_scalar,0,sizeof(preview_run));
+        }else{free_control(owner,object,sizeof(preview_run));}
     }else{status=dropped.p_1.f_0;leave_preview(&admission);}
     return preview_status(status);
 }
@@ -879,6 +908,7 @@ static uint32_t destroy_engine(bc_handle engine,uint32_t revision){
     preview_engine *owner=(preview_engine *)(uintptr_t)admission.object;
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
     if(owner->children || owner->staged_program){leave_preview(&admission);return BC_BUSY;}
+    discard_idle_scalar(owner);
     __typeof__(P8(&owner->engine)) dropped=P8(&owner->engine);
     if(dropped.tag==FY_RESULT_OK){remove_preview(&admission);preview_free(owner);}
     else{status=dropped.p_1.f_0;leave_preview(&admission);}

@@ -4362,6 +4362,8 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
 fn u32 value_reservation_error(ref mut Meta m,errors::Error e){
     m.error=Error{.status=8,.diagnostic=diagnostics::absent(e)};return 8;
 }
+@link_name("bc_runtime_engine_reserve_invocation")
+unsafe extern C fn u32 reserve_invocation_raw(ptr mut void storage);
 fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output> owners,
     ref value_programs::Program program,usize id,usize fuel,value_growth::Limits limits,usize array_limit,
     usize charge,usize deadline,bool has_input,ref u8[] input,ref mut bool cleanup_failed){
@@ -4378,7 +4380,9 @@ fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output>
     };
     if(value_deadline_reached(deadline)){return .err(value_prepare_timeout(m));}
     var vec::Vec<value_invocations::Invocation> saved=vec::empty<value_invocations::Invocation>();
-    if(!vec::reserve<value_invocations::Invocation>(ref mut saved,1).is_ok){return .err(failed(m,6));}
+    // One Output pins exactly one invocation. Keep the existing admission
+    // ceiling, but avoid the SDK vector's eight-element initial allocation.
+    if(unsafe{reserve_invocation_raw(ref mut saved as ptr mut void)}!=0){return .err(failed(m,6));}
     let value_invocations::Invocation invocation=switch(value_invocations::prepare_entry(program,setup,input,deadline,cleanup_failed)){
         case .ok(v):{v}case .err(e):{
             if(e.kind==15){return .err(failed(m,6));}

@@ -44,6 +44,14 @@ void bc_value_invocation_finish_buffer(void *raw, const void *program, void *ter
 
 /* The Engine owns a one-element typed backing vector after preparation. */
 #ifdef BC_VALUE_ENGINE_OWNER
+uint32_t bc_runtime_engine_reserve_invocation(void *raw) {
+    __typeof__(((bc_engine_output *)0)->f_4) *storage = raw;
+    const size_t size = sizeof(bc_value_invocation), align = _Alignof(bc_value_invocation);
+    if (!storage || storage->f_0 || storage->f_1 || storage->f_2 || storage->f_3 ||
+        storage->f_4 != size || storage->f_5 != align) return 1;
+    return reserve_single_slot(&storage->f_0, &storage->f_1, &storage->f_2, size, align);
+}
+
 void bc_runtime_engine_drive_values(void *raw, const void *program, uintptr_t quantum,
                                     uintptr_t deadline, void *result, uintptr_t *remaining) {
     bc_engine_output *output = raw;

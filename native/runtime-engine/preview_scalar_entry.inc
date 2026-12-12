@@ -960,7 +960,7 @@ static uint32_t bind_scalar_config(preview_child *code,bc_slice json){
     /* Parsed strings already own heap bytes. Charge them once alongside the
        control block, but allocate only the descriptor here. */
     const size_t charge=sizeof(preview_config)+heap;
-    uint32_t status=preview_status(P19(&owner->engine,charge));
+    uint32_t status=reserve_control(owner,charge);
     if(status!=BC_OK){P72(parsed.p_0);return status;}
     preview_config *config=preview_allocate(sizeof(*config),false);
     if(!config){

@@ -62,7 +62,7 @@ static uint32_t begin_preparation(preview_engine *owner,const bc_source *rows,si
        Charge the storage before taking ownership from caller memory. */
     const size_t width=output_limit?sizeof(preview_output_preparation):sizeof(preview_preparation);
     const size_t charge=width+total;
-    uint32_t status=preview_status(P19(&owner->engine,charge));
+    uint32_t status=reserve_control(owner,charge);
     if(status!=BC_OK){return status;}
     preview_preparation *prepared=preview_allocate(width,false);
     if(!prepared){refund_control(owner,charge);return BC_ALLOCATION_ERROR;}
@@ -173,7 +173,7 @@ uint32_t bc_scalar_work_control(bc_handle engine,size_t bytes,bool refund){
     uint32_t status=enter_session(engine,0,&admission,&owner);
     if(status==BC_OK){
         if(refund){refund_control(owner,bytes);}
-        else{status=preview_status(P19(&owner->engine,bytes));}
+        else{status=reserve_control(owner,bytes);}
         leave_preview(&admission);
     }
     return status;
