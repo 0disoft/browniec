@@ -2,8 +2,8 @@
 #include "generated.c"
 #undef main
 #include "bindings.h"
+#include "transport.h"
 #include "clock.inc"
-#include "brownie_v3.h"
 typedef __typeof__(V1()) image;
 typedef __typeof__(V3()) state;
 typedef __typeof__(V4((const image *)0,(state *)0,0,0,0)) event;

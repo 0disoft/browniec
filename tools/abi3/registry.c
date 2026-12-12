@@ -1,19 +1,9 @@
 /* ABI 3 lifetime and OS synchronization shim. All guest work is in Fairy C. */
-#include "brownie_v3.h"
+#include "transport.h"
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
-
-bc3_cost bc3_bound(const void *,uint64_t);
-size_t bc3_image_size(void);
-bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
-int bc3_leaf_eligible(const void *,uint64_t);
-bc3_event bc3_leaf(const void *,int64_t,uint64_t,uint64_t);
-size_t bc3_state_size(void);
-void bc3_begin(const void *,void *,int64_t,uint64_t);
-bc3_event bc3_step(const void *,void *,uint64_t,uint64_t,uint64_t);
-uintptr_t bc_runtime_engine_monotonic_ticks(void);
 
 enum { PROGRAM=1, PLAN, CONTEXT, ROUTE, SNAPSHOT, CAPACITY=1024 };
 typedef struct {

@@ -1,0 +1,16 @@
+#ifndef BC3_TRANSPORT_H
+#define BC3_TRANSPORT_H
+#include "brownie_v3.h"
+
+bc3_cost bc3_bound(const void *,uint64_t);
+size_t bc3_image_size(void);
+bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
+int bc3_leaf_eligible(const void *,uint64_t);
+bc3_event bc3_leaf(const void *,int64_t,uint64_t,uint64_t);
+size_t bc3_state_size(void);
+void bc3_begin(const void *,void *,int64_t,uint64_t);
+bc3_event bc3_step(const void *,void *,uint64_t,uint64_t,uint64_t);
+uintptr_t bc_runtime_engine_monotonic_ticks(void);
+
+uint32_t bc3_revoked(void);
+#endif
