@@ -35,9 +35,40 @@ static void *swap(void *unused){
     return NULL;
 }
 
+static void same_program_replacement(void){
+    bc3_program p=compile("module main;fn i32 inc(i32 x){return x+1;}"
+                          "fn i32 evaluate(i32 x){return inc(x);}",32);
+    uint64_t lower=plan(p,256,1), current=plan(p,256,2);
+    uint64_t peer=plan(p,256,2), next=plan(p,256,3);
+    uint64_t live,sibling,ctx,pending,epoch=777;
+    assert(!ext.route(current,1,&live) && !ext.route(peer,1,&sibling));
+    assert(!api.context(&ctx) && !api.context(&pending));
+    bc3_event e={.value=77};
+    assert(!api.begin(pending,sibling,5) && api.step(pending,1,&e)==BC3_YIELD);
+    assert(ext.replace(live,1,lower,BC3_REVOKE_OLD,&epoch)==BC3_DENIED && epoch==777);
+    assert(ext.replace(live,1,peer,BC3_REVOKE_OLD,&epoch)==BC3_DENIED && epoch==777);
+    assert(!api.eval(ctx,live,5,&e) && !e.error && e.value==6);
+    assert(!api.eval(ctx,lower,5,&e) && !e.error && e.value==6);
+
+    assert(!ext.replace(live,1,next,BC3_REVOKE_OLD,&epoch) && epoch==2);
+    bc3_event sentinel={.value=77,.fuel_used=11,.offset=42,.error=7};
+    e=sentinel;
+    assert(api.step(pending,32,&e)==BC3_REVOKED && !memcmp(&e,&sentinel,sizeof e));
+    uint64_t revoked[]={lower,current,peer,sibling};
+    for(size_t i=0;i<sizeof revoked/sizeof *revoked;i++){
+        assert(api.eval(ctx,revoked[i],5,&e)==BC3_REVOKED && !memcmp(&e,&sentinel,sizeof e));
+        assert(!api.release(revoked[i]));
+    }
+    assert(!api.eval(pending,live,5,&e) && !e.error && e.value==6);
+    assert(!api.eval(ctx,next,5,&e) && !e.error && e.value==6);
+    assert(!api.release(next) && !api.release(live) && !api.release(p.id));
+    assert(!api.release(ctx) && !api.release(pending));
+}
+
 int main(void){
     assert(!bc_get_api_v3(3,sizeof api,&api) && api.size==sizeof api);
     assert(!bc_get_api_v3(3,sizeof ext,&ext.base) && ext.base.size==sizeof ext);
+    same_program_replacement();
     bc3_program a=compile("module main;fn i32 inc(i32 x){return x+1;}"
                           "fn i32 evaluate(i32 x){return inc(x);}",32);
     bc3_program b=compile("module main;fn i32 evaluate(i32 x){return x+2;}",32);
