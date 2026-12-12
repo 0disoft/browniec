@@ -9,6 +9,11 @@ import re
 import stat
 import sys
 
+if __package__:
+    from . import domains
+else:
+    import domains
+
 U, H, I = c.c_uint32, c.c_uint64, c.c_int64
 P = c.POINTER
 F = c.CFUNCTYPE
@@ -171,7 +176,7 @@ def snapshot(path, allow_deployment=False):
     try:
         obj = parse(read(path.name, directory=fd))
         descriptor = None
-        if allow_deployment and type(obj) is dict and obj.get('schema') == 'brownie.deployment/1':
+        if allow_deployment and type(obj) is dict and obj.get('schema') == domains.SCHEMA:
             descriptor = obj
             obj = obj.get('project')
         if type(obj) is dict and 'sources' in obj:
@@ -189,13 +194,10 @@ def snapshot(path, allow_deployment=False):
 
 def deployment(project, data):
     source = hashlib.sha256(data).hexdigest()
-    domain = f"brownie.deployment/1|scalar/1|main::evaluate|i{project['bits']}|pure|fuel/2|"
+    domain = domains.prefix('sources' in project, project['bits'])
     digest = hashlib.sha256((domain + source).encode()).hexdigest()
-    if 'sources' in project:
-        domain = f"brownie.deployment/1|project/1|i{project['bits']}|pure|fuel/2|"
-        digest = hashlib.sha256((domain + source).encode()).hexdigest()
-    return dict(schema='brownie.deployment/1', project=project, source_digest=source,
-                program_digest=digest, cost_model='brownie.fuel/2', verifier='scalar/1')
+    return dict(schema=domains.SCHEMA, project=project, source_digest=source,
+                program_digest=digest, cost_model='brownie.' + domains.FUEL, verifier=domains.VERIFIER)
 
 
 def authorize(dep, policy, run):
@@ -291,6 +293,18 @@ def bulk_result(api, ctx, plan, request, dep, generation):
                       for e in rows[:progress.completed]])
 
 
+def load_api(library):
+    lib = c.CDLL(str(library.resolve(strict=True)))
+    full = API12()
+    extension = full.previous
+    api = extension.base
+    lib.bc_get_api_v3.argtypes = [U, H, P(API)]
+    lib.bc_get_api_v3.restype = U
+    checked(lib.bc_get_api_v3(3, c.sizeof(full), c.byref(api)))
+    require(api.size == c.sizeof(full) and api.revision == 3, 'table mismatch')
+    return lib, full
+
+
 def invoke(args, path):
     project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
@@ -306,14 +320,9 @@ def invoke(args, path):
             request = bulk_request(args, bound, policy.get('require_proof', False))
         else:
             require(-bound <= args.input < bound, 'input out of range')
-    lib = c.CDLL(str(args.library.resolve(strict=True)))
-    full = API12()
+    lib, full = load_api(args.library)
     extension = full.previous
     api = extension.base
-    lib.bc_get_api_v3.argtypes = [U, H, P(API)]
-    lib.bc_get_api_v3.restype = U
-    checked(lib.bc_get_api_v3(3, c.sizeof(full), c.byref(api)))
-    require(api.size == c.sizeof(full) and api.revision == 3, 'table mismatch')
     p, event, plan, ctx = Program(), Event(), H(), H()
     compile_source = api.compile_project if 'sources' in project else api.compile
     status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
@@ -347,12 +356,10 @@ def invoke(args, path):
                 checked(api.release(handle))
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    commands = parser.add_subparsers(dest='command', required=True)
+def add_commands(commands, library=None):
     for cmd in ('inspect', 'eval', 'analyze', 'diff', 'bulk'):
         sub = commands.add_parser(cmd)
-        sub.add_argument('--library', required=True, type=Path)
+        sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
         if cmd in ('analyze', 'diff'):
             sub.add_argument('--fuel', type=int, default=MAX_FUEL)
@@ -371,17 +378,27 @@ def main():
             sub.add_argument('--chunk-rows', type=int, default=4096)
             sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
             sub.add_argument('--output-bytes', type=int, default=512*1024)
+
+
+def execute(args):
+    result = invoke(args, args.project)
+    if args.command == 'diff':
+        result = difference(result, invoke(args, args.candidate))
+    print(json.dumps(result, indent=2))
+    if args.command == 'bulk':
+        if result['status']:
+            return 4
+        return 3 if any(row['error'] for row in result['rows']) else 0
+    return 3 if result.get('error') else 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    add_commands(commands)
     args = parser.parse_args()
     try:
-        result = invoke(args, args.project)
-        if args.command == 'diff':
-            result = difference(result, invoke(args, args.candidate))
-        print(json.dumps(result, indent=2))
-        if args.command == 'bulk':
-            if result['status']:
-                return 4
-            return 3 if any(row['error'] for row in result['rows']) else 0
-        return 3 if result.get('error') else 0
+        return execute(args)
     except (ValueError, OSError, RecursionError, AttributeError) as exc:
         print(exc, file=sys.stderr)
         return 2

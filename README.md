@@ -9,6 +9,8 @@ Brownie C (`.brc`) is an embedded rule and byte-transformation language with a b
 [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
+[Linux AMD64 development SDK 1.10 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk) provides `browniec-sdk`, CMake, pkg-config and Rust for pure integer rules. The root CLI and SDK 2 stay on 0.73.
+
 ## At a Glance
 
 - **Static checks before execution**: Type mismatches, missing `switch` cases, and conflicting `ref` / `ref mut` slice borrows are rejected before the VM runs.

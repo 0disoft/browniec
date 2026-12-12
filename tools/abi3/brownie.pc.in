@@ -1,0 +1,9 @@
+prefix=${pcfiledir}/../..
+libdir=${prefix}/lib
+includedir=${prefix}/include
+
+Name: brownie
+Description: Brownie C ABI 3 pure scalar SDK
+Version: @VERSION@
+Libs: -L${libdir} -lbrownie
+Cflags: -I${includedir}

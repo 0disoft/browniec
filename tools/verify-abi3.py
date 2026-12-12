@@ -3,11 +3,12 @@ import argparse
 import ctypes
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from abi3.host import Event, bulk_request, identity, parse, snapshot
+from abi3.host import Event, bulk_request, deployment, identity, parse, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT/'tools/abi3'
@@ -64,7 +65,69 @@ def check_output_budget(work):
     assert list(values) == [1, 2] and limits.output_bytes == required
 
 
+def check_installed_sdk(sdk, work):
+    relocated = work/'relocated sdk'
+    shutil.copytree(sdk, relocated, symlinks=True)
+    cli = relocated/'bin/browniec-sdk'
+
+    def command(*args, expected=0):
+        result = subprocess.run([cli, *args], cwd=work, capture_output=True, text=True, timeout=15)
+        assert result.returncode == expected, result
+        if expected == 2:
+            assert not result.stdout, result
+            return
+        return json.loads(result.stdout)
+
+    info = command('doctor')
+    assert info['status'] == 'ok' and info['abiRevision'] == 3
+    assert info['version'] == json.loads((sdk/'receipt.json').read_bytes())['version']
+    assert info['version'] in (relocated/'bindings/rust-v3/Cargo.toml').read_text()
+    assert command('init', 'coupon')['project'] == 'coupon/project.json'
+    command('init', 'coupon', expected=2)
+    command('init', 'shipping', 'other')
+    assert command('analyze', 'other/project.json')['status'] == 'proven'
+    project = Path('coupon/project.json')
+    assert command('migrate', 'coupon/coupon-checkout.brc', '--bits', '32') == json.loads(
+        (work/project).read_bytes())
+    dep = command('inspect', project)
+    digest = 'a58fcca08db16bd50ea000a425833cb4864059914a1683f5338cbda5c432fec9'
+    assert identity(dep) == digest
+    assert command('analyze', project)['maximum_fuel'] == 25
+    assert not command('diff', project, project)['changes']
+    command('eval', project, '30000', expected=2)
+    ref = dict(deployment_digest=digest, generation=1, limits=dict(fuel=256, deadline_ms=1000))
+    save(work/'deployment.json', dep)
+    save(work/'policy.json', dict(ref, schema='brownie.policy/1', capabilities=[]))
+    save(work/'run.json', dict(ref, schema='brownie.run/1'))
+    approval = ['--deployment', 'deployment.json', '--policy', 'policy.json', '--run', 'run.json']
+    assert command('eval', project, '30000', *approval)['value'] == 30000
+    result = command('bulk', project, 'coupon/inputs.json', *approval,
+                     '--total-fuel', '768', '--deadline-ms', '1000')
+    assert [row['value'] for row in result['rows']] == [32999, 30000, 30001]
+    save(work/'run.json', dict(ref, schema='brownie.run/1', generation=2))
+    command('eval', project, '30000', *approval, expected=2)
+    receipt = relocated/'receipt.json'
+    save(receipt, dict(json.loads(receipt.read_bytes()), librarySha256='0'*64))
+    command('doctor', expected=2)
+    print('PASS relocated SDK, doctor, templates, legacy deployment, approval and bulk')
+
+
+def check_domains():
+    # Captured from 1.2.0-dev.1 before the domain definitions were shared.
+    vectors = {
+        (32, False): '740a32586affde68dedd3d66d19fbe9156a34f77e9d1aebc141050c0cd2c4b6d',
+        (32, True): '159e61e8f49207c504ee23e520a94ee398f28b5b321a466d9ac2f2123e71d436',
+        (64, False): 'fc45fbec827730351bef6f25dedfe96af7939e900636adac5d60055e3f554f58',
+        (64, True): '1d5b71a3982450c5a85ac60391451d71d5ae4ea766b3d0283465e622a7b61e31',
+    }
+    for (bits, multi), expected in vectors.items():
+        project = dict(bits=bits, sources=[]) if multi else dict(bits=bits)
+        assert deployment(project, b'profile-vector')['program_digest'] == expected
+
+
 def verify(sdk, work):
+    check_domains()
+    check_installed_sdk(sdk, work)
     check_json_limits()
     check_output_budget(work)
     host = work/'host'

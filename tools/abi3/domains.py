@@ -1,0 +1,26 @@
+"""Canonical ABI 3 deployment domains. The SDK builder checks the Fairy C copy."""
+SCHEMA = 'brownie.deployment/1'
+FUEL = 'fuel/2'
+VERIFIER = 'scalar/1'
+
+
+def prefix(project: bool, bits: int) -> str:
+    profile = 'project/1' if project else VERIFIER + '|main::evaluate'
+    return f'{SCHEMA}|{profile}|i{bits}|pure|{FUEL}|'
+
+
+def fairy_domains() -> str:
+    return f'''    let ref u8[] prefix=if(kind==17){{
+        b"{prefix(True, 32)}"
+    }}else if(kind==25){{
+        b"{prefix(True, 64)}"
+    }}else if(tag==1){{
+        b"{prefix(False, 32)}"
+    }}else{{
+        b"{prefix(False, 64)}"
+    }};
+'''
+
+
+if __name__ == '__main__':
+    print(fairy_domains(), end='')

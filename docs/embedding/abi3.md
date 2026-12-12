@@ -1,4 +1,4 @@
-# Brownie C 1.2.0-dev.1 on Linux AMD64
+# Brownie C 1.10.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -23,6 +23,47 @@ Verification uses both the built SDK and its sibling object files for a
 deterministic stop inside the VM. The Rust crate uses native linking.
 The build default is development. Use `--optimized` to request GCC -O2.
 
+## Relocatable SDK
+
+Copy the entire `sdk/` tree with relative symlinks preserved. The launcher
+uses Ubuntu's system Python 3 and resolves its library relative to the
+installed executable. Use a trusted SDK directory. The receipt detects
+accidental mismatches and is not a signature.
+
+```sh
+export PATH="$SDK/bin:$PATH"
+browniec-sdk doctor
+demo=$(mktemp -d)
+browniec-sdk init coupon "$demo/coupon"
+browniec-sdk inspect "$demo/coupon/project.json"
+browniec-sdk analyze "$demo/coupon/project.json"
+browniec-sdk diff "$demo/coupon/project.json" "$demo/coupon/project.json"
+```
+
+`init coupon` and `init shipping` create a **new** directory, defaulting
+to the template name. Each contains source, project.json and inputs.json
+without a grant. Use `browniec-sdk migrate path/to/rule.brc --bits 32`
+to print a candidate manifest for an existing source. The original
+`migrate.py`, `host.py --help`, explicit `--library` and root library
+links remain available. The `schemas/` files still describe version 1.
+
+CMake consumers can set `-DCMAKE_PREFIX_PATH="$SDK"`, call
+`find_package(Brownie CONFIG REQUIRED)` and link with
+`target_link_libraries(my_host PRIVATE Brownie::brownie)`. For pkg-config
+and the bundled Rust crate use an absolute SDK path.
+
+```sh
+export PKG_CONFIG_PATH="$SDK/lib/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}"
+cc my_host.c $(pkg-config --cflags --libs brownie) -o my_host
+LD_LIBRARY_PATH="$SDK/lib" ./my_host
+RUSTFLAGS="-L native=$SDK/lib" LD_LIBRARY_PATH="$SDK/lib" cargo test --offline --locked --manifest-path "$SDK/bindings/rust-v3/Cargo.toml"
+```
+
+The four hash domains come from `tools/abi3/domains.py`. Its stdout
+regenerates the prefix block in `tools/abi3/main.fy::seal`. The builder
+rejects drift before compilation. Changing a domain changes program
+identity and requires an explicit migration.
+
 ## Try the coupon rule
 
 Use a private temporary directory. The Python host reads the same source
@@ -32,10 +73,9 @@ This example approves one specific reviewed coupon file. Review the
 returned identity before issuing a new policy for a different file.
 
 ```sh
-demo=$(mktemp -d)
-cp examples/coupon-checkout.brc "$demo/"
-python3 -B "$SDK/migrate.py" "$demo/coupon-checkout.brc" --bits 32 > "$demo/project.json"
-python3 -B "$SDK/host.py" inspect --library "$SDK/libbrownie.so.3" "$demo/project.json" > "$demo/deployment.json"
+demo=$(mktemp -d)/coupon
+"$SDK/bin/browniec-sdk" init coupon "$demo"
+"$SDK/bin/browniec-sdk" inspect "$demo/project.json" > "$demo/deployment.json"
 cat > "$demo/policy.json" <<'JSON'
 {
   "schema": "brownie.policy/1",
@@ -53,11 +93,19 @@ cat > "$demo/run.json" <<'JSON'
   "limits": {"fuel": 256, "deadline_ms": 1000}
 }
 JSON
-python3 -B "$SDK/host.py" eval --library "$SDK/libbrownie.so.3" "$demo/project.json" 30000 \
+"$SDK/bin/browniec-sdk" eval "$demo/project.json" 30000 \
   --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json"
 ```
 
-Expect value 30000. Exit status 2 indicates admission or host failure.
+Expect value 30000. For the template inputs expect 32999, 30000 and 30001.
+
+```sh
+"$SDK/bin/browniec-sdk" bulk "$demo/project.json" "$demo/inputs.json" \
+  --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json" \
+  --total-fuel 768 --deadline-ms 1000
+```
+
+Exit status 2 indicates admission or host failure.
 Status 3 indicates a guest error. Status 0 indicates success.
 
 ## Migration and identity

@@ -8,7 +8,37 @@ import platform
 import shutil
 import tempfile
 
+from abi3.domains import fairy_domains
 from embed_sdk_build import ROOT, LINUX_TARGET, emit, linux_stage, preview_bindings, write
+
+
+def package(sdk, version):
+    tools = ROOT/'tools/abi3'
+    lib = sdk/'lib'
+    for directory in (sdk/'bin', lib/'pkgconfig', lib/'cmake/Brownie', sdk/'examples'):
+        directory.mkdir(parents=True)
+    (sdk/'libbrownie.so.3').rename(lib/'libbrownie.so.3')
+    (lib/'libbrownie.so').symlink_to('libbrownie.so.3')
+    (sdk/'libbrownie.so.3').symlink_to('lib/libbrownie.so.3')
+    (sdk/'libbrownie.so').symlink_to('libbrownie.so.3')
+    shutil.copyfile(ROOT/'include/brownie_v3.h', sdk/'include/brownie_v3.h')
+    shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')
+    shutil.copyfile(ROOT/'LICENSE', sdk/'LICENSE')
+    for name in ('domains.py', 'host.py', 'migrate.py'):
+        shutil.copyfile(tools/name, sdk/name)
+    launcher = sdk/'bin/browniec-sdk'
+    shutil.copyfile(tools/'sdk_cli.py', launcher)
+    launcher.chmod(0o755)
+    for name in ('coupon-checkout.brc', 'shipping-fee.brc'):
+        shutil.copyfile(ROOT/'examples'/name, sdk/'examples'/name)
+    rust = ROOT/'bindings/rust-v3'
+    target = sdk/'bindings/rust-v3'
+    shutil.copytree(rust/'src', target/'src')
+    for name in ('Cargo.toml', 'Cargo.lock'):
+        shutil.copyfile(rust/name, target/name)
+    shutil.copyfile(tools/'BrownieConfig.cmake', lib/'cmake/Brownie/BrownieConfig.cmake')
+    template = (tools/'brownie.pc.in').read_text(encoding='utf-8')
+    write(lib/'pkgconfig/brownie.pc', template.replace('@VERSION@', version))
 
 
 def build():
@@ -30,6 +60,8 @@ def build():
     print(out, flush=True)
     engine = out/'engine'
     tools = ROOT/'tools/abi3'
+    if fairy_domains().encode() not in (tools/'main.fy').read_bytes():
+        raise ValueError('Stale seal() domains. Regenerate the prefix block with python3 tools/abi3/domains.py')
     shutil.copytree(ROOT/'src', engine/'src')
     shutil.copyfile(tools/'main.fy', engine/'src/main.fy')
     shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
@@ -50,14 +82,10 @@ def build():
     linux_stage('GCC link ABI 3', ['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
                     '-Wl,-soname,libbrownie.so.3',f'-Wl,--version-script={tools}/exports.map',
                     out/'transport.o',out/'runtime.o',out/'registry.o','-o',lib],timeout=120)
-    (sdk/'libbrownie.so').symlink_to(lib.name)
-    shutil.copyfile(ROOT/'include/brownie_v3.h',sdk/'include/brownie_v3.h')
-    shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')
-    shutil.copyfile(tools/'host.py', sdk/'host.py')
-    shutil.copyfile(tools/'migrate.py', sdk/'migrate.py')
     digest = sha256(lib.read_bytes()).hexdigest()
     version = json.loads((engine/'fairy.lock').read_bytes())
     root = next(p for p in version['packages'] if p['role']=='root')
+    package(sdk, root['version'])
     write(sdk/'receipt.json', json.dumps({
         'version':root['version'], 'abiRevision':3, 'compilerRevision':revision,
         'sourceDigest':root['sourceDigest'], 'librarySha256':digest,
