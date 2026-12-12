@@ -80,3 +80,4 @@ bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fu
     return convert(V8(p,input,n,fuel,deadline));
 }
 void bc3_drop_bytes(void *storage){V9(*(byte_image *)storage);}
+size_t bc3_byte_scratch(const void *storage){return V10(storage);}

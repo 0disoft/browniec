@@ -403,6 +403,20 @@ struct RawLimits {
     flags: u32,
     reserved: u32,
 }
+impl From<BulkLimits> for RawLimits {
+    fn from(limits: BulkLimits) -> Self {
+        Self {
+            fuel: limits.total_fuel,
+            ms: limits.deadline_ms,
+            workspace: limits.workspace_bytes,
+            output: limits.output_bytes,
+            workers: limits.workers,
+            chunk: limits.chunk_rows,
+            flags: u32::from(limits.require_proof) | (u32::from(limits.reference) << 1),
+            reserved: 0,
+        }
+    }
+}
 #[repr(C)]
 #[derive(Default, Debug, Clone, Copy)]
 pub struct Progress {
@@ -462,16 +476,7 @@ impl Context {
             });
         }
         let api = unsafe { raw.assume_init() };
-        let config = RawLimits {
-            fuel: limits.total_fuel,
-            ms: limits.deadline_ms,
-            workspace: limits.workspace_bytes,
-            output: limits.output_bytes,
-            workers: limits.workers,
-            chunk: limits.chunk_rows,
-            flags: u32::from(limits.require_proof) | (u32::from(limits.reference) << 1),
-            reserved: 0,
-        };
+        let config = RawLimits::from(limits);
         let status = unsafe {
             (api.bulk)(
                 self.0.id,
@@ -728,4 +733,121 @@ fn borrowed_bytes() {
     assert_eq!(ctx.eval(&plan, 1).unwrap_err(), 9);
     plan.revoke().unwrap();
     assert_eq!(ctx.eval_bytes(&plan, &[1]).unwrap_err(), 6);
+}
+
+#[repr(C)]
+struct Api114 {
+    previous: Api113,
+    bulk_bytes: unsafe extern "C" fn(
+        u64,
+        u64,
+        *const u8,
+        usize,
+        *const u32,
+        usize,
+        *const RawLimits,
+        *mut Event,
+        usize,
+        *mut Progress,
+    ) -> u32,
+}
+
+impl Context {
+    /// Adjacent offsets delimit each record, starting at zero and ending
+    /// at payload.len(). Only the completed prefix is published on error.
+    pub fn bulk_bytes(
+        &mut self,
+        plan: &Plan,
+        payload: &[u8],
+        offsets: &[u32],
+        limits: BulkLimits,
+        out: &mut [Event],
+    ) -> Result<Progress, BulkError> {
+        let mut progress = Progress::default();
+        if offsets.len() < 2 {
+            return Err(BulkError {
+                status: 1,
+                progress,
+            });
+        }
+        let mut raw = MaybeUninit::<Api114>::uninit();
+        let ptr = raw.as_mut_ptr().cast::<Api>();
+        let size = size_of::<Api114>();
+        let status = unsafe { bc_get_api_v3(3, size, ptr) };
+        if status != 0 {
+            return Err(BulkError { status, progress });
+        }
+        if unsafe { (*ptr).revision != 3 || (*ptr).size as usize != size } {
+            return Err(BulkError {
+                status: 9,
+                progress,
+            });
+        }
+        let api = unsafe { raw.assume_init() };
+        let config = RawLimits::from(limits);
+        let status = unsafe {
+            (api.bulk_bytes)(
+                self.0.id,
+                plan.0.id,
+                payload.as_ptr(),
+                payload.len(),
+                offsets.as_ptr(),
+                offsets.len() - 1,
+                &config,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut progress,
+            )
+        };
+        if status != 0 {
+            return Err(BulkError { status, progress });
+        }
+        Ok(progress)
+    }
+}
+
+#[test]
+fn byte_records() {
+    let program = Program::compile_bytes(
+        b"module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}",
+        2,
+    )
+    .unwrap();
+    let approval = Approval {
+        digest: program.digest(),
+        generation: 1,
+        fuel_ceiling: 1000000,
+        deadline_ceiling_ms: 1000,
+    };
+    let plan = program.plan(&approval, 1000000, 1000).unwrap();
+    let mut ctx = Context::new().unwrap();
+    let limits = BulkLimits {
+        total_fuel: 3000000,
+        deadline_ms: 1000,
+        workspace_bytes: 32 << 20,
+        output_bytes: 96,
+        workers: 2,
+        chunk_rows: 2,
+        require_proof: false,
+        reference: false,
+    };
+    let mut out = [Event::default(); 3];
+    let report = ctx
+        .bulk_bytes(&plan, &[255, 0, 42], &[0, 2, 2, 3], limits, &mut out)
+        .unwrap();
+    assert_eq!(report.completed, 3);
+    assert_eq!((out[0].value, out[1].error, out[2].value), (255, 14, 42));
+    assert_eq!(
+        ctx.bulk_bytes(&plan, &[], &[], limits, &mut out)
+            .unwrap_err()
+            .status,
+        1
+    );
+    assert_eq!(
+        ctx.bulk_bytes(&plan, &[1], &[0, 2], limits, &mut out)
+            .unwrap_err()
+            .status,
+        1
+    );
+    assert_eq!(out[0].value, 255);
 }

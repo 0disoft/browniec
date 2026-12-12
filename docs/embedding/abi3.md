@@ -1,4 +1,4 @@
-# Brownie C 1.13.0-dev.1 on Linux AMD64
+# Brownie C 1.14.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -537,8 +537,8 @@ evaluation. An over-limit file fails admission (exit 2). Guest traps
 return a null value and exit 3. The byte meter charges one Fuel per input
 byte before VM preparation and execution. The sample consumed 1,427,890
 Fuel on Ubuntu. Analyze reports unknown and a required proof prevents
-execution. Scalar diff, explanations, bulk, tuning and resumable calls
-are unavailable for byte inputs.
+execution. For batches use [bulk-bytes](#ordered-byte-batches-in-114).
+Scalar diff, explanations, tuning and resumable calls remain unavailable for byte inputs.
 
 Request `sizeof(bc3_api_113)` and check the returned size before accessing
 `compile_bytes` or `eval_bytes`. The Rust equivalents are
@@ -553,3 +553,67 @@ The program digest is SHA-256 over the ASCII prefix
 the four-byte little-endian ceiling and the lowercase hexadecimal SHA-256
 of the exact source. The deployment digest additionally binds the manifest.
 Rollback to an earlier SDK requires withdrawing byte deployments first.
+
+## Ordered byte batches in 1.14
+
+The packet template now also creates `packets.bin`. Use the reviewed
+deployment, policy and run files from the [single-record example](#read-only-byte-rules-in-113).
+With 2,000,000 Fuel per row the four records reserve 8,000,000 Fuel.
+The expected values in input order are 42, -2, -3 and -1.
+
+```sh
+"$SDK/bin/browniec-sdk" bulk-bytes "$demo/packet/project.json" "$demo/packet/packets.bin" \
+  --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json" \
+  --total-input-bytes 26 --total-fuel 8000000 --deadline-ms 3000 --workers 2 --chunk-rows 3
+```
+
+Each CLI record begins with a four-byte unsigned little-endian length,
+followed by exactly that many bytes. A zero length denotes an empty record.
+Incomplete framing rejects the whole request. A correctly framed short
+packet reaches the rule. The file host accepts 1–16,384 records and checks
+each length against the run limit. The aggregate input budget covers
+payload only, up to 64 MiB. Framing, file decoding and JSON serialization
+are outside native workspace and deadline accounting.
+
+C callers request `sizeof(bc3_api_114)` and check the returned size.
+Pass a contiguous payload and an array of count + 1 unsigned 32-bit
+offsets to `bulk_bytes`. The example offsets are `[0,9,17,26,26]`.
+Rust exposes `Context::bulk_bytes` with borrowed payload and offset slices.
+Keep both buffers immutable until return. The native limit is 1,048,576
+records and 64 MiB of payload. Enforce tighter operator limits in the
+host. Existing byte deployments retain their digests and Fuel charges.
+
+Before dispatch the library checks all offsets against the pinned Plan
+and payload. Compilation retains the input verifier result and storage
+requirements. Each worker uses independent scratch space. Workspace
+accounts for scratch per lane, event staging, scheduling metadata and
+extra thread stacks. The caller owns the payload, offsets and result array.
+The scalar fast path is unavailable. A proof requirement rejects this call.
+
+Successful chunks publish in order. On revocation or deadline, read only
+the first `completed` events. Fuel includes discarded work. A row trap is
+an event and permits subsequent rows. The CLI reports
+`browniec.byte-bulk-result/1` with exit 0 on success, 2 on rejection without
+a published prefix, 3 on completed batches containing traps and 4 on
+partial completion. To roll back, keep the same deployment and use
+`eval_bytes` for individual records after negotiating the 1.13 table.
+
+### Ubuntu measurement
+
+A local C host on Ubuntu 26.04.1 AMD64, i5-12450H, GCC 15.2 -O2 and
+Fairy C 1.14.1 compiled the packet template once per version. Each timed
+run processed 10,000 nine-byte records with quantity 2 and prices cycling
+from 1 to 80. The host checked each total and 1,427,890 Fuel per row
+outside the timed interval. Bulk calls used 512-row chunks and a 64 MiB
+workspace. Times include native scheduling and exclude compilation and I/O.
+
+| Mode | Median of three runs (ms) | Range (ms) |
+| --- | ---: | ---: |
+| 1.13 individual calls | 4116 | 3091–4508 |
+| 1.14 individual calls | 2685 | 2517–3014 |
+| 1.14 bulk, one worker | 5482 | 2865–5755 |
+| 1.14 bulk, four workers | 1700 | 1366–4241 |
+
+The one-worker batch was slower than individual calls in this sample.
+Variation was substantial. Measure with the target host's CPU allocation
+and record sizes before choosing a worker count.

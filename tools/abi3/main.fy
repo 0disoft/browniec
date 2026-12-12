@@ -487,6 +487,8 @@ fn i32 main(){
     let binary::Store store=compile_bytes(ref mut diagnostic,source,1,0);
     unsafe{bc3_marker(8)};
     discard eval_bytes(ref store,source,1,1,0);
+    unsafe{bc3_marker(10)};
+    discard binary::scratch_bytes(ref store);
     unsafe{bc3_marker(9)};
     binary::dispose(store);
     return 0;

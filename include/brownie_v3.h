@@ -140,6 +140,18 @@ typedef struct bc3_api_113 {
     uint32_t (*eval_bytes)(bc3_handle context, bc3_handle plan, const uint8_t *input,
                            size_t length, bc3_event *out);
 } bc3_api_113;
+/* Optional 1.14 table. Offsets has count+1 immutable entries from zero
+   through length, nondecreasing. Equal offsets encode an empty record.
+   Payload may be NULL only for length zero. Same publication rules as bulk. */
+#define BC3_BULK_BYTES_MAX 67108864u
+typedef struct bc3_api_114 {
+    bc3_api_113 previous;
+    uint32_t (*bulk_bytes)(bc3_handle context, bc3_handle plan,
+                           const uint8_t *payload, size_t length,
+                           const uint32_t *offsets, size_t count,
+                           const bc3_limits *, bc3_event *out,
+                           size_t capacity, bc3_progress *progress);
+} bc3_api_114;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

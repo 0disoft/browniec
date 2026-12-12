@@ -331,8 +331,15 @@ static void finish(slot *c,slot *s){
     c->busy=0;
     c->pending=0;
 }
-static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t length,bc3_event *out){
+static bc3_event evaluate_bytes_row(slot *s,const uint8_t *input,size_t length,uint64_t until){
     static const uint8_t empty=0;
+    if(!until)return (bc3_event){.error=30};
+    bc3_event e=bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until);
+    if(bc_runtime_engine_monotonic_ticks()>=until)
+        return (bc3_event){.error=30,.fuel_used=e.fuel_used};
+    return e;
+}
+static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t length,bc3_event *out){
     if(!out || (!input && length))return BC3_ARGUMENT;
     pthread_mutex_lock(&guard);
     slot *s=resolve(id), *c=lookup(ctx);
@@ -340,11 +347,7 @@ static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t 
     if(!status){
         active=s;
         pthread_mutex_unlock(&guard);
-        uint64_t until=deadline(s);
-        bc3_event e=until?bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until)
-                         :(bc3_event){.error=30};
-        if(bc_runtime_engine_monotonic_ticks()>=until)
-            e=(bc3_event){.error=30,.fuel_used=e.fuel_used};
+        bc3_event e=evaluate_bytes_row(s,input,length,deadline(s));
         pthread_mutex_lock(&guard);
         if(bc3_revoked())status=BC3_REVOKED;
         else *out=e;
@@ -508,7 +511,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
                 if(capacity>=sizeof(bc3_api_113)){
                     details.previous.previous.base.size=sizeof(bc3_api_113);
                     bc3_api_113 typed={details,compile_bytes,eval_bytes};
-                    memcpy(out,&typed,sizeof(typed));
+                    if(capacity>=sizeof(bc3_api_114)){
+                        typed.previous.previous.previous.base.size=sizeof(bc3_api_114);
+                        bc3_api_114 records={typed,bulk_bytes};
+                        memcpy(out,&records,sizeof(records));
+                    }else memcpy(out,&typed,sizeof(typed));
                 }else memcpy(out,&details,sizeof(details));
             }else memcpy(out,&full,sizeof(full));
         }else memcpy(out,&table,sizeof(table));

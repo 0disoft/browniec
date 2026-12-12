@@ -4,8 +4,8 @@
 
 typedef struct {
     slot *plan;
-    void *state;
-    const int64_t *input;
+    union { void *state; const uint32_t *offsets; };
+    union { const int64_t *input; const uint8_t *payload; };
     bc3_event *rows;
     size_t count;
     uint64_t until, used;
@@ -15,7 +15,7 @@ typedef struct {
 static void *run_lane(void *arg){
     lane *job=arg;
     slot *s=job->plan;
-    slot local={.state=job->state};
+    slot local={.state=s->p->max_length?NULL:job->state};
     active=s;
     for(size_t i=0;i<job->count;i++){
         if(bc3_revoked()){
@@ -29,7 +29,11 @@ static void *run_lane(void *arg){
         }
         uint64_t duration=s->terms.ms*10000;
         uint64_t until=duration<job->until-now?now+duration:job->until;
-        bc3_event e=evaluate_row(s,&local,job->input[i],until,job->fast);
+        bc3_event e;
+        if(s->p->max_length){
+            size_t start=job->offsets[i], length=job->offsets[i+1]-start;
+            e=evaluate_bytes_row(s,length?job->payload+start:NULL,length,until);
+        }else e=evaluate_row(s,&local,job->input[i],until,job->fast);
         job->used+=e.fuel_used;
         job->rows[i]=e;
     }
@@ -136,10 +140,19 @@ static unsigned lane_limit(unsigned requested,size_t chunk){
     return n;
 }
 
-static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
+typedef struct {
+    const int64_t *inputs;
+    const uint8_t *payload;
+    const uint32_t *offsets;
+    size_t length;
+} input_batch;
+
+static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
                        const bc3_limits *limits,bc3_event *out,bc3_progress *report,
                        uint64_t until,pthread_attr_t *attr){
-    bc3_cost cost=bc3_bound(s->p->image,s->terms.fuel);
+    const uint32_t *offsets=batch.offsets;
+    const int64_t *inputs=batch.inputs;
+    bc3_cost cost=offsets?(bc3_cost){.status=BC3_UNKNOWN}:bc3_bound(s->p->image,s->terms.fuel);
     if((limits->flags&BC3_REQUIRE_PROOF) && cost.status!=BC3_PROVEN)return BC3_DENIED;
     /* Unknown graphs and underfunded rows still have a hard runtime cap. */
     uint64_t per_row=cost.status==BC3_PROVEN?cost.maximum_fuel:s->terms.fuel;
@@ -148,7 +161,9 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     size_t stack,guard_size;
     if(pthread_attr_getstacksize(attr,&stack) || pthread_attr_getguardsize(attr,&guard_size))
         return BC3_LIMIT;
-    size_t state=bc3_state_size();
+    /* The byte VM allocates its own row scratch. Reserve it per lane,
+       without allocating a second scalar VM store for those workers. */
+    size_t state=offsets?bc3_byte_scratch(s->p->image):bc3_state_size();
     uint64_t fixed=window*sizeof(*out)+state+BC3_WORKERS_MAX*(sizeof(lane)+sizeof(pthread_t));
     if(fixed>limits->workspace_bytes ||
        stack>UINT64_MAX-state ||
@@ -160,12 +175,15 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     unsigned workers=lane_limit(limits->workers,window);
     if(workers-1>extra)workers=(unsigned)extra+1;
     for(size_t i=0;i<count;i++){
-        if(s->p->bits==32 && (inputs[i]<INT32_MIN || inputs[i]>INT32_MAX))return BC3_ARGUMENT;
+        if(offsets){
+            if(offsets[i+1]<offsets[i] || offsets[i+1]>batch.length ||
+               offsets[i+1]-offsets[i]>s->p->max_length)return BC3_ARGUMENT;
+        }else if(s->p->bits==32 && (inputs[i]<INT32_MIN || inputs[i]>INT32_MAX))return BC3_ARGUMENT;
         if(!(i%1024) && bc_runtime_engine_monotonic_ticks()>=until)return BC3_DEADLINE;
     }
     bc3_event *rows=malloc(window*sizeof(*rows));
-    unsigned char *states=workers>1?malloc((workers-1)*state):NULL;
-    if(!rows || (workers>1 && !states)){
+    unsigned char *states=!offsets && workers>1?malloc((workers-1)*state):NULL;
+    if(!rows || (!offsets && workers>1 && !states)){
         free(rows);
         free(states);
         return BC3_LIMIT;
@@ -174,7 +192,7 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     report->fuel_reserved=count*per_row;
     report->workers=workers;
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
-    report->fast=!(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->terms.fuel);
+    report->fast=!offsets && !(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->terms.fuel);
     team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,
             .done=PTHREAD_COND_INITIALIZER};
     uint32_t status=start_team(&t,workers,attr);
@@ -185,9 +203,14 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         lane *jobs=t.jobs;
         for(unsigned k=0;k<lanes;k++){
             size_t lo=n*k/lanes, hi=n*(k+1)/lanes;
-            jobs[k]=(lane){.plan=s,.state=k?states+(k-1)*state:c->state,
-                           .input=inputs+first+lo,.rows=rows+lo,.count=hi-lo,
-                           .until=until,.fast=report->fast};
+            jobs[k]=(lane){.plan=s,.rows=rows+lo,.count=hi-lo,.until=until,.fast=report->fast};
+            if(offsets){
+                jobs[k].offsets=offsets+first+lo;
+                jobs[k].payload=batch.payload;
+            }else{
+                jobs[k].input=inputs+first+lo;
+                jobs[k].state=k?states+(k-1)*state:c->state;
+            }
         }
         status=run_window(&t,lanes,&report->fuel_used);
         /* Revoke and commit serialize exactly as in the 64-row API. */
@@ -209,12 +232,12 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     return status;
 }
 
-static uint32_t bulk(uint64_t context_id,uint64_t plan_id,const int64_t *inputs,
+static uint32_t schedule(uint64_t context_id,uint64_t plan_id,input_batch batch,
                      size_t count,const bc3_limits *limits,bc3_event *out,
                      size_t capacity,bc3_progress *report){
     if(!report)return BC3_ARGUMENT;
     *report=(bc3_progress){0};
-    if(!limits || !inputs || !out ||
+    if(!limits || (!batch.inputs && !batch.offsets) || !out ||
        !count || count>BC3_BULK_MAX || capacity<count ||
        !limits->workers || limits->workers>BC3_WORKERS_MAX ||
        !limits->chunk_rows || limits->chunk_rows>BC3_CHUNK_MAX ||
@@ -222,6 +245,8 @@ static uint32_t bulk(uint64_t context_id,uint64_t plan_id,const int64_t *inputs,
        limits->reserved || (limits->flags&~(BC3_REFERENCE|BC3_REQUIRE_PROOF))){
         return BC3_ARGUMENT;
     }
+    if(batch.offsets && ((!batch.payload && batch.length) || batch.length>BC3_BULK_BYTES_MAX ||
+                         batch.offsets[0] || batch.offsets[count]!=batch.length))return BC3_ARGUMENT;
     if(count>limits->output_bytes/sizeof(*out))return BC3_LIMIT;
     uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=limits->deadline_ms*10000;
     if(start>=UINT64_MAX-duration)return BC3_DEADLINE;
@@ -230,14 +255,26 @@ static uint32_t bulk(uint64_t context_id,uint64_t plan_id,const int64_t *inputs,
     pthread_mutex_lock(&guard);
     slot *s=resolve(plan_id), *c=lookup(context_id);
     /* Pin first, then check every input outside the registry lock. */
-    uint32_t status=admit(c,s,inputs,0);
+    uint32_t status=admit(c,s,batch.inputs,0);
     pthread_mutex_unlock(&guard);
     if(!status){
-        status=chunks(s,c,inputs,count,limits,out,report,start+duration,&attr);
+        status=chunks(s,c,batch,count,limits,out,report,start+duration,&attr);
         pthread_mutex_lock(&guard);
         finish(c,s);
         pthread_mutex_unlock(&guard);
     }
     pthread_attr_destroy(&attr);
     return status;
+}
+
+static uint32_t bulk(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t count,
+                     const bc3_limits *limits,bc3_event *out,size_t capacity,bc3_progress *report){
+    return schedule(ctx,id,(input_batch){.inputs=inputs},count,limits,out,capacity,report);
+}
+
+static uint32_t bulk_bytes(uint64_t ctx,uint64_t id,const uint8_t *payload,size_t length,
+                           const uint32_t *offsets,size_t count,const bc3_limits *limits,
+                           bc3_event *out,size_t capacity,bc3_progress *report){
+    input_batch batch={.payload=payload,.length=length,.offsets=offsets};
+    return schedule(ctx,id,batch,count,limits,out,capacity,report);
 }

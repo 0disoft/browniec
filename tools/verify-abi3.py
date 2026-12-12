@@ -140,6 +140,19 @@ def check_bytes(work, command):
     evaluate = ['eval-bytes', project, path, *args]
     result = command(*evaluate)
     assert result['value'] == 42 and result['input_bytes'] == 9 and result['fuel_used'] > 9
+    records = work/'packet/packets.bin'
+    group = ['bulk-bytes', project, records, *args, '--workers', '2', '--chunk-rows', '3',
+             '--deadline-ms', '3000', '--total-fuel', '8000000', '--total-input-bytes', '26']
+    report = command(*group)
+    assert report['completed'] == 4 and report['fuel_reserved'] == 8000000
+    assert [row['value'] for row in report['rows']] == [42, -2, -3, -1]
+    assert report['rows'][0]['fuel_used'] == result['fuel_used']
+    assert report['fuel_used'] == sum(row['fuel_used'] for row in report['rows'])
+    command(*group[:-1], '25', expected=2)
+    command(*group, '--total-fuel', '7999999', expected=2)
+    for malformed in (b'', bytes(3), bytes([2,0,0,0,1]), bytes([10,0,0,0])+bytes(10)):
+        records.write_bytes(malformed)
+        command(*group, expected=2)
     save(work/'request.json', dict(run, limits=dict(limits, fuel=1000000)))
     exhausted = command(*evaluate, expected=3)
     assert exhausted['error'] == 8 and 9 < exhausted['fuel_used'] <= 1000000
@@ -263,7 +276,8 @@ def verify(sdk, work):
     check_installed_sdk(sdk, work)
     check_json_limits()
     check_output_budget(work)
-    for source in [sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c']:
+    for source in [sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c',
+                   ROOT/'tests/embed/abi3_records.c']:
         executable = work/source.stem
         subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-I'+str(sdk/'include'), source, '-L'+str(sdk), '-Wl,-rpath,'+str(sdk),
@@ -288,7 +302,7 @@ def verify(sdk, work):
     objects = [sdk.parent/(name+'.o') for name in ('transport','runtime','registry')]
     subprocess.run(['gcc','-std=gnu11','-pthread','-Wall','-Wextra','-Werror',
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_revoke.c', *objects,
-                    '-Wl,--wrap=bc3_revoked,--gc-sections','-o',revoke],check=True)
+                    '-Wl,--wrap=bc3_revoked,--wrap=bc3_eval_bytes,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
     deadline = work/'deadline'
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',

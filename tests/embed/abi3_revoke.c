@@ -9,16 +9,26 @@
 static pthread_barrier_t barrier;
 static bc3_api api;
 static bc3_api_113 typed;
+static bc3_api_114 records;
 static int binary;
 static bc3_handle plan;
 static unsigned polls;
 uint32_t __real_bc3_revoked(void);
 uint32_t __wrap_bc3_revoked(void){
-    if(++polls==2){
+    if(binary!=2 && ++polls==2){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);
     }
     return __real_bc3_revoked();
+}
+bc3_event __real_bc3_eval_bytes(const void *,const uint8_t *,size_t,uint64_t,uint64_t);
+bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint64_t fuel,uint64_t until){
+    bc3_event e=__real_bc3_eval_bytes(p,data,n,fuel,until);
+    if(binary==2 && ++polls==2){
+        pthread_barrier_wait(&barrier);
+        pthread_barrier_wait(&barrier);
+    }
+    return e;
 }
 static void *run(void *unused){
     (void)unused;
@@ -26,6 +36,18 @@ static void *run(void *unused){
     bc3_event e={.value=77};
     assert(!api.context(&ctx));
     const uint8_t input=1;
+    if(binary==2){
+        uint32_t offsets[]={0,0,0};
+        bc3_event out[2]={e,e};
+        bc3_progress progress;
+        bc3_limits limits={.total_fuel=2*BC3_FUEL_MAX,.deadline_ms=5000,.workspace_bytes=1<<20,
+                           .output_bytes=sizeof out,.workers=1,.chunk_rows=1};
+        assert(records.bulk_bytes(ctx,plan,NULL,0,offsets,2,&limits,out,2,&progress)==BC3_REVOKED);
+        assert(progress.completed==1 && !out[0].error && out[0].value==0 && out[1].value==77);
+        assert(progress.fuel_used==2*out[0].fuel_used && out[0].fuel_used);
+        assert(!api.release(ctx));
+        return NULL;
+    }
     uint32_t status=binary?typed.eval_bytes(ctx,plan,&input,1,&e):api.eval(ctx,plan,1,&e);
     assert(status==BC3_REVOKED && e.value==77);
     assert(!api.release(ctx));
@@ -60,7 +82,9 @@ static void exercise(int bytes){
 int main(void){
     assert(!bc_get_api_v3(3,sizeof api,&api));
     assert(!bc_get_api_v3(3,sizeof typed,&typed.previous.previous.previous.base));
+    assert(!bc_get_api_v3(3,sizeof records,&records.previous.previous.previous.previous.base));
     exercise(0);
     exercise(1);
+    exercise(2);
     puts("PASS scalar and byte in-flight generation revocation before publication");
 }

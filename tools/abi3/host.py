@@ -23,6 +23,7 @@ DIGEST = r'[0-9a-f]{64}'
 SOURCE = r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\.brc'
 MAX_FUEL, MAX_MS = 16_000_000, 60_000
 MAX_BULK_ROWS = 16384
+MAX_PAYLOAD = 64 * 1024 * 1024
 
 
 class Program(c.Structure):
@@ -296,27 +297,56 @@ def input_rows(path, bound):
 
 def bulk_request(args, bound, strict):
     values = input_rows(args.inputs, bound)
+    return (I * len(values))(*values), bulk_limits(args, len(values), strict)
+
+
+def byte_request(args, limit):
+    number(args.total_input_bytes, MAX_PAYLOAD)
+    data = memoryview(read(args.inputs, args.total_input_bytes + 4 * MAX_BULK_ROWS))
+    offsets = [0]
+    payload = bytearray()
+    pos = 0
+    while pos < len(data):
+        require(len(offsets) <= MAX_BULK_ROWS, 'too many records')
+        require(pos + 4 <= len(data), 'truncated record length')
+        size = int.from_bytes(data[pos:pos+4], 'little')
+        pos += 4
+        require(size <= limit and size <= len(data)-pos, 'invalid record length')
+        require(len(payload) + size <= args.total_input_bytes, 'input budget exceeded')
+        payload.extend(data[pos:pos+size])
+        pos += size
+        offsets.append(len(payload))
+    return (U * len(offsets))(*offsets), bulk_limits(args, len(offsets)-1, False), bytes(payload)
+
+
+def bulk_limits(args, count, strict):
     number(args.total_fuel, 2**64-1)
     number(args.deadline_ms, MAX_MS)
     number(args.workers, 16)
     number(args.chunk_rows, 16384)
     number(args.workspace_bytes, 2**64-1)
     number(args.output_bytes, 2**64-1)
-    require(len(values) <= args.output_bytes // c.sizeof(Event), 'bulk output budget exceeded')
-    limits = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
+    require(count <= args.output_bytes // c.sizeof(Event), 'bulk output budget exceeded')
+    return Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
                     args.output_bytes, args.workers, args.chunk_rows, int(strict), 0)
-    return (I * len(values))(*values), limits
 
 
 def bulk_result(api, ctx, plan, request, dep, generation):
-    inputs, limits = request
-    rows = (Event * len(inputs))()
+    binary = dep['schema'] == domains.BYTE_SCHEMA
+    inputs, limits = request[:2]
+    count = len(inputs)-1 if binary else len(inputs)
+    rows = (Event * count)()
     progress = Progress()
-    status = api.bulk(ctx, plan, inputs, len(inputs), c.byref(limits),
-                      rows, len(rows), c.byref(progress))
+    if binary:
+        payload = request[2]
+        status = api.bulk_bytes(ctx, plan, payload, len(payload), inputs, count, c.byref(limits),
+                                rows, count, c.byref(progress))
+    else:
+        status = api.bulk(ctx, plan, inputs, count, c.byref(limits), rows, count, c.byref(progress))
     require(status == 0 or progress.completed > 0, f'ABI 3 status {status}')
-    return dict(schema='browniec.bulk-result/1', deployment_digest=identity(dep),
-                generation=generation, status=status, requested=len(inputs),
+    return dict(schema='browniec.byte-bulk-result/1' if binary else 'browniec.bulk-result/1',
+                deployment_digest=identity(dep),
+                generation=generation, status=status, requested=count,
                 completed=progress.completed, workers=progress.workers,
                 fast=bool(progress.fast), workspace_bytes=progress.workspace_bytes,
                 fuel_reserved=progress.fuel_reserved, fuel_used=progress.fuel_used,
@@ -516,9 +546,14 @@ class API113(c.Structure):
                 ('eval_bytes', F(U, H, H, c.c_char_p, H, P(Event)))]
 
 
-def load_api(library, details=False, binary=False):
+class API114(c.Structure):
+    _fields_ = [('previous', API113),
+                ('bulk_bytes', F(U, H, H, c.c_char_p, H, P(U), H, P(Limits), P(Event), H, P(Progress)))]
+
+
+def load_api(library, details=False, binary=False, records=False):
     lib = c.CDLL(str(library.resolve(strict=True)))
-    full = API113() if binary else API111() if details else API12()
+    full = API114() if records else API113() if binary else API111() if details else API12()
     api = c.cast(c.byref(full), P(API)).contents
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
@@ -532,18 +567,20 @@ def invoke(args, path, session=None, side=None):
     dep = deployment(project, data)
     binary = dep['schema'] == domains.BYTE_SCHEMA
     if binary:
-        require(args.command in ('inspect', 'analyze', 'eval-bytes') and not getattr(args, 'explain', False),
-                'byte rules support inspect, analyze without --explain and eval-bytes')
+        require(args.command in ('inspect', 'analyze', 'eval-bytes', 'bulk-bytes') and not getattr(args, 'explain', False),
+                'byte rules support inspect, analyze without --explain, eval-bytes and bulk-bytes')
     else:
-        require(args.command != 'eval-bytes', 'byte project required')
-    if args.command in ('eval', 'eval-bytes', 'bulk', 'tune'):
+        require(args.command not in ('eval-bytes', 'bulk-bytes'), 'byte project required')
+    if args.command in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune'):
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
         policy = parse(read(args.policy))
         approval = authorize(dep, policy, run)
         require(identity(parse(read(args.deployment))) == run['deployment_digest'],
                 'deployment contents changed')
-        if binary:
+        if args.command == 'bulk-bytes':
+            request = byte_request(args, run['limits']['input_bytes'])
+        elif binary:
             payload = read(args.input, run['limits']['input_bytes'], allow_empty=True)
         else:
             bound = 1 << (project['bits'] - 1)
@@ -552,7 +589,9 @@ def invoke(args, path, session=None, side=None):
         elif args.command == 'eval':
             require(-bound <= args.input < bound, 'input out of range')
     detailed = getattr(args, 'explain', False) or args.diagnostics
-    lib, requested = load_api(args.library, detailed, binary)
+    records = args.command == 'bulk-bytes'
+    lib, negotiated = load_api(args.library, detailed, binary, records)
+    requested = negotiated.previous if records else negotiated
     table = requested.previous if binary else requested
     full = table.previous if detailed or binary else table
     parts = source_parts(project, data) if detailed else []
@@ -599,8 +638,8 @@ def invoke(args, path, session=None, side=None):
         checked(api.context(c.byref(ctx)))
         if args.command == 'tune':
             return tune(full, ctx, plan, args, dep, report, policy.get('require_proof', False))
-        if args.command == 'bulk':
-            result = bulk_result(full, ctx, plan, request, dep, run['generation'])
+        if args.command in ('bulk', 'bulk-bytes'):
+            result = bulk_result(negotiated if records else full, ctx, plan, request, dep, run['generation'])
             if args.diagnostics:
                 for row in result['rows']:
                     if row['error']:
@@ -627,7 +666,7 @@ def invoke(args, path, session=None, side=None):
 
 
 def add_commands(commands, library=None):
-    for cmd in ('inspect', 'eval', 'eval-bytes', 'analyze', 'diff', 'bulk', 'tune'):
+    for cmd in ('inspect', 'eval', 'eval-bytes', 'analyze', 'diff', 'bulk', 'bulk-bytes', 'tune'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
@@ -640,20 +679,24 @@ def add_commands(commands, library=None):
             sub.add_argument('candidate', type=Path)
             sub.add_argument('--cases', type=Path, help='headerless CSV input[,expected]')
             sub.add_argument('--review-policy', type=Path, help='trusted brownie.review/1 JSON')
-        if cmd in ('eval', 'eval-bytes', 'bulk', 'tune'):
+        if cmd in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
         if cmd == 'eval-bytes':
             sub.add_argument('input', type=Path)
         if cmd == 'eval':
             sub.add_argument('input', type=int)
-        if cmd in ('bulk', 'tune'):
-            sub.add_argument('inputs', type=Path, help='JSON array of signed integers')
+        if cmd in ('bulk', 'bulk-bytes', 'tune'):
+            if cmd == 'bulk-bytes':
+                sub.add_argument('inputs', type=Path, help='records prefixed with little-endian u32 lengths')
+                sub.add_argument('--total-input-bytes', type=int, required=True)
+            else:
+                sub.add_argument('inputs', type=Path, help='JSON array of signed integers')
             sub.add_argument('--total-fuel', type=int, required=True, help='aggregate Fuel per bulk call')
             sub.add_argument('--deadline-ms', type=int, required=True, help='deadline per bulk call')
             sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
             sub.add_argument('--output-bytes', type=int, default=(32 << 20 if cmd == 'tune' else 512*1024))
-        if cmd == 'bulk':
+        if cmd in ('bulk', 'bulk-bytes'):
             sub.add_argument('--workers', type=int, default=1)
             sub.add_argument('--chunk-rows', type=int, default=4096)
         if cmd == 'tune':
@@ -675,7 +718,7 @@ def execute(args):
     else:
         result = invoke(args, args.project)
     print(json.dumps(result, indent=2))
-    if args.command == 'bulk':
+    if args.command in ('bulk', 'bulk-bytes'):
         if result['status']:
             return 4
         return 3 if any(row['error'] for row in result['rows']) else 0

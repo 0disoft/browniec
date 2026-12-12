@@ -26,12 +26,21 @@ import array_list_vm as lists;
 import place_dispatch as places;
 import struct_call_vm as calls;
 import fuel as meter;
+import runtime_execution_memory as memory;
 
 unsafe extern C fn u32 bc3_revoked();
 
 struct Digest { u8[64] hex; }
-pub resource Store { Digest digest; vec::Vec<programs::Program> programs; cleanup { } }
-pub fn Store empty(){return Store{.digest=Digest{.hex=[0;64]},.programs=vec::empty<programs::Program>()};}
+struct Prepared {
+    verifier::ReferenceReturnProof proof;
+    lists::Requirement list;
+    places::Requirement place;
+    usize capacity;
+    usize work;
+    usize scratch;
+}
+pub resource Store { Digest digest; vec::Vec<Prepared> plans; vec::Vec<programs::Program> programs; cleanup { } }
+pub fn Store empty(){return Store{.digest=Digest{.hex=[0;64]},.plans=vec::empty<Prepared>(),.programs=vec::empty<programs::Program>()};}
 pub fn void dispose(Store store){}
 
 // The four little-endian limit bytes precede the source hash in the identity.
@@ -51,6 +60,20 @@ fn Result<u8[64],errors::Error> identity(ref u8[] framed){
         case .ok(v):{.ok(sha::hexadecimal(v))}
         case .err(_):{.err(errors::absent(5,0))}
     };
+}
+
+fn Result<Prepared,errors::Error> prepare(ref programs::Program program){
+    let proof=verifier::inspect_input_returns(programs::code(program),programs::literals(program))?;
+    let ref ir::Program body=ref programs::code(program).body;
+    let usize capacity=if(body.arrays.count!=0 || body.records.count!=0){65536}else{0};
+    let lists::Requirement list=lists::requirement(body)?;
+    let places::Requirement place=places::requirement(body)?;
+    let usize work=calls::cost(body,body.entry,0)?+body.arities[body.entry];
+    let usize scratch=memory::scratch_bytes(ref list,ref place,capacity!=0,true)?;
+    return .ok(Prepared{.proof=proof,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
+}
+pub fn usize scratch_bytes(ref Store store){
+    return vec::at<Prepared>(ref store.plans,0).scratch;
 }
 
 pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
@@ -74,9 +97,12 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
         case .ok(v):{v}case .err(e):{return .err(e.code);}
     };
     let u8[64] digest=identity(framed)?;
+    let Prepared ready=prepare(ref retained)?;
+    var vec::Vec<Prepared> plans=vec::empty<Prepared>();
+    if(!vec::push<Prepared>(ref mut plans,ready).is_ok){return .err(errors::absent(15,0));}
     var vec::Vec<programs::Program> items=vec::empty<programs::Program>();
     if(!vec::push<programs::Program>(ref mut items,retained).is_ok){return .err(errors::absent(15,0));};
-    return .ok(Store{.digest=Digest{.hex=digest},.programs=items});
+    return .ok(Store{.digest=Digest{.hex=digest},.plans=plans,.programs=items});
 }
 
 // Reuse the verified input dialect and saved VM. Input remains borrowed only
@@ -86,13 +112,14 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut
     *remaining-=input.len;
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
     let ref images::Image image=programs::literals(program);
-    let proof=verifier::inspect_input_returns(programs::code(program),image)?;
+    let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);
+    let ref verifier::ReferenceReturnProof proof=ref plan.proof;
     let ref ir::Program body=ref programs::code(program).body;
-    let usize capacity=if(body.arrays.count!=0 || body.records.count!=0){65536}else{0};
+    let usize capacity=plan.capacity;
     let usize preparation=if(capacity==0){0}else{1+capacity};
-    let lists::Requirement list=lists::requirement(body)?;
-    let places::Requirement place=places::requirement(body)?;
-    let usize work=calls::cost(body,body.entry,0)?+body.arities[body.entry];
+    let lists::Requirement list=plan.list;
+    let places::Requirement place=plan.place;
+    let usize work=plan.work;
     if(*remaining<preparation+meter::input_prepare()+runtime::cost()+work+list.cost+place.cost){
         return .err(errors::absent(8,0));
     }

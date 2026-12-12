@@ -35,8 +35,8 @@ def doctor():
     host.require(digest == receipt.get('librarySha256'), 'library checksum mismatch')
     host.require(LIBRARY.samefile(SDK/'libbrownie.so.3') and LIBRARY.samefile(SDK/'lib/libbrownie.so'),
                  'inconsistent SDK library links')
-    lib, table = host.load_api(LIBRARY, binary=True)
-    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.previous.base.revision,
+    lib, table = host.load_api(LIBRARY, records=True)
+    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.previous.previous.base.revision,
                 library=str(LIBRARY), target=receipt['target'], librarySha256=digest)
 
 
@@ -46,12 +46,15 @@ def init(template, directory):
     if template == 'packet':
         project = host.byte_project('packet', name, 261)
         frame = b'FB' + bytes([1, 1, 1, 2, 21, 0])
-        sample = ('packet.bin', frame + bytes([sum(frame) % 251]))
+        packet = frame + bytes([sum(frame) % 251])
+        rows = [packet, frame, frame + bytes([packet[-1] ^ 1]), b'']
+        samples = [('packet.bin', packet),
+                   ('packets.bin', b''.join(len(row).to_bytes(4, 'little') + row for row in rows))]
     else:
         project = host.project_data('scalar', name, 32)
-        sample = ('inputs.json', b'[29999, 30000, 33334]\n')
+        samples = [('inputs.json', b'[29999, 30000, 33334]\n')]
     directory.mkdir(mode=0o700)
-    for filename, data in ((name, source), sample,
+    for filename, data in ((name, source), *samples,
                            ('project.json', (json.dumps(project, indent=2)+'\n').encode())):
         with (directory/filename).open('xb') as stream:
             stream.write(data)

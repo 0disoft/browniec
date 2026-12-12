@@ -4,6 +4,7 @@
 
 void bc3_trace_copy(const void *,bc3_trace *);
 bc3_cost bc3_bound(const void *,uint64_t);
+size_t bc3_byte_scratch(const void *);
 size_t bc3_bytes_size(void);
 bc3_event bc3_build_bytes(void *,const uint8_t *,size_t,char *);
 void bc3_drop_bytes(void *);
