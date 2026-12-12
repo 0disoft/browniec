@@ -22,6 +22,14 @@ uintptr_t __wrap_bc_runtime_engine_monotonic_ticks(void){
 bc3_event __real_bc3_leaf(const void *,int64_t,uint64_t,uint64_t);
 bc3_event __wrap_bc3_leaf(const void *p,int64_t x,uint64_t fuel,uint64_t until){
     if(action && ++visits==3){
+        if(action==4 || action==5){
+            /* Finish a real row in the second window before interrupting it. */
+            bc3_event row=__real_bc3_leaf(p,x,fuel,until);
+            assert(!row.error && row.fuel_used>0);
+            if(action==4)assert(!api.revoke(route));
+            else forced=UINTPTR_MAX;
+            return row;
+        }
         if(action==1)assert(!api.revoke(route));
         else if(action==2)forced=UINTPTR_MAX;
         else {
@@ -45,6 +53,27 @@ static uint64_t bind(const char *source){
 static uint32_t run(size_t n){
     return ext.bulk(ctx,route,inputs,n,&limits,out,n,&progress);
 }
+static void discarded_work(void){
+    bc3_event untouched[6];
+    memset(untouched,0x5a,sizeof untouched);
+    const uint64_t charged=reference[0].fuel_used+reference[1].fuel_used+reference[2].fuel_used;
+    assert(reference[2].fuel_used>0);
+    for(action=4;action<=5;action++){
+        route=bind("module main;fn i32 evaluate(i32 x){return 77/x;}");
+        visits=0;
+        memcpy(out,untouched,sizeof untouched);
+        uint32_t status=run(6);
+        forced=0;
+        assert(status==(action==4?BC3_REVOKED:BC3_DEADLINE));
+        assert(visits==3 && progress.completed==2);
+        assert(progress.fuel_used==charged && charged<=progress.fuel_reserved);
+        assert(!memcmp(out,reference,2*sizeof(*out)));
+        assert(!memcmp(out+2,untouched+2,4*sizeof(*out)));
+        assert(!api.release(route));
+    }
+    action=0;
+}
+
 int main(void){
     assert(!bc_get_api_v3(3,sizeof ext,&ext.previous.base));
     api=ext.previous.base;
@@ -95,6 +124,7 @@ int main(void){
         for(size_t i=2;i<6;i++)assert(out[i].value==123);
     }
     assert(!api.release(route));
+    discarded_work();
     id=bind("module main;fn i32 evaluate(i32 x){return x;}");
     candidate=bind("module main;fn i32 evaluate(i32 x){return x+1;}");
     assert(!ext.previous.route(id,1,&route) && !api.release(id));
