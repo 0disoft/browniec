@@ -228,9 +228,9 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let ref lists::Requirement list=ref scratch.list;
     let ref places::Requirement place=ref scratch.place;
     let bytes::Buffer payload=if(preparation!=0){arrays::prepare(arena)?}else{bytes::empty()};
-    // The sealed Program determines storage once per Instance. Empty frame
+    // The sealed Program owns the verified storage decision. Empty frame
     // vectors identify this shape on resume. Keep the full quota reservation.
-    let bool leaf=scalar && execution::compact_leaf(body);
+    let bool leaf=scalar && programs::compact_scalar(program);
     let vec::Vec<arrays::State> array_state=if(leaf){vec::empty<arrays::State>()}else{prepare_array_state(arena)?};
     let vec::Vec<slices::State> loans=if(leaf){vec::empty<slices::State>()}else{prepare_loans()?};
     let vec::Vec<borrowed::Frames> borrows=if(leaf){vec::empty<borrowed::Frames>()}else{prepare_borrows()?};

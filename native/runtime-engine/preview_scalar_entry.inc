@@ -50,7 +50,7 @@ static uint32_t BC_CALL scalar_entry_create(bc_handle engine,bc_handle program,i
         else{
             const uint32_t bits=(uint32_t)input;
             const uint8_t bytes[4]={(uint8_t)bits,(uint8_t)(bits>>8),(uint8_t)(bits>>16),(uint8_t)(bits>>24)};
-            status=create_instance(engine,program,BC_ABI_REVISION,0,(bc_slice){bytes,sizeof(bytes)},config,NULL,out,true);
+            status=create_instance(engine,program,BC_ABI_REVISION,0,(bc_slice){bytes,sizeof(bytes)},config,NULL,out,BC_SCALAR_I32,0);
         }
     }
     *diagnostic=diagnostic_result(status,status==BC_OK?"":"Scalar entry instance preparation failed");
@@ -106,7 +106,7 @@ static uint32_t BC_CALL scalar_i64_create(bc_handle engine,bc_handle program,int
             uint8_t encoded[8];
             for(size_t i=0;i<sizeof(encoded);++i){encoded[i]=(uint8_t)(bits>>(i*8));}
             status=create_instance(engine,program,BC_ABI_REVISION,0,(bc_slice){encoded,sizeof(encoded)},
-                config,NULL,out,BC_SCALAR_I64);
+                config,NULL,out,BC_SCALAR_I64,0);
         }
     }
     *diagnostic=diagnostic_result(status,status==BC_OK?"":"Scalar entry instance preparation failed");
@@ -297,7 +297,7 @@ static uint32_t BC_CALL scalar_session_step(bc_handle engine,uint64_t token,bc_c
         if(succeeded){
             program->id=published;
             program->program.scalar_entry=true;
-            program->program.capabilities=(bc_slice){no_capabilities,sizeof(no_capabilities)-1};
+            program->program.prepared=(prepared_slot){0};
             status=bc_abi_registry_insert(&admission,PROGRAM_HANDLE,(uintptr_t)program,&next.program);
             if(status==BC_OK){++owner->children;}
             else if(P7(&owner->engine,program->id).tag!=FY_RESULT_OK){preview_invariant();}
@@ -781,7 +781,7 @@ static uint32_t step_scalar_project(bc_handle engine,uint64_t token,bc_compile_p
         if(status==BC_OK){
             program->id=published;
             program->program.scalar_entry=revision==4?BC_SCALAR_I64:BC_SCALAR_I32;
-            program->program.capabilities=(bc_slice){no_capabilities,sizeof(no_capabilities)-1};
+            program->program.prepared=(prepared_slot){0};
             status=bc_abi_registry_insert(&admission,PROGRAM_HANDLE,(uintptr_t)program,&next.program);
             if(status==BC_OK){++owner->children;}
             else if(P7(&owner->engine,program->id).tag!=FY_RESULT_OK){preview_invariant();}
@@ -942,5 +942,119 @@ uint32_t BC_CALL bc_get_scalar_project_compile_session_api_v4(uint32_t revision,
     return query?query(out):BC_ABI_MISMATCH;
 #else
     return local_scalar_project_api_v4(out);
+#endif
+}
+
+/* Move the parsed Fairy resource into charged control storage. A failed
+   admission drops the candidate without changing the slot or generation. */
+static uint32_t bind_scalar_config(preview_child *code,bc_slice json){
+    prepared_slot *slot=&code->program.prepared;
+    if(slot->config){return BC_BUSY;}
+    if(slot->generation==UINT64_MAX){return BC_RESOURCE_LIMIT;}
+    preview_engine *owner=code->owner;
+    __typeof__(P69(&owner->engine,code->id,json.data,json.len)) parsed=
+        P69(&owner->engine,code->id,json.data,json.len);
+    if(parsed.tag!=FY_RESULT_OK){return preview_status(parsed.p_1.f_0);}
+    const size_t heap=P71(&parsed.p_0);
+    if(heap>SIZE_MAX-sizeof(preview_config)){P72(parsed.p_0);return BC_RESOURCE_LIMIT;}
+    /* Parsed strings already own heap bytes. Charge them once alongside the
+       control block, but allocate only the descriptor here. */
+    const size_t charge=sizeof(preview_config)+heap;
+    uint32_t status=preview_status(P19(&owner->engine,charge));
+    if(status!=BC_OK){P72(parsed.p_0);return status;}
+    preview_config *config=preview_allocate(sizeof(*config),false);
+    if(!config){
+        P72(parsed.p_0);
+        refund_control(owner,charge);
+        return BC_ALLOCATION_ERROR;
+    }
+    *config=parsed.p_0;
+    slot->config=config;
+    ++slot->generation;
+    return BC_OK;
+}
+
+static uint32_t BC_CALL scalar_run_prepare(bc_handle engine,bc_handle program,bc_slice json,
+                                        bc_scalar_run *out,bc_diagnostic *diag){
+    if(out){*out=(bc_scalar_run){0};}
+    if(!diag||diag->struct_size!=sizeof(*diag)){return BC_BAD_ARGUMENT;}
+    uint32_t status=BC_BAD_ARGUMENT;
+    if(out && json.data && json.len){
+        bc_abi_registry_admission admission;
+        status=json.len>65536?BC_RESOURCE_LIMIT:bc_abi_registry_enter(program,PROGRAM_HANDLE,engine,&admission);
+        if(status==BC_OK){
+            preview_child *code=(preview_child *)(uintptr_t)admission.object;
+            if(code->owner->revision!=BC_ABI_REVISION){status=BC_INVALID_HANDLE;}
+            else if(!code->program.scalar_entry){status=BC_BAD_ARGUMENT;}
+            else{
+                status=bind_scalar_config(code,json);
+                if(status==BC_OK){*out=(bc_scalar_run){program,code->program.prepared.generation};}
+            }
+            leave_preview(&admission);
+        }
+    }
+    *diag=diagnostic_result(status,status==BC_OK?"":"Scalar run configuration rejected");
+    return status;
+}
+
+static uint32_t BC_CALL scalar_run_release(bc_handle engine,bc_scalar_run run){
+    bc_abi_registry_admission admission;
+    uint32_t status=bc_abi_registry_enter(run.program,PROGRAM_HANDLE,engine,&admission);
+    if(status!=BC_OK){return status;}
+    preview_child *code=(preview_child *)(uintptr_t)admission.object;
+    if(code->owner->revision!=BC_ABI_REVISION || !code->program.scalar_entry ||
+       !code->program.prepared.config || code->program.prepared.generation!=run.generation){
+        status=BC_INVALID_HANDLE;
+    }else{clear_prepared(code);}
+    leave_preview(&admission);
+    return status;
+}
+
+static uint32_t scalar_run_instance(bc_handle engine,bc_scalar_run run,uint64_t bits,uint8_t kind,
+                                    bc_handle *out,bc_diagnostic *diag){
+    if(out){*out=0;}
+    if(!diag||diag->struct_size!=sizeof(*diag)){return BC_BAD_ARGUMENT;}
+    uint32_t status=BC_BAD_ARGUMENT;
+    if(out){
+        uint8_t data[8];
+        size_t n=kind==BC_SCALAR_I32?4:8;
+        for(size_t i=0;i<n;++i){data[i]=(uint8_t)(bits>>(8*i));}
+        status=!run.generation?BC_INVALID_HANDLE:create_instance(engine,run.program,BC_ABI_REVISION,
+            0,(bc_slice){data,n},(bc_slice){0},NULL,out,kind,run.generation);
+    }
+    *diag=diagnostic_result(status,status==BC_OK?"":"Prepared scalar Instance rejected");
+    return status;
+}
+
+static uint32_t BC_CALL prepared_i32(bc_handle engine,bc_scalar_run run,int32_t x,bc_handle *out,bc_diagnostic *diag){
+    return scalar_run_instance(engine,run,(uint32_t)x,BC_SCALAR_I32,out,diag);
+}
+static uint32_t BC_CALL prepared_i64(bc_handle engine,bc_scalar_run run,int64_t x,bc_handle *out,bc_diagnostic *diag){
+    return scalar_run_instance(engine,run,(uint64_t)x,BC_SCALAR_I64,out,diag);
+}
+
+static uint32_t local_scalar_run_api(bc_scalar_run_api *out){
+    *out=(bc_scalar_run_api){sizeof(*out),BC_SCALAR_RUN_REVISION,scalar_run_prepare,
+        prepared_i32,prepared_i64,scalar_run_release};
+    return BC_OK;
+}
+#ifdef _WIN32
+__declspec(dllexport) uint32_t BC_CALL bc_private_scalar_run_owner_v1(bc_scalar_run_api *out){
+    return local_scalar_run_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_scalar_run_api_v1")
+#endif
+uint32_t BC_CALL bc_get_scalar_run_api_v1(uint32_t revision,uint32_t capacity,bc_scalar_run_api *out){
+    if(revision!=BC_SCALAR_RUN_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_scalar_run_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_scalar_run_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_scalar_run_api(out);
 #endif
 }

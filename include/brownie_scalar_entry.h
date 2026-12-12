@@ -54,6 +54,30 @@ typedef struct bc_scalar_i64_entry_api {
 BC_API uint32_t BC_CALL bc_get_scalar_i64_entry_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_i64_entry_api *out);
 
+/* Optional ABI 2 extension. One immutable configuration per live scalar
+   Program. Keep the returned token intact on its Engine's owner thread.
+   Release the token to rebind. Program release also invalidates the token.
+   Already-created Instances remain independent of both lifetimes. */
+#define BC_SCALAR_RUN_REVISION 1u
+typedef struct bc_scalar_run {
+    bc_handle program;
+    uint64_t generation;
+} bc_scalar_run;
+
+typedef struct bc_scalar_run_api {
+    uint32_t struct_size, revision;
+    uint32_t (BC_CALL *prepare)(bc_handle engine, bc_handle program, bc_slice run_config_json,
+        bc_scalar_run *out, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *instance_i32)(bc_handle engine, bc_scalar_run run, int32_t argument,
+        bc_handle *instance, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *instance_i64)(bc_handle engine, bc_scalar_run run, int64_t argument,
+        bc_handle *instance, bc_diagnostic *diagnostic);
+    uint32_t (BC_CALL *release)(bc_handle engine, bc_scalar_run run);
+} bc_scalar_run_api;
+
+BC_API uint32_t BC_CALL bc_get_scalar_run_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_run_api *out);
+
 #define BC_SCALAR_COMPILE_SESSION_REVISION 1u
 typedef struct bc_scalar_compile_session_api {
     uint32_t struct_size, revision, max_source_bytes, reserved;

@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Compact scalar leaves on Ubuntu](docs/engineering/03-performance-budget.md#compact-scalar-leaves-on-ubuntu)
-  skips aggregate and call storage for eligible verified SDK scalar programs.
-  The general VM and compact loop share scalar instruction semantics.
+- Latest runtime checkpoint (2026-12-12): [Prepared scalar runs on Ubuntu](docs/engineering/03-performance-budget.md#prepared-scalar-runs-on-ubuntu)
+  adds optional Program-bound JSON configuration reuse with fresh Instance
+  budgets and records the same-host v0.68.0, v0.69.0 and Lua comparison.
 
 # Brownie C agent guidance
 

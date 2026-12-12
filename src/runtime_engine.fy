@@ -2034,8 +2034,38 @@ pub fn Result<ScalarPreparation,Error> prepare_eval_i64(ref mut Engine e,usize p
 }
 fn Result<ScalarPreparation,Error> prepare_eval_scalar(ref mut Engine e,usize program,ref u8[] input,ref u8[] configuration,usize selection){
     let run_config::RunConfig run=parse_scalar_run(e,configuration)?;
+    return apply_scalar_run(e,program,input,ref run,selection);
+}
+
+// The native owner keeps this resource private to the live Program handle.
+// Admission below is repeated for each Instance, including live Engine quotas.
+pub fn Result<run_config::RunConfig,Error> bind_scalar_run(ref Engine e,usize id,ref u8[] configuration){
+    if(e.meta.poisoned){return .err(error(14));}
+    if(e.meta.closed){return .err(error(2));}
+    let usize index=switch(program_index(ref e.programs,id,true)){
+        case .ok(v):{v}case .err(s):{return .err(error(s));}
+    };
+    let ref Program program=vec::at<Program>(ref e.programs,index);
+    if(!value_programs::scalar_entry(ref program.values)){return .err(error(1));}
+    let run_config::RunConfig run=parse_scalar_run(e,configuration)?;
+    let ref EntryBinding binding=ref program.entry;
+    if(run_config::requires_count(ref run)!=0 || run_config::grants_count(ref run)!=0 ||
+        !bytes::equal(ref binding.scope[..binding.scope_len],run_config::module_name(ref run)) ||
+        !bytes::equal(ref binding.function[..binding.function_len],run_config::function_name(ref run))){
+        return .err(error(5));
+    }
     let policy_limits::RunLimits limits=run_config::run_limits(ref run);
-    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,ref run as ptr void,input as ptr u8,input.len,selection)};
+    if(limits.call_frames<32 || limits.fuel>e.meta.limits.fuel || program.execution_scratch>=limits.memory_bytes){
+        return .err(error(8));
+    }
+    return .ok(run);
+}
+
+pub fn Result<ScalarPreparation,Error> apply_scalar_run(ref mut Engine e,usize program,ref u8[] input,
+    ref run_config::RunConfig run,usize selection){
+    if(selection!=2 && selection!=3){return .err(error(1));}
+    let policy_limits::RunLimits limits=run_config::run_limits(run);
+    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,run as ptr void,input as ptr u8,input.len,selection)};
     let usize id=result(e,status)?;
     return prepared_value(e,id,limits);
 }
@@ -3530,11 +3560,15 @@ fn u32 publish_values_inner(ref mut Meta m,ref mut vec::Vec<Program> v,value_pro
     if(!value_programs::present(ref owned) || bytes==0){return failed(m,1);}
     if(m.next==0 || vec::len<Program>(v)>=m.limits.programs){return failed(m,8);}
     if(vec::len<Program>(v)>=vec::capacity<Program>(v)){return failed(m,7);}
+    // Immutable value layouts keep their conservative reservation until release.
+    let usize fixed=switch(value_invocations::fixed_reservation(ref owned)){
+        case .ok(v):{v}case .err(e):{return value_reservation_error(m,e);}
+    };
     if(!memory::publish(ref mut m.programs,bytes).is_ok){return failed(m,8);}
     let usize id=m.next;
     assert(vec::push<Program>(v,Program{.id=id,.pins=0,.released=false,.code=vec::empty<programs::Program>(),
         .input=vec::empty<input_programs::Program>(),.output=vec::empty<output_programs::Program>(),.bytes=bytes,
-        .execution_scratch=0,.entry=binding,.host=vec::empty<host_program::Program>(),.values=owned}).is_ok);
+        .execution_scratch=fixed,.entry=binding,.host=vec::empty<host_program::Program>(),.values=owned}).is_ok);
     advance(m);return success(m,id);
 }
 fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec<host_program::Program> incoming,
@@ -4262,9 +4296,7 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
         vec::len<Output>(owners)>=vec::capacity<Output>(owners)){
         return contain_execution_fault(m,programs,instances,owners);
     }
-    let usize fixed=switch(value_invocations::fixed_reservation(ref program.values)){
-        case .ok(v):{v}case .err(e):{return value_reservation_error(m,e);}
-    };
+    let usize fixed=program.execution_scratch;
     if(bytes>18446744073709551615-fixed){return failed(m,8);}
     let value_growth::Limits limits=value_growth::Limits{.object=bytes,.instance=bytes,.engine=bytes};
     let usize charge=fixed+bytes;
@@ -4306,9 +4338,7 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
         return contain_execution_fault(m,programs,instances,owners);
     }
     let usize deadline=switch(deadline_after(run_limits.deadline_ms)){case .ok(v):{v}case .err(e):{return failed(m,e.status);}};
-    let usize fixed=switch(value_invocations::fixed_reservation(ref program.values)){
-        case .ok(v):{v}case .err(e):{return value_reservation_error(m,e);}
-    };
+    let usize fixed=program.execution_scratch;
     if(fixed>=run_limits.memory_bytes){return failed(m,8);}
     let usize heap=run_limits.memory_bytes-fixed;
     let usize arena=if(run_limits.object_bytes<65536){run_limits.object_bytes}else{65536};

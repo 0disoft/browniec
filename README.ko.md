@@ -78,8 +78,8 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
 Brownie C와 Lua 5.4의 규칙 준비 시간, 1만 회 호출 시간, 메모리 사용량, 추가 배포 크기를 확인할 수 있습니다.
 두 구현은 같은 C 측정 코드와 CSV를 사용하며 격리 워커 비용은 따로 측정합니다.
 
-[v0.68 Linux SDK 측정 결과](docs/engineering/03-performance-budget.md#compact-scalar-leaves-on-ubuntu)에서
-평가당 할당 횟수, 누적 할당 요청량, 스레드 ID 조회 횟수도 확인할 수 있습니다.
+Linux SDK는 i32와 i64 입력을 반복 평가할 때 [실행 설정을 한 번만 준비](docs/embedding/scalar-entry.md#prepared-scalar-runs)할 수 있습니다.
+[v0.69 Ubuntu 측정 결과](docs/engineering/03-performance-budget.md#prepared-scalar-runs-on-ubuntu)에서 준비 시간과 쿠폰 규칙 1만 회 평가 비용을 비교할 수 있습니다.
 
 ## CLI 명령어
 

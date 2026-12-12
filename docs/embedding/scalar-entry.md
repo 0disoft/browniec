@@ -26,3 +26,27 @@ The existing `bc_compile`, `bc_program_entry_info`, and `bc_instance_create`
 continue to serve zero-argument and byte-input Programs. Use the extension's
 entry functions for typed Programs. Both paths keep the same Engine ownership,
 thread affinity and run limits.
+
+## Prepared scalar runs
+
+For repeated inputs with one configuration, v0.69.0 adds the optional ABI 2
+query `bc_get_scalar_run_api_v1`. The [commerce host](../../examples/embed/commerce-host.c)
+binds each scalar Program once. Hosts targeting earlier SDKs can resolve
+the query dynamically and fall back to the existing JSON-per-call API.
+
+1. Query revision `BC_SCALAR_RUN_REVISION` with `sizeof(bc_scalar_run_api)`.
+   Call `runs.prepare(engine, program, json, &token, &diag)` with an unused
+   `bc_scalar_run` output. Initialize the diagnostic size as for compilation.
+   The Program must be scalar, the entry must match and requires and grants
+   must be empty. The 65,536-byte configuration limit still applies.
+2. After success, reuse or discard the JSON buffer. The Engine accounts for
+   the retained configuration. Keep the token intact on the owner thread.
+   A second prepare returns `BC_BUSY` and clears its output, so keep the
+   active token in separate storage.
+3. Call `runs.instance_i32(engine, token, x, &instance, &diag)` or
+   `runs.instance_i64` for the matching type. Live quotas still apply.
+   Each Instance gets independent Fuel, deadline, cancellation and VM state.
+   Step and destroy it through the usual APIs for its width.
+4. Call `runs.release(engine, token)` before binding different settings,
+   or let Program release discard the configuration. All copies of the old
+   token expire. Existing Instances can finish after either release.

@@ -1049,8 +1049,9 @@ All 1,512 rows matched across versions, including result, trap, Fuel and
 source spans. Run from the repository root with absolute SDK paths.
 
 ```sh
-cc -std=c11 -Wall -Wextra -Werror -I"$SDK/include" tests/embed/scalar_entry_host.c \
-  -L"$SDK" -lbrownie -o build/leaf-check
+git show e1742dce:tests/embed/scalar_entry_host.c > build/leaf-068.c
+cc -std=c11 -Wall -Wextra -Werror -I"$PREVIOUS_SDK/include" build/leaf-068.c \
+  -L"$PREVIOUS_SDK" -lbrownie -o build/leaf-check
 cp tools/runtime-policy/reference/policy.pure.json build/policy.json
 (cd build && LD_LIBRARY_PATH="$PREVIOUS_SDK" ./leaf-check --leaf-vectors > old-leaves.txt)
 (cd build && LD_LIBRARY_PATH="$SDK" ./leaf-check --leaf-vectors > new-leaves.txt)
@@ -1064,3 +1065,60 @@ deadline, typed replies and staged output. The locked CLI release build,
 `check-cli-examples.py` with branches, array reads, mutable slices and the
 fixed ledger corpus, and `verify-buffer-output.py` passed. No full regression
 suite, Windows execution, new release archive or promotion was performed.
+
+## Prepared scalar runs on Ubuntu
+
+The [first comparison](measurements/checkout-0.69.0-initial.json) varied
+substantially across seven rounds. The v0.68.0 and prepared v0.69.0 medians
+were 336.44 and 195.02 ms. A [repeat with identical settings](measurements/checkout-0.69.0-ubuntu.json)
+gave the following medians. Compare paths within a run. The host clock and
+load varied enough to rule out absolute comparisons with earlier reports.
+
+| In-process coupon rule | v0.68.0 | v0.69.0 JSON per call | v0.69.0 prepared | Lua 5.4 |
+| --- | ---: | ---: | ---: | ---: |
+| Prepare once, µs | 567.61 | 551.21 | 597.98 | 39.05 |
+| 10,000 checked calls, ms | 195.86 | 182.56 | 113.06 | 1.23 |
+| Create probe, ns | 13,993 | 12,418 | 5,515 | — |
+| Step probe, ns | 3,842 | 3,675 | 3,804 | — |
+| Destroy probe, ns | 2,023 | 1,958 | 2,026 | — |
+| Allocations per call | 5 | 5 | 3 | 0 |
+| Requested bytes per call | 14,232 | 14,232 | 14,208 | 0 |
+| Linux gettid calls per evaluation | 31 | 31 | 31 | 0 |
+
+Preparation includes compilation and, for the prepared host, configuration
+binding. Each timed call still creates, steps and destroys one Instance.
+Separate probes and resource traces do not contribute to batch time.
+The prepared path cut batch time by 42.3% against v0.68.0 and 38.1% against
+the current per-call JSON path. It still took about 92 times as long as Lua
+and missed the 70 ms target. Most requested bytes and all 31 thread identity
+lookups remain. The workload excludes worker isolation and process startup.
+
+The SDK stores one parsed configuration per opted-in Program. At publication,
+`publish_values_inner` records the fixed reservation and `value_program::seal`
+classifies compact scalar leaves by scanning at most 256 instruction headers.
+The conservative memory reservation still applies to compact execution.
+See [configuration lifetime](../embedding/scalar-entry.md#prepared-scalar-runs).
+
+### Reproduction and checks
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, CPU 2, locked release CLI and Linux C SDK.
+Use the Lua include options above for unpacked headers. First run the differential commands above with v0.68.0 as
+the previous SDK. The v0.68.0 client loads either library. The current test
+client links directly to the new query and requires v0.69.0.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --samples 7 --prepared --trace-resources > comparison.json
+cc -std=c11 -Wall -Wextra -Werror -I"$SDK/include" tests/embed/scalar_entry_host.c \
+  -L"$SDK" -lbrownie -o build/run-check
+(cd build && LD_LIBRARY_PATH="$SDK" ./run-check --prepared-vectors > prepared.txt)
+cmp build/old-leaves.txt build/prepared.txt
+```
+
+The 1,512 rows matched v0.68.0 in both modes, including trap locations and
+Fuel. The scalar host checked buffer reuse, invalid binding, duplicate and
+stale tokens, Engine and type mismatches, independent deadlines, cancellation,
+i64 limits and Program release with a live Instance. The SDK host checks,
+commerce example, optional table discovery (14 current, 13 previous),
+CLI test-i32 contract and Buffer output checks passed. Windows, full regression
+and release packaging remain untested for this change.

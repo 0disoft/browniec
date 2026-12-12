@@ -35,6 +35,8 @@ static bc_slice load(const char *path, uint8_t storage[4097]) {
 
 enum rule { SHIPPING, COUPON, HEADER, CHECKSUM, TOTAL, OVERFLOW, LOOP, FILE_READ, RULES };
 static bc_handle programs[RULES];
+static bc_scalar_run_api runs;
+static bc_scalar_run tokens[RULES]; /* Program release also releases its configuration. */
 static const char *const sources[] = {
     "examples/shipping-fee.brc", "examples/coupon-checkout.brc",
     "examples/ledger-header.brc", "examples/ledger-checksum.brc", "examples/ledger-total.brc"
@@ -54,6 +56,8 @@ static int prepare(enum rule r, bc_slice code) {
     bc_slice imports = r == FILE_READ ? TEXT(catalog) : (bc_slice){0};
     uint32_t status = typed(r) ? scalar.compile(engine, code, &programs[r], &diag)
         : bc_compile(engine, &src, 1, imports, &programs[r], &diag);
+    if (status == BC_OK && typed(r))
+        return ok(runs.prepare(engine, programs[r], scalar_run, &tokens[r], &diag), "prepare run");
     if (status == BC_OK) return 1;
     fprintf(stderr, "Rule %d compile failed (%u) %s\n", r, status, diag.message);
     return 0;
@@ -100,7 +104,7 @@ static int drive(bc_handle instance, int allow_read, struct result *out) {
 static int run(enum rule r, int32_t arg, bc_slice bytes, struct result *out) {
     bc_handle instance = 0;
     uint32_t status = typed(r)
-        ? scalar.instance_create(engine, programs[r], arg, scalar_run, &instance, &diag)
+        ? runs.instance_i32(engine, tokens[r], arg, &instance, &diag)
         : bc_instance_create(engine, programs[r], bytes, r == FILE_READ ? granted_run : packet_run,
                              &instance, &diag);
     if (!ok(status, "instance_create")) return 0;
@@ -182,6 +186,7 @@ int main(void) {
     denied_run = load("examples/run-denied.json", config[3]);
     granted_run = load("examples/run-granted.json", config[4]);
     if (!policy.len || !scalar_run.len || !packet_run.len || !denied_run.len || !granted_run.len ||
+        !ok(bc_get_scalar_run_api_v1(BC_SCALAR_RUN_REVISION, sizeof runs, &runs), "run API") ||
         !ok(bc_get_scalar_entry_api_v1(BC_SCALAR_ENTRY_REVISION, sizeof scalar, &scalar), "scalar API") ||
         !ok(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag), "engine_create")) return 1;
 

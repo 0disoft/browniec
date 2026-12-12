@@ -886,9 +886,62 @@ static void scalar_leaf_resume(const bc_scalar_entry_api *api, bc_handle engine)
     assert(bc_program_release(engine, program) == BC_OK);
 }
 
+static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_handle other) {
+    bc_scalar_run_api runs = {0};
+    bc_scalar_run token = {0}, second = {0};
+    bc_handle program = 0, instance = 0;
+    bc_diagnostic diag = {.struct_size = sizeof(diag)};
+    char buffer[1024];
+    assert(bc_get_scalar_run_api_v1(2, sizeof(runs), &runs) == BC_ABI_MISMATCH && !runs.revision);
+    assert(bc_get_scalar_run_api_v1(1, sizeof(runs)-1, &runs) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_run_api_v1(1, sizeof(runs), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_run_api_v1(1, sizeof(runs), &runs) == BC_OK && runs.revision == 1);
+    assert(api->compile(engine, text("module main; fn i32 evaluate(i32 x){return x+1;}"), &program, &diag) == BC_OK);
+    assert(runs.prepare(engine, program, text("{"), &token, &diag) != BC_OK && !token.program);
+    bc_slice run = config_entry(buffer, sizeof(buffer), "main", "wrong", 256, 1000);
+    assert(runs.prepare(engine, program, run, &token, &diag) == BC_POLICY_ERROR);
+    run = config(buffer, sizeof(buffer), 256, 1000);
+    assert(runs.prepare(other, program, run, &token, &diag) == BC_INVALID_HANDLE);
+    assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
+    assert(runs.prepare(engine, program, run, &second, &diag) == BC_BUSY && !second.program);
+    memset(buffer, 0, sizeof(buffer));
+    assert(runs.instance_i32(other, token, 1, &instance, &diag) == BC_INVALID_HANDLE && !instance);
+    assert(runs.instance_i64(engine, token, 1, &instance, &diag) == BC_BAD_ARGUMENT && !instance);
+    assert(runs.release(other, token) == BC_INVALID_HANDLE);
+    assert(runs.instance_i32(engine, token, 1, &instance, &diag) == BC_OK);
+    assert(bc_cancel(instance) == BC_OK);
+    assert(drive(instance).diagnostic.code == 33 && bc_instance_destroy(instance) == BC_OK);
+    assert(runs.instance_i32(engine, token, 6, &instance, &diag) == BC_OK);
+    assert(runs.release(engine, token) == BC_OK && runs.release(engine, token) == BC_INVALID_HANDLE);
+    assert(drive(instance).return_i32 == 7 && bc_instance_destroy(instance) == BC_OK);
+    run = config(buffer, sizeof(buffer), 1, 1000);
+    assert(runs.prepare(engine, program, run, &second, &diag) == BC_OK);
+    assert(runs.instance_i32(engine, token, 6, &instance, &diag) == BC_INVALID_HANDLE && !instance);
+    assert(runs.release(engine, token) == BC_INVALID_HANDLE);
+    for (int i = 0; i < 2; ++i) {
+        assert(runs.instance_i32(engine, second, 6, &instance, &diag) == BC_OK);
+        bc_event event = drive(instance);
+        assert(event.kind == BC_TRAP && event.fuel_used == 1);
+        assert(bc_instance_destroy(instance) == BC_OK);
+    }
+    assert(bc_program_release(engine, program) == BC_OK);
+    assert(runs.release(engine, second) == BC_INVALID_HANDLE);
+    bc_scalar_i64_entry_api wide = {0};
+    assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide), &wide) == BC_OK);
+    assert(wide.compile(engine, text("module main; fn i64 evaluate(i64 x){return x;}"), &program, &diag) == BC_OK);
+    run = config(buffer, sizeof(buffer), 256, 1000);
+    assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
+    assert(runs.instance_i64(engine, token, INT64_MIN, &instance, &diag) == BC_OK);
+    assert(bc_program_release(engine, program) == BC_OK);
+    assert(drive_i64(&wide, instance, 1).return_i64 == INT64_MIN);
+    assert(bc_instance_destroy(instance) == BC_OK);
+}
+
 /* Optional differential fixture. Compare stdout across two SDK revisions.
    Exclude wall clocks and allocator addresses from the comparison. */
-static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine) {
+static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine, int prepared) {
+    bc_scalar_run_api runs = {0};
+    if (prepared) assert(bc_get_scalar_run_api_v1(1, sizeof(runs), &runs) == BC_OK);
     static const char *const rules[] = {
         "module main;fn i32 evaluate(i32 x){return x;}",
         "module main;fn i32 evaluate(i32 x){return 77/x;}",
@@ -909,9 +962,13 @@ static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine) {
         for (size_t j = 0; j < sizeof(inputs)/sizeof(*inputs); ++j) {
             for (unsigned fuel = 1; fuel <= 256; fuel *= 2) {
                 const bc_slice run = config(buffer, sizeof(buffer), fuel, 1000);
+                bc_scalar_run token = {0};
+                if (prepared) assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
                 for (unsigned q = 1; q <= 64; q *= 8) {
                     bc_handle instance = 0;
-                    assert(api->instance_create(engine, program, inputs[j], run, &instance, &diag) == BC_OK);
+                    if (prepared) {
+                        assert(runs.instance_i32(engine, token, inputs[j], &instance, &diag) == BC_OK);
+                    } else assert(api->instance_create(engine, program, inputs[j], run, &instance, &diag) == BC_OK);
                     bc_event event = {.struct_size = sizeof(event)};
                     for (unsigned step = 0; step <= fuel; ++step) {
                         assert(bc_step(instance, q, &event) == BC_OK);
@@ -923,6 +980,7 @@ static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine) {
                            event.diagnostic.source_index, event.diagnostic.byte_start, event.diagnostic.byte_end);
                     assert(bc_instance_destroy(instance) == BC_OK);
                 }
+                if (prepared) assert(runs.release(engine, token) == BC_OK);
             }
         }
         assert(bc_program_release(engine, program) == BC_OK);
@@ -942,12 +1000,13 @@ int main(int argc, char **argv) {
     bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
     bc_handle engine = 0, unrelated = 0, program = 0, low = 0, high = 0, other = 0;
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &engine, &diagnostic) == BC_OK);
-    if (argc == 2 && strcmp(argv[1], "--leaf-vectors") == 0) {
-        leaf_vectors(&api, engine);
+    if (argc == 2 && (strcmp(argv[1], "--leaf-vectors") == 0 || strcmp(argv[1], "--prepared-vectors") == 0)) {
+        leaf_vectors(&api, engine, strcmp(argv[1], "--prepared-vectors") == 0);
         assert(bc_engine_destroy(engine) == BC_OK);
         return 0;
     }
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &unrelated, &diagnostic) == BC_OK);
+    prepared_runs(&api, engine, unrelated);
     scalar_leaf_resume(&api, engine);
     char source[] = "module main; fn i32 identity(i32 x){return x;} fn i32 evaluate(i32 x){return identity(x);}";
     const bc_slice invalid = text("module main; fn i32 evaluate(bool x){return 0;}");
@@ -1014,6 +1073,10 @@ int main(int argc, char **argv) {
     assert(bc_instance_destroy(low) == BC_OK);
 
     limited = config(run_buffer, sizeof(run_buffer), 256, 100);
+    bc_scalar_run_api runs = {0};
+    bc_scalar_run bound = {0};
+    assert(bc_get_scalar_run_api_v1(1, sizeof(runs), &runs) == BC_OK);
+    assert(runs.prepare(engine, program, limited, &bound, &diagnostic) == BC_OK);
     assert(api.instance_create(engine, program, 12, limited, &low, &diagnostic) == BC_OK);
 #ifdef _WIN32
     Sleep(150);
@@ -1024,6 +1087,9 @@ int main(int argc, char **argv) {
     event = drive(low);
     assert(event.kind == BC_FAILED && event.diagnostic.code == 30);
     assert(bc_instance_destroy(low) == BC_OK);
+    /* Binding predates the sleep. Each new Instance gets its own clock. */
+    assert(runs.instance_i32(engine, bound, 12, &low, &diagnostic) == BC_OK);
+    assert(drive(low).kind == BC_DONE && bc_instance_destroy(low) == BC_OK);
 
     assert(bc_program_release(engine, program) == BC_OK);
     assert(bc_engine_destroy(engine) == BC_OK && bc_engine_destroy(unrelated) == BC_OK);

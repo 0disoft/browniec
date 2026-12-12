@@ -20,6 +20,10 @@ two output bytes `41 00`. Staged replacement preserves the old request's
 result (77) and serves the new request with the replacement (88).
 ## Commerce host
 
+The v0.69.0 example uses `bc_get_scalar_run_api_v1` to prepare one
+configuration for each scalar rule and releases it with the Program.
+Use the example shipped with your SDK version.
+
 From the root of a built or extracted Linux SDK (v0.66.0 or later), run
 
 ```sh

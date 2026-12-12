@@ -82,6 +82,14 @@ static const uint8_t emit_capabilities[]="[\"brownie.output.emit\"]";
 static const uint8_t no_capabilities[]="[]";
 static const bc_slice main_name={(const uint8_t *)"main",4};
 
+/* These resources are owned exclusively by a registered scalar Program.
+   The registry serializes access. No borrowed JSON or public native pointer. */
+typedef __typeof__(P69(NULL,0,NULL,0).p_0) preview_config;
+typedef struct prepared_slot {
+    preview_config *config;
+    uint64_t generation;
+} prepared_slot;
+
 typedef struct preview_child {
     preview_engine *owner;
     uintptr_t id;
@@ -91,7 +99,10 @@ typedef struct preview_child {
             uint32_t input_kind;
             bool catalog_backed;
             uint8_t scalar_entry;
-            bc_slice capabilities;
+            union {
+                bc_slice capabilities;
+                prepared_slot prepared;
+            };
             bc_slice module;
             bc_slice function;
         } program;
@@ -309,10 +320,19 @@ static uint32_t host_capabilities(preview_child *program,uint64_t required,bool 
     return BC_OK;
 }
 
+static void clear_prepared(preview_child *program){
+    preview_config *config=program->program.prepared.config;
+    if(!config){return;}
+    program->program.prepared.config=NULL;
+    size_t heap=P72(*config);
+    free_control(program->owner,config,sizeof(*config)+heap);
+}
+
 static void free_program(preview_child *program){
     preview_engine *owner=program->owner;
-    const bc_slice capabilities=program->program.capabilities;
-    if(program->program.catalog_backed && capabilities.data){
+    if(program->program.scalar_entry){clear_prepared(program);}
+    else if(program->program.catalog_backed && program->program.capabilities.data){
+        const bc_slice capabilities=program->program.capabilities;
         free_control(owner,(void *)capabilities.data,capabilities.len);
     }
     free_control(owner,program,sizeof(*program)+program->program.module.len+program->program.function.len);
@@ -397,6 +417,7 @@ static uint32_t compile_program(bc_handle engine,uint32_t revision,const bc_sour
         if(compiled.tag==FY_RESULT_OK){
             program->id=compiled.p_0;
             program->program.scalar_entry=scalar_entry;
+            program->program.prepared=(prepared_slot){0};
         }else{
             status=compiled.p_1.f_0;
             index=compiled.p_1.f_1.f_1.f_0;
@@ -507,7 +528,7 @@ static uint32_t preparation_status(void *cancel_event){
 }
 
 static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revision,uint64_t fuel,
-                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out,uint8_t scalar_entry){
+                                bc_slice input,bc_slice config,void *cancel_event,bc_handle *out,uint8_t scalar_entry,uint64_t generation){
     bc_abi_registry_admission admission;
     uint32_t status=bc_abi_registry_enter(program,PROGRAM_HANDLE,engine,&admission);
     if(status!=BC_OK){return status;}
@@ -515,6 +536,10 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     preview_engine *owner=code->owner;
     if(owner->revision!=revision){leave_preview(&admission);return BC_INVALID_HANDLE;}
     if(code->program.scalar_entry!=scalar_entry){leave_preview(&admission);return BC_BAD_ARGUMENT;}
+    if(generation && (!scalar_entry || code->program.prepared.generation!=generation ||
+                      !code->program.prepared.config)){
+        leave_preview(&admission);return BC_INVALID_HANDLE;
+    }
     status=preparation_status(cancel_event);
     if(status!=BC_OK){leave_preview(&admission);return status;}
     preview_run *instance=allocate_control(owner,sizeof(*instance),true,&status);
@@ -523,7 +548,9 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
     if(revision==BC_ABI_REVISION){
         const bc_slice module=code->program.module,function=code->program.function;
         __typeof__(P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,false,
-                      module.data,module.len,function.data,function.len)) prepared=scalar_entry==BC_SCALAR_I64?
+                      module.data,module.len,function.data,function.len)) prepared=generation?
+            P70(&owner->engine,code->id,input.data,input.len,code->program.prepared.config,
+                scalar_entry==BC_SCALAR_I64?3:2):scalar_entry==BC_SCALAR_I64?
             P56(&owner->engine,code->id,input.data,input.len,config.data,config.len):scalar_entry==BC_SCALAR_I32?
             P35(&owner->engine,code->id,input.data,input.len,config.data,config.len):
             P11(&owner->engine,code->id,input.data,input.len,config.data,config.len,code->program.catalog_backed,
@@ -558,7 +585,7 @@ static uint32_t create_instance(bc_handle engine,bc_handle program,uint32_t revi
 static uint32_t BC_CALL owner_bc_preview_instance_create(bc_handle engine,bc_handle program,uint64_t fuel,bc_handle *out){
     if(!out){return BC_BAD_ARGUMENT;}
     if(fuel>BC_PREVIEW_MAX_FUEL){return BC_RESOURCE_LIMIT;}
-    return create_instance(engine,program,BC_PREVIEW_REVISION,fuel,(bc_slice){0},(bc_slice){0},NULL,out,false);
+    return create_instance(engine,program,BC_PREVIEW_REVISION,fuel,(bc_slice){0},(bc_slice){0},NULL,out,false,0);
 }
 
 static uint32_t BC_CALL owner_bc_preview_instance_create_cancellable(bc_handle engine,bc_handle program,
@@ -574,7 +601,7 @@ static uint32_t BC_CALL owner_bc_preview_instance_create_cancellable(bc_handle e
         status=BC_RESOURCE_LIMIT;
         message="Run configuration exceeds the byte limit";
     }else{
-        status=create_instance(engine,program,BC_ABI_REVISION,0,input,config,cancel_event,out,false);
+        status=create_instance(engine,program,BC_ABI_REVISION,0,input,config,cancel_event,out,false,0);
         message=status==BC_OK?"":status==BC_RUN_TERMINATED?
             "Instance preparation cancelled":"Instance preparation failed";
     }

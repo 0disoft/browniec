@@ -85,6 +85,10 @@ static uint64_t peak_rss(void) {
 #if defined(BROWNIE)
 #include "brownie_scalar_entry.h"
 static bc_scalar_entry_api api;
+#ifdef BC_PREPARED
+static bc_scalar_run_api runs;
+static bc_scalar_run token;
+#endif
 static bc_handle engine, program;
 static bc_diagnostic diag = {.struct_size = sizeof(diag)};
 static bc_slice policy, config;
@@ -95,15 +99,25 @@ static void options(char **args) {
 }
 static void init(void) {
     check(bc_get_scalar_entry_api_v1(1, sizeof api, &api) == BC_OK, "scalar API");
+#ifdef BC_PREPARED
+    check(bc_get_scalar_run_api_v1(1, sizeof runs, &runs) == BC_OK, "run API");
+#endif
     check(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag) == BC_OK, diag.message);
 }
 static void prepare(const char *code, size_t n) {
     check(api.compile(engine, (bc_slice){(const uint8_t *)code,n}, &program, &diag) == BC_OK, diag.message);
+#ifdef BC_PREPARED
+    check(runs.prepare(engine, program, config, &token, &diag) == BC_OK, diag.message);
+#endif
 }
 static int32_t evaluate(const row *r, int profile) {
     bc_handle instance = 0;
     uint64_t a = profile ? now() : 0;
+#ifdef BC_PREPARED
+    check(runs.instance_i32(engine, token, r->input, &instance, &diag) == BC_OK, diag.message);
+#else
     check(api.instance_create(engine, program, r->input, config, &instance, &diag) == BC_OK, diag.message);
+#endif
     uint64_t b = profile ? now() : 0;
     bc_event ev = {.struct_size = sizeof(ev)};
     do {
@@ -117,6 +131,9 @@ static int32_t evaluate(const row *r, int profile) {
     return ev.return_i32;
 }
 static void finish(void) {
+#ifdef BC_PREPARED
+    check(runs.release(engine, token) == BC_OK, "release run");
+#endif
     check(bc_program_release(engine, program) == BC_OK && bc_engine_destroy(engine) == BC_OK, "release");
 }
 #elif defined(LUA)

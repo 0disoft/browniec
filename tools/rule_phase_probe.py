@@ -7,7 +7,7 @@ def instrument(source: Path):
     # silently attaching a label to a different call site.
     regions = [
         ("runtime_engine", "prepare_eval_scalar", "let run_config::RunConfig run=parse_scalar_run(",
-         "let policy_limits::RunLimits limits="),
+         "return apply_scalar_run("),
         ("runtime_engine", "prepare_policy_value_inner", "let Result<usize,u32> staged=prepare_value_owner(",
          "switch(staged)"),
         ("value_invocation", "drive_scalar", "let Result<Option<i64>,errors::Error> advanced=",

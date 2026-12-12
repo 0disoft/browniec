@@ -91,6 +91,8 @@ def measure(args, work):
     if settings["limits"]["fuel"] != 256 or settings["grants"] or settings["requires"]:
         raise ValueError("Expected the packaged 256 Fuel pure scalar run")
     libs = {"brownie": args.sdk / "libbrownie.so.2", "lua": args.lua_lib}
+    if args.prepared:
+        libs["prepared"] = libs["brownie"]
     if args.before:
         libs["before"] = args.before / "libbrownie.so.2"
     hosts, build_flags = {}, {}
@@ -105,6 +107,8 @@ def measure(args, work):
             inputs = [BRC, policy, run]
             info = sdk_info(lib.parent)
             build_flags[name] = ["-DBROWNIE", "-I" + str(lib.parent / "include"), lib]
+            if name == "prepared":
+                build_flags[name].append("-DBC_PREPARED")
         build(cc, exe, *build_flags[name])
         host_delta = exe.stat().st_size - empty.stat().st_size
         payload = sum(p.stat().st_size for p in inputs)
@@ -171,6 +175,7 @@ def main():
     parser.add_argument("--lua-lib", type=Path, default=Path("/usr/lib/x86_64-linux-gnu/liblua5.4.so.0"))
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--prepared", action="store_true", help="also bind the scalar configuration once during prepare")
     parser.add_argument("--trace-resources", action="store_true",
                         help="separate gprofng heap and strace gettid runs after collecting timings")
     parser.add_argument("--worker-exe", type=Path, help="also measure isolated project batches separately")

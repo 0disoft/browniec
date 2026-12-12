@@ -519,20 +519,6 @@ fn Result<usize,errors::Error> scalar_next(ref ir::Program p,usize pc,ref mut i6
     return .ok(pc+1);
 }
 
-// Only called on immutable, verified scalar IR. Inspect at most 256 headers
-// during preparation. Any unfamiliar operation keeps the full context.
-pub fn bool compact_leaf(ref ir::Program p){
-    if(p.call_count!=0 || p.arrays.count!=0 || p.records.count!=0 ||
-        p.registers==0 || p.registers>128 || p.count==0 || p.count>256){return false;}
-    var usize pc=0;
-    while(pc<p.count){
-        let u8 op=p.code[pc*8];
-        if(op==0 || op==9 || op>32){return false;}
-        pc+=1;
-    }
-    return true;
-}
-
 pub fn Result<Option<i64>,errors::Error> run_leaf(ref ir::Program p,ref mut i64[] registers,
     ref mut Cursor cursor,usize visits,usize deadline){
     if(cursor.done || cursor.frame!=0 || visits==0 || visits>4096 || registers.len!=p.registers ||

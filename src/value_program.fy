@@ -16,7 +16,7 @@ pub struct Scratch { lists::Requirement list; places::Requirement place; }
 // Private fields seal one independently proved code/layout/loan snapshot. The
 // resource is single-owned; its only projections are immutable borrows.
 resource Snapshot {
-    values::Program code; frames::Plan layout; reborrows::Sites loans; Scratch scratch; bool scalar_entry;
+    values::Program code; frames::Plan layout; reborrows::Sites loans; Scratch scratch; bool scalar_entry; bool compact;
     cleanup { }
 }
 // A single heap-owned snapshot keeps owning return values small on the native
@@ -173,6 +173,24 @@ fn Error frame_error(frames::Error e){
         case .Layout:{Error{.layout=true,.code=errors::make(5,0)}}
     };
 }
+// Only called on immutable, verified scalar IR. Inspect at most 256 headers
+// at seal. Any unfamiliar operation keeps the full context.
+fn bool compact_leaf(ref ir::Program p){
+    if(p.call_count!=0 || p.arrays.count!=0 || p.records.count!=0 ||
+        p.registers==0 || p.registers>128 || p.count==0 || p.count>256){return false;}
+    var usize pc=0;
+    while(pc<p.count){
+        let u8 op=p.code[pc*8];
+        if(op==0 || op==9 || op>32){return false;}
+        pc+=1;
+    }
+    return true;
+}
+
+pub fn bool compact_scalar(ref Program p){
+    return present(p) && vec::at<Snapshot>(ref p.snapshots,0).compact;
+}
+
 fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,reborrows::Sites loans,
     Scratch scratch,bool scalar_entry,usize deadline,usize publication_work,ref mut usize fuel){
     discard check_deadline(deadline)?;
@@ -184,7 +202,8 @@ fn Result<Program,Error> seal(ref values::Program unit,frames::Plan layout,rebor
         return .err(Error{.layout=false,.code=errors::make(15,0)});
     }
     discard check_deadline(deadline)?;
-    switch(vec::push<Snapshot>(ref mut snapshots,Snapshot{.code=*unit,.layout=layout,.loans=loans,.scratch=scratch,.scalar_entry=scalar_entry})){
+    switch(vec::push<Snapshot>(ref mut snapshots,Snapshot{.code=*unit,.layout=layout,.loans=loans,.scratch=scratch,
+        .scalar_entry=scalar_entry,.compact=scalar_entry && compact_leaf(ref unit.body)})){
         case .ok(_):{}case .err(_):{return .err(Error{.layout=false,.code=errors::make(15,0)});}
     };
     discard check_deadline(deadline)?;
