@@ -1432,3 +1432,45 @@ done
 The locked release CLI passed the focused contract and Buffer checks
 (SHA-256 `d4f83bbe93df2243f981cea82d9e5ec277d5ccb30c48c40608a74632564efdbe`).
 Windows execution, full regression and release packaging remain unverified.
+
+## ABI 3 bulk evaluation on Ubuntu
+
+2026-12-12, Ubuntu 26.04.1 AMD64, Core i5-12450H, GCC 15.2 -O2,
+Fairy C v1.9.1, Lua 5.4.8. The [driver](../../tools/bench-rule-host.c)
+loads a prepared coupon rule per process, cycles through the same 15 cases,
+and checks every answer in the timed region. SDK input filling, worker startup,
+joins and publication are timed. Preparation and isolated workers are excluded.
+Lua evaluates one input per call with its existing instruction-count hook.
+The SDK uses 256 Fuel per row and a one-second per-row deadline. Bulk has
+a ten-second overall deadline and 16384-row windows. The bulk driver warms
+one input, other modes warm 100. Single-lane modes ran on logical CPU 2.
+Four lanes were allowed on CPUs 2, 0, 4 and 6 (distinct physical cores).
+Seven samples per mode alternate forward and reverse order.
+
+| Median elapsed time | [First run](measurements/checkout-1.2.0-dev.1-ubuntu.json) | [Repeat](measurements/checkout-1.2.0-dev.1-repeat.json) |
+| --- | ---: | ---: |
+| 1.1 synchronous, 10000 | 86.488 ms | 197.239 ms |
+| 1.2 synchronous, 10000 | 7.804 ms | 19.450 ms |
+| 1.1 groups of 64, 10000 | 94.135 ms | 174.680 ms |
+| 1.2 groups of 64, 10000 | 6.904 ms | 17.117 ms |
+| Lua 5.4, 10000 | 2.469 ms | 4.724 ms |
+| 1.2 bulk, one lane, 100000 | 84.002 ms | 180.889 ms |
+| 1.2 bulk, four lanes, 100000 | 34.467 ms | 87.788 ms |
+
+The v1.1 comparison library was rebuilt at -O2 using the retained generated
+transport and runtime from 3132e0d4 and the corresponding C sources. The
+1.1 full path initializes 4096 register cells per row. This coupon qualifies
+for the smaller 1.2 path. The two runs had substantial variation. Compare
+within a column. Groups of 64 used 2.80 and 3.62 times the Lua elapsed time.
+The four-lane speedups over one lane were 2.44 and 2.06. The intended 2.5x
+minimum was not reached. These results do not predict workloads containing
+calls or unproven loops, and cannot establish an improvement over historical
+0.73 measurements on a different toolchain.
+
+Use SDK directories containing the respective optimized libbrownie.so.3
+files and Lua 5.4 headers. The 1.2 SDK supplies the build header.
+
+```sh
+python3 -B tools/bench-abi3.py --sdk "$SDK" --previous "$PREVIOUS_SDK" \
+  --lua-include "$LUA_INCLUDE" --cpus 2,0,4,6 --samples 7
+```

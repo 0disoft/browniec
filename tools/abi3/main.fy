@@ -69,10 +69,10 @@ fn Bound proof(ref ir::Program p,ref usize[] costs){
     return solved[entry];
 }
 
-struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; }
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; }
 struct Event { i64 value; usize used; usize offset; u8 error; }
 
-fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0}};}
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false};}
 
 // Only verified pure scalar instructions can enter this schedule. Branch
 // targets, both sides of a conditional, calls and returns end a block.
@@ -166,6 +166,7 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     var usize[256] costs=[0;256];
     discard schedule(ref program.body,ref mut costs)?;
     let Bound bound=proof(ref program.body,ref costs);
+    program.fast=bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
     program.bound=bound;
     program.costs=costs;
     let ref u8[] prefix=if(kind==17){
@@ -260,6 +261,40 @@ fn Event step(ref Program program,ref mut State state,usize fuel,usize deadline,
     };
 }
 
+// Synchronous scalar leaves only. A finite depth-one proof covers the full
+// budget before entry. Preserve block charges (even on arithmetic traps),
+// deadline and revocation checks. The stepped VM remains the reference path.
+fn Event leaf(ref Program program,i64 argument,usize fuel,usize deadline){
+    let ref ir::Program p=ref program.body;
+    let usize bound=program.bound.fuel;
+    if(bound==0 || bound>fuel || program.bound.depth!=1 || p.call_count!=0){
+        return failure(errors::absent(5,0),0);
+    }
+    var i64[128] registers=[0;128];
+    registers[p.register_starts[p.entry]]=argument;
+    var usize pc=p.starts[p.entry];
+    var usize used=0;
+    // A verified call-free acyclic path visits at most p.count instructions.
+    while(pc<p.count && used<bound){
+        if(unsafe{bc3_revoked()}!=0){return failure(errors::absent(errors::cancelled_kind(),0),used);}
+        if(clock::expired(deadline)){return failure(errors::absent(errors::deadline_kind(),0),used);}
+        var usize left=program.costs[pc];
+        if(left==0){return failure(errors::make(5,p.offsets[pc]),used);}
+        used+=left;
+        while(left>0){
+            if(p.code[pc*8]==8){
+                return Event{.value=registers[p.code[pc*8+2] as usize],.used=used,.offset=0,.error=0};
+            }
+            pc=switch(vm::scalar_next(p,pc,ref mut registers[..p.registers])){
+                case .ok(v):{v}
+                case .err(e):{return failure(e,used);}
+            };
+            left-=1;
+        }
+    }
+    return failure(errors::absent(5,0),used);
+}
+
 // Transport roots, never called by a host.
 fn i32 main(){
     unsafe{bc3_marker(1)};
@@ -271,5 +306,7 @@ fn i32 main(){
     var State state=begin(ref program,0,1);
     unsafe{bc3_marker(4)};
     discard step(ref program,ref mut state,1,0,1);
+    unsafe{bc3_marker(5)};
+    discard leaf(ref program,0,1,0);
     return 0;
 }

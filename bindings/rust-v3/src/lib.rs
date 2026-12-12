@@ -373,3 +373,150 @@ fn deployment() {
     assert_eq!(route.replace(1, &b, Switch::Drain), Err(9));
     assert_eq!(ctx.eval(route.current(), 1).unwrap().value, 2);
 }
+
+/// Budgets for a single bounded bulk operation. The workspace includes
+/// staging, VM stores and additional worker stack reservations.
+#[derive(Debug, Clone, Copy)]
+pub struct BulkLimits {
+    pub total_fuel: u64,
+    pub deadline_ms: u64,
+    pub workspace_bytes: u64,
+    pub output_bytes: u64,
+    pub workers: u32,
+    pub chunk_rows: u32,
+    pub require_proof: bool,
+    pub reference: bool,
+}
+#[repr(C)]
+struct RawLimits {
+    fuel: u64,
+    ms: u64,
+    workspace: u64,
+    output: u64,
+    workers: u32,
+    chunk: u32,
+    flags: u32,
+    reserved: u32,
+}
+#[repr(C)]
+#[derive(Default, Debug, Clone, Copy)]
+pub struct Progress {
+    pub completed: u64,
+    pub fuel_reserved: u64,
+    pub fuel_used: u64,
+    pub workspace_bytes: u64,
+    pub workers: u32,
+    fast: u32,
+}
+impl Progress {
+    pub fn used_fast_path(&self) -> bool {
+        self.fast != 0
+    }
+}
+#[derive(Debug)]
+pub struct BulkError {
+    pub status: u32,
+    pub progress: Progress,
+}
+#[repr(C)]
+struct Api12 {
+    previous: Extension,
+    bulk: unsafe extern "C" fn(
+        u64,
+        u64,
+        *const i64,
+        usize,
+        *const RawLimits,
+        *mut Event,
+        usize,
+        *mut Progress,
+    ) -> u32,
+}
+impl Context {
+    /// Only out[..progress.completed] was published, including on error.
+    pub fn bulk(
+        &mut self,
+        plan: &Plan,
+        inputs: &[i64],
+        limits: BulkLimits,
+        out: &mut [Event],
+    ) -> Result<Progress, BulkError> {
+        let mut progress = Progress::default();
+        let mut raw = MaybeUninit::<Api12>::uninit();
+        let ptr = raw.as_mut_ptr().cast::<Api>();
+        let size = size_of::<Api12>();
+        let status = unsafe { bc_get_api_v3(3, size, ptr) };
+        if status != 0 {
+            return Err(BulkError { status, progress });
+        }
+        // Older tables initialize only their prefix.
+        if unsafe { (*ptr).revision != 3 || (*ptr).size as usize != size } {
+            return Err(BulkError {
+                status: 9,
+                progress,
+            });
+        }
+        let api = unsafe { raw.assume_init() };
+        let config = RawLimits {
+            fuel: limits.total_fuel,
+            ms: limits.deadline_ms,
+            workspace: limits.workspace_bytes,
+            output: limits.output_bytes,
+            workers: limits.workers,
+            chunk: limits.chunk_rows,
+            flags: u32::from(limits.require_proof) | (u32::from(limits.reference) << 1),
+            reserved: 0,
+        };
+        let status = unsafe {
+            (api.bulk)(
+                self.0.id,
+                plan.0.id,
+                inputs.as_ptr(),
+                inputs.len(),
+                &config,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut progress,
+            )
+        };
+        if status != 0 {
+            return Err(BulkError { status, progress });
+        }
+        Ok(progress)
+    }
+}
+#[test]
+fn bounded_bulk() {
+    let p = Program::compile(b"module main;fn i64 evaluate(i64 x){return x+1;}", 64).unwrap();
+    let a = Approval {
+        digest: p.digest(),
+        generation: 1,
+        fuel_ceiling: 256,
+        deadline_ceiling_ms: 1000,
+    };
+    let plan = p.plan(&a, 256, 1000).unwrap();
+    let route = Route::new(&plan, true).unwrap();
+    let cost = p.analyze(256).unwrap().maximum_fuel.unwrap();
+    let mut ctx = Context::new().unwrap();
+    let mut rows = [Event::default(); 3];
+    let mut limits = BulkLimits {
+        total_fuel: cost * 3,
+        deadline_ms: 1000,
+        workspace_bytes: 64 << 20,
+        output_bytes: 96,
+        workers: 2,
+        chunk_rows: 2,
+        require_proof: true,
+        reference: false,
+    };
+    let input = [1, i64::MAX, -1];
+    let progress = ctx
+        .bulk(route.current(), &input, limits, &mut rows)
+        .unwrap();
+    assert_eq!(progress.completed, 3);
+    assert!(progress.used_fast_path());
+    assert_eq!((rows[0].value, rows[1].error, rows[2].value), (2, 6, 0));
+    limits.total_fuel -= 1;
+    let err = ctx.bulk(&plan, &input, limits, &mut rows).unwrap_err();
+    assert_eq!((err.status, err.progress.completed), (3, 0));
+}

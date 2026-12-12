@@ -43,6 +43,12 @@ def verify(sdk, work):
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_revoke.c', *objects,
                     '-Wl,--wrap=bc3_revoked,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
+    bulk = work/'bulk'
+    subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
+                    '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_bulk.c', *objects,
+                    '-Wl,--wrap=bc3_leaf,--wrap=bc_runtime_engine_monotonic_ticks,--gc-sections',
+                    '-o',bulk],check=True)
+    subprocess.run([bulk],timeout=30,check=True)
     library = sdk/'libbrownie.so.3'
     manifest, deployed, policy, run = (work/f'{name}.json' for name in ('project','deployment','policy','run'))
     inspect = [TOOLS/'host.py','inspect','--library',library,manifest]
@@ -93,6 +99,16 @@ def verify(sdk, work):
         save(policy,strict)
         result=call(*evaluate)
         assert result['fuel_used']<=maximum
+        inputs=work/'inputs.json'
+        save(inputs,[30000]*71)
+        group=[sdk/'host.py','bulk','--library',library,manifest,inputs,
+               '--policy',policy,'--run',run,'--deployment',deployed,
+               '--workers','2','--chunk-rows','33','--deadline-ms','5000','--total-fuel']
+        summary=call(*group,str(maximum*71))
+        assert summary['completed']==71 and summary['fuel_reserved']==maximum*71
+        assert summary['fuel_used']==result['fuel_used']*71
+        assert all(r['value']==result['value'] for r in summary['rows'])
+        call(*group,str(maximum*71-1),expected=2)
         assert result['value']==(30000 if profile=='coupon' else 30001),result
         save(run,dict(request,limits=dict(fuel=1,deadline_ms=1000)))
         call(*evaluate,expected=2)

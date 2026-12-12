@@ -8,6 +8,8 @@
 bc3_cost bc3_bound(const void *,uint64_t);
 size_t bc3_image_size(void);
 bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
+int bc3_leaf_eligible(const void *,uint64_t);
+bc3_event bc3_leaf(const void *,int64_t,uint64_t,uint64_t);
 size_t bc3_state_size(void);
 void bc3_begin(const void *,void *,int64_t,uint64_t);
 bc3_event bc3_step(const void *,void *,uint64_t,uint64_t,uint64_t);
@@ -247,6 +249,18 @@ static bc3_event advance(slot *s,slot *c,uint64_t until,uint64_t blocks){
         return (bc3_event){.error=30,.fuel_used=e.fuel_used};
     return e;
 }
+static bc3_event evaluate_row(slot *s,slot *c,int64_t input,uint64_t until,int fast){
+    if(!fast){
+        bc3_begin(s->p->image,c->state,input,s->fuel);
+        return advance(s,c,until,s->fuel+1);
+    }
+    if(!until)return (bc3_event){.error=30};
+    bc3_event e=bc3_leaf(s->p->image,input,s->fuel,until);
+    if(bc_runtime_engine_monotonic_ticks()>=until)
+        return (bc3_event){.error=30,.fuel_used=e.fuel_used};
+    return e;
+}
+
 static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t count,
                       bc3_event *out,size_t capacity){
     if(!out || !inputs || !count || count>BC3_BATCH_MAX || count>capacity)return BC3_ARGUMENT;
@@ -257,12 +271,9 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
     if(!status){
         active=s;
         pthread_mutex_unlock(&guard);
-        for(size_t i=0;i<count && !bc3_revoked();i++){
-            uint64_t until=deadline(s);
-            bc3_begin(s->p->image,c->state,inputs[i],s->fuel);
-            /* At least one unit per block. Allow one final budget rejection. */
-            rows[i]=advance(s,c,until,s->fuel+1);
-        }
+        int fast=bc3_leaf_eligible(s->p->image,s->fuel);
+        for(size_t i=0;i<count && !bc3_revoked();i++)
+            rows[i]=evaluate_row(s,c,inputs[i],deadline(s),fast);
         pthread_mutex_lock(&guard);
         if(bc3_revoked())status=BC3_REVOKED;
         else memcpy(out,rows,count*sizeof(*out));
@@ -348,6 +359,8 @@ static uint32_t release(uint64_t id){
     return status;
 }
 
+#include "bulk.inc"
+
 uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
     if(revision!=BC3_REVISION || capacity<sizeof(*out))return BC3_MISMATCH;
     if(!out)return BC3_ARGUMENT;
@@ -355,7 +368,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
     if(capacity>=sizeof(bc3_api_11)){
         base.size=sizeof(bc3_api_11);
         bc3_api_11 table={base,analyze,route,replace};
-        memcpy(out,&table,sizeof(table));
+        if(capacity>=sizeof(bc3_api_12)){
+            table.base.size=sizeof(bc3_api_12);
+            bc3_api_12 full={table,bulk};
+            memcpy(out,&full,sizeof(full));
+        }else memcpy(out,&table,sizeof(table));
     }else *out=base;
     return BC3_OK;
 }

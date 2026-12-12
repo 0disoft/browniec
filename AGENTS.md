@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-12): [Cost analysis and live deployment](docs/embedding/abi3.md#cost-checks-and-deployment-changes-in-11)
-  for pure i32/i64 rules on Ubuntu (1.1.0-dev.1). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-12): [Parallel bulk evaluation](docs/embedding/abi3.md#parallel-bulk-evaluation)
+  for pure i32/i64 rules on Ubuntu (1.2.0-dev.1). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.9.1 lock workflow.

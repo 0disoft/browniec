@@ -213,24 +213,76 @@ def difference(old, new):
                 reapproval_required=bool(changes) or new['status'] != 'proven')
 
 
+class Limits(c.Structure):
+    _fields_ = [('total_fuel', H), ('deadline_ms', H), ('workspace_bytes', H),
+                ('output_bytes', H), ('workers', U), ('chunk_rows', U),
+                ('flags', U), ('reserved', U)]
+
+
+class Progress(c.Structure):
+    _fields_ = [('completed', H), ('fuel_reserved', H), ('fuel_used', H),
+                ('workspace_bytes', H), ('workers', U), ('fast', U)]
+
+
+class API12(c.Structure):
+    _fields_ = [('previous', API11),
+                ('bulk', F(U, H, H, P(I), H, P(Limits), P(Event), H, P(Progress)))]
+
+
+def bulk_request(args, bound, strict):
+    values = parse(read(args.inputs, 512 * 1024))
+    require(type(values) is list and 1 <= len(values) <= 16384, 'expected 1..16384 rows')
+    require(all(type(x) is int and -bound <= x < bound for x in values), 'input out of range')
+    number(args.total_fuel, 2**64-1)
+    number(args.deadline_ms, MAX_MS)
+    number(args.workers, 16)
+    number(args.chunk_rows, 16384)
+    number(args.workspace_bytes, 2**64-1)
+    number(args.output_bytes, 2**64-1)
+    limits = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
+                    args.output_bytes, args.workers, args.chunk_rows, int(strict), 0)
+    return (I * len(values))(*values), limits
+
+
+def bulk_result(api, ctx, plan, request, dep, generation):
+    inputs, limits = request
+    rows = (Event * len(inputs))()
+    progress = Progress()
+    status = api.bulk(ctx, plan, inputs, len(inputs), c.byref(limits),
+                      rows, len(rows), c.byref(progress))
+    require(status == 0 or progress.completed > 0, f'ABI 3 status {status}')
+    return dict(schema='browniec.bulk-result/1', deployment_digest=identity(dep),
+                generation=generation, status=status, requested=len(inputs),
+                completed=progress.completed, workers=progress.workers,
+                fast=bool(progress.fast), workspace_bytes=progress.workspace_bytes,
+                fuel_reserved=progress.fuel_reserved, fuel_used=progress.fuel_used,
+                rows=[dict(value=None if e.error else e.value, error=e.error,
+                           offset=e.offset if e.error else None, fuel_used=e.fuel_used)
+                      for e in rows[:progress.completed]])
+
+
 def invoke(args, path):
     project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
-    if args.command == 'eval':
+    if args.command in ('eval', 'bulk'):
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
         policy = parse(read(args.policy))
         approval = authorize(dep, policy, run)
         require(parse(read(args.deployment)) == dep, 'deployment contents changed')
         bound = 1 << (project['bits'] - 1)
-        require(-bound <= args.input < bound, 'input out of range')
+        if args.command == 'bulk':
+            request = bulk_request(args, bound, policy.get('require_proof', False))
+        else:
+            require(-bound <= args.input < bound, 'input out of range')
     lib = c.CDLL(str(args.library.resolve(strict=True)))
-    extension = API11()
+    full = API12()
+    extension = full.previous
     api = extension.base
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
-    checked(lib.bc_get_api_v3(3, c.sizeof(extension), c.byref(api)))
-    require(api.size == c.sizeof(extension) and api.revision == 3, 'table mismatch')
+    checked(lib.bc_get_api_v3(3, c.sizeof(full), c.byref(api)))
+    require(api.size == c.sizeof(full) and api.revision == 3, 'table mismatch')
     p, event, plan, ctx = Program(), Event(), H(), H()
     compile_source = api.compile_project if 'sources' in project else api.compile
     status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
@@ -251,6 +303,8 @@ def invoke(args, path):
         checked(api.plan(p.id, c.byref(approval), run['limits']['fuel'],
                          run['limits']['deadline_ms'], c.byref(plan)))
         checked(api.context(c.byref(ctx)))
+        if args.command == 'bulk':
+            return bulk_result(full, ctx, plan, request, dep, run['generation'])
         checked(api.eval(ctx, plan, args.input, c.byref(event)))
         return dict(schema='browniec.scalar-result/1', deployment_digest=identity(dep),
                     generation=run['generation'], fuel_used=event.fuel_used,
@@ -265,7 +319,7 @@ def invoke(args, path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for cmd in ('inspect', 'eval', 'analyze', 'diff'):
+    for cmd in ('inspect', 'eval', 'analyze', 'diff', 'bulk'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=True, type=Path)
         sub.add_argument('project', type=Path)
@@ -273,16 +327,29 @@ def main():
             sub.add_argument('--fuel', type=int, default=MAX_FUEL)
         if cmd == 'diff':
             sub.add_argument('candidate', type=Path)
-        if cmd == 'eval':
+        if cmd in ('eval', 'bulk'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
+        if cmd == 'eval':
             sub.add_argument('input', type=int)
+        if cmd == 'bulk':
+            sub.add_argument('inputs', type=Path, help='JSON array of signed integers')
+            sub.add_argument('--total-fuel', type=int, required=True)
+            sub.add_argument('--deadline-ms', type=int, required=True)
+            sub.add_argument('--workers', type=int, default=1)
+            sub.add_argument('--chunk-rows', type=int, default=4096)
+            sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
+            sub.add_argument('--output-bytes', type=int, default=512*1024)
     args = parser.parse_args()
     try:
         result = invoke(args, args.project)
         if args.command == 'diff':
             result = difference(result, invoke(args, args.candidate))
         print(json.dumps(result, indent=2))
+        if args.command == 'bulk':
+            if result['status']:
+                return 4
+            return 3 if any(row['error'] for row in result['rows']) else 0
         return 3 if result.get('error') else 0
     except (ValueError, OSError, RecursionError, AttributeError) as exc:
         print(exc, file=sys.stderr)

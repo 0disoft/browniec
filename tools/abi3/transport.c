@@ -35,3 +35,11 @@ bc3_cost bc3_bound(const void *storage,uint64_t budget){
     return (bc3_cost){fuel,p->f_3.f_1,
         !fuel?BC3_UNKNOWN:(fuel>budget?BC3_EXCEEDS:BC3_PROVEN),0};
 }
+
+int bc3_leaf_eligible(const void *storage,uint64_t fuel){
+    const image *p=storage;
+    return p->f_4 && p->f_3.f_0<=fuel;
+}
+bc3_event bc3_leaf(const void *storage,int64_t input,uint64_t fuel,uint64_t deadline){
+    return convert(V5(storage,input,fuel,deadline));
+}

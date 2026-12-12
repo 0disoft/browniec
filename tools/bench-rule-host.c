@@ -82,7 +82,59 @@ static uint64_t peak_rss(void) {
     return kb * 1024;
 }
 
-#if defined(BROWNIE)
+#if defined(BC_ABI3)
+#include "brownie_v3.h"
+static bc3_api_12 table;
+static bc3_api api;
+static uint64_t context, plan;
+static void options(char **args){(void)args;}
+static void init(void){
+    size_t size=sizeof(api);
+#ifdef BC_LANES
+    size=sizeof(table);
+#endif
+    check(!bc_get_api_v3(3,size,&table.previous.base),"ABI 3");
+    api=table.previous.base;
+    check(api.size==size && !api.context(&context),"context");
+}
+static void prepare(const char *code,size_t n){
+    bc3_program program;
+    bc3_event diag;
+    check(!api.compile((const uint8_t *)code,n,32,&program,&diag),"compile");
+    bc3_approval a={.generation=1,.fuel_ceiling=256,.deadline_ceiling_ms=1000};
+    memcpy(a.digest,program.digest,64);
+    check(!api.plan(program.id,&a,256,1000,&plan) && !api.release(program.id),"plan");
+}
+#ifdef BC_BATCH
+static void group(size_t start,uint32_t n){
+    static int64_t input[BC_BATCH];
+    static bc3_event out[BC_BATCH];
+    for(unsigned j=0;j<n;j++)input[j]=cases[(start+j)%count].input;
+#ifdef BC_LANES
+    bc3_limits limits={.total_fuel=256*n,.deadline_ms=10000,.workspace_bytes=128u<<20,
+                       .output_bytes=sizeof out,.workers=BC_LANES,.chunk_rows=BC3_CHUNK_MAX,
+                       .flags=BC3_REQUIRE_PROOF};
+    bc3_progress progress;
+    check(!table.bulk(context,plan,input,n,&limits,out,n,&progress) &&
+          progress.completed==n && progress.fast && progress.workers==(n<BC_LANES?n:BC_LANES),"bulk");
+#else
+    check(!api.batch(context,plan,input,n,out,n),"batch");
+#endif
+    for(unsigned j=0;j<n;j++)
+        check(!out[j].error && out[j].value==cases[(start+j)%count].expected,"ABI 3 mismatch");
+}
+#else
+static int32_t evaluate(const row *r,int profile){
+    (void)profile;
+    bc3_event out;
+    check(!api.eval(context,plan,r->input,&out) && !out.error,"eval");
+    return (int32_t)out.value;
+}
+#endif
+static void finish(void){
+    check(!api.release(plan) && !api.release(context),"release");
+}
+#elif defined(BROWNIE)
 #include "brownie_scalar_entry.h"
 static bc_scalar_entry_api api;
 #ifdef BC_PREPARED

@@ -1,4 +1,4 @@
-# Brownie C 1.1.0-dev.1 on Linux AMD64
+# Brownie C 1.2.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -91,7 +91,7 @@ across processes. Never copy approval values from a guest.
 
 ## Synchronous, ordered and resumable evaluation
 
-The same Fairy C execution loop handles all three paths. Each Context
+All paths use the same verified Fuel 2 schedule. Each Context
 reserves one bounded register and frame store at creation. Use `eval`
 for one argument or `batch` for 1 to 64 signed arguments. A batch checks
 all widths and result capacity before starting. Each row gets fresh Fuel
@@ -111,8 +111,7 @@ The process has 1024 handle slots. IDs are never reused. Program and Plan
 handles may cross threads. Each evaluation requires a thread-local Context.
 Release each Context on its creating thread before thread exit. Plans retain
 the Program image. Busy handles cannot be released. Revoke and publication
-serialize under the metadata guard. A revoked evaluation leaves caller
-storage unchanged. The registry never holds its mutex across guest execution.
+serialize under the metadata guard. Revocation leaves uncommitted rows unchanged. The registry never holds its mutex across guest execution.
 
 Fuel 2 reserves a whole basic block at entry. Each scalar instruction costs
 one unit. Branch targets, calls, returns and control transfers split blocks.
@@ -200,6 +199,79 @@ Snapshots retain shared program images. Releasing the original Plan does
 not affect a Route. Releasing a Route lets already admitted work drain.
 Epochs order changes per Route. Authorization generations belong to one
 Program and must be managed durably by the trusted host.
+
+## Parallel bulk evaluation
+
+The [C host test](../../tests/embed/abi3_bulk.c) requests `bc3_api_12`
+through `bc_get_api_v3(3, sizeof table, &table.previous.base)`. Check that
+the returned size matches before using `table.bulk`. Old clients still
+receive their original table by size. Rust exposes `Context::bulk`,
+`BulkLimits`, `Progress` and `BulkError`.
+
+With the private coupon example above, supply a JSON array of signed
+integers. These three rows reserve 75 Fuel in total.
+
+```sh
+printf '[29999,30000,33333]\n' > "$demo/inputs.json"
+python3 -B "$SDK/host.py" bulk --library "$SDK/libbrownie.so.3" "$demo/project.json" "$demo/inputs.json" \
+  --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json" \
+  --workers 2 --chunk-rows 2 --total-fuel 75 --deadline-ms 5000
+```
+
+Expect 32999, 30000 and 30000 in order. The file host accepts up to 16384
+rows in 512 KiB of JSON. Native calls accept 1 through 1048576 rows, in
+windows of 1 through 16384. All input and output arrays are caller-owned,
+valid and disjoint until return. Never mutate inputs during evaluation.
+
+* The host supplies the aggregate limits. Each row still has its own Plan
+  budget and deadline. Before any guest work, validate the entire input
+  width, output storage, workspace and worst-case fuel reservation. Reserve
+  the proven maximum per row when it fits. Otherwise reserve the row's full
+  runtime cap. `BC3_REQUIRE_PROOF` rejects that fallback. Unused reservation
+  is available to the host after return. Debit actual `fuel_used`, including
+  charges incurred in an unpublished final window.
+* A call pins one Plan or Route snapshot. Each window uses contiguous ranges,
+  the calling Context and up to 15 additional Linux threads with independent
+  VM storage. Workers are limited by requested parallelism, window length,
+  process CPU affinity and workspace. One worker skips thread creation.
+  The requested workspace charges the staging window, VM stores including
+  the existing Context, lane and thread tables, and default stack and guard
+  reservations for additional workers. This accounting excludes the calling
+  stack, shared program, host buffers, allocator overhead and libc internals.
+  Output bytes bound the native event array. These are per-call accounting
+  limits, not an operating system RSS quota.
+* Synchronous evaluation, batch and bulk can use a 128-register fast path
+  for verified call-free scalar programs with a finite depth-one proof
+  inside the budget. It reuses the scalar instruction handler, charges the
+  visited blocks, and checks time and revocation at each leader. Bulk flag
+  `BC3_REFERENCE` forces the full VM. A guest trap is a completed row.
+* Publication commits one ordered window under the same lock as revocation.
+  Read only the first `completed` events on failure. Earlier windows survive
+  deadline, revocation and resource failure. The pending window is discarded.
+  Deadlines are cooperative. Thread startup, joining and cleanup can add
+  latency. Drain replacement takes effect for the next call. To reject
+  uncommitted work use revoke-old. The file host returns 2 on rejection
+  without rows, 3 for completed batches with guest errors and 4 for partial
+  results. The native API provides the precise status and progress.
+
+## 1.2 development evidence (2026-12-12)
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, Fairy C v1.9.1, default stacks.
+The optimized SDK built with `python3 -B tools/build-abi3.py --optimized`
+had library SHA-256
+`cf39097bec777bbd1d863c18625358ac50268ab96b595b818ad66d912155e6b1`.
+The commands above passed, including 100000 ordered rows with arithmetic
+traps compared byte for byte against one reference lane, exact and short
+budgets, memory and output rejection, an invalid last argument, and
+fallback for an unproven loop. A linker-wrapped fixture forced revocation,
+expiry and a drain swap at the third row of a six-row call with two-row
+windows. The first two preserved only the committed prefix. Drain preserved
+all six results from the prior rule. The 504-case comparison below passed.
+The Rust suite passed three tests and one compile-fail check. C clients
+built with the 1.0.0-dev.2 and 1.1.0-dev.1 tables ran against this SDK.
+See [Ubuntu measurements](../engineering/03-performance-budget.md#abi-3-bulk-evaluation-on-ubuntu).
+No Windows, full regression, packaging or isolated-worker performance
+claim is included.
 
 ## 1.1 development evidence (2026-12-12)
 

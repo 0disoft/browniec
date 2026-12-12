@@ -16,7 +16,7 @@ extern "C" {
 #define BC3_MS_MAX 60000u
 enum bc3_status {
     BC3_OK, BC3_ARGUMENT, BC3_INVALID, BC3_LIMIT, BC3_COMPILE, BC3_DENIED,
-    BC3_REVOKED, BC3_WRONG_THREAD, BC3_BUSY, BC3_MISMATCH, BC3_YIELD
+    BC3_REVOKED, BC3_WRONG_THREAD, BC3_BUSY, BC3_MISMATCH, BC3_YIELD, BC3_DEADLINE
 };
 typedef uint64_t bc3_handle;
 typedef struct bc3_program {
@@ -79,6 +79,30 @@ typedef struct bc3_api_11 {
     uint32_t (*replace)(bc3_handle route, uint64_t expected_epoch,
                         bc3_handle plan, uint32_t mode, uint64_t *new_epoch);
 } bc3_api_11;
+/* 1.2 uses the same size negotiation. Inputs are immutable until return.
+   Results are published in ordered chunks, never a partially filled chunk. */
+#define BC3_BULK_MAX 1048576u
+#define BC3_CHUNK_MAX 16384u
+#define BC3_WORKERS_MAX 16u
+enum bc3_bulk_flags { BC3_REQUIRE_PROOF=1, BC3_REFERENCE=2 };
+typedef struct bc3_limits {
+    uint64_t total_fuel, deadline_ms, workspace_bytes, output_bytes;
+    uint32_t workers, chunk_rows, flags, reserved;
+} bc3_limits;
+typedef struct bc3_progress {
+    uint64_t completed, fuel_reserved, fuel_used, workspace_bytes;
+    uint32_t workers, fast;
+} bc3_progress;
+typedef struct bc3_api_12 {
+    bc3_api_11 previous;
+    /* The Context belongs to the calling thread. A Plan or Route is pinned
+       for the entire operation. On error use only the first completed rows.
+       With valid output pointers progress is initialized even on rejection.
+       fuel_used includes work in a discarded final chunk. */
+    uint32_t (*bulk)(bc3_handle context,bc3_handle plan,const int64_t *inputs,
+                     size_t count,const bc3_limits *,bc3_event *out,
+                     size_t capacity,bc3_progress *progress);
+} bc3_api_12;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }
