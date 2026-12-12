@@ -35,6 +35,8 @@ def package(sdk, version):
     packet = (ROOT/'examples/packet-ledger.brc').read_text()
     write(sdk/'examples/packet-evaluate.brc', packet.replace('pub fn i32 main(', 'pub fn i32 evaluate('))
     shutil.copyfile(ROOT/'examples/embed/abi3-commerce.c', sdk/'examples/abi3-commerce.c')
+    for name in ('bench_bytes.py', 'bench_bytes.c'):
+        shutil.copyfile(tools/name, sdk/'examples'/name)
     rust = ROOT/'bindings/rust-v3'
     target = sdk/'bindings/rust-v3'
     shutil.copytree(rust/'src', target/'src')

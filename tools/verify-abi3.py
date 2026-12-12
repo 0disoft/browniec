@@ -147,6 +147,8 @@ def check_bytes(work, command):
     assert report['completed'] == 4 and report['fuel_reserved'] == 8000000
     assert [row['value'] for row in report['rows']] == [42, -2, -3, -1]
     assert report['rows'][0]['fuel_used'] == result['fuel_used']
+    # 1.14 packet fixture, including nested calls and early returns.
+    assert [row['fuel_used'] for row in report['rows']] == [1427890, 728562, 1078627, 727938]
     assert report['fuel_used'] == sum(row['fuel_used'] for row in report['rows'])
     command(*group[:-1], '25', expected=2)
     command(*group, '--total-fuel', '7999999', expected=2)
@@ -271,7 +273,27 @@ def check_domains():
         assert deployment(project, b'profile-vector')['program_digest'] == expected
 
 
+def check_byte_benchmark(sdk):
+    for case in ('valid', 'truncated', 'checksum', 'fuel'):
+        extra = ['--probe'] if case == 'valid' else []
+        report = call(sdk/'examples/bench_bytes.py', sdk, '--rows', '17', '--pairs', '2',
+                      '--chunk-rows', '8', '--case', case, *extra)
+        assert report['schema'] == 'browniec.byte-benchmark/1' and report['case'] == case
+        assert [list(pair) for pair in report['samples']] == [['single','bulk'], ['bulk','single']]
+        for pair in report['samples']:
+            assert pair['single']['fuel'] == pair['bulk']['fuel'] > 0
+        if extra:
+            probe = report['probe']
+            assert probe['prepare_peak_bytes'] >= probe['retained_bytes'] > 0
+            for pair in probe['samples']:
+                for row in pair.values():
+                    assert 0 < row['vm_ns'] <= row['ns']
+                    assert row['allocations'] >= 0 and row['extra_peak_bytes'] >= 0
+    print('PASS byte benchmark order, nested calls, malformed packets, Fuel and heap probe')
+
+
 def verify(sdk, work):
+    check_byte_benchmark(sdk)
     check_domains()
     check_installed_sdk(sdk, work)
     check_json_limits()

@@ -25,6 +25,7 @@ import array_vm as backing;
 import array_list_vm as lists;
 import place_dispatch as places;
 import struct_call_vm as calls;
+import call_capture_plan as captures;
 import fuel as meter;
 import runtime_execution_memory as memory;
 
@@ -33,6 +34,7 @@ unsafe extern C fn u32 bc3_revoked();
 struct Digest { u8[64] hex; }
 struct Prepared {
     verifier::ReferenceReturnProof proof;
+    captures::Plan recipes;
     lists::Requirement list;
     places::Requirement place;
     usize capacity;
@@ -62,7 +64,7 @@ fn Result<u8[64],errors::Error> identity(ref u8[] framed){
     };
 }
 
-fn Result<Prepared,errors::Error> prepare(ref programs::Program program){
+fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize deadline){
     let proof=verifier::inspect_input_returns(programs::code(program),programs::literals(program))?;
     let ref ir::Program body=ref programs::code(program).body;
     let usize capacity=if(body.arrays.count!=0 || body.records.count!=0){65536}else{0};
@@ -70,7 +72,9 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program){
     let places::Requirement place=places::requirement(body)?;
     let usize work=calls::cost(body,body.entry,0)?+body.arities[body.entry];
     let usize scratch=memory::scratch_bytes(ref list,ref place,capacity!=0,true)?;
-    return .ok(Prepared{.proof=proof,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
+    var usize allowance=budget::unlimited();
+    let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
+    return .ok(Prepared{.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
 pub fn usize scratch_bytes(ref Store store){
     return vec::at<Prepared>(ref store.plans,0).scratch;
@@ -97,7 +101,7 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
         case .ok(v):{v}case .err(e):{return .err(e.code);}
     };
     let u8[64] digest=identity(framed)?;
-    let Prepared ready=prepare(ref retained)?;
+    let Prepared ready=prepare(ref retained,deadline)?;
     var vec::Vec<Prepared> plans=vec::empty<Prepared>();
     if(!vec::push<Prepared>(ref mut plans,ready).is_ok){return .err(errors::absent(15,0));}
     var vec::Vec<programs::Program> items=vec::empty<programs::Program>();
@@ -140,19 +144,22 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut
     var usize[32] live=[0;32];
     var u32[512] words=[0;512];
     var i64[4096] registers=[0;4096];
-    discard execution::start_output_saved(body,ref proof.statics,true,input.len,ref mut state,
+    // Preserve the saved input dialect's zero selected origins. Only the
+    // immutable call recipes and entry cost are shared between invocations.
+    let u8[16] parameters=[0;16];
+    discard execution::start_output_prepared(body,ref proof.statics,true,input.len,ref mut state,
         bytes::view_mut(ref mut payload),ref mut bindings,ref mut windows,remaining,
-        ref mut cursor,ref mut live,ref mut words,ref mut registers)?;
+        ref mut cursor,ref mut live,ref mut words,ref mut registers,work)?;
     while(cursor.active){
         if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
             execution::abort_saved(ref mut state,capacity,ref mut places_state);
             return .err(errors::absent(errors::deadline_kind(),0));
         }
-        let next=switch(execution::step_output_saved(body,ref mut bindings,ref mut state,
+        let next=switch(execution::step_output_cached(body,ref parameters,ref mut bindings,ref mut state,
             bytes::view_mut(ref mut payload),ref proof.statics,images::payload(image),
             ref mut cells,ref mut scratch,ref mut places_state,ref mut windows,input,
             ref proof.recipes.site_origins,remaining,ref mut disabled,ref mut cursor,
-            ref mut live,ref mut words,ref mut registers,16,ref mut stats)){
+            ref mut live,ref mut words,ref mut registers,16,ref mut stats,ref plan.recipes)){
             case .ok(v):{v}
             case .err(e):{
                 execution::abort_saved(ref mut state,capacity,ref mut places_state);

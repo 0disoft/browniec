@@ -1,4 +1,4 @@
-# Brownie C 1.14.0-dev.1 on Linux AMD64
+# Brownie C 1.15.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -617,3 +617,59 @@ workspace. Times include native scheduling and exclude compilation and I/O.
 The one-worker batch was slower than individual calls in this sample.
 Variation was substantial. Measure with the target host's CPU allocation
 and record sizes before choosing a worker count.
+
+## Prepared byte calls and benchmarking in 1.15
+
+The byte compiler retains an immutable call capture plan alongside the
+verifier proof for the same body. Preparation observes the compile deadline.
+The VM uses the stored entry cost and capture recipes on each invocation
+and resume. Input windows, live loans, registers and cursors remain private
+to each execution. ABI 3, byte deployment identities, Fuel charges and
+the 16-step polling interval are unchanged.
+
+Run the bundled [benchmark](../../tools/abi3/bench_bytes.py) with Python 3
+and GCC on Linux AMD64. It compiles a temporary C driver for the installed
+library, without recompiling the SDK. Use a trusted SDK. The driver checks
+the packet program digest before issuing its local fixture approval.
+
+```sh
+python3 -B "$SDK/examples/bench_bytes.py" "$SDK" --rows 10000 --pairs 6 --chunk-rows 512
+python3 -B "$SDK/examples/bench_bytes.py" "$SDK" --case truncated --rows 1000
+```
+
+Choose `valid`, `truncated`, `checksum` or `fuel`. The last case expects
+a Fuel trap on every row. The driver pins the process to the first allowed
+CPU unless given `--cpu N`. It measures preparation once, warms both paths,
+then alternates single/bulk and bulk/single pairs with one worker. Each
+pair must match on every event field and total Fuel. Result checks and
+input generation are outside the timed region. The JSON includes raw pairs,
+median and nearest-rank p95 for entire runs, median throughput and the
+median of paired bulk/single time ratios. A ratio below one favors bulk.
+With six pairs the p95 is the slowest observation.
+
+For the original build tree add `--probe` to link a separate driver with
+the sibling transport, registry and runtime objects. This second run
+measures time within `bc3_eval_bytes` and wraps direct malloc, calloc and
+free calls. Heap counts use glibc usable sizes and exclude stack storage,
+the driver's static buffers and allocations internal to shared libraries.
+Retained bytes include the program, context and plan after preparation.
+Peak execution bytes are relative to that baseline. Probe timings include
+instrumentation and are separate from the shared-library measurements.
+
+### Ubuntu evidence for 1.15.0
+
+On Ubuntu AMD64 with Fairy C 1.14.1 and GCC -O2, the optimized library
+SHA-256 was `3eb1ff5d198adb39e1286d1bf37e80713bb48d13fe131efb2ee4d4c3177e4c66`.
+The ABI suite, offline Rust tests, Python type check and comparisons against
+1.14 passed. The comparisons covered 504 scalar cases and 1,560 byte
+events across eight Fuel limits and packet counts from 0 to 64.
+
+The CPU 2 probe with 10,000 valid rows retained 234,880 bytes, up from
+227,648 in 1.14. The preparation heap peak remained 513,224 bytes.
+Single calls made 10,000 allocations and one-worker bulk made 10,001.
+The shared-library paired bulk/single ratio was 1.042 with six pairs.
+Other verification overlapped this run. A separate alternating comparison
+used 1,000 rows, two timed pairs per process and six processes per version
+in ABBA order. Median paired 1.15/1.14 time ratios were 0.941 for single
+and 0.940 for bulk. Host variation was large. These observations do not
+establish a sustained speedup.
