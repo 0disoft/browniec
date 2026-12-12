@@ -1,4 +1,4 @@
-"""Prepare Fairy C 1.9 native profiles on Linux without changing the source graph."""
+"""Prepare Fairy C native profiles on Linux without changing the source graph."""
 from importlib import import_module
 import json
 from pathlib import Path

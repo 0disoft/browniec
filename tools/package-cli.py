@@ -26,6 +26,8 @@ LEGACY_SCHEMA = "browniec.cli-artifact/v1"
 SCHEMA = "browniec.cli-artifact/v2"
 BUILD = ("build", "--release", "--locked")
 LINUX_BUILD = (*BUILD, "--compile-timeout-seconds", "300")
+NATIVE_LOCK_COMPILERS = ("v1.9.1", "v1.14.1")
+EXTENDED_COMPILERS = ("v0.57.0", *NATIVE_LOCK_COMPILERS)
 EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
 SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
 
@@ -59,7 +61,7 @@ def build(source, compiler, info, exe_name, command):
     if compiler_hash != info["compiler"]["sha256"]:
         raise ValueError(f"Fairy C compiler does not match the pin for {info['target']}")
     expected = info["lockSha256"]
-    if command in (BUILD, LINUX_BUILD) and info["target"] == "linux/amd64" and info["compiler"]["version"] == "v1.9.1":
+    if command in (BUILD, LINUX_BUILD) and info["target"] == "linux/amd64" and info["compiler"]["version"] in NATIVE_LOCK_COMPILERS:
         # GCC records absolute include paths. Bind the extracted Git snapshot
         # to its own directory and preserve the committed source lock identity.
         info["nativeSha256"] = lock_release(compiler, source)
@@ -116,9 +118,9 @@ def read_verified(snapshot, system, exe_name):
             release_features.check_cli(info)
             names |= example_files(info["version"])
             if system == "linux":
-                if info["compiler"]["version"] in ("v0.57.0", "v1.9.1"):
+                if info["compiler"]["version"] in EXTENDED_COMPILERS:
                     commands.append(list(LINUX_BUILD))
-                if info["compiler"]["version"] == "v1.9.1" and info["build"] in (list(BUILD), list(LINUX_BUILD)):
+                if info["compiler"]["version"] in NATIVE_LOCK_COMPILERS and info["build"] in (list(BUILD), list(LINUX_BUILD)):
                     require_digest(info.get("nativeSha256"))
                 commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
         elif info["schema"] != LEGACY_SCHEMA:
@@ -175,10 +177,11 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     if legal != LEGAL_FILES and (legal or linux_cc):
         raise ValueError("The selected source is missing release licensing files")
     schema = SCHEMA if legal else LEGACY_SCHEMA
-    info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
+    identity = release_identity(source, commit, f"{system}/amd64")
+    info = {"schema": schema, **identity}
     files = {name: (source / name).read_bytes() for name in example_files(info["version"]) | legal}
     # GCC needs more than the original shared 60-second partition deadline.
-    extended = system == "linux" and info["compiler"]["version"] in ("v0.57.0", "v1.9.1")
+    extended = system == "linux" and identity["compiler"]["version"] in EXTENDED_COMPILERS
     build(source, compiler, info, exe_name, build_command(linux_cc, extended=extended))
     executable = source / "build" / exe_name
     if schema == SCHEMA and release_features.enabled(info["version"]):

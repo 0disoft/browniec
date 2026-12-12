@@ -273,14 +273,14 @@ and publication follow their own release decisions.
 
 Run the packager once on each supported AMD64 build host with its pinned
 Fairy C compiler installed. It builds a Git snapshot with
-`fairyc build --release --locked`. On Linux with Fairy C v1.9.1, GCC records
+`fairyc build --release --locked`. On Linux with Fairy C v1.14.1, GCC records
 native header paths. The default packager allows 300 seconds for GCC compilation.
 It checks the extracted source
 lock and generates native profiles for that temporary directory. It rejects
 any source graph change and records the snapshot's release fingerprint as
 `nativeSha256` alongside the original commit's `lockSha256`. The selected
 command and platform compiler identity are recorded in `BUILD-INFO.json`.
-The v1.9.1 release targets Linux AMD64. Before packaging, verify the
+The v1.14.1 release targets Linux AMD64. Before packaging, verify the
 [release native lock](../engineering/toolchain-setup.md#linux-amd64)
 on the build host. Windows commands below require a compatible compiler.
 `--commit` defaults to `HEAD`.

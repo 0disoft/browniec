@@ -2,14 +2,14 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v1.9.1 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.9.1),
-revision `b804227a5e2bb0347fb5d466c9bf6af311cf6926`. The Linux compiler and
+The current source uses the [Fairy C v1.14.1 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.14.1),
+revision `4f2c78adb95d1f8385beb317049c42e17b1f4707`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 The release bundles standard library 2.0.0 for language 21 and runtime ABI 0.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v1.9.1/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/v1.14.1/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -25,7 +25,41 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-### Ubuntu migration evidence (2026-12-12)
+The official binary reports `v1.14.1` via `--release-version`. Its Go
+module version in `--version` is `v1.14.1-0.20261212120544-4f2c78adb95d`.
+To reproduce this build, setup verifies the release tag separately and
+exposes only the preceding `v1.14.0` tag to Go in its isolated checkout.
+
+### v1.14.1 Ubuntu adoption (2026-12-12)
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, default stacks. Release archive SHA-256
+`c9c6f967aa24d6e30c79659e02a64542fa528edc134f10374276e97a3f371976`
+and executable SHA-256
+`c8e39fa8747355a2edb67e049faddfaddb6557ce893a1dd5259cf8575ff3dc72`
+matched the pin. With Go 1.27.1, `python3 -B tools/verify-toolchain.py`
+passed 17 cases including a byte-identical compiler rebuild. The six
+release notice tests passed. The Linux packaging helper produced and
+verified a native release lock on a temporary project.
+
+The root locked check covered 430 source files. After two partition
+timeouts, `python3 -B tools/linux_native_lock.py` completed with the same
+source and native lock bytes. The locked release CLI built with
+`--compile-timeout-seconds 300` had SHA-256
+`ee32a9ee9f82e8d8f12877600bb1c2be5a7ef6461e8ae886f5589c19d5ff25db`.
+It returned 77 for the answer example and passed
+`check-cli-contract.py --exe build/browniec --test-i32-only` and
+`verify-linux-cli.py build/browniec --configured-isolation`.
+
+The development ABI 2 host suite passed
+via `python3 -B tools/build-linux-c-sdk.py --profile development`.
+The optimized ABI 3 build from `python3 -B tools/build-abi3.py --optimized`
+matched the v1.9.1-built 1.12.0-dev.1 library byte for byte (SHA-256
+`fa9f4daf355648c88e735cd097b4d3a0257fd9e055fc667d2d087dd764575e07`).
+`tools/verify-abi3.py`, the 504-case comparison with the two expected
+Fuel 2 changes, four Rust tests and one compile-fail doctest passed.
+These results cover Linux AMD64 only.
+
+### v1.9.1 Ubuntu migration evidence (2026-12-12)
 
 Ubuntu 26.04.1 AMD64, GCC 15.2, default stacks. The official release
 archive matched SHA-256
@@ -77,7 +111,7 @@ These results do not establish Windows isolation or full broker ordering coverag
 ## Windows release build
 
 The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. The v1.9.1 release supplies a
+language 20 source before this migration. The v1.14.1 release supplies a
 Linux AMD64 archive only. The old Windows compiler cannot consume the new
 manifest and lock. Windows needs a compatible compiler before rebuilding.
 
