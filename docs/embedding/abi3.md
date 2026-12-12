@@ -1,4 +1,4 @@
-# Brownie C 1.21.0 on Linux AMD64
+# Brownie C 1.22.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -940,3 +940,44 @@ A separate direct comparison against 1.19 on valid packets measured
 since absolute times vary. The SDK suite verified the 16-instruction
 interval with a controlled clock and in-flight revocation with a barrier.
 All 504 scalar comparisons and 1560 byte events matched 1.20.
+
+## Typed byte instructions in 1.22
+
+For verified compact byte rules, preparation selects signed or unsigned
+arithmetic and ordering. Arithmetic, bitwise operations and shifts retain
+the destination type in the plan. Ordering uses the left operand type
+because its destination is boolean. The compact interpreter reads operands
+from the current frame and calls the existing checked arithmetic, bitwise
+and shift functions directly. It no longer decodes the original scalar
+instruction a second time. The general VM remains available via
+`--reference`. Public bytecode, ABI tables, Fuel charges and deployment
+identities are unchanged.
+
+### Ubuntu measurements for 1.22.0
+
+Optimized Linux AMD64 library SHA-256
+`0ca31af2a5251fb9483ddeff3d4a7d1e952dfada93ce279040c02b11f9a07fb7`.
+The 1.20 protocol above was repeated on CPU 2 with Fairy C v1.19.2.
+Each speedup is the median of paired old/new time ratios. Absolute
+times are per-version medians from the same comparison.
+
+| Packet case | 1.21 bulk ns/row | 1.22 bulk ns/row | One-worker speedup |
+|---|---:|---:|---:|
+| Valid | 1098 | 974 | 1.144× |
+| Truncated | 358 | 327 | 1.095× |
+| Checksum mismatch | 901 | 798 | 1.140× |
+| Fuel exhausted | 1722 | 1498 | 1.166× |
+
+A direct comparison with 1.19 measured 2.96× throughput on valid packets.
+A separate local byte rule initialized an i32 from one input byte and
+repeated `v = (v * 3 + i) % 251` for i from 0 through 31. Five ABBA cycles
+of 2048 rows with a single worker gave 1.24× throughput relative to 1.21.
+Each row matched a C calculation and aggregate Fuel agreed.
+
+Across ten ABBA cycles the packet preparation medians were 2.69 ms
+and 2.62 ms respectively. The heap probe measured 245184 and 247232
+retained bytes, with the same 513224-byte preparation peak. Individual
+calls still allocated nothing directly and bulk used one staged window.
+The ABI suite compared compact and general events including overflow
+locations, shifts, unary operations and low Fuel. All 504 scalar and
+1560 byte comparisons against 1.21 matched.

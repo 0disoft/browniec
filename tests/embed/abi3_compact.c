@@ -75,6 +75,33 @@ int main(void){
               "pub fn i32 evaluate(ref u8[] x){return f(ref x,2);}",BC3_BYTE_GENERAL);
     assert(compare(p,2000000,0,0,0).value==42);
     assert(!api->release(p.id));
+    // Operand widths, unary operations and comparisons must survive decoding.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let u8 b=x[0];let i64 n=-(b as i64);let u32 wide=(b as u32)<<24;"
+              "if(!(n>=0) && n<0 && n<= -1 && n> -256 && (n>>1)== -11 && "
+              "((wide>>24)^1)==20 && (~b|1)==235){return ((b&31)<<1) as i32;}return 0;}",
+              BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,21,1,1);
+    assert(!ok.error && ok.value==42);
+    assert(compare(p,ok.fuel_used-1,21,1,1).error==8);
+    ok=compare(p,BC3_FUEL_MAX,0,1,1);
+    assert(!ok.error && ok.value==0);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let u8 b=x[0];let u8 v=b*2;return (v<<1) as i32;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,63,1,1);
+    assert(!ok.error && ok.value==252);
+    bc3_event shift=compare(p,BC3_FUEL_MAX,64,1,1);
+    bc3_event multiply=compare(p,BC3_FUEL_MAX,128,1,1);
+    assert(shift.error==6 && multiply.error==6 && shift.offset!=multiply.offset);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let u32 d=x[0] as u32;let u32 v=4294967295/d;"
+              "if(v%2==1 && v!=0){return 42;}return 0;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,3,1,1);
+    assert(!ok.error && ok.value==42);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).error==7);
+    assert(!api->release(p.id));
     // Cross the signed register boundary at runtime and compare as usize.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
               "let usize low=9223372036854775807;let usize high=low+x.len;"

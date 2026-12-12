@@ -6,18 +6,20 @@ import types as types;
 import cells as cells;
 import errors as errors;
 import fuel as meter;
-import vm_execution as scalar;
+import arithmetic as arithmetic;
+import bits as bits;
+import shifts as shifts;
 
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
-pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; }
+pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; u8 tag; }
 pub struct Plan { bool ready; Instruction[256] code; }
 
 // Additional restrictions on a fully verified, immutable input program.
 // Every function takes the original input in position zero. No other
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
-    let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.run=0};
+    let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.run=0,.tag=0};
     var Plan plan=Plan{.ready=false,.code=[blank;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
@@ -62,7 +64,21 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
             }else if(!((op>=1 && op<=22 && op!=9) || (op>=26 && op<=32))){return plan;}
             if(op==8 || op==78 || (op>=19 && op<=22) || run==16){run=0;}
             run+=1;
-            plan.code[pc]=Instruction{.op=op,.dst=dst,.a=a,.b=b,.run=run};
+            // Only the internal plan uses op+32 for unsigned arithmetic
+            // and ordering. Comparisons have a bool destination, so their
+            // signedness comes from the left operand. All other opcodes
+            // retain their original numbers (including the byte Fuel keys).
+            var u8 tag=0;
+            var u8 operation=op;
+            if(op>=2 && op<=7){
+                tag=p.types[dst as usize];
+                if(types::unsigned(tag)){operation+=32;}
+            }else if(op>=13 && op<=16){
+                if(types::unsigned(p.types[a as usize])){operation+=32;}
+            }else if(op>=27 && op<=32){
+                tag=p.types[dst as usize];
+            }
+            plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=b,.run=run,.tag=tag};
         }
         f+=1;
     }
@@ -153,7 +169,25 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 *remaining-=price;
             }else if(op==1){registers[base+dst]=p.constants[a];}
             else if(op==17 || op==18 || op==26){registers[base+dst]=registers[base+a];}
-            else{registers[base+dst]=scalar::scalar(p,pc,registers[base..base+128])?;}
+            else{
+                let i64 left=registers[base+a];
+                // Unary instructions have no second register in this frame.
+                let i64 right=if(op==7 || op==10 || op==27){0}else{registers[base+b]};
+                var i64 value=0;
+                if(op<=7){value=arithmetic::signed(op,left,right,inst.tag,offset)?;}
+                else if(op>=45){value=arithmetic::ordering(op-32,left,right,offset)?;}
+                else if(op>=34){value=arithmetic::unsigned(op-32,left,right,inst.tag,offset)?;}
+                else if(op>=31){value=shifts::apply(op,left,right,inst.tag,offset)?;}
+                else if(op>=27){value=bits::apply(op,left,right,inst.tag,offset)?;}
+                else if(op==10){value=if(left==0){1}else{0};}
+                else if(op==11){value=if(left==right){1}else{0};}
+                else if(op==12){value=if(left!=right){1}else{0};}
+                else if(op==13){value=if(left<right){1}else{0};}
+                else if(op==14){value=if(left<=right){1}else{0};}
+                else if(op==15){value=if(left>right){1}else{0};}
+                else{value=if(left>=right){1}else{0};}
+                registers[base+dst]=value;
+            }
             pc+=1;
         }
     }
