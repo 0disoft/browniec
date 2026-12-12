@@ -1,6 +1,7 @@
 """Prepare the shared Fairy C transport and smoke fixture for native C SDK builds."""
 
 import hashlib
+import json
 from importlib import import_module
 import json
 from pathlib import Path
@@ -32,6 +33,13 @@ def runtime_chunk(path, source):
 
 def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     subprocess.run([compiler, 'check'], cwd=project, check=True)
+    # A fresh Engine workspace otherwise selects the compiler's default SDK.
+    # The ABI registry has no standard-library dependency.
+    if target == LINUX_TARGET:
+        lock = json.loads((project / 'fairy.lock').read_bytes())
+        sdk = json.loads((ROOT / 'toolchain.json').read_bytes())['sdk']
+        if any(p['role'] == 'standard-library' and p['version'] != sdk['version'] for p in lock['packages']):
+            subprocess.run([compiler, 'experimental', 'sdk-pin', sdk['version']], cwd=project, check=True)
     with destination.open('wb') as stream:
         subprocess.run([compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked'],
                        cwd=project, stdout=stream, check=True)

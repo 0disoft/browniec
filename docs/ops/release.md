@@ -273,7 +273,10 @@ and publication follow their own release decisions.
 
 Run the packager once on each supported AMD64 build host with its pinned
 Fairy C compiler installed. It builds a Git snapshot with
-`fairyc build --release --locked`. `--commit` defaults to `HEAD`.
+`fairyc build --release --locked`. On Linux with Fairy C v0.57.0 the
+default build adds `--compile-timeout-seconds 300` for GCC. The selected
+command and platform compiler identity are recorded in `BUILD-INFO.json`.
+`--commit` defaults to `HEAD`.
 
 ```powershell
 python -B tools/package-cli.py --build --output-dir dist

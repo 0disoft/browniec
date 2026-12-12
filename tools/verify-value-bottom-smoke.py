@@ -212,7 +212,7 @@ def snapshot(run, env, selection='bottom'):
     return dict(projectFiles=MappingProxyType(project_files), windows=windows,
                 blobs=MappingProxyType(blobs), rows=rows, generated=generated,
                 driver=driver, compiler=compiler, compilerSha=compiler_sha,
-                compilerRevision=pin['compiler']['revision'], nativeTarget=native_target)
+                compilerRevision=pin['platforms'][target].get('compiler', pin['compiler'])['revision'], nativeTarget=native_target)
 
 
 def verify_hashes(run, mirror, frozen):

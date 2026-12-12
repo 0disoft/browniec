@@ -2,12 +2,19 @@
 
 ## Windows release build
 
-Brownie pins the official Fairy C `v0.39.0` compiler on Windows and Linux
-AMD64. The compiler bundles SDK `0.9.0`, which Brownie selects in both
-the root and M0 locks. The root uses the vector bundle and M0 uses the core
-bundle. Their distinct source digests come from `fairyc sdk info --json`.
-The C SDK and Engine transport builders create independent Fairy C workspaces
-that use the same bundled SDK.
+Brownie uses the [Fairy C v0.57.0 Linux AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v0.57.0)
+and the [v0.39.0 Windows AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v0.39.0).
+The Linux compiler and bootstrap recipe override the Windows defaults in
+`toolchain.json`. Use the platform entry when reading build identities.
+
+Both targets use the locked standard library `0.9.0` with language revision
+20 and runtime ABI 0. The Linux compiler bundles `1.0.0` by default and
+supports the existing lock. Use `--locked` for normal builds. When changing
+production sources on Linux, refresh the lock with `fairyc check`, then
+run `fairyc experimental sdk-pin 0.9.0` and `fairyc check --locked`.
+The Linux C SDK builder restores the same pin in its fresh Engine workspace.
+Its runtime input hashes are shared with the Windows contract and verified
+against the selected Linux compiler revision before native compilation.
 
 ### Private Windows application bindings
 
@@ -43,7 +50,7 @@ then checks `--release-version`, revision, bundled SDK, language and runtime.
 For an independent source build, run `--from-source` with Git and Go 1.27.1
 on PATH. Setup verifies the public tag against the pinned commit and builds
 that detached source with the distribution linker flags. It uses the
-Windows release's original base tag and the Linux release's shallow history
+Windows release's original base tag and the Linux release's verified public tag
 to reproduce Go's embedded version metadata. Both routes validate against
 the same executable hashes as the official archives. Git fetches have a
 three-minute deadline and the Go build has a 15-minute deadline.
@@ -51,6 +58,33 @@ three-minute deadline and the Go build has a 15-minute deadline.
 If recording a successful installation fails, setup restores the previous
 compiler or removes the candidate from a first install. If restoration fails,
 the error reports where setup kept the previous compiler for recovery.
+
+### Ubuntu compiler upgrade (2026-12-12)
+
+On Ubuntu 26.04.1 AMD64 the official compiler SHA-256 was
+`a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4`.
+The release archive digest is pinned in `toolchain.json`. With Go 1.27.1
+on PATH, `python3 -B tools/verify-toolchain.py` passed 17 cases including
+a source rebuild with an identical digest. GCC 15.2 built the locked
+release CLI using `--compile-timeout-seconds 300`. The CLI SHA-256 was
+`fca722ca10b119bfbe4da832d2c158e3fd0b09eb32329f5aee78219738398615`.
+
+The following CLI checks passed on that executable.
+
+```sh
+python3 -B tools/verify-linux-cli.py build/browniec --configured-isolation
+python3 -B tools/verify-buffer-output.py build/browniec
+python3 -B tools/verify-test-project-report.py build/browniec --batch-metrics
+python3 -B tools/check-cli-contract.py --exe build/browniec --catalog-diff-only
+```
+
+The development C SDK passed `python3 -B tools/build-linux-c-sdk.py
+--profile development --fairyc-repository ../fairyc` and the two Rust
+examples against its shared library (SHA-256
+`b5dd003349bcbb7eac4265f5d783b40e3fdc362e392908a7d09565cdd2e3fac5`).
+The emitted Engine C, binding header and registry C matched the earlier
+v0.39.0 build byte for byte with the same Brownie sources and SDK pin.
+The Windows compiler and previously assembled archives were unchanged.
 
 ### Historical stage0.87 Windows release build (2026-11-19)
 

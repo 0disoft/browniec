@@ -42,6 +42,29 @@ class ReleaseNotices(unittest.TestCase):
     def test_matching_notice(self):
         self.assertEqual(self.identity()["sdk"]["version"], "1.0.0")
 
+    def test_linux_compiler_override(self):
+        revision = "6" * 40
+        pin = json.loads(self.files["toolchain.json"])
+        pin["platforms"]["linux/amd64"] = {
+            "compiler": {"version": "v2.0.0", "revision": revision, "bundledSdkVersion": "2.0.0"},
+            "sha256": "7" * 64,
+        }
+        self.files["toolchain.json"] = json.dumps(pin).encode()
+        name = "native/runtime-engine/transport.json"
+        transport = json.loads(self.files[name])
+        transport["linuxCompilerRevision"] = revision
+        self.files[name] = json.dumps(transport).encode()
+        windows = NOTICE.replace("native Brownie", "native Windows Brownie")
+        linux = windows.replace("Windows", "Linux").replace(REVISION, revision).replace("v1.2.3", "v2.0.0")
+        self.files["THIRD_PARTY_NOTICES.md"] = (windows + linux).encode()
+        self.assertEqual(self.identity()["compiler"]["revision"], REVISION)
+        selected = release_identity_from_files(self.files.__getitem__, "4" * 40, "linux/amd64")
+        self.assertEqual(selected["compiler"]["revision"], revision)
+        self.assertEqual(selected["sdk"]["version"], "1.0.0")
+        self.files["THIRD_PARTY_NOTICES.md"] = windows.encode()
+        with self.assertRaisesRegex(ValueError, "THIRD_PARTY_NOTICES.md"):
+            release_identity_from_files(self.files.__getitem__, "4" * 40, "linux/amd64")
+
     def test_stale_attribution_fields(self):
         for field in ("`v1.2.3`", f"`{REVISION}`", "SDK `1.0.0`", f"/{REVISION}/LICENSING.md"):
             with self.subTest(field=field):

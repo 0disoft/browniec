@@ -40,11 +40,14 @@ On Windows, use the Python launcher available on your host, such as
 On Linux AMD64:
 
 ```sh
-./build/toolchain/fairyc build --release --locked
+./build/toolchain/fairyc build --release --locked --compile-timeout-seconds 300
 ./build/browniec run examples/answer.brc --json
 ```
 
 The answer returns `77`. Omit `--release` for a development build.
+Linux uses Fairy C v0.57.0. After refreshing a stale lock with an unlocked
+check, run `./build/toolchain/fairyc experimental sdk-pin 0.9.0` to retain
+the standard library shared with the Windows v0.39.0 toolchain.
 
 To import an exact executable that was verified elsewhere, supply its path:
 

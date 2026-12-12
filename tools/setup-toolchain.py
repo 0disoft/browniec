@@ -117,6 +117,8 @@ def load_config(root):
             'internal/cstdlib/stage0_linux_directory.c',
             'internal/cstdlib/stage0_linux_directory_paths.c']):
         raise SetupError('Unsupported embedded source line endings.')
+    if not isinstance(recipe.get('taggedRelease', False), bool) or (recipe.get('taggedRelease') and not archive):
+        raise SetupError('A tagged release build requires a pinned release archive.')
     local_tag = recipe.get('localVersionTag', False)
     if not isinstance(local_tag, bool) or (local_tag and (tag is None or 'sourcePatchSha256' not in recipe)):
         raise SetupError('A local version tag requires a patched compiler and an explicit tag name.')
@@ -227,9 +229,9 @@ def build_source(config, root, scratch, target, source_repository=None):
         timeout=FETCH_TIMEOUT_SECONDS)
     if tag and not local_tag:
         reference = f'refs/tags/{tag}'
-        # The release tag was published after these binaries were built.
-        # Validate it without exposing it as a version tag to Go.
-        verified = 'refs/brownie/compiler-release' if archive else reference
+        # Go embeds the module version. Older archives predate their public tag.
+        hide_tag = archive and not config['bootstrap'].get('taggedRelease')
+        verified = 'refs/brownie/compiler-release' if hide_tag else reference
         run([*fetch, f'{reference}:{verified}'], env=env,
             error='Cannot fetch the selected compiler tag', timeout=FETCH_TIMEOUT_SECONDS)
         tagged = run(['git', '-C', checkout, 'rev-parse', verified + '^{commit}'], env=env)

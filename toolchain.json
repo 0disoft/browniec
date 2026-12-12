@@ -39,11 +39,27 @@
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "8f1f97e1149dca2225b24f10ffaf52835320a79d9a30f1f282ea4a62fe3ccfe4",
+      "sha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
       "verification": "native-verified",
       "releaseArchive": {
         "name": "fairyc-linux-amd64-candidate.tar.gz",
-        "sha256": "554d71d4d78e169c6618d012cb2f7da274a6b6af226171edc0813711242f3f90"
+        "sha256": "2ba43a8f67e4a9e6fca06348ff627edff65cdb7b52f1e440e405e70a456fda44"
+      },
+      "compiler": {
+        "version": "v0.57.0",
+        "revision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+        "tag": "v0.57.0",
+        "bundledSdkVersion": "1.0.0"
+      },
+      "bootstrap": {
+        "goVersion": "go1.27.1",
+        "package": "./cmd/fairyc",
+        "buildFlags": [
+          "-mod=readonly",
+          "-trimpath",
+          "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v0.57.0"
+        ],
+        "taggedRelease": true
       }
     }
   }

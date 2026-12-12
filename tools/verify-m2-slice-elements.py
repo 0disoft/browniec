@@ -196,7 +196,8 @@ def main():
     compiler = ROOT / 'build/toolchain' / ('fairyc.exe' if os.name == 'nt' else 'fairyc')
     pinned = json.loads((ROOT / 'toolchain.json').read_text(encoding='utf-8'))
     compiler_hash = digest(compiler)
-    require(compiler_hash == pinned['platforms']['windows/amd64' if os.name == 'nt' else 'linux/amd64']['sha256'], 'Compiler checksum')
+    platform_key = 'windows/amd64' if os.name == 'nt' else 'linux/amd64'
+    require(compiler_hash == pinned['platforms'][platform_key]['sha256'], 'Compiler checksum')
     require(not os.environ.get('CL') and not os.environ.get('_CL_'), 'CL/_CL_ override')
     commands = []
 
@@ -212,7 +213,8 @@ def main():
 
     baseline = run(['git', 'rev-parse', 'HEAD'])
     version = run([compiler, '--version'])
-    require(pinned['compiler']['revision'] in version and pinned['sdk']['version'] in version, 'Compiler/SDK version')
+    identity = pinned['platforms'][platform_key].get('compiler', pinned['compiler'])
+    require(identity['revision'] in version and identity.get('bundledSdkVersion', pinned['sdk']['version']) in version, 'Compiler/SDK version')
     check = run([compiler, 'check', '--locked'])
     paths = set(ROOT.glob('src/*.fy')) | set(ROOT.glob('tests/**/*.fy')) | set(ROOT.glob('tools/*.py'))
     paths.update(ROOT / name for name in ['fairy.toml', 'fairy.lock', 'toolchain.json'])

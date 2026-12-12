@@ -23,6 +23,7 @@ BUILD_INFO = "BUILD-INFO.json"
 LEGACY_SCHEMA = "browniec.cli-artifact/v1"
 SCHEMA = "browniec.cli-artifact/v2"
 BUILD = ("build", "--release", "--locked")
+LINUX_BUILD = (*BUILD, "--compile-timeout-seconds", "300")
 EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
 SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
 
@@ -38,9 +39,9 @@ def require_native_image(data, system):
         raise ValueError("Expected a Linux AMD64 executable")
 
 
-def build_command(linux_cc):
+def build_command(linux_cc, *, extended=False):
     if linux_cc is None:
-        return BUILD
+        return LINUX_BUILD if extended else BUILD
     return ("experimental", "build-workspace", "--target", "x86_64-linux-gnu", "--cc", linux_cc,
             "--profile", "optimized", "--output", "build/browniec", "--locked")
 
@@ -92,6 +93,8 @@ def read_verified(snapshot, system, exe_name):
             require_identity(info, f"{system}/amd64")
             release_features.check_cli(info)
             if system == "linux":
+                if info["compiler"]["version"] == "v0.57.0":
+                    commands.append(list(LINUX_BUILD))
                 commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
         elif info["schema"] != LEGACY_SCHEMA:
             raise ValueError("Unknown CLI archive schema")
@@ -147,7 +150,9 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     schema = SCHEMA if legal else LEGACY_SCHEMA
     info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
     files = {name: (source / name).read_bytes() for name in EXAMPLES | legal}
-    build(source, compiler, info, exe_name, build_command(linux_cc))
+    # GCC needs more than the original shared 60-second partition deadline.
+    extended = system == "linux" and info["compiler"]["version"] == "v0.57.0"
+    build(source, compiler, info, exe_name, build_command(linux_cc, extended=extended))
     executable = source / "build" / exe_name
     if schema == SCHEMA and release_features.enabled(info["version"]):
         info["features"] = release_features.live_cli(executable, runtime_environment(executable.parent))

@@ -83,8 +83,9 @@ def release_identity(source, commit, target):
     return release_identity_from_files(lambda name: (source / name).read_bytes(), commit, target)
 
 
-def require_fairy_notice(read, pin, lock_data):
-    compiler, sdk = pin["compiler"], pin["sdk"]
+def require_fairy_notice(read, pin, lock_data, target):
+    compiler = pin["platforms"][target].get("compiler", pin["compiler"])
+    sdk = pin["sdk"]
     revision = compiler["revision"]
     sdk_packages = [package for package in json.loads(lock_data)["packages"]
                     if package["role"] == "standard-library"]
@@ -92,11 +93,14 @@ def require_fairy_notice(read, pin, lock_data):
             for package in sdk_packages] != [(sdk["identity"], sdk["version"], sdk["sourceDigest"])]:
         raise ValueError("The pinned Fairy C SDK does not match fairy.lock")
     transport = json.loads(read("native/runtime-engine/transport.json"))
-    if (transport["compilerRevision"] != revision
-            or {entry["revision"] for entry in transport["runtimeInputs"]} != {revision}):
+    runtime_revision = transport["compilerRevision"]
+    selected = transport.get("linuxCompilerRevision", runtime_revision) if target == "linux/amd64" else runtime_revision
+    if (selected != revision
+            or {entry["revision"] for entry in transport["runtimeInputs"]} != {runtime_revision}):
         raise ValueError("The pinned Fairy C revision does not match the Engine runtime sources")
     notice = " ".join(read("THIRD_PARTY_NOTICES.md").decode("utf-8").split())
-    declaration = ("The native Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from "
+    system = target.split("/")[0].capitalize() + " " if "linuxCompilerRevision" in transport else ""
+    declaration = (f"The native {system}Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from "
                    f'`{compiler["version"]}`, revision `{revision}`, and SDK `{sdk["version"]}`.')
     repository = pin["source"]["repository"].removesuffix(".git")
     license_link = f"[Fairy C licensing declaration]({repository}/blob/{revision}/LICENSING.md)"
@@ -114,13 +118,14 @@ def release_identity_from_files(read: Callable[[str], bytes], commit: str, targe
             raise ValueError("The CLI release version must match fairy.toml")
     lock_data = read("fairy.lock")
     if version_tuple >= (0, 43, 0):
-        require_fairy_notice(read, pin, lock_data)
+        require_fairy_notice(read, pin, lock_data, target)
+    platform = pin["platforms"][target]
     return {
         "commit": commit,
         "version": version,
         "target": target,
         "lockSha256": sha256(lock_data),
-        "compiler": {**pin["compiler"], "sha256": pin["platforms"][target]["sha256"]},
+        "compiler": {**platform.get("compiler", pin["compiler"]), "sha256": platform["sha256"]},
         "sdk": pin["sdk"],
     }
 

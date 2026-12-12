@@ -104,7 +104,10 @@ def main():
         raise RuntimeError('Fairy C compiler differs from the pinned Linux toolchain')
     release = checked_release_source(ROOT, 'linux/amd64') if args.release_source else {}
     repository = (args.fairyc_repository or ROOT / toolchain['source']['localRepository']).resolve()
-    revision = contract['compilerRevision']
+    revision = contract.get('linuxCompilerRevision', contract['compilerRevision'])
+    selected = toolchain['platforms']['linux/amd64'].get('compiler', toolchain['compiler'])
+    if revision != selected['revision']:
+        raise RuntimeError('Linux compiler and Engine runtime revision disagree')
     (ROOT / 'build').mkdir(exist_ok=True)
     work = Path(mkdtemp(prefix='linux-c-sdk-', dir=ROOT / 'build'))
     print(f'Artifacts: {work}', flush=True)

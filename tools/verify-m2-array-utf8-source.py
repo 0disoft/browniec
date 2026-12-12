@@ -80,7 +80,8 @@ def main():
     platform_key = 'windows/amd64' if os.name == 'nt' else 'linux/amd64'
     require(compiler_hash == pinned['platforms'][platform_key]['sha256'], 'Compiler checksum mismatch')
     version = run([compiler, '--version'])
-    require(pinned['compiler']['revision'] in version and pinned['sdk']['version'] in version, 'Compiler/SDK mismatch')
+    identity = pinned['platforms'][platform_key].get('compiler', pinned['compiler'])
+    require(identity['revision'] in version and identity.get('bundledSdkVersion', pinned['sdk']['version']) in version, 'Compiler/SDK mismatch')
     check = run([compiler, 'check', '--locked'])
     paths = set(ROOT.glob('src/*.fy'))
     paths.update(ROOT / p for p in ['fairy.toml', 'fairy.lock', 'toolchain.json',
