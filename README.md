@@ -126,6 +126,9 @@ uses the same C harness and checkout CSV for Brownie C and Lua 5.4.
 It separates rule preparation, 10,000 checked calls, process memory and added
 deployment bytes. CLI worker timings have their own workload and report.
 
+The [v0.68 Linux SDK measurements](docs/engineering/03-performance-budget.md#compact-scalar-leaves-on-ubuntu)
+include allocation counts, requested bytes and Linux thread ID calls per checkout.
+
 ## CLI Commands
 
 | Command | Purpose |

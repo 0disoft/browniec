@@ -7,7 +7,11 @@
 #include <string.h>
 #include <time.h>
 
+#ifndef BC_TRACE_CALLS
 enum { calls = 10000, probes = 1000, warmup = 100 };
+#else
+enum { calls = BC_TRACE_CALLS, probes = 2, warmup = 1 };
+#endif
 typedef struct { int32_t input, expected; } row;
 static row cases[1000];
 static size_t count;
@@ -20,6 +24,21 @@ static uint64_t now(void) {
     check(clock_gettime(CLOCK_MONOTONIC, &t) == 0, "clock");
     return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
 }
+#ifdef BC_RULE_PHASE_PROBE
+/* Only the standalone instrumented build resolves this symbol. */
+static uint64_t phase_ns[3], phase_start, phase_count[3];
+static int tracking;
+void bc_rule_mark(uint32_t mark) {
+    if (!tracking) return;
+    check(mark < 6, "phase index");
+    if (!(mark & 1)) phase_start = now();
+    else {
+        phase_ns[mark / 2] += now() - phase_start;
+        ++phase_count[mark / 2];
+    }
+}
+#endif
+
 static size_t load(const char *path, char *buf, size_t cap) {
     FILE *f = fopen(path, "rb");
     check(f != NULL, path);
@@ -188,9 +207,16 @@ int main(int argc, char **argv) {
     one(0, 0);
     uint64_t d = now();
     for (size_t i = 0; i < warmup; ++i) one(i, 0);
+#ifdef BC_RULE_PHASE_PROBE
+    tracking = 1;
+#endif
     uint64_t start = now();
     for (size_t i = 0; i < calls; ++i) one(i, 0);
     uint64_t elapsed = now()-start;
+#ifdef BC_RULE_PHASE_PROBE
+    tracking = 0;
+    for (unsigned i = 0; i < 3; ++i) check(phase_count[i] == calls, "one phase per coupon");
+#endif
     uint64_t rss = peak_rss(), internal = peak;
     uint64_t times[probes];
     for (size_t i = 0; i < probes; ++i) {
@@ -210,5 +236,9 @@ int main(int argc, char **argv) {
            count,calls,warmup,probes,b-a,c-b,d-c,elapsed,times[probes/2-1],times[probes*95/100-1],rss,internal);
     if (setup) printf(",\"createNs\":%" PRIu64 ",\"stepNs\":%" PRIu64 ",\"destroyNs\":%" PRIu64,
                       setup/probes,step/probes,destroy/probes);
+#ifdef BC_RULE_PHASE_PROBE
+    printf(",\"parseRunNs\":%" PRIu64 ",\"prepareOwnerNs\":%" PRIu64 ",\"dispatchNs\":%" PRIu64,
+           phase_ns[0]/calls, phase_ns[1]/calls, phase_ns[2]/calls);
+#endif
     puts("}");
 }

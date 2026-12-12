@@ -228,19 +228,22 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let ref lists::Requirement list=ref scratch.list;
     let ref places::Requirement place=ref scratch.place;
     let bytes::Buffer payload=if(preparation!=0){arrays::prepare(arena)?}else{bytes::empty()};
-    let vec::Vec<arrays::State> array_state=prepare_array_state(arena)?;
-    let vec::Vec<slices::State> loans=prepare_loans()?;
-    let vec::Vec<borrowed::Frames> borrows=prepare_borrows()?;
+    // The sealed Program determines storage once per Instance. Empty frame
+    // vectors identify this shape on resume. Keep the full quota reservation.
+    let bool leaf=scalar && execution::compact_leaf(body);
+    let vec::Vec<arrays::State> array_state=if(leaf){vec::empty<arrays::State>()}else{prepare_array_state(arena)?};
+    let vec::Vec<slices::State> loans=if(leaf){vec::empty<slices::State>()}else{prepare_loans()?};
+    let vec::Vec<borrowed::Frames> borrows=if(leaf){vec::empty<borrowed::Frames>()}else{prepare_borrows()?};
     // Scalar proofs admit no slice authority. Keep the conservative reservation
     // and pass empty views on every quantum without allocating receipt banks.
     let vec::Vec<authority::State> auth=if(scalar){vec::empty<authority::State>()}else{prepare_auth()?};
     let vec::Vec<calls::Bindings> call_sites=if(scalar){vec::empty<calls::Bindings>()}else{prepare_call_sites()?};
     let vec::Vec<children::Bindings> child_sites=if(scalar){vec::empty<children::Bindings>()}else{prepare_child_sites()?};
-    let vec::Vec<records::State> record_state=prepare_record_state()?;
+    let vec::Vec<records::State> record_state=if(leaf){vec::empty<records::State>()}else{prepare_record_state()?};
     discard check_prepare_deadline(deadline)?;
     // Verified scalar leaves never enter a second register frame. Preserve
     // the full admission ceiling and all 32 frames for programs with calls.
-    let usize slots=if(scalar && body.call_count==0){128}else{4096};
+    let usize slots=if(leaf){body.registers}else if(scalar && body.call_count==0){128}else{4096};
     let lists::Requirement bank=lists::Requirement{.length=slots,.bytes=slots*8,.cost=0};
     var vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
     if(scalar){
@@ -250,9 +253,9 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
         let ref mut i64[] values=vec::view_mut_i64(ref mut registers);
         values[body.register_starts[body.entry]]=argument;
     }
-    let vec::Vec<usize> return_pcs=frame_words(0)?;
-    let vec::Vec<usize> return_dsts=frame_words(0)?;
-    let vec::Vec<usize> functions=frame_words(body.entry)?;
+    let vec::Vec<usize> return_pcs=if(leaf){vec::empty<usize>()}else{frame_words(0)?};
+    let vec::Vec<usize> return_dsts=if(leaf){vec::empty<usize>()}else{frame_words(0)?};
+    let vec::Vec<usize> functions=if(leaf){vec::empty<usize>()}else{frame_words(body.entry)?};
     let vec::Vec<i64> list_cells=lists::prepare_values(list)?;
     let bytes::Buffer list_scratch=lists::prepare_encoded(list)?;
     let vec::Vec<usize> place_state=places::prepare_metered(place,fuel-preparation-list.cost)?;
@@ -680,18 +683,27 @@ fn Outcome drive_scalar(ref programs::Program program,ref mut execution::Cursor 
     ref mut vec::Vec<views::Pool> views,usize visits,usize allowance,usize deadline){
     if(deadline!=0 && clock::expired(deadline)){return timeout();}
     if(visits==0){return outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
-    let programs::Program plain=programs::absent();
-    var mutable::Frame[1] unused=[mutable::empty();1];
     if(!vec::is_empty<authority::State>(auth) || !vec::is_empty<calls::Bindings>(call_sites) ||
         !vec::is_empty<children::Bindings>(child_sites)){return outcome(4,0,errors::make(5,0));}
     let ref ir::Program body=ref programs::code(program).body;
-    let Result<Option<i64>,errors::Error> advanced=execution::run_batch(body,vec::at_mut<arrays::State>(arrays,0),payload,
-        vec::at_mut<slices::State>(loans,0),vec::at_mut<borrowed::Frames>(borrows,0),ref mut unused[..0],
-        vec::view_mut<authority::State>(auth),vec::view_mut<calls::Bindings>(call_sites),
-        vec::view_mut<children::Bindings>(child_sites),programs::loans(program),
-        list_cells,list_scratch,place_state,ref plain,frames,roots,frame_data,frame_scratch,root_data,root_scratch,
-        views,limits,vec::at_mut<records::State>(records,0),vec::view_mut_i64(registers),vec::view_mut_usize(return_pcs),
-        vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance,deadline);
+    let Result<Option<i64>,errors::Error> advanced=if(vec::is_empty<usize>(functions)){
+        if(allowance==0 || !vec::is_empty<usize>(return_pcs) || !vec::is_empty<usize>(return_dsts) ||
+            !vec::is_empty<arrays::State>(arrays) || !vec::is_empty<slices::State>(loans) ||
+            !vec::is_empty<borrowed::Frames>(borrows) || !vec::is_empty<records::State>(records)){
+            return outcome(4,0,errors::make(5,0));
+        }
+        execution::run_leaf(body,vec::view_mut_i64(registers),cursor,visits,deadline)
+    }else{
+        let programs::Program plain=programs::absent();
+        var mutable::Frame[1] unused=[mutable::empty();1];
+        execution::run_batch(body,vec::at_mut<arrays::State>(arrays,0),payload,
+            vec::at_mut<slices::State>(loans,0),vec::at_mut<borrowed::Frames>(borrows,0),ref mut unused[..0],
+            vec::view_mut<authority::State>(auth),vec::view_mut<calls::Bindings>(call_sites),
+            vec::view_mut<children::Bindings>(child_sites),programs::loans(program),
+            list_cells,list_scratch,place_state,ref plain,frames,roots,frame_data,frame_scratch,root_data,root_scratch,
+            views,limits,vec::at_mut<records::State>(records,0),vec::view_mut_i64(registers),vec::view_mut_usize(return_pcs),
+            vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance,deadline)
+    };
     return switch(advanced){
         case .err(e):{outcome(2,0,e)}
         case .ok(progress):{

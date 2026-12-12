@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Scalar storage and Ubuntu checkout results](docs/engineering/03-performance-budget.md#scalar-storage-changes-in-v0670)
-  uses one register frame for verified scalar entries without calls. Programs
-  with calls retain all 32 frames and admission charges remain conservative.
+- Latest runtime checkpoint (2026-12-12): [Compact scalar leaves on Ubuntu](docs/engineering/03-performance-budget.md#compact-scalar-leaves-on-ubuntu)
+  skips aggregate and call storage for eligible verified SDK scalar programs.
+  The general VM and compact loop share scalar instruction semantics.
 
 # Brownie C agent guidance
 

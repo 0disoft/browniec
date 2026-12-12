@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
+import shutil
 import statistics
 import subprocess
 import tempfile
@@ -46,6 +48,39 @@ def summarize(samples):
             "samples": samples}
 
 
+def trace_resources(cc, work, name, lib, flags, inputs):
+    """Subtract two otherwise identical runs. Never use traced timings."""
+    env = os.environ | {"LC_ALL": "C", "LD_LIBRARY_PATH": str(lib.parent)}
+    totals = []
+    for calls in (1, 101):
+        exe = work / f"{name}-{calls}"
+        build(cc, exe, f"-DBC_TRACE_CALLS={calls}", *flags)
+        cmd = [exe, CSV, *inputs]
+        experiment = exe.with_suffix(".er")
+        traced = subprocess.run(["gprofng", "collect", "app", "-p", "off", "-H", "on",
+                                 "-o", experiment, *cmd], check=True, env=env, cwd=work,
+                                capture_output=True, timeout=60)
+        if json.loads(traced.stdout.splitlines()[-1])["calls"] != calls:
+            raise ValueError("Unexpected trace workload")
+        table = subprocess.check_output(["gprofng", "display", "text", "-functions", experiment],
+                                        env=env, cwd=work, text=True, timeout=60)
+        match = re.search(r"^ *[0-9]+ +[0-9]+ +([0-9]+) +([0-9]+) +<Total> *$", table, re.M)
+        if not match or "Bytes" not in table or "Allocations" not in table:
+            raise ValueError(f"Unrecognized gprofng heap summary: {table[:400]}")
+        trace = exe.with_suffix(".trace")
+        subprocess.run(["strace", "-e", "trace=gettid", "-o", trace, *cmd], check=True,
+                       env=env, cwd=work, stdout=subprocess.DEVNULL, timeout=30)
+        lines = trace.read_text().splitlines()
+        if not lines or not lines[-1].endswith("exited with 0 +++"):
+            raise ValueError("Incomplete gettid trace")
+        totals.append({"calls": calls, "allocatedBytes": int(match[1]), "allocations": int(match[2]),
+                       "gettid": sum(line.startswith("gettid(") for line in lines)})
+    delta = {key: (totals[1][key] - totals[0][key]) / 100 for key in ("allocatedBytes", "allocations", "gettid")}
+    if any(v < 0 for v in delta.values()):
+        raise ValueError(f"Inconsistent trace totals: {totals}")
+    return {"perCall": delta, "totals": totals}
+
+
 def measure(args, work):
     cc = args.cc
     empty = work / "empty"
@@ -58,18 +93,19 @@ def measure(args, work):
     libs = {"brownie": args.sdk / "libbrownie.so.2", "lua": args.lua_lib}
     if args.before:
         libs["before"] = args.before / "libbrownie.so.2"
-    hosts = {}
+    hosts, build_flags = {}, {}
     samples = {key: [] for key in libs}
     for name, lib in libs.items():
         exe = work / name
         if name == "lua":
             inputs = [LUA]
             info = {"api": "Lua 5.4", "headerSha256": digest(args.lua_include / "lua.h")}
-            build(cc, exe, "-DLUA", "-I" + str(args.lua_include), *("-I" + str(p) for p in args.extra_include), lib)
+            build_flags[name] = ["-DLUA", "-I" + str(args.lua_include), *("-I" + str(p) for p in args.extra_include), lib]
         else:
             inputs = [BRC, policy, run]
             info = sdk_info(lib.parent)
-            build(cc, exe, "-DBROWNIE", "-I" + str(lib.parent / "include"), lib)
+            build_flags[name] = ["-DBROWNIE", "-I" + str(lib.parent / "include"), lib]
+        build(cc, exe, *build_flags[name])
         host_delta = exe.stat().st_size - empty.stat().st_size
         payload = sum(p.stat().st_size for p in inputs)
         stripped = work / (name + ".stripped")
@@ -100,6 +136,9 @@ def measure(args, work):
             samples[name].append(data)
     for name, values in samples.items():
         hosts[name].update(summarize(values))
+        if args.trace_resources:
+            hosts[name]["trace"] = trace_resources(cc, work, name, libs[name], build_flags[name],
+                                                   [LUA if name == "lua" else BRC, policy, run])
     return {"baselineHostBytes": empty.stat().st_size, "engines": hosts,
             "sha256": {p.name: digest(p) for p in (CSV, BRC, LUA, policy, run, HOST)}}
 
@@ -132,10 +171,14 @@ def main():
     parser.add_argument("--lua-lib", type=Path, default=Path("/usr/lib/x86_64-linux-gnu/liblua5.4.so.0"))
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--samples", type=int, default=5)
+    parser.add_argument("--trace-resources", action="store_true",
+                        help="separate gprofng heap and strace gettid runs after collecting timings")
     parser.add_argument("--worker-exe", type=Path, help="also measure isolated project batches separately")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64" or not 1 <= args.samples <= 100:
         parser.error("Use Linux AMD64 and 1 to 100 processes per engine")
+    if args.trace_resources and not all(shutil.which(tool) for tool in ("gprofng", "strace")):
+        parser.error("--trace-resources requires gprofng and strace")
     if args.worker_exe and not Path("/usr/bin/time").is_file():
         parser.error("--worker-exe needs GNU time")
     args.sdk = args.sdk.resolve(strict=True)

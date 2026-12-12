@@ -469,27 +469,6 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
                 payload, registers[base..base + 128], p.offsets[pc])?;
             pc += 1; continue;
         }
-        if (op==25) {return .err(errors::make(5,p.offsets[pc]));}
-        if (op==24) {
-            let i64 subject=registers[base+a];
-            let u8 variant=p.code[at+3];
-            if(tagged::variant(subject)!=variant) {pc=p.code[at+4] as usize;}
-            else {
-                if(types::payload(p.types[a],variant)!=0) {registers[base+dst]=tagged::unpack(subject,variant);}
-                pc+=1;
-            }
-            continue;
-        }
-        if (op == 19 || op == 20 || op == 21 || op == 22) {
-            if (op == 19 || op == 22) { pc = a; }
-            else if ((registers[base + a] == 0) == (op == 20)) { pc = b; }
-            else { pc += 1; }
-            continue;
-        }
-        if (op == 18) {
-            let i64 stored = registers[base + a];
-            registers[base + dst] = stored; pc += 1; continue;
-        }
         if (op == 8) {
             let i64 value = registers[base + a];
             let usize closed=leave(p,functions[frame],frame,arrays,payload,loans,borrowed_frames,receipts,authority,call_sites,child_bindings,records,p.offsets[pc])?;
@@ -506,9 +485,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             frame -= 1;
             continue;
         }
-        let i64 value=scalar(p,pc,registers[base..base+128])?;
-        registers[base + dst] = value;
-        pc += 1;
+        pc=scalar_next(p,pc,registers[base..base+128])?;
     }
     cursor.pc=pc;cursor.frame=frame;
     return .ok(.none);
@@ -516,6 +493,71 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
 
 // Shared scalar value semantics for independently inspected immutable IR. The
 // caller handles branches, STORE, CALL and RETURN, and charges instruction Fuel.
+// Shared by the general dispatcher and verified leaves. The caller has
+// already debited Fuel and handled RETURN, CALL and aggregate operations.
+fn Result<usize,errors::Error> scalar_next(ref ir::Program p,usize pc,ref mut i64[] registers){
+    let usize at=pc*8;
+    let u8 op=p.code[at];
+    let usize dst=p.code[at+1] as usize;
+    let usize a=p.code[at+2] as usize;
+    let u8 b=p.code[at+3];
+    if(op==25){return .err(errors::make(5,p.offsets[pc]));}
+    if(op==24){
+        let i64 subject=registers[a];
+        if(tagged::variant(subject)!=b){return .ok(p.code[at+4] as usize);}
+        if(types::payload(p.types[a],b)!=0){registers[dst]=tagged::unpack(subject,b);}
+    }else if(op==19 || op==22){return .ok(a);}
+    else if(op==20 || op==21){
+        if((registers[a]==0)==(op==20)){return .ok(b as usize);}
+    }else if(op==18){
+        let i64 stored=registers[a];
+        registers[dst]=stored;
+    }else{
+        let i64 value=scalar(p,pc,registers)?;
+        registers[dst]=value;
+    }
+    return .ok(pc+1);
+}
+
+// Only called on immutable, verified scalar IR. Inspect at most 256 headers
+// during preparation. Any unfamiliar operation keeps the full context.
+pub fn bool compact_leaf(ref ir::Program p){
+    if(p.call_count!=0 || p.arrays.count!=0 || p.records.count!=0 ||
+        p.registers==0 || p.registers>128 || p.count==0 || p.count>256){return false;}
+    var usize pc=0;
+    while(pc<p.count){
+        let u8 op=p.code[pc*8];
+        if(op==0 || op==9 || op>32){return false;}
+        pc+=1;
+    }
+    return true;
+}
+
+pub fn Result<Option<i64>,errors::Error> run_leaf(ref ir::Program p,ref mut i64[] registers,
+    ref mut Cursor cursor,usize visits,usize deadline){
+    if(cursor.done || cursor.frame!=0 || visits==0 || visits>4096 || registers.len!=p.registers ||
+        p.call_count!=0 || cursor.predicate.op!=0){return .err(errors::make(5,0));}
+    var usize pc=cursor.pc;
+    var usize visited=0;
+    while(visited<visits){
+        if(deadline!=0 && clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        if(pc>=p.count){return .err(errors::make(5,0));}
+        let u8 op=p.code[pc*8];
+        if(op==0 || op==9 || op>32){return .err(errors::make(5,p.offsets[pc]));}
+        if(cursor.remaining==0){return .err(errors::make(8,p.offsets[pc]));}
+        cursor.remaining-=1;
+        if(op==8){
+            cursor.pc=pc;
+            cursor.done=true;
+            return .ok(.some(registers[p.code[pc*8+2] as usize]));
+        }
+        pc=scalar_next(p,pc,registers)?;
+        visited+=1;
+    }
+    cursor.pc=pc;
+    return .ok(.none);
+}
+
 pub fn Result<i64,errors::Error> scalar(ref ir::Program p,usize pc,ref i64[] registers){
     let usize at=pc*8;let u8 op=p.code[at];let usize dst=p.code[at+1] as usize;
     let usize a=p.code[at+2] as usize;let usize b=p.code[at+3] as usize;

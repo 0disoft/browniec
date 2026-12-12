@@ -967,3 +967,100 @@ The locked CLI release build and `python3 -B tools/check-cli-contract.py
 (`python3 -B tools/build-linux-c-sdk.py`) passed its embedded commerce,
 scalar, multi-frame, cancellation, deadline, byte-output and host cases.
 No Windows execution, broad regression suite or release promotion was run.
+
+## Compact scalar leaves on Ubuntu
+
+On 2026-12-12 the optimized Linux SDK ran the same checkout cases in
+**111.11 ms per 10,000 calls**, down 41.5% from 190.02 ms for the v0.67.0
+SDK measured alongside it. Compare the two columns from this run. The older
+285.39 ms observation came from a different session. CPU frequency and
+background work were uncontrolled.
+
+[Raw comparison and traces](measurements/checkout-0.68.0-ubuntu.json) ·
+[Instrumented phase samples](measurements/checkout-0.68.0-phases.json)
+
+| Checked C host workload | v0.67.0 | v0.68.0 | Lua 5.4.8 |
+| --- | ---: | ---: | ---: |
+| Median 10,000 calls, ms | 190.023 | 111.110 | 0.679 |
+| Call probe p50 / p95, µs | 18.629 / 20.146 | 10.899 / 11.725 | 0.076 / 0.086 |
+| Create / step / destroy, µs | 13.737 / 4.047 / 1.170 | 7.719 / 2.132 / 1.152 | — |
+| Maximum process high-water mark, bytes | 5,242,880 | 5,197,824 | 2,666,496 |
+| Incremental allocations per call | 12 | 5 | 0 |
+| Incremental requested bytes per call | 268,888 | 14,232 | 0 |
+| Incremental gettid calls per evaluation | 31 | 31 | 0 |
+
+The 94.7% reduction in cumulative requested bytes is specific to this
+fixture. Peak RSS fell by 45,056 bytes. The admission ceiling and reported
+16 MiB accounting charge stayed fixed. Each evaluation still creates a
+fresh Instance. Lua reused a single state and was about 164 times faster
+in this run. See [measurement boundaries](#measurement-boundaries) for
+the differences between the runtime contracts.
+
+### Scope and reproduction
+
+The scalar SDK now skips four aggregate state vectors and three call-stack
+vectors for verified leaves. It initializes the verified register count.
+[Eligibility](../../src/vm_execution.fy) admits only opcodes 1–32 excluding
+CALL, with no array or record catalogs and no call sites. The bounded scan
+runs during preparation. Unknown operations keep the general path. The
+compact loop checks each deadline, debits one Fuel per instruction including
+RETURN and preserves the cursor on yield. Both paths share checked scalar
+operations. No API or instruction pricing changed.
+
+Ubuntu 26.04.1 AMD64, Core i5-12450H, logical CPU 2, default stacks, GCC
+15.2, Fairy C 0.57.0 and SDK 0.9.0. Use optimized SDK directories from
+`python3 -B tools/build-linux-c-sdk.py`. The baseline library matches the
+[previous measurement](measurements/checkout-0.67.0-ubuntu.json) by SHA-256.
+The seven alternating rounds used the Lua headers and library described
+above. For the new optional trace mode, install gprofng and strace.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --samples 7 --trace-resources > comparison.json
+python3 -B tools/build-linux-c-sdk.py --rule-phase-probe
+```
+
+After normal timings the driver builds separate trace hosts with 1 and 101
+timed calls and identical fixed work. It subtracts whole-process gprofng
+heap totals and strace gettid counts and divides by 100. Zero means no
+incremental activity observed. Traced elapsed times are discarded.
+
+The second command produces a standalone instrumented host, with markers
+only in disposable source copies. From the printed artifacts directory run
+the following command seven times to reproduce the phase samples.
+
+```sh
+taskset -c 2 ./rule-phase-probe sdk/examples/coupon-checkout.csv \
+  sdk/examples/coupon-checkout.brc sdk/examples/policy-commerce.json \
+  sdk/examples/run-scalar.json
+```
+
+Median of per-process means over 10,000 calls was 3,936 ns to parse and
+validate the run configuration, 1,681 ns in `prepare_value_owner` and 399 ns
+for scalar dispatch inside `drive_scalar`. These are selected intervals in a
+separate instrumented executable. They include clock overhead and exclude
+surrounding SDK work. They should not be summed to estimate normal latency.
+
+### Focused verification
+
+The [SDK differential fixture](../../tests/embed/scalar_entry_host.c) covers
+seven rules, eight signed inputs, nine Fuel limits and three step quanta.
+All 1,512 rows matched across versions, including result, trap, Fuel and
+source spans. Run from the repository root with absolute SDK paths.
+
+```sh
+cc -std=c11 -Wall -Wextra -Werror -I"$SDK/include" tests/embed/scalar_entry_host.c \
+  -L"$SDK" -lbrownie -o build/leaf-check
+cp tools/runtime-policy/reference/policy.pure.json build/policy.json
+(cd build && LD_LIBRARY_PATH="$PREVIOUS_SDK" ./leaf-check --leaf-vectors > old-leaves.txt)
+(cd build && LD_LIBRARY_PATH="$SDK" ./leaf-check --leaf-vectors > new-leaves.txt)
+cmp build/old-leaves.txt build/new-leaves.txt
+```
+
+The SDK checks passed the exact Fuel boundary, interleaved resume, i64
+limits, multi-frame calls, quota rollback, stale handles, cancellation,
+deadline, typed replies and staged output. The locked CLI release build,
+`check-cli-contract.py --test-i32-only`, i32/i64 batch frames,
+`check-cli-examples.py` with branches, array reads, mutable slices and the
+fixed ledger corpus, and `verify-buffer-output.py` passed. No full regression
+suite, Windows execution, new release archive or promotion was performed.

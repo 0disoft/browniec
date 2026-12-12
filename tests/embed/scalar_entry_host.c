@@ -862,10 +862,74 @@ static void scalar_leaf_resume(const bc_scalar_entry_api *api, bc_handle engine)
     assert(resumed.kind == BC_DONE && resumed.return_i32 == direct.return_i32);
     assert(resumed.fuel_used == direct.fuel_used && resumed.peak_accounted_bytes == direct.peak_accounted_bytes);
     assert(bc_instance_destroy(a) == BC_OK && bc_instance_destroy(b) == BC_OK);
-    assert(bc_instance_destroy(other) == BC_OK && bc_program_release(engine, program) == BC_OK);
+    assert(bc_instance_destroy(other) == BC_OK);
+
+    /* A short bank still charges the return instruction. A failed run must
+       leave the exact same Program usable at the successful Fuel boundary. */
+    assert(direct.fuel_used > 1 && direct.fuel_used <= 1024);
+    for (unsigned missing = 1; ; --missing) {
+        const unsigned budget = (unsigned)direct.fuel_used - missing;
+        const bc_slice limited = config(buffer, sizeof(buffer), budget, 1000);
+        bc_handle retry = 0;
+        assert(api->instance_create(engine, program, -5, limited, &retry, &diagnostic) == BC_OK);
+        bc_event event = {.struct_size = sizeof(event)};
+        assert(bc_step(retry, 1024, &event) == BC_OK && event.fuel_used == budget);
+        if (missing) {
+            assert(event.kind == BC_TRAP && event.trap_code == 8 && event.diagnostic.source_index == 0);
+            assert(event.diagnostic.byte_end > event.diagnostic.byte_start);
+        } else {
+            assert(event.kind == BC_DONE && event.return_i32 == direct.return_i32);
+        }
+        assert(bc_instance_destroy(retry) == BC_OK);
+        if (!missing) break;
+    }
+    assert(bc_program_release(engine, program) == BC_OK);
 }
 
-int main(void) {
+/* Optional differential fixture. Compare stdout across two SDK revisions.
+   Exclude wall clocks and allocator addresses from the comparison. */
+static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine) {
+    static const char *const rules[] = {
+        "module main;fn i32 evaluate(i32 x){return x;}",
+        "module main;fn i32 evaluate(i32 x){return 77/x;}",
+        "module main;fn i32 evaluate(i32 x){return x+1;}",
+        "module main;fn i32 evaluate(i32 x){return (x ^ 77) >> 1;}",
+        "module main;fn i32 evaluate(i32 x){let Option<i32> v=.some(x);"
+        "return switch(v){case .some(y):{y}case .none:{0}};}",
+        "module main;fn i32 evaluate(i32 x){if(x<0 || x>10){return 0;}"
+        "var i32 y=0;while(y<x){y=y+1;}return y;}",
+        "module main;fn i32 f(i32 x){return x*3;}fn i32 evaluate(i32 x){return f(x)+1;}"
+    };
+    static const int32_t inputs[] = {INT32_MIN, -7, -1, 0, 1, 5, 9, INT32_MAX};
+    bc_diagnostic diag = {.struct_size = sizeof(diag)};
+    char buffer[1024];
+    for (size_t i = 0; i < sizeof(rules)/sizeof(*rules); ++i) {
+        bc_handle program = 0;
+        assert(api->compile(engine, text(rules[i]), &program, &diag) == BC_OK);
+        for (size_t j = 0; j < sizeof(inputs)/sizeof(*inputs); ++j) {
+            for (unsigned fuel = 1; fuel <= 256; fuel *= 2) {
+                const bc_slice run = config(buffer, sizeof(buffer), fuel, 1000);
+                for (unsigned q = 1; q <= 64; q *= 8) {
+                    bc_handle instance = 0;
+                    assert(api->instance_create(engine, program, inputs[j], run, &instance, &diag) == BC_OK);
+                    bc_event event = {.struct_size = sizeof(event)};
+                    for (unsigned step = 0; step <= fuel; ++step) {
+                        assert(bc_step(instance, q, &event) == BC_OK);
+                        if (event.kind != BC_YIELD) break;
+                    }
+                    assert(event.kind == BC_DONE || event.kind == BC_TRAP);
+                    printf("%zu %zu %u %u %u %d %u %llu %u %u %u\n", i, j, fuel, q,
+                           event.kind, event.return_i32, event.trap_code, (unsigned long long)event.fuel_used,
+                           event.diagnostic.source_index, event.diagnostic.byte_start, event.diagnostic.byte_end);
+                    assert(bc_instance_destroy(instance) == BC_OK);
+                }
+            }
+        }
+        assert(bc_program_release(engine, program) == BC_OK);
+    }
+}
+
+int main(int argc, char **argv) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
     assert(bc_get_scalar_entry_api_v1(1, sizeof(api) - 1, &api) == BC_ABI_MISMATCH && !api.revision);
@@ -878,6 +942,11 @@ int main(void) {
     bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
     bc_handle engine = 0, unrelated = 0, program = 0, low = 0, high = 0, other = 0;
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &engine, &diagnostic) == BC_OK);
+    if (argc == 2 && strcmp(argv[1], "--leaf-vectors") == 0) {
+        leaf_vectors(&api, engine);
+        assert(bc_engine_destroy(engine) == BC_OK);
+        return 0;
+    }
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &unrelated, &diagnostic) == BC_OK);
     scalar_leaf_resume(&api, engine);
     char source[] = "module main; fn i32 identity(i32 x){return x;} fn i32 evaluate(i32 x){return identity(x);}";

@@ -2,7 +2,7 @@
 
 - Status: accepted design baseline
 - Decision date: 2026-10-23
-- Implementation: v0.67.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
+- Implementation: v0.68.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
 
 ## Intent
 
@@ -22,6 +22,17 @@ For `test-i32 --json`, the VM counts mismatches and keeps at most 16 row
 numbers and actual values. `cli_scalar_report` joins those with the original
 inputs and expectations. A VM error always stops the batch.
 See the [report contract](docs/cli/output-and-exit-codes.md#scalar-batch-json).
+
+## Trusted scalar SDK execution
+
+During Instance setup, `value_invocation::prepare_entry` considers only
+verified scalar entries for [compact execution](docs/engineering/03-performance-budget.md#compact-scalar-leaves-on-ubuntu).
+`vm_execution::compact_leaf` checks call sites, aggregate catalogs and the
+bounded instruction stream. Eligible programs use the verified register
+count and empty frame vectors. The shared `scalar_next` function handles
+branches and arithmetic in both loops. Each Instance owns its cursor,
+registers and Fuel. Program pinning and the conservative memory charge
+remain unchanged. Calls and unsupported instructions keep the full context.
 
 ## Current implementation boundary
 

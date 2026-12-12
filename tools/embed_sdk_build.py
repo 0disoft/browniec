@@ -65,11 +65,13 @@ def preview_bindings(source: str, marker='bc_embed_binding', prefix='P', count=6
     return ''.join(result)
 
 
-def prepare_engine(compiler: Path, out: Path, contract, target: str) -> None:
+def prepare_engine(compiler: Path, out: Path, contract, target: str, *, instrument=None) -> None:
     engine = out / 'engine'
     shutil.copytree(ROOT / 'src', engine / 'src')
     shutil.copyfile(ROOT / 'tools/embed-preview/main.fy', engine / 'src/main.fy')
     shutil.copyfile(ROOT / 'fairy.toml', engine / 'fairy.toml')
+    if instrument:
+        instrument(engine / 'src')
     source = emit(compiler, engine, out / 'generated.c', target)
     project_layouts(source, contract)
     write(out / 'bindings.h', bindings_header(contract) + preview_bindings(source) +

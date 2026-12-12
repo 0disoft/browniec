@@ -132,6 +132,8 @@ def main():
     parser.add_argument('--cc', default=os.environ.get('CC', 'cc'))
     parser.add_argument('--profile', choices=['development', 'optimized'], default='optimized')
     mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--rule-phase-probe', action='store_true',
+                      help='time scalar preparation and dispatch in a standalone coupon host')
     mode.add_argument('--scalar-work-probe', action='store_true',
                       help='run the standalone scalar project work verifier')
     mode.add_argument('--release-source', action='store_true', help='record the clean source revision')
@@ -160,7 +162,10 @@ def main():
     shutil.copyfile(ROOT / 'include/brownie_compile_session.h', session_header)
     scalar_header = sdk / 'include/brownie_scalar_entry.h'
     shutil.copyfile(ROOT / 'include/brownie_scalar_entry.h', scalar_header)
-    prepare_engine(compiler, work, contract, TARGET)
+    instrument = None
+    if args.rule_phase_probe:
+        from rule_phase_probe import instrument
+    prepare_engine(compiler, work, contract, TARGET, instrument=instrument)
     prepare_registry(compiler, work, TARGET)
     write(work / 'runtime.c', runtime_source(repository, revision, contract['runtimeInputs']))
     names = ('preview', 'runtime', 'abi_registry', 'thread')
@@ -179,6 +184,15 @@ def main():
             extra = ['-DBC_SCALAR_WORK_PROBE']
         subprocess.run([*flags, *extra, '-c', source, '-o', obj], check=True, timeout=900)
         objects.append(obj)
+    if args.rule_phase_probe:
+        host = work / 'rule-phase-probe'
+        package_examples(sdk)
+        subprocess.run([*flags, '-DBROWNIE', '-DBC_RULE_PHASE_PROBE', '-Wall', '-Wextra', '-Werror',
+                        ROOT/'tools/bench-rule-host.c', *objects, '-o', host], check=True, timeout=120)
+        fixtures = sdk / 'examples'
+        subprocess.run([host, fixtures/'coupon-checkout.csv', fixtures/'coupon-checkout.brc',
+                        fixtures/'policy-commerce.json', fixtures/'run-scalar.json'], check=True, timeout=30)
+        return
     if args.scalar_work_probe:
         host = work / 'scalar-work-probe'
         subprocess.run([*flags, '-DBC_SCALAR_WORK_PROBE', '-Wall', '-Wextra', '-Werror',
