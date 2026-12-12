@@ -1,27 +1,14 @@
 {
   "native": {
-    "x86_64-linux-gnu/release": "4ced06ff95fd1d9edefaee39065872d9a85b468e1e0ac6e76cfc2920a8e13c37",
-    "x86_64-linux-gnu/release-run": "170139ae889d0b37757c0ae5a374e9eec03652cc2b6fe304aa4f061d2bc8f20a"
+    "x86_64-linux-gnu/release": "5d13341a6db02572e2277901185448aabdb0041d1330d13ad685005e838bd76d",
+    "x86_64-linux-gnu/release-run": "d72fa8c4248d1855b146e8bac5626f8ceea637cccbd632b900959feb00afec35"
   },
   "schema": "fairyc.lock/v2",
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/21",
-  "root": "fypi1-sha256-64ad7bd73cdcdf3837256feb28c723cde17d2bd1008e49a7a05dba8495d816e2",
+  "root": "fypi1-sha256-c445f65de8afcc09befadafe14264578975a0e564594e1cf486a687088a2f655",
   "packages": [
-    {
-      "id": "fypi1-sha256-64ad7bd73cdcdf3837256feb28c723cde17d2bd1008e49a7a05dba8495d816e2",
-      "role": "root",
-      "packageUid": "browniec.cli",
-      "sourceKind": "local",
-      "localPath": ".",
-      "sdkIdentity": "",
-      "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-e07e47dd031a30a7edd57c57b6d3a66bf0c8c2e87503d32226da4b0662d86adb",
-      "sourceDigest": "fysrc1-sha256-e07e47dd031a30a7edd57c57b6d3a66bf0c8c2e87503d32226da4b0662d86adb",
-      "version": "0.73.0",
-      "features": []
-    },
     {
       "id": "fypi1-sha256-85db9aa66bc144098de6b6f8385133fab47b03f686e27093156141bd74ab90af",
       "role": "standard-library",
@@ -34,11 +21,24 @@
       "sourceDigest": "fysrc1-sha256-2d3f03ef321455e554f241b62c25ca123e6540b0106142845b9887f5caa2781b",
       "version": "2.0.0",
       "features": []
+    },
+    {
+      "id": "fypi1-sha256-c445f65de8afcc09befadafe14264578975a0e564594e1cf486a687088a2f655",
+      "role": "root",
+      "packageUid": "browniec.cli",
+      "sourceKind": "local",
+      "localPath": ".",
+      "sdkIdentity": "",
+      "runtimeAbi": "",
+      "sourceIdentity": "fysrc1-sha256-f6db942e4e1bc95eb35657880db2159373392752fdbc5ca604dbc8f34447290e",
+      "sourceDigest": "fysrc1-sha256-f6db942e4e1bc95eb35657880db2159373392752fdbc5ca604dbc8f34447290e",
+      "version": "0.73.0",
+      "features": []
     }
   ],
   "dependencies": [
     {
-      "owner": "fypi1-sha256-64ad7bd73cdcdf3837256feb28c723cde17d2bd1008e49a7a05dba8495d816e2",
+      "owner": "fypi1-sha256-c445f65de8afcc09befadafe14264578975a0e564594e1cf486a687088a2f655",
       "binding": "stdlib",
       "target": "fypi1-sha256-85db9aa66bc144098de6b6f8385133fab47b03f686e27093156141bd74ab90af"
     }

@@ -1,0 +1,232 @@
+"""Linux trusted host for the pure scalar ABI 3 development SDK."""
+import argparse
+import ctypes as c
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+U, H, I = c.c_uint32, c.c_uint64, c.c_int64
+P = c.POINTER
+F = c.CFUNCTYPE
+DIGEST = r'[0-9a-f]{64}'
+SOURCE = r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\.brc'
+MAX_FUEL, MAX_MS = 16_000_000, 60_000
+
+
+class Program(c.Structure):
+    _fields_ = [('id', H), ('digest', c.c_char * 64)]
+
+
+class Approval(c.Structure):
+    _fields_ = [('digest', c.c_char * 64), ('generation', H), ('fuel', H), ('ms', H)]
+
+
+class Event(c.Structure):
+    _fields_ = [('value', I), ('fuel_used', H), ('offset', H), ('error', U), ('reserved', U)]
+
+
+class API(c.Structure):
+    _fields_ = [('revision', U), ('size', U),
+                ('compile', F(U, c.c_char_p, H, U, P(Program), P(Event))),
+                ('plan', F(U, H, P(Approval), H, H, P(H))),
+                ('context', F(U, P(H))),
+                ('eval', F(U, H, H, I, P(Event))),
+                ('revoke', F(U, H)), ('release', F(U, H)),
+                ('compile_project', F(U, c.c_char_p, H, U, P(Program), P(Event)))]
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def checked(status):
+    require(status == 0, f'ABI 3 status {status}')
+
+
+def unique(items):
+    result = dict(items)
+    require(len(items) == len(result), 'duplicate JSON field')
+    return result
+
+
+def read(path, maximum=16384, directory=None):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    with os.fdopen(fd, 'rb') as stream:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), 'regular file required')
+        data = stream.read(maximum + 1)
+        require(0 < len(data) <= maximum, 'file size outside profile')
+        return data
+
+
+def parse(data):
+    return json.loads(data.decode('utf-8'), object_pairs_hook=unique)
+
+
+def fields(obj, *names):
+    require(type(obj) is dict and obj.keys() == set(names), f'expected fields {names}')
+
+
+def string(value, pattern):
+    require(type(value) is str and re.fullmatch(pattern, value), 'invalid string field')
+
+
+def number(value, maximum):
+    require(type(value) is int and 1 <= value <= maximum, 'integer outside profile')
+
+
+def identity(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
+
+
+def project_data(name, source, bits):
+    string(name, '[a-z0-9][a-z0-9-]{0,79}')
+    string(source, SOURCE)
+    require(type(bits) is int and bits in (32, 64), 'expected i32 or i64')
+    return dict(schema='brownie.project/1', name=name, source=source,
+                entry='main::evaluate', bits=bits, requires=[])
+
+
+def project_snapshot(obj, fd):
+    fields(obj, 'schema', 'name', 'sources', 'entry', 'bits', 'requires')
+    require(obj['schema']=='brownie.project/1' and obj['requires']==[], 'pure project required')
+    project_data(obj['name'], 'a.brc', obj['bits'])
+    fields(obj['entry'], 'module', 'function')
+    rows = obj['sources']
+    require(type(rows) is list and 1 <= len(rows) <= 16, 'source count')
+    identifier = r'[A-Za-z_][A-Za-z0-9_]*'
+    module = identifier + r'(?:::' + identifier + ')*'
+    scope, function = obj['entry']['module'], obj['entry']['function']
+    string(scope, module)
+    string(function, identifier)
+    require(len(scope)<=128 and len(function)<=64, 'entry too long')
+    data = bytearray([len(scope),len(function)]) + scope.encode() + function.encode()
+    seen, paths, total = set(), set(), 0
+    for row in rows:
+        fields(row, 'module', 'path')
+        name, path = row['module'], row['path']
+        string(name, module)
+        string(path, SOURCE)
+        require(len(name)<=128 and name not in seen and path not in paths, 'invalid member')
+        seen.add(name)
+        paths.add(path)
+        source = read(path, 4096, fd)
+        total += len(source)
+        require(total <= 4096, 'project too large')
+        data.append(len(name))
+        data.extend(len(source).to_bytes(2, 'little'))
+        data.extend(name.encode())
+        data.extend(source)
+    require(scope in seen, 'missing entry')
+    return bytes(data)
+
+
+def snapshot(path):
+    # Pin the containing directory before reading either file. No subpaths.
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        obj = parse(read(path.name, directory=fd))
+        if type(obj) is dict and 'sources' in obj:
+            return obj, project_snapshot(obj,fd)
+        fields(obj, 'schema', 'name', 'source', 'entry', 'bits', 'requires')
+        require(obj == project_data(obj['name'], obj['source'], obj['bits']), 'invalid project')
+        return obj, read(obj['source'], 4096, fd)
+    finally:
+        os.close(fd)
+
+
+def deployment(project, data):
+    source = hashlib.sha256(data).hexdigest()
+    domain = f"brownie.deployment/1|scalar/1|main::evaluate|i{project['bits']}|pure|fuel/2|"
+    digest = hashlib.sha256((domain + source).encode()).hexdigest()
+    if 'sources' in project:
+        domain = f"brownie.deployment/1|project/1|i{project['bits']}|pure|fuel/2|"
+        digest = hashlib.sha256((domain + source).encode()).hexdigest()
+    return dict(schema='brownie.deployment/1', project=project, source_digest=source,
+                program_digest=digest, cost_model='brownie.fuel/2', verifier='scalar/1')
+
+
+def authorize(dep, policy, run):
+    fields(policy, 'schema', 'deployment_digest', 'generation', 'limits', 'capabilities')
+    fields(run, 'schema', 'deployment_digest', 'generation', 'limits')
+    require(policy['schema'] == 'brownie.policy/1' and run['schema'] == 'brownie.run/1'
+            and policy['capabilities'] == [], 'pure scalar policy required')
+    for obj in (policy, run):
+        string(obj['deployment_digest'], DIGEST)
+        require(obj['deployment_digest'] == identity(dep), 'deployment mismatch')
+        number(obj['generation'], 2**64-1)
+        fields(obj['limits'], 'fuel', 'deadline_ms')
+        number(obj['limits']['fuel'], MAX_FUEL)
+        number(obj['limits']['deadline_ms'], MAX_MS)
+    require(policy['generation'] == run['generation'], 'stale authorization')
+    require(all(run['limits'][k] <= v for k,v in policy['limits'].items()), 'policy exceeded')
+    return Approval(dep['program_digest'].encode(), policy['generation'],
+                    policy['limits']['fuel'], policy['limits']['deadline_ms'])
+
+
+def invoke(args):
+    project, data = snapshot(args.project)
+    dep = deployment(project, data)
+    if args.command == 'eval':
+        # The policy comes from the trusted operator, never from the manifest.
+        run = parse(read(args.run))
+        approval = authorize(dep, parse(read(args.policy)), run)
+        require(parse(read(args.deployment)) == dep, 'deployment contents changed')
+        bound = 1 << (project['bits'] - 1)
+        require(-bound <= args.input < bound, 'input out of range')
+    lib = c.CDLL(str(args.library.resolve(strict=True)))
+    api = API()
+    lib.bc_get_api_v3.argtypes = [U, H, P(API)]
+    lib.bc_get_api_v3.restype = U
+    checked(lib.bc_get_api_v3(3, c.sizeof(api), c.byref(api)))
+    require(api.size == c.sizeof(api) and api.revision == 3, 'table mismatch')
+    p, event, plan, ctx = Program(), Event(), H(), H()
+    compile_source = api.compile_project if 'sources' in project else api.compile
+    status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
+    require(not status, f'compile failed {status}, diagnostic {event.error} at {event.offset}')
+    try:
+        require(p.digest.decode() == dep['program_digest'], 'compiler identity mismatch')
+        if args.command == 'inspect':
+            print('deployment_digest=' + identity(dep), file=sys.stderr)
+            return dep
+        checked(api.plan(p.id, c.byref(approval), run['limits']['fuel'],
+                         run['limits']['deadline_ms'], c.byref(plan)))
+        checked(api.context(c.byref(ctx)))
+        checked(api.eval(ctx, plan, args.input, c.byref(event)))
+        return dict(schema='browniec.scalar-result/1', deployment_digest=identity(dep),
+                    generation=run['generation'], fuel_used=event.fuel_used,
+                    value=None if event.error else event.value, error=event.error,
+                    offset=event.offset if event.error else None)
+    finally:
+        for handle in (ctx.value, plan.value, p.id):
+            if handle:
+                checked(api.release(handle))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for cmd in ('inspect', 'eval'):
+        sub = commands.add_parser(cmd)
+        sub.add_argument('--library', required=True, type=Path)
+        sub.add_argument('project', type=Path)
+        if cmd == 'eval':
+            for option in ('deployment', 'policy', 'run'):
+                sub.add_argument('--' + option, required=True, type=Path)
+            sub.add_argument('input', type=int)
+    args = parser.parse_args()
+    try:
+        result = invoke(args)
+        print(json.dumps(result, indent=2))
+        return 3 if result.get('error') else 0
+    except (ValueError, OSError, RecursionError, AttributeError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    sys.exit(main())

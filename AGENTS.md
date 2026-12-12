@@ -1,8 +1,8 @@
-- Latest toolchain checkpoint (2026-12-12): [Fairy C v1.9.1 on Linux AMD64](docs/engineering/toolchain-setup.md#linux-amd64)
-  uses language 21 and SDK 2.0.0. Refresh source inputs with `fairyc lock`
-  and the native release profile with `python3 -B tools/linux_native_lock.py`.
-  Keep the [v0.73 runtime comparison](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
-  scoped to its original compiler.
+- Latest development checkpoint (2026-12-12): [ABI 3 and Fuel 2](docs/embedding/abi3.md)
+  for pure i32/i64 rules on Ubuntu. The root CLI and SDK 2 remain 0.73.
+  Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
+  scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
+  for the current Fairy C v1.9.1 lock workflow.
 
 # Brownie C agent guidance
 

@@ -1,5 +1,7 @@
 # Brownie C SDK for Linux AMD64
 
+For the separate 1.0 development SDK, see [ABI 3 and Fuel 2](abi3.md).
+
 The Linux SDK provides the named revision 2 functions in `include/brownie.h`
 through `libbrownie.so.2`. It uses the System V AMD64 calling convention, with
 the same structure sizes and public status codes as the Windows SDK. Use the

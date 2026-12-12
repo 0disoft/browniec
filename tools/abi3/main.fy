@@ -1,0 +1,204 @@
+module main;
+
+import ir as ir;
+import runtime_engine as engine;
+import source_snapshot as sources;
+import module_index as modules;
+import errors as errors;
+import compiler as compiler;
+import verifier as verifier;
+import metadata_budget as budget;
+import vm_execution as vm;
+import call_frame_vm as calls;
+import catalog_digest as sha;
+import runtime_clock as clock;
+
+unsafe extern C fn void bc3_marker(u32 index);
+unsafe extern C fn u32 bc3_revoked();
+@ffi_borrow(Result)
+unsafe extern C fn ptr u8 bc3_witness();
+
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; }
+struct Event { i64 value; usize used; usize offset; u8 error; }
+
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64]};}
+
+// Only verified pure scalar instructions can enter this schedule. Branch
+// targets, both sides of a conditional, calls and returns end a block.
+// Straight-line spans are split at 16 visits for cancellation and deadlines.
+fn Result<usize,errors::Error> schedule(ref ir::Program p,ref mut usize[] costs){
+    var bool[256] leader=[false;256];
+    var usize f=0;
+    while(f<p.function_count){leader[p.starts[f]]=true;f+=1;}
+    var usize pc=0;
+    while(pc<p.count){
+        let usize at=pc*8;
+        let u8 op=p.code[at];
+        if(op==0 || op>32){return .err(errors::make(5,p.offsets[pc]));}
+        if(op==19 || op==22){leader[p.code[at+2] as usize]=true;}
+        if(op==20 || op==21){leader[p.code[at+3] as usize]=true;}
+        if(op==24){leader[p.code[at+4] as usize]=true;}
+        if((op==8 || op==9 || (op>=19 && op<=22) || op==24 || op==25) && pc+1<p.count){
+            leader[pc+1]=true;
+        }
+        pc+=1;
+    }
+    pc=0;
+    while(pc<p.count){
+        let usize start=pc;
+        pc+=1;
+        while(pc<p.count && !leader[pc] && pc-start<16){pc+=1;}
+        costs[start]=pc-start;
+    }
+    return .ok(p.count);
+}
+
+// Framed source snapshot, never bytecode. One-byte scope and function
+// lengths, entry bytes, then records of scope length and little-endian
+// two-byte source length followed by the scope and exact source bytes.
+fn Result<usize,errors::Error> lower_project(ref mut ir::Program p,ref u8[] data,u8 tag,usize deadline){
+    let errors::Error bad=errors::absent(3,0);
+    if(data.len<3){return .err(bad);}
+    let usize scope=data[0] as usize;
+    let usize name=data[1] as usize;
+    let usize first=2+scope+name;
+    if(scope==0 || scope>128 || name==0 || name>64 || first>=data.len){return .err(bad);}
+    var sources::Builder builder=switch(sources::builder(4096,4096)){
+        case .ok(v):{v}case .err(_):{return .err(bad);}
+    };
+    var usize at=first;
+    while(at<data.len){
+        if(data.len-at<3){return .err(bad);}
+        let usize m=data[at] as usize;
+        let usize n=data[at+1] as usize+256*(data[at+2] as usize);
+        at+=3;
+        if(m==0 || m>128 || n==0 || m+n>data.len-at){return .err(bad);}
+        if(!sources::add(ref mut builder,data[at..at+m],data[at+m..at+m+n]).is_ok){return .err(bad);}
+        at+=m+n;
+    }
+    let sources::Snapshot snapshot=switch(sources::freeze(ref builder)){
+        case .ok(v):{v}case .err(_):{return .err(bad);}
+    };
+    var engine::ProjectPreparation prepared=engine::scalar_cli_preparation();
+    while(engine::project_preparation_work(ref prepared,ref snapshot).phase!=5){
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        switch(engine::advance_scalar_project_with_helpers(ref mut prepared,ref snapshot,tag==9)){
+            case .ok(_):{}case .err(e):{return .err(e.diagnostic.code);}
+        };
+    }
+    let engine::StagedProjectEval selected=switch(engine::bind_staged_scalar_project(ref prepared,snapshot,data[2..2+scope],data[2+scope..first])){
+        case .ok(v):{v}case .err(e):{return .err(e.diagnostic.code);}
+    };
+    let ref modules::Index index=engine::staged_project_index(ref selected);
+    var usize fuel=modules::compile_fuel(index);
+    var compiler::EvalBody body=compiler::begin_indexed_scalar_body(index,engine::staged_project_symbol(ref selected),p,deadline,ref mut fuel,tag)?;
+    while(!compiler::advance_eval_body(sources::payload(modules::snapshot(index)),p,ref mut body,deadline,ref mut fuel,true)?){}
+    var verifier::Validation state=verifier::begin_scalar_validation(p,deadline,ref mut fuel,tag==9)?;
+    while(!verifier::advance_scalar_validation(p,ref mut state,deadline,ref mut fuel)?){}
+    discard verifier::finish_scalar_validation(p,ref state,deadline,ref mut fuel)?;
+    var verifier::ScalarGraphWork graph=verifier::scalar_graph_work();
+    while(!verifier::advance_scalar_project_graph(p,ref mut graph,deadline,ref mut fuel)?){}
+    return .ok(p.count);
+}
+
+fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 kind,usize deadline){
+    let bool project=kind>=16;
+    let u8 tag=if(project){kind-16}else{kind};
+    if(source.len==0 || source.len>if(project){6400}else{4096} || (tag!=1 && tag!=9)){return .err(errors::absent(10,0));}
+    if(project){
+        discard lower_project(ref mut program.body,source,tag,deadline)?;
+    }else{
+        var usize fuel=budget::unlimited();
+        discard compiler::lower_eval_scalar(source,ref mut program.body,tag,deadline,ref mut fuel)?;
+        discard verifier::inspect_eval_scalar(ref program.body,tag,deadline,ref mut fuel)?;
+    }
+    var usize[256] costs=[0;256];
+    discard schedule(ref program.body,ref mut costs)?;
+    program.costs=costs;
+    let ref u8[] prefix=if(kind==17){
+        b"brownie.deployment/1|project/1|i32|pure|fuel/2|"
+    }else if(kind==25){
+        b"brownie.deployment/1|project/1|i64|pure|fuel/2|"
+    }else if(tag==1){
+        b"brownie.deployment/1|scalar/1|main::evaluate|i32|pure|fuel/2|"
+    }else{
+        b"brownie.deployment/1|scalar/1|main::evaluate|i64|pure|fuel/2|"
+    };
+    let u8[64] hash=switch(sha::digest(source)){case .ok(d):{sha::hexadecimal(d)} case .err(_):{return .err(errors::absent(5,0));}};
+    var u8[160] encoded=[0;160];
+    var usize i=0;
+    while(i<prefix.len){encoded[i]=prefix[i];i+=1;}
+    while(i<prefix.len+64){encoded[i]=hash[i-prefix.len];i+=1;}
+    program.digest=switch(sha::digest(ref encoded[..i])){
+        case .ok(d):{sha::hexadecimal(d)}
+        case .err(_):{return .err(errors::absent(5,0));}
+    };
+    return .ok(program.body.count);
+}
+
+fn Event failure(errors::Error e,usize used){
+    return Event{.value=0,.used=used,.offset=e.offset,.error=if(e.kind==0){5}else{e.kind}};
+}
+fn Event compile(ref mut Program program,ptr u8 data,usize length,u8 tag,usize deadline){
+    let ref u8[] source=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    return switch(seal(program,source,tag,deadline)){
+        case .ok(_):{Event{.value=0,.used=0,.offset=0,.error=0}}
+        case .err(e):{failure(e,0)}
+    };
+}
+
+fn Result<i64,errors::Error> execute(ref ir::Program p,ref usize[] costs,i64 argument,
+    ref mut usize remaining,usize deadline){
+    var i64[4096] registers=[0;4096];
+    var usize[32] pcs=[0;32];
+    var usize[32] destinations=[0;32];
+    var usize frame=0;
+    var usize pc=p.starts[p.entry];
+    registers[p.register_starts[p.entry]]=argument;
+    while(pc<p.count){
+        if(unsafe{bc3_revoked()}!=0){return .err(errors::absent(errors::cancelled_kind(),0));}
+        if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
+        let usize cost=costs[pc];
+        if(cost==0 || cost>16 || cost>p.count-pc){return .err(errors::make(5,p.offsets[pc]));}
+        if(*remaining<cost){return .err(errors::make(8,p.offsets[pc]));};
+        *remaining=*remaining-cost;
+        let usize base=frame*128;
+        var usize left=cost;
+        while(left>0){
+            let u8 op=p.code[pc*8];
+            if(op==8){
+                let i64 value=registers[base+p.code[pc*8+2] as usize];
+                if(frame==0){return .ok(value);}
+                registers[base-128+destinations[frame]]=value;
+                pc=pcs[frame];frame-=1;
+            }else if(op==9){
+                pc=calls::scalar_call(p,pc,frame,ref mut registers,ref mut pcs,ref mut destinations)?;
+                frame+=1;
+            }else{
+                pc=vm::scalar_next(p,pc,ref mut registers[base..base+128])?;
+            }
+            left-=1;
+        }
+    }
+    return .err(errors::absent(5,0));
+}
+
+fn Event evaluate(ref Program program,i64 argument,usize fuel,usize deadline){
+    var usize remaining=fuel;
+    return switch(execute(ref program.body,ref program.costs,argument,ref mut remaining,deadline)){
+        case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
+        case .err(e):{failure(e,fuel-remaining)}
+    };
+}
+
+// Transport roots, never called by a host.
+fn i32 main(){
+    unsafe{bc3_marker(1)};
+    var Program program=empty();
+    let ptr u8 source=unsafe{bc3_witness()};
+    unsafe{bc3_marker(2)};
+    discard compile(ref mut program,source,1,1,0);
+    unsafe{bc3_marker(3)};
+    discard evaluate(ref program,0,1,0);
+    return 0;
+}

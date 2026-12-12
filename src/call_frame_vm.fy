@@ -132,3 +132,12 @@ pub fn Result<usize,errors::Error> step_canonical_derived(ref ir::Program p,ref 
     }else{canonical::enter_owned(p,sites,pc,parent,bindings,receipts,frames,loan,state,record_state,buffer,fuel)?};
     publish(p,ref plan,registers,return_pcs,return_dsts);return .ok(remaining);
 }
+
+// Verified pure scalar frames have no owners or loans. Fuel 2 has already
+// charged the entire block, including this terminal CALL.
+pub fn Result<usize,errors::Error> scalar_call(ref ir::Program p,usize pc,usize parent,
+    ref mut i64[] registers,ref mut usize[] pcs,ref mut usize[] destinations){
+    let Prepared plan=prepare(p,pc,parent,registers,pcs,destinations,0,0)?;
+    publish(p,ref plan,registers,pcs,destinations);
+    return .ok(p.starts[plan.target]);
+}

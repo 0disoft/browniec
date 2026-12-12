@@ -495,7 +495,7 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
 // caller handles branches, STORE, CALL and RETURN, and charges instruction Fuel.
 // Shared by the general dispatcher and verified leaves. The caller has
 // already debited Fuel and handled RETURN, CALL and aggregate operations.
-fn Result<usize,errors::Error> scalar_next(ref ir::Program p,usize pc,ref mut i64[] registers){
+pub fn Result<usize,errors::Error> scalar_next(ref ir::Program p,usize pc,ref mut i64[] registers){
     let usize at=pc*8;
     let u8 op=p.code[at];
     let usize dst=p.code[at+1] as usize;

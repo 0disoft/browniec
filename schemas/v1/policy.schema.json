@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "deployment_digest",
+    "generation",
+    "limits",
+    "capabilities"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.policy/1"
+    },
+    "deployment_digest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fuel",
+        "deadline_ms"
+      ],
+      "properties": {
+        "fuel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16000000
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        }
+      }
+    },
+    "capabilities": {
+      "const": []
+    }
+  }
+}

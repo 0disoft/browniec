@@ -1,0 +1,71 @@
+"""Build the Linux AMD64 ABI 3 development SDK without modifying ABI 2."""
+import argparse
+from hashlib import sha256
+from importlib import import_module
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import tempfile
+
+from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
+
+
+def build():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--optimized', action='store_true')
+    args = parser.parse_args()
+    if platform.system() != 'Linux' or platform.machine() != 'x86_64':
+        parser.error('Linux AMD64 required')
+    pin = json.loads((ROOT/'toolchain.json').read_bytes())
+    compiler = ROOT/'build/toolchain/fairyc'
+    target = pin['platforms']['linux/amd64']
+    if sha256(compiler.read_bytes()).hexdigest() != target['sha256']:
+        raise ValueError('Unexpected compiler')
+    contract = json.loads((ROOT/'native/runtime-engine/transport.json').read_bytes())
+    revision = target['compiler']['revision']
+    if revision != contract['linuxCompilerRevision']:
+        raise ValueError('Unexpected runtime revision')
+    out = Path(tempfile.mkdtemp(prefix='abi3-', dir=ROOT/'build'))
+    print(out, flush=True)
+    engine = out/'engine'
+    tools = ROOT/'tools/abi3'
+    shutil.copytree(ROOT/'src', engine/'src')
+    shutil.copyfile(tools/'main.fy', engine/'src/main.fy')
+    shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
+    source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)
+    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 3))
+    runtime = import_module('build-linux-c-sdk').runtime_source
+    write(out/'runtime.c', runtime(ROOT/pin['source']['localRepository'], revision, contract['runtimeInputs']))
+    flags = ['gcc', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-pthread', '-ffunction-sections',
+             '-fdata-sections', '-O2' if args.optimized else '-O0', '-I'+str(ROOT/'include'),
+             '-I'+str(ROOT/'native/runtime-engine'), '-I'+str(out)]
+    for name, path in [('transport', tools/'transport.c'), ('runtime', out/'runtime.c'),
+                       ('registry', tools/'registry.c')]:
+        extra = ['-Wall', '-Wextra', '-Werror'] if name == 'registry' else []
+        subprocess.run([*flags,*extra,'-c',path,'-o',out/(name+'.o')],check=True,timeout=600)
+    sdk = out/'sdk'
+    (sdk/'include').mkdir(parents=True)
+    lib = sdk/'libbrownie.so.3'
+    subprocess.run(['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
+                    '-Wl,-soname,libbrownie.so.3',f'-Wl,--version-script={tools}/exports.map',
+                    out/'transport.o',out/'runtime.o',out/'registry.o','-o',lib],check=True)
+    (sdk/'libbrownie.so').symlink_to(lib.name)
+    shutil.copyfile(ROOT/'include/brownie_v3.h',sdk/'include/brownie_v3.h')
+    shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')
+    shutil.copyfile(tools/'host.py', sdk/'host.py')
+    shutil.copyfile(tools/'migrate.py', sdk/'migrate.py')
+    digest = sha256(lib.read_bytes()).hexdigest()
+    version = json.loads((engine/'fairy.lock').read_bytes())
+    root = next(p for p in version['packages'] if p['role']=='root')
+    write(sdk/'receipt.json', json.dumps({
+        'version':root['version'], 'abiRevision':3, 'compilerRevision':revision,
+        'sourceDigest':root['sourceDigest'], 'librarySha256':digest,
+        'optimized':args.optimized, 'target':LINUX_TARGET,
+    },indent=2)+'\n')
+    print(lib, digest, flush=True)
+
+
+if __name__ == '__main__':
+    build()

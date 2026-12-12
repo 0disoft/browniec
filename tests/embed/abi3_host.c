@@ -1,0 +1,120 @@
+#include "brownie_v3.h"
+#include <assert.h>
+#include <pthread.h>
+#include <stdio.h>
+#include <string.h>
+
+static bc3_api api;
+static bc3_handle main_ctx, shared;
+static bc3_program load(const char *source,unsigned bits){
+    bc3_program p;
+    bc3_event d={0};
+    unsigned s=api.compile((const uint8_t *)source,strlen(source),bits,&p,&d);
+    if(s)fprintf(stderr,"compile %u error %u at %lu\n",s,d.error,d.offset);
+    assert(!s);
+    return p;
+}
+static bc3_approval approve(bc3_program p,uint64_t generation){
+    bc3_approval a={.generation=generation,.fuel_ceiling=BC3_FUEL_MAX,.deadline_ceiling_ms=5000};
+    memcpy(a.digest,p.digest,64);
+    return a;
+}
+static bc3_handle bind_plan(bc3_program p,unsigned fuel,unsigned generation){
+    bc3_handle h;
+    bc3_approval a=approve(p,generation);
+    assert(!api.plan(p.id,&a,fuel,5000,&h));
+    return h;
+}
+static bc3_event evaluate(bc3_handle ctx,bc3_handle plan,int64_t arg){
+    bc3_event e;
+    assert(!api.eval(ctx,plan,arg,&e));
+    return e;
+}
+static void *worker(void *unused){
+    (void)unused;
+    bc3_event out={.value=77};
+    assert(api.eval(main_ctx,shared,0,&out)==BC3_WRONG_THREAD && out.value==77);
+    bc3_handle ctx;
+    assert(!api.context(&ctx));
+    for(int i=0;i<1000;i++){
+        bc3_event e=evaluate(ctx,shared,30000);
+        assert(!e.error && e.value==30000);
+    }
+    assert(!api.release(ctx));
+    return NULL;
+}
+
+int main(void){
+    assert(bc_get_api_v3(2,sizeof api,&api)==BC3_MISMATCH);
+    assert(bc_get_api_v3(3,sizeof api-1,&api)==BC3_MISMATCH);
+    assert(!bc_get_api_v3(3,sizeof api,&api) && api.revision==3 && api.size==sizeof api);
+    assert(!api.context(&main_ctx));
+    bc3_program untouched={.id=99};
+    bc3_event diagnostic={0};
+    const uint8_t truncated[]={1,1,'m','f',1,2,0,'m','x'};
+    assert(api.compile_project(truncated,sizeof truncated,32,&untouched,&diagnostic)==BC3_COMPILE);
+    assert(untouched.id==99 && diagnostic.error);
+
+    char text[4097]={0};
+    FILE *f=fopen("examples/coupon-checkout.brc","rb");
+    assert(f && fread(text,1,sizeof text,f)<4097);
+    fclose(f);
+    bc3_program p=load(text,32);
+    memset(text,0,sizeof text);
+    shared=bind_plan(p,256,2);
+    bc3_event guard={.value=77};
+    assert(api.eval(main_ctx,shared,INT64_MAX,&guard)==BC3_ARGUMENT && guard.value==77);
+    bc3_handle old=bind_plan(p,256,1), other=bind_plan(p,256,1), bad=42;
+    bc3_approval a=approve(p,1);
+    a.digest[0]^=1;
+    assert(api.plan(p.id,&a,100,100,&bad)==BC3_DENIED && bad==42);
+    a=approve(p,1);
+    a.fuel_ceiling=50;
+    assert(api.plan(p.id,&a,51,100,&bad)==BC3_DENIED && bad==42);
+    assert(!api.revoke(old));
+    assert(api.plan(p.id,&a,50,100,&bad)==BC3_REVOKED);
+    bc3_event e={.value=77};
+    assert(api.eval(main_ctx,other,0,&e)==BC3_REVOKED && e.value==77);
+    assert(!api.release(old) && !api.release(other));
+    assert(!api.release(p.id) && api.release(p.id)==BC3_INVALID);
+    pthread_t threads[3];
+    for(int i=0;i<3;i++)assert(!pthread_create(&threads[i],NULL,worker,NULL));
+    f=fopen("examples/coupon-checkout.csv","r");
+    assert(f);
+    int x,y,rows=0;
+    while(fscanf(f,"%d,%d",&x,&y)==2){
+        e=evaluate(main_ctx,shared,x);
+        assert(!e.error && e.value==y);
+        ++rows;
+    }
+    assert(feof(f) && rows>=14);
+    fclose(f);
+    for(int i=0;i<3;i++)assert(!pthread_join(threads[i],NULL));
+    assert(!api.release(shared));
+    assert(api.eval(main_ctx,shared,0,&e)==BC3_INVALID);
+    p=load("module main; fn i32 evaluate(i32 x){return 7/x;}",32);
+    old=bind_plan(p,1,1);
+    e=evaluate(main_ctx,old,0);
+    assert(e.error==8 && !e.fuel_used);
+    shared=bind_plan(p,256,1);
+    e=evaluate(main_ctx,shared,0);
+    assert(e.error && e.error!=8 && e.fuel_used>1);
+    bc3_handle exact=bind_plan(p,e.fuel_used,1);
+    assert(evaluate(main_ctx,exact,1).value==7);
+    assert(!api.release(exact));
+    assert(!api.release(old) && !api.release(shared) && !api.release(p.id));
+    p=load("module main; fn i32 evaluate(i32 x){while(x>0){}return x;}",32);
+    old=bind_plan(p,128,1);
+    assert(evaluate(main_ctx,old,1).error==8);
+    assert(evaluate(main_ctx,old,0).value==0);
+    assert(!api.release(old) && !api.release(p.id));
+    p=load("module main; fn i32 inc(i32 x){return x+1;} fn i32 evaluate(i32 x){return inc(x);}",32);
+    old=bind_plan(p,256,1);
+    assert(evaluate(main_ctx,old,76).value==77);
+    assert(!api.release(old) && !api.release(p.id));
+    p=load("module main; fn i64 evaluate(i64 x){return x;}",64);
+    old=bind_plan(p,256,1);
+    assert(evaluate(main_ctx,old,INT64_MIN).value==INT64_MIN);
+    assert(!api.release(old) && !api.release(p.id) && !api.release(main_ctx));
+    printf("PASS ABI 3, %d coupon rows, shared plans, revocation, calls, loops, i64 and Fuel 2\n",rows);
+}
