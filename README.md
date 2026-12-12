@@ -127,7 +127,7 @@ It separates rule preparation, 10,000 checked calls, process memory and added
 deployment bytes. CLI worker timings have their own workload and report.
 
 The Linux SDK can [prepare a scalar configuration once](docs/embedding/scalar-entry.md#prepared-scalar-runs)
-for repeated i32 or i64 inputs. See the [v0.69 Ubuntu measurements](docs/engineering/03-performance-budget.md#prepared-scalar-runs-on-ubuntu)
+for repeated i32 or i64 inputs. See the [v0.70 Ubuntu measurements](docs/engineering/03-performance-budget.md#linux-thread-identity-reuse)
 for the cost of preparation and 10,000 coupon evaluations.
 
 ## CLI Commands

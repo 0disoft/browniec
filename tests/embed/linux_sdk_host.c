@@ -2,6 +2,8 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include "brownie.h"
 
 #define TEXT(s) ((bc_slice){(const uint8_t *)(s), sizeof(s) - 1})
@@ -61,6 +63,16 @@ int main(void) {
     const bc_event other = next_event(second);
     assert(request.kind == BC_HOST_REQUEST && other.kind == BC_HOST_REQUEST);
     assert(request.request_id && other.request_id && request.request_id != other.request_id);
+    /* The calling thread's TLS is copied by fork. Inherited handles must
+       still fail before the child can consume a pending host request. */
+    const pid_t child = fork();
+    assert(child >= 0);
+    if (!child) {
+        foreign_thread(&first);
+        _exit(0);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
     pthread_t thread;
     assert(pthread_create(&thread, NULL, foreign_thread, &first) == 0);
     assert(pthread_join(thread, NULL) == 0);
@@ -78,6 +90,6 @@ int main(void) {
     assert(bc_instance_destroy(first) == BC_OK && bc_instance_destroy(second) == BC_OK);
     assert(bc_cancel(second) == BC_INVALID_HANDLE);
     assert(bc_program_release(engine, program) == BC_OK && bc_engine_destroy(engine) == BC_OK);
-    puts("PASS Linux C ABI: policy, typed replies, stale and foreign handles, cancellation and teardown");
+    puts("PASS Linux C ABI: policy, typed replies, stale, forked and foreign handles, cancellation and teardown");
     return 0;
 }

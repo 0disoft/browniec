@@ -1122,3 +1122,83 @@ i64 limits and Program release with a live Instance. The SDK host checks,
 commerce example, optional table discovery (14 current, 13 previous),
 CLI test-i32 contract and Buffer output checks passed. Windows, full regression
 and release packaging remain untested for this change.
+
+## Linux thread identity reuse
+
+Each in-process coupon evaluation used to issue 31 `gettid` system calls
+across registry operations and Engine admission and completion. The
+[Linux coordinator](../../native/linux-abi-thread-identity.inc) now reads
+the kernel ID when assigning a thread lifetime under the registry mutex.
+Guard exit checks the cached identity and lock ownership. The
+[Engine bridge](../../native/runtime-engine/bridge.inc) also checks the
+thread lifetime before finishing the admitted operation. Registry locking,
+Program tokens, Instance allocation, step semantics and quotas are unchanged.
+
+The first admission registers a child callback before publishing an identity.
+The callback updates a process marker after a normal `fork()`. A copied
+thread identity then fails the marker check and the next admission assigns a
+fresh lifetime. See [Linux host constraints](../embedding/linux-sdk-package.md)
+for unsupported fork scenarios.
+
+### Measurement protocol
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, optimized Linux SDKs, CPU 2. The
+[raw comparison](measurements/checkout-0.70.0-ubuntu.json) records library
+and host hashes, measurements and separate allocation and syscall traces.
+`beforePrepared` and `prepared` run the same C host with the v0.69.0
+and v0.70.0 scalar run tables respectively. `before` and `brownie` submit
+the configuration JSON on each call. Each process checks the 15-row CSV,
+warms up, then times 10,000 evaluations. Reported times are medians of seven
+rounds with alternating run order. Isolated worker time is excluded.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --prepared --before-prepared \
+  --samples 7 --trace-resources > comparison.json
+```
+
+Use the Lua include options above when running with unpacked headers.
+
+| Coupon checkout | v0.69 JSON | v0.70 JSON | v0.69 prepared | v0.70 prepared | Lua 5.4 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Prepare once, µs | 381.22 | 390.52 | 383.32 | 392.90 | 31.58 |
+| 10,000 calls, ms | 103.43 | 79.75 | 63.41 | 37.52 | 0.729 |
+| Create probe, ns | 7,118 | 6,044 | 3,077 | 2,069 | — |
+| Step probe, ns | 2,104 | 1,384 | 2,110 | 1,354 | — |
+| Destroy probe, ns | 1,118 | 361 | 1,130 | 357 | — |
+| Allocations per call | 5 | 5 | 3 | 3 | 0 |
+| Requested bytes per call | 14,232 | 14,232 | 14,208 | 14,208 | 0 |
+| Additional gettid calls per evaluation | 31 | 0 | 31 | 0 | 0 |
+
+The v0.70 prepared batch took 40.8% less time and the per-call JSON batch
+took 22.9% less time. For both v0.70 hosts, strace counted one `gettid`
+for the entire process at both one and 101 evaluations. The prepared path
+still took 51.5 times as long as Lua. Allocation volume remained unchanged.
+Compare only within this run. Even the previous version's prepared median
+was below 70 ms on this occasion and the new samples ranged from 37.35 to
+56.24 ms. These results do not establish an absolute latency guarantee.
+
+### Linux verification
+
+The [standalone coordinator test](../../tests/native/linux_abi_identity.c)
+passed with both blocking and try-lock admission. It covers 10,000 repeated
+entries, recursion, invalid release, a fork child and 16 successive threads.
+The [SDK test](../../tests/embed/linux_sdk_host.c) rejected inherited and
+foreign handles and completed the parent's pending host request. The optimized
+Linux SDK passed its host suite. The exported symbol names and versions from
+`nm -D --defined-only` matched v0.69.0.
+
+```sh
+cc -std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror -pthread -Inative \
+  tests/native/linux_abi_identity.c -o build/identity
+build/identity
+python3 -B tools/build-linux-c-sdk.py
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+python3 -B tools/verify-buffer-output.py build/browniec
+```
+
+Both `--leaf-vectors` and `--prepared-vectors` returned the same 1,512
+rows per mode against v0.69.0 and v0.70.0 using the scalar host above.
+The locked release CLI passed the focused contract and Buffer checks
+(SHA-256 `704eb2301fe5dbdc76c71cf2f8cf89a9b8a338bd804382c2e22490c801f91737`).
+No Windows execution, full regression suite or release packaging was performed.

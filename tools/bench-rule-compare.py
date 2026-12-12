@@ -95,6 +95,8 @@ def measure(args, work):
         libs["prepared"] = libs["brownie"]
     if args.before:
         libs["before"] = args.before / "libbrownie.so.2"
+    if args.before_prepared:
+        libs["beforePrepared"] = libs["before"]
     hosts, build_flags = {}, {}
     samples = {key: [] for key in libs}
     for name, lib in libs.items():
@@ -107,7 +109,7 @@ def measure(args, work):
             inputs = [BRC, policy, run]
             info = sdk_info(lib.parent)
             build_flags[name] = ["-DBROWNIE", "-I" + str(lib.parent / "include"), lib]
-            if name == "prepared":
+            if name in ("prepared", "beforePrepared"):
                 build_flags[name].append("-DBC_PREPARED")
         build(cc, exe, *build_flags[name])
         host_delta = exe.stat().st_size - empty.stat().st_size
@@ -176,12 +178,16 @@ def main():
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--prepared", action="store_true", help="also bind the scalar configuration once during prepare")
+    parser.add_argument("--before-prepared", action="store_true",
+                        help="also time a previous SDK with the scalar run API (v0.69+)")
     parser.add_argument("--trace-resources", action="store_true",
                         help="separate gprofng heap and strace gettid runs after collecting timings")
     parser.add_argument("--worker-exe", type=Path, help="also measure isolated project batches separately")
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64" or not 1 <= args.samples <= 100:
         parser.error("Use Linux AMD64 and 1 to 100 processes per engine")
+    if args.before_prepared and not (args.before and args.prepared):
+        parser.error("--before-prepared requires --before and --prepared")
     if args.trace_resources and not all(shutil.which(tool) for tool in ("gprofng", "strace")):
         parser.error("--trace-resources requires gprofng and strace")
     if args.worker_exe and not Path("/usr/bin/time").is_file():

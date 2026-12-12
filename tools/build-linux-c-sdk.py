@@ -94,6 +94,11 @@ def package_examples(sdk):
 def verify_sdk(cc, work, sdk):
     tests = work / 'sdk-checks'
     tests.mkdir()
+    identity = tests / 'linux-abi-identity'
+    subprocess.run([cc, '-std=c11', '-D_GNU_SOURCE', '-DBC_ABI_WAIT_FOR_METADATA', '-pthread',
+                    '-Wall', '-Wextra', '-Werror', '-I' + str(ROOT / 'native'),
+                    ROOT / 'tests/native/linux_abi_identity.c', '-o', identity], check=True, timeout=120)
+    subprocess.run([identity], check=True, timeout=30)
     shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.pure.json', tests / 'policy.json')
     shutil.copyfile(ROOT / 'tools/runtime-policy/reference/run-base.json', tests / 'run.json')
     shutil.copyfile(ROOT / 'tools/runtime-policy/reference/policy.output.json', tests / 'policy-output.json')

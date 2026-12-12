@@ -3,7 +3,7 @@
   "displayName": "Brownie C",
   "description": "Brownie C diagnostics for saved files and projects",
   "publisher": "0disoft",
-  "version": "0.69.0",
+  "version": "0.70.0",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/0disoft/browniec.git", "directory": "editors/vscode" },
   "engines": { "vscode": "^1.96.0" },

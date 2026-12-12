@@ -52,7 +52,16 @@ and file ID before replying from memory. The guest never opens an OS file.
 This is a capability check inside a trusted process. OS isolation is separate.
 
 The SDK runs inside the host process. Keep each handle on the Engine's creating
-OS thread and use the run limits to bound guest execution.
+OS thread and use the run limits to bound guest execution. Since v0.70.0,
+the Linux coordinator obtains the kernel thread ID on first admission and
+pairs it with a unique thread lifetime. These checks apply to both the
+per-call JSON and prepared scalar APIs.
+
+Handles belong to one process. After a single-threaded `fork()`, the child
+cannot resume the parent's Instances. In a multithreaded host, exec or exit
+in the child before using the SDK. The coordinator does not reconstruct locks
+held at fork. Raw process creation that bypasses `pthread_atfork` and SDK calls
+from signal or fork handlers are unsupported.
 
 `receipt.json` identifies the source revision, build profile, and Fairy C pin.
 `SHA256SUMS.txt` covers regular files. Check the separate archive digest before

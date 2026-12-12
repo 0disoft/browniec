@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Prepared scalar runs on Ubuntu](docs/engineering/03-performance-budget.md#prepared-scalar-runs-on-ubuntu)
-  adds optional Program-bound JSON configuration reuse with fresh Instance
-  budgets and records the same-host v0.68.0, v0.69.0 and Lua comparison.
+- Latest runtime checkpoint (2026-12-12): [Linux thread identity reuse](docs/engineering/03-performance-budget.md#linux-thread-identity-reuse)
+  covers thread lifetime checks, fork behavior and the paired v0.69.0,
+  v0.70.0 and Lua coupon benchmark.
 
 # Brownie C agent guidance
 
