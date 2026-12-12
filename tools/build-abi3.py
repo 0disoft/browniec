@@ -75,7 +75,7 @@ def build():
     shutil.copyfile(tools/'byte_rules.fy', engine/'src/byte_rules.fy')
     shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
     source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)
-    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 10))
+    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 11))
     runtime = import_module('build-linux-c-sdk').runtime_source
     write(out/'runtime.c', runtime(ROOT/pin['source']['localRepository'], revision, contract['runtimeInputs']))
     flags = ['gcc', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-pthread', '-ffunction-sections',
@@ -84,6 +84,8 @@ def build():
     for name, path in [('transport', tools/'transport.c'), ('runtime', out/'runtime.c'),
                        ('registry', tools/'registry.c')]:
         extra = ['-Wall', '-Wextra', '-Werror'] if name == 'registry' else []
+        if name == 'runtime':
+            extra = ['-DBC3_BYTE_HEAP', '-I'+str(tools)]
         linux_stage(f'GCC compile {name}', [*flags,*extra,'-c',path,'-o',out/(name+'.o')],timeout=600)
     sdk = out/'sdk'
     (sdk/'include').mkdir(parents=True)

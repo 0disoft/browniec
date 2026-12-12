@@ -57,5 +57,9 @@ uint64_t bc_sdk_compile_clock(void){
 #endif
 }
 
+#ifdef BC3_BYTE_HEAP
+#include "byte_heap.h"
+#else
 #define FY_STD_SYSTEM_HEAP_MALLOC_V0 measured_malloc
 #define FY_STD_SYSTEM_HEAP_FREE_V0 measured_free
+#endif

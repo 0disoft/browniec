@@ -142,7 +142,9 @@ typedef struct bc3_api_113 {
 } bc3_api_113;
 /* Optional 1.14 table. Offsets has count+1 immutable entries from zero
    through length, nondecreasing. Equal offsets encode an empty record.
-   Payload may be NULL only for length zero. Same publication rules as bulk. */
+   Payload may be NULL only for length zero. Same publication rules as bulk.
+   Since 1.17 each worker reuses private row scratch until the call ends.
+   BC3_REFERENCE selects fresh row allocations and full register clearing. */
 #define BC3_BULK_BYTES_MAX 67108864u
 typedef struct bc3_api_114 {
     bc3_api_113 previous;

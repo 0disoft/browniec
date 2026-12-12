@@ -76,6 +76,11 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
     return .ok(Prepared{.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
+// Frame zero is reserved. Unknown or recursive depth needs the full bank.
+pub fn usize register_count(ref Store store){
+    let usize depth=vec::at<Prepared>(ref store.plans,0).recipes.frame_depth as usize;
+    return if(depth==0 || depth>=31){4096}else{(depth+1)*128};
+}
 pub fn usize scratch_bytes(ref Store store){
     return vec::at<Prepared>(ref store.plans,0).scratch;
 }
@@ -111,7 +116,7 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
 
 // Reuse the verified input dialect and saved VM. Input remains borrowed only
 // during this synchronous call. No output transaction or host grant is opened.
-pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut usize remaining,usize deadline){
+pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline){
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
@@ -143,13 +148,12 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut
     var cursors::Stats stats=cursors::stats();
     var usize[32] live=[0;32];
     var u32[512] words=[0;512];
-    var i64[4096] registers=[0;4096];
     // Preserve the saved input dialect's zero selected origins. Only the
     // immutable call recipes and entry cost are shared between invocations.
     let u8[16] parameters=[0;16];
     discard execution::start_output_prepared(body,ref proof.statics,true,input.len,ref mut state,
         bytes::view_mut(ref mut payload),ref mut bindings,ref mut windows,remaining,
-        ref mut cursor,ref mut live,ref mut words,ref mut registers,work)?;
+        ref mut cursor,ref mut live,ref mut words,registers,work)?;
     while(cursor.active){
         if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
             execution::abort_saved(ref mut state,capacity,ref mut places_state);
@@ -159,7 +163,7 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref u8[] input,ref mut
             bytes::view_mut(ref mut payload),ref proof.statics,images::payload(image),
             ref mut cells,ref mut scratch,ref mut places_state,ref mut windows,input,
             ref proof.recipes.site_origins,remaining,ref mut disabled,ref mut cursor,
-            ref mut live,ref mut words,ref mut registers,16,ref mut stats,ref plan.recipes)){
+            ref mut live,ref mut words,registers,16,ref mut stats,ref plan.recipes)){
             case .ok(v):{v}
             case .err(e):{
                 execution::abort_saved(ref mut state,capacity,ref mut places_state);

@@ -458,10 +458,10 @@ fn binary::Store compile_bytes(ref mut Event diagnostic,ptr u8 data,usize length
         case .err(e):{*diagnostic=failure(e,0);binary::empty()}
     };
 }
-fn Event eval_bytes(ref binary::Store store,ptr u8 data,usize length,usize fuel,usize deadline){
+fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usize length,usize fuel,usize deadline){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     var usize remaining=fuel;
-    return switch(binary::evaluate(store,input,ref mut remaining,deadline)){
+    return switch(binary::evaluate(store,ref mut state.registers,input,ref mut remaining,deadline)){
         case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
         case .err(e):{failure(e,fuel-remaining)}
     };
@@ -486,9 +486,11 @@ fn i32 main(){
     unsafe{bc3_marker(7)};
     let binary::Store store=compile_bytes(ref mut diagnostic,source,1,0);
     unsafe{bc3_marker(8)};
-    discard eval_bytes(ref store,source,1,1,0);
+    discard eval_bytes(ref store,ref mut state,source,1,1,0);
     unsafe{bc3_marker(10)};
     discard binary::scratch_bytes(ref store);
+    unsafe{bc3_marker(11)};
+    discard binary::register_count(ref store);
     unsafe{bc3_marker(9)};
     binary::dispose(store);
     return 0;

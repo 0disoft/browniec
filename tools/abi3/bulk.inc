@@ -3,9 +3,14 @@
 #include <sched.h>
 
 typedef struct {
+    bc3_workspace work;
+    const uint8_t *payload;
+} byte_lane;
+
+typedef struct {
     slot *plan;
     union { void *state; const uint32_t *offsets; };
-    union { const int64_t *input; const uint8_t *payload; };
+    union { const int64_t *input; byte_lane *bytes; };
     bc3_event *rows;
     size_t count;
     uint64_t until, used;
@@ -32,7 +37,8 @@ static void *run_lane(void *arg){
         bc3_event e;
         if(s->p->max_length){
             size_t start=job->offsets[i], length=job->offsets[i+1]-start;
-            e=evaluate_bytes_row(s,length?job->payload+start:NULL,length,until);
+            byte_lane *b=job->bytes;
+            e=evaluate_bytes_row(s,&b->work,length?b->payload+start:NULL,length,until);
         }else e=evaluate_row(s,&local,job->input[i],until,job->fast);
         job->used+=e.fuel_used;
         job->rows[i]=e;
@@ -161,16 +167,21 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
     size_t stack,guard_size;
     if(pthread_attr_getstacksize(attr,&stack) || pthread_attr_getguardsize(attr,&guard_size))
         return BC3_LIMIT;
-    /* The byte VM allocates its own row scratch. Reserve it per lane,
-       without allocating a second scalar VM store for those workers. */
-    size_t state=offsets?bc3_byte_scratch(s->p->image):bc3_state_size();
-    uint64_t fixed=window*sizeof(*out)+state+BC3_WORKERS_MAX*(sizeof(lane)+sizeof(pthread_t));
+    /* The caller reuses its Context's register bank. Other lanes need a
+       bank each. All row allocations except the encoded list are multiples
+       of 16, so rounding the whole scratch charge covers its alignment gap. */
+    const int reference=(limits->flags&BC3_REFERENCE)!=0;
+    const size_t state=bc3_state_size();
+    const size_t scratch=offsets?(bc3_byte_scratch(s->p->image)+15u)&~(size_t)15u:0;
+    const size_t first_lane=offsets?scratch+sizeof(byte_lane):state;
+    const size_t worker=offsets?first_lane+state:state;
+    uint64_t fixed=window*sizeof(*out)+first_lane+BC3_WORKERS_MAX*(sizeof(lane)+sizeof(pthread_t));
     if(fixed>limits->workspace_bytes ||
-       stack>UINT64_MAX-state ||
-       guard_size>UINT64_MAX-state-stack){
+       stack>UINT64_MAX-worker ||
+       guard_size>UINT64_MAX-worker-stack){
         return BC3_LIMIT;
     }
-    uint64_t lane_bytes=state+stack+guard_size;
+    uint64_t lane_bytes=worker+stack+guard_size;
     uint64_t extra=(limits->workspace_bytes-fixed)/lane_bytes;
     unsigned workers=lane_limit(limits->workers,window);
     if(workers-1>extra)workers=(unsigned)extra+1;
@@ -182,11 +193,27 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
         if(!(i%1024) && bc_runtime_engine_monotonic_ticks()>=until)return BC3_DEADLINE;
     }
     bc3_event *rows=malloc(window*sizeof(*rows));
-    unsigned char *states=!offsets && workers>1?malloc((workers-1)*state):NULL;
-    if(!rows || (!offsets && workers>1 && !states)){
+    size_t arena=reference?0:scratch;
+    size_t storage=workers*arena+(workers-1)*state;
+    unsigned char *memory=storage?malloc(storage):NULL;
+    if(!rows || (storage && !memory)){
         free(rows);
-        free(states);
+        free(memory);
         return BC3_LIMIT;
+    }
+    /* Allocate once before dispatch, including for the final short chunk.
+       Disjoint slices live until stop_team has joined all launched workers. */
+    unsigned char *states=arena?memory+workers*arena:memory;
+    byte_lane bytes[BC3_WORKERS_MAX];
+    if(offsets){
+        for(unsigned k=0;k<workers;k++){
+            bytes[k]=(byte_lane){
+                .payload=batch.payload,
+                .work={.bank=k?states+(k-1)*state:c->state,
+                       .arena=arena?memory+k*arena:NULL,
+                       .capacity=arena,.reference=reference}
+            };
+        }
     }
 
     report->fuel_reserved=count*per_row;
@@ -206,7 +233,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
             jobs[k]=(lane){.plan=s,.rows=rows+lo,.count=hi-lo,.until=until,.fast=report->fast};
             if(offsets){
                 jobs[k].offsets=offsets+first+lo;
-                jobs[k].payload=batch.payload;
+                jobs[k].bytes=&bytes[k];
             }else{
                 jobs[k].input=inputs+first+lo;
                 jobs[k].state=k?states+(k-1)*state:c->state;
@@ -227,7 +254,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
         pthread_mutex_unlock(&guard);
     }
     stop_team(&t);
-    free(states);
+    free(memory);
     free(rows);
     return status;
 }

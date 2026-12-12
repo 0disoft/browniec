@@ -2,6 +2,14 @@
 #define BC3_TRANSPORT_H
 #include "brownie_v3.h"
 
+typedef struct {
+    void *bank;
+    uint8_t *arena;
+    size_t capacity, used;
+    int reference;
+} bc3_workspace;
+extern _Thread_local bc3_workspace *bc3_current_workspace;
+
 void bc3_trace_copy(const void *,bc3_trace *);
 bc3_cost bc3_bound(const void *,uint64_t);
 size_t bc3_byte_scratch(const void *);

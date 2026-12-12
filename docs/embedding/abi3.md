@@ -1,4 +1,4 @@
-# Brownie C 1.16.0 on Linux AMD64
+# Brownie C 1.17.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -700,3 +700,52 @@ improved in all ten comparisons. This measures one packet workload.
 In a separate run of the unpacked 1.16 SDK with 10,000 rows and six pairs,
 the median paired bulk/single time ratio was 1.130. The shared VM change
 does not guarantee a one-worker batching advantage.
+
+## Byte workspaces in 1.17
+
+The existing C and Rust byte bulk APIs now reserve one shared allocation
+with disjoint, aligned scratch regions for the admitted workers. Each worker
+keeps its region across chunks. The VM constructs fresh row resources in
+that region, including input descriptors and any array, list and place
+buffers. Resource cleanup runs on return, including guest traps. The next
+row rewinds its private allocation cursor. No borrowed input pointer is
+stored in the Context. The scheduler releases the allocation after joining
+the team. Failure to allocate either the result window or worker storage
+returns `BC3_LIMIT` before publishing any output.
+
+The calling thread uses the Context's register bank. Additional workers
+receive their own banks. The verifier's call depth bounds register clearing,
+including reserved frame zero. Unknown depth clears the entire bank.
+Standalone `eval_bytes` still allocates fresh heap scratch on each call.
+The byte program identity, Fuel accounting and chunk publication contract
+are unchanged.
+
+Byte workspace accounting includes the active worker descriptors, scratch
+rounded to 16 bytes, staging and extra workers' register banks, stacks and
+guards. Tight budgets sized for 1.16 can admit fewer workers or return
+`BC3_LIMIT`. Read the returned progress for the actual worker count and
+workspace charge. For an independent comparison, pass `BC3_REFERENCE`
+in C or set Rust `BulkLimits.reference` to true. This selects fresh heap
+allocations and full register clearing for every byte row while keeping
+the same ordering and limits.
+
+### Ubuntu evidence for 1.17.0
+
+The optimized Ubuntu AMD64 library built with Fairy C 1.14.1 had SHA-256
+`0d496d7743199664e6e63cbba8ee18937204f866c68db1087ab99b5c2adc5812`.
+The ABI suite exercised nested calls, mixed valid rows and array traps,
+one to four requested workers, scratch allocation failure, revocation
+and a subsequent standalone evaluation. All 1,560 byte events and 504
+scalar comparisons matched 1.16. Rust and Python checks passed.
+
+For 10,000 valid packets, one worker and 512-row chunks, the separate
+heap probe counted 10,001 direct allocations in 1.16 and two in 1.17.
+The extra heap peak was 34,832 bytes in both versions. The two allocations
+are the result window and the worker storage block. Standalone calls
+still made 10,000 allocations.
+
+On CPU 2, the 1,000-row ABBA comparison described in the 1.16 section
+gave median paired 1.17/1.16 elapsed time ratios of 0.979 for individual
+calls and 0.953 for bulk. Both comparisons included slower runs.
+The separate 10,000-row six-pair 1.17 benchmark gave a median paired
+bulk/single ratio of 0.981. Timing variation limits the conclusions.

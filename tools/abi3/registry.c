@@ -30,6 +30,7 @@ static pthread_mutex_t guard=PTHREAD_MUTEX_INITIALIZER;
 static uint64_t next=1, thread_serial=1;
 static _Thread_local uint64_t thread_id;
 static _Thread_local const slot *active;
+_Thread_local bc3_workspace *bc3_current_workspace;
 
 static int generation_revoked(const program *p,uint64_t generation){
     return generation<=atomic_load(&p->revoked);
@@ -331,10 +332,12 @@ static void finish(slot *c,slot *s){
     c->busy=0;
     c->pending=0;
 }
-static bc3_event evaluate_bytes_row(slot *s,const uint8_t *input,size_t length,uint64_t until){
+static bc3_event evaluate_bytes_row(slot *s,bc3_workspace *workspace,const uint8_t *input,size_t length,uint64_t until){
     static const uint8_t empty=0;
     if(!until)return (bc3_event){.error=30};
+    bc3_current_workspace=workspace;
     bc3_event e=bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until);
+    bc3_current_workspace=NULL;
     if(bc_runtime_engine_monotonic_ticks()>=until)
         return (bc3_event){.error=30,.fuel_used=e.fuel_used};
     return e;
@@ -347,7 +350,8 @@ static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t 
     if(!status){
         active=s;
         pthread_mutex_unlock(&guard);
-        bc3_event e=evaluate_bytes_row(s,input,length,deadline(s));
+        bc3_workspace work={.bank=c->state};
+        bc3_event e=evaluate_bytes_row(s,&work,input,length,deadline(s));
         pthread_mutex_lock(&guard);
         if(bc3_revoked())status=BC3_REVOKED;
         else *out=e;

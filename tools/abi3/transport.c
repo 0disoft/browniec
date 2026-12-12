@@ -77,7 +77,14 @@ bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest
     return convert(e);
 }
 bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
-    return convert(V8(p,input,n,fuel,deadline));
+    bc3_workspace *w=bc3_current_workspace;
+    size_t cells=w->reference?4096:V11(p);
+    _Static_assert(sizeof(((state *)0)->f_0)==4096*sizeof(int64_t),"byte register bank");
+    /* The saved interpreter starts at frame 1. V11 includes reserved
+       frame zero and falls back to all frames for unproven call depth. */
+    memset(w->bank,0,cells*sizeof(int64_t));
+    w->used=0;
+    return convert(V8(p,w->bank,input,n,fuel,deadline));
 }
 void bc3_drop_bytes(void *storage){V9(*(byte_image *)storage);}
 size_t bc3_byte_scratch(const void *storage){return V10(storage);}
