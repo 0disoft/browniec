@@ -269,7 +269,8 @@ def invoke(args, path):
         run = parse(read(args.run))
         policy = parse(read(args.policy))
         approval = authorize(dep, policy, run)
-        require(parse(read(args.deployment)) == dep, 'deployment contents changed')
+        require(identity(parse(read(args.deployment))) == run['deployment_digest'],
+                'deployment contents changed')
         bound = 1 << (project['bits'] - 1)
         if args.command == 'bulk':
             request = bulk_request(args, bound, policy.get('require_proof', False))

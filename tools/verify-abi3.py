@@ -109,6 +109,14 @@ def verify(sdk, work):
         assert summary['fuel_used']==result['fuel_used']*71
         assert all(r['value']==result['value'] for r in summary['rows'])
         call(*group,str(maximum*71-1),expected=2)
+        # Equal numeric values can have different canonical deployment hashes.
+        altered=dict(dep,project=dict(dep['project'],bits=float(dep['project']['bits'])))
+        assert identity(altered)!=identity(dep)
+        save(deployed,altered)
+        call(*evaluate,expected=2)
+        call(*group,str(maximum*71),expected=2)
+        deployed.write_text(json.dumps(dep,sort_keys=True,indent=2),encoding='utf-8')
+        assert call(*evaluate)==result
         assert result['value']==(30000 if profile=='coupon' else 30001),result
         save(run,dict(request,limits=dict(fuel=1,deadline_ms=1000)))
         call(*evaluate,expected=2)
