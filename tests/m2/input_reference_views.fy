@@ -26,6 +26,7 @@ fn bool injecting(){
     return bytes::equal(ref data[..length],b"inject");
 }
 @test fn void exact_zero_4096_4097_and_mebibyte_spans_need_no_codec_or_payload(){
+    byte_boundaries_and_reuse();
     let usize[4] sizes=[0,4096,4097,1048576];var usize i=0;
     while(i<4){let usize n=sizes[i];var input::State state=opened(n);assert(input::enabled(ref state));
         assert(ok(input::put(ref mut state,1,0,span(0,n),71))==0);
@@ -35,6 +36,32 @@ fn bool injecting(){
         error(input::put(ref mut state,1,1,span(n,1),75),5,75);
         error(input::put(ref mut state,1,1,span(n+1,0),76),5,76);i+=1;
     }
+}
+// Exercise every low and middle byte, all high nibbles, and reuse after
+// both close and frame clear without changing the number of probe groups.
+fn void byte_boundaries_and_reuse(){
+    var input::State state=opened(1048576);
+    var usize i=0;
+    while(i<256){
+        let usize start=(i%16)*65536+i*256+255-i;
+        let usize length=1048576-start;
+        assert(ok(input::put(ref mut state,31,15,span(start,length),1))==0);
+        same(read(input::get(ref state,31,15,2)),start,length);
+        assert(ok(input::close(ref mut state,31,15,3))==0);
+        assert(ok(input::put_grant(ref mut state,31,7,span(length,start),4))==0);
+        same(read(input::grant(ref state,31,7,5)),length,start);
+        assert(ok(input::clear_frame(ref mut state,31,6))==0);
+        rejected(input::grant(ref state,31,7,7),5,7);
+        i+=1;
+    }
+    assert(ok(input::put(ref mut state,1,0,span(0,1048576),8))==0);
+    assert(ok(input::put(ref mut state,2,1,span(1048576,0),9))==0);
+    error(input::check_descriptors(ref state,510,1,10),13,10);
+    assert(ok(input::clear_frame(ref mut state,2,11))==0);
+    assert(ok(input::clear_frame(ref mut state,2,12))==0);
+    assert(ok(input::check_descriptors(ref state,510,1,13))==0);
+    error(input::check_descriptors(ref state,511,1,14),13,14);
+    same(read(input::get(ref state,1,0,15)),0,1048576);
 }
 @test fn void alias_crop_and_selected_formal_grant_preserve_absolute_containment(){
     var input::State state=opened(1048576);let views::Span full=span(0,1048576);

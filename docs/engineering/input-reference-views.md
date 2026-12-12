@@ -69,6 +69,23 @@ foreign companion declaration, payload codec or pointer escapes the module.
 Native State and helper return
 values stay small; no fixed 768-cell array is passed on the stack.
 
+## Bounded metadata writes in SDK 1.16
+
+The shared module still stores two little-endian eight-byte words in each
+cell. Both the start and length are bounded by the input limit of 1,048,576.
+Three bytes therefore cover every value including an empty span at the end
+of a maximum-size input. The private writer uses a pair of four-bit lookups
+per byte. Open and incremental initialization zero every cell before use.
+The writer never touches the five higher bytes of either word. A change to
+the input limit must revisit this invariant.
+
+Closing a site zeros its cell. Frame cleanup counts occupied sites before
+subtracting from the live descriptor count. It can skip the entire site
+range when all sites are already inactive. It always clears the separate
+eight-grant range, including on frames with no live sites. Grants do not
+contribute to the descriptor count. The backing allocation, cell offsets
+and logical Fuel charges remain unchanged.
+
 ## Focused evidence
 
 Run `python tools/verify-input-reference-views.py` for development and release

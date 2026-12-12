@@ -2,7 +2,6 @@ module input_reference_views;
 import errors as errors;
 import static_views as views;
 import std::bytes as bytes;
-import std::num as num;
 import metadata_budget as budget;
 
 // Metadata only. Frame zero is reserved, including its 16 sites and 8 grants.
@@ -100,12 +99,25 @@ pub fn Result<views::Span,errors::Error> grant(ref State state,usize frame,usize
 // and this owner-scoped mutable view cannot escape the private helper.
 // Cell layout is pinned to Windows AMD64: usize at 0/8, bool at 16,
 // stride 24. The native verifier independently asserts generated layout.
-fn void word(ref mut u8[] bytes,usize at,usize value){
-    var usize n=value;var usize i=0;while(i<8){
-        let i64 digit=switch(num::i64_from_usize(n%256)){case .ok(v):{v}case .err(_):{assert(false);0}};
-        bytes[at+i]=switch(num::u8_from_i64(digit)){case .ok(v):{v}case .err(_):{assert(false);0}};
-        n/=256;i+=1;
-    }
+// Fairy C has no narrowing usize cast. Both table indices fit in four
+// bits, so the shift and union construct exactly the low byte.
+fn u8 digit(usize value){
+    let u8[16] nibble=[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15];
+    return nibble[value&15] | (nibble[(value>>4)&15]<<4);
+}
+fn void word(ref mut u8[] slots,usize at,usize value){
+    // All spans are bounded by the 1 MiB input. Bytes 3..7 start at zero
+    // and stay zero throughout the lifetime of the backing allocation.
+    assert(value<=1048576);
+    slots[at]=digit(value);
+    slots[at+1]=digit(value>>8);
+    slots[at+2]=digit(value>>16);
+}
+fn void zero_cells(ref mut State state,usize first,usize count){
+    let ref mut u8[] slots=unsafe {byte_slice::from_raw_parts_mut(state,state.data,storage_bytes())};
+    var usize i=first*24;
+    let usize end=i+count*24;
+    while(i<end){slots[i]=0;i+=1;}
 }
 fn void save(ref mut State state,usize at,Cell value){
     let ref mut u8[] slots=unsafe {byte_slice::from_raw_parts_mut(state,state.data,storage_bytes())};
@@ -114,7 +126,7 @@ fn void save(ref mut State state,usize at,Cell value){
 }
 fn Result<usize,errors::Error> publish(ref mut State state,usize at,views::Span span,usize offset){
     if(!enabled(state) || span.start>state.length || span.length>state.length-span.start){return .err(invalid(offset));}
-    if(read(state,at,offset).is_ok){return .err(invalid(offset));}
+    if(occupied(state,at)){return .err(invalid(offset));}
     save(state,at,Cell{.start=span.start,.length=span.length,.active=true});return .ok(0);
 }
 pub fn Result<usize,errors::Error> put(ref mut State state,usize frame,usize site,views::Span span,usize offset){
@@ -128,9 +140,9 @@ pub fn Result<usize,errors::Error> put_grant(ref mut State state,usize frame,usi
 pub fn Result<usize,errors::Error> close(ref mut State state,usize frame,usize site,usize offset){
     let usize at=index(frame,site,false,offset)?;
     if(!enabled(state)){return .err(invalid(offset));}
-    if(!read(state,at,offset).is_ok){return .err(invalid(offset));}
+    if(!occupied(state,at)){return .err(invalid(offset));}
     assert(state.live_sites!=0);
-    save(state,at,Cell{.start=0,.length=0,.active=false});state.live_sites-=1;
+    zero_cells(state,at,1);state.live_sites-=1;
     return .ok(0);
 }
 fn bool occupied(ref State state,usize at){
@@ -140,13 +152,19 @@ fn bool occupied(ref State state,usize at){
 pub fn Result<usize,errors::Error> clear_frame(ref mut State state,usize frame,usize offset){
     let usize base=index(frame,0,false,offset)?;
     if(!enabled(state)){return .ok(0);}
-    var usize i=0;while(i<16){
-        if(occupied(state,base+i)){assert(state.live_sites!=0);state.live_sites-=1;}
-        save(state,base+i,Cell{.start=0,.length=0,.active=false});i+=1;
+    var usize live=0;
+    var usize i=0;
+    while(i<16){
+        if(occupied(state,base+i)){live+=1;}
+        i+=1;
     }
-    i=0;while(i<8){
-        save(state,512+frame*8+i,Cell{.start=0,.length=0,.active=false});i+=1;
-    }return .ok(0);
+    assert(state.live_sites>=live);
+    state.live_sites-=live;
+    // Every inactive site is already zero. Formal grants are independent
+    // of live_sites and must be cleared even on a grant-only frame.
+    if(live!=0){zero_cells(state,base,16);}
+    zero_cells(state,512+frame*8,8);
+    return .ok(0);
 }
 // Reject forged overflowing absolute intervals without computing their ends.
 fn bool valid(ref views::Span span){return span.length<=18446744073709551615-span.start;}

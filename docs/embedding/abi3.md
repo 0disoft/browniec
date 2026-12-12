@@ -1,4 +1,4 @@
-# Brownie C 1.15.0 on Linux AMD64
+# Brownie C 1.16.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -673,3 +673,30 @@ used 1,000 rows, two timed pairs per process and six processes per version
 in ABBA order. Median paired 1.15/1.14 time ratios were 0.941 for single
 and 0.940 for bulk. Host variation was large. These observations do not
 establish a sustained speedup.
+
+## Input metadata in 1.16
+
+The byte VM now writes bounded start and length fields directly into its
+existing [input metadata](../engineering/input-reference-views.md#bounded-metadata-writes-in-sdk-116).
+Closing a site and clearing a frame zero contiguous cell ranges. Frame
+cleanup preserves the live count of other frames and clears arguments even
+when no ordinary sites are active. No extra bitmap or heap storage is needed.
+The public ABI, program digests, input ceiling and Fuel prices are unchanged.
+
+Ubuntu AMD64 verification used Fairy C 1.14.1 and the optimized library
+`d47b673ca11203ebd8b8ee69f48257d4b65505ff3072a2eda120931f7701a690`.
+Against 1.15, all 1,560 byte events and 504 scalar comparisons matched.
+The input view tests exercised all 256 low-byte values, 1 MiB endpoints,
+grant-only frames, repeated cleanup and descriptor accounting.
+
+After the builds finished, the bundled C driver ran 1,000 valid rows on
+CPU 2 with a 512-row chunk, one warm-up pair and two timed pairs per
+process. Versions alternated in ABBA order five times. For each process
+we took the median per mode, paired adjacent versions and took the median
+of their 1.16/1.15 time ratios. Individual calls used 0.713 times the
+previous elapsed time and one-worker bulk used 0.705 times. Both modes
+improved in all ten comparisons. This measures one packet workload.
+
+In a separate run of the unpacked 1.16 SDK with 10,000 rows and six pairs,
+the median paired bulk/single time ratio was 1.130. The shared VM change
+does not guarantee a one-worker batching advantage.
