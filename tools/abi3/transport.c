@@ -5,7 +5,7 @@
 #include "clock.inc"
 #include "brownie_v3.h"
 typedef __typeof__(V1()) image;
-typedef __typeof__(V3((const image *)0,0,0)) state;
+typedef __typeof__(V3()) state;
 typedef __typeof__(V4((const image *)0,(state *)0,0,0,0)) event;
 _Static_assert(sizeof(((image *)0)->f_2)==64,"digest width");
 _Static_assert(sizeof(event)==32 && offsetof(event,f_3)==24,"event layout");
@@ -22,7 +22,8 @@ bc3_event bc3_build(void *storage,const uint8_t *data,size_t n,uint32_t tag,char
 }
 size_t bc3_state_size(void){return sizeof(state);}
 void bc3_begin(const void *p,void *storage,int64_t value,uint64_t fuel){
-    *(state *)storage=V3(p,value,fuel);
+    memset(storage,0,sizeof(state));
+    V6(p,storage,value,fuel);
 }
 bc3_event bc3_step(const void *p,void *storage,uint64_t fuel,uint64_t deadline,uint64_t quantum){
     return convert(V4(p,storage,fuel,deadline,quantum));

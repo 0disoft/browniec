@@ -205,11 +205,15 @@ struct State {
     i64[4096] registers; usize[32] pcs; usize[32] destinations;
     usize frame; usize pc; usize remaining;
 }
-fn State begin(ref Program program,i64 argument,usize fuel){
-    var State state=State{.registers=[0;4096],.pcs=[0;32],.destinations=[0;32],
-        .frame=0,.pc=program.body.starts[program.body.entry],.remaining=fuel};
+// Layout witness for the transport. Each invocation starts in zeroed storage.
+fn State empty_state(){
+    return State{.registers=[0;4096],.pcs=[0;32],.destinations=[0;32],
+        .frame=0,.pc=0,.remaining=0};
+}
+fn void begin(ref Program program,ref mut State state,i64 argument,usize fuel){
+    state.pc=program.body.starts[program.body.entry];
+    state.remaining=fuel;
     state.registers[program.body.register_starts[program.body.entry]]=argument;
-    return state;
 }
 
 // Yield only at a leader. The next call never charges a partial block twice.
@@ -303,7 +307,9 @@ fn i32 main(){
     unsafe{bc3_marker(2)};
     discard compile(ref mut program,source,1,1,0);
     unsafe{bc3_marker(3)};
-    var State state=begin(ref program,0,1);
+    var State state=empty_state();
+    unsafe{bc3_marker(6)};
+    begin(ref program,ref mut state,0,1);
     unsafe{bc3_marker(4)};
     discard step(ref program,ref mut state,1,0,1);
     unsafe{bc3_marker(5)};
