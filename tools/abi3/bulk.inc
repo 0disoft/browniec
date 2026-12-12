@@ -31,6 +31,33 @@ static void *run_lane(void *arg){
     return NULL;
 }
 
+/* One team per bulk call. Only the caller advances the window, after all
+   workers have finished writing their disjoint ranges. */
+typedef struct {
+    pthread_mutex_t lock;
+    pthread_cond_t work, done;
+    unsigned next, round, lanes, pending, stop;
+    lane jobs[BC3_WORKERS_MAX];
+} team;
+
+static void *worker(void *arg){
+    team *t=arg;
+    pthread_mutex_lock(&t->lock);
+    unsigned k=++t->next, seen=0;
+    for(;;){
+        while(!t->stop && seen==t->round)pthread_cond_wait(&t->work,&t->lock);
+        if(t->stop)break;
+        seen=t->round;
+        if(k>=t->lanes)continue;
+        pthread_mutex_unlock(&t->lock);
+        run_lane(&t->jobs[k]);
+        pthread_mutex_lock(&t->lock);
+        if(!--t->pending)pthread_cond_signal(&t->done);
+    }
+    pthread_mutex_unlock(&t->lock);
+    return NULL;
+}
+
 static unsigned lane_limit(unsigned requested,size_t chunk){
     cpu_set_t cpus;
     unsigned n=sched_getaffinity(0,sizeof cpus,&cpus)==0?(unsigned)CPU_COUNT(&cpus):1;
@@ -72,27 +99,43 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
     report->fast=!(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->fuel);
     uint32_t status=BC3_OK;
+    team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,
+            .done=PTHREAD_COND_INITIALIZER};
+    pthread_t threads[BC3_WORKERS_MAX];
+    unsigned launched=0;
+    while(launched+1<workers){
+        if(pthread_create(&threads[launched],attr,worker,&t)){
+            status=BC3_LIMIT;
+            break;
+        }
+        launched++;
+    }
     while(report->completed<count && !status){
         size_t first=report->completed, n=count-first;
         if(n>window)n=window;
         unsigned lanes=n<workers?(unsigned)n:workers;
-        lane jobs[BC3_WORKERS_MAX];
-        pthread_t threads[BC3_WORKERS_MAX];
-        unsigned launched=0;
+        lane *jobs=t.jobs;
         for(unsigned k=0;k<lanes;k++){
             size_t lo=n*k/lanes, hi=n*(k+1)/lanes;
             jobs[k]=(lane){.plan=s,.state=k?states+(k-1)*state:c->state,
                            .input=inputs+first+lo,.rows=rows+lo,.count=hi-lo,
                            .until=until,.fast=report->fast};
-            if(k && pthread_create(&threads[k],attr,run_lane,&jobs[k])){
-                status=BC3_LIMIT;
-                break;
-            }
-            launched++;
         }
-        if(!status)run_lane(&jobs[0]);
-        for(unsigned k=0;k<launched;k++){
-            if(k)pthread_join(threads[k],NULL);
+        if(lanes>1){
+            pthread_mutex_lock(&t.lock);
+            t.lanes=lanes;
+            t.pending=lanes-1;
+            t.round++;
+            pthread_cond_broadcast(&t.work);
+            pthread_mutex_unlock(&t.lock);
+        }
+        run_lane(&jobs[0]);
+        if(lanes>1){
+            pthread_mutex_lock(&t.lock);
+            while(t.pending)pthread_cond_wait(&t.done,&t.lock);
+            pthread_mutex_unlock(&t.lock);
+        }
+        for(unsigned k=0;k<lanes;k++){
             report->fuel_used+=jobs[k].used;
             if(jobs[k].status)status=jobs[k].status;
         }
@@ -106,6 +149,16 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         }
         pthread_mutex_unlock(&guard);
     }
+    if(launched){
+        pthread_mutex_lock(&t.lock);
+        t.stop=1;
+        pthread_cond_broadcast(&t.work);
+        pthread_mutex_unlock(&t.lock);
+        for(unsigned k=0;k<launched;k++)pthread_join(threads[k],NULL);
+    }
+    pthread_cond_destroy(&t.done);
+    pthread_cond_destroy(&t.work);
+    pthread_mutex_destroy(&t.lock);
     free(states);
     free(rows);
     return status;
