@@ -26,8 +26,10 @@ pub fn Transaction disabled(){
 // Same pinned-Windows-x64 ownership seam as host_exchange. Buffer is exactly
 // four pointer-width cells. Executed generated-C guards own this assumption.
 @link_name("fy_std_buffer_reserve_v0")
+@ffi_unchecked
 unsafe extern C fn u32 validate_buffer_raw(ptr mut void buffer,usize capacity);
 @link_name("fy_std_buffer_append_v0")
+@ffi_unchecked
 unsafe extern C fn u32 append_buffer_raw(ptr mut void buffer,ptr u8 data,usize length);
 fn bytes::Buffer replace(ref mut Transaction t,bytes::Buffer prepared){
     var bytes::Buffer incoming=prepared;var bytes::Buffer old=bytes::empty();

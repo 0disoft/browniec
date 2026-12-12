@@ -275,7 +275,7 @@ equivalent `--stdin` form for single-source byte entries. Source compilation
 and input acquisition happen in the parent. The worker closes inherited file
 descriptors apart from the result socket and enables no-new-privileges and an
 AMD64 seccomp allowlist before executing guest IR. The allowlist covers
-anonymous memory, the clock, thread identity, process exit and the result
+anonymous memory, the clock, process and thread IDs, process exit and the result
 socket. Filesystem, process creation and new network sockets are denied.
 
 The worker limits address space to 256 MiB, CPU time to two seconds before the

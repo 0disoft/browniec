@@ -16,7 +16,9 @@ import vm as vm;
 import worker_scalar_result as result;
 import std::bytes as bytes;
 
+@ffi_borrow(buffer)
 unsafe extern C fn usize bc_scalar_worker_start(ptr mut u8 buffer,usize capacity);
+@ffi_borrow(result)
 unsafe extern C fn u32 bc_scalar_worker_finish(ptr u8 result,usize length);
 
 // Private worker route. Native admission must succeed before a source byte is compiled.

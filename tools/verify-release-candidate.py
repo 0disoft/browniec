@@ -63,9 +63,12 @@ def check_candidate(directory, work, commit, *, linux_only=False):
     identities = {}
     names = {}
     for system, extension in (("windows", "zip"), ("linux", "tar.gz")):
-        identity = release_identity_from_files(read, commit, f"{system}/amd64")
-        identities[system] = identity
-        version = identity["version"]
+        if linux_only and system == "windows":
+            version = ".".join(map(str, source_version(commit)))
+        else:
+            identity = release_identity_from_files(read, commit, f"{system}/amd64")
+            identities[system] = identity
+            version = identity["version"]
         names[system] = (f"browniec-{version}-{system}-amd64-{commit[:8]}.zip",
                          f"browniec-{version}-{system}-amd64-sdk.{extension}")
     omitted = set(names.pop("windows")) if linux_only else set()

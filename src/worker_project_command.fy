@@ -25,11 +25,14 @@ import worker_scalar_result as scalar;
 import std::bytes as bytes;
 
 unsafe extern C fn usize bc_project_worker_begin();
+@ffi_borrow(buffer)
 unsafe extern C fn u32 bc_project_worker_read(ptr mut u8 buffer,usize length);
 unsafe extern C fn void bc_project_worker_compile_begin();
 unsafe extern C fn void bc_project_worker_compile_end();
+@ffi_borrow(request) @ffi_borrow(reply) @ffi_borrow(reply_length)
 unsafe extern C fn u32 bc_project_worker_host(ptr u8 request,usize request_length,
     ptr mut u8 reply,usize capacity,ptr mut usize reply_length,usize deadline);
+@ffi_borrow(result)
 unsafe extern C fn u32 bc_scalar_worker_finish(ptr u8 result,usize length);
 
 pub fn i32 execute(){

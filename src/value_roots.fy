@@ -201,6 +201,7 @@ pub fn Result<owners::Owner,Error> describe(ref State s,ref vec::Vec<bytes::Buff
 // The publication copy overlaps the live guest root. Admit both owners and
 // prepay the entire copy before allocating an independent destination.
 @link_name("fy_std_buffer_initialize_v0")
+@ffi_unchecked
 unsafe extern C fn u32 initialize_return_raw(usize capacity,ptr mut void output);
 
 pub fn Result<usize,Error> begin_return(ref State s,ref vec::Vec<bytes::Buffer> roots,

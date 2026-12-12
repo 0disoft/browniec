@@ -1,6 +1,8 @@
-- Latest runtime checkpoint (2026-12-12): [Ordered scalar batches on Ubuntu](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
-  covers per-row limits, the optional i32 and i64 batch API, fallback execution
-  and two paired v0.72.0, v0.73.0 and Lua measurements.
+- Latest toolchain checkpoint (2026-12-12): [Fairy C v1.9.1 on Linux AMD64](docs/engineering/toolchain-setup.md#linux-amd64)
+  uses language 21 and SDK 2.0.0. Refresh source inputs with `fairyc lock`
+  and the native release profile with `python3 -B tools/linux_native_lock.py`.
+  Keep the [v0.73 runtime comparison](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
+  scoped to its original compiler.
 
 # Brownie C agent guidance
 

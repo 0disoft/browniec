@@ -3,7 +3,6 @@
 import hashlib
 import json
 from importlib import import_module
-import json
 from pathlib import Path
 import re
 import shutil
@@ -32,14 +31,19 @@ def runtime_chunk(path, source):
 
 
 def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
-    subprocess.run([compiler, 'check'], cwd=project, check=True)
-    # A fresh Engine workspace otherwise selects the compiler's default SDK.
-    # The ABI registry has no standard-library dependency.
     if target == LINUX_TARGET:
+        subprocess.run([compiler, 'lock'], cwd=project, check=True)
         lock = json.loads((project / 'fairy.lock').read_bytes())
-        sdk = json.loads((ROOT / 'toolchain.json').read_bytes())['sdk']
-        if any(p['role'] == 'standard-library' and p['version'] != sdk['version'] for p in lock['packages']):
-            subprocess.run([compiler, 'experimental', 'sdk-pin', sdk['version']], cwd=project, check=True)
+        pin = json.loads((ROOT / 'toolchain.json').read_bytes())
+        std = [p for p in lock['packages'] if p['role'] == 'standard-library']
+        expected = 1 if project.name == 'engine' else 0
+        if len(std) != expected or lock['language'] != pin['language'] or any(
+                p['sdkIdentity'] != pin['sdk']['identity'] or p['runtimeAbi'] != pin['runtimeAbi']
+                or p['version'] != pin['sdk']['version'] or p['sourceDigest'] != pin['sdk']['sourceDigest']
+                for p in std):
+            raise RuntimeError('Generated workspace differs from the Linux language or SDK pin')
+    else:
+        subprocess.run([compiler, 'check'], cwd=project, check=True)
     with destination.open('wb') as stream:
         subprocess.run([compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked'],
                        cwd=project, stdout=stream, check=True)
@@ -86,7 +90,11 @@ def prepare_registry(compiler: Path, out: Path, target: str) -> None:
     registry = out / 'registry'
     (registry / 'src').mkdir(parents=True)
     registry_tool = import_module('build-abi-registry')
-    write(registry / 'fairy.toml', registry_tool.MANIFEST)
+    manifest = registry_tool.MANIFEST
+    if target == LINUX_TARGET:
+        language = json.loads((ROOT / 'toolchain.json').read_bytes())['language']
+        manifest = manifest.replace('fairyc-language/20', language)
+    write(registry / 'fairy.toml', manifest)
     shutil.copyfile(ROOT / 'src/abi_handles.fy', registry / 'src/abi_handles.fy')
     shutil.copyfile(ROOT / 'tools/abi-registry/main.fy', registry / 'src/main.fy')
     generated = out / 'abi_registry_generated.c'

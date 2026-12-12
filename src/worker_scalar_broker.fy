@@ -9,6 +9,7 @@ import worker_scalar_result as result;
 import std::bytes as bytes;
 import std::process as process;
 
+@ffi_borrow(profile) @ffi_borrow(source) @ffi_borrow(reply) @ffi_borrow(reply_length)
 unsafe extern C fn u32 bc_scalar_broker_invoke(ptr u8 profile,usize profile_length,
     ptr u8 source,usize source_length,u32 operation,usize fuel,i64 argument,ptr mut u8 reply,ptr mut usize reply_length);
 

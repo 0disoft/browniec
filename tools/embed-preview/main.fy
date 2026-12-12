@@ -28,8 +28,11 @@ import std::bytes as bytes;
 
 unsafe extern C fn void bc_embed_host_binding(u32 id);
 unsafe extern C fn void bc_embed_binding(u32 id);
+@ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc_embed_witness_source();
+@ffi_borrow(rows) @ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc_embed_source_data(ptr void rows,usize row,u32 module_name);
+@ffi_borrow(rows)
 unsafe extern C fn usize bc_embed_source_size(ptr void rows,usize row,u32 module_name);
 
 fn engine::Error failed(u32 status){

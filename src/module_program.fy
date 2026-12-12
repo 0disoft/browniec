@@ -76,7 +76,8 @@ pub fn Result<Program,diagnostics::Error> compile_prepared_until(ref entries::En
     if(references){return finish_references(selected,ref builder,ref code,image_limit,plan,deadline);}
     return finish_legacy(selected,ref code.body,plan,deadline);
 }
-@link_name("bc_runtime_engine_reserve_compile_candidate") unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage,usize entry,u32 references,ptr mut usize cleared);
+@link_name("bc_runtime_engine_reserve_compile_candidate") @ffi_borrow(storage) @ffi_borrow(cleared)
+unsafe extern C fn u32 reserve_candidate_raw(ptr mut void storage,usize entry,u32 references,ptr mut usize cleared);
 fn void seed_lowered(ref mut candidate::Program code,ref mut images::Builder literals,
     ref mut signature_scan::State signatures,ref mut compiler::BodyProgress progress,
     ref mut lexer::State token,ref mut locals::Table names,ref mut loops::State flow,ref mut body_work::State cursor,
@@ -98,12 +99,16 @@ pub fn bool advance_lowered_storage(ref mut vec::Vec<Lowered> storage,usize entr
 pub fn bool signatures_done(ref Lowered lowered){return lowered.signatures.done;}
 pub fn ref candidate::Program lowered_code(ref Lowered lowered){return ref lowered.code;}
 @link_name("bc_runtime_engine_begin_input_retention")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 begin_input_retention_raw(ptr mut void candidate);
 @link_name("bc_runtime_engine_copy_input_retention")
+@ffi_borrow(candidate) @ffi_borrow(snapshot) @ffi_borrow(copied)
 unsafe extern C fn u32 copy_input_retention_raw(ptr mut void candidate,ptr void snapshot,ptr mut usize copied);
 @link_name("bc_runtime_engine_seal_input_retention")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 seal_input_retention_raw(ptr mut void candidate,usize copied);
 @link_name("bc_runtime_engine_take_input_retention")
+@ffi_borrow(candidate) @ffi_borrow(outgoing)
 unsafe extern C fn void take_input_retention_raw(ptr mut void candidate,ptr mut void outgoing);
 pub fn u32 begin_input_retention(ref mut Lowered lowered){
     return unsafe{begin_input_retention_raw(lowered as ptr mut void)};
@@ -125,6 +130,7 @@ pub fn u8[16] output_static_kinds(ref Lowered lowered){
     return canonical.sites.result.kinds;
 }
 @link_name("bc_runtime_engine_compile_proof_storage")
+@ffi_borrow(candidate)
 unsafe extern C fn usize proof_storage_raw(ptr void candidate);
 pub fn usize proof_storage_bytes(ref Lowered lowered){return unsafe{proof_storage_raw(lowered as ptr void)};}
 pub fn Result<usize,diagnostics::Error> proof_payload(ref Lowered lowered){
@@ -137,6 +143,7 @@ pub fn usize proof_image_limit(ref Lowered lowered,usize limit){
     return if(lowered.references){limit}else{images::metadata_charge()};
 }
 @link_name("bc_runtime_engine_begin_compile_proof")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,u32 input);
 fn void seed_proof(ref mut proof_work::State proof,bool input,bool references){
     proof_work::seed_plain(proof,input,references);
@@ -147,8 +154,10 @@ pub fn Result<usize,diagnostics::Error> begin_proof(ref mut Lowered lowered,bool
     return if(status==0){.ok(0)}else{.err(diagnostics::absent(errors::make(15,0)))};
 }
 @link_name("bc_runtime_engine_compile_image_storage")
+@ffi_borrow(candidate)
 unsafe extern C fn usize image_storage_raw(ptr void candidate);
 @link_name("bc_runtime_engine_step_compile_freeze")
+@ffi_borrow(candidate) @ffi_borrow(work) @ffi_borrow(fuel) @ffi_borrow(failure)
 unsafe extern C fn u32 step_freeze_raw(ptr mut void candidate,ptr mut void work,usize image_limit,
     usize deadline,ptr mut usize fuel,ptr mut void failure);
 pub fn usize image_storage_bytes(ref Lowered lowered){return unsafe{image_storage_raw(lowered as ptr void)};}
@@ -166,6 +175,7 @@ fn u32 advance_freeze_inner(ref images::Builder builder,ref mut vec::Vec<images:
     };
 }
 @link_name("bc_runtime_engine_advance_compile_proof")
+@ffi_borrow(candidate) @ffi_borrow(selected) @ffi_borrow(meter) @ffi_borrow(failure)
 unsafe extern C fn u32 advance_proof_raw(ptr mut void candidate,ptr void selected,ptr mut void meter,ptr mut void failure);
 fn u32 advance_proof_inner(ref candidate::Program code,ref vec::Vec<images::Image> storage,
     ref mut proof_work::State proof,ref modules::Index index,ref mut budget::State meter,ref mut diagnostics::Error failure){
@@ -180,12 +190,16 @@ pub fn Result<bool,diagnostics::Error> advance_proof(ref modules::Index index,re
     return if(status<=1){.ok(status==1)}else{.err(failure)};
 }
 @link_name("bc_runtime_engine_begin_ordinary_retention")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 begin_ordinary_retention_raw(ptr mut void candidate);
 @link_name("bc_runtime_engine_copy_ordinary_retention")
+@ffi_borrow(candidate) @ffi_borrow(snapshot) @ffi_borrow(copied)
 unsafe extern C fn u32 copy_ordinary_retention_raw(ptr mut void candidate,ptr void snapshot,ptr mut usize copied);
 @link_name("bc_runtime_engine_seal_ordinary_retention")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 seal_ordinary_retention_raw(ptr mut void candidate,usize copied);
 @link_name("bc_runtime_engine_take_ordinary_retention")
+@ffi_borrow(candidate) @ffi_borrow(outgoing)
 unsafe extern C fn void take_ordinary_retention_raw(ptr mut void candidate,ptr mut void outgoing);
 fn u32 begin_retention_inner(ref proof_work::State proof,ref mut vec::Vec<Program> outgoing){
     if(!proof.done || proof.input || proof.output ||

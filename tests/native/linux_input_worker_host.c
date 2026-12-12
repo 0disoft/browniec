@@ -26,6 +26,8 @@ static void isolated_exchange(bool denied) {
     size_t length = SIZE_MAX;
     uint32_t state = bc_linux_input_worker_begin(&result, 1, &length, 1);
     if (state == WORKER_CHILD) {
+        /* A first Engine bind reads both identifiers after isolation. */
+        assert(getpid() == gettid());
         if (denied) (void)open("/dev/null", O_RDONLY);
         /* The worker must be able to make its first guest heap allocation. */
         uint8_t *volatile data = malloc(64);

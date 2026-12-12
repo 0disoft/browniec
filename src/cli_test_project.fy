@@ -36,7 +36,9 @@ import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
+@ffi_borrow(data) @ffi_borrow(reply)
 unsafe extern C fn usize bc_project_batch_input(ptr u8 data,usize length,ptr mut u8 reply,usize capacity);
+@ffi_borrow(request) @ffi_borrow(configuration) @ffi_borrow(bounds) @ffi_borrow(state) @ffi_borrow(active) @ffi_borrow(cases) @ffi_borrow(run) @ffi_borrow(binding) @ffi_borrow(fallback) @ffi_borrow(snapshot) @ffi_borrow(data) @ffi_borrow(result) @ffi_borrow(written) @ffi_borrow(starts)
 unsafe extern C fn u32 bc_project_batch_invoke(ptr u8 request,usize length,ptr u8 configuration,
     ptr u8 bounds,usize bound_count,u32 output,usize output_limit,usize rows,ptr mut void state,
     ptr mut void active,ptr void cases,ptr void run,ptr void binding,ptr void fallback,ptr void snapshot,

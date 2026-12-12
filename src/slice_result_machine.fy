@@ -141,7 +141,8 @@ fn Result<Machine,errors::Error> open_selected(ref ir::Program body,ref static_i
     let u32 initialized_core=unsafe{initialize_raw(ref mut machine as ptr mut void,ref state as ptr void,if(has_calls){1}else{0})};
     assert(initialized_core==0);return .ok(machine);
 }
-@link_name("bc_runtime_pending_initialize") unsafe extern C fn u32 initialize_raw(ptr mut void owner,ptr void state,u32 has_calls);
+@link_name("bc_runtime_pending_initialize") @ffi_borrow(owner) @ffi_borrow(state)
+unsafe extern C fn u32 initialize_raw(ptr mut void owner,ptr void state,u32 has_calls);
 @link_name("bc_runtime_pending_core_stride") unsafe extern C fn usize native_size_raw();
 fn usize native_size(){return unsafe{native_size_raw()};}
 @link_name("bc_runtime_pending_copy_plan_stride") unsafe extern C fn usize copy_plan_stride_raw();

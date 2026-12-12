@@ -30,8 +30,10 @@ import std::vec as vec;
 // Owning VM continuation prerequisite. The caller pins this exact immutable
 // Program and Snapshot until the machine is terminal/dropped. This low-level
 // trusted interface is not yet the Instance ID/owner-thread step API.
-@link_name("bc_runtime_pending_advance") unsafe extern C fn u32 pending_advance_raw(ptr mut void owner,ptr void program,ptr void input,u32 operation,usize quantum,u32 has_calls);
-@link_name("bc_runtime_pending_maintenance") unsafe extern C fn u32 pending_maintenance_raw(ptr mut void owner,u32 operation,ptr mut void outgoing);
+@link_name("bc_runtime_pending_advance") @ffi_borrow(owner) @ffi_borrow(program) @ffi_borrow(input)
+unsafe extern C fn u32 pending_advance_raw(ptr mut void owner,ptr void program,ptr void input,u32 operation,usize quantum,u32 has_calls);
+@link_name("bc_runtime_pending_maintenance") @ffi_borrow(owner) @ffi_borrow(outgoing)
+unsafe extern C fn u32 pending_maintenance_raw(ptr mut void owner,u32 operation,ptr mut void outgoing);
 @link_name("bc_runtime_pending_core_stride") unsafe extern C fn usize pending_core_stride_raw();
 pub fn usize pending_core_stride(){return unsafe{pending_core_stride_raw()};}
 @link_name("bc_runtime_pending_machine_stride") unsafe extern C fn usize pending_machine_stride_raw();

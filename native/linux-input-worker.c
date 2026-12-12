@@ -107,6 +107,8 @@ static bool isolate_worker(rlim_t memory, bool brokered) {
         ALLOW_SYSCALL(munmap),
         ALLOW_SYSCALL(madvise),
         ALLOW_SYSCALL(clock_gettime),
+        /* The ABI guard records the child process on first Engine bind. */
+        ALLOW_SYSCALL(getpid),
         ALLOW_SYSCALL(gettid),
         ALLOW_SYSCALL(rt_sigreturn),
         ALLOW_SYSCALL(exit),

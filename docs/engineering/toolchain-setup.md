@@ -1,20 +1,85 @@
 # Toolchain Setup
 
+## Linux AMD64
+
+The current source uses the [Fairy C v1.9.1 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.9.1),
+revision `b804227a5e2bb0347fb5d466c9bf6af311cf6926`. The Linux compiler and
+bootstrap recipe in `toolchain.json` override the historical Windows defaults.
+The release bundles standard library 2.0.0 for language 21 and runtime ABI 0.
+The archive is unsigned. Setup checks archive and executable SHA-256 values
+against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
+
+[Language 21](https://github.com/0disoft/fairyc/blob/v1.9.1/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+requires explicit pointer contracts. File and directory handles pass directly
+into resources whose cleanup consumes non-null handles. The std::bytes
+initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
+contracts for identical link names. The native layout checks still apply.
+
+Fresh SDK workspaces generate their own source lock with `fairyc lock` before
+locked C emission. The Linux SDK checks the Engine SDK identity and all five
+runtime source digests against the pinned compiler revision. The registry
+transport remains byte-identical. Source locks use `fairyc.lock/v2`. Stable
+locked CLI builds additionally verify GCC, native inputs and link dependencies
+against a profile-specific native digest. The compiler's native lock command
+builds both build and run variants. On a cold cache, if partition compilation
+reaches the command's time limit, rerun the same lock command to reuse
+completed partitions. Keep the resulting native checks enabled for builds.
+
+### Ubuntu migration evidence (2026-12-12)
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, default stacks. The official release
+archive matched SHA-256
+`6143c25c407098fa78bececda308a9aa0e6064b858e6f9ac3820b6e7f04e3584`.
+Every included checksum passed. The installed compiler matched
+`d12d432cec6eaea0fdf58a2c53085ea66653fd86e9acca28e604348abee05487`.
+With Go 1.27.1 on PATH, `python3 -B tools/verify-toolchain.py` passed
+17 cases including a byte-identical source rebuild. The six release notice
+tests passed. A small temporary project exercised the packaging helper's
+native lock and locked release build. No Brownie archive was produced.
+
+The migration plan identified 124 raw-pointer declarations in the CLI
+sources. The final locked check passed with 430 source files and 7,120 MIR
+functions. The SDK uses the same language and standard library in its own
+workspace. The final development SDK passed the Linux host suite and all
+1,512 prepared vector rows matched the v0.73.0 baseline. The final library
+SHA-256 was `f3061e6b9f4779d433913407dc32c99b978fdf6e04bbf57adcc89eeebedb36d6`.
+An optimized SDK passed before the final route and path retention annotations.
+Only the development SDK was rebuilt after that change. Windows, the full
+regression suite and release packaging were outside this check.
+
+The first isolated project report returned `unavailable`. A syscall trace
+showed `SIGSYS` at `getpid` in `bc_abi_guard_enter` during the first Engine
+bind. The Linux worker now permits reading its own process ID alongside its
+thread ID. The GCC -O2 native worker fixture checked both calls after
+isolation and continued to reject opening `/dev/null`.
+
+The final locked release CLI reported Brownie C 0.73.0 and returned 77 for
+`examples/answer.brc`. Its SHA-256 was
+`1d96321709ed94816046165e1c0df0f365f617fc7fddbac4c5fe486e65ab3510`.
+The following focused checks passed, including isolated batch reports,
+worker reuse, cancellation, deadline cleanup and file denial.
+
+```sh
+python3 -B tools/linux_native_lock.py
+build/toolchain/fairyc build --release --locked --compile-timeout-seconds 300
+gcc -std=c11 -Wall -Wextra -Werror -I. -O2 tests/native/linux_input_worker_host.c -o build/linux-worker-gate
+build/linux-worker-gate
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+python3 -B tools/verify-buffer-output.py build/browniec
+python3 -B tools/verify-test-project-report.py build/browniec --batch-metrics
+python3 -B tools/build-linux-c-sdk.py --profile development
+```
+
+The CLI contract functions `check_common_isolation`, `check_isolated_replay`
+and `check_isolated_test_project` also passed with a temporary fixture root.
+These results do not establish Windows isolation or full broker ordering coverage.
+
 ## Windows release build
 
-Brownie uses the [Fairy C v0.57.0 Linux AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v0.57.0)
-and the [v0.39.0 Windows AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v0.39.0).
-The Linux compiler and bootstrap recipe override the Windows defaults in
-`toolchain.json`. Use the platform entry when reading build identities.
-
-Both targets use the locked standard library `0.9.0` with language revision
-20 and runtime ABI 0. The Linux compiler bundles `1.0.0` by default and
-supports the existing lock. Use `--locked` for normal builds. When changing
-production sources on Linux, refresh the lock with `fairyc check`, then
-run `fairyc experimental sdk-pin 0.9.0` and `fairyc check --locked`.
-The Linux C SDK builder restores the same pin in its fresh Engine workspace.
-Its runtime input hashes are shared with the Windows contract and verified
-against the selected Linux compiler revision before native compilation.
+The Windows v0.39.0 pin and the following historical records apply to the
+language 20 source before this migration. The v1.9.1 release supplies a
+Linux AMD64 archive only. The old Windows compiler cannot consume the new
+manifest and lock. Windows needs a compatible compiler before rebuilding.
 
 ### Private Windows application bindings
 
@@ -59,7 +124,7 @@ If recording a successful installation fails, setup restores the previous
 compiler or removes the candidate from a first install. If restoration fails,
 the error reports where setup kept the previous compiler for recovery.
 
-### Ubuntu compiler upgrade (2026-12-12)
+### Earlier Ubuntu v0.57.0 upgrade (2026-12-12)
 
 On Ubuntu 26.04.1 AMD64 the official compiler SHA-256 was
 `a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4`.

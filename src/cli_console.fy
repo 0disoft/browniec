@@ -15,14 +15,20 @@ import std::num as num;
 import std::process as process;
 import std::text as utf8;
 
+@ffi_borrow(data) @ffi_borrow(length)
 unsafe extern C fn u32 bc_cli_console_read(ptr mut u8 data,usize capacity,ptr mut usize length,usize deadline);
+@ffi_borrow(data)
 unsafe extern C fn u32 bc_cli_console_write(ptr u8 data,usize length,usize deadline);
 unsafe extern C fn u32 bc_cli_cancel_requested();
 unsafe extern C fn usize bc_cli_scenario_limit();
+@ffi_borrow(input) @ffi_borrow(expected)
 unsafe extern C fn u32 bc_cli_scenario_begin(ptr u8 input,usize input_size,ptr u8 expected,usize expected_size);
 unsafe extern C fn u32 bc_cli_scenario_active();
+@ffi_borrow(data) @ffi_borrow(length)
 unsafe extern C fn u32 bc_cli_scenario_read(ptr mut u8 data,usize capacity,ptr mut usize length);
+@ffi_borrow(data)
 unsafe extern C fn u32 bc_cli_scenario_write(ptr u8 data,usize length);
+@ffi_borrow(offset)
 unsafe extern C fn u32 bc_cli_scenario_end(ptr mut usize offset);
 
 // Both console transports use the same imports and grants.

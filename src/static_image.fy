@@ -142,6 +142,7 @@ pub fn FreezeWork freeze_work(){return FreezeWork{.phase=0,.literal=0,.cursor=0}
 pub fn bool freeze_allocates(ref FreezeWork work){return work.phase==3;}
 pub fn bool freeze_done(ref FreezeWork work){return work.phase==5;}
 @link_name("bc_runtime_engine_append_freeze")
+@ffi_borrow(image) @ffi_borrow(data)
 unsafe extern C fn u32 append_freeze_raw(ptr mut void image,ptr u8 data,usize length);
 pub fn Result<bool,errors::Error> advance_freeze(ref Builder b,ref mut vec::Vec<Image> storage,
     ref mut FreezeWork work,usize program_limit,usize deadline,ref mut usize fuel){

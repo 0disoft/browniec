@@ -9,7 +9,9 @@ import value_program as tagged_program;
 import worker_scalar_result as result;
 import std::bytes as bytes;
 
+@ffi_borrow(result) @ffi_borrow(length)
 unsafe extern C fn u32 bc_linux_input_worker_begin(ptr mut u8 result,usize capacity,ptr mut usize length,u32 isolated);
+@ffi_borrow(data)
 unsafe extern C fn u32 bc_linux_input_worker_finish(ptr u8 data,usize length);
 unsafe extern C fn u32 bc_cli_cancel_requested();
 

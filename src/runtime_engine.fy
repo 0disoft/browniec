@@ -125,54 +125,89 @@ pub resource Engine {
     vec::Vec<input_entries::InputEntry> compile_input_entry;
     vec::Vec<output_programs::Program> compile_output; cleanup { }
 }
-@link_name("bc_runtime_engine_input_preflight") unsafe extern C fn u32 input_preflight_raw(ptr mut void owner,usize program,usize budget,ptr void input,u32 output,usize limit,u32 allowed);
-@link_name("bc_runtime_engine_compile_preflight") unsafe extern C fn u32 compile_preflight_raw(ptr mut void owner,u32 mode,ptr void selected);
-@link_name("bc_runtime_engine_compile_fact") unsafe extern C fn usize compile_fact_raw(ptr void source,u32 kind,u32 fact);
+@link_name("bc_runtime_engine_input_preflight") @ffi_borrow(owner) @ffi_borrow(input)
+unsafe extern C fn u32 input_preflight_raw(ptr mut void owner,usize program,usize budget,ptr void input,u32 output,usize limit,u32 allowed);
+@link_name("bc_runtime_engine_compile_preflight") @ffi_borrow(owner) @ffi_borrow(selected)
+unsafe extern C fn u32 compile_preflight_raw(ptr mut void owner,u32 mode,ptr void selected);
+@link_name("bc_runtime_engine_compile_fact") @ffi_borrow(source)
+unsafe extern C fn usize compile_fact_raw(ptr void source,u32 kind,u32 fact);
 @link_name("bc_runtime_engine_policy_slot_bytes") unsafe extern C fn usize policy_slot_bytes_raw();
-@link_name("bc_runtime_engine_prepare_host") unsafe extern C fn u32 prepare_host_raw(ptr mut void owner,usize program,ptr void run,ptr u8 input,usize length,usize selected);
+@link_name("bc_runtime_engine_prepare_host") @ffi_borrow(owner) @ffi_borrow(run) @ffi_borrow(input)
+unsafe extern C fn u32 prepare_host_raw(ptr mut void owner,usize program,ptr void run,ptr u8 input,usize length,usize selected);
 @link_name("bc_runtime_engine_prepare_policy_value")
+@ffi_borrow(owner) @ffi_borrow(run) @ffi_borrow(input)
 unsafe extern C fn u32 prepare_policy_value_raw(ptr mut void owner,usize program,ptr void run,ptr u8 input,usize length,usize selected);
-@link_name("bc_runtime_engine_reply_host") unsafe extern C fn u32 reply_host_raw(ptr mut void owner,usize instance,usize run,usize request,u8 kind,ptr u8 data,usize length,usize total,usize offset);
-@link_name("bc_runtime_engine_drive_host") unsafe extern C fn u32 drive_host_raw(ptr mut void owner,u32 mode,usize argument,usize run,usize request,u8 kind,ptr u8 data,usize length,ptr mut void transition,usize offset);
-@link_name("bc_runtime_engine_seal_host") unsafe extern C fn u32 seal_host_raw(ptr mut void owner);
+@link_name("bc_runtime_engine_reply_host") @ffi_borrow(owner) @ffi_borrow(data)
+unsafe extern C fn u32 reply_host_raw(ptr mut void owner,usize instance,usize run,usize request,u8 kind,ptr u8 data,usize length,usize total,usize offset);
+@link_name("bc_runtime_engine_drive_host") @ffi_borrow(owner) @ffi_borrow(data) @ffi_borrow(transition)
+unsafe extern C fn u32 drive_host_raw(ptr mut void owner,u32 mode,usize argument,usize run,usize request,u8 kind,ptr u8 data,usize length,ptr mut void transition,usize offset);
+@link_name("bc_runtime_engine_seal_host") @ffi_borrow(owner)
+unsafe extern C fn u32 seal_host_raw(ptr mut void owner);
 @link_name("bc_runtime_engine_retain_values")
+@ffi_borrow(owner) @ffi_borrow(incoming) @ffi_borrow(empty) @ffi_borrow(host_empty) @ffi_borrow(binding)
 unsafe extern C fn u32 retain_values_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,ptr void host_empty,usize deadline,ptr void binding);
-@link_name("bc_runtime_engine_retain_host") unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline,ptr void values_empty);
+@link_name("bc_runtime_engine_retain_host") @ffi_borrow(owner) @ffi_borrow(incoming) @ffi_borrow(empty) @ffi_borrow(values_empty)
+unsafe extern C fn u32 retain_host_raw(ptr mut void owner,ptr mut void incoming,ptr void empty,usize deadline,ptr void values_empty);
 @link_name("bc_runtime_engine_program_layout") unsafe extern C fn usize program_width_raw(u32 kind);
-@link_name("bc_runtime_engine_bind") unsafe extern C fn u32 bind_raw(ptr mut void owner);
-@link_name("bc_runtime_engine_compile") unsafe extern C fn u32 compile_raw(ptr mut void owner,ptr mut void incoming,usize limit,usize deadline);
-@link_name("bc_runtime_engine_step_compile") unsafe extern C fn u32 step_compile_raw(ptr mut void owner,usize id);
-@link_name("bc_runtime_engine_begin_compile") unsafe extern C fn u32 begin_compile_raw(ptr mut void owner,ptr mut void incoming,usize image_limit,usize deadline,u32 output);
+@link_name("bc_runtime_engine_bind") @ffi_borrow(owner)
+unsafe extern C fn u32 bind_raw(ptr mut void owner);
+@link_name("bc_runtime_engine_compile") @ffi_borrow(owner) @ffi_borrow(incoming)
+unsafe extern C fn u32 compile_raw(ptr mut void owner,ptr mut void incoming,usize limit,usize deadline);
+@link_name("bc_runtime_engine_step_compile") @ffi_borrow(owner)
+unsafe extern C fn u32 step_compile_raw(ptr mut void owner,usize id);
+@link_name("bc_runtime_engine_begin_compile") @ffi_borrow(owner) @ffi_borrow(incoming)
+unsafe extern C fn u32 begin_compile_raw(ptr mut void owner,ptr mut void incoming,usize image_limit,usize deadline,u32 output);
 @link_name("bc_runtime_engine_begin_compile_input")
+@ffi_borrow(owner) @ffi_borrow(incoming)
 unsafe extern C fn u32 begin_compile_input_raw(ptr mut void owner,ptr mut void incoming,usize image_limit,usize deadline,u32 mode);
-@link_name("bc_runtime_engine_end_compile") unsafe extern C fn u32 end_compile_raw(ptr mut void owner,usize id,u32 detach);
-@link_name("bc_runtime_engine_advance_compile_literals") unsafe extern C fn u32 advance_compile_literals_raw(ptr mut void meta,
+@link_name("bc_runtime_engine_end_compile") @ffi_borrow(owner)
+unsafe extern C fn u32 end_compile_raw(ptr mut void owner,usize id,u32 detach);
+@link_name("bc_runtime_engine_advance_compile_literals") @ffi_borrow(meta) @ffi_borrow(index) @ffi_borrow(job) @ffi_borrow(lowered) @ffi_borrow(meter)
+unsafe extern C fn u32 advance_compile_literals_raw(ptr mut void meta,
     ptr void index,ptr mut void job,ptr mut void lowered,ptr mut void meter,u32 collecting);
-@link_name("bc_runtime_engine_advance_compile_body") unsafe extern C fn u32 advance_compile_body_raw(ptr mut void meta,
+@link_name("bc_runtime_engine_advance_compile_body") @ffi_borrow(meta) @ffi_borrow(index) @ffi_borrow(job) @ffi_borrow(lowered) @ffi_borrow(meter)
+unsafe extern C fn u32 advance_compile_body_raw(ptr mut void meta,
     ptr void index,ptr mut void job,ptr mut void lowered,ptr mut void meter,usize deadline);
 @link_name("bc_runtime_engine_compile_candidate_width") unsafe extern C fn usize compile_candidate_width_raw();
-@link_name("bc_runtime_engine_dispose_compile_candidate") unsafe extern C fn void dispose_compile_candidate_raw(ptr mut void candidate);
-@link_name("bc_runtime_engine_compile_input") unsafe extern C fn u32 compile_input_raw(ptr mut void owner,ptr mut void incoming,usize limit,usize deadline);
-@link_name("bc_runtime_engine_execute_input") unsafe extern C fn u32 execute_input_raw(ptr mut void owner,usize instance,ptr void input);
-@link_name("bc_runtime_engine_instance_input") unsafe extern C fn u32 instance_input_raw(ptr mut void owner,usize program,ptr mut void input,usize budget);
-@link_name("bc_runtime_engine_call") unsafe extern C fn u32 call_raw(ptr mut void owner,u32 operation,usize id,usize argument);
+@link_name("bc_runtime_engine_dispose_compile_candidate") @ffi_borrow(candidate)
+unsafe extern C fn void dispose_compile_candidate_raw(ptr mut void candidate);
+@link_name("bc_runtime_engine_compile_input") @ffi_borrow(owner) @ffi_borrow(incoming)
+unsafe extern C fn u32 compile_input_raw(ptr mut void owner,ptr mut void incoming,usize limit,usize deadline);
+@link_name("bc_runtime_engine_execute_input") @ffi_borrow(owner) @ffi_borrow(input)
+unsafe extern C fn u32 execute_input_raw(ptr mut void owner,usize instance,ptr void input);
+@link_name("bc_runtime_engine_instance_input") @ffi_borrow(owner) @ffi_borrow(input)
+unsafe extern C fn u32 instance_input_raw(ptr mut void owner,usize program,ptr mut void input,usize budget);
+@link_name("bc_runtime_engine_call") @ffi_borrow(owner)
+unsafe extern C fn u32 call_raw(ptr mut void owner,u32 operation,usize id,usize argument);
 @link_name("bc_runtime_engine_call_until")
+@ffi_borrow(owner)
 unsafe extern C fn u32 call_until_raw(ptr mut void owner,u32 operation,usize id,usize argument,usize deadline);
 @link_name("bc_runtime_engine_prepare_value_input")
+@ffi_borrow(owner) @ffi_borrow(data)
 unsafe extern C fn u32 prepare_value_input_raw(ptr mut void owner,usize id,usize bytes,usize deadline,ptr u8 data,usize length);
-@link_name("bc_runtime_engine_compile_output") unsafe extern C fn u32 compile_output_raw(ptr mut void owner,ptr mut void incoming,usize limit,u32 mode,usize deadline);
-@link_name("bc_runtime_engine_instance_output") unsafe extern C fn u32 instance_output_raw(ptr mut void owner,usize program,ptr mut void input,usize budget,usize limit,u32 allowed,usize deadline);
-@link_name("bc_runtime_engine_output_preflight") unsafe extern C fn u32 output_preflight_raw(ptr mut void owner,usize instance);
-@link_name("bc_runtime_engine_output_fact") unsafe extern C fn usize output_fact_raw(ptr void source,u32 fact);
-@link_name("bc_runtime_engine_take_output") unsafe extern C fn u32 take_output_raw(ptr mut void owner,usize instance,ptr mut void outgoing);
+@link_name("bc_runtime_engine_compile_output") @ffi_borrow(owner) @ffi_borrow(incoming)
+unsafe extern C fn u32 compile_output_raw(ptr mut void owner,ptr mut void incoming,usize limit,u32 mode,usize deadline);
+@link_name("bc_runtime_engine_instance_output") @ffi_borrow(owner) @ffi_borrow(input)
+unsafe extern C fn u32 instance_output_raw(ptr mut void owner,usize program,ptr mut void input,usize budget,usize limit,u32 allowed,usize deadline);
+@link_name("bc_runtime_engine_output_preflight") @ffi_borrow(owner)
+unsafe extern C fn u32 output_preflight_raw(ptr mut void owner,usize instance);
+@link_name("bc_runtime_engine_output_fact") @ffi_borrow(source)
+unsafe extern C fn usize output_fact_raw(ptr void source,u32 fact);
+@link_name("bc_runtime_engine_take_output") @ffi_borrow(owner) @ffi_borrow(outgoing)
+unsafe extern C fn u32 take_output_raw(ptr mut void owner,usize instance,ptr mut void outgoing);
 @link_name("bc_runtime_engine_drive_values")
+@ffi_borrow(owner) @ffi_borrow(program) @ffi_borrow(outcome) @ffi_borrow(remaining)
 unsafe extern C fn void drive_values_raw(ptr mut void owner,ptr void program,usize quantum,usize deadline,
     ptr mut void outcome,ptr mut usize remaining);
-@link_name("bc_runtime_engine_step_output") unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
-@link_name("bc_runtime_engine_cancel_output") unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
-@link_name("bc_runtime_pending_reserve_slots") unsafe extern C fn u32 reserve_pending_slots_raw(ptr mut void owner,ptr mut void execution);
+@link_name("bc_runtime_engine_step_output") @ffi_borrow(owner) @ffi_borrow(program) @ffi_borrow(input)
+unsafe extern C fn u32 step_output_raw(ptr mut void owner,ptr void program,ptr void input,usize quantum,usize deadline);
+@link_name("bc_runtime_engine_cancel_output") @ffi_borrow(owner)
+unsafe extern C fn u32 cancel_output_raw(ptr mut void owner,usize deadline);
+@link_name("bc_runtime_pending_reserve_slots") @ffi_borrow(owner) @ffi_borrow(execution)
+unsafe extern C fn u32 reserve_pending_slots_raw(ptr mut void owner,ptr mut void execution);
 // Retention markers are used only by the dedicated native transport fixture.
-@link_name("bc_runtime_engine_control_access") unsafe extern C fn u32 control_access_raw(ptr void owner);
+@link_name("bc_runtime_engine_control_access") @ffi_borrow(owner)
+unsafe extern C fn u32 control_access_raw(ptr void owner);
 @link_name("bc_runtime_engine_binding") unsafe extern C fn void binding_raw(u32 number);
 fn diagnostics::Error absent(){return diagnostics::absent(errors::make(0,0));}
 fn Error error(u32 status){return Error{.status=status,.diagnostic=absent()};}
@@ -2754,6 +2789,7 @@ fn u32 compile_inner(ref mut Meta m,ref mut vec::Vec<Program> v,ref mut vec::Vec
     return switch(built){case .ok(code):{publish_program(m,v,code,plan.bytes,deadline)}case .err(e):{compile_error(m,e)}};
 }
 @link_name("bc_runtime_engine_exchange_compile_output")
+@ffi_borrow(staging) @ffi_borrow(outgoing)
 unsafe extern C fn void exchange_compile_output_raw(ptr mut void staging,ptr mut void outgoing);
 fn vec::Vec<output_programs::Program> take_compile_output(ref mut vec::Vec<output_programs::Program> staging){
     var vec::Vec<output_programs::Program> outgoing=vec::empty<output_programs::Program>();
@@ -3869,6 +3905,7 @@ fn void restore_output(ref mut vec::Vec<Output> v,ref mut vec::Vec<Output> scrat
 // These tables are keyed by stable handles. Move only the tail into the
 // vacancy and let the typed pop run the displaced owner's destructor.
 @link_name("bc_runtime_engine_swap_owner_tail")
+@ffi_borrow(rows)
 unsafe extern C fn u32 swap_owner_tail_raw(ptr mut void rows,u32 kind,usize index);
 
 fn void remove_output(ref mut vec::Vec<Output> v,usize id){
@@ -4358,6 +4395,7 @@ fn Event value_event(ref Program program,ref value_invocations::Outcome outcome,
 // The SDK supplies private bounded storage. No host callback or borrowed
 // Program data can escape this admission.
 @link_name("bc_runtime_engine_store_batch_event")
+@ffi_borrow(batch) @ffi_borrow(event)
 unsafe extern C fn u32 store_batch_event_raw(ptr mut void batch,usize index,ptr void event,usize fuel,usize peak);
 
 fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
@@ -4459,6 +4497,7 @@ fn u32 value_reservation_error(ref mut Meta m,errors::Error e){
     m.error=Error{.status=8,.diagnostic=diagnostics::absent(e)};return 8;
 }
 @link_name("bc_runtime_engine_reserve_invocation")
+@ffi_borrow(storage)
 unsafe extern C fn u32 reserve_invocation_raw(ptr mut void storage);
 fn Result<usize,u32> prepare_value_owner(ref mut Meta m,ref mut vec::Vec<Output> owners,
     ref value_programs::Program program,usize id,usize fuel,value_growth::Limits limits,usize array_limit,

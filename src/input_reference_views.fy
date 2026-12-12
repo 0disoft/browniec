@@ -33,8 +33,12 @@ pub fn Result<State,errors::Error> reserve_with_limit(usize length,usize limit){
     return .ok(State{.cells=cells,.data=data,.length=length,.descriptor_limit=limit,.live_sites=0});
 }
 // Public Buffer ABI, with the same first-field ownership seam as runtime_output.
-@link_name("fy_std_buffer_append_v0") unsafe extern C fn u32 append_cells_raw(ptr mut void buffer,ptr u8 data,usize length);
-@link_name("fy_std_buffer_reserve_v0") unsafe extern C fn u32 validate_cells_raw(ptr mut void buffer,usize capacity);
+@link_name("fy_std_buffer_append_v0")
+@ffi_unchecked
+unsafe extern C fn u32 append_cells_raw(ptr mut void buffer,ptr u8 data,usize length);
+@link_name("fy_std_buffer_reserve_v0")
+@ffi_unchecked
+unsafe extern C fn u32 validate_cells_raw(ptr mut void buffer,usize capacity);
 fn usize initialized_cells(ref State state){return bytes::view(ref state.cells).len;}
 fn usize reserved_cells(ref State state){return bytes::capacity(ref state.cells);}
 pub fn Result<bool,errors::Error> initialize_chunk(ref mut State state,ref mut budget::State allowance){

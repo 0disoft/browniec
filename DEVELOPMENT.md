@@ -10,49 +10,37 @@ receipts are scoped evidence, not an accumulated full-suite pass.
 
 ## Current reality
 
-The root `fairy.toml` builds `src/main.fy` into `build/browniec.exe` on Windows
-and `build/browniec` on Linux. Use MSVC and the Windows SDK on Windows AMD64,
-or a native C toolchain on Linux AMD64. The Fairy C pin and source-bootstrap
-Go version are recorded in [toolchain.json](toolchain.json). Provision the
-compiler with Python 3.10+. [Toolchain setup](docs/engineering/toolchain-setup.md)
+The root `fairy.toml` builds `src/main.fy` into `build/browniec` on Linux
+AMD64. Use GCC, the system C headers and linker, and Python 3.10+.
+The Linux pin is Fairy C v1.9.1 with language 21 and SDK 2.0.0.
+The previous Windows compiler cannot compile this source revision.
+See [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64).
 
-From the repository root, provision or reuse the pinned compiler:
-
-```text
-python3 -B tools/setup-toolchain.py
-```
-
-Use the Python 3.10+ launcher available on the host; on Windows, `py -3` can invoke
-the same script. With no arguments, setup verifies and reuses
-`build/toolchain/fairyc.exe` on Windows or `build/toolchain/fairyc` on Linux when
-its SHA-256 and compiler identity match. On first install, setup downloads the
-pinned Fairy C release and verifies its archive and executable checksums. Use
-`--from-release` to replace an older installed compiler with the pinned release.
-
-On Windows, use the Python launcher available on your host, such as
-`python -B tools/setup-toolchain.py`. Then build and run the example:
-
-```powershell
-./build/toolchain/fairyc.exe build --release --locked
-./build/browniec.exe run examples/answer.brc --json
-```
-
-On Linux AMD64:
+From a fresh checkout use `python3 -B tools/setup-toolchain.py`. To replace
+an older local compiler use `--from-release`. Setup checks the archive and
+compiler SHA-256 values against [toolchain.json](toolchain.json).
 
 ```sh
+./build/toolchain/fairyc check --locked
 ./build/toolchain/fairyc build --release --locked --compile-timeout-seconds 300
 ./build/browniec run examples/answer.brc --json
 ```
 
-The answer returns `77`. Omit `--release` for a development build.
-Linux uses Fairy C v0.57.0. After refreshing a stale lock with an unlocked
-check, run `./build/toolchain/fairyc experimental sdk-pin 0.9.0` to retain
-the standard library shared with the Windows v0.39.0 toolchain.
+The answer returns `77`. After editing production sources, run
+`./build/toolchain/fairyc lock` to refresh source and SDK identities.
+Review the changes and regenerate native profiles with
+`./build/toolchain/fairyc lock --native --release`. Use `lock --native` for
+a development build. For large release builds,
+`python3 -B tools/linux_native_lock.py` verifies the installed compiler
+and source lock before retrying partition timeouts with the same environment.
+A different GCC installation, system headers or
+workspace path can also require new native fingerprints. Review these
+inputs before regenerating the lock. An ordinary check leaves it unchanged.
 
 To import an exact executable that was verified elsewhere, supply its path:
 
 ```text
-python3 tools/setup-toolchain.py --compiler-file path/to/fairyc.exe
+python3 tools/setup-toolchain.py --compiler-file path/to/fairyc
 ```
 
 To reproduce the pinned compiler from an explicit local Fairy C checkout, use:
@@ -75,10 +63,9 @@ Afterward, only a validated candidate atomically replaces the cache. A failed fe
 build, hash, or compiler-identity check leaves a valid existing compiler intact,
 writes a failed setup receipt, and removes its own scratch directory.
 
-The Windows host installs `build/toolchain/fairyc.exe` and the Linux host
-installs `build/toolchain/fairyc`. The
-[source bootstrap recipe and hashes](docs/engineering/toolchain-setup.md#windows-release-build)
-cover native builds on both platforms.
+See the [Linux installation and build notes](docs/engineering/toolchain-setup.md#linux-amd64)
+for the current source revision. The Windows instructions below describe the
+earlier language 20 toolchain.
 
 The Windows compatibility wrapper remains available for existing automation:
 

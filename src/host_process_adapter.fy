@@ -5,13 +5,20 @@ import host_memory_adapter as adapter;
 import runtime_engine as engine;
 import std::bytes as bytes;
 
+@ffi_borrow(slot)
 unsafe extern C fn u32 bc_adapter_slot_admits(ptr mut void slot,usize request_length,usize reply_limit);
+@ffi_borrow(slot) @ffi_borrow(owner) @ffi_borrow(Result)
 unsafe extern C fn ptr mut void bc_adapter_slot_process(ptr mut void slot,ptr void owner,usize generation);
+@ffi_borrow(slot) @ffi_retain(owner) @ffi_borrow(path) @ffi_borrow(header) @ffi_borrow(body)
 unsafe extern C fn usize bc_adapter_slot_start(ptr mut void slot,ptr void owner,ptr u8 path,
     usize path_length,ptr u8 header,ptr u8 body,usize body_length,usize reply_limit,usize deadline);
+@ffi_borrow(process)
 unsafe extern C fn u32 bc_adapter_process_step(ptr mut void process);
+@ffi_borrow(process) @ffi_borrow(length) @ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc_adapter_process_frame(ptr mut void process,ptr mut usize length);
+@ffi_borrow(process)
 unsafe extern C fn i32 bc_adapter_process_accept_body(ptr mut void process,usize length);
+@ffi_borrow(process)
 unsafe extern C fn void bc_adapter_process_cancel(ptr mut void process);
 
 pub enum Progress { Pending; Submitted; Stopped; }

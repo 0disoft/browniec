@@ -13,8 +13,9 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from cli_package import (CHECKSUMS, LEGAL_FILES, archive_metadata, checked_zip_names, checksums, json_bytes, publish_archive,
-                         read_archive_snapshot, read_zip_member, release_identity, require_identity, require_windows_x64,
+                         read_archive_snapshot, read_zip_member, release_identity, require_digest, require_identity, require_windows_x64,
                          runtime_environment, sha256, write_archive)
+from linux_native_lock import lock_release
 import packet_ledger
 import release_features
 
@@ -57,8 +58,14 @@ def build(source, compiler, info, exe_name, command):
     compiler_hash = sha256(compiler.read_bytes())
     if compiler_hash != info["compiler"]["sha256"]:
         raise ValueError(f"Fairy C compiler does not match the pin for {info['target']}")
+    expected = info["lockSha256"]
+    if command in (BUILD, LINUX_BUILD) and info["target"] == "linux/amd64" and info["compiler"]["version"] == "v1.9.1":
+        # GCC records absolute include paths. Bind the extracted Git snapshot
+        # to its own directory and preserve the committed source lock identity.
+        info["nativeSha256"] = lock_release(compiler, source)
+        expected = sha256((source / "fairy.lock").read_bytes())
     subprocess.run([compiler, *command], cwd=source, check=True, stdout=sys.stderr, timeout=900)
-    if sha256((source / "fairy.lock").read_bytes()) != info["lockSha256"]:
+    if sha256((source / "fairy.lock").read_bytes()) != expected:
         raise ValueError("Locked build modified fairy.lock")
     info.update(build=list(command), executableSha256=sha256((source / "build" / exe_name).read_bytes()))
 
@@ -109,8 +116,10 @@ def read_verified(snapshot, system, exe_name):
             release_features.check_cli(info)
             names |= example_files(info["version"])
             if system == "linux":
-                if info["compiler"]["version"] == "v0.57.0":
+                if info["compiler"]["version"] in ("v0.57.0", "v1.9.1"):
                     commands.append(list(LINUX_BUILD))
+                if info["compiler"]["version"] == "v1.9.1" and info["build"] in (list(BUILD), list(LINUX_BUILD)):
+                    require_digest(info.get("nativeSha256"))
                 commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
         elif info["schema"] != LEGACY_SCHEMA:
             raise ValueError("Unknown CLI archive schema")
@@ -169,7 +178,7 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
     info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
     files = {name: (source / name).read_bytes() for name in example_files(info["version"]) | legal}
     # GCC needs more than the original shared 60-second partition deadline.
-    extended = system == "linux" and info["compiler"]["version"] == "v0.57.0"
+    extended = system == "linux" and info["compiler"]["version"] in ("v0.57.0", "v1.9.1")
     build(source, compiler, info, exe_name, build_command(linux_cc, extended=extended))
     executable = source / "build" / exe_name
     if schema == SCHEMA and release_features.enabled(info["version"]):

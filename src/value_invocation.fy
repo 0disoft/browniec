@@ -68,6 +68,7 @@ pub fn Progress observe(ref Invocation state){
 // Empty SDK vectors expose their generated element width through the native
 // projector. Capacity is computed here using the pinned Vec reserve contract.
 @link_name("bc_value_invocation_element_width")
+@ffi_borrow(owner)
 unsafe extern C fn usize element_width_raw(ptr void owner);
 
 fn usize vector_bytes(ptr void empty,usize count){
@@ -310,8 +311,10 @@ fn Result<bool,frames::Error> open_views(ref programs::Program program,bool has_
 // The sidecar only projects disjoint field addresses. Policy, dispatch, and
 // cleanup run in Fairy C. The immutable snapshot must remain pinned on resume.
 @link_name("bc_value_invocation_drive")
+@ffi_borrow(owner) @ffi_borrow(program) @ffi_borrow(result)
 unsafe extern C fn void drive_raw(ptr mut void owner,ptr void program,usize visits,usize allowance,usize deadline,ptr mut void result);
 @link_name("bc_value_invocation_finish_buffer")
+@ffi_borrow(owner) @ffi_borrow(program) @ffi_borrow(terminal)
 unsafe extern C fn void finish_buffer_raw(ptr mut void owner,ptr void program,ptr mut void terminal);
 
 pub struct Outcome { u8 phase; bool cleanup_failed; bool stopping; i64 value; errors::Error error; }

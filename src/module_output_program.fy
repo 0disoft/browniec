@@ -98,22 +98,31 @@ pub fn Result<Program,diagnostics::Error> compile_input_with_retention_until(inp
     return finish_until(modules::snapshot(index),ref builder,ref code,image_limit,true,plan,deadline,ref mut fuel,type_limit);
 }
 @link_name("bc_runtime_engine_output_proof_storage")
+@ffi_borrow(candidate)
 unsafe extern C fn usize proof_storage_raw(ptr void candidate);
 @link_name("bc_runtime_engine_begin_output_proof")
+@ffi_borrow(candidate)
 unsafe extern C fn u32 open_proof_raw(ptr mut void candidate,u32 input);
 @link_name("bc_runtime_engine_step_output_proof")
+@ffi_borrow(candidate) @ffi_borrow(snapshot) @ffi_borrow(meter) @ffi_borrow(failure) @ffi_borrow(fuel)
 unsafe extern C fn u32 step_proof_raw(ptr mut void candidate,ptr void snapshot,ptr mut void meter,ptr mut void failure,ptr mut usize fuel);
 @link_name("bc_runtime_engine_finish_output_proof")
+@ffi_borrow(candidate) @ffi_borrow(snapshot) @ffi_borrow(outgoing) @ffi_borrow(failure) @ffi_borrow(plan)
 unsafe extern C fn u32 finish_proof_raw(ptr mut void candidate,ptr void snapshot,usize deadline,usize copied,ptr mut void outgoing,ptr mut void failure,ptr void plan,u32 emits);
 @link_name("bc_runtime_engine_copy_output_retention")
+@ffi_borrow(candidate) @ffi_borrow(snapshot) @ffi_borrow(outgoing) @ffi_borrow(copied)
 unsafe extern C fn u32 copy_retention_raw(ptr void candidate,ptr void snapshot,ptr mut void outgoing,ptr mut usize copied);
 @link_name("bc_runtime_engine_transfer_output_source")
+@ffi_borrow(snapshot) @ffi_borrow(outgoing)
 unsafe extern C fn u32 transfer_source_raw(ptr mut void snapshot,ptr mut void outgoing);
 @link_name("bc_runtime_engine_copy_direct_output_retention")
+@ffi_borrow(code) @ffi_borrow(snapshot) @ffi_borrow(retained) @ffi_borrow(copied)
 unsafe extern C fn u32 copy_direct_retention_raw(ptr void code,ptr void snapshot,ptr mut void retained,ptr mut usize copied);
 @link_name("bc_runtime_engine_seal_output_retention")
+@ffi_borrow(outgoing) @ffi_borrow(images) @ffi_borrow(prepared)
 unsafe extern C fn u32 seal_retention_raw(ptr mut void outgoing,ptr mut void images,ptr void prepared,usize copied,u32 input,u32 emits);
 @link_name("bc_runtime_engine_seal_direct_output_retention")
+@ffi_borrow(retained) @ffi_borrow(image) @ffi_borrow(empty) @ffi_borrow(prepared)
 unsafe extern C fn u32 seal_direct_retention_raw(ptr mut void retained,ptr mut void image,ptr void empty,
     ptr void prepared,usize copied,u32 input,u32 emits);
 @link_name("bc_runtime_engine_binding")

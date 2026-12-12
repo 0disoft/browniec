@@ -33,11 +33,13 @@ import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
+@ffi_borrow(request) @ffi_borrow(lengths) @ffi_borrow(configuration) @ffi_borrow(host_limits) @ffi_borrow(imports) @ffi_borrow(host_run) @ffi_borrow(responses) @ffi_borrow(routes) @ffi_borrow(reply) @ffi_borrow(reply_length) @ffi_borrow(starts)
 unsafe extern C fn u32 bc_project_broker_invoke(ptr u8 request,usize request_length,u32 run,
     ptr u8 lengths,usize lengths_count,ptr u8 configuration,usize config_size,
     u32 output,usize output_limit,ptr u8 host_limits,ptr void imports,ptr void host_run,ptr void responses,
     ptr void routes,usize route_slots,
     ptr mut u8 reply,usize capacity,ptr mut usize reply_length,ptr mut usize starts);
+@ffi_borrow(table) @ffi_retain(route) @ffi_retain(path)
 unsafe extern C fn void bc_project_broker_store_route(ptr mut void table,usize id,ptr void route,ptr u8 path,
     usize length,usize capacity);
 

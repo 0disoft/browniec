@@ -7313,10 +7313,13 @@ pub struct ConditionalLevel {
 pub resource ConditionalSlot { vec::Vec<ConditionalLevel> level; cleanup { } }
 pub fn usize conditional_level_capacity(){return 32;}
 @link_name("bc_runtime_engine_reserve_conditional_level")
+@ffi_borrow(level)
 unsafe extern C fn u32 reserve_conditional_level_raw(ptr mut void level);
 @link_name("bc_runtime_engine_clear_conditional_slot")
+@ffi_borrow(slot)
 unsafe extern C fn usize clear_conditional_slot_raw(ptr mut void slot,usize cleared);
 @link_name("bc_runtime_engine_seed_conditional_slot")
+@ffi_borrow(slot) @ffi_borrow(cursor) @ffi_borrow(join)
 unsafe extern C fn void seed_conditional_slot_raw(ptr mut void slot,ptr void cursor,ptr void join,
     usize at,usize depth,usize structure,u8 phase,u8 metered);
 
@@ -7427,6 +7430,7 @@ fn Result<bool,errors::Error> resume_nested_record(ref lexer::State s,ref ir::Pr
     return .ok(false);
 }
 @link_name("bc_runtime_engine_advance_nested_record")
+@ffi_borrow(source) @ffi_borrow(s) @ffi_borrow(p) @ffi_borrow(signatures) @ffi_borrow(flow) @ffi_borrow(progress) @ffi_borrow(level) @ffi_borrow(meter) @ffi_borrow(fuel) @ffi_borrow(failure)
 unsafe extern C fn u32 advance_nested_record_raw(ptr u8 source,usize length,ptr mut void s,ptr mut void p,
     ptr void signatures,ptr mut void flow,ptr mut void progress,ptr mut void level,ptr mut void meter,usize deadline,ptr mut void fuel,ptr mut void failure);
 fn Result<bool,errors::Error> advance_nested_record(ref u8[] source,ref mut lexer::State s,

@@ -7,6 +7,7 @@ import host_process_adapter as adapter;
 import runtime_engine as engine;
 import std::process as process;
 
+@ffi_borrow(Result)
 unsafe extern C fn ptr mut void bc_cli_adapter_slot();
 unsafe extern C fn void bc_cli_adapter_wait();
 unsafe extern C fn u32 bc_cli_adapter_reap();

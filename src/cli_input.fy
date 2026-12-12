@@ -6,6 +6,7 @@ import std::process as process;
 import std::text as text;
 
 unsafe extern C fn u32 bc_cli_windows_features();
+@ffi_borrow(path) @ffi_borrow(data) @ffi_borrow(used)
 unsafe extern C fn u32 bc_linux_cli_read_source(ptr u8 path,usize length,ptr mut u8 data,usize limit,ptr mut usize used);
 
 pub struct Source { u8[4096] data; usize length; }

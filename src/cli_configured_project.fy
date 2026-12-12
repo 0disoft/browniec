@@ -28,8 +28,10 @@ import std::text as text;
 pub struct Selection { usize policy_file; usize run_file; usize output_file; bool output_text; }
 unsafe extern C fn u32 bc_cli_enable_cancel();
 unsafe extern C fn u32 bc_cli_cancel_requested();
+@ffi_borrow(result) @ffi_borrow(length)
 unsafe extern C fn u32 bc_linux_project_worker_begin(ptr mut u8 result,usize capacity,ptr mut usize length,
     usize memory,usize cpu,usize transport,usize startup,usize idle,usize shutdown,usize session,usize deadline);
+@ffi_borrow(data)
 unsafe extern C fn u32 bc_linux_input_worker_finish(ptr u8 data,usize length);
 
 @effects(console,filesystem)

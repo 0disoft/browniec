@@ -26,7 +26,9 @@ import std::process as process;
 import std::vec as vec;
 
 unsafe extern C fn u32 bc_cli_check_session_open();
+@ffi_borrow(data) @ffi_borrow(length)
 unsafe extern C fn u32 bc_cli_check_session_read(ptr mut u8 data,usize capacity,ptr mut usize length);
+@ffi_borrow(data)
 unsafe extern C fn u32 bc_cli_check_session_write(ptr u8 data,usize length);
 
 pub fn ref u8[] command_name(){return b"check-session";}
