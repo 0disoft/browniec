@@ -21,7 +21,7 @@ static void *run_lane(void *arg){
         if(bc3_revoked()){job->status=BC3_REVOKED;break;}
         uint64_t now=bc_runtime_engine_monotonic_ticks();
         if(now>=job->until){job->status=BC3_DEADLINE;break;}
-        uint64_t duration=s->ms*10000;
+        uint64_t duration=s->terms.ms*10000;
         uint64_t until=duration<job->until-now?now+duration:job->until;
         bc3_event e=evaluate_row(s,&local,job->input[i],until,job->fast);
         job->used+=e.fuel_used;
@@ -70,10 +70,10 @@ static unsigned lane_limit(unsigned requested,size_t chunk){
 static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
                        const bc3_limits *limits,bc3_event *out,bc3_progress *report,
                        uint64_t until,pthread_attr_t *attr){
-    bc3_cost cost=bc3_bound(s->p->image,s->fuel);
+    bc3_cost cost=bc3_bound(s->p->image,s->terms.fuel);
     if((limits->flags&BC3_REQUIRE_PROOF) && cost.status!=BC3_PROVEN)return BC3_DENIED;
     /* Unknown graphs and underfunded rows still have a hard runtime cap. */
-    uint64_t per_row=cost.status==BC3_PROVEN?cost.maximum_fuel:s->fuel;
+    uint64_t per_row=cost.status==BC3_PROVEN?cost.maximum_fuel:s->terms.fuel;
     if(per_row>limits->total_fuel/count)return BC3_LIMIT;
     size_t window=limits->chunk_rows<count?limits->chunk_rows:count;
     size_t stack,guard_size;
@@ -97,7 +97,7 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
     report->fuel_reserved=count*per_row;
     report->workers=workers;
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
-    report->fast=!(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->fuel);
+    report->fast=!(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->terms.fuel);
     uint32_t status=BC3_OK;
     team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,
             .done=PTHREAD_COND_INITIALIZER};
@@ -141,7 +141,7 @@ static uint32_t chunks(slot *s,slot *c,const int64_t *inputs,size_t count,
         }
         /* Revoke and commit serialize exactly as in the 64-row API. */
         pthread_mutex_lock(&guard);
-        if(atomic_load(&s->p->revoked)>=s->generation)status=BC3_REVOKED;
+        if(plan_revoked(s))status=BC3_REVOKED;
         else if(bc_runtime_engine_monotonic_ticks()>=until)status=BC3_DEADLINE;
         if(!status){
             memcpy(out+first,rows,n*sizeof(*rows));

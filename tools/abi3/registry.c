@@ -13,7 +13,12 @@ typedef struct {
     _Atomic uint64_t revoked;
 } program;
 typedef struct {
-    uint64_t id, generation, fuel, ms, owner;
+    uint64_t generation, fuel, ms;
+} plan_terms;
+typedef struct {
+    uint64_t id;
+    plan_terms terms;
+    uint64_t owner;
     program *p;
     void *state;
     uint64_t pending, until;
@@ -26,8 +31,14 @@ static uint64_t next=1, thread_serial=1;
 static _Thread_local uint64_t thread_id;
 static _Thread_local const slot *active;
 
+static int generation_revoked(const program *p,uint64_t generation){
+    return generation<=atomic_load(&p->revoked);
+}
+static int plan_revoked(const slot *s){
+    return generation_revoked(s->p,s->terms.generation);
+}
 uint32_t bc3_revoked(void){
-    return !active || atomic_load(&active->p->revoked)>=active->generation;
+    return !active || plan_revoked(active);
 }
 
 /* All metadata changes and result publication use guard. Never hold it
@@ -83,6 +94,16 @@ static uint32_t compile_project(const uint8_t *data,size_t n,uint32_t bits,bc3_p
     return compile_snapshot(1,data,n,bits,out,diag);
 }
 
+static slot *reserve_execution(unsigned kind,program *p,plan_terms terms){
+    slot *t=reserve(kind);
+    if(t){
+        t->p=p;
+        ++p->refs;
+        t->terms=terms;
+    }
+    return t;
+}
+
 static uint32_t plan(uint64_t id,const bc3_approval *a,uint64_t fuel,uint64_t ms,uint64_t *out){
     if(!a || !out || !a->generation || !fuel || !ms)return BC3_ARGUMENT;
     if(fuel>a->fuel_ceiling || ms>a->deadline_ceiling_ms ||
@@ -93,18 +114,12 @@ static uint32_t plan(uint64_t id,const bc3_approval *a,uint64_t fuel,uint64_t ms
     if(s && s->kind==PROGRAM){
         program *p=s->p;
         if(memcmp(p->digest,a->digest,64))status=BC3_DENIED;
-        else if(a->generation<=atomic_load(&p->revoked))status=BC3_REVOKED;
+        else if(generation_revoked(p,a->generation))status=BC3_REVOKED;
         else {
-            slot *t=reserve(PLAN);
+            plan_terms terms={.generation=a->generation,.fuel=fuel,.ms=ms};
+            slot *t=reserve_execution(PLAN,p,terms);
             status=t?BC3_OK:BC3_LIMIT;
-            if(t){
-                t->p=p;
-                ++p->refs;
-                t->generation=a->generation;
-                t->fuel=fuel;
-                t->ms=ms;
-                *out=t->id;
-            }
+            if(t)*out=t->id;
         }
     }
     pthread_mutex_unlock(&guard);
@@ -139,26 +154,21 @@ static void retire(slot *s){
     }
 }
 static void revoke_generation(slot *s){
-    if(s->generation>atomic_load(&s->p->revoked))
-        atomic_store(&s->p->revoked,s->generation);
+    if(!plan_revoked(s))
+        atomic_store(&s->p->revoked,s->terms.generation);
 }
 static uint32_t install(slot *r,slot *candidate,uint32_t mode){
     if(!candidate || candidate->kind!=PLAN)return BC3_INVALID;
     slot *old=lookup(r->current);
     if(old && old->p->bits!=candidate->p->bits)return BC3_MISMATCH;
-    if(candidate->generation<=atomic_load(&candidate->p->revoked))return BC3_REVOKED;
-    if(r->strict && bc3_bound(candidate->p->image,candidate->fuel).status!=BC3_PROVEN)
+    if(plan_revoked(candidate))return BC3_REVOKED;
+    if(r->strict && bc3_bound(candidate->p->image,candidate->terms.fuel).status!=BC3_PROVEN)
         return BC3_DENIED;
     if(old && mode==BC3_REVOKE_OLD && old->p==candidate->p &&
-       candidate->generation<=old->generation)return BC3_DENIED;
+       candidate->terms.generation<=old->terms.generation)return BC3_DENIED;
     if(r->epoch==UINT64_MAX)return BC3_LIMIT;
-    slot *t=reserve(SNAPSHOT);
+    slot *t=reserve_execution(SNAPSHOT,candidate->p,candidate->terms);
     if(!t)return BC3_LIMIT;
-    t->p=candidate->p;
-    ++t->p->refs;
-    t->generation=candidate->generation;
-    t->fuel=candidate->fuel;
-    t->ms=candidate->ms;
     r->current=t->id;
     ++r->epoch;
     if(old){
@@ -208,14 +218,14 @@ static uint32_t context(uint64_t *out){
 }
 
 static uint64_t deadline(const slot *s){
-    uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=s->ms*10000;
+    uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=s->terms.ms*10000;
     return start>=UINT64_MAX-duration?0:start+duration;
 }
 static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
     if(!c || !s || c->kind!=CONTEXT)return BC3_INVALID;
     if(c->owner!=thread_id)return BC3_WRONG_THREAD;
     if(c->busy || active)return BC3_BUSY;
-    if(s->generation<=atomic_load(&s->p->revoked))return BC3_REVOKED;
+    if(plan_revoked(s))return BC3_REVOKED;
     if(s->p->bits==32){
         for(size_t i=0;i<n;i++){
             if(inputs[i]<INT32_MIN || inputs[i]>INT32_MAX)return BC3_ARGUMENT;
@@ -234,18 +244,18 @@ static void finish(slot *c,slot *s){
 }
 static bc3_event advance(slot *s,slot *c,uint64_t until,uint64_t blocks){
     if(!until)return (bc3_event){.error=30};
-    bc3_event e=bc3_step(s->p->image,c->state,s->fuel,until,blocks);
+    bc3_event e=bc3_step(s->p->image,c->state,s->terms.fuel,until,blocks);
     if(bc_runtime_engine_monotonic_ticks()>=until)
         return (bc3_event){.error=30,.fuel_used=e.fuel_used};
     return e;
 }
 static bc3_event evaluate_row(slot *s,slot *c,int64_t input,uint64_t until,int fast){
     if(!fast){
-        bc3_begin(s->p->image,c->state,input,s->fuel);
-        return advance(s,c,until,s->fuel+1);
+        bc3_begin(s->p->image,c->state,input,s->terms.fuel);
+        return advance(s,c,until,s->terms.fuel+1);
     }
     if(!until)return (bc3_event){.error=30};
-    bc3_event e=bc3_leaf(s->p->image,input,s->fuel,until);
+    bc3_event e=bc3_leaf(s->p->image,input,s->terms.fuel,until);
     if(bc_runtime_engine_monotonic_ticks()>=until)
         return (bc3_event){.error=30,.fuel_used=e.fuel_used};
     return e;
@@ -261,7 +271,7 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
     if(!status){
         active=s;
         pthread_mutex_unlock(&guard);
-        int fast=bc3_leaf_eligible(s->p->image,s->fuel);
+        int fast=bc3_leaf_eligible(s->p->image,s->terms.fuel);
         for(size_t i=0;i<count && !bc3_revoked();i++)
             rows[i]=evaluate_row(s,c,inputs[i],deadline(s),fast);
         pthread_mutex_lock(&guard);
@@ -282,7 +292,7 @@ static uint32_t begin(uint64_t ctx,uint64_t id,int64_t input){
     uint32_t status=admit(c,s,&input,1);
     if(!status){
         c->until=deadline(s);
-        bc3_begin(s->p->image,c->state,input,s->fuel);
+        bc3_begin(s->p->image,c->state,input,s->terms.fuel);
     }
     pthread_mutex_unlock(&guard);
     return status;
