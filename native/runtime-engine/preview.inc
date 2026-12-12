@@ -716,13 +716,15 @@ static bc_event revision_two_event(preview_run *run,preview_vm_event event){
     const char *message="";
     switch(event.f_0){
     case 1: {
-        __typeof__(P13(&run->child.owner->engine,run->child.id)) output=
-            P13(&run->child.owner->engine,run->child.id);
-        if(output.tag!=FY_RESULT_OK){preview_invariant();}
         result.kind=BC_DONE;
         if(run->scalar_entry==BC_SCALAR_I64){run->scalar_result=event.f_1;}
         else{result.return_i32=(int32_t)event.f_1;}
-        result.payload=(bc_slice){output.p_0.f_0,output.p_0.f_1};
+        if(!run->scalar_entry){
+            __typeof__(P13(&run->child.owner->engine,run->child.id)) output=
+                P13(&run->child.owner->engine,run->child.id);
+            if(output.tag!=FY_RESULT_OK){preview_invariant();}
+            result.payload=(bc_slice){output.p_0.f_0,output.p_0.f_1};
+        }
         break;
     }
     case 2:

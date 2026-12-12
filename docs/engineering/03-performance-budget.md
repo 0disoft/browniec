@@ -1276,3 +1276,81 @@ done
 The locked release CLI passed the focused contract and Buffer checks
 (SHA-256 `62a752c6c890b97f8317a35af33ed4eadd3fd4eaa021e35071ab59c62291af7d`).
 Windows execution, full regression and release packaging remain unverified.
+
+## Synchronous scalar evaluation on Ubuntu
+
+The [new query](../embedding/scalar-entry.md#synchronous-scalar-evaluation)
+uses the existing prepared configuration. One Program admission spans
+evaluation and delivery of a terminal event. The host avoids public Instance
+registration, lookup and destruction. This API is synchronous and cannot
+yield to a scheduler or accept cancellation during evaluation.
+
+In [runtime_engine.fy](../../src/runtime_engine.fy),
+`prepare_policy_value_inner` checks the selected entry, policy, live Instance
+limit, payload accounting and deadline. Eligible rules reserve and release the
+normal payload budget around execution. In
+[value_invocation.fy](../../src/value_invocation.fy), `evaluate_leaf` uses
+128 stack registers and the existing `vm_execution::run_leaf` loop in groups
+of up to 4,096 instructions. Fuel and deadline checks continue across groups.
+The two paths share event and source-span conversion. Rules with calls or
+other unsupported leaf shapes use an internal Instance and can allocate.
+Scalar results have no byte payload, so the SDK also skips output lookup
+when a resumable scalar Instance returns.
+
+### In-process coupon rule
+
+[Raw comparison and traces](measurements/checkout-0.72.0-ubuntu.json) from
+Ubuntu 26.04.1 AMD64, GCC 15.2, CPU 2 and optimized Linux SDKs. Seven rounds
+alternated execution order. Each process checked the CSV results, with 100
+warmup evaluations before timing 10,000 calls. The driver also required
+each implementation to reject an incorrect expected result. The worker
+and process startup are outside the measured batch.
+
+| Path | Prepare once, µs | 10,000 calls, ms | Allocations per call | Requested bytes per call |
+| --- | ---: | ---: | ---: | ---: |
+| v0.71 JSON per call | 358.25 | 76.58 | 4 | 1,968 |
+| v0.72 JSON per call | 358.64 | 78.58 | 4 | 1,968 |
+| v0.71 prepared Instance | 367.93 | 36.74 | 2 | 1,944 |
+| v0.72 prepared Instance | 378.90 | 36.59 | 2 | 1,944 |
+| v0.72 synchronous prepared | 367.17 | 9.17 | 0 | 0 |
+| Lua 5.4 | 26.22 | 0.691 | 0 | 0 |
+
+The new API reduced median time by 75.0% against v0.71 prepared execution.
+The batch still took 13.3 times as long as Lua. Upgrading alone left the
+resumable prepared median within 0.4% and increased the JSON median by 2.6%.
+The synchronous batch ranged from 9.04 to 9.67 ms. Separate one-call and
+101-call traces each counted 34 allocations totaling 4,819,844 bytes in the
+whole process. The measured incremental cost was zero for this rule. The
+configured accounting peak remained 16 MiB.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --prepared --before-prepared --sync \
+  --samples 7 --trace-resources > comparison.json
+```
+
+### Verification
+
+The [scalar host](../../tests/embed/scalar_entry_host.c) checked stale tokens,
+wrong Engine and width, i64 minimum, four live Instances exhausting the
+64 MiB budget, quota recovery, an 8,192 Fuel loop and a 10 ms deadline.
+The 1,512 prepared vectors compared synchronous and resumable events including
+traps, Fuel, peak charge and source spans. Both vector modes matched v0.71
+output. Use each SDK's own host because the new host links the new symbol.
+
+```sh
+python3 -B tools/build-linux-c-sdk.py
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+python3 -B tools/verify-buffer-output.py build/browniec
+for mode in leaf prepared; do
+  (cd "$PREVIOUS_SDK/../sdk-checks" && ./scalar-entry-host --"$mode"-vectors) > "build/old-$mode.txt"
+  (cd "$SDK/../sdk-checks" && ./scalar-entry-host --"$mode"-vectors) > "build/new-$mode.txt"
+  cmp "build/old-$mode.txt" "build/new-$mode.txt"
+done
+```
+
+The SDK suite including the commerce host passed. Discovery reported 15
+optional tables on v0.72 and 14 on v0.71. The locked release CLI passed the
+focused CLI and Buffer checks (SHA-256
+`dedbeeebd6be55096db76c657ed27613598d00a9dc94329cdd207fdaaa84398e`).
+Windows execution, full regression and release packaging remain unverified.

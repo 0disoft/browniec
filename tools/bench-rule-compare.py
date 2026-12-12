@@ -95,6 +95,8 @@ def measure(args, work):
         libs["prepared"] = libs["brownie"]
     if args.before:
         libs["before"] = args.before / "libbrownie.so.2"
+    if args.sync:
+        libs["sync"] = libs["brownie"]
     if args.before_prepared:
         libs["beforePrepared"] = libs["before"]
     hosts, build_flags = {}, {}
@@ -109,8 +111,10 @@ def measure(args, work):
             inputs = [BRC, policy, run]
             info = sdk_info(lib.parent)
             build_flags[name] = ["-DBROWNIE", "-I" + str(lib.parent / "include"), lib]
-            if name in ("prepared", "beforePrepared"):
+            if name in ("prepared", "beforePrepared", "sync"):
                 build_flags[name].append("-DBC_PREPARED")
+            if name == "sync":
+                build_flags[name].append("-DBC_SYNC")
         build(cc, exe, *build_flags[name])
         host_delta = exe.stat().st_size - empty.stat().st_size
         payload = sum(p.stat().st_size for p in inputs)
@@ -178,6 +182,7 @@ def main():
     parser.add_argument("--cc", default="cc")
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--prepared", action="store_true", help="also bind the scalar configuration once during prepare")
+    parser.add_argument("--sync", action="store_true", help="also time synchronous prepared evaluation (v0.72+)")
     parser.add_argument("--before-prepared", action="store_true",
                         help="also time a previous SDK with the scalar run API (v0.69+)")
     parser.add_argument("--trace-resources", action="store_true",

@@ -2069,6 +2069,33 @@ pub fn Result<ScalarPreparation,Error> apply_scalar_run(ref mut Engine e,usize p
     let usize id=result(e,status)?;
     return prepared_value(e,id,limits);
 }
+pub struct ScalarEvaluation { Event event; usize fuel; usize peak; usize start; }
+// Modes 4 and 5 request synchronous i32 and i64 execution. A zero result
+// denotes a complete leaf event. Other shapes retain normal VM ownership.
+pub fn Result<ScalarEvaluation,Error> evaluate_scalar_run(ref mut Engine e,usize program,ref u8[] input,
+    ref run_config::RunConfig run,usize selection){
+    if(selection!=2 && selection!=3){return .err(error(1));}
+    let policy_limits::RunLimits limits=run_config::run_limits(run);
+    let usize start=clock::now();
+    let u32 status=unsafe{prepare_policy_value_raw(e as ptr mut void,program,run as ptr void,input as ptr u8,input.len,selection+2)};
+    let usize id=result(e,status)?;
+    var Event event=e.meta.event;
+    if(id!=0){
+        while(event.kind==4 || event.kind==0){
+            let Result<Event,Error> stepped=step_instance(e,id,4096);
+            event=switch(stepped){
+                case .ok(v):{v}
+                case .err(failure):{
+                    discard destroy_instance(e,id)?;
+                    return .err(failure);
+                }
+            };
+        }
+        discard destroy_instance(e,id)?;
+    }
+    return .ok(ScalarEvaluation{.event=event,.fuel=limits.fuel,.peak=limits.memory_bytes,.start=start});
+}
+
 fn Result<ScalarPreparation,Error> preview_host_prepared(ref Engine e,usize id,policy_limits::RunLimits limits){
     let usize ii=switch(instance_index(ref e.instances,id)){
         case .ok(v):{v}case .err(_):{assert(false);0}
@@ -4311,9 +4338,28 @@ fn u32 prepare_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut
     return success(m,id);
 }
 
+fn bool value_poisoned(ref value_invocations::Outcome outcome){
+    return outcome.cleanup_failed || outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
+}
+fn Event value_event(ref Program program,ref value_invocations::Outcome outcome,usize remaining){
+    let u8 kind=if(outcome.phase==0 || (outcome.phase==1 && outcome.stopping)){4}
+        else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
+    let bool poisoned=value_poisoned(outcome);
+    let diagnostics::Error diagnostic=if(outcome.phase==2 && outcome.error.kind!=5){
+        let sources::Span span=if(outcome.error.location==0){host_program::offset_span(ref program.entry.source_map,outcome.error.offset)}
+            else{sources::no_source()};
+        diagnostics::Error{.code=outcome.error,.at=span}
+    }
+        else if(kind==2 && poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
+        else{absent()};
+    return Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
+}
+
 fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
     ref mut vec::Vec<Output> owners,ref policy::Policy ceiling,ref run_config::RunConfig run,
-    usize code,usize selected,ref u8[] input){
+    usize code,usize mode,ref u8[] input){
+    let bool synchronous=mode==4 || mode==5;
+    let usize selected=if(synchronous){mode-2}else{mode};
     if(!run_config::narrowed_to(run,ceiling) || run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
     if(selected>3 || (selected==0 && input.len!=0) || (selected==2 && input.len!=4) || (selected==3 && input.len!=8)){return failed(m,1);}
     let usize pi=switch(program_index(programs,code,true)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
@@ -4345,6 +4391,22 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     let value_growth::Limits limits=value_growth::Limits{.object=run_limits.object_bytes,.instance=heap,.engine=heap};
     let usize id=m.next;
     let usize charge=run_limits.memory_bytes;
+    // A synchronous leaf has no aggregates, setup Fuel or host calls. The
+    // Engine admission holds the Program stable until the event is copied.
+    if(synchronous && value_invocations::immediate_leaf(ref program.values)){
+        if(value_deadline_reached(deadline)){return value_prepare_timeout(m);}
+        let live::Plan plan=switch(prepare_payload(m,0,charge,0)){
+            case .ok(v):{v}case .err(s):{return failed(m,s);}
+        };
+        commit_payload(m,ref plan);
+        var usize remaining=run_limits.fuel;
+        let value_invocations::Outcome outcome=value_invocations::evaluate_leaf(ref program.values,input,remaining,deadline,ref mut remaining);
+        release_payload(m,charge);
+        let Event event=value_event(program,ref outcome,remaining);
+        if(value_poisoned(ref outcome)){poison_children(m,programs,instances,owners);}
+        m.event=event;
+        return success(m,0);
+    }
     var bool cleanup_failed=false;
     let Result<usize,u32> staged=prepare_value_owner(m,owners,ref program.values,id,run_limits.fuel,limits,arena,
         charge,deadline,has_input,input,ref mut cleanup_failed);
@@ -4427,17 +4489,9 @@ fn u32 drive_value_inner(ref mut Meta m,ref vec::Vec<Program> programs,ref mut v
         unsafe{drive_values_raw(owner as ptr mut void,retained as ptr void,quantum,before.deadline,
             ref mut outcome as ptr mut void,ref mut remaining as ptr mut usize);};
     }
-    let u8 kind=if(outcome.phase==0 || (outcome.phase==1 && outcome.stopping)){4}
-        else if(outcome.phase==1){1}else if(outcome.phase==3){3}else{2};
-    let bool poisoned=outcome.cleanup_failed || outcome.phase==4 || (outcome.phase==2 && outcome.error.kind==5);
-    let diagnostics::Error diagnostic=if(outcome.phase==2 && outcome.error.kind!=5){
-        let sources::Span span=if(outcome.error.location==0){host_program::offset_span(ref program.entry.source_map,outcome.error.offset)}
-            else{sources::no_source()};
-        diagnostics::Error{.code=outcome.error,.at=span}
-    }
-        else if(kind==2 && poisoned){diagnostics::absent(errors::absent(errors::engine_poisoned_kind(),0))}
-        else{absent()};
-    let Event event=Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
+    let Event event=value_event(program,ref outcome,remaining);
+    let u8 kind=event.kind;
+    let bool poisoned=value_poisoned(ref outcome);
     let bool finished=!outcome.stopping && kind!=4;
     if(finished){
         remove_output_at(owners,oi);

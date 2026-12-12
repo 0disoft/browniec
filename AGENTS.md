@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Single-slot invocation storage on Ubuntu](docs/engineering/03-performance-budget.md#single-slot-invocation-storage-on-ubuntu)
-  covers exact backing for one Invocation, scalar control block reuse and
-  the paired v0.70.0, v0.71.0 and Lua measurements.
+- Latest runtime checkpoint (2026-12-12): [Synchronous scalar evaluation on Ubuntu](docs/engineering/03-performance-budget.md#synchronous-scalar-evaluation-on-ubuntu)
+  covers the optional prepared evaluation table, stack registers for scalar
+  leaves, fallback execution and paired v0.71.0, v0.72.0 and Lua timings.
 
 # Brownie C agent guidance
 

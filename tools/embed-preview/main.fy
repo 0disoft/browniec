@@ -389,6 +389,11 @@ fn Result<engine::ScalarPreparation,engine::Error> apply_run(ref mut engine::Eng
     let ref u8[] bytes=unsafe{byte_slice::from_raw_parts(ref length,input,length)};
     return engine::apply_scalar_run(owner,program,bytes,run,selection);
 }
+fn Result<engine::ScalarEvaluation,engine::Error> eval_run(ref mut engine::Engine owner,usize program,
+    ptr u8 input,usize length,ref runs::RunConfig run,usize selection){
+    let ref u8[] bytes=unsafe{byte_slice::from_raw_parts(ref length,input,length)};
+    return engine::evaluate_scalar_run(owner,program,bytes,run,selection);
+}
 fn usize drop_run(runs::RunConfig run){return runs::heap_bytes(ref run);}
 
 fn Result<usize,engine::Error> compile_scalar_i64(ref mut engine::Engine owner,ptr u8 source,usize length){
@@ -439,6 +444,7 @@ fn i32 main(){
         case .ok(run):{
             unsafe{bc_embed_binding(70)};discard apply_run(ref mut owner,1,source,4,ref run,2);
             unsafe{bc_embed_binding(71)};discard runs::heap_bytes(ref run);
+            unsafe{bc_embed_binding(73)};discard eval_run(ref mut owner,1,source,4,ref run,2);
             unsafe{bc_embed_binding(72)};discard drop_run(run);
         }
         case .err(_):{}

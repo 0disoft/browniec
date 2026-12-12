@@ -88,6 +88,9 @@ static bc_scalar_entry_api api;
 #ifdef BC_PREPARED
 static bc_scalar_run_api runs;
 static bc_scalar_run token;
+#ifdef BC_SYNC
+static bc_scalar_eval_api sync_api;
+#endif
 #endif
 static bc_handle engine, program;
 static bc_diagnostic diag = {.struct_size = sizeof(diag)};
@@ -102,6 +105,9 @@ static void init(void) {
 #ifdef BC_PREPARED
     check(bc_get_scalar_run_api_v1(1, sizeof runs, &runs) == BC_OK, "run API");
 #endif
+#ifdef BC_SYNC
+    check(bc_get_scalar_eval_api_v1(1, sizeof sync_api, &sync_api) == BC_OK, "eval API");
+#endif
     check(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag) == BC_OK, diag.message);
 }
 static void prepare(const char *code, size_t n) {
@@ -111,6 +117,11 @@ static void prepare(const char *code, size_t n) {
 #endif
 }
 static int32_t evaluate(const row *r, int profile) {
+#ifdef BC_SYNC
+    (void)profile;
+    bc_event ev = {.struct_size = sizeof(ev)};
+    check(sync_api.eval_i32(engine, token, r->input, &ev) == BC_OK, "eval_i32");
+#else
     bc_handle instance = 0;
     uint64_t a = profile ? now() : 0;
 #ifdef BC_PREPARED
@@ -123,11 +134,14 @@ static int32_t evaluate(const row *r, int profile) {
     do {
         check(bc_step(instance, 64, &ev) == BC_OK, "step");
     } while (ev.kind == BC_YIELD);
+#endif
     check(ev.kind == BC_DONE && !ev.payload.len && ev.fuel_used <= 256, "terminal event");
     if (ev.peak_accounted_bytes > peak) peak = ev.peak_accounted_bytes;
+#ifndef BC_SYNC
     uint64_t c = profile ? now() : 0;
     check(bc_instance_destroy(instance) == BC_OK, "destroy");
     if (profile) { setup += b-a; step += c-b; destroy += now()-c; }
+#endif
     return ev.return_i32;
 }
 static void finish(void) {
@@ -241,7 +255,7 @@ int main(int argc, char **argv) {
         one(i, 0);
         times[i] = now()-start;
     }
-#ifdef BROWNIE
+#if defined(BROWNIE) && !defined(BC_SYNC)
     for (size_t i = 0; i < probes; ++i) one(i, 1);
 #endif
     finish();

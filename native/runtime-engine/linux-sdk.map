@@ -55,3 +55,6 @@ BROWNIE_HOST_PROJECT_COMPILE_SESSION_1 {
 BROWNIE_SCALAR_RUN_1 {
     global: bc_get_scalar_run_api_v1;
 } BROWNIE_SCALAR_ENTRY_1;
+BROWNIE_SCALAR_EVAL_1 {
+    global: bc_get_scalar_eval_api_v1;
+} BROWNIE_SCALAR_RUN_1;

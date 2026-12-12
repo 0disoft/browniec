@@ -113,15 +113,19 @@ static uint32_t BC_CALL scalar_i64_create(bc_handle engine,bc_handle program,int
     return status;
 }
 
+static bc_scalar_i64_event wide_event(bc_event event,int64_t value){
+    return (bc_scalar_i64_event){.struct_size=sizeof(bc_scalar_i64_event),.kind=event.kind,.trap_code=event.trap_code,
+            .return_i64=value,.fuel_used=event.fuel_used,.peak_accounted_bytes=event.peak_accounted_bytes,
+            .elapsed_us=event.elapsed_us,.diagnostic=event.diagnostic};
+}
+
 static uint32_t BC_CALL scalar_i64_step(bc_handle instance,uint32_t quantum,bc_scalar_i64_event *out){
     if(!out || out->struct_size!=sizeof(*out)){return BC_BAD_ARGUMENT;}
     bc_event event;
     int64_t value=0;
     const uint32_t status=step_instance_event(instance,quantum,true,&event,&value);
     if(status==BC_OK){
-        *out=(bc_scalar_i64_event){.struct_size=sizeof(*out),.kind=event.kind,.trap_code=event.trap_code,
-            .return_i64=value,.fuel_used=event.fuel_used,.peak_accounted_bytes=event.peak_accounted_bytes,
-            .elapsed_us=event.elapsed_us,.diagnostic=event.diagnostic};
+        *out=wide_event(event,value);
     }
     return status;
 }
@@ -1056,5 +1060,77 @@ uint32_t BC_CALL bc_get_scalar_run_api_v1(uint32_t revision,uint32_t capacity,bc
     return query?query(out):BC_ABI_MISMATCH;
 #else
     return local_scalar_run_api(out);
+#endif
+}
+
+/* Hold a single Program admission from token validation through the copied
+   terminal event. No scalar execution can emit a borrowed payload. */
+static uint32_t eval_scalar(bc_handle engine,bc_scalar_run token,uint64_t bits,uint8_t kind,
+                            bc_event *out,int64_t *wide){
+    bc_abi_registry_admission admission;
+    uint32_t status=bc_abi_registry_enter(token.program,PROGRAM_HANDLE,engine,&admission);
+    if(status!=BC_OK){return status;}
+    preview_child *code=(preview_child *)(uintptr_t)admission.object;
+    preview_engine *owner=code->owner;
+    if(owner->revision!=BC_ABI_REVISION){status=BC_INVALID_HANDLE;}
+    else if(code->program.scalar_entry!=kind){status=BC_BAD_ARGUMENT;}
+    else if(!code->program.prepared.config || code->program.prepared.generation!=token.generation){
+        status=BC_INVALID_HANDLE;
+    }else{
+        uint8_t data[8];
+        const size_t n=kind==BC_SCALAR_I32?4:8;
+        for(size_t i=0;i<n;++i){data[i]=(uint8_t)(bits>>(8*i));}
+        __typeof__(P73(&owner->engine,code->id,data,n,code->program.prepared.config,2)) result=
+            P73(&owner->engine,code->id,data,n,code->program.prepared.config,kind==BC_SCALAR_I32?2:3);
+        if(result.tag==FY_RESULT_OK){
+            preview_run run={.child={.owner=owner,.fuel=result.p_0.f_1},.peak=result.p_0.f_2,
+                .start=result.p_0.f_3,.scalar_entry=kind};
+            *out=revision_two_event(&run,result.p_0.f_0);
+            if(wide){*wide=run.scalar_result;}
+        }else{
+            status=result.p_1.f_0;
+            if(status==BC_COMPILE_ERROR && result.p_1.f_1.f_0.f_0==8){status=BC_RESOURCE_LIMIT;}
+        }
+    }
+    leave_preview(&admission);
+    return preview_status(status);
+}
+
+static uint32_t BC_CALL eval_i32(bc_handle engine,bc_scalar_run token,int32_t x,bc_event *out){
+    if(!out || out->struct_size!=sizeof(*out)){return BC_BAD_ARGUMENT;}
+    return eval_scalar(engine,token,(uint32_t)x,BC_SCALAR_I32,out,NULL);
+}
+
+static uint32_t BC_CALL eval_i64(bc_handle engine,bc_scalar_run token,int64_t x,bc_scalar_i64_event *out){
+    if(!out || out->struct_size!=sizeof(*out)){return BC_BAD_ARGUMENT;}
+    bc_event event;
+    int64_t value=0;
+    uint32_t status=eval_scalar(engine,token,(uint64_t)x,BC_SCALAR_I64,&event,&value);
+    if(status==BC_OK){*out=wide_event(event,value);}
+    return status;
+}
+
+static uint32_t local_scalar_eval_api(bc_scalar_eval_api *out){
+    *out=(bc_scalar_eval_api){sizeof(*out),BC_SCALAR_EVAL_REVISION,eval_i32,eval_i64};
+    return BC_OK;
+}
+#ifdef _WIN32
+__declspec(dllexport) uint32_t BC_CALL bc_private_scalar_eval_owner_v1(bc_scalar_eval_api *out){
+    return local_scalar_eval_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_scalar_eval_api_v1")
+#endif
+uint32_t BC_CALL bc_get_scalar_eval_api_v1(uint32_t revision,uint32_t capacity,bc_scalar_eval_api *out){
+    if(revision!=BC_SCALAR_EVAL_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_scalar_eval_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_scalar_eval_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_scalar_eval_api(out);
 #endif
 }

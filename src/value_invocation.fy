@@ -672,6 +672,38 @@ pub fn void retain_native_binding(){
         ref mut root_data,ref mut root_scratch,ref mut views,ref mut stopping,4097,0,0,0,null,ref mut result);
 }
 
+// Verified scalar leaves need no suspended state during a synchronous call.
+// Keep each VM visit bounded, including the final out-of-Fuel instruction.
+pub fn bool immediate_leaf(ref programs::Program program){
+    if(!programs::compact_scalar(program)){return false;}
+    let ref programs::Scratch scratch=programs::scratch(program);
+    return scratch.list.cost==0 && scratch.place.cost==0 && scratch.list.length==0 && scratch.place.width==0;
+}
+pub fn Outcome evaluate_leaf(ref programs::Program program,ref u8[] input,usize fuel,usize deadline,ref mut usize remaining){
+    if(!immediate_leaf(program)){return outcome(4,0,errors::make(5,0));}
+    let ref ir::Program body=ref programs::code(program).body;
+    var i64[128] registers=[0;128];
+    registers[body.register_starts[body.entry]]=switch(scalar_codec::decode(programs::scalar_kind(program),input)){
+        case .ok(v):{v}case .err(_):{return outcome(4,0,errors::make(5,0));}
+    };
+    var execution::Cursor cursor=execution::begin(body,fuel);
+    while(true){
+        let Result<Option<i64>,errors::Error> advanced=execution::run_leaf(body,ref mut registers[..body.registers],ref mut cursor,4096,deadline);
+        *remaining=cursor.remaining;
+        switch(advanced){
+            case .err(e):{return outcome(2,0,e);}
+            case .ok(progress):{
+                if(deadline!=0 && clock::expired(deadline)){return timeout();}
+                switch(progress){
+                    case .none:{}
+                    case .some(value):{return outcome(1,value,errors::absent(0,0));}
+                };
+            }
+        };
+    }
+    return outcome(4,0,errors::make(5,0));
+}
+
 fn Outcome drive_scalar(ref programs::Program program,ref mut execution::Cursor cursor,growth::Limits limits,
     ref mut vec::Vec<arrays::State> arrays,ref mut bytes::Buffer payload,ref mut vec::Vec<slices::State> loans,
     ref mut vec::Vec<borrowed::Frames> borrows,

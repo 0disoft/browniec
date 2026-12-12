@@ -126,8 +126,8 @@ uses the same C harness and checkout CSV for Brownie C and Lua 5.4.
 It separates rule preparation, 10,000 checked calls, process memory and added
 deployment bytes. CLI worker timings have their own workload and report.
 
-The Linux SDK can [prepare a scalar configuration once](docs/embedding/scalar-entry.md#prepared-scalar-runs)
-for repeated i32 or i64 inputs. See the [v0.71 Ubuntu measurements](docs/engineering/03-performance-budget.md#single-slot-invocation-storage-on-ubuntu)
+The Linux SDK can [evaluate a prepared rule synchronously](docs/embedding/scalar-entry.md#synchronous-scalar-evaluation)
+for repeated i32 or i64 inputs. See the [v0.72 Ubuntu measurements](docs/engineering/03-performance-budget.md#synchronous-scalar-evaluation-on-ubuntu)
 for the cost of preparation and 10,000 coupon evaluations.
 
 ## CLI Commands

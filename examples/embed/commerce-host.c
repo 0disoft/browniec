@@ -36,6 +36,7 @@ static bc_slice load(const char *path, uint8_t storage[4097]) {
 enum rule { SHIPPING, COUPON, HEADER, CHECKSUM, TOTAL, OVERFLOW, LOOP, FILE_READ, RULES };
 static bc_handle programs[RULES];
 static bc_scalar_run_api runs;
+static bc_scalar_eval_api evaluator;
 static bc_scalar_run tokens[RULES]; /* Program release also releases its configuration. */
 static const char *const sources[] = {
     "examples/shipping-fee.brc", "examples/coupon-checkout.brc",
@@ -76,6 +77,19 @@ static int mock_read(bc_handle instance, const bc_event *ev) {
 /* A step quantum bounds one call. The run configuration bounds total Fuel.
    Copy only terminal scalar data. No event slice survives destruction. */
 struct result { int32_t value; uint32_t trap; uint64_t fuel; };
+static int terminal(bc_event ev, int allow_read, struct result *out) {
+    if (ev.kind == BC_DONE && !ev.payload.len) {
+        *out = (struct result){.value = ev.return_i32, .fuel = ev.fuel_used};
+        return 1;
+    }
+    if (ev.kind == BC_TRAP && ev.trap_code && !allow_read) {
+        *out = (struct result){.trap = ev.trap_code, .fuel = ev.fuel_used};
+        return 1;
+    }
+    fprintf(stderr, "Unexpected event %u %s\n", ev.kind, ev.diagnostic.message);
+    return 0;
+}
+
 static int drive(bc_handle instance, int allow_read, struct result *out) {
     int replied = 0;
     for (unsigned i = 0; i < 4096; ++i) {
@@ -87,26 +101,19 @@ static int drive(bc_handle instance, int allow_read, struct result *out) {
             replied = 1;
             continue;
         }
-        if (ev.kind == BC_DONE && !ev.payload.len && replied == allow_read) {
-            *out = (struct result){.value = ev.return_i32, .fuel = ev.fuel_used};
-            return 1;
-        }
-        if (ev.kind == BC_TRAP && ev.trap_code && !allow_read) {
-            *out = (struct result){.trap = ev.trap_code, .fuel = ev.fuel_used};
-            return 1;
-        }
-        fprintf(stderr, "Unexpected event %u %s\n", ev.kind, ev.diagnostic.message);
-        return 0;
+        return replied == allow_read && terminal(ev, allow_read, out);
     }
     return 0;
 }
 
 static int run(enum rule r, int32_t arg, bc_slice bytes, struct result *out) {
+    if (typed(r)) {
+        bc_event ev = {.struct_size = sizeof(ev)};
+        return ok(evaluator.eval_i32(engine, tokens[r], arg, &ev), "eval_i32") && terminal(ev, 0, out);
+    }
     bc_handle instance = 0;
-    uint32_t status = typed(r)
-        ? runs.instance_i32(engine, tokens[r], arg, &instance, &diag)
-        : bc_instance_create(engine, programs[r], bytes, r == FILE_READ ? granted_run : packet_run,
-                             &instance, &diag);
+    uint32_t status = bc_instance_create(engine, programs[r], bytes, r == FILE_READ ? granted_run : packet_run,
+                                         &instance, &diag);
     if (!ok(status, "instance_create")) return 0;
     int passed = drive(instance, r == FILE_READ, out);
     return ok(bc_instance_destroy(instance), "instance_destroy") && passed;
@@ -186,6 +193,7 @@ int main(void) {
     denied_run = load("examples/run-denied.json", config[3]);
     granted_run = load("examples/run-granted.json", config[4]);
     if (!policy.len || !scalar_run.len || !packet_run.len || !denied_run.len || !granted_run.len ||
+        !ok(bc_get_scalar_eval_api_v1(BC_SCALAR_EVAL_REVISION, sizeof evaluator, &evaluator), "eval API") ||
         !ok(bc_get_scalar_run_api_v1(BC_SCALAR_RUN_REVISION, sizeof runs, &runs), "run API") ||
         !ok(bc_get_scalar_entry_api_v1(BC_SCALAR_ENTRY_REVISION, sizeof scalar, &scalar), "scalar API") ||
         !ok(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag), "engine_create")) return 1;

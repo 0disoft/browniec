@@ -46,7 +46,7 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     return destination.read_text(encoding='utf-8')
 
 
-def preview_bindings(source: str, marker='bc_embed_binding', prefix='P', count=72) -> str:
+def preview_bindings(source: str, marker='bc_embed_binding', prefix='P', count=73) -> str:
     markers = re.findall(rf'{marker}\(UINT32_C\((\d+)\)\);\s+'
                          r'goto (fy_b_\d+);', source)
     if sorted(int(number) for number, _ in markers) != list(range(1, count + 1)):

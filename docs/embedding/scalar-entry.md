@@ -50,3 +50,37 @@ the query dynamically and fall back to the existing JSON-per-call API.
 4. Call `runs.release(engine, token)` before binding different settings,
    or let Program release discard the configuration. All copies of the old
    token expire. Existing Instances can finish after either release.
+
+## Synchronous scalar evaluation
+
+The optional v0.72.0 query `bc_get_scalar_eval_api_v1` evaluates an existing
+`bc_scalar_run` on the Engine's owner thread. It returns a terminal event in
+one call. There is no public Instance to destroy. The [commerce example](../../examples/embed/commerce-host.c)
+uses it for shipping, coupons and the overflow and Fuel checks.
+
+```c
+bc_scalar_eval_api evaluator = {0};
+uint32_t status = bc_get_scalar_eval_api_v1(BC_SCALAR_EVAL_REVISION,
+                                            sizeof evaluator, &evaluator);
+if (status == BC_OK) {
+    bc_event result = {.struct_size = sizeof result};
+    status = evaluator.eval_i32(engine, token, subtotal, &result);
+    if (status == BC_OK && result.kind == BC_DONE) {
+        /* Use result.return_i32. */
+    }
+}
+```
+
+For a wide rule use `eval_i64` with `bc_scalar_i64_event`. A rejected call
+returns a status such as `BC_INVALID_HANDLE` or `BC_RESOURCE_LIMIT` and leaves
+the supplied event untouched. After `BC_OK`, check for `BC_DONE`, `BC_TRAP`
+or `BC_FAILED` before using the value. Each evaluation starts a fresh Fuel
+budget and deadline. The call blocks until completion. Use the prepared
+Instance API for scheduling, cancellation or intermediate yields. Hosts that
+load older SDKs should look up the new query dynamically and select their
+execution path before starting a rule.
+
+Verified scalar leaves with at most 128 registers, 256 instructions and no
+aggregate or list scratch can use stack registers. Other scalar programs,
+including helper calls, execute through the resumable VM internally. The
+same configured memory limit applies to both paths.

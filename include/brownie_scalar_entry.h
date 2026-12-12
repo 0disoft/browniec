@@ -78,6 +78,19 @@ typedef struct bc_scalar_run_api {
 BC_API uint32_t BC_CALL bc_get_scalar_run_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_run_api *out);
 
+/* Synchronous, owner-thread evaluation of a prepared pure scalar Program.
+   No public Instance or yield. On BC_OK inspect the terminal event, including
+   guest traps. On admission failure the caller's event stays unchanged. */
+#define BC_SCALAR_EVAL_REVISION 1u
+typedef struct bc_scalar_eval_api {
+    uint32_t struct_size, revision;
+    uint32_t (BC_CALL *eval_i32)(bc_handle engine, bc_scalar_run run, int32_t argument, bc_event *out);
+    uint32_t (BC_CALL *eval_i64)(bc_handle engine, bc_scalar_run run, int64_t argument, bc_scalar_i64_event *out);
+} bc_scalar_eval_api;
+
+BC_API uint32_t BC_CALL bc_get_scalar_eval_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_eval_api *out);
+
 #define BC_SCALAR_COMPILE_SESSION_REVISION 1u
 typedef struct bc_scalar_compile_session_api {
     uint32_t struct_size, revision, max_source_bytes, reserved;

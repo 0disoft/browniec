@@ -888,6 +888,11 @@ static void scalar_leaf_resume(const bc_scalar_entry_api *api, bc_handle engine)
 
 static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_handle other) {
     bc_scalar_run_api runs = {0};
+    bc_scalar_eval_api eval = {0};
+    assert(bc_get_scalar_eval_api_v1(2, sizeof(eval), &eval) == BC_ABI_MISMATCH && !eval.revision);
+    assert(bc_get_scalar_eval_api_v1(1, sizeof(eval)-1, &eval) == BC_ABI_MISMATCH);
+    assert(bc_get_scalar_eval_api_v1(1, sizeof(eval), NULL) == BC_BAD_ARGUMENT);
+    assert(bc_get_scalar_eval_api_v1(1, sizeof(eval), &eval) == BC_OK && eval.revision == 1);
     bc_scalar_run token = {0}, second = {0};
     bc_handle program = 0, instance = 0;
     bc_diagnostic diag = {.struct_size = sizeof(diag)};
@@ -908,6 +913,21 @@ static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_h
     assert(runs.instance_i32(other, token, 1, &instance, &diag) == BC_INVALID_HANDLE && !instance);
     assert(runs.instance_i64(engine, token, 1, &instance, &diag) == BC_BAD_ARGUMENT && !instance);
     assert(runs.release(other, token) == BC_INVALID_HANDLE);
+    bc_event event = {.kind = 99};
+    bc_scalar_i64_event wide_event = {.struct_size = sizeof(wide_event), .kind = 99};
+    assert(eval.eval_i32(engine, token, 1, &event) == BC_BAD_ARGUMENT && event.kind == 99);
+    event.struct_size = sizeof(event);
+    assert(eval.eval_i32(other, token, 1, &event) == BC_INVALID_HANDLE && event.kind == 99);
+    assert(eval.eval_i64(engine, token, 1, &wide_event) == BC_BAD_ARGUMENT && wide_event.kind == 99);
+    assert(eval.eval_i32(engine, token, INT32_MAX, &event) == BC_OK && event.kind == BC_TRAP && event.trap_code == 6);
+    assert(eval.eval_i32(engine, token, 6, &event) == BC_OK && event.kind == BC_DONE && event.return_i32 == 7);
+    assert(!event.payload.len && !event.payload.data && !event.trap_code);
+    /* Four 16 MiB live reservations fill the pure Engine budget. */
+    bc_handle live[4] = {0};
+    for (int i = 0; i < 4; ++i) assert(runs.instance_i32(engine, token, i, &live[i], &diag) == BC_OK);
+    assert(eval.eval_i32(engine, token, 0, &event) == BC_RESOURCE_LIMIT && event.return_i32 == 7);
+    for (int i = 0; i < 4; ++i) assert(bc_instance_destroy(live[i]) == BC_OK);
+    assert(eval.eval_i32(engine, token, 2, &event) == BC_OK && event.return_i32 == 3);
     assert(runs.instance_i32(engine, token, 1, &instance, &diag) == BC_OK);
     assert(bc_cancel(instance) == BC_OK);
     assert(drive(instance).diagnostic.code == 33 && bc_instance_destroy(instance) == BC_OK);
@@ -930,6 +950,9 @@ static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_h
     assert(runs.prepare(engine, program, run, &second, &diag) == BC_OK);
     assert(runs.instance_i32(engine, token, 6, &instance, &diag) == BC_INVALID_HANDLE && !instance);
     assert(runs.release(engine, token) == BC_INVALID_HANDLE);
+    assert(eval.eval_i32(engine, token, 0, &event) == BC_INVALID_HANDLE && event.return_i32 == 3);
+    assert(eval.eval_i32(engine, second, 0, &event) == BC_OK && event.kind == BC_TRAP &&
+           event.trap_code == 8 && event.fuel_used == 1);
     for (int i = 0; i < 2; ++i) {
         assert(runs.instance_i32(engine, second, 6, &instance, &diag) == BC_OK);
         bc_event event = drive(instance);
@@ -938,13 +961,29 @@ static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_h
     }
     assert(bc_program_release(engine, program) == BC_OK);
     assert(runs.release(engine, second) == BC_INVALID_HANDLE);
+    assert(api->compile(engine, text("module main; fn i32 evaluate(i32 x){while(x>0){}return x;}"), &program, &diag) == BC_OK);
+    run = config(buffer, sizeof(buffer), 8192, 1000);
+    assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
+    assert(eval.eval_i32(engine, token, 1, &event) == BC_OK && event.kind == BC_TRAP &&
+           event.trap_code == 8 && event.fuel_used == 8192);
+    assert(eval.eval_i32(engine, token, -1, &event) == BC_OK && event.kind == BC_DONE && event.return_i32 == -1);
+    assert(runs.release(engine, token) == BC_OK);
+    run = config(buffer, sizeof(buffer), 10000000, 10);
+    assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
+    assert(eval.eval_i32(engine, token, 1, &event) == BC_OK && event.kind == BC_FAILED &&
+           event.diagnostic.code == 30 && event.fuel_used < 10000000);
+    assert(eval.eval_i32(engine, token, 0, &event) == BC_OK && event.kind == BC_DONE && !event.return_i32);
+    assert(bc_program_release(engine, program) == BC_OK);
     bc_scalar_i64_entry_api wide = {0};
     assert(bc_get_scalar_i64_entry_api_v1(1, sizeof(wide), &wide) == BC_OK);
     assert(wide.compile(engine, text("module main; fn i64 evaluate(i64 x){return x;}"), &program, &diag) == BC_OK);
     run = config(buffer, sizeof(buffer), 256, 1000);
     assert(runs.prepare(engine, program, run, &token, &diag) == BC_OK);
+    assert(eval.eval_i64(engine, token, INT64_MIN, &wide_event) == BC_OK && wide_event.kind == BC_DONE &&
+           wide_event.return_i64 == INT64_MIN && wide_event.fuel_used);
     assert(runs.instance_i64(engine, token, INT64_MIN, &instance, &diag) == BC_OK);
     assert(bc_program_release(engine, program) == BC_OK);
+    assert(eval.eval_i64(engine, token, 1, &wide_event) == BC_INVALID_HANDLE && wide_event.return_i64 == INT64_MIN);
     assert(drive_i64(&wide, instance, 1).return_i64 == INT64_MIN);
     assert(bc_instance_destroy(instance) == BC_OK);
 }
@@ -953,6 +992,8 @@ static void prepared_runs(const bc_scalar_entry_api *api, bc_handle engine, bc_h
    Exclude wall clocks and allocator addresses from the comparison. */
 static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine, int prepared) {
     bc_scalar_run_api runs = {0};
+    bc_scalar_eval_api eval = {0};
+    if (prepared) assert(bc_get_scalar_eval_api_v1(1, sizeof(eval), &eval) == BC_OK);
     if (prepared) assert(bc_get_scalar_run_api_v1(1, sizeof(runs), &runs) == BC_OK);
     static const char *const rules[] = {
         "module main;fn i32 evaluate(i32 x){return x;}",
@@ -987,6 +1028,17 @@ static void leaf_vectors(const bc_scalar_entry_api *api, bc_handle engine, int p
                         if (event.kind != BC_YIELD) break;
                     }
                     assert(event.kind == BC_DONE || event.kind == BC_TRAP);
+                    if (prepared) {
+                        bc_event direct = {.struct_size = sizeof(direct)};
+                        assert(eval.eval_i32(engine, token, inputs[j], &direct) == BC_OK);
+                        assert(direct.kind == event.kind && direct.return_i32 == event.return_i32 &&
+                               direct.trap_code == event.trap_code && direct.fuel_used == event.fuel_used &&
+                               direct.peak_accounted_bytes == event.peak_accounted_bytes &&
+                               direct.diagnostic.code == event.diagnostic.code &&
+                               direct.diagnostic.source_index == event.diagnostic.source_index &&
+                               direct.diagnostic.byte_start == event.diagnostic.byte_start &&
+                               direct.diagnostic.byte_end == event.diagnostic.byte_end);
+                    }
                     printf("%zu %zu %u %u %u %d %u %llu %u %u %u\n", i, j, fuel, q,
                            event.kind, event.return_i32, event.trap_code, (unsigned long long)event.fuel_used,
                            event.diagnostic.source_index, event.diagnostic.byte_start, event.diagnostic.byte_end);
