@@ -84,3 +84,42 @@ Verified scalar leaves with at most 128 registers, 256 instructions and no
 aggregate or list scratch can use stack registers. Other scalar programs,
 including helper calls, execute through the resumable VM internally. The
 same configured memory limit applies to both paths.
+
+## Ordered scalar batches
+
+The optional v0.73.0 query `bc_get_scalar_batch_api_v1` accepts one prepared
+token and 1–64 signed inputs of its declared width. Use it on the owner
+thread when several independent requests are already available. The
+[commerce host](../../examples/embed/commerce-host.c) splits CSV inputs
+into groups and checks each result against the corresponding expected value.
+
+```c
+bc_scalar_batch_api batch = {0};
+int32_t totals[] = {29999, 30000, 33333};
+bc_scalar_batch_result rows[3];
+uint32_t status = bc_get_scalar_batch_api_v1(BC_SCALAR_BATCH_REVISION,
+                                             sizeof batch, &batch);
+if (status == BC_OK && batch.result_size == sizeof rows[0]) {
+    status = batch.eval_i32(engine, token, totals, 3, rows, 3);
+    if (status == BC_OK) {
+        for (unsigned i = 0; i < 3; ++i) {
+            /* Read rows[i].value only for BC_DONE. Inspect kind for every row. */
+        }
+    }
+}
+```
+
+- The last argument is output capacity in rows. Null buffers, zero inputs
+  or insufficient capacity return `BC_BAD_ARGUMENT`. An oversized group with
+  sufficient output space returns `BC_RESOURCE_LIMIT`. Any non-OK status
+  leaves the output buffer unchanged.
+- `BC_OK` publishes exactly one result per input, in order. `eval_i64` takes
+  signed 64-bit inputs and uses the same result type. Successful i32 values
+  are sign-extended. Each result includes Fuel used, peak accounted bytes,
+  trap and diagnostic codes and source coordinates. A trap or expired
+  deadline does not skip later inputs.
+- The call is synchronous and runs rows serially. Each row receives its own
+  Fuel and deadline, so the group can occupy the thread for multiple deadline
+  periods. Use smaller groups to limit blocking. Use the Instance API for
+  cancellation and scheduling. Resolve the symbol dynamically when older
+  SDKs must be supported and select the API before evaluation.

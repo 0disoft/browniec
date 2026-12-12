@@ -58,3 +58,6 @@ BROWNIE_SCALAR_RUN_1 {
 BROWNIE_SCALAR_EVAL_1 {
     global: bc_get_scalar_eval_api_v1;
 } BROWNIE_SCALAR_RUN_1;
+BROWNIE_SCALAR_BATCH_1 {
+    global: bc_get_scalar_batch_api_v1;
+} BROWNIE_SCALAR_EVAL_1;

@@ -1,6 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Synchronous scalar evaluation on Ubuntu](docs/engineering/03-performance-budget.md#synchronous-scalar-evaluation-on-ubuntu)
-  covers the optional prepared evaluation table, stack registers for scalar
-  leaves, fallback execution and paired v0.71.0, v0.72.0 and Lua timings.
+- Latest runtime checkpoint (2026-12-12): [Ordered scalar batches on Ubuntu](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
+  covers per-row limits, the optional i32 and i64 batch API, fallback execution
+  and two paired v0.72.0, v0.73.0 and Lua measurements.
 
 # Brownie C agent guidance
 

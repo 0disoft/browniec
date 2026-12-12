@@ -88,7 +88,9 @@ static bc_scalar_entry_api api;
 #ifdef BC_PREPARED
 static bc_scalar_run_api runs;
 static bc_scalar_run token;
-#ifdef BC_SYNC
+#ifdef BC_BATCH
+static bc_scalar_batch_api batch_api;
+#elif defined(BC_SYNC)
 static bc_scalar_eval_api sync_api;
 #endif
 #endif
@@ -105,7 +107,10 @@ static void init(void) {
 #ifdef BC_PREPARED
     check(bc_get_scalar_run_api_v1(1, sizeof runs, &runs) == BC_OK, "run API");
 #endif
-#ifdef BC_SYNC
+#ifdef BC_BATCH
+    check(bc_get_scalar_batch_api_v1(1, sizeof batch_api, &batch_api) == BC_OK, "batch API");
+    check(BC_BATCH <= batch_api.max_rows && sizeof(bc_scalar_batch_result) == batch_api.result_size, "batch shape");
+#elif defined(BC_SYNC)
     check(bc_get_scalar_eval_api_v1(1, sizeof sync_api, &sync_api) == BC_OK, "eval API");
 #endif
     check(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag) == BC_OK, diag.message);
@@ -116,6 +121,20 @@ static void prepare(const char *code, size_t n) {
     check(runs.prepare(engine, program, config, &token, &diag) == BC_OK, diag.message);
 #endif
 }
+#ifdef BC_BATCH
+static void group(size_t offset, uint32_t size) {
+    int32_t inputs[BC_BATCH];
+    bc_scalar_batch_result results[BC_BATCH];
+    for (uint32_t j = 0; j < size; ++j) inputs[j] = cases[(offset+j) % count].input;
+    check(batch_api.eval_i32(engine, token, inputs, size, results, BC_BATCH) == BC_OK, "batch eval_i32");
+    for (uint32_t j = 0; j < size; ++j) {
+        const bc_scalar_batch_result *r = &results[j];
+        check(r->kind == BC_DONE && r->fuel_used <= 256, "terminal event");
+        check(r->value == cases[(offset+j) % count].expected, "CSV result mismatch");
+        if (r->peak_accounted_bytes > peak) peak = r->peak_accounted_bytes;
+    }
+}
+#else
 static int32_t evaluate(const row *r, int profile) {
 #ifdef BC_SYNC
     (void)profile;
@@ -144,6 +163,7 @@ static int32_t evaluate(const row *r, int profile) {
 #endif
     return ev.return_i32;
 }
+#endif
 static void finish(void) {
 #ifdef BC_PREPARED
     check(runs.release(engine, token) == BC_OK, "release run");
@@ -217,8 +237,13 @@ static void finish(void) {}
 #endif
 
 static void one(size_t i, int profile) {
+#ifdef BC_BATCH
+    (void)profile;
+    group(i, 1);
+#else
     const row *r = &cases[i % count];
     check(evaluate(r, profile) == r->expected, "CSV result mismatch");
+#endif
 }
 static int compare(const void *a, const void *b) {
     uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
@@ -242,7 +267,15 @@ int main(int argc, char **argv) {
     tracking = 1;
 #endif
     uint64_t start = now();
+#ifdef BC_BATCH
+    unsigned batch_calls = 0;
+    for (size_t i = 0; i < calls; i += BC_BATCH) {
+        group(i, calls-i < BC_BATCH ? (uint32_t)(calls-i) : BC_BATCH);
+        ++batch_calls;
+    }
+#else
     for (size_t i = 0; i < calls; ++i) one(i, 0);
+#endif
     uint64_t elapsed = now()-start;
 #ifdef BC_RULE_PHASE_PROBE
     tracking = 0;
@@ -255,7 +288,7 @@ int main(int argc, char **argv) {
         one(i, 0);
         times[i] = now()-start;
     }
-#if defined(BROWNIE) && !defined(BC_SYNC)
+#if defined(BROWNIE) && !defined(BC_SYNC) && !defined(BC_BATCH)
     for (size_t i = 0; i < probes; ++i) one(i, 1);
 #endif
     finish();
@@ -265,6 +298,9 @@ int main(int argc, char **argv) {
            "\"totalNs\":%" PRIu64 ",\"p50Ns\":%" PRIu64 ",\"p95Ns\":%" PRIu64 ","
            "\"peakRssBytes\":%" PRIu64 ",\"internalPeakBytes\":%" PRIu64,
            count,calls,warmup,probes,b-a,c-b,d-c,elapsed,times[probes/2-1],times[probes*95/100-1],rss,internal);
+#ifdef BC_BATCH
+    printf(",\"batchSize\":%u,\"batchCalls\":%u", (unsigned)BC_BATCH, batch_calls);
+#endif
     if (setup) printf(",\"createNs\":%" PRIu64 ",\"stepNs\":%" PRIu64 ",\"destroyNs\":%" PRIu64,
                       setup/probes,step/probes,destroy/probes);
 #ifdef BC_RULE_PHASE_PROBE

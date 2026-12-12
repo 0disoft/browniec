@@ -91,6 +91,28 @@ typedef struct bc_scalar_eval_api {
 BC_API uint32_t BC_CALL bc_get_scalar_eval_api_v1(uint32_t requested_revision,
     uint32_t out_capacity, bc_scalar_eval_api *out);
 
+/* Synchronous prepared evaluation, 1..64 rows in input order. A guest
+   trap or deadline is a row result. A non-OK API status leaves out unchanged.
+   Capacity counts results, not bytes. Only BC_DONE carries a signed value. */
+#define BC_SCALAR_BATCH_REVISION 1u
+#define BC_SCALAR_BATCH_MAX 64u
+typedef struct bc_scalar_batch_result {
+    int64_t value;
+    uint64_t fuel_used, peak_accounted_bytes;
+    uint32_t kind, trap_code, diagnostic_code, source_index, byte_start, byte_end;
+} bc_scalar_batch_result;
+
+typedef struct bc_scalar_batch_api {
+    uint32_t struct_size, revision, max_rows, result_size;
+    uint32_t (BC_CALL *eval_i32)(bc_handle engine, bc_scalar_run run, const int32_t *inputs,
+        uint32_t count, bc_scalar_batch_result *out, uint32_t capacity);
+    uint32_t (BC_CALL *eval_i64)(bc_handle engine, bc_scalar_run run, const int64_t *inputs,
+        uint32_t count, bc_scalar_batch_result *out, uint32_t capacity);
+} bc_scalar_batch_api;
+
+BC_API uint32_t BC_CALL bc_get_scalar_batch_api_v1(uint32_t requested_revision,
+    uint32_t out_capacity, bc_scalar_batch_api *out);
+
 #define BC_SCALAR_COMPILE_SESSION_REVISION 1u
 typedef struct bc_scalar_compile_session_api {
     uint32_t struct_size, revision, max_source_bytes, reserved;

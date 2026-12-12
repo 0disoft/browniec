@@ -1063,6 +1063,15 @@ uint32_t BC_CALL bc_get_scalar_run_api_v1(uint32_t revision,uint32_t capacity,bc
 #endif
 }
 
+static uint32_t check_eval_token(const preview_child *code,bc_scalar_run token,uint8_t kind){
+    if(code->owner->revision!=BC_ABI_REVISION){return BC_INVALID_HANDLE;}
+    if(code->program.scalar_entry!=kind){return BC_BAD_ARGUMENT;}
+    if(!code->program.prepared.config || code->program.prepared.generation!=token.generation){
+        return BC_INVALID_HANDLE;
+    }
+    return BC_OK;
+}
+
 /* Hold a single Program admission from token validation through the copied
    terminal event. No scalar execution can emit a borrowed payload. */
 static uint32_t eval_scalar(bc_handle engine,bc_scalar_run token,uint64_t bits,uint8_t kind,
@@ -1072,11 +1081,8 @@ static uint32_t eval_scalar(bc_handle engine,bc_scalar_run token,uint64_t bits,u
     if(status!=BC_OK){return status;}
     preview_child *code=(preview_child *)(uintptr_t)admission.object;
     preview_engine *owner=code->owner;
-    if(owner->revision!=BC_ABI_REVISION){status=BC_INVALID_HANDLE;}
-    else if(code->program.scalar_entry!=kind){status=BC_BAD_ARGUMENT;}
-    else if(!code->program.prepared.config || code->program.prepared.generation!=token.generation){
-        status=BC_INVALID_HANDLE;
-    }else{
+    status=check_eval_token(code,token,kind);
+    if(status==BC_OK){
         uint8_t data[8];
         const size_t n=kind==BC_SCALAR_I32?4:8;
         for(size_t i=0;i<n;++i){data[i]=(uint8_t)(bits>>(8*i));}
@@ -1132,5 +1138,116 @@ uint32_t BC_CALL bc_get_scalar_eval_api_v1(uint32_t revision,uint32_t capacity,b
     return query?query(out):BC_ABI_MISMATCH;
 #else
     return local_scalar_eval_api(out);
+#endif
+}
+
+_Static_assert(BC_SCALAR_BATCH_MAX==BC_ENGINE_BATCH_CAPACITY,"batch transport capacity");
+
+/* Both supported SDK targets use little-endian signed integers. Hold the
+   Program admission until all input bytes have been consumed. */
+static uint32_t evaluate_rows(preview_child *code,const uint8_t *input,uint32_t count,
+                              uint8_t kind,bc_engine_batch *batch){
+    bc_engine *e=&code->owner->engine;
+    const preview_config *config=code->program.prepared.config;
+    const uintptr_t width=kind==BC_SCALAR_I32?4:8;
+    bc_engine_ticket ticket;
+    uint32_t status=admission(e,&ticket);
+    if(status!=BC_OK){return status;}
+    status=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,config,code->id,0,
+               (fy_byte_slice){input,count*width},kind==BC_SCALAR_I32?6:7,batch);
+    status=finish(e,ticket,status);
+    if(status!=BC_OK){return status;}
+    if(batch->count){return batch->count==count?BC_OK:BC_INTERNAL_ERROR;}
+
+    /* No leaf rows were executed. Use the existing synchronous VM for calls
+       and larger programs. Never retry a partially executed batch. */
+    for(uint32_t i=0;i<count;++i){
+        const uint8_t *data=input+i*width;
+        __typeof__(P73(e,code->id,data,width,config,2)) row=
+            P73(e,code->id,data,width,config,kind==BC_SCALAR_I32?2:3);
+        if(row.tag!=FY_RESULT_OK){
+            status=row.p_1.f_0;
+            return status==BC_COMPILE_ERROR && row.p_1.f_1.f_0.f_0==8?BC_RESOURCE_LIMIT:status;
+        }
+        if(bc_runtime_engine_store_batch_event(batch,i,&row.p_0.f_0,row.p_0.f_1,row.p_0.f_2)){
+            return BC_INTERNAL_ERROR;
+        }
+    }
+    return BC_OK;
+}
+
+static bc_scalar_batch_result batch_result(const bc_engine_batch *batch,uint32_t index,uint8_t kind){
+    const preview_vm_event event=batch->events[index];
+    if(!event.f_4 || event.f_3>batch->fuel){preview_invariant();}
+    bc_scalar_batch_result result={.fuel_used=batch->fuel-event.f_3,.peak_accounted_bytes=batch->peak,.source_index=UINT32_MAX};
+    if(event.f_0==1){
+        result.kind=BC_DONE;
+        result.value=event.f_1;
+    }else{
+        preview_run run={.child={.fuel=batch->fuel},.peak=batch->peak,.scalar_entry=kind};
+        const bc_event ev=revision_two_event(&run,event);
+        result.kind=ev.kind;
+        result.trap_code=ev.trap_code;
+        result.diagnostic_code=ev.diagnostic.code;
+        result.source_index=ev.diagnostic.source_index;
+        result.byte_start=ev.diagnostic.byte_start;
+        result.byte_end=ev.diagnostic.byte_end;
+    }
+    return result;
+}
+
+static uint32_t eval_batch(bc_handle engine,bc_scalar_run token,const void *inputs,uint32_t count,
+                           bc_scalar_batch_result *out,uint32_t capacity,uint8_t kind){
+    if(!inputs || !out || !count || capacity<count){return BC_BAD_ARGUMENT;}
+    if(count>BC_SCALAR_BATCH_MAX){return BC_RESOURCE_LIMIT;}
+    bc_abi_registry_admission guard;
+    uint32_t status=bc_abi_registry_enter(token.program,PROGRAM_HANDLE,engine,&guard);
+    if(status!=BC_OK){return status;}
+    preview_child *code=(preview_child *)(uintptr_t)guard.object;
+    status=check_eval_token(code,token,kind);
+    if(status==BC_OK){
+        bc_engine_batch batch;
+        batch.count=0;
+        status=evaluate_rows(code,inputs,count,kind,&batch);
+        if(status==BC_OK){
+            for(uint32_t i=0;i<count;++i){out[i]=batch_result(&batch,i,kind);}
+        }
+    }
+    leave_preview(&guard);
+    return preview_status(status);
+}
+
+static uint32_t BC_CALL batch_i32(bc_handle engine,bc_scalar_run token,const int32_t *input,
+                                  uint32_t count,bc_scalar_batch_result *out,uint32_t capacity){
+    return eval_batch(engine,token,input,count,out,capacity,BC_SCALAR_I32);
+}
+static uint32_t BC_CALL batch_i64(bc_handle engine,bc_scalar_run token,const int64_t *input,
+                                  uint32_t count,bc_scalar_batch_result *out,uint32_t capacity){
+    return eval_batch(engine,token,input,count,out,capacity,BC_SCALAR_I64);
+}
+
+static uint32_t local_scalar_batch_api(bc_scalar_batch_api *out){
+    *out=(bc_scalar_batch_api){sizeof(*out),BC_SCALAR_BATCH_REVISION,BC_SCALAR_BATCH_MAX,
+        sizeof(bc_scalar_batch_result),batch_i32,batch_i64};
+    return BC_OK;
+}
+#ifdef _WIN32
+__declspec(dllexport) uint32_t BC_CALL bc_private_scalar_batch_owner_v1(bc_scalar_batch_api *out){
+    return local_scalar_batch_api(out);
+}
+#pragma comment(linker, "/EXPORT:bc_get_scalar_batch_api_v1")
+#endif
+uint32_t BC_CALL bc_get_scalar_batch_api_v1(uint32_t revision,uint32_t capacity,bc_scalar_batch_api *out){
+    if(revision!=BC_SCALAR_BATCH_REVISION || capacity<sizeof(*out)){return BC_ABI_MISMATCH;}
+    if(!out){return BC_BAD_ARGUMENT;}
+#ifdef _WIN32
+    HMODULE module;
+    const uint32_t status=session_owner_module(&module);
+    if(status!=BC_OK){return status;}
+    typedef uint32_t (BC_CALL *owner_query)(bc_scalar_batch_api *);
+    owner_query query=(owner_query)GetProcAddress(module,"bc_private_scalar_batch_owner_v1");
+    return query?query(out):BC_ABI_MISMATCH;
+#else
+    return local_scalar_batch_api(out);
 #endif
 }

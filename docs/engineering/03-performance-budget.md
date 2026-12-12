@@ -1354,3 +1354,81 @@ optional tables on v0.72 and 14 on v0.71. The locked release CLI passed the
 focused CLI and Buffer checks (SHA-256
 `dedbeeebd6be55096db76c657ed27613598d00a9dc94329cdd207fdaaa84398e`).
 Windows execution, full regression and release packaging remain unverified.
+
+## Ordered scalar batches on Ubuntu
+
+The [batch query](../embedding/scalar-entry.md#ordered-scalar-batches)
+keeps a single Program admission across 1–64 inputs. For eligible scalar
+leaves, [prepare_policy_value_inner](../../src/runtime_engine.fy) checks
+the immutable rule, run policy and live limits once. One payload reservation
+covers sequential evaluation. Each row still starts with fresh scratch,
+Fuel and a deadline. The existing VM checks the clock and debits Fuel for
+each instruction. The [bridge](../../native/runtime-engine/bridge.inc)
+stages typed events in bounded private storage. The [SDK](../../native/runtime-engine/preview_scalar_entry.inc)
+publishes compact results only after the group succeeds. Helper calls and
+other non-leaves use v0.72 synchronous execution per row under the same
+Program admission. No executed prefix is retried.
+
+### Coupon benchmark
+
+[Raw samples and traces](measurements/checkout-0.73.0-ubuntu.json) cover
+Ubuntu 26.04.1 AMD64, GCC 15.2, optimized SDKs, CPU 2 and seven alternating
+rounds. Each host checks the same 15-row CSV and rejects a deliberately
+incorrect expectation. The timed loop checks 10,000 evaluations. The batch
+host fills the input arrays and checks all results inside the timer. It
+makes 156 calls of 64 rows and one of 16. First-call and percentile probes
+use one row per call. Process startup and isolated workers are excluded.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --sync --before-sync --batch-size 64 \
+  --samples 7 --trace-resources > comparison.json
+```
+
+The first run showed substantial variation across all hosts. A
+[repeat with the same settings](measurements/checkout-0.73.0-repeat.json)
+had tighter ranges. Compare paths within each column.
+
+| 10,000 checked inputs | First median, ms | Repeat median, ms |
+| --- | ---: | ---: |
+| v0.72 JSON per input | 137.430 | 78.620 |
+| v0.73 JSON per input | 136.744 | 78.409 |
+| v0.72 synchronous | 15.913 | 9.245 |
+| v0.73 synchronous | 16.179 | 9.332 |
+| v0.73 groups of up to 64 | 9.195 | 5.347 |
+| Lua 5.4 | 1.161 | 0.694 |
+
+Grouping cut median time by 42.2% against v0.72 synchronous calls in both
+runs. The single-input API was 1.7% and 0.9% slower respectively. The grouped
+workload took 7.9 and 7.7 times as long as Lua, which evaluates one input at
+a time. These are throughput measurements for already available inputs and
+exclude queueing. The new API does not make an individual request faster.
+The coupon batch and both synchronous paths showed zero incremental heap
+allocations and zero incremental thread ID queries per input. Rules that call
+helpers can still allocate. Each row retained its 16 MiB accounting limit.
+
+### Verification
+
+The [scalar host](../../tests/embed/scalar_entry_host.c) checked empty,
+oversized and full groups, capacity, token reuse, wrong Engine and width,
+i64 extremes, live quota exhaustion, deadline recovery and mixed success
+and trap results. In prepared mode the host compared batch rows against
+synchronous and stepped events for 1,512 cases, including helper calls,
+Fuel boundaries, accounting and source spans. Both vector outputs matched
+v0.72. The commerce example and Linux SDK suite passed. Optional table
+discovery reported 16 current and 15 previous queries.
+
+```sh
+python3 -B tools/build-linux-c-sdk.py
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+python3 -B tools/verify-buffer-output.py build/browniec
+for mode in leaf prepared; do
+  (cd "$PREVIOUS_SDK/../sdk-checks" && ./scalar-entry-host --"$mode"-vectors) > "build/old-$mode.txt"
+  (cd "$SDK/../sdk-checks" && ./scalar-entry-host --"$mode"-vectors) > "build/new-$mode.txt"
+  cmp "build/old-$mode.txt" "build/new-$mode.txt"
+done
+```
+
+The locked release CLI passed the focused contract and Buffer checks
+(SHA-256 `d4f83bbe93df2243f981cea82d9e5ec277d5ccb30c48c40608a74632564efdbe`).
+Windows execution, full regression and release packaging remain unverified.

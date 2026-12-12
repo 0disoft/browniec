@@ -1,0 +1,1031 @@
+{
+  "schema": "browniec.rule-comparison/v1",
+  "cpu": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "system": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+  "compiler": "x86_64-linux-gnu-gcc-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "flags": [
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-O2",
+    "-s"
+  ],
+  "cpuAffinity": [
+    2
+  ],
+  "lockSha256": "4ac7f34926f73d63e1ecb6671aa62c049261a9e035ec1e00d1c12a63b3c99e67",
+  "driverSha256": "2cf4317ae3d76deea27fc9950b7e6bc4597d41ce1ef9dc8829369dc28efbd237",
+  "inProcess": {
+    "baselineHostBytes": 14464,
+    "engines": {
+      "brownie": {
+        "identity": {
+          "target": "x86_64-linux-gnu",
+          "profile": "optimized",
+          "abiRevision": 2,
+          "compilerRevision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+          "compilerSha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
+          "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+          "headerSha256": "b014e361e602be177483298a7cc0e19f09d2a451905ed60882a387ea872ca98d",
+          "sessionHeaderSha256": "4afff60b0d82f77b1a3671e99ca91970e3459746055f77e8df3380f4e26d00dd",
+          "scalarHeaderSha256": "328a0b43a4c15074a45de82546f80a3a3660ebf5d5b6d0bc883de5dac1b6d25d"
+        },
+        "strippedAddedBytes": 3793763,
+        "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+        "hostSha256": "6b4f1730f9d2422da888b35458dd3cbf15364d5ee4e622e725242a9d05059ede",
+        "hostDeltaBytes": 280,
+        "runtimeBytes": 3917464,
+        "ruleAndConfigBytes": 2171,
+        "addedBytes": 3919915,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 123146,
+          "prepareNs": 352405,
+          "firstNs": 26380,
+          "totalNs": 78408972,
+          "p50Ns": 7674,
+          "p95Ns": 8321,
+          "peakRssBytes": 5234688,
+          "internalPeakBytes": 16777216,
+          "createNs": 6075,
+          "stepNs": 1376,
+          "destroyNs": 337,
+          "meanCallNs": 7840.8972
+        },
+        "maxRssBytes": 5238784,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 91619,
+            "prepareNs": 272626,
+            "firstNs": 24733,
+            "totalNs": 78547989,
+            "p50Ns": 7693,
+            "p95Ns": 8321,
+            "peakRssBytes": 5238784,
+            "internalPeakBytes": 16777216,
+            "createNs": 6040,
+            "stepNs": 1382,
+            "destroyNs": 335
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 132657,
+            "prepareNs": 372458,
+            "firstNs": 28823,
+            "totalNs": 77547152,
+            "p50Ns": 7630,
+            "p95Ns": 7788,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6043,
+            "stepNs": 1371,
+            "destroyNs": 337
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 127357,
+            "prepareNs": 359676,
+            "firstNs": 26015,
+            "totalNs": 79678832,
+            "p50Ns": 7648,
+            "p95Ns": 8274,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6127,
+            "stepNs": 1376,
+            "destroyNs": 336
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 116962,
+            "prepareNs": 345698,
+            "firstNs": 31910,
+            "totalNs": 77800866,
+            "p50Ns": 7606,
+            "p95Ns": 8310,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6050,
+            "stepNs": 1372,
+            "destroyNs": 338
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 123146,
+            "prepareNs": 365164,
+            "firstNs": 26380,
+            "totalNs": 78408972,
+            "p50Ns": 7706,
+            "p95Ns": 8327,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6465,
+            "stepNs": 1446,
+            "destroyNs": 358
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 121766,
+            "prepareNs": 345332,
+            "firstNs": 25464,
+            "totalNs": 78997791,
+            "p50Ns": 8251,
+            "p95Ns": 9412,
+            "peakRssBytes": 5238784,
+            "internalPeakBytes": 16777216,
+            "createNs": 6414,
+            "stepNs": 1433,
+            "destroyNs": 355
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 128763,
+            "prepareNs": 352405,
+            "firstNs": 28846,
+            "totalNs": 78051042,
+            "p50Ns": 7674,
+            "p95Ns": 8323,
+            "peakRssBytes": 5238784,
+            "internalPeakBytes": 16777216,
+            "createNs": 6075,
+            "stepNs": 1356,
+            "destroyNs": 334
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 1968.0,
+            "allocations": 4.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 4831708,
+              "allocations": 60,
+              "gettid": 1
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 5028508,
+              "allocations": 460,
+              "gettid": 1
+            }
+          ]
+        }
+      },
+      "lua": {
+        "identity": {
+          "api": "Lua 5.4",
+          "headerSha256": "3b77329f9deed929a5cbe7a7d5fc81ebbb63fd869a49e0a9302fe9240caf1930"
+        },
+        "strippedAddedBytes": 273928,
+        "librarySha256": "2148692fd1fc3452bad89b9e6de16e7363825fd75eb3d825cf6f2b19c08c6463",
+        "hostSha256": "11bb267bb2bd29424272c8aa830c26273cd6ae5dee95190eb225fa422b9311a7",
+        "hostDeltaBytes": 0,
+        "runtimeBytes": 273544,
+        "ruleAndConfigBytes": 384,
+        "addedBytes": 273928,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 10604,
+          "prepareNs": 25112,
+          "firstNs": 958,
+          "totalNs": 693598,
+          "p50Ns": 76,
+          "p95Ns": 86,
+          "peakRssBytes": 2633728,
+          "internalPeakBytes": 6384,
+          "meanCallNs": 69.3598
+        },
+        "maxRssBytes": 2658304,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 9222,
+            "prepareNs": 25989,
+            "firstNs": 857,
+            "totalNs": 715181,
+            "p50Ns": 76,
+            "p95Ns": 89,
+            "peakRssBytes": 2633728,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 11845,
+            "prepareNs": 25027,
+            "firstNs": 958,
+            "totalNs": 694872,
+            "p50Ns": 79,
+            "p95Ns": 88,
+            "peakRssBytes": 2625536,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 12021,
+            "prepareNs": 30462,
+            "firstNs": 1092,
+            "totalNs": 693598,
+            "p50Ns": 75,
+            "p95Ns": 86,
+            "peakRssBytes": 2584576,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 10604,
+            "prepareNs": 24529,
+            "firstNs": 1004,
+            "totalNs": 668594,
+            "p50Ns": 76,
+            "p95Ns": 86,
+            "peakRssBytes": 2621440,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 10186,
+            "prepareNs": 26791,
+            "firstNs": 1080,
+            "totalNs": 725961,
+            "p50Ns": 82,
+            "p95Ns": 93,
+            "peakRssBytes": 2641920,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 8602,
+            "prepareNs": 23904,
+            "firstNs": 936,
+            "totalNs": 664442,
+            "p50Ns": 75,
+            "p95Ns": 85,
+            "peakRssBytes": 2658304,
+            "internalPeakBytes": 6384
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 10986,
+            "prepareNs": 25112,
+            "firstNs": 800,
+            "totalNs": 685067,
+            "p50Ns": 76,
+            "p95Ns": 86,
+            "peakRssBytes": 2641920,
+            "internalPeakBytes": 6384
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 0.0,
+            "allocations": 0.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 22862,
+              "allocations": 123,
+              "gettid": 0
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 22862,
+              "allocations": 123,
+              "gettid": 0
+            }
+          ]
+        }
+      },
+      "before": {
+        "identity": {
+          "target": "x86_64-linux-gnu",
+          "profile": "optimized",
+          "abiRevision": 2,
+          "compilerRevision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+          "compilerSha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
+          "librarySha256": "9f703f11776113bf9bca5ab518361e6af7568e4b576313a3ce5a9fa4451ce404",
+          "headerSha256": "b014e361e602be177483298a7cc0e19f09d2a451905ed60882a387ea872ca98d",
+          "sessionHeaderSha256": "4afff60b0d82f77b1a3671e99ca91970e3459746055f77e8df3380f4e26d00dd",
+          "scalarHeaderSha256": "5da0defc3c73d341e1b92803253f41fe5d148f2e15907117144827e26fa9d771"
+        },
+        "strippedAddedBytes": 3789667,
+        "librarySha256": "9f703f11776113bf9bca5ab518361e6af7568e4b576313a3ce5a9fa4451ce404",
+        "hostSha256": "6b4f1730f9d2422da888b35458dd3cbf15364d5ee4e622e725242a9d05059ede",
+        "hostDeltaBytes": 280,
+        "runtimeBytes": 3913104,
+        "ruleAndConfigBytes": 2171,
+        "addedBytes": 3915555,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 133944,
+          "prepareNs": 373951,
+          "firstNs": 29318,
+          "totalNs": 78620309,
+          "p50Ns": 7782,
+          "p95Ns": 8398,
+          "peakRssBytes": 5230592,
+          "internalPeakBytes": 16777216,
+          "createNs": 6171,
+          "stepNs": 1357,
+          "destroyNs": 336,
+          "meanCallNs": 7862.0309
+        },
+        "maxRssBytes": 5234688,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 152833,
+            "prepareNs": 398603,
+            "firstNs": 28223,
+            "totalNs": 78671508,
+            "p50Ns": 7782,
+            "p95Ns": 8419,
+            "peakRssBytes": 5230592,
+            "internalPeakBytes": 16777216,
+            "createNs": 6171,
+            "stepNs": 1349,
+            "destroyNs": 335
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 112585,
+            "prepareNs": 355742,
+            "firstNs": 30100,
+            "totalNs": 78982355,
+            "p50Ns": 7769,
+            "p95Ns": 8373,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6186,
+            "stepNs": 1357,
+            "destroyNs": 336
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 133759,
+            "prepareNs": 397098,
+            "firstNs": 30069,
+            "totalNs": 78386274,
+            "p50Ns": 7749,
+            "p95Ns": 8391,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6143,
+            "stepNs": 1352,
+            "destroyNs": 353
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 171539,
+            "prepareNs": 373951,
+            "firstNs": 25989,
+            "totalNs": 78569266,
+            "p50Ns": 7845,
+            "p95Ns": 8477,
+            "peakRssBytes": 5230592,
+            "internalPeakBytes": 16777216,
+            "createNs": 6227,
+            "stepNs": 1361,
+            "destroyNs": 336
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 140163,
+            "prepareNs": 390811,
+            "firstNs": 29318,
+            "totalNs": 78620309,
+            "p50Ns": 7792,
+            "p95Ns": 8172,
+            "peakRssBytes": 5230592,
+            "internalPeakBytes": 16777216,
+            "createNs": 6453,
+            "stepNs": 1427,
+            "destroyNs": 361
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 132245,
+            "prepareNs": 372113,
+            "firstNs": 29181,
+            "totalNs": 78595549,
+            "p50Ns": 7772,
+            "p95Ns": 8424,
+            "peakRssBytes": 5230592,
+            "internalPeakBytes": 16777216,
+            "createNs": 6163,
+            "stepNs": 1363,
+            "destroyNs": 337
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 133944,
+            "prepareNs": 363246,
+            "firstNs": 29824,
+            "totalNs": 79069887,
+            "p50Ns": 7786,
+            "p95Ns": 8398,
+            "peakRssBytes": 5234688,
+            "internalPeakBytes": 16777216,
+            "createNs": 6098,
+            "stepNs": 1339,
+            "destroyNs": 332
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 1968.0,
+            "allocations": 4.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 4831708,
+              "allocations": 60,
+              "gettid": 1
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 5028508,
+              "allocations": 460,
+              "gettid": 1
+            }
+          ]
+        }
+      },
+      "sync": {
+        "identity": {
+          "target": "x86_64-linux-gnu",
+          "profile": "optimized",
+          "abiRevision": 2,
+          "compilerRevision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+          "compilerSha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
+          "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+          "headerSha256": "b014e361e602be177483298a7cc0e19f09d2a451905ed60882a387ea872ca98d",
+          "sessionHeaderSha256": "4afff60b0d82f77b1a3671e99ca91970e3459746055f77e8df3380f4e26d00dd",
+          "scalarHeaderSha256": "328a0b43a4c15074a45de82546f80a3a3660ebf5d5b6d0bc883de5dac1b6d25d"
+        },
+        "strippedAddedBytes": 3793763,
+        "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+        "hostSha256": "a7041fe84ae76dde533b726d73ba82c68b1d2c3e7aeb99dea509c5a1b88e4d7b",
+        "hostDeltaBytes": 280,
+        "runtimeBytes": 3917464,
+        "ruleAndConfigBytes": 2171,
+        "addedBytes": 3919915,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 120385,
+          "prepareNs": 369032,
+          "firstNs": 4696,
+          "totalNs": 9331729,
+          "p50Ns": 970,
+          "p95Ns": 1068,
+          "peakRssBytes": 5173248,
+          "internalPeakBytes": 16777216,
+          "meanCallNs": 933.1729
+        },
+        "maxRssBytes": 5177344,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 116506,
+            "prepareNs": 361313,
+            "firstNs": 4696,
+            "totalNs": 9395282,
+            "p50Ns": 972,
+            "p95Ns": 1068,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 130737,
+            "prepareNs": 391425,
+            "firstNs": 3713,
+            "totalNs": 9348913,
+            "p50Ns": 967,
+            "p95Ns": 1021,
+            "peakRssBytes": 5169152,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 120282,
+            "prepareNs": 362331,
+            "firstNs": 4721,
+            "totalNs": 9194488,
+            "p50Ns": 961,
+            "p95Ns": 1015,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 133153,
+            "prepareNs": 451058,
+            "firstNs": 6042,
+            "totalNs": 9583133,
+            "p50Ns": 1045,
+            "p95Ns": 1105,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 137817,
+            "prepareNs": 428990,
+            "firstNs": 5188,
+            "totalNs": 9279514,
+            "p50Ns": 1010,
+            "p95Ns": 1405,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 119254,
+            "prepareNs": 352979,
+            "firstNs": 4518,
+            "totalNs": 9331729,
+            "p50Ns": 969,
+            "p95Ns": 1032,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 120385,
+            "prepareNs": 369032,
+            "firstNs": 4493,
+            "totalNs": 9182706,
+            "p50Ns": 970,
+            "p95Ns": 1087,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 0.0,
+            "allocations": 0.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            }
+          ]
+        }
+      },
+      "beforeSync": {
+        "identity": {
+          "target": "x86_64-linux-gnu",
+          "profile": "optimized",
+          "abiRevision": 2,
+          "compilerRevision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+          "compilerSha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
+          "librarySha256": "9f703f11776113bf9bca5ab518361e6af7568e4b576313a3ce5a9fa4451ce404",
+          "headerSha256": "b014e361e602be177483298a7cc0e19f09d2a451905ed60882a387ea872ca98d",
+          "sessionHeaderSha256": "4afff60b0d82f77b1a3671e99ca91970e3459746055f77e8df3380f4e26d00dd",
+          "scalarHeaderSha256": "5da0defc3c73d341e1b92803253f41fe5d148f2e15907117144827e26fa9d771"
+        },
+        "strippedAddedBytes": 3789667,
+        "librarySha256": "9f703f11776113bf9bca5ab518361e6af7568e4b576313a3ce5a9fa4451ce404",
+        "hostSha256": "a7041fe84ae76dde533b726d73ba82c68b1d2c3e7aeb99dea509c5a1b88e4d7b",
+        "hostDeltaBytes": 280,
+        "runtimeBytes": 3913104,
+        "ruleAndConfigBytes": 2171,
+        "addedBytes": 3915555,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 127262,
+          "prepareNs": 395317,
+          "firstNs": 5457,
+          "totalNs": 9245257,
+          "p50Ns": 959,
+          "p95Ns": 1044,
+          "peakRssBytes": 5173248,
+          "internalPeakBytes": 16777216,
+          "meanCallNs": 924.5257
+        },
+        "maxRssBytes": 5173248,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 153909,
+            "prepareNs": 345722,
+            "firstNs": 4600,
+            "totalNs": 9264046,
+            "p50Ns": 959,
+            "p95Ns": 1094,
+            "peakRssBytes": 5169152,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 127262,
+            "prepareNs": 395317,
+            "firstNs": 5457,
+            "totalNs": 9041667,
+            "p50Ns": 945,
+            "p95Ns": 1002,
+            "peakRssBytes": 5169152,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 126644,
+            "prepareNs": 400567,
+            "firstNs": 5839,
+            "totalNs": 9121377,
+            "p50Ns": 957,
+            "p95Ns": 1072,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 131271,
+            "prepareNs": 434724,
+            "firstNs": 5492,
+            "totalNs": 9224953,
+            "p50Ns": 946,
+            "p95Ns": 1002,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 119234,
+            "prepareNs": 380018,
+            "firstNs": 4893,
+            "totalNs": 9245257,
+            "p50Ns": 968,
+            "p95Ns": 1082,
+            "peakRssBytes": 5169152,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 158890,
+            "prepareNs": 444321,
+            "firstNs": 7189,
+            "totalNs": 9390559,
+            "p50Ns": 972,
+            "p95Ns": 1044,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 125893,
+            "prepareNs": 381466,
+            "firstNs": 5196,
+            "totalNs": 9281599,
+            "p50Ns": 961,
+            "p95Ns": 1020,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 0.0,
+            "allocations": 0.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            }
+          ]
+        }
+      },
+      "batch": {
+        "identity": {
+          "target": "x86_64-linux-gnu",
+          "profile": "optimized",
+          "abiRevision": 2,
+          "compilerRevision": "4b38292c20a81d953e6ee7e2d8739a8ac2e8888f",
+          "compilerSha256": "a4fd30b5febc814c896ebf44097447c37a2c92774d4626e7f982fbccce7322a4",
+          "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+          "headerSha256": "b014e361e602be177483298a7cc0e19f09d2a451905ed60882a387ea872ca98d",
+          "sessionHeaderSha256": "4afff60b0d82f77b1a3671e99ca91970e3459746055f77e8df3380f4e26d00dd",
+          "scalarHeaderSha256": "328a0b43a4c15074a45de82546f80a3a3660ebf5d5b6d0bc883de5dac1b6d25d"
+        },
+        "strippedAddedBytes": 3793763,
+        "librarySha256": "0ce0a57f879de397ab790da0a8dedf7d40f557b1e57551e9b42dd003379cbc6f",
+        "hostSha256": "273c795f33471d8cc6e4d7a06e600538999429803fe0431c6bda850fe7516068",
+        "hostDeltaBytes": 280,
+        "runtimeBytes": 3917464,
+        "ruleAndConfigBytes": 2171,
+        "addedBytes": 3919915,
+        "median": {
+          "rows": 15,
+          "calls": 10000,
+          "warmup": 100,
+          "probes": 1000,
+          "initNs": 119865,
+          "prepareNs": 352086,
+          "firstNs": 4241,
+          "totalNs": 5346987,
+          "p50Ns": 847,
+          "p95Ns": 939,
+          "peakRssBytes": 5177344,
+          "internalPeakBytes": 16777216,
+          "batchSize": 64,
+          "batchCalls": 157,
+          "meanCallNs": 534.6987
+        },
+        "maxRssBytes": 5177344,
+        "samples": [
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 150074,
+            "prepareNs": 382886,
+            "firstNs": 4797,
+            "totalNs": 5346987,
+            "p50Ns": 830,
+            "p95Ns": 890,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 112143,
+            "prepareNs": 324425,
+            "firstNs": 2236,
+            "totalNs": 5372538,
+            "p50Ns": 847,
+            "p95Ns": 936,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 124113,
+            "prepareNs": 389879,
+            "firstNs": 4762,
+            "totalNs": 5321681,
+            "p50Ns": 861,
+            "p95Ns": 921,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 119176,
+            "prepareNs": 365808,
+            "firstNs": 4252,
+            "totalNs": 5361966,
+            "p50Ns": 876,
+            "p95Ns": 984,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 119865,
+            "prepareNs": 352086,
+            "firstNs": 4094,
+            "totalNs": 5422310,
+            "p50Ns": 844,
+            "p95Ns": 952,
+            "peakRssBytes": 5173248,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 121091,
+            "prepareNs": 345378,
+            "firstNs": 2720,
+            "totalNs": 5336283,
+            "p50Ns": 841,
+            "p95Ns": 952,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          },
+          {
+            "rows": 15,
+            "calls": 10000,
+            "warmup": 100,
+            "probes": 1000,
+            "initNs": 113663,
+            "prepareNs": 342386,
+            "firstNs": 4241,
+            "totalNs": 5201798,
+            "p50Ns": 853,
+            "p95Ns": 939,
+            "peakRssBytes": 5177344,
+            "internalPeakBytes": 16777216,
+            "batchSize": 64,
+            "batchCalls": 157
+          }
+        ],
+        "trace": {
+          "perCall": {
+            "allocatedBytes": 0.0,
+            "allocations": 0.0,
+            "gettid": 0.0
+          },
+          "totals": [
+            {
+              "calls": 1,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            },
+            {
+              "calls": 101,
+              "allocatedBytes": 4819844,
+              "allocations": 34,
+              "gettid": 1
+            }
+          ]
+        }
+      }
+    },
+    "sha256": {
+      "coupon-checkout.csv": "decb60cd10815f338e4c6da00bf3b21f3bfd18748c642a3263b92100a21e6703",
+      "coupon-checkout.brc": "a941b08873d7e84fcb33c56714f0d7c7ac6ccf3a9fa88c15477c90422102416e",
+      "coupon-checkout.lua": "a1cf5c75cd5ab33573bc2cdb75906a75cc47d876da92591183405178bcd87741",
+      "policy-commerce.json": "fece8d7d01f8152a344ce5cbf8870c4bf963d4e0c8fda0f0d62de699729c02f9",
+      "run-scalar.json": "e6dfb057e4249e81720c8454666b2bf15fab7c3ddf1cf2078d302f0643a9e3ca",
+      "bench-rule-host.c": "39d022dd9a168ef7800ebe1a026d9126b94d71ff5ef133e2975c8044a84f0a67"
+    }
+  }
+}

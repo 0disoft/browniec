@@ -99,6 +99,10 @@ def measure(args, work):
         libs["sync"] = libs["brownie"]
     if args.before_prepared:
         libs["beforePrepared"] = libs["before"]
+    if args.before_sync:
+        libs["beforeSync"] = libs["before"]
+    if args.batch_size:
+        libs["batch"] = libs["brownie"]
     hosts, build_flags = {}, {}
     samples = {key: [] for key in libs}
     for name, lib in libs.items():
@@ -111,9 +115,11 @@ def measure(args, work):
             inputs = [BRC, policy, run]
             info = sdk_info(lib.parent)
             build_flags[name] = ["-DBROWNIE", "-I" + str(lib.parent / "include"), lib]
-            if name in ("prepared", "beforePrepared", "sync"):
+            if name in ("prepared", "beforePrepared", "sync", "beforeSync", "batch"):
                 build_flags[name].append("-DBC_PREPARED")
-            if name == "sync":
+            if name == "batch":
+                build_flags[name].append(f"-DBC_BATCH={args.batch_size}")
+            if name in ("sync", "beforeSync"):
                 build_flags[name].append("-DBC_SYNC")
         build(cc, exe, *build_flags[name])
         host_delta = exe.stat().st_size - empty.stat().st_size
@@ -143,6 +149,10 @@ def measure(args, work):
             data = json.loads(result.stdout)
             if data["rows"] != rows or data["calls"] != 10000 or rows == 0:
                 raise ValueError(f"Unexpected batch: {data}")
+            if name == "batch":
+                expected_calls = (data["calls"] + args.batch_size - 1) // args.batch_size
+                if data["batchSize"] != args.batch_size or data["batchCalls"] != expected_calls:
+                    raise ValueError(f"Unexpected scalar group count: {data}")
             samples[name].append(data)
     for name, values in samples.items():
         hosts[name].update(summarize(values))
@@ -183,6 +193,8 @@ def main():
     parser.add_argument("--samples", type=int, default=5)
     parser.add_argument("--prepared", action="store_true", help="also bind the scalar configuration once during prepare")
     parser.add_argument("--sync", action="store_true", help="also time synchronous prepared evaluation (v0.72+)")
+    parser.add_argument("--before-sync", action="store_true", help="also time the previous synchronous SDK (v0.72+)")
+    parser.add_argument("--batch-size", type=int, help="time ordered scalar batches of 1..64 rows (v0.73+)")
     parser.add_argument("--before-prepared", action="store_true",
                         help="also time a previous SDK with the scalar run API (v0.69+)")
     parser.add_argument("--trace-resources", action="store_true",
@@ -191,6 +203,10 @@ def main():
     args = parser.parse_args()
     if platform.system() != "Linux" or platform.machine() != "x86_64" or not 1 <= args.samples <= 100:
         parser.error("Use Linux AMD64 and 1 to 100 processes per engine")
+    if args.before_sync and not (args.before and args.sync):
+        parser.error("--before-sync requires --before and --sync")
+    if args.batch_size is not None and not 1 <= args.batch_size <= 64:
+        parser.error("--batch-size must be in 1..64")
     if args.before_prepared and not (args.before and args.prepared):
         parser.error("--before-prepared requires --before and --prepared")
     if args.trace_resources and not all(shutil.which(tool) for tool in ("gprofng", "strace")):

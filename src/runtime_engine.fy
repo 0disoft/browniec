@@ -3620,11 +3620,11 @@ fn u32 publish_adopted_inner(ref mut Meta m,ref mut vec::Vec<Program> v,vec::Vec
 }
 fn u32 prepare_host_inner(ref mut Meta m,ref mut vec::Vec<Program> p,ref mut vec::Vec<Instance> v,
     ref mut vec::Vec<Output> outputs,ref vec::Vec<policy::Policy> policies,ref run_config::RunConfig run,
-    usize code,usize stride,ref u8[] input,usize selected){
+    usize code,usize stride,ref u8[] input,usize selected,ptr mut void batch){
     if(!m.configured){return failed(m,5);}
     if(vec::len<policy::Policy>(policies)!=1){return contain_execution_fault(m,p,v,outputs);}
     if(stride==0){
-        return prepare_policy_value_inner(m,p,v,outputs,vec::at<policy::Policy>(policies,0),run,code,selected,input);
+        return prepare_policy_value_inner(m,p,v,outputs,vec::at<policy::Policy>(policies,0),run,code,selected,input,batch);
     }
     return prepare_exchange_inner(m,p,v,outputs,policies,run,code,stride,input,selected);
 }
@@ -4355,13 +4355,23 @@ fn Event value_event(ref Program program,ref value_invocations::Outcome outcome,
     return Event{.kind=kind,.value=if(kind==1){outcome.value}else{0},.diagnostic=diagnostic,.remaining=remaining,.fuel_known=true};
 }
 
+// The SDK supplies private bounded storage. No host callback or borrowed
+// Program data can escape this admission.
+@link_name("bc_runtime_engine_store_batch_event")
+unsafe extern C fn u32 store_batch_event_raw(ptr mut void batch,usize index,ptr void event,usize fuel,usize peak);
+
 fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> programs,ref mut vec::Vec<Instance> instances,
     ref mut vec::Vec<Output> owners,ref policy::Policy ceiling,ref run_config::RunConfig run,
-    usize code,usize mode,ref u8[] input){
-    let bool synchronous=mode==4 || mode==5;
-    let usize selected=if(synchronous){mode-2}else{mode};
+    usize code,usize mode,ref u8[] input,ptr mut void batch){
+    // Modes 6 and 7 carry a contiguous i32 or i64 batch respectively.
+    let bool grouped=mode==6 || mode==7;
+    let bool synchronous=grouped || mode==4 || mode==5;
+    let usize selected=if(grouped){mode-4}else if(synchronous){mode-2}else{mode};
     if(!run_config::narrowed_to(run,ceiling) || run_config::requires_count(run)!=0 || run_config::grants_count(run)!=0){return failed(m,5);}
-    if(selected>3 || (selected==0 && input.len!=0) || (selected==2 && input.len!=4) || (selected==3 && input.len!=8)){return failed(m,1);}
+    let usize width=if(selected==2){4}else{8};
+    if(grouped){
+        if(input.len==0 || input.len>64*width || input.len%width!=0){return failed(m,1);}
+    }else if(selected>3 || (selected==0 && input.len!=0) || (selected>=2 && input.len!=width)){return failed(m,1);}
     let usize pi=switch(program_index(programs,code,true)){case .ok(i):{i}case .err(s):{return failed(m,s);}};
     let ref Program program=vec::at<Program>(programs,pi);
     if(program_variants(program)!=1){return contain_execution_fault(m,programs,instances,owners);}
@@ -4391,22 +4401,46 @@ fn u32 prepare_policy_value_inner(ref mut Meta m,ref mut vec::Vec<Program> progr
     let value_growth::Limits limits=value_growth::Limits{.object=run_limits.object_bytes,.instance=heap,.engine=heap};
     let usize id=m.next;
     let usize charge=run_limits.memory_bytes;
-    // A synchronous leaf has no aggregates, setup Fuel or host calls. The
-    // Engine admission holds the Program stable until the event is copied.
+    // A single admission holds the immutable Program and one live payload
+    // reservation across serial rows. Each row gets a new register bank,
+    // deadline and Fuel. No guest state survives a terminal event.
     if(synchronous && value_invocations::immediate_leaf(ref program.values)){
         if(value_deadline_reached(deadline)){return value_prepare_timeout(m);}
         let live::Plan plan=switch(prepare_payload(m,0,charge,0)){
             case .ok(v):{v}case .err(s):{return failed(m,s);}
         };
         commit_payload(m,ref plan);
-        var usize remaining=run_limits.fuel;
-        let value_invocations::Outcome outcome=value_invocations::evaluate_leaf(ref program.values,input,remaining,deadline,ref mut remaining);
+        var usize offset=0;
+        var usize until=deadline;
+        while(offset<input.len){
+            if(offset!=0){
+                until=switch(deadline_after(run_limits.deadline_ms)){
+                    case .ok(v):{v}case .err(e):{release_payload(m,charge);return failed(m,e.status);}
+                };
+            }
+            var usize remaining=run_limits.fuel;
+            let value_invocations::Outcome outcome=value_invocations::evaluate_leaf(ref program.values,input[offset..offset+width],
+                run_limits.fuel,until,ref mut remaining);
+            let Event event=value_event(program,ref outcome,remaining);
+            if(value_poisoned(ref outcome)){
+                release_payload(m,charge);
+                poison_children(m,programs,instances,owners);
+                m.event=event;
+                return if(grouped){failed(m,14)}else{success(m,0)};
+            }
+            if(grouped){
+                if(unsafe{store_batch_event_raw(batch,offset/width,ref event as ptr void,run_limits.fuel,charge)}!=0){
+                    release_payload(m,charge);
+                    return contain_execution_fault(m,programs,instances,owners);
+                }
+            }else{m.event=event;}
+            offset+=width;
+        }
         release_payload(m,charge);
-        let Event event=value_event(program,ref outcome,remaining);
-        if(value_poisoned(ref outcome)){poison_children(m,programs,instances,owners);}
-        m.event=event;
         return success(m,0);
     }
+    // No rows staged means the SDK must use the regular synchronous VM.
+    if(grouped){return success(m,0);}
     var bool cleanup_failed=false;
     let Result<usize,u32> staged=prepare_value_owner(m,owners,ref program.values,id,run_limits.fuel,limits,arena,
         charge,deadline,has_input,input,ref mut cleanup_failed);
@@ -4881,7 +4915,7 @@ fn void retain_host_bindings(ref mut Meta m,ref mut vec::Vec<Program> p,
             switch(run_config::parse(b"",ref ceiling)){
                 case .ok(run):{
                     let vec::Vec<policy::Policy> empty=vec::empty<policy::Policy>();
-                    unsafe{binding_raw(39)};discard prepare_host_inner(m,p,v,outputs,ref empty,ref run,0,0,b"",0);
+                    unsafe{binding_raw(39)};discard prepare_host_inner(m,p,v,outputs,ref empty,ref run,0,0,b"",0,null);
                 }
                 case .err(_):{}
             };

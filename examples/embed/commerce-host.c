@@ -37,6 +37,7 @@ enum rule { SHIPPING, COUPON, HEADER, CHECKSUM, TOTAL, OVERFLOW, LOOP, FILE_READ
 static bc_handle programs[RULES];
 static bc_scalar_run_api runs;
 static bc_scalar_eval_api evaluator;
+static bc_scalar_batch_api batch;
 static bc_scalar_run tokens[RULES]; /* Program release also releases its configuration. */
 static const char *const sources[] = {
     "examples/shipping-fee.brc", "examples/coupon-checkout.brc",
@@ -135,16 +136,22 @@ static int check_csv(enum rule r, const char *path) {
     if (!csv.len || memchr(data, 0, csv.len)) return 0;
     data[csv.len] = 0;
     char *p = (char *)data;
+    int32_t inputs[BC_SCALAR_BATCH_MAX], expected[BC_SCALAR_BATCH_MAX];
+    bc_scalar_batch_result results[BC_SCALAR_BATCH_MAX];
     while (*p) {
-        int32_t input, expected;
-        if (!number(&p, &input) || *p++ != ',' || !number(&p, &expected)) return 0;
-        if (*p == '\r') ++p;
-        if (*p && *p++ != '\n') return 0;
-        struct result result;
-        if (!run(r, input, (bc_slice){0}, &result) || result.trap) return 0;
-        printf("%s input=%" PRId32 " BC_DONE value=%" PRId32 "\n",
-               r == COUPON ? "coupon" : "shipping", input, result.value);
-        if (result.value != expected) return 0;
+        uint32_t n = 0;
+        while (*p && n < BC_SCALAR_BATCH_MAX) {
+            if (!number(&p, &inputs[n]) || *p++ != ',' || !number(&p, &expected[n])) return 0;
+            if (*p == '\r') ++p;
+            if (*p && *p++ != '\n') return 0;
+            ++n;
+        }
+        if (!ok(batch.eval_i32(engine, tokens[r], inputs, n, results, BC_SCALAR_BATCH_MAX), "batch eval")) return 0;
+        for (uint32_t i = 0; i < n; ++i) {
+            if (results[i].kind != BC_DONE || results[i].value != expected[i]) return 0;
+            printf("%s input=%" PRId32 " BC_DONE value=%" PRId64 "\n",
+                   r == COUPON ? "coupon" : "shipping", inputs[i], results[i].value);
+        }
     }
     return 1;
 }
@@ -193,6 +200,7 @@ int main(void) {
     denied_run = load("examples/run-denied.json", config[3]);
     granted_run = load("examples/run-granted.json", config[4]);
     if (!policy.len || !scalar_run.len || !packet_run.len || !denied_run.len || !granted_run.len ||
+        !ok(bc_get_scalar_batch_api_v1(BC_SCALAR_BATCH_REVISION, sizeof batch, &batch), "batch API") ||
         !ok(bc_get_scalar_eval_api_v1(BC_SCALAR_EVAL_REVISION, sizeof evaluator, &evaluator), "eval API") ||
         !ok(bc_get_scalar_run_api_v1(BC_SCALAR_RUN_REVISION, sizeof runs, &runs), "run API") ||
         !ok(bc_get_scalar_entry_api_v1(BC_SCALAR_ENTRY_REVISION, sizeof scalar, &scalar), "scalar API") ||

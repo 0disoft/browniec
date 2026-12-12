@@ -616,17 +616,36 @@ uint32_t bc_runtime_engine_retain_host(void *raw,void *incoming,const void *empt
 }
 #endif
 
+/* Private typed event copies for one synchronous scalar batch. The SDK
+   publishes results only after the Engine has left its admission. */
+enum { BC_ENGINE_BATCH_CAPACITY=64 };
+typedef struct bc_engine_batch {
+    uintptr_t count, fuel, peak;
+    __typeof__(((bc_engine *)0)->f_0.f_8) events[BC_ENGINE_BATCH_CAPACITY];
+} bc_engine_batch;
+
+uint32_t bc_runtime_engine_store_batch_event(void *raw,uintptr_t index,const void *event,
+                                             uintptr_t fuel,uintptr_t peak){
+    bc_engine_batch *batch=raw;
+    if(!batch || !event || index!=batch->count || index>=BC_ENGINE_BATCH_CAPACITY)return 1;
+    memcpy(&batch->events[index],event,sizeof(batch->events[index]));
+    batch->fuel=fuel;
+    batch->peak=peak;
+    ++batch->count;
+    return 0;
+}
+
 uint32_t bc_runtime_engine_prepare_host(void *raw,uintptr_t program,const void *run,
  const uint8_t *data,uintptr_t length,uintptr_t selected){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
- s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,sizeof(bc_host_exchange),(fy_byte_slice){data,length},selected);return finish(e,ticket,s);
+ s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,sizeof(bc_host_exchange),(fy_byte_slice){data,length},selected,NULL);return finish(e,ticket,s);
 }
 #ifndef BC_ENGINE_SCALAR_PREVIEW
 uint32_t bc_runtime_engine_prepare_policy_value(void *raw,uintptr_t program,const void *run,
  const uint8_t *data,uintptr_t length,uintptr_t selected){
  bc_engine *e=raw;bc_engine_ticket ticket;uint32_t s=admission(e,&ticket);if(s)return s;
  /* A zero exchange stride selects typed preparation with no host Exchange. */
- s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,0,(fy_byte_slice){data,length},selected);return finish(e,ticket,s);
+ s=B39(&e->f_0,&e->f_1,&e->f_3,&e->f_6,&e->f_8,run,program,0,(fy_byte_slice){data,length},selected,NULL);return finish(e,ticket,s);
 }
 #endif
 uint32_t bc_runtime_engine_reply_host(void *raw,uintptr_t instance,uintptr_t run,uintptr_t request,
