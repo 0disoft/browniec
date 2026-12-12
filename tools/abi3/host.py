@@ -36,7 +36,9 @@ class API(c.Structure):
                 ('context', F(U, P(H))),
                 ('eval', F(U, H, H, I, P(Event))),
                 ('revoke', F(U, H)), ('release', F(U, H)),
-                ('compile_project', F(U, c.c_char_p, H, U, P(Program), P(Event)))]
+                ('compile_project', F(U, c.c_char_p, H, U, P(Program), P(Event))),
+                ('batch', F(U,H,H,P(I),H,P(Event),H)),
+                ('begin', F(U,H,H,I)), ('step', F(U,H,U,P(Event))), ('cancel', F(U,H))]
 
 
 def require(condition, message):

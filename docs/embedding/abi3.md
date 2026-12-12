@@ -1,4 +1,4 @@
-# Brownie C 1.0.0-dev.1 on Linux AMD64
+# Brownie C 1.0.0-dev.2 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -89,6 +89,22 @@ revocation covers one Program and all its Plans through the revoked generation.
 Independent compilations have independent lifetimes. No authority persists
 across processes. Never copy approval values from a guest.
 
+## Synchronous, ordered and resumable evaluation
+
+The same Fairy C execution loop handles all three paths. Each Context
+reserves one bounded register and frame store at creation. Use `eval`
+for one argument or `batch` for 1 to 64 signed arguments. A batch checks
+all widths and result capacity before starting. Each row gets fresh Fuel
+and a new absolute deadline. Guest traps are row results. A revocation
+before publication rejects the whole staged batch.
+
+Call `begin` once and `step` with a quantum of 1 through 4096 blocks.
+`BC3_YIELD` preserves the output buffer, frames, remaining budget and
+absolute deadline. The VM never yields mid-block. Finish with a terminal
+event or `cancel` before releasing the Plan and Context. A terminal event
+consumes the invocation. Rust drops unfinished Pending values by cancelling
+them. Rebuild clients from dev.1 against the expanded preview table.
+
 ## Execution and rollback
 
 The process has 1024 handle slots. IDs are never reused. Program and Plan
@@ -109,14 +125,14 @@ fixtures, including arithmetic traps. No fixed conversion factor is valid.
 Retain the old host, library, source snapshot and policy together. Roll back
 by restarting that host with freshly reviewed authority. Never pass handles
 between versions. The ABI 3 development profile has no Buffer, host import,
-worker, staged public compilation, stepped execution or batch interface.
+worker or staged public compilation interface.
 Those paths and the root CLI still require migration before a 1.0 release.
 
 ## Development evidence (2026-12-12)
 
 Ubuntu 26.04.1 AMD64, GCC 15.2.0, default 8192 KiB stack, Fairy C
 v1.9.1. The development library from the commands above had SHA-256
-`a0853a91918bc00b820d7f976865ff82a35b06f72780083e89ee0338b352ad82`.
+`8a55532f2258ac2fb418de5714182bcb90aff209f36a9b5ee4da54863ee7094f`.
 The C host passed all 15 coupon cases, 3000 additional evaluations on
 three threads, wrong-thread and stale handle checks, malformed snapshots,
 calls, loops, i64 and Fuel boundaries. The separate linker-wrapped probe
@@ -135,7 +151,7 @@ python3 -B tools/abi3/compare.py "$SDK/libbrownie.so.3" "$BASELINE"
 The 0.73 transcript SHA-256 was
 `81d8fa6cc733ed8aa10fa6480e0464e10094d80f52ff31a16f7214ceabf1d045`.
 The 1512 rows contain 504 distinct rule, argument and budget combinations
-across three old step quanta. The new API is synchronous. Of 163 changed
+across three old step quanta. The new synchronous and batched events matched step quanta of 1, 8 and 64 blocks across all 504 combinations. Of 163 changed
 records including charges and locations, two changed error kind. With
 two Fuel, `77/0` and `INT32_MAX+1` now reject the block without charging
 instead of reaching the arithmetic trap. All other values and trap kinds

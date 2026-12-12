@@ -46,6 +46,10 @@ struct Api {
     revoke: unsafe extern "C" fn(u64) -> u32,
     release: unsafe extern "C" fn(u64) -> u32,
     compile_project: Compile,
+    batch: unsafe extern "C" fn(u64, u64, *const i64, usize, *mut Event, usize) -> u32,
+    begin: unsafe extern "C" fn(u64, u64, i64) -> u32,
+    step: unsafe extern "C" fn(u64, u32, *mut Event) -> u32,
+    cancel: unsafe extern "C" fn(u64) -> u32,
 }
 #[link(name = "brownie")]
 unsafe extern "C" {
@@ -58,11 +62,12 @@ fn api() -> Result<Api, u32> {
     if status != 0 {
         return Err(status);
     }
-    let table = unsafe { raw.assume_init() };
-    if table.revision != 3 || table.size as usize != size_of::<Api>() {
+    // A smaller preview may initialize just the prefix of our table.
+    let ptr = raw.as_ptr();
+    if unsafe { (*ptr).revision != 3 || (*ptr).size as usize != size_of::<Api>() } {
         return Err(9);
     }
-    Ok(table)
+    Ok(unsafe { raw.assume_init() })
 }
 
 struct Handle {
@@ -142,6 +147,33 @@ impl Context {
         }
         Ok(Self(Handle { api, id }, PhantomData))
     }
+    pub fn batch(&mut self, plan: &Plan, inputs: &[i64], out: &mut [Event]) -> Result<(), u32> {
+        let status = unsafe {
+            (self.0.api.batch)(
+                self.0.id,
+                plan.0.id,
+                inputs.as_ptr(),
+                inputs.len(),
+                out.as_mut_ptr(),
+                out.len(),
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(())
+    }
+    pub fn begin<'a>(&'a mut self, plan: &'a Plan, input: i64) -> Result<Pending<'a>, u32> {
+        let status = unsafe { (self.0.api.begin)(self.0.id, plan.0.id, input) };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(Pending {
+            ctx: self,
+            _plan: plan,
+            done: false,
+        })
+    }
     pub fn eval(&mut self, plan: &Plan, input: i64) -> Result<Event, u32> {
         let mut out = Event::default();
         let status = unsafe { (self.0.api.eval)(self.0.id, plan.0.id, input, &mut out) };
@@ -149,6 +181,39 @@ impl Context {
             return Err(status);
         }
         Ok(out)
+    }
+}
+
+/// Dropping a yielded call cancels it. The absolute deadline keeps running.
+pub struct Pending<'a> {
+    ctx: &'a mut Context,
+    _plan: &'a Plan,
+    done: bool,
+}
+impl Pending<'_> {
+    pub fn step(&mut self, blocks: u32) -> Result<Option<Event>, u32> {
+        if self.done {
+            return Err(2);
+        }
+        let mut out = Event::default();
+        let status = unsafe { (self.ctx.0.api.step)(self.ctx.0.id, blocks, &mut out) };
+        match status {
+            0 => {
+                self.done = true;
+                Ok(Some(out))
+            }
+            10 => Ok(None),
+            error => Err(error),
+        }
+    }
+}
+impl Drop for Pending<'_> {
+    fn drop(&mut self) {
+        if !self.done {
+            unsafe {
+                (self.ctx.0.api.cancel)(self.ctx.0.id);
+            }
+        }
     }
 }
 
@@ -169,6 +234,13 @@ fn shared_plan() {
             assert_eq!((e.value, e.error), (77, 0));
         });
     });
+    let mut ctx = Context::new().unwrap();
+    let mut rows = [Event::default(); 2];
+    ctx.batch(&plan, &[76, i32::MAX as i64], &mut rows).unwrap();
+    assert_eq!((rows[0].value, rows[1].error), (77, 6));
+    drop(ctx.begin(&plan, 42).unwrap());
+    let result = ctx.begin(&plan, 76).unwrap().step(1).unwrap().unwrap();
+    assert_eq!(result.value, 77);
     plan.revoke().unwrap();
     assert_eq!(Context::new().unwrap().eval(&plan, 1).unwrap_err(), 6);
 }

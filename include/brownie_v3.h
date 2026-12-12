@@ -8,6 +8,7 @@ extern "C" {
 
 /* Linux AMD64, trusted host. All buffers must be valid and disjoint for
    the call. IDs are local to this library instance. No calls after fork. */
+#define BC3_BATCH_MAX 64u
 #define BC3_REVISION 3u
 #define BC3_PROJECT_MAX 6400u
 #define BC3_SOURCE_MAX 4096u
@@ -15,7 +16,7 @@ extern "C" {
 #define BC3_MS_MAX 60000u
 enum bc3_status {
     BC3_OK, BC3_ARGUMENT, BC3_INVALID, BC3_LIMIT, BC3_COMPILE, BC3_DENIED,
-    BC3_REVOKED, BC3_WRONG_THREAD, BC3_BUSY, BC3_MISMATCH
+    BC3_REVOKED, BC3_WRONG_THREAD, BC3_BUSY, BC3_MISMATCH, BC3_YIELD
 };
 typedef uint64_t bc3_handle;
 typedef struct bc3_program {
@@ -50,6 +51,15 @@ typedef struct bc3_api {
        then 1..16 records (u8 module length, LE u16 source length, module,
        source). Max 4096 source bytes total. No padding or terminators. */
     uint32_t (*compile_project)(const uint8_t *, size_t, uint32_t, bc3_program *, bc3_event *);
+    /* 1..64 ordered rows, independent limits. Capacity counts events.
+       API failure leaves all rows untouched. Guest errors are row results. */
+    uint32_t (*batch)(bc3_handle,bc3_handle,const int64_t *,size_t,bc3_event *,size_t);
+    /* One pending call per Context. Quantum is 1..4096 complete blocks.
+       BC3_YIELD preserves out and retains the deadline. A terminal result
+       or cancellation releases the busy Plan. No event replay. */
+    uint32_t (*begin)(bc3_handle,bc3_handle,int64_t);
+    uint32_t (*step)(bc3_handle,uint32_t,bc3_event *);
+    uint32_t (*cancel)(bc3_handle);
 } bc3_api;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus

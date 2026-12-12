@@ -7,7 +7,9 @@
 
 size_t bc3_image_size(void);
 bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
-bc3_event bc3_execute(const void *,int64_t,uint64_t,uint64_t);
+size_t bc3_state_size(void);
+void bc3_begin(const void *,void *,int64_t,uint64_t);
+bc3_event bc3_step(const void *,void *,uint64_t,uint64_t,uint64_t);
 uintptr_t bc_runtime_engine_monotonic_ticks(void);
 
 enum { PROGRAM=1, PLAN, CONTEXT, CAPACITY=1024 };
@@ -20,6 +22,8 @@ typedef struct {
 typedef struct {
     uint64_t id, generation, fuel, ms, owner;
     program *p;
+    void *state;
+    uint64_t pending, until;
     unsigned kind, busy;
 } slot;
 static slot slots[CAPACITY];
@@ -115,48 +119,118 @@ static uint32_t plan(uint64_t id,const bc3_approval *a,uint64_t fuel,uint64_t ms
 
 static uint32_t context(uint64_t *out){
     if(!out)return BC3_ARGUMENT;
+    void *state=malloc(bc3_state_size());
+    if(!state)return BC3_LIMIT;
     pthread_mutex_lock(&guard);
     if(!thread_id && thread_serial<UINT64_MAX)thread_id=thread_serial++;
     slot *s=thread_id?reserve(CONTEXT):NULL;
-    if(s){s->owner=thread_id;*out=s->id;}
+    if(s){s->owner=thread_id;s->state=state;*out=s->id;}
     pthread_mutex_unlock(&guard);
+    if(!s)free(state);
     return s?BC3_OK:BC3_LIMIT;
 }
 
-static uint32_t eval(uint64_t ctx,uint64_t id,int64_t input,bc3_event *out){
-    if(!out)return BC3_ARGUMENT;
+static uint64_t deadline(const slot *s){
+    uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=s->ms*10000;
+    return start>=UINT64_MAX-duration?0:start+duration;
+}
+static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
+    if(!c || !s || s->kind!=PLAN || c->kind!=CONTEXT)return BC3_INVALID;
+    if(c->owner!=thread_id)return BC3_WRONG_THREAD;
+    if(c->busy || active)return BC3_BUSY;
+    if(s->generation<=atomic_load(&s->p->revoked))return BC3_REVOKED;
+    if(s->p->bits==32){
+        for(size_t i=0;i<n;i++){
+            if(inputs[i]<INT32_MIN || inputs[i]>INT32_MAX)return BC3_ARGUMENT;
+        }
+    }
+    ++s->busy;
+    c->busy=1;
+    c->pending=s->id;
+    return BC3_OK;
+}
+static void finish(slot *c,slot *s){
+    --s->busy;
+    c->busy=0;
+    c->pending=0;
+}
+static bc3_event advance(slot *s,slot *c,uint64_t until,uint64_t blocks){
+    if(!until)return (bc3_event){.error=30};
+    bc3_event e=bc3_step(s->p->image,c->state,s->fuel,until,blocks);
+    if(bc_runtime_engine_monotonic_ticks()>=until)
+        return (bc3_event){.error=30,.fuel_used=e.fuel_used};
+    return e;
+}
+static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t count,
+                      bc3_event *out,size_t capacity){
+    if(!out || !inputs || !count || count>BC3_BATCH_MAX || count>capacity)return BC3_ARGUMENT;
+    bc3_event rows[BC3_BATCH_MAX];
     pthread_mutex_lock(&guard);
     slot *s=lookup(id), *c=lookup(ctx);
+    uint32_t status=admit(c,s,inputs,count);
+    if(!status){
+        active=s;
+        pthread_mutex_unlock(&guard);
+        for(size_t i=0;i<count && !bc3_revoked();i++){
+            uint64_t until=deadline(s);
+            bc3_begin(s->p->image,c->state,inputs[i],s->fuel);
+            /* At least one unit per block. Allow one final budget rejection. */
+            rows[i]=advance(s,c,until,s->fuel+1);
+        }
+        pthread_mutex_lock(&guard);
+        if(bc3_revoked())status=BC3_REVOKED;
+        else memcpy(out,rows,count*sizeof(*out));
+        active=NULL;
+        finish(c,s);
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t eval(uint64_t ctx,uint64_t id,int64_t input,bc3_event *out){
+    return batch(ctx,id,&input,1,out,1);
+}
+static uint32_t begin(uint64_t ctx,uint64_t id,int64_t input){
+    pthread_mutex_lock(&guard);
+    slot *s=lookup(id), *c=lookup(ctx);
+    uint32_t status=admit(c,s,&input,1);
+    if(!status){
+        c->until=deadline(s);
+        bc3_begin(s->p->image,c->state,input,s->fuel);
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t resume_or_cancel(uint64_t ctx,uint32_t blocks,bc3_event *out){
+    pthread_mutex_lock(&guard);
+    slot *c=lookup(ctx);
     uint32_t status=BC3_INVALID;
-    if(s && c && s->kind==PLAN && c->kind==CONTEXT){
+    if(c && c->kind==CONTEXT && c->pending){
+        slot *s=lookup(c->pending);
         if(c->owner!=thread_id)status=BC3_WRONG_THREAD;
-        else if(c->busy || active)status=BC3_BUSY;
-        else if(s->generation<=atomic_load(&s->p->revoked))status=BC3_REVOKED;
-        else if(s->p->bits==32 && (input<INT32_MIN || input>INT32_MAX))status=BC3_ARGUMENT;
-        else {
-            ++s->busy;
-            c->busy=1;
+        else if(active)status=BC3_BUSY;
+        else if(!blocks){
+            finish(c,s);
+            status=BC3_OK;
+        }else{
             active=s;
             pthread_mutex_unlock(&guard);
-            uint64_t start=bc_runtime_engine_monotonic_ticks(), duration=s->ms*10000;
-            uint64_t until=start>=UINT64_MAX-duration?0:start+duration;
-            bc3_event e=until?bc3_execute(s->p->image,input,s->fuel,until):(bc3_event){.error=30};
+            bc3_event e=advance(s,c,c->until,blocks);
             pthread_mutex_lock(&guard);
             if(bc3_revoked())status=BC3_REVOKED;
-            else {
-                if(!until || bc_runtime_engine_monotonic_ticks()>=until)
-                    e=(bc3_event){.error=30,.fuel_used=e.fuel_used};
-                *out=e;
-                status=BC3_OK;
-            }
+            else if(e.error==255)status=BC3_YIELD;
+            else {*out=e;status=BC3_OK;}
             active=NULL;
-            --s->busy;
-            c->busy=0;
+            if(status!=BC3_YIELD)finish(c,s);
         }
     }
     pthread_mutex_unlock(&guard);
     return status;
 }
+static uint32_t step(uint64_t ctx,uint32_t blocks,bc3_event *out){
+    if(!blocks || blocks>4096 || !out)return BC3_ARGUMENT;
+    return resume_or_cancel(ctx,blocks,out);
+}
+static uint32_t cancel(uint64_t ctx){return resume_or_cancel(ctx,0,NULL);}
 
 static uint32_t revoke(uint64_t id){
     pthread_mutex_lock(&guard);
@@ -179,6 +253,7 @@ static uint32_t release(uint64_t id){
         else if(s->busy)status=BC3_BUSY;
         else {
             if(s->p)drop(s->p);
+            free(s->state);
             *s=(slot){0};
             status=BC3_OK;
         }
@@ -190,6 +265,6 @@ static uint32_t release(uint64_t id){
 uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
     if(revision!=BC3_REVISION || capacity<sizeof(*out))return BC3_MISMATCH;
     if(!out)return BC3_ARGUMENT;
-    *out=(bc3_api){BC3_REVISION,sizeof(*out),compile,plan,context,eval,revoke,release,compile_project};
+    *out=(bc3_api){BC3_REVISION,sizeof(*out),compile,plan,context,eval,revoke,release,compile_project,batch,begin,step,cancel};
     return BC3_OK;
 }

@@ -71,7 +71,23 @@ int main(void){
     a=approve(p,1);
     a.fuel_ceiling=50;
     assert(api.plan(p.id,&a,51,100,&bad)==BC3_DENIED && bad==42);
+    assert(!api.begin(main_ctx,old,30000));
+    assert(api.step(main_ctx,0,&guard)==BC3_ARGUMENT);
+    assert(api.step(main_ctx,1,&guard)==BC3_YIELD && guard.value==77);
+    assert(api.release(old)==BC3_BUSY && api.release(main_ctx)==BC3_BUSY);
     assert(!api.revoke(old));
+    assert(api.step(main_ctx,1,&guard)==BC3_REVOKED && guard.value==77);
+    assert(!api.begin(main_ctx,shared,30000));
+    assert(!api.cancel(main_ctx) && api.cancel(main_ctx)==BC3_INVALID);
+    int64_t inputs[64]={0};
+    bc3_event batch[64]={{.value=77}};
+    assert(api.batch(main_ctx,shared,inputs,64,batch,63)==BC3_ARGUMENT && batch[0].value==77);
+    inputs[63]=INT64_MAX;
+    assert(api.batch(main_ctx,shared,inputs,64,batch,64)==BC3_ARGUMENT && batch[0].value==77);
+    inputs[63]=30000;
+    assert(!api.batch(main_ctx,shared,inputs,64,batch,64));
+    assert(batch[0].value==3000 && batch[63].value==30000);
+
     assert(api.plan(p.id,&a,50,100,&bad)==BC3_REVOKED);
     bc3_event e={.value=77};
     assert(api.eval(main_ctx,other,0,&e)==BC3_REVOKED && e.value==77);

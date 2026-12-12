@@ -5,7 +5,7 @@ import hashlib
 from pathlib import Path
 import re
 
-from host import API, Program, Approval, H, U, P, Event, checked, require
+from host import API, Program, Approval, H, U, P, I, Event, checked, require
 
 
 def compare(lib, previous):
@@ -36,9 +36,25 @@ def compare(lib, previous):
             fuel=2**step
             plan=H()
             checked(api.plan(p.id,c.byref(a),fuel,1000,c.byref(plan)))
+            values=(I*len(inputs))(*inputs)
+            rows_out=(Event*len(inputs))()
+            checked(api.batch(ctx,plan,values,len(inputs),rows_out,len(inputs)))
             for j,x in enumerate(inputs):
                 checked(api.eval(ctx,plan,x,c.byref(event)))
                 now=(event.value,event.error,event.fuel_used,event.offset)
+                require(bytes(rows_out[j])==bytes(event),'batch mismatch')
+                for quantum in (1,8,64):
+                    checked(api.begin(ctx,plan,x))
+                    terminal=Event()
+                    for _ in range(fuel+1):
+                        status=api.step(ctx,quantum,c.byref(terminal))
+                        if status!=10:
+                            checked(status)
+                            break
+                        require(not any(bytes(terminal)),'published before terminal')
+                    else:
+                        raise RuntimeError('step bound exceeded')
+                    require(bytes(terminal)==bytes(event),'step mismatch')
                 old=rows[i,j,fuel,1]
                 require(all(rows[i,j,fuel,q]==old for q in (8,64)), 'inconsistent old quantum')
                 require(event.fuel_used<=fuel,'overcharge')

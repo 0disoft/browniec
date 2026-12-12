@@ -147,47 +147,63 @@ fn Event compile(ref mut Program program,ptr u8 data,usize length,u8 tag,usize d
     };
 }
 
-fn Result<i64,errors::Error> execute(ref ir::Program p,ref usize[] costs,i64 argument,
-    ref mut usize remaining,usize deadline){
-    var i64[4096] registers=[0;4096];
-    var usize[32] pcs=[0;32];
-    var usize[32] destinations=[0;32];
-    var usize frame=0;
-    var usize pc=p.starts[p.entry];
-    registers[p.register_starts[p.entry]]=argument;
-    while(pc<p.count){
+struct State {
+    i64[4096] registers; usize[32] pcs; usize[32] destinations;
+    usize frame; usize pc; usize remaining;
+}
+fn State begin(ref Program program,i64 argument,usize fuel){
+    var State state=State{.registers=[0;4096],.pcs=[0;32],.destinations=[0;32],
+        .frame=0,.pc=program.body.starts[program.body.entry],.remaining=fuel};
+    state.registers[program.body.register_starts[program.body.entry]]=argument;
+    return state;
+}
+
+// Yield only at a leader. The next call never charges a partial block twice.
+fn Result<Option<i64>,errors::Error> execute(ref ir::Program p,ref usize[] costs,
+    ref mut State state,usize deadline,usize quantum){
+    var usize pc=state.pc;
+    var usize frame=state.frame;
+    var usize[32] pcs=state.pcs;
+    var usize[32] destinations=state.destinations;
+    var usize blocks=0;
+    while(pc<p.count && blocks<quantum){
+        blocks+=1;
         if(unsafe{bc3_revoked()}!=0){return .err(errors::absent(errors::cancelled_kind(),0));}
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         let usize cost=costs[pc];
         if(cost==0 || cost>16 || cost>p.count-pc){return .err(errors::make(5,p.offsets[pc]));}
-        if(*remaining<cost){return .err(errors::make(8,p.offsets[pc]));};
-        *remaining=*remaining-cost;
+        if(state.remaining<cost){return .err(errors::make(8,p.offsets[pc]));};
+        state.remaining=state.remaining-cost;
         let usize base=frame*128;
         var usize left=cost;
         while(left>0){
             let u8 op=p.code[pc*8];
             if(op==8){
-                let i64 value=registers[base+p.code[pc*8+2] as usize];
-                if(frame==0){return .ok(value);}
-                registers[base-128+destinations[frame]]=value;
+                let i64 value=state.registers[base+p.code[pc*8+2] as usize];
+                if(frame==0){return .ok(.some(value));}
+                state.registers[base-128+destinations[frame]]=value;
                 pc=pcs[frame];frame-=1;
             }else if(op==9){
-                pc=calls::scalar_call(p,pc,frame,ref mut registers,ref mut pcs,ref mut destinations)?;
+                pc=calls::scalar_call(p,pc,frame,ref mut state.registers,ref mut pcs,ref mut destinations)?;
                 frame+=1;
             }else{
-                pc=vm::scalar_next(p,pc,ref mut registers[base..base+128])?;
+                pc=vm::scalar_next(p,pc,ref mut state.registers[base..base+128])?;
             }
             left-=1;
         }
     }
-    return .err(errors::absent(5,0));
+    if(pc>=p.count){return .err(errors::absent(5,0));}
+    state.pc=pc;state.frame=frame;state.pcs=pcs;state.destinations=destinations;
+    return .ok(.none);
 }
 
-fn Event evaluate(ref Program program,i64 argument,usize fuel,usize deadline){
-    var usize remaining=fuel;
-    return switch(execute(ref program.body,ref program.costs,argument,ref mut remaining,deadline)){
-        case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
-        case .err(e):{failure(e,fuel-remaining)}
+fn Event step(ref Program program,ref mut State state,usize fuel,usize deadline,usize quantum){
+    return switch(execute(ref program.body,ref program.costs,state,deadline,quantum)){
+        case .ok(v):{switch(v){
+            case .some(value):{Event{.value=value,.used=fuel-state.remaining,.offset=0,.error=0}}
+            case .none:{Event{.value=0,.used=fuel-state.remaining,.offset=0,.error=255}}
+        }}
+        case .err(e):{failure(e,fuel-state.remaining)}
     };
 }
 
@@ -199,6 +215,8 @@ fn i32 main(){
     unsafe{bc3_marker(2)};
     discard compile(ref mut program,source,1,1,0);
     unsafe{bc3_marker(3)};
-    discard evaluate(ref program,0,1,0);
+    var State state=begin(ref program,0,1);
+    unsafe{bc3_marker(4)};
+    discard step(ref program,ref mut state,1,0,1);
     return 0;
 }
