@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,7 @@ import shutil
 import signal
 import stat
 import subprocess
+import sys
 import tarfile
 import tempfile
 from time import monotonic
@@ -304,7 +306,10 @@ def extract_release_compiler(archive, candidate, target):
             members = [item for item in package if item.name == candidate.name]
             if len(members) != 1 or not members[0].isfile() or members[0].size > MAX_RELEASE_BYTES:
                 raise SetupError('Invalid compiler executable in the release archive.')
-            with package.extractfile(members[0]) as executable:
+            executable = package.extractfile(members[0])
+            if executable is None:
+                raise SetupError('Cannot read the compiler executable from the release archive.')
+            with executable:
                 copy_release_bytes(executable, candidate)
 
 
@@ -324,7 +329,7 @@ def download_release(config, scratch, target):
         if digest(archive) != release['sha256']:
             raise SetupError('Compiler release archive SHA-256 mismatch.')
         extract_release_compiler(archive, candidate, target)
-    except (OSError, tarfile.TarError, zipfile.BadZipFile) as exc:
+    except (OSError, HTTPException, EOFError, tarfile.TarError, zipfile.BadZipFile) as exc:
         raise SetupError(f'Cannot acquire the pinned compiler release: {exc}') from exc
     return candidate
 
@@ -388,13 +393,16 @@ def remove_scratch(path, parent, prefix):
         raise SetupError('Refusing cleanup outside the owned scratch directory.')
 
     def writable_retry(function, filename, error):
-        if not isinstance(error[1], PermissionError):
-            raise error[1]
+        if not isinstance(error, PermissionError):
+            raise error
         # Git marks packed objects read-only on Windows.
         os.chmod(filename, stat.S_IREAD | stat.S_IWRITE)
         function(filename)
 
-    shutil.rmtree(path, onerror=writable_retry)
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(path, onexc=writable_retry)
+    else:
+        shutil.rmtree(path, onerror=lambda fn, name, info: writable_retry(fn, name, info[1]))
 
 
 def setup(root, compiler_file=None, source_repository=None, from_source=False, from_release=False):
