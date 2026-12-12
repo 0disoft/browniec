@@ -10,9 +10,9 @@ import stat
 import sys
 
 if __package__:
-    from . import domains
+    from . import domains, review
 else:
-    import domains
+    import domains, review
 
 U, H, I = c.c_uint32, c.c_uint64, c.c_int64
 P = c.POINTER
@@ -293,11 +293,132 @@ def bulk_result(api, ctx, plan, request, dep, generation):
                       for e in rows[:progress.completed]])
 
 
-def load_api(library):
+class Block(c.Structure):
+    _fields_ = [(key, H) for key in ('cost', 'offset', 'function_id', 'successor', 'callee', 'visits')]
+
+
+class Trace(c.Structure):
+    _fields_ = [('blocks', Block * 256), ('entry', H), ('reason', H), ('unresolved', H)]
+
+
+class Diagnostic(c.Structure):
+    _fields_ = [('name', c.c_char_p), ('message', c.c_char_p), ('line', H), ('byte_column', H),
+                ('stage', U), ('error', U)]
+
+
+class API111(c.Structure):
+    _fields_ = [('previous', API12), ('explain', F(U, H, P(Trace))),
+                ('describe', F(U, U, P(Event), c.c_char_p, H, P(Diagnostic)))]
+
+
+def source_parts(project, data):
+    if 'sources' not in project:
+        return [(project['source'], data)]
+    pos = 2 + data[0] + data[1]
+    parts = []
+    for member in project['sources']:
+        length = int.from_bytes(data[pos+1:pos+3], 'little')
+        pos += 3 + data[pos]
+        parts.append((member['path'], data[pos:pos+length]))
+        pos += length
+    return parts
+
+
+def locate(parts, offset):
+    for path, source in parts:
+        if offset < len(source):
+            break
+        offset -= len(source)
+    else:
+        if offset:
+            return None
+        path, source = parts[-1]
+        offset = len(source)
+    return dict(file=path, line=source.count(b'\n', 0, offset)+1,
+                byte_column=offset-source.rfind(b'\n', 0, offset))
+
+
+def describe(table, event, parts, stage):
+    d = Diagnostic()
+    source = b''.join(chunk for _, chunk in parts)
+    checked(table.describe(stage, c.byref(event), source, len(source), c.byref(d)))
+    return dict(stage=('compile', 'execute')[stage], error=d.error, name=d.name.decode(),
+                message=d.message.decode(), offset=event.offset, fuel_used=event.fuel_used,
+                location=locate(parts, event.offset) if d.line else None)
+
+
+def explain(table, program, parts, maximum):
+    trace = Trace()
+    checked(table.explain(program.id, c.byref(trace)))
+    blocks = []
+    functions = {}
+    for pc, b in enumerate(trace.blocks):
+        if not b.cost:
+            continue
+        contribution = b.cost * b.visits
+        functions[b.function_id] = functions.get(b.function_id, 0) + contribution
+        blocks.append(dict(pc=pc, function_id=b.function_id, offset=b.offset,
+                           location=locate(parts, b.offset), fuel=b.cost, visits=b.visits,
+                           contribution=contribution,
+                           successor=b.successor if b.visits and b.successor < 256 else None,
+                           callee=b.callee if b.visits and b.callee < 256 else None))
+    require(sum(functions.values()) == (maximum or 0), 'inconsistent proof witness')
+    # Preorder the witness, visiting a shared callee once. Its visits field
+    # preserves the full multiplicity without expanding the call tree.
+    path, seen, stack = [], set(), [trace.entry] if maximum else []
+    while stack:
+        pc = stack.pop()
+        if pc < 256 and pc not in seen:
+            seen.add(pc)
+            path.append(pc)
+            stack.extend((trace.blocks[pc].successor, trace.blocks[pc].callee))
+    return dict(entry_pc=trace.entry, block_count=len(blocks), blocks=blocks,
+                critical_path=path,
+                function_fuel=functions if maximum else None,
+                unknown_reason=(None, 'cycle', 'proof_limit')[trace.reason],
+                unresolved_pc=trace.unresolved if trace.reason else None)
+
+
+def review_policy(args):
+    obj = parse(read(args.review_policy))
+    fields(obj, 'schema', 'previous', 'candidate', 'fuel', 'deadline_ms')
+    require(obj['schema'] == 'brownie.review/1', 'expected review-only policy')
+    for key in ('previous', 'candidate'):
+        string(obj[key], DIGEST)
+    number(obj['fuel'], MAX_FUEL)
+    number(obj['deadline_ms'], MAX_MS)
+    rows = review.cases(read(args.cases, 65536))
+    require(len(rows)*obj['fuel'] <= MAX_FUEL, 'review exceeds per-program Fuel ceiling')
+    return obj, rows
+
+
+def run_review(full, p, dep, session, side):
+    policy, rows = session
+    require(identity(dep) == policy[side], 'review deployment mismatch')
+    fuel, ms = policy['fuel'], policy['deadline_ms']
+    n = len(rows)
+    values = (I*n)(*(x for x, _ in rows))
+    limits = Limits(n*fuel, ms, 1 << 20, n*c.sizeof(Event), 1, n, 0, 0)
+    approval = Approval(p.digest, 1, fuel, ms)
+    api = full.previous.base
+    plan, ctx = H(), H()
+    try:
+        checked(api.plan(p.id, c.byref(approval), fuel, ms, c.byref(plan)))
+        checked(api.context(c.byref(ctx)))
+        result = bulk_result(full, ctx, plan, (values, limits), dep, 1)
+        checked(result['status'])
+        require(not any(row['error'] == 30 for row in result['rows']), 'review timed out')
+        return result['rows']
+    finally:
+        for handle in (ctx.value, plan.value):
+            if handle:
+                checked(api.release(handle))
+
+
+def load_api(library, details=False):
     lib = c.CDLL(str(library.resolve(strict=True)))
-    full = API12()
-    extension = full.previous
-    api = extension.base
+    full = API111() if details else API12()
+    api = full.previous.previous.base if details else full.previous.base
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
     checked(lib.bc_get_api_v3(3, c.sizeof(full), c.byref(api)))
@@ -305,7 +426,7 @@ def load_api(library):
     return lib, full
 
 
-def invoke(args, path):
+def invoke(args, path, session=None, side=None):
     project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
     if args.command in ('eval', 'bulk'):
@@ -320,20 +441,34 @@ def invoke(args, path):
             request = bulk_request(args, bound, policy.get('require_proof', False))
         else:
             require(-bound <= args.input < bound, 'input out of range')
-    lib, full = load_api(args.library)
+    detailed = getattr(args, 'explain', False) or args.diagnostics
+    lib, table = load_api(args.library, detailed)
+    full = table.previous if detailed else table
+    parts = source_parts(project, data) if detailed else []
     extension = full.previous
     api = extension.base
     p, event, plan, ctx = Program(), Event(), H(), H()
     compile_source = api.compile_project if 'sources' in project else api.compile
     status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
+    if status and args.diagnostics and event.error:
+        fault = describe(table, event, parts, 0)
+        if 'sources' in project and event.offset == 0:
+            # A framed project error may carry an absent legacy offset.
+            fault['location'] = None
+        raise ValueError(json.dumps(fault))
     require(not status, f'compile failed {status}, diagnostic {event.error} at {event.offset}')
     try:
         require(p.digest.decode() == dep['program_digest'], 'compiler identity mismatch')
         if args.command in ('analyze', 'diff'):
-            return dict(schema='browniec.cost/1', deployment_digest=identity(dep),
+            cost = dict(schema='browniec.cost/1', deployment_digest=identity(dep),
                         entry=project['entry'], bits=project['bits'], requires=project['requires'],
                         source_digest=dep['source_digest'], cost_model=dep['cost_model'],
                         **analyze(extension, p, args.fuel))
+            if getattr(args, 'explain', False):
+                cost['explanation'] = explain(table, p, parts, cost['maximum_fuel'])
+            if session is not None:
+                cost['rows'] = run_review(full, p, dep, session, side)
+            return cost
         if args.command == 'inspect':
             print('deployment_digest=' + identity(dep), file=sys.stderr)
             return dep
@@ -344,12 +479,21 @@ def invoke(args, path):
                          run['limits']['deadline_ms'], c.byref(plan)))
         checked(api.context(c.byref(ctx)))
         if args.command == 'bulk':
-            return bulk_result(full, ctx, plan, request, dep, run['generation'])
+            result = bulk_result(full, ctx, plan, request, dep, run['generation'])
+            if args.diagnostics:
+                for row in result['rows']:
+                    if row['error']:
+                        fault = Event(0, row['fuel_used'], row['offset'], row['error'], 0)
+                        row['diagnostic'] = describe(table, fault, parts, 1)
+            return result
         checked(api.eval(ctx, plan, args.input, c.byref(event)))
-        return dict(schema='browniec.scalar-result/1', deployment_digest=identity(dep),
+        result = dict(schema='browniec.scalar-result/1', deployment_digest=identity(dep),
                     generation=run['generation'], fuel_used=event.fuel_used,
                     value=None if event.error else event.value, error=event.error,
                     offset=event.offset if event.error else None)
+        if args.diagnostics and event.error:
+            result['diagnostic'] = describe(table, event, parts, 1)
+        return result
     finally:
         for handle in (ctx.value, plan.value, p.id):
             if handle:
@@ -361,10 +505,15 @@ def add_commands(commands, library=None):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
+        sub.add_argument('--diagnostics', action='store_true', help='include named source diagnostics')
+        if cmd == 'analyze':
+            sub.add_argument('--explain', action='store_true', help='include block and function Fuel')
         if cmd in ('analyze', 'diff'):
             sub.add_argument('--fuel', type=int, default=MAX_FUEL)
         if cmd == 'diff':
             sub.add_argument('candidate', type=Path)
+            sub.add_argument('--cases', type=Path, help='headerless CSV input[,expected]')
+            sub.add_argument('--review-policy', type=Path, help='trusted brownie.review/1 JSON')
         if cmd in ('eval', 'bulk'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
@@ -381,9 +530,17 @@ def add_commands(commands, library=None):
 
 
 def execute(args):
-    result = invoke(args, args.project)
     if args.command == 'diff':
-        result = difference(result, invoke(args, args.candidate))
+        require(bool(args.cases) == bool(args.review_policy), 'pair --cases with --review-policy')
+        session = review_policy(args) if args.cases else None
+        old = invoke(args, args.project, session, 'previous')
+        new = invoke(args, args.candidate, session, 'candidate')
+        result = difference(old, new)
+        if session:
+            result['cases'] = review.compare(session[1], old['rows'], new['rows'])
+            result['cases']['fuel_per_row'] = session[0]['fuel']
+    else:
+        result = invoke(args, args.project)
     print(json.dumps(result, indent=2))
     if args.command == 'bulk':
         if result['status']:

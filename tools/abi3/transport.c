@@ -44,3 +44,11 @@ int bc3_leaf_eligible(const void *storage,uint64_t fuel){
 bc3_event bc3_leaf(const void *storage,int64_t input,uint64_t fuel,uint64_t deadline){
     return convert(V5(storage,input,fuel,deadline));
 }
+
+/* Fairy Trace and Block use contiguous Linux AMD64 usize fields. */
+void bc3_trace_copy(const void *storage,bc3_trace *out){
+    const image *p=storage;
+    _Static_assert(sizeof(p->f_5)==sizeof(*out),"trace layout");
+    _Static_assert(sizeof(p->f_5.f_0.data[0])==sizeof(bc3_block),"block layout");
+    memcpy(out,&p->f_5,sizeof(*out));
+}

@@ -23,10 +23,34 @@ unsafe extern C fn ptr u8 bc3_witness();
 // Zero means unresolved. Each productive pass solves at least one leader.
 // The schedule has at most 256 leaders. Never recurse on guest control flow.
 struct Bound { usize fuel; usize depth; }
-fn Bound proof(ref ir::Program p,ref usize[] costs){
+// A compact witness: edges use PC 256 for "none". Visits count repeated
+// calls without expanding the potentially exponential execution tree.
+struct Block { usize cost; usize offset; usize function_id; usize successor; usize callee; usize visits; }
+struct Trace { Block[256] blocks; usize entry; usize reason; usize unresolved; }
+fn Trace empty_trace(){
+    let Block blank=Block{.cost=0,.offset=0,.function_id=0,.successor=256,.callee=256,.visits=0};
+    return Trace{.blocks=[blank;256],.entry=0,.reason=0,.unresolved=256};
+}
+fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
+    var usize[256] order=[0;256];
+    var usize count=0;
+    var usize f=0;
+    while(f<p.function_count){
+        var usize pc=p.starts[f];
+        while(pc<p.ends[f]){
+            if(costs[pc]!=0){
+                trace.blocks[pc].cost=costs[pc];
+                trace.blocks[pc].offset=p.offsets[pc];
+                trace.blocks[pc].function_id=f;
+            }
+            pc+=1;
+        }
+        f+=1;
+    }
     let Bound unknown=Bound{.fuel=0,.depth=0};
     var Bound[256] solved=[unknown;256];
     let usize entry=p.starts[p.entry];
+    trace.entry=entry;
     var usize pass=0;
     while(pass<p.count && solved[entry].fuel==0){
         var bool progress=false;
@@ -41,38 +65,74 @@ fn Bound proof(ref ir::Program p,ref usize[] costs){
             var usize depth=1;
             if(op!=8 && op!=25){
                 let usize target=if(op==19 || op==22){p.code[at+2] as usize}else{next};
+                trace.blocks[start].successor=target;
                 if(target>=p.count || solved[target].fuel==0){continue;}
                 var Bound tail=solved[target];
                 if(op==20 || op==21 || op==24){
                     let usize alternate=if(op==24){p.code[at+4] as usize}else{p.code[at+3] as usize};
-                    if(alternate>=p.count || solved[alternate].fuel==0){continue;}
-                    if(solved[alternate].fuel>tail.fuel){tail.fuel=solved[alternate].fuel;}
+                    if(alternate>=p.count || solved[alternate].fuel==0){
+                        trace.blocks[start].successor=alternate;
+                        continue;
+                    }
+                    if(solved[alternate].fuel>tail.fuel){
+                        tail.fuel=solved[alternate].fuel;
+                        trace.blocks[start].successor=alternate;
+                    }
                     if(solved[alternate].depth>tail.depth){tail.depth=solved[alternate].depth;}
                 }
                 depth=tail.depth;
                 charge+=tail.fuel;
                 if(op==9){
                     let usize callee=p.starts[p.code[at+2] as usize];
-                    if(solved[callee].fuel==0){continue;}
+                    if(solved[callee].fuel==0){
+                        trace.blocks[start].successor=callee;
+                        continue;
+                    }
+                    trace.blocks[start].callee=callee;
                     charge+=solved[callee].fuel;
                     if(1+solved[callee].depth>depth){depth=1+solved[callee].depth;}
                 }
             }
             // Both operands are bounded by 2^60, leaving room for addition.
-            if(charge>1152921504606846976 || depth>32){continue;}
+            if(charge>1152921504606846976 || depth>32){
+                trace.blocks[start].successor=256;
+                continue;
+            }
+            order[count]=start;
+            count+=1;
             solved[start]=Bound{.fuel=charge,.depth=depth};
             progress=true;
         }
-        if(!progress){return unknown;}
+        if(!progress){break;}
         pass+=1;
+    }
+    if(solved[entry].fuel==0){
+        // Follow one unsolved dependency until a cycle or proof ceiling.
+        var bool[256] seen=[false;256];
+        var usize cursor=entry;
+        trace.reason=2;
+        while(cursor<p.count){
+            trace.unresolved=cursor;
+            if(seen[cursor]){trace.reason=1;break;}
+            seen[cursor]=true;
+            cursor=trace.blocks[cursor].successor;
+        }
+        return unknown;
+    }
+    trace.blocks[entry].visits=1;
+    while(count>0){
+        count-=1;
+        let Block block=trace.blocks[order[count]];
+        if(block.successor<256){trace.blocks[block.successor].visits+=block.visits;}
+        if(block.callee<256){trace.blocks[block.callee].visits+=block.visits;}
     }
     return solved[entry];
 }
 
-struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; }
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; Trace trace; }
 struct Event { i64 value; usize used; usize offset; u8 error; }
 
-fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false};}
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false,.trace=empty_trace()};}
 
 // Only verified pure scalar instructions can enter this schedule. Branch
 // targets, both sides of a conditional, calls and returns end a block.
@@ -165,7 +225,9 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     }
     var usize[256] costs=[0;256];
     discard schedule(ref program.body,ref mut costs)?;
-    let Bound bound=proof(ref program.body,ref costs);
+    var Trace trace=empty_trace();
+    let Bound bound=proof(ref program.body,ref costs,ref mut trace);
+    program.trace=trace;
     program.fast=bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
     program.bound=bound;
     program.costs=costs;

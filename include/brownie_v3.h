@@ -103,6 +103,32 @@ typedef struct bc3_api_12 {
                      size_t count,const bc3_limits *,bc3_event *out,
                      size_t capacity,bc3_progress *progress);
 } bc3_api_12;
+/* Optional 1.11 table. Blocks are indexed by instruction PC. cost==0
+   marks a non-leader. For finite proofs, visits counts occurrences on one
+   maximum-Fuel path. Edges for unvisited blocks are not a witness. */
+#define BC3_NO_PC 256u
+enum bc3_reason { BC3_FINITE, BC3_CYCLE, BC3_PROOF_LIMIT };
+typedef struct bc3_block {
+    uint64_t cost, offset, function_id, successor, callee, visits;
+} bc3_block;
+typedef struct bc3_trace {
+    bc3_block blocks[BC3_NO_PC];
+    uint64_t entry, reason, unresolved;
+} bc3_trace;
+enum bc3_stage { BC3_COMPILING, BC3_RUNNING };
+typedef struct bc3_diagnostic {
+    const char *name, *message; /* Static library strings, never free. */
+    uint64_t line, byte_column; /* One-based. Zero when unavailable. */
+    uint32_t stage, error;
+} bc3_diagnostic;
+typedef struct bc3_api_111 {
+    bc3_api_12 previous;
+    uint32_t (*explain)(bc3_handle program, bc3_trace *out);
+    /* Supply source bytes, concatenated in project order without framing,
+       or NULL,0 for names only. The event is never modified. */
+    uint32_t (*describe)(uint32_t stage, const bc3_event *event,
+                         const uint8_t *source, size_t length, bc3_diagnostic *out);
+} bc3_api_111;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

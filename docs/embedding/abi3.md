@@ -1,4 +1,4 @@
-# Brownie C 1.10.0-dev.1 on Linux AMD64
+# Brownie C 1.11.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -215,6 +215,71 @@ proof loss and reapproval. Any deployment identity change needs approval.
 Unknown and excessive candidates always need review. Host permissions
 and host calls are fixed at zero in this profile. Unsupported capability
 requests fail admission. The report never authorizes a change itself.
+
+## Explanations and review in 1.11
+
+`browniec-sdk analyze project.json --explain` adds an explanation to the
+existing cost report. Block PCs index instructions. Each leader reports
+its source byte offset, file position, function ID, block Fuel and visits
+on one conservative maximum-Fuel path. The first successor wins ties.
+`critical_path` lists first visits in call-before-continuation order.
+Repeated calls share a node. Sum `fuel * visits` across leaders, or sum
+`function_fuel`, to recover the upper bound even when it exceeds the
+requested budget. The frame bound may come from a different branch.
+This describes the proof, not an observed evaluation. A reachable cycle
+or proof ceiling produces `cycle` or `proof_limit`, an unresolved PC and
+no critical path. Unvisited blocks have no reported execution contribution.
+
+C consumers request `bc3_api_111` via `bc_get_api_v3(3, sizeof table,
+&table.previous.previous.base)` and check the returned size before
+calling `explain` or `describe`. Earlier table sizes remain supported.
+The Program retains a 12,312-byte fixed trace on Linux AMD64. Rust exposes
+`Program::explain` and `Event::describe`. For native positions supply the
+original bytes in manifest order without framing. Zero line means no
+position. CLI `--diagnostics` maps byte positions back to individual files
+with one-based lines and byte columns. Compilation diagnostics go to
+stderr, scalar and bulk guest diagnostics appear beside the old numeric
+fields. Legacy offsets cannot distinguish every absent location, so
+project compilation offset zero has no CLI position.
+
+### Comparing actual results
+
+Plain `diff` only analyzes metadata. For evaluation, an operator supplies
+a separate [review policy](../../schemas/v1/review.schema.json) binding
+the ordered deployment digests. It cannot authorize eval, publication
+or a Route change. Review the digests before using this example with
+the unmodified bundled templates.
+
+```sh
+work=$(mktemp -d)
+cli="$SDK/bin/browniec-sdk"
+"$cli" init shipping "$work/old"
+"$cli" init coupon "$work/new"
+"$cli" analyze "$work/new/project.json" --explain
+"$cli" diff "$work/old/project.json" "$work/new/project.json"
+cat > "$work/review.json" <<'JSON'
+{
+  "schema": "brownie.review/1",
+  "previous": "489c8abe34b7253d227bd0f639f00de1d378bd4a295a7a6c2602f9e0eaacff0e",
+  "candidate": "a58fcca08db16bd50ea000a425833cb4864059914a1683f5338cbda5c432fec9",
+  "fuel": 256,
+  "deadline_ms": 1000
+}
+JSON
+printf '29999,32999\n30000,30000\n33334,30001\n' > "$work/cases.csv"
+"$cli" diff "$work/old/project.json" "$work/new/project.json" \
+  --cases "$work/cases.csv" --review-policy "$work/review.json"
+```
+
+Expect three value changes and zero candidate mismatches. The headerless
+CSV contains signed decimal `input` or `input,expected` rows. The optional
+expected output applies to the candidate. The limit is 1,024 cases and
+64 KiB. Each side uses a fresh pure Plan, one worker, one window and its
+own deadline. Row count times policy Fuel must fit 16 million per side.
+`--fuel` controls static analysis separately. A timeout or incomplete
+evaluation fails the comparison. Exit 0 reports a completed review even
+when cases differ. Inspect `cases.changes` for one-based rows, old/new
+events, error transitions, Fuel deltas and expectation mismatches.
 
 ## Live replacement
 

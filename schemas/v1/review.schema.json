@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "previous", "candidate", "fuel", "deadline_ms"],
+  "properties": {
+    "schema": {"const": "brownie.review/1"},
+    "previous": {"$ref": "#/$defs/digest"},
+    "candidate": {"$ref": "#/$defs/digest"},
+    "fuel": {"type": "integer", "minimum": 1, "maximum": 16000000},
+    "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000}
+  },
+  "$defs": {
+    "digest": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
+  }
+}

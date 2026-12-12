@@ -26,15 +26,15 @@ def doctor():
                  and receipt.get('target') == 'x86_64-linux-gnu', 'expected Linux AMD64')
     for name in ('include/brownie_v3.h', 'lib/pkgconfig/brownie.pc',
                  'lib/cmake/Brownie/BrownieConfig.cmake', 'bindings/rust-v3/Cargo.toml',
-                 *(f'schemas/{s}.schema.json' for s in ('project', 'deployment', 'policy', 'run')),
+                 *(f'schemas/{s}.schema.json' for s in ('project', 'deployment', 'policy', 'run', 'review')),
                  *(f'examples/{s}' for s in TEMPLATES.values())):
         host.require((SDK/name).is_file(), f'missing SDK file: {name}')
     digest = hashlib.sha256(LIBRARY.read_bytes()).hexdigest()
     host.require(digest == receipt.get('librarySha256'), 'library checksum mismatch')
     host.require(LIBRARY.samefile(SDK/'libbrownie.so.3') and LIBRARY.samefile(SDK/'lib/libbrownie.so'),
                  'inconsistent SDK library links')
-    lib, table = host.load_api(LIBRARY)
-    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.base.revision,
+    lib, table = host.load_api(LIBRARY, details=True)
+    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.base.revision,
                 library=str(LIBRARY), target=receipt['target'], librarySha256=digest)
 
 
@@ -74,6 +74,9 @@ def main():
         print(json.dumps(result, indent=2))
         return 0
     except (ValueError, OSError, RecursionError, AttributeError, KeyError) as exc:
+        if getattr(args, 'diagnostics', False):
+            print(exc, file=sys.stderr)
+            return 2
         parser.error(str(exc))
 
 

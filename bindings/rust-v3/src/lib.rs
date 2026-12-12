@@ -520,3 +520,144 @@ fn bounded_bulk() {
     let err = ctx.bulk(&plan, &input, limits, &mut rows).unwrap_err();
     assert_eq!((err.status, err.progress.completed), (3, 0));
 }
+
+/// Sentinel for a missing edge in the maximum-Fuel witness.
+pub const NO_PC: u64 = 256;
+
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct Block {
+    pub cost: u64,
+    pub offset: u64,
+    pub function_id: u64,
+    pub successor: u64,
+    pub callee: u64,
+    pub visits: u64,
+}
+
+#[repr(C)]
+#[derive(Debug)]
+pub struct Trace {
+    /// Indexed by PC. Only leaders have nonzero cost.
+    pub blocks: [Block; 256],
+    pub entry: u64,
+    /// 0 finite, 1 cycle, 2 proof ceiling.
+    pub reason: u64,
+    pub unresolved: u64,
+}
+
+#[derive(Debug, Copy, Clone)]
+#[repr(u32)]
+pub enum Stage {
+    Compile = 0,
+    Execute = 1,
+}
+
+#[derive(Debug)]
+pub struct Diagnostic {
+    pub stage: Stage,
+    pub error: u32,
+    pub name: String,
+    pub message: String,
+    pub location: Option<(u64, u64)>,
+}
+
+#[repr(C)]
+struct RawDiagnostic {
+    name: *const std::ffi::c_char,
+    message: *const std::ffi::c_char,
+    line: u64,
+    byte_column: u64,
+    stage: u32,
+    error: u32,
+}
+
+#[repr(C)]
+struct Api111 {
+    previous: Api12,
+    explain: unsafe extern "C" fn(u64, *mut Trace) -> u32,
+    describe: unsafe extern "C" fn(u32, *const Event, *const u8, usize, *mut RawDiagnostic) -> u32,
+}
+
+fn details() -> Result<Api111, u32> {
+    let mut raw = MaybeUninit::<Api111>::uninit();
+    let base = raw.as_mut_ptr().cast::<Api>();
+    let size = size_of::<Api111>();
+    let status = unsafe { bc_get_api_v3(3, size, base) };
+    if status != 0 {
+        return Err(status);
+    }
+    // Older tables initialize only their prefix.
+    if unsafe { (*base).revision != 3 || (*base).size as usize != size } {
+        return Err(9);
+    }
+    Ok(unsafe { raw.assume_init() })
+}
+
+impl Program {
+    pub fn explain(&self) -> Result<Trace, u32> {
+        let api = details()?;
+        let mut trace = MaybeUninit::uninit();
+        let status = unsafe { (api.explain)(self.handle.id, trace.as_mut_ptr()) };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(unsafe { trace.assume_init() })
+    }
+}
+
+impl Event {
+    /// Supply concatenated source bytes (without framing) or an empty slice for names only.
+    pub fn describe(&self, stage: Stage, source: &[u8]) -> Result<Diagnostic, u32> {
+        let api = details()?;
+        let mut raw = MaybeUninit::uninit();
+        let status = unsafe {
+            (api.describe)(
+                stage as u32,
+                self,
+                source.as_ptr(),
+                source.len(),
+                raw.as_mut_ptr(),
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        let d = unsafe { raw.assume_init() };
+        // The SDK returns static NUL-terminated strings on success.
+        let text = |ptr| {
+            unsafe { std::ffi::CStr::from_ptr(ptr) }
+                .to_string_lossy()
+                .into_owned()
+        };
+        Ok(Diagnostic {
+            stage,
+            error: d.error,
+            name: text(d.name),
+            message: text(d.message),
+            location: (d.line != 0).then_some((d.line, d.byte_column)),
+        })
+    }
+}
+
+#[test]
+fn proof_and_diagnostics() {
+    let source = b"module main;\nfn i32 evaluate(i32 x){return 42/x;}";
+    let p = Program::compile(source, 32).unwrap();
+    let t = p.explain().unwrap();
+    assert_eq!((t.reason, t.unresolved), (0, NO_PC));
+    let charge = t.blocks.iter().map(|b| b.visits * b.cost).sum::<u64>();
+    assert_eq!(Some(charge), p.analyze(256).unwrap().maximum_fuel);
+    let a = Approval {
+        digest: p.digest(),
+        generation: 1,
+        fuel_ceiling: 256,
+        deadline_ceiling_ms: 1000,
+    };
+    let plan = p.plan(&a, 256, 1000).unwrap();
+    let e = Context::new().unwrap().eval(&plan, 0).unwrap();
+    let d = e.describe(Stage::Execute, source).unwrap();
+    assert_eq!(d.name, "zero_divisor");
+    assert_eq!(d.location.unwrap().0, 2);
+    assert_eq!(e.describe(Stage::Execute, &[]).unwrap().location, None);
+}

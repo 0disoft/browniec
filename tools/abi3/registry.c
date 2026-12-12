@@ -149,6 +149,59 @@ static uint32_t analyze(uint64_t id,uint64_t budget,bc3_cost *out){
     return status;
 }
 
+static uint32_t explain(uint64_t id,bc3_trace *out){
+    if(!out)return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *s=lookup(id);
+    uint32_t status=BC3_INVALID;
+    if(s && s->kind==PROGRAM){
+        bc3_trace_copy(s->p->image,out);
+        status=BC3_OK;
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
+static uint32_t describe(uint32_t stage,const bc3_event *e,const uint8_t *src,
+                         size_t length,bc3_diagnostic *out){
+    if(stage>BC3_RUNNING || !e || !out || (!src && length) || length>BC3_SOURCE_MAX)
+        return BC3_ARGUMENT;
+    static const struct {const char *name,*message;} labels[]={
+        [0]={"ok","No error"},
+        [1]={"lexical","Invalid token"},
+        [2]={"syntax","Invalid syntax"},
+        [3]={"type","Invalid type or declaration"},
+        [4]={"compile_limit","Compilation limit reached"},
+        [5]={"verification","Program verification failed"},
+        [6]={"overflow","Arithmetic overflow"},
+        [7]={"zero_divisor","Division or remainder by zero"},
+        [8]={"fuel","Insufficient Fuel for the next block"},
+        [10]={"usage","Invalid program input"},
+        [12]={"frame_limit","Call frame limit reached"},
+        [14]={"bounds","Index out of bounds"},
+        [18]={"must_use_result","Result must be used"},
+        [30]={"deadline","Execution deadline reached"},
+        [33]={"cancelled","Execution cancelled"},
+    };
+    uint32_t code=e->error;
+    bc3_diagnostic d={.name="unknown",.message="Unknown diagnostic",.stage=stage,.error=code};
+    if(code<sizeof(labels)/sizeof(labels[0]) && labels[code].name){
+        d.name=labels[code].name;
+        d.message=labels[code].message;
+    }
+    int located=stage==BC3_COMPILING ? (code==1 || code==2 || code==3 || code==18)
+                                    : (code==6 || code==7 || code==8 || code==12 || code==14);
+    if(located && length && e->offset<=length){
+        d.line=d.byte_column=1;
+        for(size_t i=0;i<e->offset;i++){
+            if(src[i]=='\n'){d.line++;d.byte_column=1;}
+            else d.byte_column++;
+        }
+    }
+    *out=d;
+    return BC3_OK;
+}
+
 /* Only the route and admitted Contexts may address a snapshot. Snapshot
    contents are immutable until both the route and all readers let go. */
 static slot *resolve(uint64_t id){
@@ -404,7 +457,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
         if(capacity>=sizeof(bc3_api_12)){
             table.base.size=sizeof(bc3_api_12);
             bc3_api_12 full={table,bulk};
-            memcpy(out,&full,sizeof(full));
+            if(capacity>=sizeof(bc3_api_111)){
+                full.previous.base.size=sizeof(bc3_api_111);
+                bc3_api_111 details={full,explain,describe};
+                memcpy(out,&details,sizeof(details));
+            }else memcpy(out,&full,sizeof(full));
         }else memcpy(out,&table,sizeof(table));
     }else *out=base;
     return BC3_OK;

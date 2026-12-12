@@ -2,6 +2,7 @@
 #define BC3_TRANSPORT_H
 #include "brownie_v3.h"
 
+void bc3_trace_copy(const void *,bc3_trace *);
 bc3_cost bc3_bound(const void *,uint64_t);
 size_t bc3_image_size(void);
 bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);

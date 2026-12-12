@@ -24,7 +24,7 @@ def package(sdk, version):
     shutil.copyfile(ROOT/'include/brownie_v3.h', sdk/'include/brownie_v3.h')
     shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')
     shutil.copyfile(ROOT/'LICENSE', sdk/'LICENSE')
-    for name in ('domains.py', 'host.py', 'migrate.py'):
+    for name in ('domains.py', 'host.py', 'migrate.py', 'review.py'):
         shutil.copyfile(tools/name, sdk/name)
     launcher = sdk/'bin/browniec-sdk'
     shutil.copyfile(tools/'sdk_cli.py', launcher)

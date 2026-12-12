@@ -65,6 +65,62 @@ def check_output_budget(work):
     assert list(values) == [1, 2] and limits.output_bytes == required
 
 
+def check_review(work, command):
+    # Match against the installed host, including per-case error transitions.
+    def rule(name, expr):
+        source = work/(name+'.brc')
+        source.write_text('module main;\nfn i32 evaluate(i32 x){return '+expr+';}')
+        project = work/(name+'.json')
+        save(project, command('migrate', source, '--bits', '32'))
+        return project, identity(command('inspect', project))
+
+    old, before = rule('old-rule', '10/x')
+    new, after = rule('new-rule', '10/(x-1)')
+    csv = work/'cases.csv'
+    csv.write_text('0,-10\n1\n2,5\n')
+    policy = work/'review.json'
+    ref = dict(schema='brownie.review/1', previous=before, candidate=after, fuel=256, deadline_ms=1000)
+    diff = ['diff', old, new, '--cases', csv]
+    command(*diff, expected=2)
+    diff += ['--review-policy', policy]
+    for bad in (dict(candidate=before), dict(previous=after), dict(fuel=True),
+                dict(capabilities=[]), dict(fuel=16_000_000)):
+        save(policy, dict(ref, **bad))
+        command(*diff, expected=2)
+    save(policy, ref)
+    result = command(*diff)
+    report = result['cases']
+    assert result['reapproval_required'] and report['count'] == 3
+    assert report['new_errors'] == report['resolved_errors'] == report['value_changes'] == 1
+    assert report['candidate_mismatches'] == 1 and report['fuel_increases'] == 3
+    assert report['changes'][0]['before']['error'] == 7
+    assert report['changes'][1]['after']['error'] == 7
+    assert report['changes'][2]['after']['value'] == 10
+    save(policy, dict(ref, candidate=before))
+    csv.write_text('0\n1\n2\n')
+    same = command('diff', old, old, '--cases', csv, '--review-policy', policy)
+    assert same['cases']['changes'] == [] and not same['reapproval_required']
+    save(policy, ref)
+    for invalid in ('1,2,3', '0\n'*1025, '2147483648', 'x', '1.5'):
+        csv.write_text(invalid)
+        command(*diff, expected=2)
+
+    limits = dict(deployment_digest=before, generation=1, limits=dict(fuel=256, deadline_ms=1000))
+    save(work/'deployment.json', command('inspect', old))
+    save(work/'policy.json', dict(limits, schema='brownie.policy/1', capabilities=[]))
+    save(work/'run.json', dict(limits, schema='brownie.run/1'))
+    args = ['--diagnostics', '--policy', 'policy.json', '--run', 'run.json',
+            '--deployment', 'deployment.json']
+    fault = command('eval', old, '0', *args, expected=3)['diagnostic']
+    assert fault['error'] == 7 and fault['name'] == 'zero_divisor' and fault['stage'] == 'execute'
+    assert fault['location']['file'] == 'old-rule.brc' and fault['location']['line'] == 2
+    save(work/'faults.json', [0, 1])
+    rows = command('bulk', old, 'faults.json', *args, '--total-fuel', '512',
+                   '--deadline-ms', '1000', expected=3)['rows']
+    assert rows[0]['diagnostic'] == fault and 'diagnostic' not in rows[1]
+    print('PASS review-only CSV diffs, mismatches, policy refusals and scalar/bulk diagnostics')
+
+
 def check_installed_sdk(sdk, work):
     relocated = work/'relocated sdk'
     shutil.copytree(sdk, relocated, symlinks=True)
@@ -106,7 +162,15 @@ def check_installed_sdk(sdk, work):
     assert [row['value'] for row in result['rows']] == [32999, 30000, 30001]
     save(work/'run.json', dict(ref, schema='brownie.run/1', generation=2))
     command('eval', project, '30000', *approval, expected=2)
+    check_review(work, command)
+    (work/'old-rule.brc').write_text('module main;\nfn i32 evaluate(i32 x){return missing;}')
+    invalid = subprocess.run([cli, 'inspect', 'old-rule.json', '--diagnostics'], cwd=work,
+                             capture_output=True, text=True, timeout=15)
+    assert invalid.returncode == 2 and not invalid.stdout
+    fault = json.loads(invalid.stderr)
+    assert fault['stage'] == 'compile' and fault['location']['line'] == 2
     receipt = relocated/'receipt.json'
+
     save(receipt, dict(json.loads(receipt.read_bytes()), librarySha256='0'*64))
     command('doctor', expected=2)
     print('PASS relocated SDK, doctor, templates, legacy deployment, approval and bulk')
@@ -135,6 +199,11 @@ def verify(sdk, work):
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',
                     '-L'+str(sdk), '-Wl,-rpath,'+str(sdk), '-lbrownie', '-o', host], check=True)
     subprocess.run([host], cwd=ROOT, timeout=20, check=True)
+    explain = work/'explain'
+    subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Werror',
+                    '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_explain.c',
+                    '-L'+str(sdk), '-Wl,-rpath,'+str(sdk), '-lbrownie', '-o', explain], check=True)
+    subprocess.run([explain], timeout=10, check=True)
     deployment = work/'deployment'
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_deployment.c',
@@ -186,6 +255,15 @@ def verify(sdk, work):
         analysis=[sdk/'host.py','analyze','--library',library,deployed]
         report=call(*analysis,'--fuel','256')
         maximum=report['maximum_fuel']
+        detail=call(*analysis,'--explain','--fuel','1')
+        trace=detail.pop('explanation')
+        assert detail==call(*analysis,'--fuel','1') and detail['status']=='exceeds'
+        assert sum(trace['function_fuel'].values())==maximum
+        assert trace['critical_path'][0]==trace['entry_pc'] and trace['unknown_reason'] is None
+        assert sum(b['contribution'] for b in trace['blocks'])==maximum
+        assert trace['block_count']==len(trace['blocks'])
+        if profile!='coupon':
+            assert {b['location']['file'] for b in trace['blocks']}=={'app.brc','math.brc'}
         assert report['status']=='proven' and maximum>1 and report['maximum_host_calls']==0
         assert report['maximum_frames']==(1 if profile=='coupon' else 2)
         assert call(*analysis,'--fuel',str(maximum-1))['status']=='exceeds'
@@ -198,6 +276,9 @@ def verify(sdk, work):
             save(candidate,dict(dep['project'],source='new.brc'))
             (work/'new.brc').write_text('module main; fn i32 evaluate(i32 x){while(x>0){}return x;}')
             change=call(*diff,candidate)
+            cycle=call(sdk/'host.py','analyze','--library',library,candidate,'--explain')['explanation']
+            assert cycle['unknown_reason']=='cycle' and cycle['unresolved_pc'] is not None
+            assert not cycle['critical_path'] and cycle['function_fuel'] is None
             assert change['proof_lost'] and change['reapproval_required']
             assert change['candidate_status']=='unknown' and change['cost_increased'] is None
             (work/'new.brc').write_text('module main;fn i32 evaluate(i32 x){return x;}')
