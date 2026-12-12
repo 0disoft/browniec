@@ -6,10 +6,9 @@ import json
 from pathlib import Path
 import platform
 import shutil
-import subprocess
 import tempfile
 
-from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
+from embed_sdk_build import ROOT, LINUX_TARGET, emit, linux_stage, preview_bindings, write
 
 
 def build():
@@ -44,13 +43,13 @@ def build():
     for name, path in [('transport', tools/'transport.c'), ('runtime', out/'runtime.c'),
                        ('registry', tools/'registry.c')]:
         extra = ['-Wall', '-Wextra', '-Werror'] if name == 'registry' else []
-        subprocess.run([*flags,*extra,'-c',path,'-o',out/(name+'.o')],check=True,timeout=600)
+        linux_stage(f'GCC compile {name}', [*flags,*extra,'-c',path,'-o',out/(name+'.o')],timeout=600)
     sdk = out/'sdk'
     (sdk/'include').mkdir(parents=True)
     lib = sdk/'libbrownie.so.3'
-    subprocess.run(['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
+    linux_stage('GCC link ABI 3', ['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
                     '-Wl,-soname,libbrownie.so.3',f'-Wl,--version-script={tools}/exports.map',
-                    out/'transport.o',out/'runtime.o',out/'registry.o','-o',lib],check=True)
+                    out/'transport.o',out/'runtime.o',out/'registry.o','-o',lib],timeout=120)
     (sdk/'libbrownie.so').symlink_to(lib.name)
     shutil.copyfile(ROOT/'include/brownie_v3.h',sdk/'include/brownie_v3.h')
     shutil.copytree(ROOT/'schemas/v1', sdk/'schemas')

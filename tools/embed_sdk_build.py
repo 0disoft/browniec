@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import os
+import signal
 from importlib import import_module
 from pathlib import Path
 import re
@@ -30,9 +32,28 @@ def runtime_chunk(path, source):
     return source
 
 
+def linux_stage(stage, args, *, timeout, cwd=None, stdout=None):
+    """Bound the entire Linux command group, including compiler subprocesses."""
+    with subprocess.Popen(args, cwd=cwd, stdout=stdout, start_new_session=True) as process:
+        try:
+            output, _ = process.communicate(timeout=timeout)
+        except (subprocess.TimeoutExpired, KeyboardInterrupt) as failure:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+            if isinstance(failure, KeyboardInterrupt):
+                raise
+            raise RuntimeError(f'{stage} timed out after {timeout} seconds') from failure
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode, args, output=output)
+        return output
+
+
 def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     if target == LINUX_TARGET:
-        subprocess.run([compiler, 'lock'], cwd=project, check=True)
+        linux_stage('Fairy C lock', [compiler, 'lock'], cwd=project, timeout=600)
         lock = json.loads((project / 'fairy.lock').read_bytes())
         pin = json.loads((ROOT / 'toolchain.json').read_bytes())
         std = [p for p in lock['packages'] if p['role'] == 'standard-library']
@@ -45,8 +66,11 @@ def emit(compiler: Path, project: Path, destination: Path, target: str) -> str:
     else:
         subprocess.run([compiler, 'check'], cwd=project, check=True)
     with destination.open('wb') as stream:
-        subprocess.run([compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked'],
-                       cwd=project, stdout=stream, check=True)
+        command = [compiler, 'experimental', 'emit-workspace-c', '--target', target, '--locked']
+        if target == LINUX_TARGET:
+            linux_stage('Fairy C emission', command, cwd=project, stdout=stream, timeout=600)
+        else:
+            subprocess.run(command, cwd=project, stdout=stream, check=True)
     return destination.read_text(encoding='utf-8')
 
 

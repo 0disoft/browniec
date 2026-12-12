@@ -14,7 +14,7 @@ from tempfile import mkdtemp
 import packet_ledger
 from cli_package import checked_release_source
 from embed_sdk_build import LINUX_TARGET as TARGET
-from embed_sdk_build import ROOT, prepare_engine, prepare_registry, runtime_chunk, verify_rule_replacement, write
+from embed_sdk_build import ROOT, linux_stage, prepare_engine, prepare_registry, runtime_chunk, verify_rule_replacement, write
 
 
 def digest(path):
@@ -27,7 +27,8 @@ def runtime_source(repository, revision, inputs):
     for row in inputs:
         if 'windows' in row['path']:
             continue
-        data = subprocess.check_output(['git', 'show', f'{revision}:{row["path"]}'], cwd=repository)
+        data = linux_stage(f'Git runtime input {row["path"]}', ['git', 'show', f'{revision}:{row["path"]}'],
+                           cwd=repository, stdout=subprocess.PIPE, timeout=30)
         if hashlib.sha256(data).hexdigest() != row['sha256']:
             raise RuntimeError(f'Pinned runtime changed: {row["path"]}')
         text = data.decode('utf-8').replace('@TRAP_EXIT_BASE@', '192')
