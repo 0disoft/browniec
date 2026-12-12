@@ -1,10 +1,13 @@
 """Exercise setup failures inside isolated local installation directories."""
+from contextlib import redirect_stderr
+from io import StringIO
 from http.client import HTTPResponse, IncompleteRead
 from importlib import import_module
 import json
 from pathlib import Path
 import shutil
 import socket
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -46,6 +49,36 @@ class InstallTests(unittest.TestCase):
         self.assertIsInstance(caught.exception.__cause__, IncompleteRead)
         self.check_failure()
         self.assertFalse(list(self.output.glob('.setup-*')))
+
+    def test_cleanup_failure_retains_original_cli_error(self):
+        errors = StringIO()
+        with (patch.object(SETUP, '__file__', str(self.root/'tools/setup-toolchain.py')),
+              patch.object(sys, 'argv', ['setup-toolchain.py', '--from-release']),
+              patch.object(SETUP, 'urlopen', side_effect=ConnectionResetError('transfer interrupted')),
+              patch.object(SETUP, 'remove_scratch', side_effect=PermissionError('cleanup denied')),
+              redirect_stderr(errors), self.assertRaises(SystemExit) as exit_status):
+            SETUP.main()
+        self.assertEqual(exit_status.exception.code, 1)
+        self.assertIn('transfer interrupted', errors.getvalue())
+        self.assertIn('cleanup denied', errors.getvalue())
+        self.check_failure()
+
+    def test_failure_receipt_error_is_also_preserved(self):
+        write = SETUP.write_receipt
+
+        def write_initial_only(path, data):
+            if data['status'] == 'failed':
+                raise OSError('receipt unavailable')
+            write(path, data)
+
+        with (patch.object(SETUP, 'urlopen', side_effect=ConnectionResetError('connection lost')),
+              patch.object(SETUP, 'write_receipt', side_effect=write_initial_only),
+              patch.object(SETUP, 'remove_scratch', side_effect=PermissionError('cleanup denied')),
+              self.assertRaises(SETUP.SetupError) as caught):
+            SETUP.setup(self.root, from_release=True)
+        for reason in ('connection lost', 'receipt unavailable', 'cleanup denied'):
+            self.assertIn(reason, str(caught.exception))
+        self.assertEqual(self.compiler.read_bytes(), b'previous')
 
 
 if __name__ == '__main__':

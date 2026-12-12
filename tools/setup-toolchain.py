@@ -422,6 +422,7 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False, f
     entry = config['platforms'][target]
     destination = output / entry['executable']
     scratch = None
+    failure_reason = None
     try:
         mode = 'existing'
         candidate = None
@@ -455,16 +456,24 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False, f
         if isinstance(failure, InstallRollbackError):
             # The scratch directory may hold the only remaining copy of the previous compiler.
             scratch = None
+        failure_reason = str(failure) or 'Setup cancelled'
         # Diagnostics may contain private checkout paths. Keep them on stderr.
         try:
             write_receipt(receipt_path, dict(status='failed'))
         except OSError as receipt_failure:
-            reason = str(failure) or 'Setup cancelled'
-            raise SetupError(f'{reason}. Cannot record the failure receipt ({receipt_failure}).') from failure
+            failure_reason += f'. Cannot record the failure receipt ({receipt_failure}).'
+            raise SetupError(failure_reason) from failure
         raise
     finally:
         if scratch is not None:
-            remove_scratch(scratch, output, '.setup-')
+            try:
+                remove_scratch(scratch, output, '.setup-')
+            except (SetupError, OSError) as cleanup_failure:
+                if failure_reason is None:
+                    raise
+                raise SetupError(
+                    f'{failure_reason} / Cannot clean up setup directory: {cleanup_failure}'
+                ) from cleanup_failure
 
 
 def main():
