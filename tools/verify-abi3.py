@@ -324,7 +324,7 @@ def verify(sdk, work):
     check_installed_sdk(sdk, work)
     check_json_limits()
     check_output_budget(work)
-    for source in [sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c',
+    for source in [ROOT/'tests/embed/abi3_codec.c', sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c',
                    ROOT/'tests/embed/abi3_records.c', ROOT/'tests/embed/abi3_compact.c']:
         executable = work/source.stem
         subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Werror',

@@ -72,6 +72,7 @@ def build():
         raise ValueError('Stale byte deployment domain')
     shutil.copytree(ROOT/'src', engine/'src')
     shutil.copyfile(tools/'main.fy', engine/'src/main.fy')
+    shutil.copyfile(tools/'cells.fy', engine/'src/cells.fy')
     shutil.copyfile(tools/'byte_fast.fy', engine/'src/byte_fast.fy')
     shutil.copyfile(tools/'byte_rules.fy', engine/'src/byte_rules.fy')
     shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')

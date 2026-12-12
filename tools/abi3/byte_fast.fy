@@ -2,8 +2,6 @@ module byte_fast;
 
 import ir as ir;
 import static_ir as statics;
-import static_views as spans;
-import reference_access as access;
 import types as types;
 import cells as cells;
 import errors as errors;
@@ -77,7 +75,6 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize deadline){
-    let spans::Span whole=spans::Span{.start=0,.length=input.len};
     var usize[32] resume=[0;32];
     var usize frame=1;
     var usize pc=p.starts[p.entry];
@@ -137,7 +134,13 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 let usize price=if(op==77){meter::reference_parameter(false)}else{meter::static_instruction(op,0,0)};
                 if(*remaining<meter::input_metadata()+price){return .err(errors::make(8,offset));};
                 *remaining-=meter::input_metadata();
-                if(op==71){registers[base+dst]=access::checked_byte(input,whole,registers[base+b],offset)?;}
+                if(op==71){
+                    // prepare proved that every view is the whole input.
+                    // Negative cells unpack into the upper half, outside any packet.
+                    let usize index=cells::unpack(registers[base+b],offset)?;
+                    if(index>=input.len){return .err(errors::make(14,offset));}
+                    registers[base+dst]=input[index] as i64;
+                }
                 else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
                 *remaining-=price;
             }else if(op==1){registers[base+dst]=p.constants[a];}

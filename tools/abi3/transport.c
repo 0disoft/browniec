@@ -1,3 +1,4 @@
+#include "cell_codec.h"
 #define main bc3_unused_driver
 #include "generated.c"
 #undef main

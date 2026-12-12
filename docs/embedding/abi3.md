@@ -1,4 +1,4 @@
-# Brownie C 1.19.0 on Linux AMD64
+# Brownie C 1.20.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -864,3 +864,41 @@ three-sample medians for one, two and four workers were 13.19, 8.72 and
 4096-row window. All three modes (manual default, automatic, recommended)
 returned identical rows and used 5848637440 Fuel. These timings exclude
 CLI startup and parsing and depend on the machine and packet mix.
+
+## Unsigned cells in 1.20
+
+The Linux AMD64 ABI 3 builder installs `tools/abi3/cells.fy` in the
+temporary engine workspace. Its private scalar codec in `cell_codec.h`
+preserves all 64 bits between unsigned values and signed VM registers.
+Unsigned arithmetic and ordering use these conversions without rebuilding
+the operands one bit at a time. Arithmetic guards, dispatch and Fuel
+accounting remain in Fairy C. The root CLI and ABI 2 keep `src/cells.fy`.
+
+For verified whole-input byte programs the compact interpreter checks the
+unsigned index directly against input length. A negative register represents
+an index in the upper half of the unsigned range and fails this check.
+Metadata is charged before a failed access. The general VM keeps its
+span-aware read path. Public tables, packet format and approval rules
+are unchanged.
+
+### Ubuntu measurements
+
+Optimized SDK 1.20.0 library SHA-256
+`d9604b865a29053bd8837f812287b56119230d907113bb0dbae7c983f8e99e1e`.
+Both SDKs used Fairy C v1.19.2, GCC 15.2 with `-O2`, and CPU 2 on an
+Intel Core i5-12450H running Ubuntu 26.04.1 AMD64. The shared-library
+driver `tools/abi3/bench_bytes.c` ran 2048 rows with one worker and a
+2048-row window. Each run discarded a warmup pair and took the median of
+three timed pairs. Five ABBA cycles compared 1.19 and 1.20. Times are
+medians across runs. Speedups are medians of paired old/new ratios.
+
+| Packet case | 1.19 bulk ns/row | 1.20 bulk ns/row | Bulk speedup | Single-call speedup |
+|---|---:|---:|---:|---:|
+| Valid | 3824 | 1962 | 1.96× | 1.94× |
+| Truncated | 1073 | 670 | 1.63× | 1.60× |
+| Checksum mismatch | 3335 | 1766 | 1.89× | 1.89× |
+| Fuel exhausted | 4503 | 2332 | 1.93× | 1.95× |
+
+These measurements exclude compilation and CLI parsing. They describe
+the bundled packet workload. Single calls and one-worker batches both
+benefit from the same codec.

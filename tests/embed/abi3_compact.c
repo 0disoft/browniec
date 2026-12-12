@@ -75,6 +75,27 @@ int main(void){
               "pub fn i32 evaluate(ref u8[] x){return f(ref x,2);}",BC3_BYTE_GENERAL);
     assert(compare(p,2000000,0,0,0).value==42);
     assert(!api->release(p.id));
+    // Cross the signed register boundary at runtime and compare as usize.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let usize low=9223372036854775807;let usize high=low+x.len;"
+              "if(high>low && low<high && high>=low && low<=high && high-low==1){return 42;}"
+              "return 0;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,0,1,1);
+    assert(!ok.error && ok.value==42);
+    ok=compare(p,BC3_FUEL_MAX,0,0,1);
+    assert(!ok.error && ok.value==0);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let usize top=18446744073709551615;return x[top+x.len] as i32;}",BC3_BYTE_COMPACT);
+    bc3_event outside=compare(p,BC3_FUEL_MAX,0,0,1);
+    assert(outside.error==14);
+    assert(compare(p,outside.fuel_used-1,0,0,1).error==8);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).error==6);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let usize base=9223372036854775807;return x[base+x.len] as i32;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,42,1,1).error==14);
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));
