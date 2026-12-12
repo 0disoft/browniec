@@ -8,12 +8,54 @@
 #include <time.h>
 
 static uint64_t ticks;
+static unsigned reads,expire_at;
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     if(clock!=CLOCK_BOOTTIME || !ticks)return __real_clock_gettime(clock,out);
+    if(expire_at && ++reads==expire_at)ticks+=100000; /* 10 ms */
     out->tv_sec=(time_t)(ticks/10000000);
     out->tv_nsec=(long)(ticks%10000000)*100;
     return 0;
+}
+
+static void byte_poll_interval(void){
+    bc3_api_118 table;
+    bc3_api *api=&table.previous.previous.previous.previous.previous.base;
+    bc3_api_113 *typed=&table.previous.previous;
+    assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
+    const char source[]="module main;pub fn i32 evaluate(ref u8[] x){"
+                        "let usize n=x.len;while(n>0){}return 42;}";
+    bc3_program p;
+    bc3_event e;
+    assert(!typed->compile_bytes((const uint8_t *)source,strlen(source),1,&p,&e));
+    uint32_t path;
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    bc3_approval a={.generation=1,.fuel_ceiling=BC3_FUEL_MAX,.deadline_ceiling_ms=10};
+    memcpy(a.digest,p.digest,64);
+    bc3_handle ctx,plan;
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+
+    // Read 1 sets the deadline, read 2 checks entry. After the one-time
+    // input metadata, every instruction in the branch loop costs one Fuel.
+    uint64_t last=0;
+    const uint8_t byte=1;
+    for(unsigned stop=2;stop<=10;stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,&byte,1,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        if(stop>=4)assert(e.fuel_used==last+16);
+        last=e.fuel_used;
+    }
+    // The finite row must still be checked on exit, after its final poll.
+    reads=0;
+    expire_at=3;
+    assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && e.error==30 && reads==3);
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && !e.error && e.value==42);
+    assert(!api->release(plan) && !api->release(ctx));
+    puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
 }
 
 int main(void){
@@ -64,5 +106,6 @@ int main(void){
         assert(!api.eval(ctx,plan,76,&event) && !memcmp(&event,&full,sizeof event));
     }
     assert(!api.release(plan) && !api.release(ctx));
+    byte_poll_interval();
     puts("PASS yielded invocation preserves absolute deadline and releases terminal state");
 }

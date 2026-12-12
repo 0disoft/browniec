@@ -7,9 +7,8 @@ import cells as cells;
 import errors as errors;
 import fuel as meter;
 import vm_execution as scalar;
-import runtime_clock as clock;
 
-unsafe extern C fn u32 bc3_revoked();
+unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; }
 pub struct Plan { bool ready; Instruction[256] code; }
@@ -78,12 +77,21 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
     var usize[32] resume=[0;32];
     var usize frame=1;
     var usize pc=p.starts[p.entry];
+    // A call, return or branch ends a run but does not reset the poll
+    // interval. Split the next run when it crosses the 16-instruction bound.
+    var usize credit=0;
     while(pc<p.count){
-        if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
-            return .err(errors::absent(errors::deadline_kind(),0));
+        if(credit==0){
+            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit=16;
         }
         let usize base=frame*128;
-        let usize stop=pc+(plan.code[pc].run as usize);
+        let usize length=plan.code[pc].run as usize;
+        let usize take=if(length<credit){length}else{credit};
+        credit-=take;
+        let usize stop=pc+take;
         while(pc<stop){
             let Instruction inst=plan.code[pc];
             let u8 op=inst.op;

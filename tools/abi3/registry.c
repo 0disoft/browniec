@@ -354,7 +354,7 @@ static bc3_event evaluate_bytes_row(slot *s,bc3_workspace *workspace,const uint8
     bc3_current_workspace=workspace;
     bc3_event e=bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until);
     bc3_current_workspace=NULL;
-    if(bc_runtime_engine_monotonic_ticks()>=until)
+    if(e.error==30 || bc_runtime_engine_monotonic_ticks()>=until)
         return (bc3_event){.error=30,.fuel_used=e.fuel_used};
     return e;
 }

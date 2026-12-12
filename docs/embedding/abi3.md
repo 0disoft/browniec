@@ -1,4 +1,4 @@
-# Brownie C 1.20.0 on Linux AMD64
+# Brownie C 1.21.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -764,7 +764,7 @@ select the general VM before dispatch. A trap never retries the row.
 
 The program digest and logical Fuel schedule stay unchanged. The compact
 VM charges the same entry, metadata, frame and return costs even though
-it avoids the corresponding heap buffers. It polls deadline and revocation
+it avoids the corresponding heap buffers. Version 1.18 polled deadline and revocation
 at run boundaries. Timing-dependent stops can occur at different points.
 A compact path does not prove a finite Fuel bound.
 
@@ -902,3 +902,41 @@ medians across runs. Speedups are medians of paired old/new ratios.
 These measurements exclude compilation and CLI parsing. They describe
 the bundled packet workload. Single calls and one-worker batches both
 benefit from the same codec.
+
+## Byte VM polling in 1.21
+
+The compact interpreter checks revocation and the absolute row deadline
+at entry and before executing each new group of 16 guest instructions.
+Short branches, calls and returns carry the remaining instruction count
+forward. A straight-line run crossing the boundary is split. Both byte
+interpreters use the same VM stop check. The general interpreter keeps
+its original polling points. The registry checks time again on exit
+unless the VM already reported a deadline. Revocation and batch deadlines
+are still checked before publishing a window.
+
+The maximum interval stays at 16 instructions in the compact VM.
+A timing-dependent interruption can stop at a different instruction
+and consume a different amount of Fuel. Instruction charges, error
+locations for deterministic failures and the public ABI remain unchanged.
+
+### Ubuntu results for 1.21.0
+
+The optimized Linux AMD64 library SHA-256 was
+`615b64b8cc6220bb81c4bd33a3345dfa3d0bb3c6670c52277abf5bd7232158d7`.
+The shared-library comparison repeated the 1.20 protocol above on CPU 2
+with Fairy C v1.19.2. Each speedup is the median paired throughput ratio
+for 1.21 versus 1.20. Separate linker probes counted clock reads and
+revocation checks inside `bc3_eval_bytes`. Each had the counts below.
+
+| Packet case | Checks per row, old → new | 1.20 bulk ns/row | 1.21 bulk ns/row | Bulk speedup |
+|---|---:|---:|---:|---:|
+| Valid | 38 → 16 | 1451 | 1093 | 1.316× |
+| Truncated | 10 → 4 | 486 | 377 | 1.291× |
+| Checksum mismatch | 30 → 12 | 1263 | 916 | 1.375× |
+| Fuel exhausted | 36 → 15 | 1421 | 1111 | 1.308× |
+
+A separate direct comparison against 1.19 on valid packets measured
+2.571× throughput with one worker. Compare paired runs within a session
+since absolute times vary. The SDK suite verified the 16-instruction
+interval with a controlled clock and in-flight revocation with a barrier.
+All 504 scalar comparisons and 1560 byte events matched 1.20.

@@ -14,7 +14,6 @@ import retention_plan as retention;
 import static_image as images;
 import metadata_budget as budget;
 import catalog_digest as sha;
-import runtime_clock as clock;
 import verifier as verifier;
 import slice_result_execution as execution;
 import slice_result_cursor as cursors;
@@ -30,7 +29,7 @@ import call_capture_plan as captures;
 import fuel as meter;
 import runtime_execution_memory as memory;
 
-unsafe extern C fn u32 bc3_revoked();
+unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 struct Digest { u8[64] hex; }
 struct Prepared {
@@ -166,7 +165,7 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] register
         bytes::view_mut(ref mut payload),ref mut bindings,ref mut windows,remaining,
         ref mut cursor,ref mut live,ref mut words,registers,work)?;
     while(cursor.active){
-        if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
+        if(unsafe{bc3_vm_stopped(deadline)}!=0){
             execution::abort_saved(ref mut state,capacity,ref mut places_state);
             return .err(errors::absent(errors::deadline_kind(),0));
         }

@@ -5,6 +5,13 @@
 #include "bindings.h"
 #include "transport.h"
 #include "clock.inc"
+
+/* Byte evaluations have a nonzero absolute deadline and a pinned plan.
+   The compiler's thread-local stop probe is only for compilation. */
+uint32_t bc3_vm_stopped(uintptr_t deadline){
+    return bc3_revoked() || bc_runtime_engine_monotonic_ticks()>=deadline;
+}
+
 typedef __typeof__(V1()) image;
 typedef __typeof__(V3()) state;
 typedef __typeof__(V4((const image *)0,(state *)0,0,0,0)) event;
