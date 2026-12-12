@@ -95,6 +95,16 @@ These additional examples use a source checkout and its built CLI.
   ./build/browniec.exe test-i32 examples/shipping-fee.brc examples/shipping-fee.csv
   ```
   `eval-i32` returns `3000` and `0` respectively; `test-i32` compiles once and reports `test-i32: 2 cases passed`.
+- **Coupon and shipping thresholds on Linux**
+  ```sh
+  ./build/browniec test-i32 examples/coupon-checkout.brc examples/coupon-checkout.csv --json
+  ```
+  The [coupon rule](examples/coupon-checkout.brc) returns `-1` for negative inputs.
+  Orders of 30,000 or more receive 10% off, rounded down and capped at 10,000.
+  Shipping costs 3,000 when the discounted subtotal is below 30,000.
+  This makes 33,332 cost 32,999 and 33,333 cost 30,000. The
+  [15 shared cases](examples/coupon-checkout.csv) cover both sides of this drop,
+  the discount cap and signed i32 limits. See the [JSON report](docs/cli/output-and-exit-codes.md#scalar-batch-json).
 - **Binary order ledger (`examples/packet-ledger.brc`)**:
   ```powershell
   python -c "from pathlib import Path; Path('build/packet-ledger.bin').write_bytes(bytes.fromhex('464201010102030090'))"

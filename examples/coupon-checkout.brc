@@ -1,0 +1,14 @@
+module main;
+
+// The coupon applies to the original subtotal. Shipping uses the discounted subtotal.
+fn i32 evaluate(i32 order_total) {
+    if (order_total < 0) { return -1; }
+    var i32 discount = 0;
+    if (order_total >= 30000) {
+        discount = order_total / 10;
+        if (discount > 10000) { discount = 10000; }
+    }
+    let i32 subtotal = order_total - discount;
+    if (subtotal < 30000) { return subtotal + 3000; }
+    return subtotal;
+}

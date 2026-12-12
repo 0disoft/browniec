@@ -2265,7 +2265,7 @@ def check_capabilities(exe, folder, *, linux_configured_isolation=False):
     eval_i32_help = b'browniec eval-i32 SOURCE N [--isolated]'
     assert eval_i32_help in help_text.stdout, help_text
     assert b'browniec eval-i64 SOURCE N [--isolated]' in help_text.stdout, help_text
-    assert b'browniec test-i32 SOURCE CASES [--fuel N]\n' in help_text.stdout, help_text
+    assert b'browniec test-i32 SOURCE CASES [--fuel N] [--json]\n' in help_text.stdout, help_text
     assert b'browniec test-i64 SOURCE CASES [--fuel N] [--isolated]\n' in help_text.stdout, help_text
     adapter_lines = [line for line in help_text.stdout.splitlines() if b'--host-adapter' in line]
     assert any(line.startswith(b'browniec run --project ') for line in adapter_lines), help_text
@@ -2351,6 +2351,7 @@ def check_route_preflight(exe, folder):
         (['eval-i64', missing, str(I64_VECTORS[1]), '--isolated'],
          'eval-i64', f'{platform}-scalar-worker', None, 'legacy', 1, 4096),
         (['test-i32', missing, missing], 'test-i32', 'scalar-test', None, None, 1, 4096),
+        (['test-i32', missing, missing, '--json'], 'test-i32', 'scalar-test', None, None, 1, 4096),
         (['test-i64', missing, missing, '--fuel', '16000000'],
          'test-i64', 'scalar-test', None, None, 1, 4096),
         (['test-i64', missing, missing, '--isolated', '--fuel', '16000000'],
@@ -2631,6 +2632,42 @@ def check_test_i32(exe, directory, identity, shipping):
     assert single.stderr.startswith(b'browniec: zero_divisor'), single
     batch(b'2,6\n0,0\n', 5, b'test-i32: row 2: ' + single.stderr.rstrip(b'\r\n'),
           command=['test-i32', trap, path])
+    def report(data, code, *flags, source=identity):
+        path.write_bytes(data)
+        ran = invoke(exe, ['test-i32', source, path, '--json', *flags], code)
+        assert not ran.stderr, ran
+        result = json.loads(ran.stdout)
+        assert result['schema'] == 'browniec.test-i32-report/v1' and result['exit_code'] == code, result
+        return result
+
+    coupon = ROOT / 'examples/coupon-checkout.brc'
+    vectors = coupon.with_suffix('.csv').read_bytes()
+    count = len(vectors.splitlines())
+    assert report(vectors, 0, source=coupon) == {
+        'schema': 'browniec.test-i32-report/v1', 'exit_code': 0, 'stage': 'complete',
+        'passed': count, 'total': count, 'failed': 0, 'mismatches': [], 'omitted': 0,
+        'row': None, 'error': None}
+    mixed = report(b'-1,-1\n2,0\n3,3\n-4,1', 1)
+    assert (mixed['passed'], mixed['failed'], mixed['error']) == (2, 2, None), mixed
+    assert mixed['mismatches'] == [
+        {'row': 2, 'input': 2, 'expected': 0, 'actual': 2},
+        {'row': 4, 'input': -4, 'expected': 1, 'actual': -4}], mixed
+    capped = report(b'-2147483648,2147483647\n' * 1000, 1)
+    assert capped['failed'] == 1000 and capped['omitted'] == 984, capped
+    assert [m['row'] for m in capped['mismatches']] == list(range(1, 17)), capped
+    stopped = report(b'2,5\n3,4\n0,0\n1,12', 5, source=trap)
+    assert (stopped['row'], stopped['error'], stopped['stage']) == (3, 'zero_divisor', 'execute'), stopped
+    assert (stopped['total'], stopped['passed'], stopped['failed']) == (4, 1, 2), stopped
+    assert stopped['mismatches'] == [{'row': 1, 'input': 2, 'expected': 5, 'actual': 6}], stopped
+    invalid = report(b'1,1\nbad', 2)
+    assert invalid['row'] == 2 and invalid['total'] is None and invalid['failed'] == 0, invalid
+    assert report(b'1,1', 5, '--fuel', 0)['error'] == 'fuel'
+    assert report(cases, 2, '--fuel', 16001)['stage'] == 'budget'
+    assert report(b'1,1', 2, '--json')['stage'] == 'arguments'
+    assert report(b'1,1', 7, source=directory / 'missing.brc')['stage'] == 'source'
+    broken = directory / 'broken-scalar.brc'
+    broken.write_bytes(b'module main; fn i32 evaluate(')
+    assert report(b'1,1', 3, source=broken)['stage'] == 'compile'
     print('PASS: test-i32 batch, bounded CSV and Fuel, mismatches and guest diagnostics')
 
 
@@ -2936,6 +2973,7 @@ def main():
                         help='Run the two ordinary Windows stdin routes with the real 30-second default')
     parser.add_argument('--catalog-diff-only', action='store_true', help='Test catalog reports, write checks and fixture rebinding')
     parser.add_argument('--catalog-hash-only', action='store_true', help='Test canonical catalog digests')
+    parser.add_argument('--test-i32-only', action='store_true', help='Test scalar CSV batches and JSON reports')
     parser.add_argument('--scalar-i64-only', action='store_true', help='Test trusted 64-bit rules')
     parser.add_argument('--project-source-limit-only', action='store_true', help='Test the local project source count')
     parser.add_argument('--worker-lifecycle-only', action='store_true',
@@ -2992,6 +3030,10 @@ def main():
         missing = Path(temp) / 'missing.brc'
         identity = Path(temp) / 'identity.brc'
         identity.write_bytes(b'module main; fn i32 evaluate(i32 x) { return x; }\n')
+
+        if settings.test_i32_only:
+            check_test_i32(exe, Path(temp), identity, shipping)
+            return
 
         host_check = make_host_check(Path(temp))
         host_run = make_host_run(host_check, Path(temp) / 'host-replies.json')

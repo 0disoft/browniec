@@ -2,7 +2,7 @@
 
 - Status: accepted design baseline
 - Decision date: 2026-10-23
-- Implementation: v0.55.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
+- Implementation: v0.65.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
 
 ## Intent
 
@@ -12,6 +12,16 @@ make trust crossings explicit.
 
 The system is not a C interpreter and does not expose C memory layout to source.
 Its explicit Fairy-like syntax is its own safe profile.
+
+## Scalar rule batches
+
+`cli_scalar_rules::test` validates all CSV rows and the aggregate Fuel
+allowance before compiling. `vm::test_scalar` verifies the program once and
+resets execution for each row. Text mode stops on the first mismatch.
+For `test-i32 --json`, the VM counts mismatches and keeps at most 16 row
+numbers and actual values. `cli_scalar_report` joins those with the original
+inputs and expectations. A VM error always stops the batch.
+See the [report contract](docs/cli/output-and-exit-codes.md#scalar-batch-json).
 
 ## Current implementation boundary
 

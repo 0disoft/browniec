@@ -30,7 +30,7 @@ failure is an internal code 6, not a guest trap. The direct-call slice adds
 frame_limit as a guest quota error (code 5). The source-array slice adds
 array_limit, bounds, and allocation errors, all with exit code 5.
 
-`test-i32` and `test-i64` write text to stderr. Success reports the case count.
+By default, `test-i32` and `test-i64` write text to stderr. Success reports the case count.
 A mismatch reports the one-based row, expected result and actual result. A guest
 failure reports the row and the same diagnostic and exit code as the corresponding
 eval command. Invalid case rows and batch allowance violations use exit 2.
@@ -304,3 +304,25 @@ object to stdout; text failures use stderr. The [contract](../engineering/inspec
 describes numeric instruction bytes, function/type/constant metadata, packed
 unsigned cells and omitted catalog/literal contents. Output is not executable
 bytecode. `inspect_ir: true` in version JSON reports only this CLI capability.
+
+## Scalar batch JSON
+
+`test-i32 SOURCE CASES --json` writes one `browniec.test-i32-report/v1`
+object to stdout. With the identity rule and rows `1,1` and `2,0` it exits 1.
+
+```json
+{"schema":"browniec.test-i32-report/v1","stage":"complete","exit_code":1,"total":2,"passed":1,"failed":1,"error":null,"row":null,"mismatches":[{"row":2,"input":2,"expected":0,"actual":2}],"omitted":0}
+```
+
+- `total` is null until the CSV validates. Rows are one-based. A matching
+  negative return value counts as a pass.
+- A completed batch exits 0 if every expectation matches or 1 otherwise.
+  The first 16 differences appear in `mismatches`. `omitted` counts further differences.
+- A terminal error sets `error` to the CLI diagnostic kind and `row` to
+  the affected row when known. Its exit code takes precedence over mismatches.
+  Stages are `arguments`, `cases`, `budget`, `source`, `compile`, `verify`,
+  `execute` and `complete`. Argument errors before the parser accepts
+  `--json` use the default text diagnostic.
+- `failed` includes mismatches and any row stopped by an execution error.
+  Unstarted rows and preflight errors contribute to neither count.
+  A write failure exits 7 and may leave an incomplete report.

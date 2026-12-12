@@ -15,6 +15,7 @@ from zipfile import ZipFile
 from cli_package import (CHECKSUMS, LEGAL_FILES, archive_metadata, checked_zip_names, checksums, json_bytes, publish_archive,
                          read_archive_snapshot, read_zip_member, release_identity, require_identity, require_windows_x64,
                          runtime_environment, sha256, write_archive)
+import packet_ledger
 import release_features
 
 
@@ -26,6 +27,12 @@ BUILD = ("build", "--release", "--locked")
 LINUX_BUILD = (*BUILD, "--compile-timeout-seconds", "300")
 EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
 SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
+
+
+def example_files(version):
+    if tuple(map(int, version.split("."))) >= (0, 65, 0):
+        return EXAMPLES | {"examples/coupon-checkout.brc", "examples/coupon-checkout.csv"}
+    return EXAMPLES
 
 
 def require_native_image(data, system):
@@ -70,20 +77,28 @@ def smoke(directory, exe_name):
                   "command": "run", "status": "completed", "return_i32": 77, "error": None}:
         raise ValueError(f"Unexpected packaged answer: {answer}")
 
-    packet = bytes.fromhex("464201010102030090")
+    record = next(case for case in packet_ledger.fixed_cases() if case.name == "single-record")
+    packet = record.data
     (directory / "packet.bin").write_bytes(packet)
     args = ["run", "examples/packet-ledger.brc", "--fuel", "16000000", "--json"]
     for flags, payload in ((["--input", "packet.bin"], None), (["--stdin"], packet)):
         ledger = json.loads(invoke([*args, *flags], payload=payload))
-        if ledger.get("status") != "completed" or ledger.get("return_i32") != 6 or ledger.get("error") is not None:
+        if ledger.get("status") != "completed" or ledger.get("return_i32") != record.expected or ledger.get("error") is not None:
             raise ValueError(f"Unexpected packaged ledger result: {ledger}")
     if invoke(["test-i32", "examples/shipping-fee.brc", "examples/shipping-fee.csv"],
               stderr=b"test-i32: 2 cases passed\n"):
         raise ValueError("Packaged test-i32 unexpectedly wrote stdout")
 
+    csv = "examples/coupon-checkout.csv"
+    if (directory / csv).is_file():
+        report = json.loads(invoke(["test-i32", "examples/coupon-checkout.brc", csv, "--json"]))
+        count = len((directory / csv).read_bytes().splitlines())
+        if report.get("passed") != count or report.get("failed") != 0:
+            raise ValueError(f"Unexpected packaged coupon result: {report}")
+
 
 def read_verified(snapshot, system, exe_name):
-    names = {exe_name, BUILD_INFO, *EXAMPLES}
+    names = {exe_name, BUILD_INFO}
     with ZipFile(BytesIO(snapshot)) as archive:
         entries = checked_zip_names(archive)
         info = archive_metadata(read_zip_member(archive, BUILD_INFO))
@@ -92,12 +107,15 @@ def read_verified(snapshot, system, exe_name):
             names |= LEGAL_FILES
             require_identity(info, f"{system}/amd64")
             release_features.check_cli(info)
+            names |= example_files(info["version"])
             if system == "linux":
                 if info["compiler"]["version"] == "v0.57.0":
                     commands.append(list(LINUX_BUILD))
                 commands.extend(list(build_command(cc)) for cc in ("gcc", "clang"))
         elif info["schema"] != LEGACY_SCHEMA:
             raise ValueError("Unknown CLI archive schema")
+        else:
+            names |= EXAMPLES
         if len(entries) != len(names) + 1 or set(entries) != names | {CHECKSUMS}:
             raise ValueError("Unexpected CLI ZIP entries")
         files = {name: read_zip_member(archive, name) for name in names}
@@ -149,7 +167,7 @@ def assemble(directory, compiler, revision, system, exe_name, linux_cc):
         raise ValueError("The selected source is missing release licensing files")
     schema = SCHEMA if legal else LEGACY_SCHEMA
     info = {"schema": schema, **release_identity(source, commit, f"{system}/amd64")}
-    files = {name: (source / name).read_bytes() for name in EXAMPLES | legal}
+    files = {name: (source / name).read_bytes() for name in example_files(info["version"]) | legal}
     # GCC needs more than the original shared 60-second partition deadline.
     extended = system == "linux" and info["compiler"]["version"] == "v0.57.0"
     build(source, compiler, info, exe_name, build_command(linux_cc, extended=extended))

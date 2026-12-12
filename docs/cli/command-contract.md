@@ -114,14 +114,16 @@ The query reports the CLI's package and the separate SDK's ABI revision
 without inspecting an SDK installation.
 
 Scalar evaluation uses `browniec eval-i32 SOURCE N [--isolated] [--fuel N] [--json|--json-v2]`.
-Batch tests use `browniec test-i32 SOURCE CASES [--fuel N]`. Use 1–1,000
+Batch tests use `browniec test-i32 SOURCE CASES [--fuel N] [--json]`. Use 1–1,000
 lines of `input,expected`, with signed decimal i32 values, no header and no blank
 lines. Each row may use up to 32 bytes plus an LF or CRLF terminator. The
 final terminator is optional. The case file is limited to 34,000 bytes.
 The CLI validates the whole case file before compiling. Each row gets a fresh
 VM and the same Fuel allowance as a single evaluation. The sum of the
-row allowances must be at most 16,000,000. A mismatch or guest failure stops
-the batch at the first offending row.
+row allowances must be at most 16,000,000. Text mode stops at the first mismatch.
+[JSON mode](output-and-exit-codes.md#scalar-batch-json) collects mismatches
+in input order. Both modes stop on a guest failure.
+
 On Windows and Linux AMD64, check and run also accept `--project FILE` in place of `SOURCE`.
 Fuel defaults to 256 and accepts 0..16000000; duplicate/unknown options are errors.
 

@@ -4168,3 +4168,23 @@ Native input non-aliasing and root association remain trusted caller obligations
 The pending-write guard belongs to `within_length`; raw `owners::write` remains
 a lower-level API whose trusted callers must follow the transaction protocol.
 Guest Buffer/VM integration and guest borrow enforcement remain unfinished.
+
+## Scalar batch reports on Ubuntu (v0.65.0)
+
+Ubuntu 26.04.1 AMD64, Fairy C v0.57.0, SDK 0.9.0, default stack.
+The release CLI SHA-256 was
+`df729c799440a722bd988c7ab01fbd85caa7d045c50dbccf5447b1db03cc5434`.
+
+```sh
+./build/toolchain/fairyc build --release --locked --compile-timeout-seconds 300
+python3 -B tools/check-cli-contract.py --exe build/browniec --test-i32-only
+./build/browniec test-i32 examples/coupon-checkout.brc examples/coupon-checkout.csv --json
+```
+
+Passed the 15 coupon cases, text compatibility, CSV and Fuel limits, JSON
+aggregation (16 retained and 984 omitted), diagnostic stages and a trap
+after a mismatch. Both widths passed `check_scalar_batch_frames` with
+1,000 rows. The Linux CLI and loose example files passed `package-cli.py`
+`smoke` in a temporary directory. `read_verified` accepted the existing
+v0.42.0 and v0.64.0 Linux CLI ZIPs. No new archive, Windows run, full
+regression suite or performance measurements were included.

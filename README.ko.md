@@ -53,6 +53,15 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
   ./build/browniec.exe test-i32 examples/shipping-fee.brc examples/shipping-fee.csv
   ```
   `eval-i32`는 각각 `3000`과 `0`을 반환하며, `test-i32`는 한 번만 컴파일해 `test-i32: 2 cases passed`를 출력합니다.
+- **Linux에서 쿠폰과 배송비 경계값 확인**
+  ```sh
+  ./build/browniec test-i32 examples/coupon-checkout.brc examples/coupon-checkout.csv --json
+  ```
+  [쿠폰 예제](examples/coupon-checkout.brc)는 음수에 `-1`을 반환합니다.
+  30,000원 이상 주문에 10%를 할인하며 원 미만은 버리고 최대 10,000원까지 할인합니다.
+  할인 후 30,000원 미만이면 배송비 3,000원을 더합니다.
+  따라서 주문액이 33,332원에서 33,333원으로 오르면 결제액은 32,999원에서 30,000원으로 내려갑니다.
+  [공통 입력 15건](examples/coupon-checkout.csv)으로 이 경계와 할인 한도, i32 양 끝값을 확인할 수 있습니다.
 - **바이너리 주문 원장(`examples/packet-ledger.brc`)**:
   ```powershell
   python -c "from pathlib import Path; Path('build/packet-ledger.bin').write_bytes(bytes.fromhex('464201010102030090'))"

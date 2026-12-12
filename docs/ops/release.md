@@ -289,7 +289,9 @@ python3 -B tools/package-cli.py --build --output-dir dist
 `--compiler PATH` selects another installation of the same pinned compiler.
 On Linux, `--linux-cc clang` selects the explicit optimized Clang backend.
 The ZIP contains one native executable, the answer and order-ledger examples,
-the shipping-rule source and CSV, the licensing files, and `SHA256SUMS.txt`. `BUILD-INFO.json`
+the shipping-rule source and CSV, the licensing files, and `SHA256SUMS.txt`.
+From v0.65.0 the ZIP also includes the coupon rule and its CSV.
+`BUILD-INFO.json`
 records the Brownie version and Git commit, target, locked release command,
 executable and lock hashes, Fairy C version/revision and compiler hash, and
 SDK identity. It is the machine-readable artifact identity. The existing CLI
@@ -475,9 +477,9 @@ original checksum file. Verify the downloaded checksum file separately.
 
 ```sh
 (cd candidate && sha256sum browniec-*-linux-amd64-*.zip browniec-*-linux-amd64-sdk.tar.gz > SHA256SUMS.txt)
-(cd editors/vscode && vsce package --no-dependencies --out ../../candidate/brownie-c-0.64.0.vsix)
+(cd editors/vscode && vsce package --no-dependencies --out ../../candidate/brownie-c-0.65.0.vsix)
 python3 -B tools/verify-release-candidate.py candidate --source HEAD --linux-only \
-  --vsix candidate/brownie-c-0.64.0.vsix --previous previous --previous-source v0.42.0 \
+  --vsix candidate/brownie-c-0.65.0.vsix --previous previous --previous-source v0.42.0 \
   --receipt ubuntu-check.json
 ```
 

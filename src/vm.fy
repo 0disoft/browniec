@@ -108,15 +108,22 @@ fn Result<usize,errors::Error> verify_wide_eval(ref ir::Program p){
 pub struct EvalCase { i64 input; i64 expected; }
 pub struct EvalFailure { usize row; errors::Error error; i64 actual; }
 
+pub struct Mismatch { usize row; i64 actual; }
+pub struct Mismatches { bool collect; usize count; Mismatch[16] details; }
+pub fn Mismatches mismatches(bool collect){
+    return Mismatches{.collect=collect,.count=0,.details=[Mismatch{.row=0,.actual=0};16]};
+}
+
 // Verify and plan the immutable Program once. Each row starts with fresh VM
 // state except for register storage, whose reads are covered by the verifier.
-pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases,usize fuel){
-    return test_scalar(p,cases,fuel,false);
+pub fn Result<usize,EvalFailure> test_i32(ref ir::Program p,ref EvalCase[] cases,usize fuel,ref mut Mismatches misses){
+    return test_scalar(p,cases,fuel,false,misses);
 }
 pub fn Result<usize,EvalFailure> test_i64(ref ir::Program p,ref EvalCase[] cases,usize fuel){
-    return test_scalar(p,cases,fuel,true);
+    var Mismatches misses=mismatches(false);
+    return test_scalar(p,cases,fuel,true,ref mut misses);
 }
-fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,usize fuel,bool wide){
+fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,usize fuel,bool wide,ref mut Mismatches misses){
     let Result<usize,errors::Error> checked=if(wide){verify_wide_eval(p)}else{verifier::verify_eval_i32(p)};
     switch(checked){
         case .ok(_):{}
@@ -141,7 +148,12 @@ fn Result<usize,EvalFailure> test_scalar(ref ir::Program p,ref EvalCase[] cases,
             case .err(e):{return .err(EvalFailure{.row=i+1,.error=e,.actual=0});}
         };
         if(value!=cases[i].expected){
-            return .err(EvalFailure{.row=i+1,.error=errors::absent(0,0),.actual=value});
+            if(!misses.collect){return .err(EvalFailure{.row=i+1,.error=errors::absent(0,0),.actual=value});}
+            if(misses.count<misses.details.len){
+                let usize index=misses.count;
+                misses.details[index]=Mismatch{.row=i+1,.actual=value};
+            }
+            misses.count+=1;
         }
         i+=1;
     }

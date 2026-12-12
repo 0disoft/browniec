@@ -1,5 +1,6 @@
 module cli_scalar_rules;
 
+import cli_scalar_report as summary;
 import cli_input as input;
 import cli_local_file as files;
 import cli_route_report as report;
@@ -60,7 +61,7 @@ fn Result<usize,usize> parse_cases(ref u8[] data,ref mut vm::EvalCase[] cases,bo
 }
 
 struct ArgumentFailure { routes::Rejection reason; usize argument; bool json; }
-struct Batch { usize fuel; bool isolated; }
+struct Batch { usize fuel; bool isolated; bool json; }
 struct Evaluation { usize fuel; i64 value; bool isolated; bool json; bool project; }
 
 fn ArgumentFailure rejection(routes::Rejection reason,usize argument,bool json){
@@ -71,19 +72,22 @@ fn Result<Batch,ArgumentFailure> batch_options(usize argc,usize first,bool wide)
     var usize next=first+3;
     if(argc<first+2){return .err(rejection(.MissingSource,1,false));}
     if(argc<next){return .err(rejection(.MissingCases,2,false));}
-    var Batch batch=Batch{.fuel=meter::cli_default(),.isolated=false};
+    var Batch batch=Batch{.fuel=meter::cli_default(),.isolated=false,.json=false};
     var bool fuel_seen=false;
     while(next<argc){
-        if(wide && !batch.isolated && report::requested(next,b"--isolated")){
+        if(!wide && !batch.json && report::requested(next,b"--json")){
+            batch.json=true;
+            next+=1;
+        }else if(wide && !batch.isolated && report::requested(next,b"--isolated")){
             batch.isolated=true;
             next+=1;
         }else if(!fuel_seen && next+1<argc && report::requested(next,b"--fuel")){
             batch.fuel=switch(parse_fuel(next+1)){
-                case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,next+1-first,false));}
+                case .ok(v):{v}case .err(_):{return .err(rejection(.Fuel,next+1-first,batch.json));}
             };
             fuel_seen=true;
             next+=2;
-        }else{return .err(rejection(.Flag,next-first,false));}
+        }else{return .err(rejection(.Flag,next-first,batch.json));}
     }
     return .ok(batch);
 }
@@ -122,7 +126,7 @@ pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
     let errors::Error usage=errors::absent(10,0);
     let Batch selected=switch(batch_options(argc,first,wide)){
         case .ok(v):{v}
-        case .err(e):{return if(explain){report::reject(windows,e.reason,e.argument)}else{fail(usage)};}
+        case .err(e):{return if(explain){report::reject(windows,e.reason,e.argument)}else{summary::early(e.json,"arguments",0,0,usage)};}
     };
     if(selected.isolated && !routes::scalar_isolation(.TestI64)){
         return if(explain){report::reject(windows,.PlatformOptions,0)}else{fail(errors::absent(11,0))};
@@ -134,17 +138,20 @@ pub fn i32 test(usize argc,usize first,bool explain,bool windows,bool wide){
         return report::approve_named(windows,if(wide){b"test-i64"}else{b"test-i32"},route,ref request);
     }
     let files::File file=switch(files::open(first+2,if(wide){43000}else{34000},usage.kind)){
-        case .ok(v):{v} case .err(e):{return fail(e);}
+        case .ok(v):{v} case .err(e):{return summary::early(selected.json,"cases",0,0,e);}
     };
     var vm::EvalCase[1000] cases=[vm::EvalCase{.input=0,.expected=0};1000];
     let usize count=switch(parse_cases(files::view(ref file),ref mut cases,wide)){
         case .ok(v):{v}
-        case .err(row):{if(!row_prefix(row,wide)){return 7;} return fail(usage);}
+        case .err(row):{
+            if(!selected.json && !row_prefix(row,wide)){return 7;}
+            return summary::early(selected.json,"cases",0,row,usage);
+        }
     };
-    if(selected.fuel>meter::cli_limit()/count){return fail(usage);}
+    if(selected.fuel>meter::cli_limit()/count){return summary::early(selected.json,"budget",count,0,usage);}
     let ref vm::EvalCase[] rows=ref cases[..count];
     if(selected.isolated){return run_isolated_cases(first+1,rows,selected.fuel);}
-    return run_cases(first+1,rows,selected.fuel,wide);
+    return run_cases(first+1,rows,selected.fuel,wide,selected.json);
 }
 
 @effects(console,filesystem)
@@ -175,18 +182,21 @@ fn Result<usize,vm::EvalFailure> evaluate_isolated_rows(ref input::Source source
 }
 
 @effects(console,filesystem)
-fn i32 run_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel,bool wide){
+fn i32 run_cases(usize source_arg,ref vm::EvalCase[] cases,usize fuel,bool wide,bool json){
     let input::Source source=switch(input::read_source(source_arg)){
-        case .ok(v):{v} case .err(e):{return fail(e);}
+        case .ok(v):{v} case .err(e):{return summary::early(json,"source",cases.len,0,e);}
     };
     let ref u8[] view=ref source.data;
     let compiled=if(wide){compiler::compile_eval_i64(view[..source.length])}
         else{compiler::compile_eval_i32(view[..source.length])};
     let program=switch(compiled){
-        case .ok(v):{v} case .err(e):{return render::source_failure(.Text,true,true,e,view[..source.length]);}
+        case .ok(v):{v} case .err(e):{if(json){return summary::early(true,"compile",cases.len,0,e);}
+            return render::source_failure(.Text,true,true,e,view[..source.length]);}
     };
+    var vm::Mismatches misses=vm::mismatches(json);
     let Result<usize,vm::EvalFailure> checked=if(wide){vm::test_i64(ref program,cases,fuel)}
-        else{vm::test_i32(ref program,cases,fuel)};
+        else{vm::test_i32(ref program,cases,fuel,ref mut misses)};
+    if(json){return summary::results(checked,cases,ref misses);}
     return report_cases(checked,cases,wide);
 }
 
