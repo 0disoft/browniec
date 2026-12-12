@@ -13,14 +13,26 @@ import shifts as shifts;
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; u8 tag; }
-pub struct Plan { bool ready; Instruction[256] code; }
+pub struct Plan { bool ready; Instruction[256] code; usize[256] suffix; }
+
+// Total debit on success, including the dispatch unit. A transfer is
+// always last in its run. No callee or branch target is charged here.
+fn usize charge(u8 op,usize arity){
+    if(op==8){return 1+meter::input_frame()+meter::result_leave();}
+    if(op==78){
+        return 1+meter::input_frame()+meter::reference_call(1,0)+meter::input_arguments(1)+meter::result_enter()+arity;
+    }
+    if(op==77){return 1+meter::input_metadata()+meter::reference_parameter(false);}
+    if(op>=70 && op<=72){return 1+meter::input_metadata()+meter::static_instruction(op,0,0);}
+    return 1;
+}
 
 // Additional restrictions on a fully verified, immutable input program.
 // Every function takes the original input in position zero. No other
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.run=0,.tag=0};
-    var Plan plan=Plan{.ready=false,.code=[blank;256]};
+    var Plan plan=Plan{.ready=false,.code=[blank;256],.suffix=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -63,6 +75,9 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
                 }
             }else if(!((op>=1 && op<=22 && op!=9) || (op>=26 && op<=32))){return plan;}
             if(op==8 || op==78 || (op>=19 && op<=22) || run==16){run=0;}
+            let usize arity=if(op==78){p.arities[a as usize]}else{0};
+            let usize rest=if(run==0){0}else{plan.suffix[pc+1]};
+            plan.suffix[pc]=charge(op,arity)+rest;
             run+=1;
             // Only the internal plan uses op+32 for unsigned arithmetic
             // and ordering. Comparisons have a bool destination, so their
@@ -86,6 +101,15 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     return plan;
 }
 
+// Only the fault path needs to reconstruct the unused part of a debit.
+// A polling boundary or a short budget can end it before the run ends.
+fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining,
+                       usize consumed,errors::Error error){
+    let usize tail=if(stop-pc<plan.code[pc].run as usize){plan.suffix[stop]}else{0};
+    *remaining+=plan.suffix[pc]-tail-consumed;
+    return error;
+}
+
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
@@ -105,7 +129,29 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
         }
         let usize base=frame*128;
         let usize length=plan.code[pc].run as usize;
-        let usize take=if(length<credit){length}else{credit};
+        var usize take=if(length<credit){length}else{credit};
+        // Exclude any instructions beyond the next polling boundary.
+        let usize full=plan.suffix[pc];
+        var usize debit=if(take==length){full}else{full-plan.suffix[pc+take]};
+        if(*remaining<debit){
+            // A fault in the affordable prefix must win over later Fuel
+            // exhaustion. Advance one instruction at a time in this case.
+            take=1;
+            debit=if(length==1){full}else{full-plan.suffix[pc+1]};
+            if(*remaining<debit){
+                let u8 op=plan.code[pc].op;
+                if(*remaining>0){
+                    *remaining-=1;
+                    if(op==78 && frame>=31){return .err(errors::make(12,p.offsets[pc]));}
+                    if((op==8 && *remaining>=meter::input_frame()) ||
+                       (op==78 && *remaining>=meter::input_frame()+meter::result_enter())){
+                        *remaining-=meter::input_frame();
+                    }
+                }
+                return .err(errors::make(8,p.offsets[pc]));
+            }
+        };
+        *remaining-=debit;
         credit-=take;
         let usize stop=pc+take;
         while(pc<stop){
@@ -115,13 +161,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             let usize a=inst.a as usize;
             let usize b=inst.b as usize;
             let usize offset=p.offsets[pc];
-            if(*remaining==0){return .err(errors::make(8,offset));};
-            *remaining-=1;
             if(op==8){
-                if(*remaining<meter::input_frame()){return .err(errors::make(8,offset));};
-                *remaining-=meter::input_frame();
-                if(*remaining<meter::result_leave()){return .err(errors::make(8,offset));};
-                *remaining-=meter::result_leave();
                 let i64 value=registers[base+a];
                 if(frame==1){return .ok(value);}
                 let usize caller=resume[frame];
@@ -131,12 +171,9 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 break;
             }
             if(op==78){
-                if(frame>=31){return .err(errors::make(12,offset));}
-                if(*remaining<meter::input_frame()+meter::result_enter()){return .err(errors::make(8,offset));};
-                *remaining-=meter::input_frame();
-                let usize cost=meter::reference_call(1,0)+meter::input_arguments(1)+meter::result_enter()+p.arities[a];
-                if(*remaining<cost){return .err(errors::make(8,offset));};
-                *remaining-=cost;
+                if(frame>=31){
+                    return .err(fault(plan,pc,stop,remaining,1,errors::make(12,offset)));
+                }
                 frame+=1;
                 resume[frame]=pc;
                 let usize target=frame*128+p.register_starts[a];
@@ -155,18 +192,16 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 break;
             }
             if(op==77 || op==70 || op==71 || op==72){
-                let usize price=if(op==77){meter::reference_parameter(false)}else{meter::static_instruction(op,0,0)};
-                if(*remaining<meter::input_metadata()+price){return .err(errors::make(8,offset));};
-                *remaining-=meter::input_metadata();
                 if(op==71){
                     // prepare proved that every view is the whole input.
                     // Negative cells unpack into the upper half, outside any packet.
                     let usize index=cells::unpack(registers[base+b],offset)?;
-                    if(index>=input.len){return .err(errors::make(14,offset));}
+                    if(index>=input.len){
+                        return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,offset)));
+                    }
                     registers[base+dst]=input[index] as i64;
                 }
                 else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
-                *remaining-=price;
             }else if(op==1){registers[base+dst]=p.constants[a];}
             else if(op==17 || op==18 || op==26){registers[base+dst]=registers[base+a];}
             else{
@@ -174,11 +209,24 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 // Unary instructions have no second register in this frame.
                 let i64 right=if(op==7 || op==10 || op==27){0}else{registers[base+b]};
                 var i64 value=0;
-                if(op<=7){value=arithmetic::signed(op,left,right,inst.tag,offset)?;}
-                else if(op>=45){value=arithmetic::ordering(op-32,left,right,offset)?;}
-                else if(op>=34){value=arithmetic::unsigned(op-32,left,right,inst.tag,offset)?;}
-                else if(op>=31){value=shifts::apply(op,left,right,inst.tag,offset)?;}
-                else if(op>=27){value=bits::apply(op,left,right,inst.tag,offset)?;}
+                if(op<=7){
+                    value=switch(arithmetic::signed(op,left,right,inst.tag,offset)){
+                        case .ok(v):{v}
+                        case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
+                    };
+                }else if(op>=45){
+                    value=arithmetic::ordering(op-32,left,right,offset)?;
+                }else if(op>=34){
+                    value=switch(arithmetic::unsigned(op-32,left,right,inst.tag,offset)){
+                        case .ok(v):{v}
+                        case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
+                    };
+                }else if(op>=31){
+                    value=switch(shifts::apply(op,left,right,inst.tag,offset)){
+                        case .ok(v):{v}
+                        case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
+                    };
+                }else if(op>=27){value=bits::apply(op,left,right,inst.tag,offset)?;}
                 else if(op==10){value=if(left==0){1}else{0};}
                 else if(op==11){value=if(left==right){1}else{0};}
                 else if(op==12){value=if(left!=right){1}else{0};}

@@ -51,8 +51,27 @@ int main(void){
         "pub fn i32 evaluate(ref u8[] x){return read(ref x,84);}",BC3_BYTE_COMPACT);
     bc3_event ok=compare(p,2000000,2,1,1);
     assert(!ok.error && ok.value==42);
-    assert(compare(p,2000000,0,1,1).error==7);
-    assert(compare(p,2000000,0,0,1).error==14);
+    // A later, unfunded return must not hide an earlier trap. A failed
+    // read needs the full read budget but only consumes its metadata.
+    bc3_event zero=compare(p,2000000,0,1,1);
+    assert(zero.error==7 && compare(p,zero.fuel_used-1,0,1,1).error==8);
+    bc3_event exact=compare(p,zero.fuel_used,0,1,1);
+    assert(!memcmp(&zero,&exact,sizeof zero));
+    bc3_event bounds=compare(p,2000000,0,0,1);
+    assert(bounds.error==14 && compare(p,bounds.fuel_used+16,0,0,1).error==8);
+    exact=compare(p,bounds.fuel_used+17,0,0,1);
+    assert(!memcmp(&bounds,&exact,sizeof bounds));
+    // The call requires frame + result entry before charging the frame.
+    // The two returns each charge the frame before checking result leave.
+    const uint64_t edges[][2]={
+        {329876,180373},{329877,182421},
+        {332542,330495},{332543,332543},
+        {531328,529281},{531329,531329}
+    };
+    for(size_t i=0;i<sizeof edges/sizeof edges[0];i++){
+        bc3_event shortfall=compare(p,edges[i][0],2,1,1);
+        assert(shortfall.error==8 && shortfall.fuel_used==edges[i][1]);
+    }
     assert(compare(p,ok.fuel_used-1,2,1,1).error==8);
     assert(!compare(p,ok.fuel_used,2,1,1).error);
     const uint64_t budgets[]={1,2,32768,180225,180226,180227,180370,180371,
@@ -122,6 +141,20 @@ int main(void){
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
               "let usize base=9223372036854775807;return x[base+x.len] as i32;}",BC3_BYTE_COMPACT);
     assert(compare(p,BC3_FUEL_MAX,42,1,1).error==14);
+    assert(!api->release(p.id));
+    // Cross polling boundaries with a fault followed by additional work.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let i32 k=x[0] as i32;let i32 y=k+1+2+3+4+5+6+7+8+9;"
+              "return y/k+1+2+3+4+5+6+7+8+9;}",BC3_BYTE_COMPACT);
+    zero=compare(p,BC3_FUEL_MAX,0,1,1);
+    assert(zero.error==7);
+    for(uint64_t fuel=zero.fuel_used-20;fuel<=zero.fuel_used+20;fuel++){
+        bc3_event e=compare(p,fuel,0,1,1);
+        if(fuel<zero.fuel_used)assert(e.error==8);
+        else assert(!memcmp(&e,&zero,sizeof zero));
+    }
+    ok=compare(p,BC3_FUEL_MAX,1,1,1);
+    assert(!ok.error && ok.value==91);
     assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;

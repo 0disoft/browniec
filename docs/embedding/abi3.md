@@ -1,4 +1,4 @@
-# Brownie C 1.22.0 on Linux AMD64
+# Brownie C 1.23.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -981,3 +981,51 @@ calls still allocated nothing directly and bulk used one staged window.
 The ABI suite compared compact and general events including overflow
 locations, shifts, unary operations and low Fuel. All 504 scalar and
 1560 byte comparisons against 1.21 matched.
+
+## Compact byte Fuel in 1.23
+
+The compact plan stores the success cost from each instruction through
+the end of its straight-line run. These local sums include byte metadata,
+call arguments, frame transitions and return costs. They stop at control
+transfers and do not predict the total cost of a loop or callee.
+
+The VM debits a funded run once, excluding any instructions beyond the
+next 16-instruction poll. With a smaller budget it advances one instruction
+at a time so an earlier fault still takes precedence over exhaustion.
+An arithmetic fault retains its dispatch cost. An invalid byte index
+requires enough budget to attempt the read but consumes only dispatch
+and metadata. The VM restores any unused part of the debit before returning
+the error. Calls and returns keep their original partial charges.
+
+The general VM remains the reference for complete events, including Fuel
+and error offsets. Public tables, program digests, approval limits and
+batch reservations are unchanged. This optimization provides no new
+whole-program Fuel proof.
+
+### Ubuntu results for 1.23.0
+
+Optimized Linux AMD64 library SHA-256
+`1c3b6e1b42533520823db03fedf35df67e8aecd02ef6291712cb192cd90acf77`.
+The 1.20 packet protocol on CPU 2 with Fairy C v1.19.2 used 15 ABBA
+cycles this time. Throughput ratios are medians of paired old/new times.
+Small differences are sensitive to host load.
+
+| Packet case | 1.22 bulk ns/row | 1.23 bulk ns/row | One-worker speedup |
+|---|---:|---:|---:|
+| Valid | 1559 | 1502 | 1.021× |
+| Truncated | 562 | 542 | 1.044× |
+| Checksum mismatch | 1231 | 1210 | 1.036× |
+| Fuel exhausted | 1638 | 1605 | 1.020× |
+
+The separate comparison against 1.19 measured 2.977× on valid packets.
+The 1.22 arithmetic fixture measured 1.025× relative to 1.22. Preparation
+medians over ten ABBA cycles were 2.62 and 2.65 ms. The packet heap probe
+reported 247232 and 263616 retained bytes, an increase of 16 KiB, with the
+same 513224-byte preparation peak.
+
+The ABI suite includes call and return charge boundaries and fault
+precedence across polls. A local sweep of the nested read fixture in
+`tests/embed/abi3_compact.c` compared every budget from 1 through 727938
+for empty input, a zero byte and a byte of value two. The 2183814 complete
+events hashed identically to 1.22. The 504 scalar and 1560 packet
+comparisons also matched.
