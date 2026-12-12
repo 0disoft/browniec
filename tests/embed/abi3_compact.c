@@ -156,6 +156,27 @@ int main(void){
     ok=compare(p,BC3_FUEL_MAX,1,1,1);
     assert(!ok.error && ok.value==91);
     assert(!api->release(p.id));
+    // Copies, constant loads, widening, conditional branches and the
+    // loop back edge can straddle both a poll and a short Fuel budget.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "var i32 sum=0;for(var usize i=0;i<5;i=i+1){"
+              "sum=sum+(x[0] as i32);if(sum>100 || sum==42){return sum;}}"
+              "return sum;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,3,1,1);
+    assert(!ok.error && ok.value==15);
+    bc3_event early=compare(p,BC3_FUEL_MAX,21,1,1);
+    assert(!early.error && early.value==42);
+    early=compare(p,BC3_FUEL_MAX,101,1,1);
+    assert(!early.error && early.value==101);
+    assert(compare(p,BC3_FUEL_MAX,0,0,1).error==14);
+    // Exclude the final frame and result-leave charges. Walk backwards
+    // through the loop, including budgets ending between paired instructions.
+    const uint64_t before_leave=ok.fuel_used-2048-196608;
+    for(uint64_t n=1;n<=1024;n++){
+        bc3_event e=compare(p,before_leave-n,3,1,1);
+        assert(e.error==8);
+    }
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));

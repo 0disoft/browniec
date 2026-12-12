@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-13): [Compact byte Fuel in 1.23](docs/embedding/abi3.md#compact-byte-fuel-in-123)
-  for pure integer and byte rules on Ubuntu (1.23.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-13): [Compact instruction pairs in 1.24](docs/embedding/abi3.md#compact-instruction-pairs-in-124)
+  for pure integer and byte rules on Ubuntu (1.24.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.19.2 lock workflow.

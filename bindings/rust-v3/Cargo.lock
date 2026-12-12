@@ -4,4 +4,4 @@ version = 3
 
 [[package]]
 name = "brownie-embed"
-version = "1.23.0"
+version = "1.24.0"

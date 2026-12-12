@@ -93,7 +93,26 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
             }else if(op>=27 && op<=32){
                 tag=p.types[dst as usize];
             }
-            plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=b,.run=run,.tag=tag};
+            // Keep every original PC addressable. On operations with no
+            // width, tag holds either a second destination + 1 (registers
+            // are below 128) or a following branch opcode. Copies and
+            // constants have a spare b field for the second operand.
+            var u8 operand=b;
+            if(run>=2){
+                let Instruction next=plan.code[pc+1];
+                if(op==17 && next.op==1){
+                    tag=next.dst+1;
+                    operand=next.a;
+                }else if((op==71 && next.op==26 || op==1 && next.op==18) && next.a==dst){
+                    tag=next.dst+1;
+                }else if(op==18 && next.op==22){
+                    tag=22;
+                    operand=next.a;
+                }else if(op>=10 && op<=16 && (next.op==20 || next.op==21) && next.a==dst){
+                    tag=next.op;
+                }
+            }
+            plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=operand,.run=run,.tag=tag};
         }
         f+=1;
     }
@@ -199,12 +218,33 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     if(index>=input.len){
                         return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,offset)));
                     }
-                    registers[base+dst]=input[index] as i64;
+                    let i64 byte=input[index] as i64;
+                    registers[base+dst]=byte;
+                    if(inst.tag!=0 && pc+1<stop){
+                        registers[base+(inst.tag as usize)-1]=byte;
+                        pc+=1;
+                    }
                 }
                 else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
-            }else if(op==1){registers[base+dst]=p.constants[a];}
-            else if(op==17 || op==18 || op==26){registers[base+dst]=registers[base+a];}
-            else{
+            }else if(op==1){
+                let i64 literal=p.constants[a];
+                registers[base+dst]=literal;
+                if(inst.tag!=0 && pc+1<stop){
+                    registers[base+(inst.tag as usize)-1]=literal;
+                    pc+=1;
+                }
+            }else if(op==17 || op==18 || op==26){
+                registers[base+dst]=registers[base+a];
+                // Only consume a pair inside the already funded poll window.
+                if(inst.tag!=0 && pc+1<stop){
+                    if(op==18){
+                        pc=b;
+                        break;
+                    }
+                    registers[base+(inst.tag as usize)-1]=p.constants[b];
+                    pc+=1;
+                }
+            }else{
                 let i64 left=registers[base+a];
                 // Unary instructions have no second register in this frame.
                 let i64 right=if(op==7 || op==10 || op==27){0}else{registers[base+b]};
@@ -235,6 +275,13 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 else if(op==15){value=if(left>right){1}else{0};}
                 else{value=if(left>=right){1}else{0};}
                 registers[base+dst]=value;
+                // Width tags are at most 12. A comparison followed by
+                // a branch still materializes the boolean for later uses.
+                if(inst.tag>=20 && pc+1<stop){
+                    if((value==0)==(inst.tag==20)){pc=plan.code[pc+1].b as usize;}
+                    else{pc+=2;}
+                    break;
+                }
             }
             pc+=1;
         }

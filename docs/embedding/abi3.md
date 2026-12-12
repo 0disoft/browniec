@@ -1,4 +1,4 @@
-# Brownie C 1.23.0 on Linux AMD64
+# Brownie C 1.24.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1029,3 +1029,50 @@ precedence across polls. A local sweep of the nested read fixture in
 for empty input, a zero byte and a byte of value two. The 2183814 complete
 events hashed identically to 1.22. The 504 scalar and 1560 packet
 comparisons also matched.
+
+## Compact instruction pairs in 1.24
+
+The compact byte interpreter recognizes five adjacent pairs during
+preparation. A byte load can widen its result, a constant can initialize
+a local, and a register copy can load the next constant. Loop conditions
+can combine a comparison with its branch and an assignment can take the
+loop back edge. These pairs use spare fields in the existing instruction
+layout. Both register writes remain visible and every original instruction
+can still be entered independently.
+
+The interpreter executes a pair together only if both instructions fit
+the same funded run and polling interval. A jump to the second instruction
+executes it normally. Byte bounds, original error locations and all Fuel
+charges remain in force. The general VM, ABI and deployment format are
+unchanged.
+
+### Ubuntu results for 1.24.0
+
+Optimized Linux AMD64 library SHA-256
+`90c3c79d2a49e5a04756361c3fcd9649f0ddbbe022fadc61fab11a468e1a9552`.
+Separate instrumented builds counted 242 interpreter dispatches per valid
+packet before fusion and 188 after. The arithmetic fixture from 1.22 went
+from 558 to 404. Timings below use uninstrumented libraries on CPU 2,
+Fairy C v1.19.2, GCC 15.2 and the 1.23 protocol with 15 ABBA cycles.
+Ratios are medians of paired old/new times.
+
+| Packet case | 1.23 bulk ns/row | 1.24 bulk ns/row | One-worker throughput ratio |
+|---|---:|---:|---:|
+| Valid | 1246 | 1188 | 1.061× |
+| Truncated | 404 | 404 | 0.978× |
+| Checksum mismatch | 980 | 935 | 1.031× |
+| Fuel exhausted | 1361 | 1302 | 1.046× |
+
+A second truncated-input run with 10000 rows, five pairs per run and 20
+ABBA cycles measured 0.999×. Short inputs showed no consistent gain.
+A separate local driver used valid packets with 8, 32 and 64 records
+(37, 133 and 261 bytes), 512 rows and five ABBA cycles. Throughput ratios
+were 1.066×, 1.056× and 1.097×. Arithmetic measured 1.043×. A direct
+comparison with 1.19 on the original valid packet measured 3.14×.
+
+Packet preparation medians were 2.57 and 2.55 ms. Both heap probes showed
+263616 retained bytes and a 513224-byte preparation peak. Tests compared
+1024 successive loop budgets against the general VM. The 1.23 nested
+read sweep matched across 2183814 events, along with 504 scalar and 1560
+byte comparisons. The extracted SDK accepted the previous packet approval
+and returned identical batch JSON.
