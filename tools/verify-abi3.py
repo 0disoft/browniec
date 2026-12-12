@@ -6,7 +6,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from abi3.host import identity
+from abi3.host import identity, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT/'tools/abi3'
@@ -145,6 +145,19 @@ def verify(sdk, work):
         member.symlink_to('project.json')
         call(*inspect,expected=2)
         member.unlink()
+        member.mkdir()
+        # Keep all failed reads in this process so leaked descriptors remain visible.
+        descriptors = Path('/proc/self/fd')
+        before = set(descriptors.iterdir())
+        for _ in range(4):
+            try:
+                snapshot(manifest)
+            except IsADirectoryError:
+                pass
+            else:
+                raise AssertionError('directory accepted as source')
+        assert set(descriptors.iterdir()) == before
+        member.rmdir()
         member.write_bytes(original)
         print('PASS',profile,'migration, Fuel, deployment and policy admission')
 

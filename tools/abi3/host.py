@@ -67,11 +67,14 @@ def unique(items):
 
 def read(path, maximum=16384, directory=None):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
-    with os.fdopen(fd, 'rb') as stream:
-        require(stat.S_ISREG(os.fstat(fd).st_mode), 'regular file required')
-        data = stream.read(maximum + 1)
-        require(0 < len(data) <= maximum, 'file size outside profile')
-        return data
+    try:
+        with os.fdopen(fd, 'rb', closefd=False) as stream:
+            require(stat.S_ISREG(os.fstat(fd).st_mode), 'regular file required')
+            data = stream.read(maximum + 1)
+            require(0 < len(data) <= maximum, 'file size outside profile')
+            return data
+    finally:
+        os.close(fd)
 
 
 def parse(data):
