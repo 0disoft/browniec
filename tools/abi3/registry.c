@@ -537,7 +537,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
                         if(capacity>=sizeof(bc3_api_118)){
                             records.previous.previous.previous.previous.base.size=sizeof(bc3_api_118);
                             bc3_api_118 paths={records,byte_path};
-                            memcpy(out,&paths,sizeof(paths));
+                            if(capacity>=sizeof(bc3_api_119)){
+                                paths.previous.previous.previous.previous.previous.base.size=sizeof(bc3_api_119);
+                                bc3_api_119 adaptive={paths,bulk_bytes_auto};
+                                memcpy(out,&adaptive,sizeof(adaptive));
+                            }else memcpy(out,&paths,sizeof(paths));
                         }else memcpy(out,&records,sizeof(records));
                     }else memcpy(out,&typed,sizeof(typed));
                 }else memcpy(out,&details,sizeof(details));

@@ -57,6 +57,13 @@ int main(void){
     out[0].value=77;
     limits.workspace_bytes--;
     assert(RUN()==BC3_LIMIT && !progress.completed);
+    bc3_api_119 adaptive;
+    bc3_auto_progress chosen;
+    assert(!bc_get_api_v3(3,sizeof adaptive,&adaptive.previous.previous.previous.previous.previous.previous.base));
+    assert(!adaptive.bulk_bytes_auto(ctx,route,payload,n,offsets,N,&limits,out,N,&chosen));
+    assert(chosen.chunk_rows==126 && chosen.progress.workers==1 && chosen.progress.completed==N);
+    assert(chosen.progress.fuel_used==used && !memcmp(out,expected,sizeof out));
+    out[0].value=77;
     limits.workspace_bytes++;
     limits.total_fuel--;
     assert(RUN()==BC3_LIMIT && !progress.completed);
@@ -66,6 +73,8 @@ int main(void){
     limits.flags=0;
     offsets[N-1]=offsets[N-2]-1;
     assert(RUN()==BC3_ARGUMENT && !progress.completed && !progress.fuel_used);
+    assert(adaptive.bulk_bytes_auto(ctx,route,payload,n,offsets,N,&limits,out,N,&chosen)==BC3_ARGUMENT);
+    assert(!chosen.progress.completed && !chosen.chunk_rows && out[0].value==77);
     offsets[N-1]=(uint32_t)n;
     offsets[N-3]=(uint32_t)n-3;
     offsets[N-2]=(uint32_t)n;

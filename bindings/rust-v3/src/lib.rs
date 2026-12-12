@@ -812,6 +812,85 @@ struct Api118 {
     byte_path: unsafe extern "C" fn(u64, *mut u32) -> u32,
 }
 
+#[repr(C)]
+#[derive(Debug, Default, Copy, Clone)]
+pub struct AutoProgress {
+    pub progress: Progress,
+    pub chunk_rows: u32,
+    reserved: u32,
+}
+
+#[repr(C)]
+struct Api119 {
+    previous: Api118,
+    bulk_bytes_auto: unsafe extern "C" fn(
+        u64,
+        u64,
+        *const u8,
+        usize,
+        *const u32,
+        usize,
+        *const RawLimits,
+        *mut Event,
+        usize,
+        *mut AutoProgress,
+    ) -> u32,
+}
+
+#[derive(Debug)]
+pub struct AutoBulkError {
+    pub status: u32,
+    pub report: AutoProgress,
+}
+
+impl Context {
+    /// Select workers and publication window within the requested ceilings.
+    /// On failure only out[..report.progress.completed] has been published.
+    pub fn bulk_bytes_auto(
+        &mut self,
+        plan: &Plan,
+        payload: &[u8],
+        offsets: &[u32],
+        limits: BulkLimits,
+        out: &mut [Event],
+    ) -> Result<AutoProgress, AutoBulkError> {
+        let mut report = AutoProgress::default();
+        if offsets.len() < 2 {
+            return Err(AutoBulkError { status: 1, report });
+        }
+        let mut raw = MaybeUninit::<Api119>::uninit();
+        let ptr = raw.as_mut_ptr().cast::<Api>();
+        let size = size_of::<Api119>();
+        let status = unsafe { bc_get_api_v3(3, size, ptr) };
+        if status != 0 {
+            return Err(AutoBulkError { status, report });
+        }
+        if unsafe { (*ptr).revision != 3 || (*ptr).size as usize != size } {
+            return Err(AutoBulkError { status: 9, report });
+        }
+        let api = unsafe { raw.assume_init() };
+        let config = RawLimits::from(limits);
+        let status = unsafe {
+            (api.bulk_bytes_auto)(
+                self.0.id,
+                plan.0.id,
+                payload.as_ptr(),
+                payload.len(),
+                offsets.as_ptr(),
+                offsets.len() - 1,
+                &config,
+                out.as_mut_ptr(),
+                out.len(),
+                &mut report,
+            )
+        };
+        if status != 0 {
+            return Err(AutoBulkError { status, report });
+        }
+        Ok(report)
+    }
+}
+
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum BytePath {
     General,
@@ -891,4 +970,21 @@ fn byte_records() {
         1
     );
     assert_eq!(out[0].value, 255);
+    let auto = ctx
+        .bulk_bytes_auto(&plan, &[255, 0, 42], &[0, 2, 2, 3], limits, &mut out)
+        .unwrap();
+    assert_eq!(
+        (
+            auto.progress.workers,
+            auto.chunk_rows,
+            auto.progress.completed
+        ),
+        (1, 2, 3)
+    );
+    assert_eq!(auto.progress.fuel_used, report.fuel_used);
+    assert_eq!((out[0].value, out[1].error, out[2].value), (255, 14, 42));
+    let err = ctx
+        .bulk_bytes_auto(&plan, &[], &[], limits, &mut out)
+        .unwrap_err();
+    assert_eq!((err.status, err.report.progress.completed), (1, 0));
 }

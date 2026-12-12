@@ -1,4 +1,4 @@
-# Brownie C 1.18.0 on Linux AMD64
+# Brownie C 1.19.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -803,3 +803,64 @@ bulk/single ratio was 1.014. The probe counted zero direct allocations
 for individual calls and one for the bulk result window. Retained heap
 was 245,184 bytes, up from 234,880 in 1.17. Preparation still peaked
 at 513,224 bytes.
+
+## Adaptive byte batches in 1.19
+
+With the packet template and matching operator-approved deployment, policy
+and run files, compare a single automatic run with a local tuning sweep.
+
+```sh
+browniec-sdk bulk-bytes packet/project.json packet/packets.bin --auto \
+  --deployment dep.json --policy policy.json --run run.json \
+  --workers 4 --chunk-rows 4096 --total-input-bytes 26 \
+  --total-fuel 8000000 --deadline-ms 3000
+browniec-sdk tune-bytes packet/project.json packet/packets.bin \
+  --deployment dep.json --policy policy.json --run run.json \
+  --rows 4096 --max-workers 4 --samples 3 --total-input-bytes 26624 \
+  --total-fuel 8192000000 --deadline-ms 5000
+```
+
+Manual defaults remain one worker and 4096 rows. With `--auto`, workers
+(default 16) and chunk rows (default 4096) are ceilings. The optional
+`bc3_api_119.bulk_bytes_auto` table entry and Rust `Context::bulk_bytes_auto`
+return the chosen window alongside progress. Check the negotiated table size
+before accessing the new entry. Earlier table sizes still work.
+
+The scheduler targets 4096 rows for compact programs or 1024 for general
+execution, reducing the window to fit workspace and roughly 256 KiB of
+average payload. It budgets 256 rows per compact lane or 32 per general
+lane, quartering these thresholds for mean lengths at least 1024 bytes.
+CPU affinity, window size and worker memory further constrain concurrency.
+This estimate does not account for input-dependent branches or host load.
+A smaller window can change the completed prefix at cancellation. Only
+consume the first `completed` events. Single-worker scalar and byte calls
+skip team setup and partitioning while retaining staged publication,
+revocation checks and Fuel accounting.
+
+`tune-bytes` uses the same framed file (1–16384 records). By default it
+uses all rows once per call. Optional `--rows` truncates or cycles the
+sample up to 1048576 rows. Both the file payload and expanded payload
+must fit the input budget (up to 64 MiB, excluding length headers).
+Each warmup and timed call gets its own Fuel, deadline, output and workspace
+limits. Total tuning work can therefore exceed one call's limits many times.
+The sweep compares ordered event digests against an automatic run, discards
+windows that cannot fit during warmup, and rejects incomplete or divergent
+timed runs and row deadlines. Use `--reference` to force the general VM.
+The `browniec.byte-tuning/1` report includes the automatic choice, native
+call samples and a lowest-median recommendation. Apply it explicitly with
+`--workers` and `--chunk-rows` in manual mode. No settings or approvals
+are written.
+
+### Ubuntu evidence for 1.19.0
+
+Optimized Linux AMD64 library SHA-256
+`9ba7d03ba1482c403ef8e2e3eb0a26c4aede61a45056088a4cb90af0a13e15a8`.
+Against 1.18, 504 scalar comparisons and 1560 byte events matched.
+For 1000 valid packets pinned to one CPU, five ABBA cycles gave a median
+paired bulk time ratio of 0.998 (1.19/1.18), within run variation.
+In a separate sweep of 4096 identical nine-byte valid packets, the best
+three-sample medians for one, two and four workers were 13.19, 8.72 and
+4.90 ms. Both automatic and measured choices used four workers and a
+4096-row window. All three modes (manual default, automatic, recommended)
+returned identical rows and used 5848637440 Fuel. These timings exclude
+CLI startup and parsing and depend on the machine and packet mix.

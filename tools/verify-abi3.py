@@ -154,6 +154,26 @@ def check_bytes(work, command):
     # 1.14 packet fixture, including nested calls and early returns.
     assert [row['fuel_used'] for row in report['rows']] == [1427890, 728562, 1078627, 727938]
     assert report['fuel_used'] == sum(row['fuel_used'] for row in report['rows'])
+    auto = command(*group, '--auto')
+    assert auto['automatic'] and auto['workers'] == 1 and auto['chunk_rows'] == 3
+    assert auto['rows'] == report['rows'] and auto['fuel_used'] == report['fuel_used']
+    tuning = ['tune-bytes', project, records, *args, '--max-workers', '2', '--deadline-ms', '3000',
+              '--total-fuel', '136000000', '--total-input-bytes', '442']
+    trial = command(*tuning, '--rows', '68')
+    assert trial['schema'] == 'browniec.byte-tuning/1' and trial['execution_path'] == 'compact'
+    assert trial['input_count'] == 4 and trial['rows'] == 68 and trial['input_bytes'] == 442
+    candidates = trial['candidates']
+    assert len({(t['workers'], t['chunk_rows']) for t in candidates}) == len(candidates) >= 2
+    assert all(len(t['samples_ns']) == 3 and t['fuel_used'] == 17*report['fuel_used'] for t in candidates)
+    best = min(candidates, key=lambda t: (t['median_ns'], t['workers'], t['chunk_rows']))
+    assert trial['recommended'] == dict(workers=best['workers'], chunk_rows=best['chunk_rows'])
+    general = command(*tuning, '--reference')
+    assert general['execution_path'] == 'general' and general['rows'] == 4
+    assert general['candidates'][0]['fuel_used'] == report['fuel_used']
+    command(*tuning, '--rows', '68', '--total-input-bytes', '441', expected=2)
+    command(*tuning, '--rows', '69', expected=2)
+    command(*tuning, '--output-bytes', '1', expected=2)
+    command(*tuning, '--workspace-bytes', '1', expected=2)
     command(*group[:-1], '25', expected=2)
     command(*group, '--total-fuel', '7999999', expected=2)
     for malformed in (b'', bytes(3), bytes([2,0,0,0,1]), bytes([10,0,0,0])+bytes(10)):
@@ -169,6 +189,7 @@ def check_bytes(work, command):
                    dict(limits=dict(limits, input_bytes=8))]:
         save(work/'allow.json', dict(policy, **change))
         command(*evaluate, expected=2)
+        command(*tuning, expected=2)
     save(work/'allow.json', policy)
     save(work/'request.json', dict(run, limits=dict(limits, fuel=8)))
     trap = command(*evaluate, '--diagnostics', expected=3)

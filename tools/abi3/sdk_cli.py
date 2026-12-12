@@ -35,8 +35,8 @@ def doctor():
     host.require(digest == receipt.get('librarySha256'), 'library checksum mismatch')
     host.require(LIBRARY.samefile(SDK/'libbrownie.so.3') and LIBRARY.samefile(SDK/'lib/libbrownie.so'),
                  'inconsistent SDK library links')
-    lib, table = host.load_api(LIBRARY, paths=True)
-    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.previous.previous.previous.base.revision,
+    lib, table = host.load_api(LIBRARY, adaptive=True)
+    return dict(status='ok', version=receipt['version'], abiRevision=table.previous.previous.previous.previous.previous.previous.base.revision,
                 library=str(LIBRARY), target=receipt['target'], librarySha256=digest)
 
 

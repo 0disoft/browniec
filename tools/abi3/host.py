@@ -300,7 +300,7 @@ def bulk_request(args, bound, strict):
     return (I * len(values))(*values), bulk_limits(args, len(values), strict)
 
 
-def byte_request(args, limit):
+def byte_inputs(args, limit):
     number(args.total_input_bytes, MAX_PAYLOAD)
     data = memoryview(read(args.inputs, args.total_input_bytes + 4 * MAX_BULK_ROWS))
     offsets = [0]
@@ -316,6 +316,13 @@ def byte_request(args, limit):
         payload.extend(data[pos:pos+size])
         pos += size
         offsets.append(len(payload))
+    return offsets, bytes(payload)
+
+
+def byte_request(args, limit):
+    if args.workers is None:
+        args.workers = 16 if args.auto else 1
+    offsets, payload = byte_inputs(args, limit)
     limits = bulk_limits(args, len(offsets)-1, False)
     if args.reference:
         limits.flags |= 2
@@ -334,20 +341,26 @@ def bulk_limits(args, count, strict):
                     args.output_bytes, args.workers, args.chunk_rows, int(strict), 0)
 
 
-def bulk_result(api, ctx, plan, request, dep, generation):
+def bulk_result(api, ctx, plan, request, dep, generation, automatic=False):
     binary = dep['schema'] == domains.BYTE_SCHEMA
     inputs, limits = request[:2]
     count = len(inputs)-1 if binary else len(inputs)
     rows = (Event * count)()
     progress = Progress()
-    if binary:
+    if automatic:
+        auto = AutoProgress()
+        payload = request[2]
+        status = api.bulk_bytes_auto(ctx, plan, payload, len(payload), inputs, count, c.byref(limits),
+                                     rows, count, c.byref(auto))
+        progress = auto.progress
+    elif binary:
         payload = request[2]
         status = api.bulk_bytes(ctx, plan, payload, len(payload), inputs, count, c.byref(limits),
                                 rows, count, c.byref(progress))
     else:
         status = api.bulk(ctx, plan, inputs, count, c.byref(limits), rows, count, c.byref(progress))
     require(status == 0 or progress.completed > 0, f'ABI 3 status {status}')
-    return dict(schema='browniec.byte-bulk-result/1' if binary else 'browniec.bulk-result/1',
+    result = dict(schema='browniec.byte-bulk-result/1' if binary else 'browniec.bulk-result/1',
                 deployment_digest=identity(dep),
                 generation=generation, status=status, requested=count,
                 completed=progress.completed, workers=progress.workers,
@@ -356,11 +369,22 @@ def bulk_result(api, ctx, plan, request, dep, generation):
                 rows=[dict(value=None if e.error else e.value, error=e.error,
                            offset=e.offset if e.error else None, fuel_used=e.fuel_used)
                       for e in rows[:progress.completed]])
+    if automatic:
+        result.update(automatic=True, chunk_rows=auto.chunk_rows)
+    return result
 
 
-def tune(api, ctx, plan, args, dep, report, strict):
+def tune(api, ctx, plan, args, dep, report, strict, run):
     """Time complete native bulk calls only. Never publish a setting or partial result."""
-    n = args.rows
+    binary = args.command == 'tune-bytes'
+    if binary:
+        ends, seed_bytes = byte_inputs(args, run['limits']['input_bytes'])
+        input_count = len(ends)-1
+    else:
+        bound = 1 << (dep['project']['bits']-1)
+        seed = input_rows(args.inputs, bound)
+        input_count = len(seed)
+    n = input_count if args.rows is None else args.rows
     number(n, 1 << 20)
     number(args.max_workers, 16)
     number(args.workspace_bytes, 2**64-1)
@@ -370,28 +394,59 @@ def tune(api, ctx, plan, args, dep, report, strict):
     require(n*c.sizeof(Event) <= args.output_bytes, 'tune output budget exceeded')
     per_row = report['maximum_fuel'] if report['status'] == 'proven' else report['budget']
     require(n*per_row <= args.total_fuel, 'tune Fuel budget exceeded')
-    bound = 1 << (dep['project']['bits']-1)
-    seed = input_rows(args.inputs, bound)
-    values = (I*n)(*(seed[i % len(seed)] for i in range(n)))
+    flags = int(strict)
+    if binary:
+        cycles, tail = divmod(n, input_count)
+        length = cycles*len(seed_bytes) + ends[tail]
+        require(length <= args.total_input_bytes, 'expanded input budget exceeded')
+        payload = seed_bytes*cycles + seed_bytes[:ends[tail]]
+        offsets = (U*(n+1))()
+        for i in range(1, n+1):
+            q, r = divmod(i, input_count)
+            offsets[i] = q*len(seed_bytes) + ends[r]
+        if args.reference:
+            flags |= 2
+        invoke_bulk = api.previous.previous.bulk_bytes
+        params = (ctx, plan, payload, length, offsets, n)
+    else:
+        values = (I*n)(*(seed[i % input_count] for i in range(n)))
+        invoke_bulk = api.bulk
+        params = (ctx, plan, values, n)
     output = (Event*n)()
     available = len(os.sched_getaffinity(0))
     cap = min(args.max_workers, available, n)
-    widths = sorted({min(n, width) for width in (1024, 4096, 16384)})
+    baseline = None
+    if binary:
+        # The one-shot native choice is also a candidate. It can discover a
+        # usable publication window smaller than every fixed trial width.
+        auto = AutoProgress()
+        caps = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
+                      args.output_bytes, cap, 16384, flags, 0)
+        checked(api.bulk_bytes_auto(*params, c.byref(caps), output, n, c.byref(auto)))
+        require(auto.progress.completed == n, 'incomplete auto sample')
+        require(not any(row.error == 30 for row in output), 'tuning row deadline reached')
+        baseline = hashlib.sha256(output).digest()
+        widths = sorted({min(n, width) for width in (64, 512, 4096, 16384, auto.chunk_rows)})
+    else:
+        widths = sorted({min(n, width) for width in (1024, 4096, 16384)})
     candidates = [(workers, width) for width in widths
                   for workers in sorted({1, 2, 4, 8, cap}) if workers <= min(cap, width)]
+    if binary:
+        choice = auto.progress.workers, auto.chunk_rows
+        if choice not in candidates:
+            candidates.append(choice)
     timings = {}
-    baseline = None
     # Warm up each candidate and discover native workspace/affinity reductions.
     # Only retry an effective configuration as such, never time a duplicate.
     for sample in range(args.samples+1):
         for workers, width in candidates[::(-1 if sample % 2 else 1)]:
             limits = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
-                            args.output_bytes, workers, width, int(strict), 0)
+                            args.output_bytes, workers, width, flags, 0)
             progress = Progress()
             start = time.perf_counter_ns()
-            status = api.bulk(ctx, plan, values, n, c.byref(limits), output, n, c.byref(progress))
+            status = invoke_bulk(*params, c.byref(limits), output, n, c.byref(progress))
             elapsed = time.perf_counter_ns()-start
-            if not sample and status == 4 and not progress.completed:
+            if not sample and status == 3 and not progress.completed:  # BC3_LIMIT
                 continue
             checked(status)
             require(progress.completed == n, 'incomplete tuning sample')
@@ -415,10 +470,16 @@ def tune(api, ctx, plan, args, dep, report, strict):
     for result in results:
         result['median_ns'] = median(result['samples_ns'])
     winner = min(results, key=lambda item: (item['median_ns'], item['workers'], item['chunk_rows']))
-    return dict(schema='browniec.tuning/1', deployment_digest=identity(dep), rows=n,
-                input_count=len(seed), available_cpus=available, cost=report,
+    result = dict(schema='browniec.tuning/1', deployment_digest=identity(dep), rows=n,
+                input_count=input_count, available_cpus=available, cost=report,
                 recommended=dict(workers=winner['workers'], chunk_rows=winner['chunk_rows']),
                 candidates=results)
+    if binary:
+        result.update(schema='browniec.byte-tuning/1', generation=run['generation'],
+                      input_bytes=length, mean_record_bytes=length/n,
+                      execution_path='compact' if auto.progress.fast else 'general',
+                      automatic=dict(workers=auto.progress.workers, chunk_rows=auto.chunk_rows))
+    return result
 
 
 class Block(c.Structure):
@@ -558,9 +619,18 @@ class API118(c.Structure):
     _fields_ = [('previous', API114), ('byte_path', F(U, H, P(U)))]
 
 
-def load_api(library, details=False, binary=False, records=False, paths=False):
+class AutoProgress(c.Structure):
+    _fields_ = [('progress', Progress), ('chunk_rows', U), ('reserved', U)]
+
+
+class API119(c.Structure):
+    _fields_ = [('previous', API118),
+                ('bulk_bytes_auto', F(U, H, H, c.c_char_p, H, P(U), H, P(Limits), P(Event), H, P(AutoProgress)))]
+
+
+def load_api(library, details=False, binary=False, records=False, paths=False, adaptive=False):
     lib = c.CDLL(str(library.resolve(strict=True)))
-    full = API118() if paths else API114() if records else API113() if binary else API111() if details else API12()
+    full = API119() if adaptive else API118() if paths else API114() if records else API113() if binary else API111() if details else API12()
     api = c.cast(c.byref(full), P(API)).contents
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
@@ -574,11 +644,11 @@ def invoke(args, path, session=None, side=None):
     dep = deployment(project, data)
     binary = dep['schema'] == domains.BYTE_SCHEMA
     if binary:
-        require(args.command in ('inspect', 'analyze', 'eval-bytes', 'bulk-bytes') and not getattr(args, 'explain', False),
-                'byte rules support inspect, analyze without --explain, eval-bytes and bulk-bytes')
+        require(args.command in ('inspect', 'analyze', 'eval-bytes', 'bulk-bytes', 'tune-bytes') and not getattr(args, 'explain', False),
+                'byte rules support inspect, analyze without --explain, eval-bytes, bulk-bytes and tune-bytes')
     else:
-        require(args.command not in ('eval-bytes', 'bulk-bytes'), 'byte project required')
-    if args.command in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune'):
+        require(args.command not in ('eval-bytes', 'bulk-bytes', 'tune-bytes'), 'byte project required')
+    if args.command in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune', 'tune-bytes'):
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
         policy = parse(read(args.policy))
@@ -587,18 +657,21 @@ def invoke(args, path, session=None, side=None):
                 'deployment contents changed')
         if args.command == 'bulk-bytes':
             request = byte_request(args, run['limits']['input_bytes'])
-        elif binary:
+        elif args.command == 'eval-bytes':
             payload = read(args.input, run['limits']['input_bytes'], allow_empty=True)
-        else:
+        elif not binary:
             bound = 1 << (project['bits'] - 1)
         if args.command == 'bulk':
             request = bulk_request(args, bound, policy.get('require_proof', False))
         elif args.command == 'eval':
             require(-bound <= args.input < bound, 'input out of range')
     detailed = getattr(args, 'explain', False) or args.diagnostics
+    automatic = args.command == 'bulk-bytes' and args.auto
+    adaptive = automatic or args.command == 'tune-bytes'
     records = args.command == 'bulk-bytes'
-    paths = binary and args.command == 'analyze'
-    lib, selected = load_api(args.library, detailed, binary, records or paths, paths)
+    paths = adaptive or (binary and args.command == 'analyze')
+    lib, native = load_api(args.library, detailed, binary, records or paths, paths, adaptive)
+    selected = native.previous if adaptive else native
     negotiated = selected.previous if paths else selected
     requested = negotiated.previous if records or paths else negotiated
     table = requested.previous if binary else requested
@@ -642,17 +715,18 @@ def invoke(args, path, session=None, side=None):
         if args.command == 'inspect':
             print('deployment_digest=' + identity(dep), file=sys.stderr)
             return dep
-        if policy.get('require_proof') or args.command == 'tune':
+        if policy.get('require_proof') or args.command in ('tune', 'tune-bytes'):
             report = analyze(extension, p, run['limits']['fuel'])
         if policy.get('require_proof'):
             require(report['status'] == 'proven', 'required Fuel proof: ' + report['status'])
         checked(api.plan(p.id, c.byref(approval), run['limits']['fuel'],
                          run['limits']['deadline_ms'], c.byref(plan)))
         checked(api.context(c.byref(ctx)))
-        if args.command == 'tune':
-            return tune(full, ctx, plan, args, dep, report, policy.get('require_proof', False))
+        if args.command in ('tune', 'tune-bytes'):
+            return tune(native if binary else full, ctx, plan, args, dep, report, policy.get('require_proof', False), run)
         if args.command in ('bulk', 'bulk-bytes'):
-            result = bulk_result(negotiated if records else full, ctx, plan, request, dep, run['generation'])
+            executor = native if automatic else negotiated if records else full
+            result = bulk_result(executor, ctx, plan, request, dep, run['generation'], automatic)
             if args.diagnostics:
                 for row in result['rows']:
                     if row['error']:
@@ -679,7 +753,7 @@ def invoke(args, path, session=None, side=None):
 
 
 def add_commands(commands, library=None):
-    for cmd in ('inspect', 'eval', 'eval-bytes', 'analyze', 'diff', 'bulk', 'bulk-bytes', 'tune'):
+    for cmd in ('inspect', 'eval', 'eval-bytes', 'analyze', 'diff', 'bulk', 'bulk-bytes', 'tune', 'tune-bytes'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
@@ -692,15 +766,15 @@ def add_commands(commands, library=None):
             sub.add_argument('candidate', type=Path)
             sub.add_argument('--cases', type=Path, help='headerless CSV input[,expected]')
             sub.add_argument('--review-policy', type=Path, help='trusted brownie.review/1 JSON')
-        if cmd in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune'):
+        if cmd in ('eval', 'eval-bytes', 'bulk', 'bulk-bytes', 'tune', 'tune-bytes'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
         if cmd == 'eval-bytes':
             sub.add_argument('input', type=Path)
         if cmd == 'eval':
             sub.add_argument('input', type=int)
-        if cmd in ('bulk', 'bulk-bytes', 'tune'):
-            if cmd == 'bulk-bytes':
+        if cmd in ('bulk', 'bulk-bytes', 'tune', 'tune-bytes'):
+            if cmd in ('bulk-bytes', 'tune-bytes'):
                 sub.add_argument('inputs', type=Path, help='records prefixed with little-endian u32 lengths')
                 sub.add_argument('--total-input-bytes', type=int, required=True)
                 sub.add_argument('--reference', action='store_true', help='force the general byte VM')
@@ -709,12 +783,14 @@ def add_commands(commands, library=None):
             sub.add_argument('--total-fuel', type=int, required=True, help='aggregate Fuel per bulk call')
             sub.add_argument('--deadline-ms', type=int, required=True, help='deadline per bulk call')
             sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
-            sub.add_argument('--output-bytes', type=int, default=(32 << 20 if cmd == 'tune' else 512*1024))
+            sub.add_argument('--output-bytes', type=int, default=(32 << 20 if cmd in ('tune', 'tune-bytes') else 512*1024))
         if cmd in ('bulk', 'bulk-bytes'):
-            sub.add_argument('--workers', type=int, default=1)
+            if cmd == 'bulk-bytes':
+                sub.add_argument('--auto', action='store_true', help='select workers and window within supplied ceilings')
+            sub.add_argument('--workers', type=int, default=None if cmd == 'bulk-bytes' else 1)
             sub.add_argument('--chunk-rows', type=int, default=4096)
-        if cmd == 'tune':
-            sub.add_argument('--rows', type=int, required=True, help='cycle inputs to this row count')
+        if cmd in ('tune', 'tune-bytes'):
+            sub.add_argument('--rows', type=int, required=cmd == 'tune', help='cycle inputs to this row count')
             sub.add_argument('--max-workers', type=int, default=16)
             sub.add_argument('--samples', type=int, choices=(3, 5, 7), default=3)
 
