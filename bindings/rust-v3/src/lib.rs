@@ -806,6 +806,45 @@ impl Context {
     }
 }
 
+#[repr(C)]
+struct Api118 {
+    previous: Api114,
+    byte_path: unsafe extern "C" fn(u64, *mut u32) -> u32,
+}
+
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BytePath {
+    General,
+    Compact,
+}
+
+impl Program {
+    /// Default execution path for a byte program. Requires the 1.18 table.
+    pub fn byte_path(&self) -> Result<BytePath, u32> {
+        let mut raw = MaybeUninit::<Api118>::uninit();
+        let ptr = raw.as_mut_ptr().cast::<Api>();
+        let size = size_of::<Api118>();
+        let status = unsafe { bc_get_api_v3(3, size, ptr) };
+        if status != 0 {
+            return Err(status);
+        }
+        if unsafe { (*ptr).revision != 3 || (*ptr).size as usize != size } {
+            return Err(9);
+        }
+        let api = unsafe { raw.assume_init() };
+        let mut path = 0;
+        let status = unsafe { (api.byte_path)(self.handle.id, &mut path) };
+        if status != 0 {
+            return Err(status);
+        }
+        match path {
+            0 => Ok(BytePath::General),
+            1 => Ok(BytePath::Compact),
+            _ => Err(9),
+        }
+    }
+}
+
 #[test]
 fn byte_records() {
     let program = Program::compile_bytes(
@@ -835,6 +874,8 @@ fn byte_records() {
     let report = ctx
         .bulk_bytes(&plan, &[255, 0, 42], &[0, 2, 2, 3], limits, &mut out)
         .unwrap();
+    assert_eq!(program.byte_path(), Ok(BytePath::Compact));
+    assert!(report.used_fast_path());
     assert_eq!(report.completed, 3);
     assert_eq!((out[0].value, out[1].error, out[2].value), (255, 14, 42));
     assert_eq!(

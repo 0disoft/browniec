@@ -12,6 +12,7 @@ extern _Thread_local bc3_workspace *bc3_current_workspace;
 
 void bc3_trace_copy(const void *,bc3_trace *);
 bc3_cost bc3_bound(const void *,uint64_t);
+int bc3_byte_fast(const void *);
 size_t bc3_byte_scratch(const void *);
 size_t bc3_bytes_size(void);
 bc3_event bc3_build_bytes(void *,const uint8_t *,size_t,char *);

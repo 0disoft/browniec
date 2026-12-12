@@ -1,4 +1,4 @@
-# Brownie C 1.17.0 on Linux AMD64
+# Brownie C 1.18.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -749,3 +749,57 @@ gave median paired 1.17/1.16 elapsed time ratios of 0.979 for individual
 calls and 0.953 for bulk. Both comparisons included slower runs.
 The separate 10,000-row six-pair 1.17 benchmark gave a median paired
 bulk/single ratio of 0.981. Timing variation limits the conclusions.
+
+## Compact byte execution in 1.18
+
+After the ordinary input verifier succeeds, the compiler checks the entire
+program for the [compact interpreter](../../tools/abi3/byte_fast.fy).
+It accepts a bounded call graph where every function takes the original
+read-only byte slice first and returns a scalar. Additional scalar parameters,
+checked arithmetic, indexing, length, branches and loops are supported.
+The compiler predecodes operands and straight-line runs of at most 16
+instructions. A call can only forward the same input. Aliases, cropped
+views, owned arrays, records, recursive calls and unsupported instructions
+select the general VM before dispatch. A trap never retries the row.
+
+The program digest and logical Fuel schedule stay unchanged. The compact
+VM charges the same entry, metadata, frame and return costs even though
+it avoids the corresponding heap buffers. It polls deadline and revocation
+at run boundaries. Timing-dependent stops can occur at different points.
+A compact path does not prove a finite Fuel bound.
+
+Use `browniec-sdk analyze packet/project.json` to check `execution_path`
+(`compact` or `general`). Native hosts can negotiate `bc3_api_118` and
+call `byte_path` on a Program. Check the returned table size before using
+the new pointer. Rust exposes `Program::byte_path()`. Older ABI 3 tables
+remain valid. Byte bulk reports the actual path in `fast`, including
+through Rust's `Progress::used_fast_path()`.
+
+Add `--reference` to the [packet batch command](#ordered-byte-batches-in-114)
+to force the general VM with fresh row scratch and full register clearing.
+C and Rust callers use `BC3_REFERENCE` and `BulkLimits.reference`.
+Allow enough workspace for the general path when comparing. Existing
+deployments can also run on the 1.17 SDK after reopening handles.
+
+### Ubuntu evidence for 1.18.0
+
+On Ubuntu AMD64 with Fairy C 1.14.1 and GCC -O2 the library SHA-256 was
+`8b8fadf240a1fbf8ac18c5aa4f6020da9902806d7f62a8d1e2935b0989011152`.
+The ABI suite compared automatic and reference paths at Fuel boundaries,
+arithmetic and bounds traps, and checked fallback for arrays, subviews
+and recursion. The 1.17 comparison matched 1,560 byte events and 504
+scalar cases. Rust tests, Python type checks and the relocated packet
+example passed.
+
+The same CPU 2 comparison as 1.16 used 1,000 valid packets per run,
+512-row chunks, two timed pairs per process after warm-up, and five
+ABBA cycles. The median paired 1.18/1.17 time ratios were 0.0499 for
+individual calls and 0.0505 for one-worker batches. Both modes improved
+in all ten comparisons. This is specific to the nine-byte packet fixture.
+
+In a separate six-pair 10,000-row run the median times were 54.89 ms
+for individual calls and 55.00 ms for one-worker bulk. The paired
+bulk/single ratio was 1.014. The probe counted zero direct allocations
+for individual calls and one for the bulk result window. Retained heap
+was 245,184 bytes, up from 234,880 in 1.17. Preparation still peaked
+at 513,224 bytes.

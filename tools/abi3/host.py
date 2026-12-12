@@ -316,7 +316,10 @@ def byte_request(args, limit):
         payload.extend(data[pos:pos+size])
         pos += size
         offsets.append(len(payload))
-    return (U * len(offsets))(*offsets), bulk_limits(args, len(offsets)-1, False), bytes(payload)
+    limits = bulk_limits(args, len(offsets)-1, False)
+    if args.reference:
+        limits.flags |= 2
+    return (U * len(offsets))(*offsets), limits, bytes(payload)
 
 
 def bulk_limits(args, count, strict):
@@ -551,9 +554,13 @@ class API114(c.Structure):
                 ('bulk_bytes', F(U, H, H, c.c_char_p, H, P(U), H, P(Limits), P(Event), H, P(Progress)))]
 
 
-def load_api(library, details=False, binary=False, records=False):
+class API118(c.Structure):
+    _fields_ = [('previous', API114), ('byte_path', F(U, H, P(U)))]
+
+
+def load_api(library, details=False, binary=False, records=False, paths=False):
     lib = c.CDLL(str(library.resolve(strict=True)))
-    full = API114() if records else API113() if binary else API111() if details else API12()
+    full = API118() if paths else API114() if records else API113() if binary else API111() if details else API12()
     api = c.cast(c.byref(full), P(API)).contents
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
@@ -590,8 +597,10 @@ def invoke(args, path, session=None, side=None):
             require(-bound <= args.input < bound, 'input out of range')
     detailed = getattr(args, 'explain', False) or args.diagnostics
     records = args.command == 'bulk-bytes'
-    lib, negotiated = load_api(args.library, detailed, binary, records)
-    requested = negotiated.previous if records else negotiated
+    paths = binary and args.command == 'analyze'
+    lib, selected = load_api(args.library, detailed, binary, records or paths, paths)
+    negotiated = selected.previous if paths else selected
+    requested = negotiated.previous if records or paths else negotiated
     table = requested.previous if binary else requested
     full = table.previous if detailed or binary else table
     parts = source_parts(project, data) if detailed else []
@@ -618,7 +627,11 @@ def invoke(args, path, session=None, side=None):
                         source_digest=dep['source_digest'], cost_model=dep['cost_model'],
                         **analyze(extension, p, args.fuel))
             if binary:
-                cost.update(schema='browniec.cost/2', input=project['input'], output=project['output'])
+                path_id = U()
+                checked(selected.byte_path(p.id, c.byref(path_id)))
+                require(path_id.value in (0, 1), 'unknown byte execution path')
+                cost.update(schema='browniec.cost/2', input=project['input'], output=project['output'],
+                            execution_path=('general', 'compact')[path_id.value])
             else:
                 cost['bits'] = project['bits']
             if getattr(args, 'explain', False):
@@ -690,6 +703,7 @@ def add_commands(commands, library=None):
             if cmd == 'bulk-bytes':
                 sub.add_argument('inputs', type=Path, help='records prefixed with little-endian u32 lengths')
                 sub.add_argument('--total-input-bytes', type=int, required=True)
+                sub.add_argument('--reference', action='store_true', help='force the general byte VM')
             else:
                 sub.add_argument('inputs', type=Path, help='JSON array of signed integers')
             sub.add_argument('--total-fuel', type=int, required=True, help='aggregate Fuel per bulk call')

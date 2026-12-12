@@ -127,7 +127,8 @@ def check_bytes(work, command):
     path = work/'packet/packet.bin'
     dep = command('inspect', project)
     assert dep['schema'] == 'brownie.deployment/2' and dep['project']['input']['max_length'] == 261
-    assert command('analyze', project)['status'] == 'unknown'
+    analysis = command('analyze', project)
+    assert analysis['status'] == 'unknown' and analysis['execution_path'] == 'compact'
     command('analyze', project, '--explain', expected=2)
     save(work/'bytes.json', dep)
     args = ['--deployment', 'bytes.json', '--policy', 'allow.json', '--run', 'request.json']
@@ -145,6 +146,9 @@ def check_bytes(work, command):
              '--deadline-ms', '3000', '--total-fuel', '8000000', '--total-input-bytes', '26']
     report = command(*group)
     assert report['completed'] == 4 and report['fuel_reserved'] == 8000000
+    reference = command(*group, '--reference')
+    assert report['fast'] and not reference['fast']
+    assert report['rows'] == reference['rows'] and report['fuel_used'] == reference['fuel_used']
     assert [row['value'] for row in report['rows']] == [42, -2, -3, -1]
     assert report['rows'][0]['fuel_used'] == result['fuel_used']
     # 1.14 packet fixture, including nested calls and early returns.
@@ -286,6 +290,7 @@ def check_byte_benchmark(sdk):
             probe = report['probe']
             assert probe['prepare_peak_bytes'] >= probe['retained_bytes'] > 0
             for pair in probe['samples']:
+                assert pair['single']['allocations'] == 0 and pair['bulk']['allocations'] == 1
                 for row in pair.values():
                     assert 0 < row['vm_ns'] <= row['ns']
                     assert row['allocations'] >= 0 and row['extra_peak_bytes'] >= 0
@@ -299,7 +304,7 @@ def verify(sdk, work):
     check_json_limits()
     check_output_budget(work)
     for source in [sdk/'examples/abi3-commerce.c', ROOT/'tests/embed/abi3_bytes.c',
-                   ROOT/'tests/embed/abi3_records.c']:
+                   ROOT/'tests/embed/abi3_records.c', ROOT/'tests/embed/abi3_compact.c']:
         executable = work/source.stem
         subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-I'+str(sdk/'include'), source, '-L'+str(sdk), '-Wl,-rpath,'+str(sdk),

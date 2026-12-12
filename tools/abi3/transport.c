@@ -84,7 +84,8 @@ bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fu
        frame zero and falls back to all frames for unproven call depth. */
     memset(w->bank,0,cells*sizeof(int64_t));
     w->used=0;
-    return convert(V8(p,w->bank,input,n,fuel,deadline));
+    return convert(V8(p,w->bank,input,n,fuel,deadline,w->reference));
 }
 void bc3_drop_bytes(void *storage){V9(*(byte_image *)storage);}
 size_t bc3_byte_scratch(const void *storage){return V10(storage);}
+int bc3_byte_fast(const void *storage){return V12(storage)!=0;}

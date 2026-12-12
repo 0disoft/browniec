@@ -4,6 +4,7 @@ import std::bytes as bytes;
 import std::vec as vec;
 import errors as errors;
 import ir as ir;
+import byte_fast as fast;
 import source_error as diagnostics;
 import source_snapshot as sources;
 import module_index as modules;
@@ -35,6 +36,7 @@ struct Digest { u8[64] hex; }
 struct Prepared {
     verifier::ReferenceReturnProof proof;
     captures::Plan recipes;
+    fast::Plan compact;
     lists::Requirement list;
     places::Requirement place;
     usize capacity;
@@ -74,12 +76,17 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     let usize scratch=memory::scratch_bytes(ref list,ref place,capacity!=0,true)?;
     var usize allowance=budget::unlimited();
     let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
-    return .ok(Prepared{.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
+    let fast::Plan compact=fast::prepare(body,ref proof.statics,recipes.frame_depth as usize);
+    return .ok(Prepared{.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
 // Frame zero is reserved. Unknown or recursive depth needs the full bank.
 pub fn usize register_count(ref Store store){
     let usize depth=vec::at<Prepared>(ref store.plans,0).recipes.frame_depth as usize;
     return if(depth==0 || depth>=31){4096}else{(depth+1)*128};
+}
+pub fn u32 eligible(ref Store store){
+    let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);
+    return if(plan.compact.ready){1}else{0};
 }
 pub fn usize scratch_bytes(ref Store store){
     return vec::at<Prepared>(ref store.plans,0).scratch;
@@ -116,7 +123,7 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
 
 // Reuse the verified input dialect and saved VM. Input remains borrowed only
 // during this synchronous call. No output transaction or host grant is opened.
-pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline){
+pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline,u32 reference){
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
@@ -131,6 +138,10 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] register
     let usize work=plan.work;
     if(*remaining<preparation+meter::input_prepare()+runtime::cost()+work+list.cost+place.cost){
         return .err(errors::absent(8,0));
+    }
+    if(reference==0 && plan.compact.ready){
+        *remaining-=meter::input_prepare()+runtime::cost()+work;
+        return fast::run(ref plan.compact,body,registers,input,remaining,deadline);
     }
     var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{backing::prepare(capacity)?};
     *remaining-=preparation;

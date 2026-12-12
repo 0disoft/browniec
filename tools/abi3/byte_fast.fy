@@ -1,0 +1,150 @@
+module byte_fast;
+
+import ir as ir;
+import static_ir as statics;
+import static_views as spans;
+import reference_access as access;
+import types as types;
+import cells as cells;
+import errors as errors;
+import fuel as meter;
+import vm_execution as scalar;
+import runtime_clock as clock;
+
+unsafe extern C fn u32 bc3_revoked();
+
+pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; }
+pub struct Plan { bool ready; Instruction[256] code; }
+
+// Additional restrictions on a fully verified, immutable input program.
+// Every function takes the original input in position zero. No other
+// instruction can create a view, substitute a literal or return a reference.
+pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
+    let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.run=0};
+    var Plan plan=Plan{.ready=false,.code=[blank;256]};
+    if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
+    var usize f=0;
+    while(f<p.function_count){
+        let usize first=p.register_starts[f];
+        if(p.arities[f]==0 || sites.parameters[first]!=3 || sites.results[f]!=0 ||
+            !types::scalar(p.return_types[f]) || sites.formal_sites[first]==0){return plan;}
+        let usize site=(sites.formal_sites[first] as usize)-1;
+        if(site>=16 || sites.functions[site]!=f || sites.kinds[site]!=3 ||
+            sites.definitions[site]!=p.starts[f]){return plan;}
+        var usize i=1;
+        while(i<p.arities[f]){
+            if(sites.parameters[first+i]!=0 || p.slice_parameters[first+i]!=0 ||
+                !types::scalar(p.types[first+i])){return plan;}
+            i+=1;
+        }
+        // Decode backwards. Each PC carries its straight-line run length,
+        // capped at the VM polling quantum and ending at control transfers.
+        var usize pc=p.ends[f];
+        var u8 run=0;
+        while(pc>p.starts[f]){
+            pc-=1;
+            let usize at=pc*8;
+            let u8 op=p.code[at];
+            let u8 dst=p.code[at+1];
+            let u8 a=p.code[at+2];
+            let u8 b=p.code[at+3];
+            if(op==77){
+                if(pc!=p.starts[f] || dst as usize!=site || a as usize!=first || b!=3){return plan;}
+            }else if(op==70){
+                if(dst as usize!=site){return plan;}
+            }else if(op==71 || op==72){
+                if(a as usize!=site){return plan;}
+            }else if(op==78){
+                if(a as usize>=p.function_count || b as usize>=p.call_count ||
+                   p.call_args[(b as usize)*8] as usize!=192+site){return plan;}
+                var usize j=1;
+                while(j<p.arities[a as usize]){
+                    if(p.call_args[(b as usize)*8+j]>=128){return plan;}
+                    j+=1;
+                }
+            }else if(!((op>=1 && op<=22 && op!=9) || (op>=26 && op<=32))){return plan;}
+            if(op==8 || op==78 || (op>=19 && op<=22) || run==16){run=0;}
+            run+=1;
+            plan.code[pc]=Instruction{.op=op,.dst=dst,.a=a,.b=b,.run=run};
+        }
+        f+=1;
+    }
+    plan.ready=true;
+    return plan;
+}
+
+// Keep each debit at the same failure boundary as the saved VM. In
+// particular a failed index consumes metadata but not the read itself.
+pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize deadline){
+    let spans::Span whole=spans::Span{.start=0,.length=input.len};
+    var usize[32] resume=[0;32];
+    var usize frame=1;
+    var usize pc=p.starts[p.entry];
+    while(pc<p.count){
+        if(unsafe{bc3_revoked()}!=0 || clock::expired(deadline)){
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        let usize base=frame*128;
+        let usize stop=pc+(plan.code[pc].run as usize);
+        while(pc<stop){
+            let Instruction inst=plan.code[pc];
+            let u8 op=inst.op;
+            let usize dst=inst.dst as usize;
+            let usize a=inst.a as usize;
+            let usize b=inst.b as usize;
+            let usize offset=p.offsets[pc];
+            if(*remaining==0){return .err(errors::make(8,offset));};
+            *remaining-=1;
+            if(op==8){
+                if(*remaining<meter::input_frame()){return .err(errors::make(8,offset));};
+                *remaining-=meter::input_frame();
+                if(*remaining<meter::result_leave()){return .err(errors::make(8,offset));};
+                *remaining-=meter::result_leave();
+                let i64 value=registers[base+a];
+                if(frame==1){return .ok(value);}
+                let usize caller=resume[frame];
+                frame-=1;
+                registers[frame*128+(plan.code[caller].dst as usize)]=value;
+                pc=caller+1;
+                break;
+            }
+            if(op==78){
+                if(frame>=31){return .err(errors::make(12,offset));}
+                if(*remaining<meter::input_frame()+meter::result_enter()){return .err(errors::make(8,offset));};
+                *remaining-=meter::input_frame();
+                let usize cost=meter::reference_call(1,0)+meter::input_arguments(1)+meter::result_enter()+p.arities[a];
+                if(*remaining<cost){return .err(errors::make(8,offset));};
+                *remaining-=cost;
+                frame+=1;
+                resume[frame]=pc;
+                let usize target=frame*128+p.register_starts[a];
+                var usize j=1;
+                while(j<p.arities[a]){
+                    registers[target+j]=registers[base+(p.call_args[b*8+j] as usize)];
+                    j+=1;
+                }
+                pc=p.starts[a];
+                break;
+            }
+            if(op>=19 && op<=22){
+                if(op==19 || op==22){pc=a;}
+                else if((registers[base+a]==0)==(op==20)){pc=b;}
+                else{pc+=1;}
+                break;
+            }
+            if(op==77 || op==70 || op==71 || op==72){
+                let usize price=if(op==77){meter::reference_parameter(false)}else{meter::static_instruction(op,0,0)};
+                if(*remaining<meter::input_metadata()+price){return .err(errors::make(8,offset));};
+                *remaining-=meter::input_metadata();
+                if(op==71){registers[base+dst]=access::checked_byte(input,whole,registers[base+b],offset)?;}
+                else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
+                *remaining-=price;
+            }else if(op==1){registers[base+dst]=p.constants[a];}
+            else if(op==17 || op==18 || op==26){registers[base+dst]=registers[base+a];}
+            else{registers[base+dst]=scalar::scalar(p,pc,registers[base..base+128])?;}
+            pc+=1;
+        }
+    }
+    return .err(errors::make(5,0));
+}

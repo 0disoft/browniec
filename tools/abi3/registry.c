@@ -165,6 +165,22 @@ static uint32_t analyze(uint64_t id,uint64_t budget,bc3_cost *out){
     return status;
 }
 
+static uint32_t byte_path(uint64_t id,uint32_t *out){
+    if(!out)return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *s=lookup(id);
+    uint32_t status=BC3_INVALID;
+    if(s && s->kind==PROGRAM){
+        if(!s->p->max_length)status=BC3_MISMATCH;
+        else{
+            *out=bc3_byte_fast(s->p->image)?BC3_BYTE_COMPACT:BC3_BYTE_GENERAL;
+            status=BC3_OK;
+        }
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
 static uint32_t explain(uint64_t id,bc3_trace *out){
     if(!out)return BC3_ARGUMENT;
     pthread_mutex_lock(&guard);
@@ -518,7 +534,11 @@ uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
                     if(capacity>=sizeof(bc3_api_114)){
                         typed.previous.previous.previous.base.size=sizeof(bc3_api_114);
                         bc3_api_114 records={typed,bulk_bytes};
-                        memcpy(out,&records,sizeof(records));
+                        if(capacity>=sizeof(bc3_api_118)){
+                            records.previous.previous.previous.previous.base.size=sizeof(bc3_api_118);
+                            bc3_api_118 paths={records,byte_path};
+                            memcpy(out,&paths,sizeof(paths));
+                        }else memcpy(out,&records,sizeof(records));
                     }else memcpy(out,&typed,sizeof(typed));
                 }else memcpy(out,&details,sizeof(details));
             }else memcpy(out,&full,sizeof(full));

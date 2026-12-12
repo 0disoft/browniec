@@ -72,7 +72,7 @@ int main(void){
         for(unsigned chunk=1;chunk<=128;chunk*=8){
             limits.chunk_rows=chunk;
             memset(out,0xff,sizeof out);
-            assert(!run(0,0) && report.completed==N && report.fuel_used==used);
+            assert(!run(0,0) && !report.fast && report.completed==N && report.fuel_used==used);
             assert(atomic_load(&requests)==2);
             assert(!memcmp(out,expected,sizeof out));
         }

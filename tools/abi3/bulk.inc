@@ -172,7 +172,8 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
        of 16, so rounding the whole scratch charge covers its alignment gap. */
     const int reference=(limits->flags&BC3_REFERENCE)!=0;
     const size_t state=bc3_state_size();
-    const size_t scratch=offsets?(bc3_byte_scratch(s->p->image)+15u)&~(size_t)15u:0;
+    const int compact=offsets && !reference && bc3_byte_fast(s->p->image);
+    const size_t scratch=offsets && !compact?(bc3_byte_scratch(s->p->image)+15u)&~(size_t)15u:0;
     const size_t first_lane=offsets?scratch+sizeof(byte_lane):state;
     const size_t worker=offsets?first_lane+state:state;
     uint64_t fixed=window*sizeof(*out)+first_lane+BC3_WORKERS_MAX*(sizeof(lane)+sizeof(pthread_t));
@@ -219,7 +220,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
     report->fuel_reserved=count*per_row;
     report->workers=workers;
     report->workspace_bytes=fixed+(workers-1)*lane_bytes;
-    report->fast=!offsets && !(limits->flags&BC3_REFERENCE) && bc3_leaf_eligible(s->p->image,s->terms.fuel);
+    report->fast=offsets?compact:(!reference && bc3_leaf_eligible(s->p->image,s->terms.fuel));
     team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,
             .done=PTHREAD_COND_INITIALIZER};
     uint32_t status=start_team(&t,workers,attr);

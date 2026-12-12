@@ -154,6 +154,13 @@ typedef struct bc3_api_114 {
                            const bc3_limits *, bc3_event *out,
                            size_t capacity, bc3_progress *progress);
 } bc3_api_114;
+/* Optional 1.18 table. Query the default byte execution path before
+   planning. BC3_REFERENCE always selects the general VM for byte bulk. */
+enum bc3_byte_path { BC3_BYTE_GENERAL=0, BC3_BYTE_COMPACT=1 };
+typedef struct bc3_api_118 {
+    bc3_api_114 previous;
+    uint32_t (*byte_path)(bc3_handle program, uint32_t *out);
+} bc3_api_118;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

@@ -41,7 +41,11 @@ int main(void){
                        .workspace_bytes=64<<20,.output_bytes=sizeof out,.workers=4,.chunk_rows=127};
     bc3_progress progress;
 #define RUN() records.bulk_bytes(ctx,route,payload,n,offsets,N,&limits,out,N,&progress)
+    limits.flags=BC3_REFERENCE;
     assert(!RUN() && progress.completed==N && !progress.fast);
+    assert(progress.fuel_used==used && !memcmp(out,expected,sizeof out));
+    limits.flags=0;
+    assert(!RUN() && progress.completed==N && progress.fast);
     assert(progress.fuel_reserved==limits.total_fuel && progress.fuel_used==used);
     assert(progress.workers>=1 && progress.workers<=4 && !memcmp(out,expected,sizeof out));
     limits.workers=1;

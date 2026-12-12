@@ -1,0 +1,85 @@
+#include "brownie_v3.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+static bc3_api_118 table;
+static bc3_api_114 *batch=&table.previous;
+static bc3_api_113 *typed=&table.previous.previous;
+static bc3_api *api=&table.previous.previous.previous.previous.previous.base;
+static bc3_handle ctx;
+
+static bc3_program compile(const char *source,uint32_t expected){
+    bc3_program p;
+    bc3_event diag={0};
+    assert(!typed->compile_bytes((const uint8_t *)source,strlen(source),8,&p,&diag));
+    uint32_t path=99;
+    assert(!table.byte_path(p.id,&path) && path==expected);
+    return p;
+}
+
+/* Equal complete events include Fuel committed before a failed operation. */
+static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t length,int fast){
+    bc3_approval a={.generation=1,.fuel_ceiling=BC3_FUEL_MAX,.deadline_ceiling_ms=2000};
+    memcpy(a.digest,p.digest,64);
+    bc3_handle plan;
+    assert(!api->plan(p.id,&a,fuel,2000,&plan));
+    bc3_limits limits={.total_fuel=fuel,.deadline_ms=2000,.workspace_bytes=1<<20,
+                       .output_bytes=sizeof(bc3_event),.workers=1,.chunk_rows=1};
+    bc3_event single,automatic,reference;
+    bc3_progress progress;
+    uint32_t ends[]={0,length};
+    assert(!typed->eval_bytes(ctx,plan,&byte,length,&single));
+    assert(!batch->bulk_bytes(ctx,plan,&byte,length,ends,1,&limits,&automatic,1,&progress));
+    assert(progress.completed==1 && progress.fast==(uint32_t)fast && progress.fuel_used==single.fuel_used);
+    limits.flags=BC3_REFERENCE;
+    assert(!batch->bulk_bytes(ctx,plan,&byte,length,ends,1,&limits,&reference,1,&progress));
+    assert(!progress.fast && progress.completed==1 && progress.fuel_used==reference.fuel_used);
+    assert(!memcmp(&single,&automatic,sizeof single) && !memcmp(&single,&reference,sizeof single));
+    assert(!api->release(plan));
+    return single;
+}
+
+int main(void){
+    assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
+    assert(!api->context(&ctx));
+    uint32_t path=77;
+    assert(table.byte_path(ctx,&path)==BC3_INVALID && path==77);
+    assert(table.byte_path(ctx,NULL)==BC3_ARGUMENT);
+    bc3_program p=compile("module main;"
+        "fn i32 read(ref u8[] s,i32 k){return k/(s[0] as i32);}"
+        "pub fn i32 evaluate(ref u8[] x){return read(ref x,84);}",BC3_BYTE_COMPACT);
+    bc3_event ok=compare(p,2000000,2,1,1);
+    assert(!ok.error && ok.value==42);
+    assert(compare(p,2000000,0,1,1).error==7);
+    assert(compare(p,2000000,0,0,1).error==14);
+    assert(compare(p,ok.fuel_used-1,2,1,1).error==8);
+    assert(!compare(p,ok.fuel_used,2,1,1).error);
+    const uint64_t budgets[]={1,2,32768,180225,180226,180227,180370,180371,
+                              180372,182420,329870,329900,330000,330250,333000,530000};
+    for(unsigned i=0;i<sizeof budgets/sizeof budgets[0];i++)
+        assert(compare(p,budgets[i],2,1,1).error==8);
+    assert(!api->release(p.id));
+    assert(table.byte_path(p.id,&path)==BC3_INVALID && path==77);
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){return 2147483647+(x[0] as i32);}",1);
+    assert(compare(p,2000000,1,1,1).error==6);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){let u8[2] a=[x[0],3];return a[0] as i32;}",0);
+    assert(compare(p,BC3_FUEL_MAX,42,1,0).value==42);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let ref u8[] tail=x[1..];return tail[0] as i32;}",BC3_BYTE_GENERAL);
+    assert(compare(p,2000000,42,1,0).error==14);
+    assert(!api->release(p.id));
+    p=compile("module main;fn i32 f(ref u8[] x,i32 k){if(k==0){return 42;}return f(ref x,k-1);}"
+              "pub fn i32 evaluate(ref u8[] x){return f(ref x,2);}",BC3_BYTE_GENERAL);
+    assert(compare(p,2000000,0,0,0).value==42);
+    assert(!api->release(p.id));
+    const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
+    bc3_event diag;
+    assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));
+    assert(table.byte_path(p.id,&path)==BC3_MISMATCH && path==77);
+    assert(!api->release(p.id));
+    assert(!api->release(ctx));
+    puts("PASS compact byte path, reference parity, Fuel boundaries and general fallback");
+}
