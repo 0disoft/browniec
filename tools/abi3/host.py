@@ -8,6 +8,8 @@ from pathlib import Path
 import re
 import stat
 import sys
+import time
+from statistics import median
 
 if __package__:
     from . import domains, review
@@ -260,10 +262,15 @@ class API12(c.Structure):
                 ('bulk', F(U, H, H, P(I), H, P(Limits), P(Event), H, P(Progress)))]
 
 
-def bulk_request(args, bound, strict):
-    values = parse(read(args.inputs, 512 * 1024), bulk=True)
+def input_rows(path, bound):
+    values = parse(read(path, 512 * 1024), bulk=True)
     require(type(values) is list and 1 <= len(values) <= MAX_BULK_ROWS, 'expected 1..16384 rows')
     require(all(type(x) is int and -bound <= x < bound for x in values), 'input out of range')
+    return values
+
+
+def bulk_request(args, bound, strict):
+    values = input_rows(args.inputs, bound)
     number(args.total_fuel, 2**64-1)
     number(args.deadline_ms, MAX_MS)
     number(args.workers, 16)
@@ -291,6 +298,69 @@ def bulk_result(api, ctx, plan, request, dep, generation):
                 rows=[dict(value=None if e.error else e.value, error=e.error,
                            offset=e.offset if e.error else None, fuel_used=e.fuel_used)
                       for e in rows[:progress.completed]])
+
+
+def tune(api, ctx, plan, args, dep, report, strict):
+    """Time complete native bulk calls only. Never publish a setting or partial result."""
+    n = args.rows
+    number(n, 1 << 20)
+    number(args.max_workers, 16)
+    number(args.workspace_bytes, 2**64-1)
+    number(args.output_bytes, 2**64-1)
+    number(args.total_fuel, 2**64-1)
+    number(args.deadline_ms, MAX_MS)
+    require(n*c.sizeof(Event) <= args.output_bytes, 'tune output budget exceeded')
+    per_row = report['maximum_fuel'] if report['status'] == 'proven' else report['budget']
+    require(n*per_row <= args.total_fuel, 'tune Fuel budget exceeded')
+    bound = 1 << (dep['project']['bits']-1)
+    seed = input_rows(args.inputs, bound)
+    values = (I*n)(*(seed[i % len(seed)] for i in range(n)))
+    output = (Event*n)()
+    available = len(os.sched_getaffinity(0))
+    cap = min(args.max_workers, available, n)
+    widths = sorted({min(n, width) for width in (1024, 4096, 16384)})
+    candidates = [(workers, width) for width in widths
+                  for workers in sorted({1, 2, 4, 8, cap}) if workers <= min(cap, width)]
+    timings = {}
+    baseline = None
+    # Warm up each candidate and discover native workspace/affinity reductions.
+    # Only retry an effective configuration as such, never time a duplicate.
+    for sample in range(args.samples+1):
+        for workers, width in candidates[::(-1 if sample % 2 else 1)]:
+            limits = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
+                            args.output_bytes, workers, width, int(strict), 0)
+            progress = Progress()
+            start = time.perf_counter_ns()
+            status = api.bulk(ctx, plan, values, n, c.byref(limits), output, n, c.byref(progress))
+            elapsed = time.perf_counter_ns()-start
+            if not sample and status == 4 and not progress.completed:
+                continue
+            checked(status)
+            require(progress.completed == n, 'incomplete tuning sample')
+            digest = hashlib.sha256(output).digest()
+            if baseline is None:
+                require(not any(row.error == 30 for row in output), 'tuning row deadline reached')
+                baseline = digest
+            require(digest == baseline, 'tuning results differ')
+            key = progress.workers, width
+            if not sample:
+                timings[key] = dict(workers=key[0], chunk_rows=width, samples_ns=[],
+                                    workspace_bytes=progress.workspace_bytes,
+                                    fuel_used=progress.fuel_used, fast=bool(progress.fast))
+            else:
+                require(key == (workers, width), 'worker availability changed during tuning')
+                timings[key]['samples_ns'].append(elapsed)
+        if not sample:
+            candidates = list(timings)
+            require(candidates, 'no tested window fits the available resources')
+    results = list(timings.values())
+    for result in results:
+        result['median_ns'] = median(result['samples_ns'])
+    winner = min(results, key=lambda item: (item['median_ns'], item['workers'], item['chunk_rows']))
+    return dict(schema='browniec.tuning/1', deployment_digest=identity(dep), rows=n,
+                input_count=len(seed), available_cpus=available, cost=report,
+                recommended=dict(workers=winner['workers'], chunk_rows=winner['chunk_rows']),
+                candidates=results)
 
 
 class Block(c.Structure):
@@ -429,7 +499,7 @@ def load_api(library, details=False):
 def invoke(args, path, session=None, side=None):
     project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
-    if args.command in ('eval', 'bulk'):
+    if args.command in ('eval', 'bulk', 'tune'):
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
         policy = parse(read(args.policy))
@@ -439,7 +509,7 @@ def invoke(args, path, session=None, side=None):
         bound = 1 << (project['bits'] - 1)
         if args.command == 'bulk':
             request = bulk_request(args, bound, policy.get('require_proof', False))
-        else:
+        elif args.command == 'eval':
             require(-bound <= args.input < bound, 'input out of range')
     detailed = getattr(args, 'explain', False) or args.diagnostics
     lib, table = load_api(args.library, detailed)
@@ -472,12 +542,15 @@ def invoke(args, path, session=None, side=None):
         if args.command == 'inspect':
             print('deployment_digest=' + identity(dep), file=sys.stderr)
             return dep
-        if policy.get('require_proof'):
+        if policy.get('require_proof') or args.command == 'tune':
             report = analyze(extension, p, run['limits']['fuel'])
+        if policy.get('require_proof'):
             require(report['status'] == 'proven', 'required Fuel proof: ' + report['status'])
         checked(api.plan(p.id, c.byref(approval), run['limits']['fuel'],
                          run['limits']['deadline_ms'], c.byref(plan)))
         checked(api.context(c.byref(ctx)))
+        if args.command == 'tune':
+            return tune(full, ctx, plan, args, dep, report, policy.get('require_proof', False))
         if args.command == 'bulk':
             result = bulk_result(full, ctx, plan, request, dep, run['generation'])
             if args.diagnostics:
@@ -501,7 +574,7 @@ def invoke(args, path, session=None, side=None):
 
 
 def add_commands(commands, library=None):
-    for cmd in ('inspect', 'eval', 'analyze', 'diff', 'bulk'):
+    for cmd in ('inspect', 'eval', 'analyze', 'diff', 'bulk', 'tune'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=library is None, default=library, type=Path)
         sub.add_argument('project', type=Path)
@@ -514,19 +587,24 @@ def add_commands(commands, library=None):
             sub.add_argument('candidate', type=Path)
             sub.add_argument('--cases', type=Path, help='headerless CSV input[,expected]')
             sub.add_argument('--review-policy', type=Path, help='trusted brownie.review/1 JSON')
-        if cmd in ('eval', 'bulk'):
+        if cmd in ('eval', 'bulk', 'tune'):
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
         if cmd == 'eval':
             sub.add_argument('input', type=int)
-        if cmd == 'bulk':
+        if cmd in ('bulk', 'tune'):
             sub.add_argument('inputs', type=Path, help='JSON array of signed integers')
-            sub.add_argument('--total-fuel', type=int, required=True)
-            sub.add_argument('--deadline-ms', type=int, required=True)
+            sub.add_argument('--total-fuel', type=int, required=True, help='aggregate Fuel per bulk call')
+            sub.add_argument('--deadline-ms', type=int, required=True, help='deadline per bulk call')
+            sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
+            sub.add_argument('--output-bytes', type=int, default=(32 << 20 if cmd == 'tune' else 512*1024))
+        if cmd == 'bulk':
             sub.add_argument('--workers', type=int, default=1)
             sub.add_argument('--chunk-rows', type=int, default=4096)
-            sub.add_argument('--workspace-bytes', type=int, default=64*1024*1024)
-            sub.add_argument('--output-bytes', type=int, default=512*1024)
+        if cmd == 'tune':
+            sub.add_argument('--rows', type=int, required=True, help='cycle inputs to this row count')
+            sub.add_argument('--max-workers', type=int, default=16)
+            sub.add_argument('--samples', type=int, choices=(3, 5, 7), default=3)
 
 
 def execute(args):

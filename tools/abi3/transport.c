@@ -22,7 +22,20 @@ bc3_event bc3_build(void *storage,const uint8_t *data,size_t n,uint32_t tag,char
 }
 size_t bc3_state_size(void){return sizeof(state);}
 void bc3_begin(const void *p,void *storage,int64_t value,uint64_t fuel){
-    memset(storage,0,sizeof(state));
+    /* Proof depth includes the entry. All scalar frame addresses have a
+       128-cell stride. Clear every reachable cell, including reused frames,
+       plus the entire control tail read by the resumable interpreter. */
+    const image *program=p;
+    const uint64_t depth=program->f_3.f_1;
+    _Static_assert(offsetof(state,f_0)==0 && sizeof(((state *)0)->f_0)==32*128*sizeof(int64_t),
+                   "scalar register layout");
+    _Static_assert(offsetof(state,f_1)==sizeof(((state *)0)->f_0),"control layout");
+    if(!program->f_3.f_0 || !depth || depth>=32){
+        memset(storage,0,sizeof(state));
+    }else{
+        memset(storage,0,depth*128*sizeof(int64_t));
+        memset((uint8_t *)storage+offsetof(state,f_1),0,sizeof(state)-offsetof(state,f_1));
+    }
     V6(p,storage,value,fuel);
 }
 bc3_event bc3_step(const void *p,void *storage,uint64_t fuel,uint64_t deadline,uint64_t quantum){

@@ -9,6 +9,8 @@ import compiler as compiler;
 import verifier as verifier;
 import metadata_budget as budget;
 import vm_execution as vm;
+import arithmetic as arithmetic;
+import types as types;
 import call_frame_vm as calls;
 import catalog_digest as sha;
 import runtime_clock as clock;
@@ -129,10 +131,50 @@ fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
     return solved[entry];
 }
 
-struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; Trace trace; }
+// Private leaf instructions, produced only after verification. A zero op
+// delegates uncommon or unsigned operations to the scalar interpreter.
+struct Decoded { u8 op; u8 dst; u8 a; u8 b; u8 tag; u8 branch; u8 target; }
+fn Decoded blank(){return Decoded{.op=0,.dst=0,.a=0,.b=0,.tag=0,.branch=0,.target=0};}
+fn void prepare_leaf(ref ir::Program p,ref usize[] costs,ref mut Decoded[] code){
+    var usize pc=0;
+    while(pc<p.count){
+        let usize at=pc*8;
+        let u8 op=p.code[at];
+        let u8 dst=p.code[at+1];
+        let u8 a=p.code[at+2];
+        let u8 b=p.code[at+3];
+        var u8 kind=0;
+        var u8 tag=0;
+        var u8 branch=0;
+        var u8 target=0;
+        if(op==1 || op==8 || op==19 || op==20 || op==21){
+            kind=op;
+        }else if(op==17 || op==18 || op==26){
+            kind=17;
+        }else if(op>=2 && op<=6){
+            tag=p.types[dst as usize];
+            if(tag==1 || tag==9){kind=op;}
+        }else if(op>=13 && op<=16 && !types::unsigned(p.types[a as usize])){
+            kind=op;
+            // Consume the following branch only inside this charged block.
+            // Keep the comparison result live for other uses.
+            if(pc+1<p.count && costs[pc+1]==0 && p.code[at+10]==dst){
+                let u8 next=p.code[at+8];
+                if(next==20 || next==21){
+                    branch=next;
+                    target=p.code[at+11];
+                }
+            }
+        }
+        code[pc]=Decoded{.op=kind,.dst=dst,.a=a,.b=b,.tag=tag,.branch=branch,.target=target};
+        pc+=1;
+    }
+}
+
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; Trace trace; Decoded[256] decoded; }
 struct Event { i64 value; usize used; usize offset; u8 error; }
 
-fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false,.trace=empty_trace()};}
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false,.trace=empty_trace(),.decoded=[blank();256]};}
 
 // Only verified pure scalar instructions can enter this schedule. Branch
 // targets, both sides of a conditional, calls and returns end a block.
@@ -229,6 +271,11 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     let Bound bound=proof(ref program.body,ref costs,ref mut trace);
     program.trace=trace;
     program.fast=bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
+    if(program.fast){
+        var Decoded[256] decoded=[blank();256];
+        prepare_leaf(ref program.body,ref costs,ref mut decoded);
+        program.decoded=decoded;
+    }
     program.bound=bound;
     program.costs=costs;
     let ref u8[] prefix=if(kind==17){
@@ -267,7 +314,7 @@ struct State {
     i64[4096] registers; usize[32] pcs; usize[32] destinations;
     usize frame; usize pc; usize remaining;
 }
-// Layout witness for the transport. Each invocation starts in zeroed storage.
+// Layout witness. Transport clears all reachable frames and control state.
 fn State empty_state(){
     return State{.registers=[0;4096],.pcs=[0;32],.destinations=[0;32],
         .frame=0,.pc=0,.remaining=0};
@@ -331,30 +378,72 @@ fn Event step(ref Program program,ref mut State state,usize fuel,usize deadline,
 // budget before entry. Preserve block charges (even on arithmetic traps),
 // deadline and revocation checks. The stepped VM remains the reference path.
 fn Event leaf(ref Program program,i64 argument,usize fuel,usize deadline){
+    if(program.body.registers<=32){
+        var i64[32] small=[0;32];
+        return run_leaf(program,argument,fuel,deadline,ref mut small);
+    }
+    var i64[128] full=[0;128];
+    return run_leaf(program,argument,fuel,deadline,ref mut full);
+}
+
+fn Event run_leaf(ref Program program,i64 argument,usize fuel,usize deadline,ref mut i64[] registers){
     let ref ir::Program p=ref program.body;
     let usize bound=program.bound.fuel;
     if(bound==0 || bound>fuel || program.bound.depth!=1 || p.call_count!=0){
         return failure(errors::absent(5,0),0);
     }
-    var i64[128] registers=[0;128];
     registers[p.register_starts[p.entry]]=argument;
     var usize pc=p.starts[p.entry];
     var usize used=0;
     // A verified call-free acyclic path visits at most p.count instructions.
     while(pc<p.count && used<bound){
         if(unsafe{bc3_revoked()}!=0){return failure(errors::absent(errors::cancelled_kind(),0),used);}
-        if(clock::expired(deadline)){return failure(errors::absent(errors::deadline_kind(),0),used);}
+        // This synchronous SDK path has no compiler stop probe.
+        if(deadline!=0 && clock::now()>=deadline){return failure(errors::absent(errors::deadline_kind(),0),used);}
         var usize left=program.costs[pc];
         if(left==0){return failure(errors::make(5,p.offsets[pc]),used);}
         used+=left;
         while(left>0){
-            if(p.code[pc*8]==8){
-                return Event{.value=registers[p.code[pc*8+2] as usize],.used=used,.offset=0,.error=0};
+            let Decoded inst=program.decoded[pc];
+            let u8 op=inst.op;
+            let usize a=inst.a as usize;
+            let usize b=inst.b as usize;
+            let usize dst=inst.dst as usize;
+            if(op==8){
+                return Event{.value=registers[a],.used=used,.offset=0,.error=0};
+            }else if(op==1){
+                registers[dst]=p.constants[a];
+                pc+=1;
+            }else if(op==17){
+                registers[dst]=registers[a];
+                pc+=1;
+            }else if(op==19){
+                pc=a;
+            }else if(op==20 || op==21){
+                pc=if((registers[a]==0)==(op==20)){b}else{pc+1};
+            }else if(op>=13 && op<=16){
+                let i64 x=registers[a];
+                let i64 y=registers[b];
+                let bool yes=if(op==13){x<y}else if(op==14){x<=y}else if(op==15){x>y}else{x>=y};
+                registers[dst]=if(yes){1}else{0};
+                if(inst.branch==0){
+                    pc+=1;
+                }else{
+                    pc=if(yes==(inst.branch==21)){inst.target as usize}else{pc+2};
+                    left-=1;
+                }
+            }else if(op>=2 && op<=6){
+                registers[dst]=switch(arithmetic::signed(op,registers[a],registers[b],inst.tag,p.offsets[pc])){
+                    case .ok(v):{v}
+                    case .err(e):{return failure(e,used);}
+                };
+                pc+=1;
+            }else{
+                pc=switch(vm::scalar_next(p,pc,registers)){
+                    case .ok(v):{v}
+                    case .err(e):{return failure(e,used);}
+                };
             }
-            pc=switch(vm::scalar_next(p,pc,ref mut registers[..p.registers])){
-                case .ok(v):{v}
-                case .err(e):{return failure(e,used);}
-            };
             left-=1;
         }
     }

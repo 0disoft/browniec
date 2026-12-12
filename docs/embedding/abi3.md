@@ -1,4 +1,4 @@
-# Brownie C 1.11.0-dev.1 on Linux AMD64
+# Brownie C 1.12.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -353,9 +353,9 @@ valid and disjoint until return. Never mutate inputs during evaluation.
   stack, shared program, host buffers, allocator overhead and libc internals.
   Output bytes bound the native event array. These are per-call accounting
   limits, not an operating system RSS quota.
-* Synchronous evaluation, batch and bulk can use a 128-register fast path
+* Synchronous evaluation, batch and bulk can use a prepared fast path
   for verified call-free scalar programs with a finite depth-one proof
-  inside the budget. It reuses the scalar instruction handler, charges the
+  inside the budget. It uses prepared and fallback instructions, charges the
   visited blocks, and checks time and revocation at each leader. Bulk flag
   `BC3_REFERENCE` forces the full VM. A guest trap is a completed row.
 * Publication commits one ordered window under the same lock as revocation.
@@ -366,6 +366,55 @@ valid and disjoint until return. Never mutate inputs during evaluation.
   uncommitted work use revoke-old. The file host returns 2 on rejection
   without rows, 3 for completed batches with guest errors and 4 for partial
   results. The native API provides the precise status and progress.
+
+## Prepared execution and tuning in 1.12
+
+Compilation prepares common instructions only for verified, call-free
+scalar Programs with a finite bound. Synchronous calls require a Plan
+budget covering the proof. Comparisons and their conditional branches
+can share dispatch only within one charged block. Checked arithmetic
+still uses the Fairy C arithmetic guards. Other instructions fall back
+to the scalar interpreter. Stepping and `BC3_REFERENCE` bulk calls
+retain the original instruction path. The full VM clears all frames
+reachable under the depth proof plus the control state on every begin.
+Without a finite proof, it clears the entire store. State size and
+workspace accounting are unchanged.
+
+### Choosing bulk settings
+
+Use the approved [coupon example](#try-the-coupon-rule) above. Tuning
+runs the actual pure rule repeatedly, so provide the same trusted
+deployment, policy and run request as for bulk evaluation. The input
+file contains 1 to 16,384 signed integers. The tuner cycles through that
+array to reach the requested native row count (1 to 1,048,576).
+
+```sh
+"$SDK/bin/browniec-sdk" tune "$demo/project.json" "$demo/inputs.json" \
+  --deployment "$demo/deployment.json" --policy "$demo/policy.json" --run "$demo/run.json" \
+  --rows 100000 --max-workers 4 --samples 3 --total-fuel 2500000 --deadline-ms 5000
+```
+
+The native workspace (default 64 MiB), output quota (default 32 MiB),
+total Fuel and deadline apply **per bulk call**, including warmups.
+The sample count can be 3, 5 or 7. The tuner tries 1, 2, 4, 8 and the
+worker cap, bounded by affinity, row count and the caller's maximum.
+It tests 1024, 4096 and 16384 rows per window, clipped to the row count.
+Warmups discover actual worker counts after workspace reductions.
+Timed rounds alternate order and include startup, joins and publication.
+Input preparation and verification are outside the clock. Every full
+event buffer must match the warmup, including traps, Fuel and offsets.
+
+The report includes the static cost, measured workspace, sample times
+and median for each effective configuration. Apply `recommended.workers`
+and `recommended.chunk_rows` manually if the workload is representative.
+Changing the window affects the committed prefix on interruption.
+No policy, project, Plan or default bulk setting is updated. A file-host
+`bulk` request retains its 16,384-row cap even when tuning a larger
+native workload.
+
+On Linux AMD64 the new decoded instruction table adds 1,792 bytes per
+Program. Small leaf functions use 32 registers and larger leaves use 128.
+See the [two measured runs](../engineering/03-performance-budget.md#abi-3-prepared-scalar-execution-on-ubuntu).
 
 ## 1.2 development evidence (2026-12-12)
 

@@ -1474,3 +1474,40 @@ files and Lua 5.4 headers. The 1.2 SDK supplies the build header.
 python3 -B tools/bench-abi3.py --sdk "$SDK" --previous "$PREVIOUS_SDK" \
   --lua-include "$LUA_INCLUDE" --cpus 2,0,4,6 --samples 7
 ```
+
+## ABI 3 prepared scalar execution on Ubuntu
+
+2026-12-12, Ubuntu 26.04.1 AMD64, Core i5-12450H, default stacks,
+GCC 15.2 -O2, Fairy C v1.9.1. Compare 1.11.0-dev.1 and 1.12.0-dev.1
+using the same C driver, affinity, 15 coupon cases and timed regions as
+the 1.2 protocol above. The additional helper workload moves the coupon
+body to a function called by evaluate. It uses batches of 64 on both SDKs.
+Each column is an independent set of 31 alternating samples. The JSON
+records library and driver digests. Only compare times within a column.
+
+```sh
+python3 -B tools/bench-abi3.py --sdk "$SDK" --previous "$PREVIOUS_SDK" \
+  --lua-include "$LUA_INCLUDE" --cpus 2,0,4,6 --samples 31 --helper
+```
+
+| Median time | [First run](measurements/checkout-1.12.0-dev.1-ubuntu.json) | [Repeat](measurements/checkout-1.12.0-dev.1-repeat.json) |
+|---|---:|---:|
+| Single, 10k, 1.11 → 1.12 | 2.449 → 1.896 ms | 2.431 → 1.891 ms |
+| Groups of 64, 10k, 1.11 → 1.12 | 2.199 → 1.634 ms | 2.184 → 1.620 ms |
+| Helper, 10k, 1.11 → 1.12 | 4.226 → 3.141 ms | 4.209 → 3.124 ms |
+| Lua 5.4, 10k | 0.719 ms | 0.703 ms |
+| Bulk 1.12, one lane, 100k | 17.936 ms | 17.953 ms |
+| Bulk 1.12, four lanes, 100k | 7.520 ms | 7.580 ms |
+
+Single evaluation took 22–23% less time and helper evaluation about 26%
+less. The two other targets remain open. Groups of 64 took 2.27–2.31
+times the Lua elapsed time against a goal of at most 2. Four lanes yielded
+2.37–2.39x against a goal of 2.5x. This measures prepared execution only.
+It excludes compilation, isolated workers and general language workloads.
+
+The [separate tuner run](measurements/checkout-1.12.0-dev.1-tune.json)
+cycled the same 15 input values for 100000 rows with affinity 2,0,4,6,
+five samples, 2500000 total Fuel and 5000 ms per call. It recommended
+four workers and 16384-row windows. This times native bulk calls only.
+It excludes input preparation and result comparisons, so its times cannot
+be substituted into the C driver table.

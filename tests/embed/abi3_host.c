@@ -44,11 +44,62 @@ static void *worker(void *unused){
     return NULL;
 }
 
+/* Compare prepared rows against one-block stepping on the same Context.
+   Alternate call depth and trap exits to exercise frame reuse. */
+static void check_execution_paths(void){
+    const char *rules[]={
+        "module main;fn i64 evaluate(i64 x){if(x<0){return x-1;}else{return 7/x;}}",
+        "module main;fn i32 inc(i32 x){return x+1;}fn i32 twice(i32 x){return inc(inc(x));}"
+        "fn i32 evaluate(i32 x){if(x<0){return inc(x);}return twice(x);}",
+        "module main;fn i64 evaluate(i64 x){if(x>=2){return x*2;}else{return x+1;}}"
+    };
+    const int64_t inputs[]={INT64_MAX,0,INT64_MIN,-1,1,2,7,8,0,INT64_MAX-1};
+    const int64_t narrow[]={INT32_MAX,0,INT32_MIN,-1,1,2,7,8,0,INT32_MAX-1};
+    bc3_handle plans[3];
+    for(unsigned i=0;i<3;i++){
+        bc3_program p=load(rules[i],i==1?32:64);
+        plans[i]=bind_plan(p,256,1);
+        assert(!api.release(p.id));
+    }
+    for(size_t i=0;i<sizeof inputs/sizeof inputs[0];i++){
+        for(unsigned j=0;j<3;j++){
+            int64_t arg=j==1?narrow[i]:inputs[i];
+            bc3_event actual=evaluate(main_ctx,plans[j],arg), reference={0};
+            assert(!api.begin(main_ctx,plans[j],arg));
+            unsigned status=BC3_YIELD;
+            for(unsigned k=0;k<256 && status==BC3_YIELD;k++)
+                status=api.step(main_ctx,1,&reference);
+            assert(!status && !memcmp(&actual,&reference,sizeof actual));
+            if(j==1){
+                if(arg>INT32_MAX-2)assert(actual.error==6);
+                else assert(!actual.error && actual.value==arg+(arg<0?1:2));
+            }
+        }
+    }
+    for(unsigned i=0;i<3;i++)assert(!api.release(plans[i]));
+
+    /* More than 32 registers and a straight-line block split at 16. */
+    bc3_program wide=load("module main;fn i32 evaluate(i32 x){return x"
+                          "+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1;}",32);
+    bc3_handle plan=bind_plan(wide,256,1);
+    for(int i=0;i<2;i++){
+        int64_t x=i?INT32_MAX-19:INT32_MAX-20;
+        bc3_event actual=evaluate(main_ctx,plan,x), reference={0};
+        assert(!api.begin(main_ctx,plan,x));
+        assert(!api.step(main_ctx,256,&reference));
+        assert(!memcmp(&actual,&reference,sizeof actual));
+        if(i)assert(actual.error==6);
+        else assert(!actual.error && actual.value==INT32_MAX);
+    }
+    assert(!api.release(plan) && !api.release(wide.id));
+}
+
 int main(void){
     assert(bc_get_api_v3(2,sizeof api,&api)==BC3_MISMATCH);
     assert(bc_get_api_v3(3,sizeof api-1,&api)==BC3_MISMATCH);
     assert(!bc_get_api_v3(3,sizeof api,&api) && api.revision==3 && api.size==sizeof api);
     assert(!api.context(&main_ctx));
+    check_execution_paths();
     bc3_program untouched={.id=99};
     bc3_event diagnostic={0};
     const uint8_t truncated[]={1,1,'m','f',1,2,0,'m','x'};

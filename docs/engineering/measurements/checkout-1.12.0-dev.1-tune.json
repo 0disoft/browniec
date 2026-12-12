@@ -1,0 +1,155 @@
+{
+  "schema": "browniec.tuning/1",
+  "deployment_digest": "a58fcca08db16bd50ea000a425833cb4864059914a1683f5338cbda5c432fec9",
+  "rows": 100000,
+  "input_count": 15,
+  "available_cpus": 4,
+  "cost": {
+    "status": "proven",
+    "budget": 256,
+    "maximum_fuel": 25,
+    "maximum_frames": 1,
+    "maximum_host_calls": 0
+  },
+  "recommended": {
+    "workers": 4,
+    "chunk_rows": 16384
+  },
+  "candidates": [
+    {
+      "workers": 1,
+      "chunk_rows": 1024,
+      "samples_ns": [
+        17010108,
+        15973234,
+        16541608,
+        15872906,
+        16489636
+      ],
+      "workspace_bytes": 67224,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 16489636
+    },
+    {
+      "workers": 2,
+      "chunk_rows": 1024,
+      "samples_ns": [
+        10956863,
+        10369639,
+        10732874,
+        10480337,
+        10683473
+      ],
+      "workspace_bytes": 8493232,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 10683473
+    },
+    {
+      "workers": 4,
+      "chunk_rows": 1024,
+      "samples_ns": [
+        8317614,
+        6507184,
+        6485188,
+        6333187,
+        7015058
+      ],
+      "workspace_bytes": 25345248,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 6507184
+    },
+    {
+      "workers": 1,
+      "chunk_rows": 4096,
+      "samples_ns": [
+        16484796,
+        16921029,
+        16427529,
+        17037316,
+        16037207
+      ],
+      "workspace_bytes": 165528,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 16484796
+    },
+    {
+      "workers": 2,
+      "chunk_rows": 4096,
+      "samples_ns": [
+        10759919,
+        10249077,
+        10503517,
+        10864231,
+        10482274
+      ],
+      "workspace_bytes": 8591536,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 10503517
+    },
+    {
+      "workers": 4,
+      "chunk_rows": 4096,
+      "samples_ns": [
+        7366812,
+        6633227,
+        7054718,
+        5925984,
+        8121326
+      ],
+      "workspace_bytes": 25443552,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 7054718
+    },
+    {
+      "workers": 1,
+      "chunk_rows": 16384,
+      "samples_ns": [
+        16152480,
+        17371946,
+        16139203,
+        17147827,
+        16307896
+      ],
+      "workspace_bytes": 558744,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 16307896
+    },
+    {
+      "workers": 2,
+      "chunk_rows": 16384,
+      "samples_ns": [
+        10049581,
+        10356208,
+        10133810,
+        10344942,
+        10494111
+      ],
+      "workspace_bytes": 8984752,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 10344942
+    },
+    {
+      "workers": 4,
+      "chunk_rows": 16384,
+      "samples_ns": [
+        6001330,
+        6042662,
+        6020719,
+        5972970,
+        5669858
+      ],
+      "workspace_bytes": 25836768,
+      "fuel_used": 1879983,
+      "fast": true,
+      "median_ns": 6001330
+    }
+  ]
+}

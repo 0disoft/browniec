@@ -160,7 +160,26 @@ def check_installed_sdk(sdk, work):
     result = command('bulk', project, 'coupon/inputs.json', *approval,
                      '--total-fuel', '768', '--deadline-ms', '1000')
     assert [row['value'] for row in result['rows']] == [32999, 30000, 30001]
+    tuning = ['tune', project, 'coupon/inputs.json', *approval, '--rows', '1100',
+              '--max-workers', '2', '--deadline-ms', '2000', '--total-fuel', '27500']
+    report = command(*tuning)
+    assert report['deployment_digest'] == digest and report['cost']['maximum_fuel'] == 25
+    assert report['input_count'] == 3 and report['rows'] == 1100
+    samples = report['candidates']
+    assert {x['chunk_rows'] for x in samples} == {1024, 1100}
+    assert all(x['workers'] <= min(2, report['available_cpus']) for x in samples)
+    assert all(len(x['samples_ns']) == 3 and x['median_ns'] == sorted(x['samples_ns'])[1]
+               for x in samples)
+    assert len({x['fuel_used'] for x in samples}) == 1
+    best = min(samples, key=lambda x: (x['median_ns'], x['workers'], x['chunk_rows']))
+    assert report['recommended'] == dict(workers=best['workers'], chunk_rows=best['chunk_rows'])
+    small = command(*tuning, '--workspace-bytes', '131072')
+    assert all(x['workers'] == 1 for x in small['candidates'])
+    command(*tuning, '--workspace-bytes', '1', expected=2)
+    command(*tuning, '--output-bytes', str(1100*32-1), expected=2)
+    command(*tuning[:-1], '27499', expected=2)
     save(work/'run.json', dict(ref, schema='brownie.run/1', generation=2))
+    command(*tuning, expected=2)
     command('eval', project, '30000', *approval, expected=2)
     check_review(work, command)
     (work/'old-rule.brc').write_text('module main;\nfn i32 evaluate(i32 x){return missing;}')

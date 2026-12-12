@@ -38,6 +38,14 @@ def measure(args, work):
         if name in ('single','batch64'):
             hosts['before_'+name] = (exe,previous)
         hosts[name] = (exe,current)
+    if args.helper:
+        # Run the same cases through a real call so the full VM is exercised.
+        helper = work/'helper.brc'
+        coupon = (ROOT/'examples/coupon-checkout.brc').read_text()
+        helper.write_text(coupon.replace('fn i32 evaluate(', 'fn i32 checkout(')
+                          + '\nfn i32 evaluate(i32 x){return checkout(x);}\n')
+        hosts['before_helper'] = hosts['before_batch64']
+        hosts['helper'] = hosts['batch64']
     samples = {k: [] for k in hosts}
     for i in range(args.samples):
         names = list(hosts)
@@ -47,6 +55,8 @@ def measure(args, work):
             exe, sdk = hosts[name]
             affinity = args.cpus if name=='bulk4' else str(cpus[0])
             rule = 'examples/comparison/coupon-checkout.lua' if name=='lua' else 'examples/coupon-checkout.brc'
+            if name.endswith('helper'):
+                rule = str(work/'helper.brc')
             output = subprocess.check_output(['taskset','-c',affinity,exe,'examples/coupon-checkout.csv',
                                               rule,'-','-'],cwd=ROOT,timeout=30,
                                              env={**os.environ,'LD_LIBRARY_PATH':str(sdk)})
@@ -68,6 +78,7 @@ if __name__ == '__main__':
     parser.add_argument('--previous',type=Path,required=True)
     parser.add_argument('--lua-include',type=Path,required=True)
     parser.add_argument('--cpus',required=True)
+    parser.add_argument('--helper', action='store_true', help='also benchmark a coupon helper call in groups of 64')
     parser.add_argument('--samples',type=int,default=7,choices=range(1,32))
     with TemporaryDirectory() as tmp:
         print(json.dumps(measure(parser.parse_args(),Path(tmp)),indent=2))
