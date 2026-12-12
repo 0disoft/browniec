@@ -46,6 +46,10 @@
     },
     "capabilities": {
       "const": []
+    },
+    "require_proof": {
+      "type": "boolean",
+      "default": false
     }
   }
 }

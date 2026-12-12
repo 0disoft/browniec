@@ -27,3 +27,11 @@ void bc3_begin(const void *p,void *storage,int64_t value,uint64_t fuel){
 bc3_event bc3_step(const void *p,void *storage,uint64_t fuel,uint64_t deadline,uint64_t quantum){
     return convert(V4(p,storage,fuel,deadline,quantum));
 }
+
+/* Internal transport of the verifier-derived, immutable bound. */
+bc3_cost bc3_bound(const void *storage,uint64_t budget){
+    const image *p=storage;
+    uint64_t fuel=p->f_3.f_0;
+    return (bc3_cost){fuel,p->f_3.f_1,
+        !fuel?BC3_UNKNOWN:(fuel>budget?BC3_EXCEEDS:BC3_PROVEN),0};
+}

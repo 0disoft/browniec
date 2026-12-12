@@ -1,4 +1,4 @@
-# Brownie C 1.0.0-dev.2 on Linux AMD64
+# Brownie C 1.1.0-dev.1 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure signed scalar rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -128,7 +128,98 @@ between versions. The ABI 3 development profile has no Buffer, host import,
 worker or staged public compilation interface.
 Those paths and the root CLI still require migration before a 1.0 release.
 
-## Development evidence (2026-12-12)
+## Cost checks and deployment changes in 1.1
+
+Use the project from the coupon example or a deployment descriptor kept
+beside its original source files. The file host recompiles each snapshot
+to obtain the bound. It rejects changed members of an existing descriptor
+and never takes a proof from a file.
+
+```sh
+python3 -B "$SDK/host.py" analyze --library "$SDK/libbrownie.so.3" "$demo/deployment.json" --fuel 25
+python3 -B "$SDK/host.py" diff --library "$SDK/libbrownie.so.3" "$demo/deployment.json" "$demo/project.json" --fuel 25
+```
+
+For the coupon, the upper bound is 25 Fuel, one frame including the entry,
+zero host calls. Input 30000 costs 23. The second command compares the
+same deployment, so no new approval is required. Use a candidate project
+in its own directory for a change. Read the JSON status in automation.
+A completed analysis exits 0 even if the budget is insufficient.
+
+* `proven` means the conservative bound fits the requested Fuel.
+* `exceeds` means the bound is larger. Some inputs may still fit.
+* `unknown` means no bound was established. The file report uses null
+  bounds and the C table uses zeros.
+
+The verifier schedule has up to 256 leaders. The compiler solves terminal
+blocks first and propagates bounds through branches using the larger
+successor cost. A call adds the callee and continuation costs. Frame depth
+uses their maximum with one extra frame for the callee. Each productive
+pass resolves at least one leader. After at most 256 passes, unresolved
+cycles give no proof, even for some terminating loops. Depth above 32 or
+a charge above 2^60 also prevents proof. There is no bound on wall time
+or guarantee of arithmetic success. Dynamic guards stay active.
+
+Add `"require_proof": true` to the trusted policy to deny both unknown
+and excessive costs before evaluation. The default is false. The run's
+actual Fuel is checked, including any reduction from the policy ceiling.
+The diff includes entry, width, source identity, cost and frame deltas,
+proof loss and reapproval. Any deployment identity change needs approval.
+Unknown and excessive candidates always need review. Host permissions
+and host calls are fixed at zero in this profile. Unsupported capability
+requests fail admission. The report never authorizes a change itself.
+
+## Live replacement
+
+C hosts keep the original ABI 3 table or request `bc3_api_11` with
+`bc_get_api_v3(3, sizeof table, &table.base)`. Verify the returned size
+before using extension fields. The [native example](../../tests/embed/abi3_deployment.c)
+and [Rust bindings](../../bindings/rust-v3/src/lib.rs) exercise these operations.
+
+1. Compile and approve a Plan. Create a Route with that Plan and a fixed
+   proof requirement. Epoch 1 identifies the initial installation.
+2. Use the Route as the Plan argument to eval, batch or begin. A batch
+   takes one snapshot. A yielded invocation remains pinned to its snapshot.
+3. Compile, analyze and approve a candidate off the request path. Call
+   replace with the expected epoch and the candidate Plan. Save the new
+   epoch only on success. Serialize approval decisions in the host.
+4. Drain keeps admitted work on its previous snapshot. Revoke-old also
+   revokes the previous Program through its installed generation, across
+   all routes sharing that Program. This includes live direct Plans. A
+   candidate on that same Program must have a higher generation. Revoke
+   the Route itself for an emergency stop without a replacement.
+5. To roll back, recheck the old Plan against current trusted policy and
+   install it at the current epoch. Revoked generations stay invalid.
+   Keep a previous Plan only as long as rollback is needed.
+
+A stale epoch, mismatched integer width, exhausted registry, rejected
+proof or revoked candidate leaves the previous installation intact.
+A Route uses two registry slots plus a snapshot for each draining version
+with outstanding work. Replacement reserves a new slot before switching.
+Snapshots retain shared program images. Releasing the original Plan does
+not affect a Route. Releasing a Route lets already admitted work drain.
+Epochs order changes per Route. Authorization generations belong to one
+Program and must be managed durably by the trusted host.
+
+## 1.1 development evidence (2026-12-12)
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, Fairy C v1.9.1, default stack.
+The development build above produced library SHA-256
+`89a2cb265214e7b1b730485d38f1e32cade0c6f6e208bf84e921461775450351`.
+The SDK verification command passed the coupon and both project widths,
+strict policy denial, descriptor tampering, proof loss, increased cost,
+cross-thread replacement during a yielded call, rollback, failed swaps
+and revocation before publication. Both Rust tests and the compile-fail
+test passed. The differential command below checked the same 504 cases.
+Six fixtures had finite bounds and the loop was unknown. No measured
+charge exceeded its bound or exhausted a proven budget.
+
+The C host compiled with the header and fixture from ad186fd9 passed
+against both 1.0.0-dev.2 and this library. The earlier dev.1 host needs
+rebuilding, as it did for dev.2. The root CLI and SDK 2 are unchanged.
+No optimized build, Windows, full regression, or performance claim.
+
+## 1.0.0-dev.2 evidence (2026-12-12)
 
 Ubuntu 26.04.1 AMD64, GCC 15.2.0, default 8192 KiB stack, Fairy C
 v1.9.1. The development library from the commands above had SHA-256

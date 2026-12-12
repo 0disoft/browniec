@@ -5,6 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+bc3_cost bc3_bound(const void *,uint64_t);
 size_t bc3_image_size(void);
 bc3_event bc3_build(void *,const uint8_t *,size_t,uint32_t,char *);
 size_t bc3_state_size(void);
@@ -12,7 +13,7 @@ void bc3_begin(const void *,void *,int64_t,uint64_t);
 bc3_event bc3_step(const void *,void *,uint64_t,uint64_t,uint64_t);
 uintptr_t bc_runtime_engine_monotonic_ticks(void);
 
-enum { PROGRAM=1, PLAN, CONTEXT, CAPACITY=1024 };
+enum { PROGRAM=1, PLAN, CONTEXT, ROUTE, SNAPSHOT, CAPACITY=1024 };
 typedef struct {
     void *image;
     char digest[64];
@@ -24,7 +25,8 @@ typedef struct {
     program *p;
     void *state;
     uint64_t pending, until;
-    unsigned kind, busy;
+    uint64_t current, epoch;
+    unsigned kind, busy, strict, retired;
 } slot;
 static slot slots[CAPACITY];
 static pthread_mutex_t guard=PTHREAD_MUTEX_INITIALIZER;
@@ -117,6 +119,89 @@ static uint32_t plan(uint64_t id,const bc3_approval *a,uint64_t fuel,uint64_t ms
     return status;
 }
 
+static uint32_t analyze(uint64_t id,uint64_t budget,bc3_cost *out){
+    if(!budget || budget>BC3_FUEL_MAX || !out)return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *s=lookup(id);
+    uint32_t status=BC3_INVALID;
+    if(s && s->kind==PROGRAM){
+        *out=bc3_bound(s->p->image,budget);
+        status=BC3_OK;
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
+/* Only the route and admitted Contexts may address a snapshot. Snapshot
+   contents are immutable until both the route and all readers let go. */
+static slot *resolve(uint64_t id){
+    slot *s=lookup(id);
+    if(s && s->kind==ROUTE)return lookup(s->current);
+    return s && s->kind==PLAN?s:NULL;
+}
+static void retire(slot *s){
+    s->retired=1;
+    if(!s->busy){
+        drop(s->p);
+        *s=(slot){0};
+    }
+}
+static void revoke_generation(slot *s){
+    if(s->generation>atomic_load(&s->p->revoked))
+        atomic_store(&s->p->revoked,s->generation);
+}
+static uint32_t install(slot *r,slot *candidate,uint32_t mode){
+    if(!candidate || candidate->kind!=PLAN)return BC3_INVALID;
+    slot *old=lookup(r->current);
+    if(old && old->p->bits!=candidate->p->bits)return BC3_MISMATCH;
+    if(candidate->generation<=atomic_load(&candidate->p->revoked))return BC3_REVOKED;
+    if(r->strict && bc3_bound(candidate->p->image,candidate->fuel).status!=BC3_PROVEN)
+        return BC3_DENIED;
+    if(old && mode==BC3_REVOKE_OLD && old->p==candidate->p &&
+       candidate->generation<=old->generation)return BC3_DENIED;
+    if(r->epoch==UINT64_MAX)return BC3_LIMIT;
+    slot *t=reserve(SNAPSHOT);
+    if(!t)return BC3_LIMIT;
+    t->p=candidate->p;
+    ++t->p->refs;
+    t->generation=candidate->generation;
+    t->fuel=candidate->fuel;
+    t->ms=candidate->ms;
+    r->current=t->id;
+    ++r->epoch;
+    if(old){
+        if(mode==BC3_REVOKE_OLD)revoke_generation(old);
+        retire(old);
+    }
+    return BC3_OK;
+}
+static uint32_t route(uint64_t plan_id,uint32_t strict,uint64_t *out){
+    if(!out || strict>1)return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *r=reserve(ROUTE);
+    uint32_t status=BC3_LIMIT;
+    if(r){
+        r->strict=strict;
+        status=install(r,lookup(plan_id),BC3_DRAIN);
+        if(status)*r=(slot){0};
+        else *out=r->id;
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t replace(uint64_t id,uint64_t epoch,uint64_t plan_id,uint32_t mode,uint64_t *out){
+    if(!out || !epoch || mode>BC3_REVOKE_OLD)return BC3_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    slot *r=lookup(id);
+    uint32_t status=BC3_INVALID;
+    if(r && r->kind==ROUTE){
+        status=r->epoch==epoch?install(r,lookup(plan_id),mode):BC3_MISMATCH;
+        if(!status)*out=r->epoch;
+    }
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
 static uint32_t context(uint64_t *out){
     if(!out)return BC3_ARGUMENT;
     void *state=malloc(bc3_state_size());
@@ -135,7 +220,7 @@ static uint64_t deadline(const slot *s){
     return start>=UINT64_MAX-duration?0:start+duration;
 }
 static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
-    if(!c || !s || s->kind!=PLAN || c->kind!=CONTEXT)return BC3_INVALID;
+    if(!c || !s || c->kind!=CONTEXT)return BC3_INVALID;
     if(c->owner!=thread_id)return BC3_WRONG_THREAD;
     if(c->busy || active)return BC3_BUSY;
     if(s->generation<=atomic_load(&s->p->revoked))return BC3_REVOKED;
@@ -151,6 +236,7 @@ static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
 }
 static void finish(slot *c,slot *s){
     --s->busy;
+    if(s->retired && !s->busy)retire(s);
     c->busy=0;
     c->pending=0;
 }
@@ -166,7 +252,7 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
     if(!out || !inputs || !count || count>BC3_BATCH_MAX || count>capacity)return BC3_ARGUMENT;
     bc3_event rows[BC3_BATCH_MAX];
     pthread_mutex_lock(&guard);
-    slot *s=lookup(id), *c=lookup(ctx);
+    slot *s=resolve(id), *c=lookup(ctx);
     uint32_t status=admit(c,s,inputs,count);
     if(!status){
         active=s;
@@ -191,7 +277,7 @@ static uint32_t eval(uint64_t ctx,uint64_t id,int64_t input,bc3_event *out){
 }
 static uint32_t begin(uint64_t ctx,uint64_t id,int64_t input){
     pthread_mutex_lock(&guard);
-    slot *s=lookup(id), *c=lookup(ctx);
+    slot *s=resolve(id), *c=lookup(ctx);
     uint32_t status=admit(c,s,&input,1);
     if(!status){
         c->until=deadline(s);
@@ -234,11 +320,10 @@ static uint32_t cancel(uint64_t ctx){return resume_or_cancel(ctx,0,NULL);}
 
 static uint32_t revoke(uint64_t id){
     pthread_mutex_lock(&guard);
-    slot *s=lookup(id);
+    slot *s=resolve(id);
     uint32_t status=BC3_INVALID;
-    if(s && s->kind==PLAN){
-        if(s->generation>atomic_load(&s->p->revoked))
-            atomic_store(&s->p->revoked,s->generation);
+    if(s){
+        revoke_generation(s);
         status=BC3_OK;
     }
     pthread_mutex_unlock(&guard);
@@ -248,10 +333,11 @@ static uint32_t release(uint64_t id){
     pthread_mutex_lock(&guard);
     slot *s=lookup(id);
     uint32_t status=BC3_INVALID;
-    if(s){
+    if(s && s->kind!=SNAPSHOT){
         if(s->kind==CONTEXT && s->owner!=thread_id)status=BC3_WRONG_THREAD;
         else if(s->busy)status=BC3_BUSY;
         else {
+            if(s->kind==ROUTE)retire(lookup(s->current));
             if(s->p)drop(s->p);
             free(s->state);
             *s=(slot){0};
@@ -265,6 +351,11 @@ static uint32_t release(uint64_t id){
 uint32_t bc_get_api_v3(uint32_t revision,size_t capacity,bc3_api *out){
     if(revision!=BC3_REVISION || capacity<sizeof(*out))return BC3_MISMATCH;
     if(!out)return BC3_ARGUMENT;
-    *out=(bc3_api){BC3_REVISION,sizeof(*out),compile,plan,context,eval,revoke,release,compile_project,batch,begin,step,cancel};
+    bc3_api base={BC3_REVISION,sizeof(*out),compile,plan,context,eval,revoke,release,compile_project,batch,begin,step,cancel};
+    if(capacity>=sizeof(bc3_api_11)){
+        base.size=sizeof(bc3_api_11);
+        bc3_api_11 table={base,analyze,route,replace};
+        memcpy(out,&table,sizeof(table));
+    }else *out=base;
     return BC3_OK;
 }

@@ -61,6 +61,24 @@ typedef struct bc3_api {
     uint32_t (*step)(bc3_handle,uint32_t,bc3_event *);
     uint32_t (*cancel)(bc3_handle);
 } bc3_api;
+/* Optional 1.1 table. Pass sizeof(bc3_api_11) and &table.base to the
+   existing query, then verify base.size before reading the extension. */
+enum bc3_proof { BC3_UNKNOWN, BC3_PROVEN, BC3_EXCEEDS };
+enum bc3_switch { BC3_DRAIN, BC3_REVOKE_OLD };
+typedef struct bc3_cost {
+    uint64_t maximum_fuel, maximum_frames;
+    uint32_t status, reserved;
+} bc3_cost;
+typedef struct bc3_api_11 {
+    bc3_api base;
+    uint32_t (*analyze)(bc3_handle program, uint64_t budget, bc3_cost *out);
+    /* Route retains an independent Plan snapshot. Epoch starts at 1.
+       require_proof=1 rejects unknown or over-budget Plans on every install.
+       Use a Route in place of a Plan for eval, batch, begin and revoke. */
+    uint32_t (*route)(bc3_handle plan, uint32_t require_proof, bc3_handle *out);
+    uint32_t (*replace)(bc3_handle route, uint64_t expected_epoch,
+                        bc3_handle plan, uint32_t mode, uint64_t *new_epoch);
+} bc3_api_11;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

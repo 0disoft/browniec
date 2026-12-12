@@ -32,6 +32,11 @@ def verify(sdk, work):
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',
                     '-L'+str(sdk), '-Wl,-rpath,'+str(sdk), '-lbrownie', '-o', host], check=True)
     subprocess.run([host], cwd=ROOT, timeout=20, check=True)
+    deployment = work/'deployment'
+    subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
+                    '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_deployment.c',
+                    '-L'+str(sdk), '-Wl,-rpath,'+str(sdk), '-lbrownie', '-o', deployment], check=True)
+    subprocess.run([deployment], cwd=ROOT, timeout=20, check=True)
     revoke = work/'revoke'
     objects = [sdk.parent/(name+'.o') for name in ('transport','runtime','registry')]
     subprocess.run(['gcc','-std=gnu11','-pthread','-Wall','-Wextra','-Werror',
@@ -64,9 +69,36 @@ def verify(sdk, work):
         save(policy,dict(reference,schema='brownie.policy/1',capabilities=[]))
         request=dict(reference,schema='brownie.run/1')
         save(run,request)
+        analysis=[sdk/'host.py','analyze','--library',library,deployed]
+        report=call(*analysis,'--fuel','256')
+        maximum=report['maximum_fuel']
+        assert report['status']=='proven' and maximum>1 and report['maximum_host_calls']==0
+        assert report['maximum_frames']==(1 if profile=='coupon' else 2)
+        assert call(*analysis,'--fuel',str(maximum-1))['status']=='exceeds'
+        assert call(*analysis,'--fuel',str(maximum))['status']=='proven'
+        if profile=='coupon':
+            assert maximum==25,report
+            diff=[sdk/'host.py','diff','--library',library,deployed]
+            assert not call(*diff,manifest)['reapproval_required']
+            candidate=work/'candidate.json'
+            save(candidate,dict(dep['project'],source='new.brc'))
+            (work/'new.brc').write_text('module main; fn i32 evaluate(i32 x){while(x>0){}return x;}')
+            change=call(*diff,candidate)
+            assert change['proof_lost'] and change['reapproval_required']
+            assert change['candidate_status']=='unknown' and change['cost_increased'] is None
+            (work/'new.brc').write_text('module main;fn i32 evaluate(i32 x){return x;}')
+            change=call(sdk/'host.py','diff','--library',library,candidate,deployed)
+            assert change['cost_increased'] and change['reapproval_required']
+        strict=dict(reference,schema='brownie.policy/1',capabilities=[],require_proof=True)
+        save(policy,strict)
         result=call(*evaluate)
+        assert result['fuel_used']<=maximum
         assert result['value']==(30000 if profile=='coupon' else 30001),result
         save(run,dict(request,limits=dict(fuel=1,deadline_ms=1000)))
+        call(*evaluate,expected=2)
+        save(policy,dict(strict,require_proof=1))
+        call(*evaluate,expected=2)
+        save(policy,dict(reference,schema='brownie.policy/1',capabilities=[]))
         assert call(*evaluate,expected=3)['error']==8
         for bad in [dict(generation=3),dict(generation=True),dict(grants=[]),
                     dict(limits=dict(fuel=257,deadline_ms=50)),dict(deployment_digest='0'*64)]:
@@ -81,6 +113,7 @@ def verify(sdk, work):
         member=rule if profile=='coupon' else work/'math.brc'
         original=member.read_bytes()
         member.write_bytes(original+b' ')
+        call(*analysis,expected=2)
         call(*evaluate,expected=2)
         member.write_bytes(b'module main; fn i32 evaluate(i32 x){return missing;}')
         call(*inspect,expected=2)

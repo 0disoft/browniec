@@ -18,10 +18,61 @@ unsafe extern C fn u32 bc3_revoked();
 @ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc3_witness();
 
-struct Program { ir::Program body; usize[256] costs; u8[64] digest; }
+// Compute a conservative upper bound on whole-block charges, including
+// both possible branch outcomes and the continuation of each scalar call.
+// Zero means unresolved. Each productive pass solves at least one leader.
+// The schedule has at most 256 leaders. Never recurse on guest control flow.
+struct Bound { usize fuel; usize depth; }
+fn Bound proof(ref ir::Program p,ref usize[] costs){
+    let Bound unknown=Bound{.fuel=0,.depth=0};
+    var Bound[256] solved=[unknown;256];
+    let usize entry=p.starts[p.entry];
+    var usize pass=0;
+    while(pass<p.count && solved[entry].fuel==0){
+        var bool progress=false;
+        var usize start=p.count;
+        while(start>0){
+            start-=1;
+            if(costs[start]==0 || solved[start].fuel!=0){continue;}
+            let usize next=start+costs[start];
+            let usize at=(next-1)*8;
+            let u8 op=p.code[at];
+            var usize charge=costs[start];
+            var usize depth=1;
+            if(op!=8 && op!=25){
+                let usize target=if(op==19 || op==22){p.code[at+2] as usize}else{next};
+                if(target>=p.count || solved[target].fuel==0){continue;}
+                var Bound tail=solved[target];
+                if(op==20 || op==21 || op==24){
+                    let usize alternate=if(op==24){p.code[at+4] as usize}else{p.code[at+3] as usize};
+                    if(alternate>=p.count || solved[alternate].fuel==0){continue;}
+                    if(solved[alternate].fuel>tail.fuel){tail.fuel=solved[alternate].fuel;}
+                    if(solved[alternate].depth>tail.depth){tail.depth=solved[alternate].depth;}
+                }
+                depth=tail.depth;
+                charge+=tail.fuel;
+                if(op==9){
+                    let usize callee=p.starts[p.code[at+2] as usize];
+                    if(solved[callee].fuel==0){continue;}
+                    charge+=solved[callee].fuel;
+                    if(1+solved[callee].depth>depth){depth=1+solved[callee].depth;}
+                }
+            }
+            // Both operands are bounded by 2^60, leaving room for addition.
+            if(charge>1152921504606846976 || depth>32){continue;}
+            solved[start]=Bound{.fuel=charge,.depth=depth};
+            progress=true;
+        }
+        if(!progress){return unknown;}
+        pass+=1;
+    }
+    return solved[entry];
+}
+
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; }
 struct Event { i64 value; usize used; usize offset; u8 error; }
 
-fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64]};}
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0}};}
 
 // Only verified pure scalar instructions can enter this schedule. Branch
 // targets, both sides of a conditional, calls and returns end a block.
@@ -114,6 +165,8 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     }
     var usize[256] costs=[0;256];
     discard schedule(ref program.body,ref mut costs)?;
+    let Bound bound=proof(ref program.body,ref costs);
+    program.bound=bound;
     program.costs=costs;
     let ref u8[] prefix=if(kind==17){
         b"brownie.deployment/1|project/1|i32|pure|fuel/2|"

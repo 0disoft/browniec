@@ -244,3 +244,132 @@ fn shared_plan() {
     plan.revoke().unwrap();
     assert_eq!(Context::new().unwrap().eval(&plan, 1).unwrap_err(), 6);
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Proof {
+    Unknown,
+    Proven,
+    Exceeds,
+}
+#[derive(Debug, Clone, Copy)]
+pub struct Cost {
+    pub status: Proof,
+    pub maximum_fuel: Option<u64>,
+    pub maximum_frames: Option<u64>,
+}
+#[repr(C)]
+#[derive(Default)]
+struct CostRaw {
+    fuel: u64,
+    frames: u64,
+    status: u32,
+    reserved: u32,
+}
+#[repr(C)]
+struct Extension {
+    base: Api,
+    analyze: unsafe extern "C" fn(u64, u64, *mut CostRaw) -> u32,
+    route: unsafe extern "C" fn(u64, u32, *mut u64) -> u32,
+    replace: unsafe extern "C" fn(u64, u64, u64, u32, *mut u64) -> u32,
+}
+fn extension() -> Result<Extension, u32> {
+    let mut raw = MaybeUninit::<Extension>::uninit();
+    let base = raw.as_mut_ptr().cast::<Api>();
+    let status = unsafe { bc_get_api_v3(3, size_of::<Extension>(), base) };
+    if status != 0 {
+        return Err(status);
+    }
+    // An older SDK may have initialized only the original table.
+    if unsafe { (*base).revision != 3 || (*base).size as usize != size_of::<Extension>() } {
+        return Err(9);
+    }
+    Ok(unsafe { raw.assume_init() })
+}
+
+impl Program {
+    pub fn analyze(&self, budget: u64) -> Result<Cost, u32> {
+        let mut raw = CostRaw::default();
+        let api = extension()?;
+        let status = unsafe { (api.analyze)(self.handle.id, budget, &mut raw) };
+        if status != 0 {
+            return Err(status);
+        }
+        let status = match raw.status {
+            0 => Proof::Unknown,
+            1 => Proof::Proven,
+            2 => Proof::Exceeds,
+            _ => return Err(9),
+        };
+        Ok(Cost {
+            status,
+            maximum_fuel: (raw.fuel != 0).then_some(raw.fuel),
+            maximum_frames: (raw.frames != 0).then_some(raw.frames),
+        })
+    }
+}
+
+pub enum Switch {
+    Drain,
+    RevokeOld,
+}
+/// A shared deployment. The first epoch is 1. The host serializes its
+/// approval decisions, and a stale replace fails without changing the route.
+pub struct Route(Plan);
+impl Route {
+    pub fn new(plan: &Plan, require_proof: bool) -> Result<Self, u32> {
+        let api = extension()?;
+        let mut id = 0;
+        let status = unsafe { (api.route)(plan.0.id, require_proof as u32, &mut id) };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(Self(Plan(Handle { api: api.base, id })))
+    }
+    /// Use in Context::eval, Context::batch, Context::begin or Plan::revoke.
+    pub fn current(&self) -> &Plan {
+        &self.0
+    }
+    pub fn replace(&self, epoch: u64, candidate: &Plan, mode: Switch) -> Result<u64, u32> {
+        let api = extension()?;
+        let mut next = 0;
+        let status = unsafe {
+            (api.replace)(
+                self.0 .0.id,
+                epoch,
+                candidate.0.id,
+                matches!(mode, Switch::RevokeOld) as u32,
+                &mut next,
+            )
+        };
+        if status != 0 {
+            return Err(status);
+        }
+        Ok(next)
+    }
+}
+
+#[test]
+fn deployment() {
+    let make = |source: &[u8]| {
+        let program = Program::compile(source, 32).unwrap();
+        let cost = program.analyze(256).unwrap();
+        assert_eq!(cost.status, Proof::Proven);
+        let approval = Approval {
+            digest: program.digest(),
+            generation: 1,
+            fuel_ceiling: 256,
+            deadline_ceiling_ms: 1000,
+        };
+        program
+            .plan(&approval, cost.maximum_fuel.unwrap(), 1000)
+            .unwrap()
+    };
+    let a = make(b"module main;fn i32 evaluate(i32 x){return x;}");
+    let b = make(b"module main;fn i32 evaluate(i32 x){return x+1;}");
+    let route = Route::new(&a, true).unwrap();
+    drop(a);
+    let mut ctx = Context::new().unwrap();
+    assert_eq!(ctx.eval(route.current(), 1).unwrap().value, 1);
+    assert_eq!(route.replace(1, &b, Switch::Drain), Ok(2));
+    assert_eq!(route.replace(1, &b, Switch::Drain), Err(9));
+    assert_eq!(ctx.eval(route.current(), 1).unwrap().value, 2);
+}

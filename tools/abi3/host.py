@@ -41,6 +41,15 @@ class API(c.Structure):
                 ('begin', F(U,H,H,I)), ('step', F(U,H,U,P(Event))), ('cancel', F(U,H))]
 
 
+class Cost(c.Structure):
+    _fields_ = [('maximum_fuel', H), ('maximum_frames', H), ('status', U), ('reserved', U)]
+
+
+class API11(c.Structure):
+    _fields_ = [('base', API), ('analyze', F(U, H, H, P(Cost))),
+                ('route', F(U, H, U, P(H))), ('replace', F(U, H, H, H, U, P(H)))]
+
+
 def require(condition, message):
     if not condition:
         raise ValueError(message)
@@ -127,16 +136,24 @@ def project_snapshot(obj, fd):
     return bytes(data)
 
 
-def snapshot(path):
+def snapshot(path, allow_deployment=False):
     # Pin the containing directory before reading either file. No subpaths.
     fd = os.open(path.parent, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
     try:
         obj = parse(read(path.name, directory=fd))
+        descriptor = None
+        if allow_deployment and type(obj) is dict and obj.get('schema') == 'brownie.deployment/1':
+            descriptor = obj
+            obj = obj.get('project')
         if type(obj) is dict and 'sources' in obj:
-            return obj, project_snapshot(obj,fd)
-        fields(obj, 'schema', 'name', 'source', 'entry', 'bits', 'requires')
-        require(obj == project_data(obj['name'], obj['source'], obj['bits']), 'invalid project')
-        return obj, read(obj['source'], 4096, fd)
+            data = project_snapshot(obj, fd)
+        else:
+            fields(obj, 'schema', 'name', 'source', 'entry', 'bits', 'requires')
+            require(obj == project_data(obj['name'], obj['source'], obj['bits']), 'invalid project')
+            data = read(obj['source'], 4096, fd)
+        if descriptor is not None:
+            require(descriptor == deployment(obj, data), 'deployment snapshot mismatch')
+        return obj, data
     finally:
         os.close(fd)
 
@@ -153,7 +170,10 @@ def deployment(project, data):
 
 
 def authorize(dep, policy, run):
-    fields(policy, 'schema', 'deployment_digest', 'generation', 'limits', 'capabilities')
+    require(type(policy) is dict, 'expected policy')
+    optional = ['require_proof'] if 'require_proof' in policy else []
+    fields(policy, 'schema', 'deployment_digest', 'generation', 'limits', 'capabilities', *optional)
+    require(type(policy.get('require_proof', False)) is bool, 'invalid proof requirement')
     fields(run, 'schema', 'deployment_digest', 'generation', 'limits')
     require(policy['schema'] == 'brownie.policy/1' and run['schema'] == 'brownie.run/1'
             and policy['capabilities'] == [], 'pure scalar policy required')
@@ -170,31 +190,64 @@ def authorize(dep, policy, run):
                     policy['limits']['fuel'], policy['limits']['deadline_ms'])
 
 
-def invoke(args):
-    project, data = snapshot(args.project)
+def analyze(extension, program, budget):
+    number(budget, MAX_FUEL)
+    cost = Cost()
+    checked(extension.analyze(program.id, budget, c.byref(cost)))
+    require(cost.status <= 2, 'unsupported proof status')
+    return dict(status=('unknown', 'proven', 'exceeds')[cost.status], budget=budget,
+                maximum_fuel=cost.maximum_fuel or None, maximum_frames=cost.maximum_frames or None,
+                maximum_host_calls=0)
+
+
+def difference(old, new):
+    keys = ('entry', 'bits', 'source_digest', 'maximum_fuel', 'maximum_frames',
+            'maximum_host_calls', 'requires', 'status', 'deployment_digest')
+    changes = {k: dict(before=old[k], after=new[k]) for k in keys if old[k] != new[k]}
+    before, after = old['maximum_fuel'], new['maximum_fuel']
+    return dict(schema='browniec.deployment-diff/1', changes=changes,
+                previous=old['deployment_digest'], candidate=new['deployment_digest'],
+                budget=new['budget'], candidate_status=new['status'],
+                proof_lost=before is not None and after is None,
+                cost_increased=None if before is None or after is None else after > before,
+                reapproval_required=bool(changes) or new['status'] != 'proven')
+
+
+def invoke(args, path):
+    project, data = snapshot(path, args.command in ('analyze', 'diff'))
     dep = deployment(project, data)
     if args.command == 'eval':
         # The policy comes from the trusted operator, never from the manifest.
         run = parse(read(args.run))
-        approval = authorize(dep, parse(read(args.policy)), run)
+        policy = parse(read(args.policy))
+        approval = authorize(dep, policy, run)
         require(parse(read(args.deployment)) == dep, 'deployment contents changed')
         bound = 1 << (project['bits'] - 1)
         require(-bound <= args.input < bound, 'input out of range')
     lib = c.CDLL(str(args.library.resolve(strict=True)))
-    api = API()
+    extension = API11()
+    api = extension.base
     lib.bc_get_api_v3.argtypes = [U, H, P(API)]
     lib.bc_get_api_v3.restype = U
-    checked(lib.bc_get_api_v3(3, c.sizeof(api), c.byref(api)))
-    require(api.size == c.sizeof(api) and api.revision == 3, 'table mismatch')
+    checked(lib.bc_get_api_v3(3, c.sizeof(extension), c.byref(api)))
+    require(api.size == c.sizeof(extension) and api.revision == 3, 'table mismatch')
     p, event, plan, ctx = Program(), Event(), H(), H()
     compile_source = api.compile_project if 'sources' in project else api.compile
     status = compile_source(data, len(data), project['bits'], c.byref(p), c.byref(event))
     require(not status, f'compile failed {status}, diagnostic {event.error} at {event.offset}')
     try:
         require(p.digest.decode() == dep['program_digest'], 'compiler identity mismatch')
+        if args.command in ('analyze', 'diff'):
+            return dict(schema='browniec.cost/1', deployment_digest=identity(dep),
+                        entry=project['entry'], bits=project['bits'], requires=project['requires'],
+                        source_digest=dep['source_digest'], cost_model=dep['cost_model'],
+                        **analyze(extension, p, args.fuel))
         if args.command == 'inspect':
             print('deployment_digest=' + identity(dep), file=sys.stderr)
             return dep
+        if policy.get('require_proof'):
+            report = analyze(extension, p, run['limits']['fuel'])
+            require(report['status'] == 'proven', 'required Fuel proof: ' + report['status'])
         checked(api.plan(p.id, c.byref(approval), run['limits']['fuel'],
                          run['limits']['deadline_ms'], c.byref(plan)))
         checked(api.context(c.byref(ctx)))
@@ -212,17 +265,23 @@ def invoke(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for cmd in ('inspect', 'eval'):
+    for cmd in ('inspect', 'eval', 'analyze', 'diff'):
         sub = commands.add_parser(cmd)
         sub.add_argument('--library', required=True, type=Path)
         sub.add_argument('project', type=Path)
+        if cmd in ('analyze', 'diff'):
+            sub.add_argument('--fuel', type=int, default=MAX_FUEL)
+        if cmd == 'diff':
+            sub.add_argument('candidate', type=Path)
         if cmd == 'eval':
             for option in ('deployment', 'policy', 'run'):
                 sub.add_argument('--' + option, required=True, type=Path)
             sub.add_argument('input', type=int)
     args = parser.parse_args()
     try:
-        result = invoke(args)
+        result = invoke(args, args.project)
+        if args.command == 'diff':
+            result = difference(result, invoke(args, args.candidate))
         print(json.dumps(result, indent=2))
         return 3 if result.get('error') else 0
     except (ValueError, OSError, RecursionError, AttributeError) as exc:
