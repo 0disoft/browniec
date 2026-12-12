@@ -231,12 +231,17 @@ pub fn Result<Invocation,errors::Error> prepare_entry(ref programs::Program prog
     let vec::Vec<arrays::State> array_state=prepare_array_state(arena)?;
     let vec::Vec<slices::State> loans=prepare_loans()?;
     let vec::Vec<borrowed::Frames> borrows=prepare_borrows()?;
-    let vec::Vec<authority::State> auth=prepare_auth()?;
-    let vec::Vec<calls::Bindings> call_sites=prepare_call_sites()?;
-    let vec::Vec<children::Bindings> child_sites=prepare_child_sites()?;
+    // Scalar proofs admit no slice authority. Keep the conservative reservation
+    // and pass empty views on every quantum without allocating receipt banks.
+    let vec::Vec<authority::State> auth=if(scalar){vec::empty<authority::State>()}else{prepare_auth()?};
+    let vec::Vec<calls::Bindings> call_sites=if(scalar){vec::empty<calls::Bindings>()}else{prepare_call_sites()?};
+    let vec::Vec<children::Bindings> child_sites=if(scalar){vec::empty<children::Bindings>()}else{prepare_child_sites()?};
     let vec::Vec<records::State> record_state=prepare_record_state()?;
     discard check_prepare_deadline(deadline)?;
-    let lists::Requirement bank=lists::Requirement{.length=4096,.bytes=32768,.cost=0};
+    // Verified scalar leaves never enter a second register frame. Preserve
+    // the full admission ceiling and all 32 frames for programs with calls.
+    let usize slots=if(scalar && body.call_count==0){128}else{4096};
+    let lists::Requirement bank=lists::Requirement{.length=slots,.bytes=slots*8,.cost=0};
     var vec::Vec<i64> registers=lists::prepare_values(ref bank)?;
     if(scalar){
         let i64 argument=switch(scalar_codec::decode(scalar_kind,input)){
@@ -469,7 +474,7 @@ fn void drive_inner(ref programs::Program program,ref mut execution::Cursor curs
     }
     if(programs::scalar_entry(program)){
         // No host, aggregate, or borrowed-value authority exists in the eval proof.
-        *result=drive_scalar(program,cursor,*limits,arrays,payload,loans,borrows,records,registers,
+        *result=drive_scalar(program,cursor,*limits,arrays,payload,loans,borrows,auth,calls,children,records,registers,
             return_pcs,return_dsts,functions,list_cells,list_scratch,place_state,frames,roots,
             frame_data,frame_scratch,root_data,root_scratch,views,visits,allowance,deadline);
         return;
@@ -664,7 +669,9 @@ pub fn void retain_native_binding(){
 
 fn Outcome drive_scalar(ref programs::Program program,ref mut execution::Cursor cursor,growth::Limits limits,
     ref mut vec::Vec<arrays::State> arrays,ref mut bytes::Buffer payload,ref mut vec::Vec<slices::State> loans,
-    ref mut vec::Vec<borrowed::Frames> borrows,ref mut vec::Vec<records::State> records,
+    ref mut vec::Vec<borrowed::Frames> borrows,
+    ref mut vec::Vec<authority::State> auth,ref mut vec::Vec<calls::Bindings> call_sites,
+    ref mut vec::Vec<children::Bindings> child_sites,ref mut vec::Vec<records::State> records,
     ref mut vec::Vec<i64> registers,ref mut vec::Vec<usize> return_pcs,ref mut vec::Vec<usize> return_dsts,
     ref mut vec::Vec<usize> functions,ref mut vec::Vec<i64> list_cells,ref mut bytes::Buffer list_scratch,
     ref mut vec::Vec<usize> place_state,ref mut vec::Vec<frames::State> frames,ref mut vec::Vec<roots::State> roots,
@@ -675,13 +682,13 @@ fn Outcome drive_scalar(ref programs::Program program,ref mut execution::Cursor 
     if(visits==0){return outcome(3,0,errors::absent(errors::cancelled_kind(),0));}
     let programs::Program plain=programs::absent();
     var mutable::Frame[1] unused=[mutable::empty();1];
-    var authority::State[1] no_authority=[authority::empty();1];
-    var calls::Bindings[1] no_calls=[calls::empty();1];
-    var children::Bindings[1] no_children=[children::empty();1];
+    if(!vec::is_empty<authority::State>(auth) || !vec::is_empty<calls::Bindings>(call_sites) ||
+        !vec::is_empty<children::Bindings>(child_sites)){return outcome(4,0,errors::make(5,0));}
     let ref ir::Program body=ref programs::code(program).body;
     let Result<Option<i64>,errors::Error> advanced=execution::run_batch(body,vec::at_mut<arrays::State>(arrays,0),payload,
         vec::at_mut<slices::State>(loans,0),vec::at_mut<borrowed::Frames>(borrows,0),ref mut unused[..0],
-        ref mut no_authority[..0],ref mut no_calls[..0],ref mut no_children[..0],programs::loans(program),
+        vec::view_mut<authority::State>(auth),vec::view_mut<calls::Bindings>(call_sites),
+        vec::view_mut<children::Bindings>(child_sites),programs::loans(program),
         list_cells,list_scratch,place_state,ref plain,frames,roots,frame_data,frame_scratch,root_data,root_scratch,
         views,limits,vec::at_mut<records::State>(records,0),vec::view_mut_i64(registers),vec::view_mut_usize(return_pcs),
         vec::view_mut_usize(return_dsts),vec::view_mut_usize(functions),cursor,visits,allowance,deadline);

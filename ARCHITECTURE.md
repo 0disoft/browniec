@@ -2,7 +2,7 @@
 
 - Status: accepted design baseline
 - Decision date: 2026-10-23
-- Implementation: v0.66.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
+- Implementation: v0.67.0 CLI, bounded execution profiles and revision-2 C SDK for trusted hosts
 
 ## Intent
 

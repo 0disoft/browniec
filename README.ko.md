@@ -72,6 +72,12 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
   ```
   mod-251 체크섬이 포함된 프레이밍 바이너리 원장을 검증하고 `return_i32: 6`(형식 오류 시 `-1`~`-5`)을 반환합니다. [회귀 검증 명령](VALIDATION.md#binary-order-ledger-regression)을 참고하세요.
 
+### 쿠폰 규칙 반복 실행 측정
+
+[Ubuntu 비교 방법과 결과](docs/engineering/03-performance-budget.md#checkout-comparison-on-ubuntu)에서
+Brownie C와 Lua 5.4의 규칙 준비 시간, 1만 회 호출 시간, 메모리 사용량, 추가 배포 크기를 확인할 수 있습니다.
+두 구현은 같은 C 측정 코드와 CSV를 사용하며 격리 워커 비용은 따로 측정합니다.
+
 ## CLI 명령어
 
 | 명령어 | 용도 |

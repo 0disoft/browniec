@@ -1,0 +1,214 @@
+/* Same Linux driver, linked with one runtime per process. Trusted fixed fixtures only. */
+#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <inttypes.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+enum { calls = 10000, probes = 1000, warmup = 100 };
+typedef struct { int32_t input, expected; } row;
+static row cases[1000];
+static size_t count;
+static uint64_t peak, setup, step, destroy;
+static void check(int pass, const char *what) {
+    if (!pass) { fprintf(stderr, "Failed: %s\n", what); exit(1); }
+}
+static uint64_t now(void) {
+    struct timespec t;
+    check(clock_gettime(CLOCK_MONOTONIC, &t) == 0, "clock");
+    return (uint64_t)t.tv_sec * 1000000000 + t.tv_nsec;
+}
+static size_t load(const char *path, char *buf, size_t cap) {
+    FILE *f = fopen(path, "rb");
+    check(f != NULL, path);
+    size_t n = fread(buf, 1, cap, f);
+    check(n && n < cap && !ferror(f) && feof(f) && !fclose(f), path);
+    buf[n] = 0;
+    return n;
+}
+static int32_t number(char **p) {
+    char *end;
+    const char *digit = *p + (**p == '-' || **p == '+');
+    check(*digit >= '0' && *digit <= '9', "CSV integer");
+    errno = 0;
+    intmax_t n = strtoimax(*p, &end, 10);
+    check(!errno && *p != end && n >= INT32_MIN && n <= INT32_MAX, "i32");
+    *p = end;
+    return (int32_t)n;
+}
+static void read_cases(const char *path) {
+    char data[34001], *p = data;
+    size_t n = load(path, data, sizeof data);
+    check(!memchr(data, 0, n), "CSV");
+    while (*p) {
+        check(count < 1000, "row count");
+        cases[count].input = number(&p);
+        check(*p++ == ',', "comma");
+        cases[count++].expected = number(&p);
+        if (*p == '\r') ++p;
+        if (*p) check(*p++ == '\n', "newline");
+    }
+}
+static uint64_t peak_rss(void) {
+    /* Per-image high-water mark. Avoid inheriting the Python parent's maxrss. */
+    FILE *f = fopen("/proc/self/status", "r");
+    check(f != NULL, "procfs");
+    char line[256];
+    uint64_t kb = 0;
+    while (fgets(line, sizeof line, f))
+        if (sscanf(line, "VmHWM: %" SCNu64 " kB", &kb) == 1) break;
+    check(!fclose(f) && kb, "VmHWM");
+    return kb * 1024;
+}
+
+#if defined(BROWNIE)
+#include "brownie_scalar_entry.h"
+static bc_scalar_entry_api api;
+static bc_handle engine, program;
+static bc_diagnostic diag = {.struct_size = sizeof(diag)};
+static bc_slice policy, config;
+static void options(char **args) {
+    static char p[4097], c[4097];
+    policy = (bc_slice){(uint8_t *)p, load(args[3], p, sizeof p)};
+    config = (bc_slice){(uint8_t *)c, load(args[4], c, sizeof c)};
+}
+static void init(void) {
+    check(bc_get_scalar_entry_api_v1(1, sizeof api, &api) == BC_OK, "scalar API");
+    check(bc_engine_create(BC_ABI_REVISION, policy, &engine, &diag) == BC_OK, diag.message);
+}
+static void prepare(const char *code, size_t n) {
+    check(api.compile(engine, (bc_slice){(const uint8_t *)code,n}, &program, &diag) == BC_OK, diag.message);
+}
+static int32_t evaluate(const row *r, int profile) {
+    bc_handle instance = 0;
+    uint64_t a = profile ? now() : 0;
+    check(api.instance_create(engine, program, r->input, config, &instance, &diag) == BC_OK, diag.message);
+    uint64_t b = profile ? now() : 0;
+    bc_event ev = {.struct_size = sizeof(ev)};
+    do {
+        check(bc_step(instance, 64, &ev) == BC_OK, "step");
+    } while (ev.kind == BC_YIELD);
+    check(ev.kind == BC_DONE && !ev.payload.len && ev.fuel_used <= 256, "terminal event");
+    if (ev.peak_accounted_bytes > peak) peak = ev.peak_accounted_bytes;
+    uint64_t c = profile ? now() : 0;
+    check(bc_instance_destroy(instance) == BC_OK, "destroy");
+    if (profile) { setup += b-a; step += c-b; destroy += now()-c; }
+    return ev.return_i32;
+}
+static void finish(void) {
+    check(bc_program_release(engine, program) == BC_OK && bc_engine_destroy(engine) == BC_OK, "release");
+}
+#elif defined(LUA)
+#include <lua.h>
+#include <lauxlib.h>
+#if LUA_VERSION_NUM != 504
+#error Lua 5.4 required
+#endif
+static lua_State *L;
+static size_t live;
+static void *alloc(void *ud, void *ptr, size_t old, size_t n) {
+    (void)ud;
+    if (!ptr) old = 0;
+    if (!n) { free(ptr); live -= old; return NULL; }
+    void *next = realloc(ptr, n);
+    if (next) {
+        live = live - old + n;
+        if (live > peak) peak = live;
+    }
+    return next;
+}
+static void limit(lua_State *state, lua_Debug *ar) {
+    (void)ar;
+    luaL_error(state, "instruction limit");
+}
+static void options(char **args) { (void)args; }
+static void init(void) {
+    L = lua_newstate(alloc, NULL);
+    check(L && lua_version(L) == 504, "Lua 5.4");
+    /* No standard libraries. Reset the instruction counter on every call. */
+    lua_sethook(L, limit, LUA_MASKCOUNT, 256);
+}
+static void prepare(const char *code, size_t n) {
+    check(luaL_loadbufferx(L, code, n, "checkout", "t") == LUA_OK &&
+          lua_pcall(L, 0, 1, 0) == LUA_OK && lua_isfunction(L, 1), "Lua load");
+}
+static int32_t evaluate(const row *r, int profile) {
+    (void)profile;
+    lua_sethook(L, limit, LUA_MASKCOUNT, 256);
+    lua_pushvalue(L, 1);
+    lua_pushinteger(L, r->input);
+    check(lua_pcall(L, 1, 1, 0) == LUA_OK && lua_isinteger(L, -1), "Lua call");
+    lua_Integer n = lua_tointeger(L, -1);
+    check(n >= INT32_MIN && n <= INT32_MAX, "Lua result range");
+    lua_pop(L, 1);
+    return (int32_t)n;
+}
+static void finish(void) {
+    /* Controls run after sampling. No actual file is opened. */
+    check(lua_getglobal(L, "io") == LUA_TNIL && lua_getglobal(L, "os") == LUA_TNIL &&
+          lua_getglobal(L, "require") == LUA_TNIL, "library exposure");
+    lua_settop(L, 0);
+    check(luaL_loadstring(L, "while true do end") == LUA_OK, "loop load");
+    lua_sethook(L, limit, LUA_MASKCOUNT, 256);
+    check(lua_pcall(L, 0, 0, 0) == LUA_ERRRUN && lua_isstring(L, -1) &&
+          strstr(lua_tostring(L, -1), "instruction limit"), "loop hook");
+    lua_close(L);
+    check(!live, "Lua allocator");
+}
+#else
+/* Size baseline with the same CSV parser, timing and result checks. */
+static void options(char **args) { (void)args; }
+static void init(void) {}
+static void prepare(const char *code, size_t n) { (void)code; (void)n; }
+static int32_t evaluate(const row *r, int profile) { (void)profile; return r->expected; }
+static void finish(void) {}
+#endif
+
+static void one(size_t i, int profile) {
+    const row *r = &cases[i % count];
+    check(evaluate(r, profile) == r->expected, "CSV result mismatch");
+}
+static int compare(const void *a, const void *b) {
+    uint64_t x = *(const uint64_t *)a, y = *(const uint64_t *)b;
+    return (x > y) - (x < y);
+}
+int main(int argc, char **argv) {
+    check(argc == 5, "CSV SOURCE POLICY CONFIG");
+    read_cases(argv[1]);
+    char code[4097];
+    size_t n = load(argv[2], code, sizeof code);
+    options(argv);
+    uint64_t a = now();
+    init();
+    uint64_t b = now();
+    prepare(code, n);
+    uint64_t c = now();
+    one(0, 0);
+    uint64_t d = now();
+    for (size_t i = 0; i < warmup; ++i) one(i, 0);
+    uint64_t start = now();
+    for (size_t i = 0; i < calls; ++i) one(i, 0);
+    uint64_t elapsed = now()-start;
+    uint64_t rss = peak_rss(), internal = peak;
+    uint64_t times[probes];
+    for (size_t i = 0; i < probes; ++i) {
+        start = now();
+        one(i, 0);
+        times[i] = now()-start;
+    }
+#ifdef BROWNIE
+    for (size_t i = 0; i < probes; ++i) one(i, 1);
+#endif
+    finish();
+    qsort(times, probes, sizeof(*times), compare);
+    printf("{\"rows\":%zu,\"calls\":%d,\"warmup\":%d,\"probes\":%d,"
+           "\"initNs\":%" PRIu64 ",\"prepareNs\":%" PRIu64 ",\"firstNs\":%" PRIu64 ","
+           "\"totalNs\":%" PRIu64 ",\"p50Ns\":%" PRIu64 ",\"p95Ns\":%" PRIu64 ","
+           "\"peakRssBytes\":%" PRIu64 ",\"internalPeakBytes\":%" PRIu64,
+           count,calls,warmup,probes,b-a,c-b,d-c,elapsed,times[probes/2-1],times[probes*95/100-1],rss,internal);
+    if (setup) printf(",\"createNs\":%" PRIu64 ",\"stepNs\":%" PRIu64 ",\"destroyNs\":%" PRIu64,
+                      setup/probes,step/probes,destroy/probes);
+    puts("}");
+}

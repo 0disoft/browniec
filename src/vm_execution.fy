@@ -233,7 +233,8 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
     ref mut vec::Vec<bytes::Buffer> root_scratch,ref mut vec::Vec<value_views::Pool> view_pools,value_limits::Limits limits,
     ref mut struct_vm::State records,ref mut i64[] registers,ref mut usize[] return_pcs,ref mut usize[] return_dsts,
     ref mut usize[] functions,ref mut Cursor cursor,usize visits,usize scan_allowance,usize deadline){
-    if(cursor.done || visits==0 || visits>4096 || scan_allowance==0 || registers.len!=4096 ||
+    let bool single_frame=registers.len==128 && p.call_count==0 && cursor.frame==0 && !value_program::present(admitted);
+    if(cursor.done || visits==0 || visits>4096 || scan_allowance==0 || (!single_frame && registers.len!=4096) ||
         return_pcs.len!=32 || return_dsts.len!=32 || functions.len!=32){
         return .err(errors::make(5,0));
     }
@@ -403,6 +404,8 @@ pub fn Result<Option<i64>,errors::Error> run_batch(ref ir::Program p,
             pc += 1; continue;
         }
         if (op == 9 || op==93 || op==114) {
+            // Reject inconsistent call metadata before touching any child frame.
+            if(single_frame){return .err(errors::make(5,p.offsets[pc]));}
             if((op==93 || op==114) && !typed){return .err(errors::make(5,p.offsets[pc]));}
             if(frame<31){let usize fresh=place_frames::empty_frame(place_state,frame+1,p.offsets[pc])?;}
             var Option<value_calls::Prepared> batch=.none;

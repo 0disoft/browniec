@@ -838,6 +838,33 @@ static void staged_output_project(bc_slice pure) {
 #include "output_run_work_cases.inc"
 #endif
 
+/* The no-CALL register bank must survive a yield and an unrelated run.
+   Compare terminal Fuel and accounting across two different step quanta. */
+static void scalar_leaf_resume(const bc_scalar_entry_api *api, bc_handle engine) {
+    bc_diagnostic diagnostic = {.struct_size = sizeof(diagnostic)};
+    char buffer[1024];
+    const bc_slice run = config(buffer, sizeof(buffer), 1024, 1000);
+    const bc_slice source = text("module main; fn i32 evaluate(i32 x){"
+        "var i32 n=0;var i32 total=x;while(n<12){total=total+n;n=n+1;}return total;}");
+    bc_handle program = 0, a = 0, b = 0, other = 0;
+    assert(api->compile(engine, source, &program, &diagnostic) == BC_OK);
+    assert(api->instance_create(engine, program, -5, run, &a, &diagnostic) == BC_OK);
+    assert(api->instance_create(engine, program, -5, run, &b, &diagnostic) == BC_OK);
+    assert(api->instance_create(engine, program, 7, run, &other, &diagnostic) == BC_OK);
+    bc_event resumed = {.struct_size = sizeof(resumed)};
+    assert(bc_step(a, 5, &resumed) == BC_OK && resumed.kind == BC_YIELD);
+    const bc_event different = drive(other);
+    assert(different.kind == BC_DONE && different.return_i32 == 73);
+    bc_event direct = {.struct_size = sizeof(direct)};
+    assert(bc_step(b, 1024, &direct) == BC_OK && direct.kind == BC_DONE && direct.return_i32 == 61);
+    for (unsigned i = 0; i < 256 && resumed.kind == BC_YIELD; ++i)
+        assert(bc_step(a, 1, &resumed) == BC_OK);
+    assert(resumed.kind == BC_DONE && resumed.return_i32 == direct.return_i32);
+    assert(resumed.fuel_used == direct.fuel_used && resumed.peak_accounted_bytes == direct.peak_accounted_bytes);
+    assert(bc_instance_destroy(a) == BC_OK && bc_instance_destroy(b) == BC_OK);
+    assert(bc_instance_destroy(other) == BC_OK && bc_program_release(engine, program) == BC_OK);
+}
+
 int main(void) {
     bc_scalar_entry_api api = {0};
     assert(bc_get_scalar_entry_api_v1(2, sizeof(api), &api) == BC_ABI_MISMATCH && !api.revision);
@@ -852,6 +879,7 @@ int main(void) {
     bc_handle engine = 0, unrelated = 0, program = 0, low = 0, high = 0, other = 0;
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &engine, &diagnostic) == BC_OK);
     assert(bc_engine_create(BC_ABI_REVISION, ceiling, &unrelated, &diagnostic) == BC_OK);
+    scalar_leaf_resume(&api, engine);
     char source[] = "module main; fn i32 identity(i32 x){return x;} fn i32 evaluate(i32 x){return identity(x);}";
     const bc_slice invalid = text("module main; fn i32 evaluate(bool x){return 0;}");
     assert(api.compile(engine, invalid, &program, &diagnostic) == BC_COMPILE_ERROR);

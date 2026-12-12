@@ -831,3 +831,139 @@ The focused report verifier passed file, stdin, empty input, oversize
 rejection, replay, fail-fast, cancellation and deadline cases. A separate
 native copy probe checked null, empty, full, oversize and short-capacity
 boundaries. No full suite or Windows isolation run was performed.
+
+## Checkout comparison on Ubuntu
+
+The [C driver](../../tools/bench-rule-host.c) builds three stripped executables
+from the same source. An empty host establishes the size baseline. Each real
+host links just one engine. Both read the [same CSV](../../examples/coupon-checkout.csv)
+and validate every return against it. The [Lua function](../../examples/comparison/coupon-checkout.lua)
+uses integer floor division on nonnegative amounts to match the [Brownie
+rule](../../examples/coupon-checkout.brc). A mismatch aborts collection.
+
+Use an optimized Linux SDK from the [SDK builder](../embedding/linux-c-sdk.md),
+Lua 5.4 headers and shared library, a C11 compiler, GNU strip and GNU time.
+For the optional before/after comparison keep the older SDK in a separate
+directory. All hosts use the new SDK's scalar run and Engine policy.
+
+```sh
+taskset -c 2 python3 -B tools/bench-rule-compare.py --sdk "$SDK" \
+  --before "$PREVIOUS_SDK" --worker-exe build/browniec --samples 7 > comparison.json
+```
+
+Choose an available core. Omit `--before` for a two-engine comparison or
+`--worker-exe` to skip process isolation. For unpacked Ubuntu development
+headers, pass `--lua-include PATH/usr/include/lua5.4` and
+`--extra-include PATH/usr/include/x86_64-linux-gnu`. Lua is only a benchmark
+dependency. The command runs the selected native libraries and fixed fixtures
+locally. Use trusted artifacts.
+
+### Measurement boundaries
+
+- Each fresh host reads files before timing, initializes one engine, prepares
+  one rule and checks the first CSV row. Preparation covers Brownie compilation
+  and verification or Lua text loading and evaluation of the function factory.
+- After 100 warmups, 10,000 calls cycle through 15 rows. One monotonic clock
+  interval covers the loop including result checks. Brownie creates a fresh
+  Instance, steps in 64-unit quanta and destroys it. Lua resets its hook,
+  pushes the argument, calls the retained function with `lua_pcall`, checks
+  the signed i32 range and pops the result. This compares embedding costs.
+- Both budgets use the number 256. Brownie Fuel and Lua VM instructions have
+  different costs. Lua opens no standard libraries. After sampling the host
+  checks absent `io`, `os` and `require` globals and interrupts a loop.
+  These checks do not establish equivalent isolation or memory limits.
+- Separate probes time 1,000 calls for p50 and p95 and another 1,000 Brownie
+  calls for mean phase times. Clock overhead matters for very short calls.
+  Linux `VmHWM` is sampled immediately after the timed loop, before probing.
+  Brownie's peak accounting includes the reserved run budget. Lua's allocator
+  tracks requested live bytes for its state. Neither is a process RSS metric.
+- Added bytes include one shared object, source rule, required JSON files and
+  the host size difference from the empty harness. Exclude CSV, SDK headers,
+  symlinks, standard system libraries and build tools. ELF alignment may hide
+  small changes in the host. A second estimate strips copies of both libraries.
+- Cold coupon latency includes CLI and worker startup for 33,333 → 30,000.
+  Worker reuse is measured separately via the existing configured byte project
+  (two bytes, return 77). It validates every row and actual start/compile counts.
+  GNU time reports the largest RSS observation across three additional runs,
+  without summing concurrent processes.
+
+### Scalar storage changes in v0.67.0
+
+The initial profile put roughly two thirds of the Brownie SDK call in
+Instance creation. [Invocation preparation](../../src/value_invocation.fy)
+now leaves three slice-authority vectors empty for verified scalar entries.
+The scalar driver checks their lengths and passes empty views on each resume.
+No execution grants are cached. The original run JSON, Engine ceiling,
+deadline, Fuel and reservation checks still run for every request.
+
+An intermediate build with only this change took 2.733 s per 10,000 calls
+against 1.884 s for v0.66.0 in a noisy seven-process comparison. That build
+did not establish a speedup. Investigation then found every scalar Instance
+initialized a 4,096-element register vector even for a leaf rule.
+
+The final build also initializes 128 i64 registers when a verified scalar
+body has zero call sites. That saves 3,968 zero initializations and 31,744
+logical bytes of register storage per such Instance. The admission charge
+stays conservative. [VM dispatch](../../src/vm_execution.fy) accepts the
+short bank only at frame zero with no calls and no retained aggregate
+context. It rejects any unexpected call instruction before accessing a child
+frame. Programs with calls keep all 32 frames. The SDK regression in
+[scalar_entry_host.c](../../tests/embed/scalar_entry_host.c) interleaves three
+leaf Instances, then compares results, Fuel and accounting across quanta.
+
+### Ubuntu results for v0.67.0
+
+Measured 2026-12-12 on Ubuntu 26.04.1 AMD64, Intel Core i5-12450H,
+CPU 2, default stack, GCC 15.2, Fairy C 0.57.0 with SDK 0.9.0 and
+Ubuntu Lua 5.4.8-1build1. The Lua headers came from the matching unpacked
+development package. The [raw report](measurements/checkout-0.67.0-ubuntu.json)
+includes per-process samples, fixture and executable hashes, compiler flags
+and both SDK receipts. The earlier SDK is v0.66.0 at `0e6f75cf`.
+The current SDK is an optimized local build. Host order reversed on
+alternate rounds. Except for peaks and sizes, entries are medians of seven
+fresh processes per engine. All 210,000 timed results matched the CSV.
+Each host rejected an intentionally wrong expectation in a separate process.
+
+| In-process coupon workload | v0.66.0 | v0.67.0 | Lua 5.4.8 |
+| --- | ---: | ---: | ---: |
+| Initialize, µs | 172.680 | 167.673 | 14.438 |
+| Prepare, µs | 509.442 | 502.993 | 33.379 |
+| First call, µs | 254.722 | 77.449 | 1.212 |
+| 10,000 calls, ms | 1751.119 | 285.392 | 1.051 |
+| Mean per timed call, µs | 175.112 | 28.539 | 0.105 |
+| Probe p50 / p95, µs | 171.141 / 181.647 | 29.055 / 29.576 | 0.119 / 0.135 |
+| Maximum process high-water mark, bytes | 5,382,144 | 5,242,880 | 2,666,496 |
+| Internal peak, bytes (different scopes) | 16,777,216 | 16,777,216 | 6,384 |
+| Additional bytes as built | 3,902,307 | 3,901,995 | 273,928 |
+| Additional bytes after stripping | 3,777,363 | 3,777,363 | 273,928 |
+
+The combined change reduced median elapsed time by 83.7% on this workload.
+Individual runs ranged from 1,703 to 1,818 ms before and 282 to 307 ms
+after. The separate creation / step / destruction probes averaged
+111.728 / 56.285 / 1.761 µs before and 21.255 / 6.265 / 1.784 µs after
+(median of process means). Creation still dominates the SDK cost.
+These observations cannot isolate the contribution of each storage change.
+CPU frequency and background activity were uncontrolled.
+
+Lua completed this small pure checkout loop about 271 times faster. Reusing
+one Lua state and function has a much lower cost here than preparing an
+independent policy-checked Brownie Instance for each call. Neither the timing
+nor the memory comparison establishes parity of execution contracts. No
+conclusion about binary workloads follows from the checkout benchmark.
+
+| Separate CLI workload | Median ms | p95 ms | Peak RSS bytes |
+| --- | ---: | ---: | ---: |
+| Cold isolated coupon, one input | 1.730 | 2.317 | 4,366,336 |
+| Byte project, one row, fresh worker | 3.679 | 4.155 | 7,237,632 |
+| Byte project, 16 rows, 16 workers and compiles | 35.170 | 35.935 | 7,163,904 |
+| Byte project, 16 rows, one worker and compile | 9.850 | 10.009 | 6,320,128 |
+
+With only seven workflow samples the reported workflow p95 is the maximum.
+The byte project comparison measures the existing reuse option. Reuse still
+creates an Instance per row.
+
+The locked CLI release build and `python3 -B tools/check-cli-contract.py
+--exe build/browniec --test-i32-only` passed. The optimized SDK builder
+(`python3 -B tools/build-linux-c-sdk.py`) passed its embedded commerce,
+scalar, multi-frame, cancellation, deadline, byte-output and host cases.
+No Windows execution, broad regression suite or release promotion was run.

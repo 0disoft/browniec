@@ -119,6 +119,13 @@ These additional examples use a source checkout and its built CLI.
   ```
   Validates a framed binary ledger with a mod-251 checksum and returns `return_i32: 6` (or `-1` to `-5` on malformed packets). See [regression commands](VALIDATION.md#binary-order-ledger-regression).
 
+### Measure a prepared checkout rule
+
+The [Ubuntu comparison](docs/engineering/03-performance-budget.md#checkout-comparison-on-ubuntu)
+uses the same C harness and checkout CSV for Brownie C and Lua 5.4.
+It separates rule preparation, 10,000 checked calls, process memory and added
+deployment bytes. CLI worker timings have their own workload and report.
+
 ## CLI Commands
 
 | Command | Purpose |

@@ -1,5 +1,6 @@
-- Latest runtime checkpoint (2026-12-12): [Reused project row input](docs/engineering/03-performance-budget.md#reused-project-row-input-on-ubuntu)
-  removes one parent input snapshot per nonempty row in reused isolated batches.
+- Latest runtime checkpoint (2026-12-12): [Scalar storage and Ubuntu checkout results](docs/engineering/03-performance-budget.md#scalar-storage-changes-in-v0670)
+  uses one register frame for verified scalar entries without calls. Programs
+  with calls retain all 32 frames and admission charges remain conservative.
 
 # Brownie C agent guidance
 
