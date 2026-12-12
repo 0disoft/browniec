@@ -83,6 +83,11 @@ def verify(sdk, work):
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_revoke.c', *objects,
                     '-Wl,--wrap=bc3_revoked,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
+    deadline = work/'deadline'
+    subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
+                    '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_deadline.c', *objects,
+                    '-Wl,--wrap=clock_gettime,--gc-sections','-o',deadline],check=True)
+    subprocess.run([deadline],timeout=10,check=True)
     bulk = work/'bulk'
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_bulk.c', *objects,
