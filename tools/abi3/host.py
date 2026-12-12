@@ -268,6 +268,7 @@ def bulk_request(args, bound, strict):
     number(args.chunk_rows, 16384)
     number(args.workspace_bytes, 2**64-1)
     number(args.output_bytes, 2**64-1)
+    require(len(values) <= args.output_bytes // c.sizeof(Event), 'bulk output budget exceeded')
     limits = Limits(args.total_fuel, args.deadline_ms, args.workspace_bytes,
                     args.output_bytes, args.workers, args.chunk_rows, int(strict), 0)
     return (I * len(values))(*values), limits

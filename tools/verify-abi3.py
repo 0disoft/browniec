@@ -1,12 +1,13 @@
 """Run native ABI 3 tests and deployment admission checks on Ubuntu."""
 import argparse
+import ctypes
 import json
 from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
-from abi3.host import identity, parse, snapshot
+from abi3.host import Event, bulk_request, identity, parse, snapshot
 
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = ROOT/'tools/abi3'
@@ -45,8 +46,27 @@ def check_json_limits():
             raise AssertionError('out-of-profile JSON decoded')
 
 
+def check_output_budget(work):
+    inputs = work/'output-budget.json'
+    save(inputs, [1, 2])
+    required = 2 * ctypes.sizeof(Event)
+    args = argparse.Namespace(inputs=inputs, total_fuel=512, deadline_ms=1000,
+                              workers=1, chunk_rows=2, workspace_bytes=1 << 20,
+                              output_bytes=required - 1)
+    try:
+        bulk_request(args, 1 << 31, False)
+    except ValueError as exc:
+        assert str(exc) == 'bulk output budget exceeded', exc
+    else:
+        raise AssertionError('undersized event budget admitted by the file host')
+    args.output_bytes = required
+    values, limits = bulk_request(args, 1 << 31, False)
+    assert list(values) == [1, 2] and limits.output_bytes == required
+
+
 def verify(sdk, work):
     check_json_limits()
+    check_output_budget(work)
     host = work/'host'
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',
@@ -129,6 +149,10 @@ def verify(sdk, work):
                 save(inputs,invalid)
                 call(*group,str(maximum*16385),expected=2)
             save(inputs,[30000]*71)
+            required = 71 * ctypes.sizeof(Event)
+            call(*group,str(maximum*71),'--output-bytes',str(required-1),expected=2)
+            exact=call(*group,str(maximum*71),'--output-bytes',str(required))
+            assert exact['completed']==71 and exact['status']==0
         summary=call(*group,str(maximum*71))
         assert summary['completed']==71 and summary['fuel_reserved']==maximum*71
         assert summary['fuel_used']==result['fuel_used']*71
