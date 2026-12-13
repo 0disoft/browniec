@@ -1,4 +1,4 @@
-# Brownie C 1.37.0 on Linux AMD64
+# Brownie C 1.38.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1814,4 +1814,69 @@ probe reported 261,568 retained and 513,224 peak bytes in both builds.
 Rust tests passed. The deadline fixture matched 28 additional stop points
 from 1.36.0. Six 2,048-row scenarios matched clock counts and Fuel. Local
 differential runs matched 504 scalar cases, 1,560 packet events and seven
+sets of 3,840 byte events. Windows was not evaluated.
+
+## Record loop guards in 1.38
+
+The compact planner recognizes three unsigned loop tests. A cursor can
+be compared with a register, a literal or the input length. The length
+test can also include a nonnegative constant offset. The matcher checks
+the original operands, the exit destination, single-use intermediates
+and the absence of interior jump targets. Existing multi-iteration
+reductions retain their own headers.
+
+For stepped byte reads the VM also recognizes a comparison against the
+previous key stored in a mutable slot. It reloads that key on every
+iteration and keeps the new byte available after branching. A duplicate
+or decreasing key can still return before a missing value is accessed.
+
+The original instruction stream remains available for partial Fuel and
+large unsigned operands. The VM charges only the completed prefix when
+a poll interrupts a header. The public ABI, Fuel schedule and polling
+interval are unchanged.
+
+### Ubuntu results for 1.38.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`cb6dbdd6e23265fae788e0c2254805d6b94296850e4c129be8704c1f9b3abee7`.
+
+The one-worker protocol from 1.35 compared 1.37.0 (A) with 1.38.0 (B)
+on CPU 2. Each column reports median paired throughput changes over 20
+cycles after two warmups. All events were compared outside timed calls.
+The ordered case checks strictly increasing byte keys and adds the value
+byte of each two-byte record. Batches held 2,048 rows for 32-byte inputs
+and 512 rows for 256-byte inputs.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Valid packet, 9 bytes | +2.6% | +3.0% |
+| Valid packet, 37 bytes | +4.2% | +4.0% |
+| Valid packet, 133 bytes | +4.3% | +4.5% |
+| Valid packet, 261 bytes | +4.1% | +3.9% |
+| Guard and sum, stride 2, 37 bytes | +16.6% | +16.8% |
+| Guard and sum, stride 2, 261 bytes | +17.4% | +17.2% |
+| Ordered keys and sum, 32 bytes | +17.3% | +18.1% |
+| Ordered keys and sum, 256 bytes | +20.5% | +19.6% |
+| LE16 sum, stride 2 | +13.2% | +13.1% |
+| LE16 sum, stride 4 | +14.8% | +15.1% |
+| LE16 sum, stride 8 | +11.9% | +15.1% |
+| Wrong checksum, 261 bytes | −0.2% | −0.2% |
+| Missing checksum, one record | −1.2% | −1.5% |
+| Wrong first magic byte | −3.5% | −2.0% |
+| Invalid count | −3.0% | −3.4% |
+| Empty input | −0.6% | −0.8% |
+
+A separate direct comparison against 1.34.0 in both orders measured
++33.9% to +34.9% on valid 261-byte packets, +57.9% to +58.3% on the
+261-byte guard and sum, and +79.6% to +83.5% across the LE16 strides.
+The missing checksum case lost 3.6% to 4.5% and invalid counts lost
+5.0% to 5.4% against 1.34.0. Short rejection paths remain a limitation.
+Host load varied across runs. The packet heap probe reported 261,568
+retained and 513,224 peak bytes on both 1.37.0 and 1.38.0.
+
+`python3 -B tools/verify-abi3.py <sdk>`, Python type checks and offline
+Rust tests passed. The deadline fixture matched 24 additional stop points
+from 1.37.0. Six 2,048-row scenarios matched clock counts and Fuel. Local
+differential runs matched 504 scalar cases, 1,560 packet events and eight
 sets of 3,840 byte events. Windows was not evaluated.

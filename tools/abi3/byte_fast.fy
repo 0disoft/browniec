@@ -123,13 +123,18 @@ fn bool little_pair(ref ir::Program p,usize pc,usize span){
            p.types[p.code[add+1] as usize]==1;
 }
 
-// An adjacent literal test can branch without reloading the field.
+// Test a literal or compare a byte with a previously saved byte.
 // Keep its register live for subsequent users on either path.
 fn bool field_guard(ref ir::Program p,ref Plan plan,usize at,ref usize[] uses,ref bool[] target){
     if(at+3>p.count || target[at] || target[at+1] || target[at+2]){return false;}
     let Instruction rhs=plan.code[at];
     let Instruction test=plan.code[at+1];
     let Instruction jump=plan.code[at+2];
+    if(p.code[at*8]==17 && p.code[(at-1)*8]==71 && test.op==46){
+        return uses[p.code[at*8+1] as usize]==1 && test.a==p.code[(at-1)*8+1] &&
+               p.code[(at+1)*8+3]==p.code[at*8+1] && test.b==rhs.a &&
+               uses[test.dst as usize]==1 && (jump.op==20 || jump.op==21) && jump.a==test.dst;
+    }
     return rhs.op==1 && uses[rhs.dst as usize]==1 && p.constants[rhs.a as usize]>=0 &&
            (test.op==11 || test.op==12 || test.op==45 || test.op==47) &&
            test.a==p.code[(at-1)*8+1] && test.b==rhs.dst && uses[test.dst as usize]==1 &&
@@ -199,6 +204,40 @@ fn void lower_sum(ref ir::Program p,ref mut Plan plan,usize inc,ref usize[] uses
     plan.blocks[pc]=descriptor;
 }
 
+// Recognize a complete usize loop test. The original jump exits on
+// false. Preserve each PC for partially funded or interrupted headers.
+fn void lower_header(ref ir::Program p,ref mut Plan plan,usize h,usize end,ref usize[] uses,ref bool[] target){
+    let usize n=length(plan.blocks[h]);
+    if((n!=3 && n!=4 && n!=6) || h+n>end || p.code[h*8]!=17 ||
+       plan.code[h].dst!=128 || p.types[plan.code[h].a as usize]!=12){return;}
+    let usize cmp=h+n-2;
+    let Instruction test=plan.code[cmp];
+    let Instruction jump=plan.code[cmp+1];
+    if(test.op!=45 || jump.op!=20 || jump.a!=test.dst || jump.b as usize!=end+1){return;}
+    var u8 left=p.code[h*8+1];
+    if(n==6){
+        let usize i=(h+1)*8;
+        if(p.code[i]!=1 || p.code[i+8]!=2 || p.code[i+10]!=left || p.code[i+11]!=p.code[i+1] ||
+           p.code[i+16]!=72){return;}
+        let i64 delta=p.constants[p.code[i+2] as usize];
+        if(delta<0 || delta>2147483647){return;}
+        left=p.code[i+9];
+    }
+    if(p.code[cmp*8+2]!=left){return;}
+    if(n>3){
+        let Instruction bound=plan.code[cmp-1];
+        if((bound.op!=1 && bound.op!=72) || bound.dst!=test.b){return;}
+    }
+    var usize i=h;
+    while(i<=cmp){
+        if((i!=h && target[i]) || uses[p.code[i*8+1] as usize]!=1){return;}
+        i+=1;
+    }
+    if(target[cmp+1]){return;}
+    let usize descriptor=plan.blocks[h]|(64<<56);
+    plan.blocks[h]=descriptor;
+}
+
 // Discover positive constant steps at backedges. A stride is a selection
 // hint only: every access checks the actual current slot, even after a
 // branch or a different write. Keep the original PCs for partial debits.
@@ -208,6 +247,7 @@ fn void lower_fields(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bo
     while(end<p.count){
         if(p.code[end*8]==22){
             var usize at=p.code[end*8+2] as usize;
+            if(at<end){lower_header(p,plan,at,end,uses,target);}
             while(at+4<=end){
                 let usize i=at*8;
                 let u8 slot=p.code[i+2];
@@ -711,6 +751,30 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         continue;
                     }
                 }
+            }else if(span==64){
+                let usize steps=length(run);
+                let usize cmp=pc+steps-2;
+                let i64 start=registers[base+(plan.code[pc].a as usize)];
+                if(*remaining>=cost(run) && start>=0 && start<=2147483647){
+                    var i64 limit=0;
+                    if(steps==3){limit=registers[base+(plan.code[cmp].b as usize)];}
+                    else if(plan.code[cmp-1].op==72){limit=cells::pack(input.len,0)?;}
+                    else{limit=p.constants[plan.code[cmp-1].a as usize];}
+                    if(limit>=0){
+                        if(credit<steps){
+                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                                *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
+                                return .err(errors::absent(errors::deadline_kind(),0));
+                            }
+                            credit+=16;
+                        };
+                        *remaining-=cost(run);
+                        credit-=steps;
+                        let i64 delta=if(steps==6){p.constants[plan.code[pc+1].a as usize]}else{0};
+                        pc=if(start+delta<limit){cmp+2}else{plan.code[cmp+1].b as usize};
+                        continue;
+                    }
+                }
             }else{
                 let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
                 let bool pair=span>5;
@@ -741,11 +805,12 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         registers[base+((run>>48)&255)]=value;
                         pc+=span;
                         if(!pair){
-                            let i64 rhs=p.constants[plan.code[pc].a as usize];
                             let u8 op=plan.code[pc+1].op;
+                            let i64 rhs=if(op==46){registers[base+(plan.code[pc+1].b as usize)]}
+                                         else{p.constants[plan.code[pc].a as usize]};
                             let Instruction jump=plan.code[pc+2];
                             let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
-                                            else if(op==45){value<rhs}else{value>rhs};
+                                            else if(op==45){value<rhs}else if(op==46){value<=rhs}else{value>rhs};
                             pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
                         }
                         continue;

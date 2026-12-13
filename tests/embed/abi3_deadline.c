@@ -262,6 +262,32 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==94);
     assert(!api->release(plan));
+    // Poll charges from 1.37 across ordered key guards and loop exits.
+    const char ordered[]="module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;"
+                         "var u8 prev=0;var i32 s=0;let usize n=x.len;while(pos<n){"
+                         "let u8 k=x[pos];if(k<=prev){return -1;}prev=k;"
+                         "s=s+(x[pos+1] as i32);pos=pos+2;}return s;}";
+    uint8_t pairs[32];
+    for(unsigned i=0;i<sizeof pairs;i++)pairs[i]=(uint8_t)(i+1);
+    assert(!typed->compile_bytes((const uint8_t *)ordered,strlen(ordered),sizeof pairs,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint64_t ordered_fuel[]={
+        180257,180706,180867,181173,181334,181640,181801,182107,
+        182268,182429,182735,183041,183202,183363,183669,183830,
+        184136,184297,184603,184764,184925,185231,185537,384335
+    };
+    for(unsigned stop=2;stop<2+sizeof ordered_fuel/sizeof ordered_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,pairs,sizeof pairs,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        assert(e.fuel_used==ordered_fuel[stop-2]);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,pairs,sizeof pairs,&e) && !e.error && e.value==272);
+    assert(!api->release(plan));
     // Closed-form accumulation must still stop at every original poll.
     const char series[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                         "for(var i32 i=7;i<71;i=i+1){s=s+i;}return s;}";

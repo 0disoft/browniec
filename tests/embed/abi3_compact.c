@@ -459,6 +459,32 @@ int main(void){
     ok=compare_data(p,BC3_FUEL_MAX,keys,7,1);
     assert(!ok.error && ok.value==3);
     assert(!api->release(p.id));
+    // The previous key must be reloaded on each iteration. Reject equal
+    // or decreasing keys before attempting to read a truncated value.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var u8 prev=0;"
+              "var i32 s=0;let usize n=x.len;while(pos<n){let u8 k=x[pos];"
+              "if(k<=prev){return -1;}prev=k;s=s+(x[pos+1] as i32);pos=pos+2;}return s;}",
+              BC3_BYTE_COMPACT);
+    uint8_t ordered[]={1,7,128,9,255,11};
+    ok=compare_data(p,BC3_FUEL_MAX,ordered,6,1);
+    assert(!ok.error && ok.value==27);
+    for(uint64_t n=1;n<=1024;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,ordered,6,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,ordered,5,1).error==14);
+    for(unsigned k=127;k<=128;k++){
+        ordered[4]=(uint8_t)k;
+        ok=compare_data(p,BC3_FUEL_MAX,ordered,5,1);
+        assert(!ok.error && ok.value==-1);
+    }
+    assert(!api->release(p.id));
+    // The displaced header must exit exactly at the input length.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+              "while(pos+2<x.len){s=s+(x[pos+2] as i32);pos=pos+2;}return s;}",BC3_BYTE_COMPACT);
+    for(unsigned n=0;n<=6;n++){
+        ok=compare_data(p,BC3_FUEL_MAX,ordered,n,1);
+        assert(!ok.error && ok.value==(n<3?0:n<5?128:256));
+    }
+    assert(!api->release(p.id));
     // A guard may return before a missing value. Otherwise the first
     // missing byte and every partial debit must match the reference VM.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"

@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-14): [Counted sums in 1.37](docs/embedding/abi3.md#counted-sums-in-137)
-  for pure integer and byte rules on Ubuntu (1.37.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-14): [Record loop guards in 1.38](docs/embedding/abi3.md#record-loop-guards-in-138)
+  for pure integer and byte rules on Ubuntu (1.38.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.19.2 lock workflow.
