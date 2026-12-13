@@ -1,6 +1,7 @@
 module byte_fast;
 
 import ir as ir;
+import std::num as num;
 import static_ir as statics;
 import types as types;
 import cells as cells;
@@ -562,6 +563,17 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
                     tag=next.op;
                 }
             }
+            // A call has no paired operation. Store its original PC
+            // in the spare tag so the return stack needs one byte per
+            // frame. IR emission caps a program at 256 instructions.
+            if(op==78){
+                let i64 wide=switch(num::i64_from_usize(pc)){
+                    case .ok(v):{v}case .err(_):{return plan;}
+                };
+                tag=switch(num::u8_from_i64(wide)){
+                    case .ok(v):{v}case .err(_):{return plan;}
+                };
+            }
             plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=operand,.tag=tag};
         }
         f+=1;
@@ -677,11 +689,183 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     return .ok(credit);
 }
 
+struct ResumePoint { usize pc; usize credit; }
+
+// Stay in the record loop across consecutive prepared spans. Return the
+// first ordinary PC or the exact entry whose guard failed, even after a
+// backedge. Only poll here when a specialized span actually follows.
+fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize start_pc,usize available){
+    var usize pc=start_pc;
+    var usize credit=available;
+    while(pc<p.count){
+        let usize run=plan.blocks[pc];
+        let usize span=run>>56;
+        if(span==0){break;}
+        if(credit==0){
+            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit=16;
+        }
+        if(span>=128){
+            let usize steps=length(run);
+            let usize inc=pc+steps-5;
+            let usize cursor=base+(plan.code[inc].a as usize);
+            let usize acc=base+(plan.code[pc].a as usize);
+            let i64 pos=registers[cursor];
+            let i64 step=p.constants[plan.code[inc+1].a as usize];
+            // Prove all arithmetic before changing a slot. On a miss
+            // the checked VM reports the first fault at its source PC.
+            if(*remaining>=cost(run) && pos>=0 && pos<=2147483647 && step<=2147483647){
+                var bool ready=false;
+                var i64 value=registers[acc];
+                var usize other=0;
+                var i64 next=0;
+                if(span<=129){
+                    let Instruction term=plan.code[pc+1];
+                    var i64 addend=registers[base+(term.b as usize)];
+                    if(span==128){addend*=registers[base+(term.a as usize)];}
+                    value+=addend;
+                    other=base+(plan.code[inc-4].a as usize);
+                    let i64 start=registers[other];
+                    ready=addend>=-2147483648 && addend<=2147483647 &&
+                          value>=-2147483648 && value<=2147483647 && start>=0 && start<=2147483647;
+                    if(ready){next=start+p.constants[plan.code[inc-3].a as usize];}
+                }else if(value<=2147483392){
+                    let i64 offset=if(span==131){0}else{p.constants[plan.code[pc+2].a as usize]};
+                    let usize index=cells::unpack(pos+offset,0)?;
+                    ready=index<input.len;
+                    if(ready){value+=input[index] as i64;}
+                }
+                if(ready){
+                    if(credit<steps){
+                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                            *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                        credit+=16;
+                    };
+                    *remaining-=cost(run);
+                    credit-=steps;
+                    if(span==128){
+                        let Instruction save=plan.code[pc+4];
+                        registers[base+(save.dst as usize)]=registers[base+(save.a as usize)];
+                    }
+                    if(span<=129){registers[other]=next;}
+                    registers[acc]=value;
+                    registers[cursor]=pos+step;
+                    pc=plan.code[inc+4].a as usize;
+                    continue;
+                }
+            }
+        }else if(span==64){
+            let usize steps=length(run);
+            let usize cmp=pc+steps-2;
+            let i64 start=registers[base+(plan.code[pc].a as usize)];
+            if(*remaining>=cost(run) && start>=0 && start<=2147483647){
+                var i64 limit=0;
+                if(steps==3){limit=registers[base+(plan.code[cmp].b as usize)];}
+                else if(plan.code[cmp-1].op==72){limit=cells::pack(input.len,0)?;}
+                else{limit=p.constants[plan.code[cmp-1].a as usize];}
+                if(limit>=0){
+                    if(credit<steps){
+                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                            *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                        credit+=16;
+                    };
+                    *remaining-=cost(run);
+                    credit-=steps;
+                    let i64 delta=if(steps==6){p.constants[plan.code[pc+1].a as usize]}else{0};
+                    pc=if(start+delta<limit){cmp+2}else{plan.code[cmp+1].b as usize};
+                    continue;
+                }
+            }
+        }else{
+            let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
+            let bool pair=span>5;
+            let usize steps=if(pair){span}else{span+3};
+            let usize total=steps+read+if(pair){read}else{0};
+            let i64 start=registers[base+(plan.code[pc].a as usize)];
+            if(*remaining>=total && start>=0 && start<=2147483647){
+                let i64 delta=if(span==2 || span==3 || span==11){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
+                let usize index=cells::unpack(start+delta,0)?;
+                let usize last=if(pair){index+1}else{index};
+                if(last<input.len){
+                    if(credit<steps){
+                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                            // Only completed reads pay metadata and access.
+                            let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
+                            var usize prefix=credit;
+                            if(credit>=first){prefix+=read;}
+                            if(pair && credit>=span-3){prefix+=read;};
+                            *remaining-=prefix;
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                        credit+=16;
+                    };
+                    *remaining-=total;
+                    credit-=steps;
+                    var i64 value=input[index] as i64;
+                    if(pair){value+=256*(input[index+1] as i64);}
+                    registers[base+((run>>48)&255)]=value;
+                    pc+=span;
+                    if(!pair){
+                        let u8 op=plan.code[pc+1].op;
+                        let i64 rhs=if(op==46){registers[base+(plan.code[pc+1].b as usize)]}
+                                     else{p.constants[plan.code[pc].a as usize]};
+                        let Instruction jump=plan.code[pc+2];
+                        let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
+                                        else if(op==45){value<rhs}else if(op==46){value<=rhs}else{value>rhs};
+                        pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
+                    }
+                    continue;
+                }
+            }
+        }
+        break;
+    }
+    return .ok(ResumePoint{.pc=pc,.credit=credit});
+}
+
+// Called only when the current poll window is underfunded. Debit the
+// maximal funded prefix or charge the failed instruction in source order.
+fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize frame,
+    usize pc,usize limit,ref mut usize remaining){
+    let usize full=cost(plan.blocks[pc]);
+    // The entire window is known to be unaffordable. Never inspect
+    // the successor of the last PC, which may end the program.
+    var usize take=1;
+    var usize debit=if(length(plan.blocks[pc])==1){full}else{full-cost(plan.blocks[pc+1])};
+    while(take+1<limit && debit<=*remaining){
+        let usize next=full-cost(plan.blocks[pc+take+1]);
+        if(next>*remaining){break;}
+        debit=next;
+        take+=1;
+    }
+    if(*remaining<debit){
+        let u8 op=plan.code[pc].op;
+        if(*remaining>0){
+            *remaining-=1;
+            if(op==78 && frame>=31){return .err(errors::make(12,p.offsets[pc]));}
+            if((op==8 && *remaining>=meter::input_frame()) ||
+               (op==78 && *remaining>=meter::input_frame()+meter::result_enter())){
+                *remaining-=meter::input_frame();
+            }
+        }
+        return .err(errors::make(8,p.offsets[pc]));
+    };
+    *remaining-=debit;
+    return .ok(take);
+}
+
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize deadline){
-    var usize[32] resume=[0;32];
+    var u8[32] resume=[0;32];
     var usize frame=1;
     var usize pc=p.starts[p.entry];
     // A call, return or branch ends a run but does not reset the poll
@@ -695,128 +879,13 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             credit=16;
         }
         let usize base=frame*128;
-        let usize run=plan.blocks[pc];
-        // Upper bytes on a field entry encode the result and original
-        // span. Never read past a short prefix or skip an interior poll.
-        let usize span=run>>56;
-        if(span!=0){
-            if(span>=128){
-                let usize steps=length(run);
-                let usize inc=pc+steps-5;
-                let usize cursor=base+(plan.code[inc].a as usize);
-                let usize acc=base+(plan.code[pc].a as usize);
-                let i64 pos=registers[cursor];
-                let i64 step=p.constants[plan.code[inc+1].a as usize];
-                // Prove all arithmetic before changing a slot. On a miss
-                // the checked VM reports the first fault at its source PC.
-                if(*remaining>=cost(run) && pos>=0 && pos<=2147483647 && step<=2147483647){
-                    var bool ready=false;
-                    var i64 value=registers[acc];
-                    var usize other=0;
-                    var i64 next=0;
-                    if(span<=129){
-                        let Instruction term=plan.code[pc+1];
-                        var i64 addend=registers[base+(term.b as usize)];
-                        if(span==128){addend*=registers[base+(term.a as usize)];}
-                        value+=addend;
-                        other=base+(plan.code[inc-4].a as usize);
-                        let i64 start=registers[other];
-                        ready=addend>=-2147483648 && addend<=2147483647 &&
-                              value>=-2147483648 && value<=2147483647 && start>=0 && start<=2147483647;
-                        if(ready){next=start+p.constants[plan.code[inc-3].a as usize];}
-                    }else if(value<=2147483392){
-                        let i64 offset=if(span==131){0}else{p.constants[plan.code[pc+2].a as usize]};
-                        let usize index=cells::unpack(pos+offset,0)?;
-                        ready=index<input.len;
-                        if(ready){value+=input[index] as i64;}
-                    }
-                    if(ready){
-                        if(credit<steps){
-                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                                *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
-                                return .err(errors::absent(errors::deadline_kind(),0));
-                            }
-                            credit+=16;
-                        };
-                        *remaining-=cost(run);
-                        credit-=steps;
-                        if(span==128){
-                            let Instruction save=plan.code[pc+4];
-                            registers[base+(save.dst as usize)]=registers[base+(save.a as usize)];
-                        }
-                        if(span<=129){registers[other]=next;}
-                        registers[acc]=value;
-                        registers[cursor]=pos+step;
-                        pc=plan.code[inc+4].a as usize;
-                        continue;
-                    }
-                }
-            }else if(span==64){
-                let usize steps=length(run);
-                let usize cmp=pc+steps-2;
-                let i64 start=registers[base+(plan.code[pc].a as usize)];
-                if(*remaining>=cost(run) && start>=0 && start<=2147483647){
-                    var i64 limit=0;
-                    if(steps==3){limit=registers[base+(plan.code[cmp].b as usize)];}
-                    else if(plan.code[cmp-1].op==72){limit=cells::pack(input.len,0)?;}
-                    else{limit=p.constants[plan.code[cmp-1].a as usize];}
-                    if(limit>=0){
-                        if(credit<steps){
-                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                                *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
-                                return .err(errors::absent(errors::deadline_kind(),0));
-                            }
-                            credit+=16;
-                        };
-                        *remaining-=cost(run);
-                        credit-=steps;
-                        let i64 delta=if(steps==6){p.constants[plan.code[pc+1].a as usize]}else{0};
-                        pc=if(start+delta<limit){cmp+2}else{plan.code[cmp+1].b as usize};
-                        continue;
-                    }
-                }
-            }else{
-                let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
-                let bool pair=span>5;
-                let usize steps=if(pair){span}else{span+3};
-                let usize total=steps+read+if(pair){read}else{0};
-                let i64 start=registers[base+(plan.code[pc].a as usize)];
-                if(*remaining>=total && start>=0 && start<=2147483647){
-                    let i64 delta=if(span==2 || span==3 || span==11){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
-                    let usize index=cells::unpack(start+delta,0)?;
-                    let usize last=if(pair){index+1}else{index};
-                    if(last<input.len){
-                        if(credit<steps){
-                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                                // Only completed reads pay metadata and access.
-                                let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
-                                var usize prefix=credit;
-                                if(credit>=first){prefix+=read;}
-                                if(pair && credit>=span-3){prefix+=read;};
-                                *remaining-=prefix;
-                                return .err(errors::absent(errors::deadline_kind(),0));
-                            }
-                            credit+=16;
-                        };
-                        *remaining-=total;
-                        credit-=steps;
-                        var i64 value=input[index] as i64;
-                        if(pair){value+=256*(input[index+1] as i64);}
-                        registers[base+((run>>48)&255)]=value;
-                        pc+=span;
-                        if(!pair){
-                            let u8 op=plan.code[pc+1].op;
-                            let i64 rhs=if(op==46){registers[base+(plan.code[pc+1].b as usize)]}
-                                         else{p.constants[plan.code[pc].a as usize]};
-                            let Instruction jump=plan.code[pc+2];
-                            let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
-                                            else if(op==45){value<rhs}else if(op==46){value<=rhs}else{value>rhs};
-                            pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
-                        }
-                        continue;
-                    }
-                }
-            }
+        var usize run=plan.blocks[pc];
+        if(run>>56!=0){
+            let ResumePoint next=run_fields(plan,p,registers,input,remaining,deadline,base,pc,credit)?;
+            pc=next.pc;
+            credit=next.credit;
+            if(credit==0 || pc>=p.count){continue;}
+            run=plan.blocks[pc];
         }
         let usize full=cost(run);
         var usize take=length(run);
@@ -825,35 +894,11 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             take=credit;
             debit-=cost(plan.blocks[pc+take]);
         }
-        if(*remaining<debit){
-            // Find the funded prefix, stopping at the first shortfall.
-            // The last instruction is already known to be unaffordable
-            // together with its predecessors. Never probe past this poll.
-            if(take>1){
-                let usize cap=take;
-                take=1;
-                debit=full-cost(plan.blocks[pc+1]);
-                while(take+1<cap && debit<=*remaining){
-                    let usize next=full-cost(plan.blocks[pc+take+1]);
-                    if(next>*remaining){break;}
-                    debit=next;
-                    take+=1;
-                }
-            }
-            if(*remaining<debit){
-                let u8 op=plan.code[pc].op;
-                if(*remaining>0){
-                    *remaining-=1;
-                    if(op==78 && frame>=31){return .err(errors::make(12,p.offsets[pc]));}
-                    if((op==8 && *remaining>=meter::input_frame()) ||
-                       (op==78 && *remaining>=meter::input_frame()+meter::result_enter())){
-                        *remaining-=meter::input_frame();
-                    }
-                }
-                return .err(errors::make(8,p.offsets[pc]));
-            }
-        };
-        *remaining-=debit;
+        if(*remaining>=debit){
+            *remaining-=debit;
+        }else{
+            take=fund_prefix(plan,p,frame,pc,take,remaining)?;
+        }
         credit-=take;
         let usize stop=pc+take;
         while(pc<stop){
@@ -871,7 +916,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             if(op==8){
                 let i64 value=registers[base+a];
                 if(frame==1){return .ok(value);}
-                let usize caller=resume[frame];
+                let usize caller=resume[frame] as usize;
                 frame-=1;
                 registers[frame*128+(plan.code[caller].dst as usize)]=value;
                 pc=caller+1;
@@ -882,7 +927,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     return .err(fault(plan,pc,stop,remaining,1,errors::make(12,p.offsets[pc])));
                 }
                 frame+=1;
-                resume[frame]=pc;
+                resume[frame]=inst.tag;
                 let usize target=frame*128+p.register_starts[a];
                 var usize j=1;
                 while(j<p.arities[a]){

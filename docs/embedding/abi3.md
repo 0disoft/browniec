@@ -1,4 +1,4 @@
-# Brownie C 1.38.0 on Linux AMD64
+# Brownie C 1.39.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1880,3 +1880,98 @@ Rust tests passed. The deadline fixture matched 24 additional stop points
 from 1.37.0. Six 2,048-row scenarios matched clock counts and Fuel. Local
 differential runs matched 504 scalar cases, 1,560 packet events and eight
 sets of 3,840 byte events. Windows was not evaluated.
+
+## Compact dispatch in 1.39
+
+The ordinary VM loop debits the current polling window directly when
+funded. Only a short budget enters `fund_prefix`, which finds the funded
+prefix and retains the original failed-call and failed-return charges.
+`run_fields` executes adjacent prepared spans in the same frame, including
+backedges. It returns the first ordinary PC or the exact PC of a failed
+guard, together with the remaining polling credit.
+
+The IR holds at most 256 instructions. During preparation each call
+stores its original PC in its spare instruction tag after a checked
+conversion. The 32-entry return stack therefore occupies 32 bytes
+instead of 256 on AMD64. The guest frame layout and the reserved zero
+bank are unchanged. Calls still consume their original frame, argument
+and return costs. The ABI and 16-instruction poll interval are unchanged.
+
+### Dispatch probe
+
+Use the original local build directory printed by
+`python3 -B tools/build-abi3.py --optimized`. The probe needs its engine
+sources and sibling objects. It runs outside the timed SDK.
+
+```sh
+python3 -B tools/probe-abi3-dispatch.py "$build_dir" --output dispatch.json
+```
+
+The probe copies the staged engine into a temporary workspace and adds
+counters at checked source locations. It compares single and bulk events
+for the six benchmark fixtures. Counts cover one bulk row. Dispatches
+count ordinary interpreter iterations, including interior no-ops.
+Field entries count transfers into the specialized loop. Span attempts
+include failed guards. Shortfalls count prefix searches. The text size
+comes from the original shared library, including the compiler frontend.
+
+### Ubuntu results for 1.39.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`c84bbc6b428379c019971bc15bfbad85f29550ea37dc853e5a4848b860f3c062`.
+The baseline was the 1.38.0 rebuild with the same compiler, SHA-256
+`06cea4365d6347a481f7c78eb5cc756cd9948d6318490173945bbe355b2a4dc0`.
+
+The stack distance between the registry and first compact poll dropped
+from 976 to 800 bytes. The heap probe reported unchanged retained and
+peak memory of 261,568 and 513,224 bytes. GCC inlined the specialized
+loop. The native function containing the compact evaluator grew from
+16,938 to 17,383 bytes. Library text grew by 896 bytes. The source split
+does not establish a smaller instruction cache footprint. Hardware
+performance counters were unavailable on this host.
+
+A candidate skipping leading no-op dispatches through a descriptor bit
+lost 2.2–3.8% throughput on truncated packets and was discarded.
+
+The final build used the 1.35 one-worker protocol on CPU 2. A is the
+1.38 rebuild, B is 1.39. Each order reports the median paired throughput
+change over 20 cycles after two warmups. Host contention varied widely.
+The last two columns repeat the experiment with thread CPU time in place
+of elapsed time. CPU ratios exclude time descheduled and do not measure
+end-to-end latency.
+
+| Workload | ABBA | BAAB | CPU ABBA | CPU BAAB |
+| --- | ---: | ---: | ---: | ---: |
+| Missing checksum, one record | +4.7% | +2.8% | +4.8% | +5.3% |
+| Empty input | +5.2% | +8.4% | +8.1% | +8.5% |
+| Wrong first magic byte | +4.8% | +5.5% | +7.4% | +8.4% |
+| Wrong second magic byte | +4.8% | +6.0% | +4.3% | +6.0% |
+| Invalid version | +2.8% | +6.2% | +3.4% | +5.0% |
+| Invalid count | +4.5% | +8.1% | +6.8% | +8.1% |
+| Constant | +11.5% | +12.0% | +12.9% | +12.6% |
+| Arithmetic | +1.8% | −1.0% | +1.0% | +1.0% |
+| Valid packet, 9 bytes | +7.6% | +1.4% | −3.8% | −0.5% |
+| Valid packet, 261 bytes | +2.4% | +2.2% | +2.1% | +2.3% |
+| Guard and sum, 261 bytes | +8.2% | +8.0% | +8.4% | +8.4% |
+| Ordered keys and sum, 256 bytes | −3.6% | −0.1% | −0.1% | 0.0% |
+
+The arithmetic improvement missed the 2–5% target. The 4–8% short
+rejection target was not consistent across all cases. The probe recorded
+12 ordinary blocks and 29 dispatches for a truncated row, with no field
+entries or shortfalls. A valid 9-byte row executed 23 ordinary blocks
+and 64 dispatches, entering the specialized loop once for five spans.
+
+The ABI 3 verifier, Python type checks, Rust tests and SDK relocation
+passed. Cross-version comparisons covered 504 scalar cases, 1,560
+packet events, eight additional sets of 3,840 byte events and six clock
+and Fuel scenarios. The C fixture includes a late call above PC 127,
+a guard exit in a callee and partial Fuel around a missing read.
+Windows was not evaluated.
+
+A further elapsed-time check in both orders measured +5.2% to +5.6%
+for truncated rows, +9.0% to +9.7% for the first magic byte, +8.5% to
++8.6% for invalid counts and +1.6% to +2.0% for 261-byte packets.
+Arithmetic was +0.7% to +1.0%. Valid 9-byte rows were +0.3% to +1.6%
+and ordered 256-byte rows were −0.7% to 0.0%. Neither of the last two
+workloads shows a reliable gain across runs.

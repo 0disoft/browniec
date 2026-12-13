@@ -530,6 +530,38 @@ int main(void){
     counts[4]=5;
     assert(compare_data(p,BC3_FUEL_MAX,counts,5,1).error==6);
     assert(!api->release(p.id));
+    // Put a real call above PC 127. Each increment emits a load,
+    // literal, addition and store. Check arithmetic after returning.
+    char late_call[1024]="module main;fn i32 field(ref u8[] x){return x[0] as i32;}"
+                         "pub fn i32 evaluate(ref u8[] x){var i32 n=0;";
+    for(unsigned i=0;i<32;i++)strcat(late_call,"n=n+1;");
+    strcat(late_call,"return n+field(ref x)-3;}");
+    p=compile(late_call,BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,13,1,1);
+    assert(!ok.error && ok.value==42);
+    assert(compare(p,ok.fuel_used-1,13,1,1).error==8);
+    assert(compare(p,BC3_FUEL_MAX,13,0,1).error==14);
+    assert(!api->release(p.id));
+    // Consecutive record spans inside a callee must resume the caller
+    // at the correct PC, including a guard exit and a final read fault.
+    p=compile("module main;fn i32 subtotal(ref u8[] x){var usize pos=0;var i32 s=0;"
+              "while(pos<x.len){if(x[pos]>200){return s;}"
+              "s=s+(x[pos+1] as i32);pos=pos+2;}return s;}"
+              "pub fn i32 evaluate(ref u8[] x){return 7+subtotal(ref x);}",BC3_BYTE_COMPACT);
+    uint8_t chained[]={1,10,2,20,3,30,4,40};
+    ok=compare_data(p,BC3_FUEL_MAX,chained,8,1);
+    assert(!ok.error && ok.value==107);
+    bc3_event missing=compare_data(p,BC3_FUEL_MAX,chained,7,1);
+    assert(missing.error==14);
+    for(uint64_t fuel=missing.fuel_used-320;fuel<=missing.fuel_used+17;fuel++){
+        bc3_event row=compare_data(p,fuel,chained,7,1);
+        if(fuel<missing.fuel_used+17)assert(row.error==8);
+        else assert(!memcmp(&row,&missing,sizeof row));
+    }
+    chained[6]=201;
+    ok=compare_data(p,BC3_FUEL_MAX,chained,7,1);
+    assert(!ok.error && ok.value==67);
+    assert(!api->release(p.id));
     // The weighted tail must commit the saved key and both increments.
     // The product and running sum have separate i32 fault locations.
     const char *weighted=
