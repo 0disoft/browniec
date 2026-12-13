@@ -1,4 +1,4 @@
-# Brownie C 1.25.0 on Linux AMD64
+# Brownie C 1.26.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -714,7 +714,7 @@ the team. Failure to allocate either the result window or worker storage
 returns `BC3_LIMIT` before publishing any output.
 
 The calling thread uses the Context's register bank. Additional workers
-receive their own banks. The verifier's call depth bounds register clearing,
+receive their own banks. In the general VM, verified call depth bounds register clearing,
 including reserved frame zero. Unknown depth clears the entire bank.
 Standalone `eval_bytes` still allocates fresh heap scratch on each call.
 The byte program identity, Fuel accounting and chunk publication contract
@@ -1120,3 +1120,45 @@ The separate 15-cycle comparison with 1.19 measured 3.368× on valid
 9-byte packets. The nested read sweep matched 1.24 across 2183814
 events, as did 504 scalar and 1560 byte comparisons. These results
 cover the tested Ubuntu host only.
+
+## Compact register reuse in 1.26
+
+The Linux AMD64 byte transport skips register clearing only for a verified
+compact plan. The verifier intersects defined registers at forward joins
+and checks the invariant on each loop back edge. The entry input is a
+separate slice. The compact interpreter writes scalar call arguments,
+return values and both destinations of fused pairs before their uses.
+New compact instructions must preserve these properties. The general VM
+retains depth-based clearing and reference mode resets all 4096 cells.
+
+This change saves writes. It does not shrink the bank or guarantee erasure
+of prior data. A linker probe counted 4096 bytes cleared per valid packet
+in 1.25 and zero in 1.26. Both versions performed 16 clock reads and 16
+revocation checks inside the VM. The packet heap probe still reported
+263616 retained bytes and a 513224-byte preparation peak.
+
+### Ubuntu results for 1.26.0
+
+Optimized library SHA-256
+`10073ae7ec2ddd067e4aa8e07cdfa81c6ba4b7edcf6d489cde1c34d9c419acbe`.
+The 1.25 protocol was run twice on CPU 2, reversing library load and
+execution order in the second run. Each column gives the median paired
+1.26/1.25 throughput ratio over 20 cycles. Short inputs benefited most.
+The longer valid packets showed small slowdowns.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 1.027× | 0.998× |
+| Valid 37 bytes | 0.976× | 0.997× |
+| Valid 133 bytes | 0.984× | 0.990× |
+| Valid 261 bytes | 0.992× | 0.989× |
+| Truncated | 1.084× | 1.093× |
+| Checksum mismatch | 1.027× | 1.031× |
+| Fuel exhausted | 1.023× | 1.033× |
+| Arithmetic loop | 1.002× | 0.997× |
+
+The direct 9-byte comparison with 1.24 measured 1.089×. The ABI suite
+reran the compact fixtures with alternating nonzero bank patterns and
+checked the reset behavior of each path. Deadline recovery, multi-worker
+records and the 2183814-event nested read sweep passed. All 504 scalar
+and 1560 byte comparisons matched 1.25.

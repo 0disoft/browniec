@@ -353,6 +353,13 @@ def verify(sdk, work):
     subprocess.run([deployment], cwd=ROOT, timeout=20, check=True)
     revoke = work/'revoke'
     objects = [sdk.parent/(name+'.o') for name in ('transport','runtime','registry')]
+    registers = work/'registers'
+    subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
+                    '-I'+str(sdk/'include'), '-I'+str(TOOLS),
+                    ROOT/'tests/embed/abi3_compact.c', ROOT/'tests/embed/abi3_registers.c', *objects,
+                    '-Wl,--wrap=main,--wrap=bc3_eval_bytes,--wrap=memset,--gc-sections',
+                    '-o', registers], check=True)
+    subprocess.run([registers], timeout=15, check=True)
     workspace = work/'workspace'
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_workspace.c', *objects,

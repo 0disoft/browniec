@@ -78,9 +78,14 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     let fast::Plan compact=fast::prepare(body,ref proof.statics,recipes.frame_depth as usize);
     return .ok(Prepared{.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
-// Frame zero is reserved. Unknown or recursive depth needs the full bank.
-pub fn usize register_count(ref Store store){
-    let usize depth=vec::at<Prepared>(ref store.plans,0).recipes.frame_depth as usize;
+// inspect_input_returns proves scalar definitions at joins and backedges.
+// The compact VM reads the entry slice separately, copies scalar arguments
+// before each call and preserves both writes of every fused pair. No cell
+// needs an initial value. Keep the saved VM's depth-based reset otherwise.
+pub fn usize reset_cells(ref Store store){
+    let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);
+    if(plan.compact.ready){return 0;}
+    let usize depth=plan.recipes.frame_depth as usize;
     return if(depth==0 || depth>=31){4096}else{(depth+1)*128};
 }
 pub fn u32 eligible(ref Store store){

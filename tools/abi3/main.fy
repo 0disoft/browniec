@@ -492,7 +492,7 @@ fn i32 main(){
     unsafe{bc3_marker(10)};
     discard binary::scratch_bytes(ref store);
     unsafe{bc3_marker(11)};
-    discard binary::register_count(ref store);
+    discard binary::reset_cells(ref store);
     unsafe{bc3_marker(9)};
     binary::dispose(store);
     return 0;

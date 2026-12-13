@@ -88,9 +88,9 @@ bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fu
     bc3_workspace *w=bc3_current_workspace;
     size_t cells=w->reference?4096:V11(p);
     _Static_assert(sizeof(((state *)0)->f_0)==4096*sizeof(int64_t),"byte register bank");
-    /* The saved interpreter starts at frame 1. V11 includes reserved
-       frame zero and falls back to all frames for unproven call depth. */
-    memset(w->bank,0,cells*sizeof(int64_t));
+    /* V11 returns zero only for verified compact plans. Reference calls
+       always start with a fresh bank, even on a compact-capable program. */
+    if(cells)memset(w->bank,0,cells*sizeof(int64_t));
     w->used=0;
     return convert(V8(p,w->bank,input,n,fuel,deadline,w->reference));
 }
