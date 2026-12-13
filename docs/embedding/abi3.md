@@ -1,4 +1,4 @@
-# Brownie C 1.27.0 on Linux AMD64
+# Brownie C 1.28.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1211,3 +1211,58 @@ edges and in helper arguments, including nonzero register banks. All 504
 scalar comparisons, 1560 byte events and the 2183814-event nested read
 sweep matched 1.26. The extracted SDK accepted the 1.26 packet approvals
 and produced identical batch JSON.
+
+## Counted reductions in 1.28
+
+The compact byte VM recognizes three unit-stride loops with a strict upper
+bound and an i32 accumulator. They add a whole-input byte, add the signed
+loop index, or compute `(acc * factor + index) % modulus` with a constant
+factor and positive constant modulus. The last form checks both intermediate
+i32 results. The byte loop requires a bound within the input and room for
+any byte in the sum. Branching record validation remains on normal dispatch.
+
+During preparation, `byte_fast.reduction` matches operand flow and
+`shorten` checks temporary use counts and jump targets. The forwarded
+header load carries a private marker, with no new plan allocation or
+change to the bytecode, ABI, approval digest or Fuel schedule. The first
+iteration uses ordinary dispatch. A paired store and backward jump can
+then enter `reduce`. Each iteration requires its entire Fuel debit.
+A guard failure resumes at the original header. A stop inside the
+iteration charges the exact prefix up to the 16-instruction boundary.
+
+### Ubuntu results for 1.28.0
+
+Built with `python3 -B tools/build-abi3.py --optimized` on Linux AMD64
+using Fairy C 1.19.2. Library SHA-256
+`a684e41aaf93edec7f6f68c7c1ea41f86c922c5fa47745a4da378cc206414084`.
+The extracted SDK passed doctor, reused the 1.27 packet approvals and
+produced identical batch JSON. The heap probe retained 263616 bytes
+and peaked at 513224 bytes in both versions.
+
+Median paired throughput relative to 1.27 on CPU 2 with one worker,
+20 cycles in each order, comparing full events. Batches held 2048 rows
+or 512 for the two largest packets. Both arithmetic cases start at the
+first byte and use indices 0 through 31.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 1.215× | 1.214× |
+| Valid 37 bytes | 1.407× | 1.408× |
+| Valid 133 bytes | 1.466× | 1.467× |
+| Valid 261 bytes | 1.478× | 1.480× |
+| Truncated | 1.007× | 0.994× |
+| Checksum mismatch | 1.297× | 1.276× |
+| Fuel exhausted | 1.229× | 1.247× |
+| Add index | 2.041× | 2.042× |
+| Multiply by 3, add index, mod 251 | 2.113× | 2.098× |
+
+Truncated rows exit before the checksum and showed no consistent gain.
+Direct comparisons with 1.24 measured 1.348×, 1.540× and 1.617× for
+9, 37 and 261 bytes respectively. These are prepared bulk measurements
+on this host and exclude compilation and plan creation.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed, including the 19
+deterministic deadline charges recorded with 1.27, short Fuel sweeps
+and checked arithmetic traps. The 504 scalar comparisons, 1560 byte
+events and 2183814-event nested read sweep matched 1.27. No worker
+protocol or other platform was changed or qualified.

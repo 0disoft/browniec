@@ -56,6 +56,31 @@ static void byte_poll_interval(void){
     assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && !e.error && e.value==42);
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
+    const char counted[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
+                         "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}";
+    uint8_t data[32];
+    memset(data,3,sizeof data);
+    assert(!typed->compile_bytes((const uint8_t *)counted,strlen(counted),sizeof data,&p,&e));
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    // 1.27 charges for 16-instruction polls moving through the 15-PC
+    // loop, including the length and index metadata debits.
+    const uint64_t charged[]={
+        180257,180706,181011,181316,181621,181926,182231,182680,182985,183290,
+        183595,183900,184350,184655,184960,185265,185570,185875,186180
+    };
+    for(unsigned stop=2;stop<2+sizeof charged/sizeof charged[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        assert(e.fuel_used==charged[stop-2]);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
+    assert(!api->release(plan) && !api->release(ctx));
 }
 
 int main(void){

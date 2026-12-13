@@ -28,12 +28,15 @@ static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t lengt
                        .output_bytes=sizeof(bc3_event),.workers=1,.chunk_rows=1};
     bc3_event single,automatic,reference;
     bc3_progress progress;
+    uint8_t data[8];
+    assert(length<=sizeof data);
+    memset(data,byte,sizeof data);
     uint32_t ends[]={0,length};
-    assert(!typed->eval_bytes(ctx,plan,&byte,length,&single));
-    assert(!batch->bulk_bytes(ctx,plan,&byte,length,ends,1,&limits,&automatic,1,&progress));
+    assert(!typed->eval_bytes(ctx,plan,data,length,&single));
+    assert(!batch->bulk_bytes(ctx,plan,data,length,ends,1,&limits,&automatic,1,&progress));
     assert(progress.completed==1 && progress.fast==(uint32_t)fast && progress.fuel_used==single.fuel_used);
     limits.flags=BC3_REFERENCE;
-    assert(!batch->bulk_bytes(ctx,plan,&byte,length,ends,1,&limits,&reference,1,&progress));
+    assert(!batch->bulk_bytes(ctx,plan,data,length,ends,1,&limits,&reference,1,&progress));
     assert(!progress.fast && progress.completed==1 && progress.fuel_used==reference.fuel_used);
     assert(!memcmp(&single,&automatic,sizeof single) && !memcmp(&single,&reference,sizeof single));
     assert(!api->release(plan));
@@ -197,6 +200,53 @@ int main(void){
     ok=compare(p,BC3_FUEL_MAX,3,1,1);
     assert(!ok.error && ok.value==54);
     assert(compare(p,ok.fuel_used-1,3,1,1).error==8);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let i32 n=x[0] as i32;var i32 s=0;"
+              "for(var i32 i=0;i<n;i=i+1){s=s+i;}return s;}",BC3_BYTE_COMPACT);
+    for(unsigned n=0;n<=32;n++){
+        ok=compare(p,BC3_FUEL_MAX,(uint8_t)n,1,1);
+        assert(!ok.error && ok.value==n*(n-1)/2);
+    }
+    for(uint64_t n=1;n<=256;n++){
+        assert(compare(p,ok.fuel_used-2048-196608-n,32,1,1).error==8);
+    }
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=2147483645;"
+              "for(var i32 i=0;i<4;i=i+1){s=s+i;}return s;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,0,1).error==6);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"
+              "for(var i32 i=0;i<32;i=i+1){s=(s*3+i)%251;}return s;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,117,1,1);
+    int expected=117;
+    for(int i=0;i<32;i++)expected=(expected*3+i)%251;
+    assert(!ok.error && ok.value==expected);
+    for(uint64_t n=1;n<=512;n++){
+        assert(compare(p,ok.fuel_used-2048-196608-n,117,1,1).error==8);
+    }
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=100000;"
+              "for(var i32 i=0;i<4;i=i+1){s=(s*1000+i)%2147483647;}return s;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,0,1).error==6);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
+              "for(var usize i=0;i<2;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,7,1,1).error==14);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
+              "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,255,8,1);
+    assert(!ok.error && ok.value==2040);
+    for(uint64_t n=1;n<=2048;n++){
+        assert(compare(p,ok.fuel_used-2048-196608-n,255,8,1).error==8);
+    }
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=2147483137;"
+              "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,255,2,1);
+    assert(!ok.error && ok.value==2147483647);
+    assert(compare(p,BC3_FUEL_MAX,255,3,1).error==6);
     assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;

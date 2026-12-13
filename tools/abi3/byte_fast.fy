@@ -27,6 +27,57 @@ fn usize charge(u8 op,usize arity){
     return 1;
 }
 
+// A forwarded header load can also identify a counted reduction. Match
+// the original operands before forwarding. No intermediate may escape.
+fn u8 reduction(ref ir::Program p,ref Plan plan,usize h,usize end){
+    if(end<h+12 || end>h+17 || plan.code[h].op!=17 || plan.code[h].dst!=128){return 0;}
+    let u8 index=plan.code[h].a;
+    let usize body=h+(plan.code[h].run as usize);
+    if((body!=h+3 && body!=h+4) || body+9>end){return 0;}
+    let usize cmp=body-2;
+    let Instruction test=plan.code[cmp];
+    if(p.code[cmp*8+2]!=p.code[h*8+1] || plan.code[cmp+1].op!=20 ||
+       plan.code[cmp+1].a!=test.dst || plan.code[cmp+1].b as usize!=end){return 0;}
+    if(body==h+4){
+        let Instruction bound=plan.code[h+1];
+        if((bound.op!=1 && bound.op!=72) || bound.dst!=test.b){return 0;}
+    }else if(p.slots[test.b as usize]){return 0;}
+    let usize inc=end-5;
+    let Instruction one=plan.code[inc+1];
+    let Instruction add=plan.code[inc+2];
+    let Instruction store=plan.code[inc+3];
+    if(plan.code[inc].op!=17 || plan.code[inc].a!=index || one.op!=1 ||
+       p.constants[one.a as usize]!=1 || p.code[(inc+2)*8+2]!=p.code[inc*8+1] ||
+       add.b!=one.dst || store.op!=18 || store.dst!=index || store.a!=add.dst){return 0;}
+    let Instruction acc=plan.code[body];
+    let Instruction save=plan.code[inc-1];
+    if(acc.op!=17 || acc.a==index || save.op!=18 || save.dst!=acc.a ||
+       save.a!=plan.code[inc-2].dst || p.types[acc.a as usize]!=1){return 0;}
+    let usize term=body+1;
+    let Instruction sum=plan.code[inc-2];
+    if(inc==body+6 && test.op==45 && add.op==34 && add.tag==12){
+        let Instruction read=plan.code[term+1];
+        let Instruction widen=plan.code[term+2];
+        if(plan.code[term].op==17 && plan.code[term].a==index &&
+           read.op==71 && p.code[(term+1)*8+3]==p.code[term*8+1] &&
+           widen.op==26 && widen.a==read.dst && sum.op==2 &&
+           p.code[(inc-2)*8+2]==p.code[body*8+1] && sum.b==widen.dst){return 129;}
+    }
+    if(test.op!=13 || add.op!=2 || add.tag!=1){return 0;}
+    if(inc==body+4 && plan.code[term].op==17 && plan.code[term].a==index &&
+       sum.op==2 && p.code[(inc-2)*8+2]==p.code[body*8+1] &&
+       p.code[(inc-2)*8+3]==p.code[term*8+1]){return 130;}
+    // (acc * factor + index) % modulus, with checked i32 intermediates.
+    if(inc==body+8 && plan.code[term].op==1 && plan.code[body+2].op==4 &&
+       p.code[(body+2)*8+2]==p.code[body*8+1] && plan.code[body+2].b==plan.code[term].dst &&
+       plan.code[body+3].op==17 && plan.code[body+3].a==index &&
+       plan.code[body+4].op==2 && plan.code[body+4].a==plan.code[body+2].dst &&
+       p.code[(body+4)*8+3]==p.code[(body+3)*8+1] && plan.code[body+5].op==1 &&
+       sum.op==6 && sum.a==plan.code[body+4].dst && sum.b==plan.code[body+5].dst &&
+       p.constants[plan.code[body+5].a as usize]>0){return 131;}
+    return 0;
+}
+
 // Verified temporaries have one defining PC. Count all readers, including
 // calls and both sides of branches, before reducing their live ranges.
 // The arrays are preparation scratch only. A jump into a pair or between
@@ -84,6 +135,18 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
                 }
                 if(next==18){break;}
                 i+=1;
+            }
+        }else if(op==22){
+            let usize h=inst.a as usize;
+            let u8 kind=reduction(p,plan,h,pc+1);
+            if(kind!=0){
+                var usize j=h;
+                while(j<pc){
+                    let u8 raw=p.code[j*8];
+                    if((j!=h && target[j]) || (raw!=18 && raw!=20 && uses[p.code[j*8+1] as usize]!=1)){break;}
+                    j+=1;
+                }
+                if(j==pc && !target[pc]){plan.code[h].dst=kind;}
             }
         }
         pc+=1;
@@ -193,6 +256,61 @@ fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining
     return error;
 }
 
+fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize pc,usize available){
+    var usize credit=available;
+    let u8 kind=plan.code[pc].dst;
+    let usize body=pc+(plan.code[pc].run as usize);
+    let usize steps=body-pc+(plan.code[body].run as usize);
+    let usize cost=plan.suffix[pc]+plan.suffix[body];
+    let usize counter=base+(plan.code[pc].a as usize);
+    let usize acc=base+(plan.code[body].a as usize);
+    var i64 limit=0;
+    if(body==pc+3){limit=registers[base+(plan.code[body-2].b as usize)];}
+    else if(plan.code[pc+1].op==72){limit=cells::pack(input.len,0)?;}
+    else{limit=p.constants[plan.code[pc+1].a as usize];}
+    // Enter only on a paired store/backedge. Other transfers,
+    // including an unfused backedge, use ordinary dispatch.
+    while(*remaining>=cost){
+        let i64 index=registers[counter];
+        if(index<0 || index>=limit){break;}
+        let i64 value=registers[acc];
+        var i64 next=0;
+        var bool safe=true;
+        if(kind==129){
+            safe=limit<=cells::pack(input.len,0)? && value<=2147483392;
+        }else if(kind==131){
+            let i64 product=value*p.constants[plan.code[body+1].a as usize];
+            next=product+index;
+            safe=product>= -2147483648 && product<=2147483647 && next<=2147483647;
+        }else{next=value+index;safe=next<=2147483647;}
+        if(!safe){break;}
+        if(credit==0){
+            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit=16;
+        }
+        // A 12..17 instruction iteration crosses at most one
+        // interior poll. Only the prefix is visible on stop.
+        if(credit<steps){
+            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                let usize rest=if(pc+credit<body){plan.suffix[body]}else{0};
+                *remaining-=cost-plan.suffix[pc+credit]-rest;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit+=16;
+        };
+        *remaining-=cost;
+        credit-=steps;
+        if(kind==129){next=value+(input[cells::unpack(index,0)?] as i64);}
+        else if(kind==131){next=next%p.constants[plan.code[body+5].a as usize];}
+        registers[acc]=next;
+        registers[counter]=index+1;
+    }
+    return .ok(credit);
+}
+
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
@@ -296,12 +414,15 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     pc+=1;
                 }else{registers[base+dst]=literal;}
             }else if(op==17 || op==18 || op==26){
-                // 128 marks a forwarded load, outside the 128-cell frame.
-                if(dst!=128){registers[base+dst]=registers[base+a];}
+                // 128..131 mark a forwarded load, outside the 128-cell frame.
+                if(dst<128){registers[base+dst]=registers[base+a];}
                 // Only consume a pair inside the already funded poll window.
                 if(inst.tag!=0 && pc+1<stop){
                     if(op==18){
                         pc=b;
+                        if(plan.code[pc].dst>128){
+                            credit=reduce(plan,p,registers,input,remaining,deadline,base,pc,credit)?;
+                        }
                         break;
                     }
                     registers[base+(inst.tag as usize)-1]=p.constants[b];
