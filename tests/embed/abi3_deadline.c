@@ -115,6 +115,29 @@ static void byte_poll_interval(void){
     puts("PASS compact serial windows, per-row expiry, staged timeout and TLS restoration");
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
+    const char header[]="module main;pub fn i32 evaluate(ref u8[] x){"
+                        "if(x[0]!=70 || x[1]!=66 || x[2]!=1){return 1;}"
+                        "let usize n=x[3] as usize;"
+                        "if(n>2 || x.len!=4+2*n){return 2;}"
+                        "if(x[4]==5 && x[5]==8){return 42;}return 3;}";
+    const uint8_t packet[]={70,66,1,1,5,8};
+    assert(!typed->compile_bytes((const uint8_t *)header,strlen(header),8,&p,&e));
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    // 1.32 entry, interior polls and final exit on the valid header.
+    const uint64_t header_fuel[]={180231,180681,181131,181437,380227};
+    for(unsigned stop=2;stop<2+sizeof header_fuel/sizeof header_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,packet,sizeof packet,&e));
+        assert(e.fuel_used==header_fuel[stop-2]);
+        assert(e.error==30 && !e.value && reads==stop);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,packet,sizeof packet,&e) && !e.error && e.value==42);
+    assert(!api->release(plan) && !api->release(ctx));
     const char counted[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                          "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}";
     uint8_t data[32];

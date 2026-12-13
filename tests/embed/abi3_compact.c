@@ -322,6 +322,50 @@ int main(void){
     ok=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
     assert(!ok.error && ok.value==7);
     assert(!api->release(p.id));
+    // Validate the join slots for both short-circuit directions. A skipped
+    // read must never trap, while the same read on a taken path must trap.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "if(x[0]!=70 || x[1]!=66 || x[2]!=1){return 1;}"
+              "let usize count=x[3] as usize;"
+              "if(count>2 || x.len!=4+2*count){return 2;}"
+              "if(x[4]==5 && x[5]==8){return 42;}return 3;}",BC3_BYTE_COMPACT);
+    uint8_t packet[]={70,66,1,1,5,8,0,0};
+    for(unsigned i=0;i<3;i++){
+        packet[i]^=1;
+        ok=compare_data(p,BC3_FUEL_MAX,packet,i+1,1);
+        assert(!ok.error && ok.value==1);
+        packet[i]^=1;
+        assert(compare_data(p,BC3_FUEL_MAX,packet,i+1,1).error==14);
+    }
+    ok=compare_data(p,BC3_FUEL_MAX,packet,6,1);
+    assert(!ok.error && ok.value==42);
+    for(uint64_t n=1;n<=1152;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,packet,6,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,packet,5,1).value==2);
+    packet[3]=3;
+    assert(compare_data(p,BC3_FUEL_MAX,packet,4,1).value==2);
+    packet[3]=2;
+    assert(compare_data(p,BC3_FUEL_MAX,packet,8,1).value==42);
+    packet[4]=4;
+    assert(compare_data(p,BC3_FUEL_MAX,packet,8,1).value==3);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "if(x[0]==5 && x[1]==8){return 42;}return 3;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,4,1,1).value==3);
+    assert(compare(p,BC3_FUEL_MAX,5,1,1).error==14);
+    assert(!api->release(p.id));
+    // A shared byte and a shared comparison remain live after the branch.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let u8 b=x[0];let bool hit=b==7;"
+              "if(hit && x[1]==8){return 42;}if(hit){return b as i32;}return 0;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,7,2,1).value==7);
+    assert(compare(p,BC3_FUEL_MAX,6,1,1).value==0);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let usize n=9223372036854775807+x.len;"
+              "if(x.len==5+2*n){return 1;}return 0;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).error==6);
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));

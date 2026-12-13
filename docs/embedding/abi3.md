@@ -1,4 +1,4 @@
-# Brownie C 1.32.0 on Linux AMD64
+# Brownie C 1.33.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1501,3 +1501,61 @@ admission boundary sweep and a clock failure at an interior poll.
 The 504 scalar comparisons, 1560 byte events and 2183814-event nested
 read sweep matched 1.31. The extracted SDK reproduced its deployment
 and batch JSON. No other platform was qualified.
+
+## Byte predicates in 1.33
+
+The compact plan matches constant-index byte reads followed by equality
+or inequality against a literal, unsigned strict comparisons with a
+nonnegative literal, and equality or inequality against a usize expression
+of the form `base + scale * count`. The latter uses direct arithmetic only
+when all three operands are in 0..2147483647. Other values retain the
+original checked operations and overflow locations.
+
+The planner excludes interior jump targets and checks all uses of each
+temporary it removes. When a comparison feeds both a short-circuit slot
+and its branch, the VM writes the slot and branches on the same value.
+A split poll or short Fuel budget preserves the intermediate values needed
+by later instructions. A failed byte read reports its original offset.
+No instruction crosses the funded window and no skipped input is read.
+
+### Ubuntu results for 1.33.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`af9e5dee63eb813dc0f167a19a3b10a20eecbc0e26a8600d50ba95bbd1ee4c2e`.
+
+Median paired throughput relative to 1.32 on CPU 2, one worker, 20 cycles
+per order, following the 1.31 batch sizes. Each malformed header case
+sets one byte of a valid nine-byte packet to 255. All event bytes were
+compared outside the timed region. Preparation is excluded.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 1.057× | 1.046× |
+| Valid 37 bytes | 1.013× | 1.011× |
+| Valid 133 bytes | 0.999× | 1.003× |
+| Valid 261 bytes | 1.000× | 1.008× |
+| Truncated | 1.151× | 1.142× |
+| Invalid first magic byte | 1.050× | 1.048× |
+| Invalid second magic byte | 1.076× | 1.083× |
+| Invalid version | 1.081× | 1.098× |
+| Invalid record count | 1.102× | 1.107× |
+| Checksum mismatch | 1.064× | 1.056× |
+| Fuel exhausted | 1.051× | 1.036× |
+| Modular arithmetic | 0.988× | 0.993× |
+| Empty packet | 1.030× | 1.011× |
+| Constant return | 1.006× | 0.996× |
+
+Header rejection saw the largest gains. Long packets stayed close to
+parity and the modular loop slowed slightly in both orders. Retained and
+peak heap measurements stayed at 261568 and 513224 bytes.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed, including short-circuit
+reads, shared values, overflow, short budgets and five deterministic
+deadline charges recorded with 1.32. Six bundled cases matched clock
+counts and Fuel. An additional comparison varied the number of leading
+additions from zero to fifteen across 16 budgets and 15 inputs, matching
+3840 events and 16 digests. The 504 scalar comparisons, 1560 byte events
+and 2183814-event nested read sweep also matched 1.32. The extracted SDK
+reproduced the previous deployment and batch JSON. No other platform
+was qualified.
