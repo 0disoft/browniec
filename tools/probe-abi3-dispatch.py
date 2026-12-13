@@ -16,6 +16,9 @@ HOOKS = {
     'dispatches': 'while(pc<stop){',
     'field_entries': 'if(run>>56!=0){',
     'span_attempts': 'if(span==0){break;}',
+    'direct_headers': 'if(span<64 || span>=128){continue;}',
+    'guard_entries': 'if(run>>55==1){',
+    'guard_attempts': 'if(run>>55!=1){break;}',
     'shortfalls': 'let usize full=cost(plan.blocks[pc]);',
 }
 

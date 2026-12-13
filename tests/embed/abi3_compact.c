@@ -322,6 +322,35 @@ int main(void){
     ok=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
     assert(!ok.error && ok.value==7);
     assert(!api->release(p.id));
+    // Consecutive length guards retain the length for a later affine
+    // test. Short-circuit on each key before reading a missing byte.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){let usize len=x.len;"
+              "if(len>7){return -7;}if(len<2){return -2;}"
+              "if(x[1]!=91 || x[2]!=33 || x[3]!=254){return -3;}"
+              "let usize n=x[0] as usize;if(n>1 || len!=4+3*n){return -4;}"
+              "if(n==0){return 17;}return 18;}",BC3_BYTE_COMPACT);
+    uint8_t frame_data[]={1,91,33,254,0,0,0,0};
+    const int expected_lengths[]={-2,-2,0,0,-4,-4,-4,18,-7};
+    for(unsigned n=0;n<=8;n++){
+        ok=compare_data(p,BC3_FUEL_MAX,frame_data,n,1);
+        if(n==2 || n==3)assert(ok.error==14);
+        else assert(!ok.error && ok.value==expected_lengths[n]);
+    }
+    for(unsigned i=1;i<=3;i++){
+        frame_data[i]^=1;
+        ok=compare_data(p,BC3_FUEL_MAX,frame_data,i+1,1);
+        assert(!ok.error && ok.value==-3);
+        for(uint64_t n=1;n<=480;n++)
+            assert(compare_data(p,ok.fuel_used-2048-196608-n,frame_data,i+1,1).error==8);
+        frame_data[i]^=1;
+    }
+    frame_data[0]=0;
+    ok=compare_data(p,BC3_FUEL_MAX,frame_data,4,1);
+    assert(!ok.error && ok.value==17);
+    frame_data[0]=255;
+    ok=compare_data(p,BC3_FUEL_MAX,frame_data,7,1);
+    assert(!ok.error && ok.value==-4);
+    assert(!api->release(p.id));
     // Validate the join slots for both short-circuit directions. A skipped
     // read must never trap, while the same read on a taken path must trap.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){"

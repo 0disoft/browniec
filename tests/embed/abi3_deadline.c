@@ -166,6 +166,37 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,packet,sizeof packet,&e) && !e.error && e.value==42);
     assert(!api->release(plan) && !api->release(ctx));
+    // v1.39 charges through a length range, chained byte comparisons
+    // and a bounded size expression. Include both short-circuit exits.
+    const char bounds[]="module main;pub fn i32 evaluate(ref u8[] x){let usize len=x.len;"
+                        "if(len>7){return -7;}if(len<2){return -2;}"
+                        "if(x[1]!=91 || x[2]!=33 || x[3]!=254){return -3;}"
+                        "let usize n=x[0] as usize;if(n>1 || len!=4+3*n){return -4;}"
+                        "if(n==0){return 17;}return 18;}";
+    const uint8_t frames[][7]={{1,91,33,254},{1,91,0},{255,91,33,254}};
+    assert(!typed->compile_bytes((const uint8_t *)bounds,strlen(bounds),7,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint64_t guard_cost[][5]={
+        {180232,180826,181132,181148,379934},
+        {180232,180826,379622},
+        {180232,180826,181132,379926}
+    };
+    const int answers[]={18,-3,-4};
+    for(unsigned i=0;i<3;i++){
+        for(unsigned j=0;j<5 && guard_cost[i][j];j++){
+            reads=0;
+            expire_at=j+2;
+            assert(!typed->eval_bytes(ctx,plan,frames[i],7,&e));
+            assert(e.error==30 && !e.value && reads==j+2);
+            assert(e.fuel_used==guard_cost[i][j]);
+        }
+        expire_at=0;
+        assert(!typed->eval_bytes(ctx,plan,frames[i],7,&e));
+        assert(!e.error && e.value==answers[i]);
+    }
+    assert(!api->release(plan) && !api->release(ctx));
     const char counted[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                          "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}";
     uint8_t data[32];

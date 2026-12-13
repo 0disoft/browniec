@@ -1,4 +1,4 @@
-# Brownie C 1.39.0 on Linux AMD64
+# Brownie C 1.40.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1975,3 +1975,86 @@ for truncated rows, +9.0% to +9.7% for the first magic byte, +8.5% to
 Arithmetic was +0.7% to +1.0%. Valid 9-byte rows were +0.3% to +1.6%
 and ordered 256-byte rows were −0.7% to 0.0%. Neither of the last two
 workloads shows a reliable gain across runs.
+
+## Prepared guards in 1.40
+
+The compact planner recognizes complete blocks ending in a conditional
+jump. Supported shapes include a length comparison with a nonnegative
+constant, a constant-index byte compared with a literal, a widened count
+compared with a limit and a size compared with a constant plus a scaled
+count. The existing checked range for the size calculation applies.
+The planner checks the original operands and reader counts before
+eliding intermediate writes. It keeps the length and widened count
+available for subsequent blocks.
+
+The guard loop follows the original successors and preserves the boolean
+slots used by short-circuit joins. Each block checks its own funding and
+bounds. A mismatch can therefore return before a subsequent missing byte
+is accessed. A missing byte, an unsupported arithmetic range or a partial
+budget resumes ordinary evaluation at that block. The original suffix
+costs determine the exact debit on cancellation. Neither the ABI nor the
+16-instruction polling interval changes.
+
+Guard descriptors reuse the high word of an ordinary block. Bit 55
+identifies a guard when the top byte is zero. The record loop still uses
+the top byte alone. The dispatch probe separately counts guard entries
+and attempted guard blocks.
+
+Counted loop descriptors now retain the cursor slot, bound source and
+exit PC. Register bounds, literal bounds, input lengths and displaced
+length tests have separate tags. The matching loop tail also stores the
+cursor, accumulator and backedge location in the existing block
+descriptor. The plan size is unchanged.
+After a successful tail, the record loop can enter the prepared header
+directly, preserving the separate header debit and poll. The probe
+counts these entries in `direct_headers` separately from `span_attempts`.
+
+### Ubuntu results for 1.40.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`b4f371a54df577721c9075824b63eedfa284c7cc0867aa1ec3948df6d0c3b918`.
+
+The 1.35 one-worker protocol compared A (1.39.0) and B (1.40.0) on
+CPU 2 with 20 paired cycles per order after two warmups. These are
+median paired elapsed-time throughput changes. Complete output events
+were compared outside timed calls.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Empty input | +4.3% | +4.4% |
+| Missing checksum, one record | +10.0% | +10.1% |
+| Wrong first magic byte | +3.3% | +2.7% |
+| Wrong second magic byte | +6.0% | +5.0% |
+| Invalid version | +6.9% | +7.1% |
+| Invalid count | +5.7% | +6.5% |
+| Wrong checksum, one record | +6.7% | +7.4% |
+| Valid packet, 9 bytes | +6.2% | +4.4% |
+| Valid packet, 37 bytes | +1.0% | +0.4% |
+| Valid packet, 133 bytes | 0.0% | −0.3% |
+| Valid packet, 261 bytes | −0.8% | −0.5% |
+| Guard and sum, 261 bytes | +0.5% | +0.8% |
+| Ordered keys and sum, 256 bytes | −5.0% | −5.0% |
+| LE16 sum, stride 2 | −2.2% | −1.5% |
+| LE16 sum, stride 4 | −2.8% | −2.1% |
+| LE16 sum, stride 8 | −3.3% | −1.8% |
+
+The truncated case reached the lower end of its 10–18% target. The
+magic and count checks fell short of their targets. Large valid packets
+showed little change. Ordered keys and standalone word sums lost
+throughput in both orders. Host load varied during the separate thread
+CPU measurements. The heap probe remained at 261,568 retained and
+513,224 peak bytes. Stack distance between the registry and first
+compact poll increased from 800 to 832 bytes.
+
+The ABI 3 verifier, type checks, Rust suite and relocated SDK passed.
+The deadline fixture compared 12 additional stops with 1.39.0. Six clock
+and Fuel scenarios matched. Cross-version checks covered 504 scalar
+cases, 1,560 packet events and nine sets of 3,840 byte events including
+both short-circuit directions. Windows was not evaluated.
+
+
+The separate dispatch probe counted 8 ordinary dispatches for a
+truncated row, down from 29 in 1.39.0. A valid 9-byte row went from
+64 to 43. Each used one guard entry and seven guard block attempts.
+These counts exclude the work performed inside the guards.
