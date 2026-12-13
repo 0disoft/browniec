@@ -156,6 +156,24 @@ int main(void){
     ok=compare(p,BC3_FUEL_MAX,42,1,1);
     assert(!ok.error && ok.value==42);
     assert(!api->release(p.id));
+    // A short run may fund several reads and still fall short of the
+    // return. An earlier failed read takes precedence over that shortfall.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "return (x[0] as i32)+(x[1] as i32)+(x[2] as i32)+(x[3] as i32);}",
+              BC3_BYTE_COMPACT);
+    for(uint32_t n=0;n<4;n++){
+        bc3_event fault=compare(p,BC3_FUEL_MAX,7,n,1);
+        assert(fault.error==14);
+        for(uint64_t budget=fault.fuel_used-4;budget<=fault.fuel_used+320;budget++){
+            bc3_event row=compare(p,budget,7,n,1);
+            // The read needs 17 more Fuel for admission than a bounds fault consumes.
+            if(budget<fault.fuel_used+17)assert(row.error==8);
+            else assert(!memcmp(&fault,&row,sizeof row));
+        }
+    }
+    ok=compare(p,BC3_FUEL_MAX,7,4,1);
+    assert(!ok.error && ok.value==28);
+    assert(!api->release(p.id));
     // Cross polling boundaries with a fault followed by additional work.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
               "let i32 k=x[0] as i32;let i32 y=k+1+2+3+4+5+6+7+8+9;"

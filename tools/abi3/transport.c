@@ -1,4 +1,5 @@
 #include "cell_codec.h"
+static uint32_t bc3_vm_stopped(uintptr_t deadline);
 #define main bc3_unused_driver
 #include "generated.c"
 #undef main
@@ -8,7 +9,7 @@
 
 /* Byte evaluations have a nonzero absolute deadline and a pinned plan.
    The compiler's thread-local stop probe is only for compilation. */
-uint32_t bc3_vm_stopped(uintptr_t deadline){
+static uint32_t bc3_vm_stopped(uintptr_t deadline){
     return bc3_revoked() || bc_runtime_engine_monotonic_ticks()>=deadline;
 }
 

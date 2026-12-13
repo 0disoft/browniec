@@ -12,8 +12,13 @@ import shifts as shifts;
 
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
-pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 run; u8 tag; }
-pub struct Plan { bool ready; Instruction[256] code; usize[256] suffix; }
+pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
+pub struct Plan { bool ready; Instruction[256] code; usize[256] runs; }
+
+// Each run ends at a transfer or after at most 16 instructions. Keep
+// the length and full debit in one word, separate from operand decoding.
+fn usize length(usize run){return run&31;}
+fn usize cost(usize run){return run>>5;}
 
 // Total debit on success, including the dispatch unit. A transfer is
 // always last in its run. No callee or branch target is charged here.
@@ -32,7 +37,7 @@ fn usize charge(u8 op,usize arity){
 fn u8 reduction(ref ir::Program p,ref Plan plan,usize h,usize end){
     if(end<h+12 || end>h+17 || plan.code[h].op!=17 || plan.code[h].dst!=128){return 0;}
     let u8 index=plan.code[h].a;
-    let usize body=h+(plan.code[h].run as usize);
+    let usize body=h+length(plan.runs[h]);
     if((body!=h+3 && body!=h+4) || body+9>end){return 0;}
     let usize cmp=body-2;
     let Instruction test=plan.code[cmp];
@@ -118,7 +123,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
             // Forward the source slot through a straight-line region with
             // no intervening stores. Keep the load PC for Fuel and polls.
             var usize i=pc+1;
-            while(i<pc+(inst.run as usize) && !target[i]){
+            while(i<pc+length(plan.runs[pc]) && !target[i]){
                 let u8 next=p.code[i*8];
                 if(next==78){break;}
                 if(((next>=2 && next<=8) || (next>=10 && next<=16) || next==18 ||
@@ -136,7 +141,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
                 if(next==18){break;}
                 i+=1;
             }
-        }else if(inst.op==34 && inst.tag==12 && inst.run>=2 && uses[dst]==1 &&
+        }else if(inst.op==34 && inst.tag==12 && length(plan.runs[pc])>=2 && uses[dst]==1 &&
                  !target[pc+1] && plan.code[pc+1].op==71 && plan.code[pc+1].b==inst.dst){
             // Private tag 13 on usize addition marks a single indexed read.
             // Keep both PCs available if a poll or short debit splits them.
@@ -162,8 +167,8 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
 // Every function takes the original input in position zero. No other
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
-    let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.run=0,.tag=0};
-    var Plan plan=Plan{.ready=false,.code=[blank;256],.suffix=[0;256]};
+    let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
+    var Plan plan=Plan{.ready=false,.code=[blank;256],.runs=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -182,7 +187,7 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
         // Decode backwards. Each PC carries its straight-line run length,
         // capped at the VM polling quantum and ending at control transfers.
         var usize pc=p.ends[f];
-        var u8 run=0;
+        var usize run=0;
         while(pc>p.starts[f]){
             pc-=1;
             let usize at=pc*8;
@@ -207,9 +212,11 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
             }else if(!((op>=1 && op<=22 && op!=9) || (op>=26 && op<=32))){return plan;}
             if(op==8 || op==78 || (op>=19 && op<=22) || run==16){run=0;}
             let usize arity=if(op==78){p.arities[a as usize]}else{0};
-            let usize rest=if(run==0){0}else{plan.suffix[pc+1]};
-            plan.suffix[pc]=charge(op,arity)+rest;
+            let usize rest=if(run==0){0}else{cost(plan.runs[pc+1])};
+            let usize debit=charge(op,arity)+rest;
+            if(debit>(18446744073709551615>>5)){return plan;}
             run+=1;
+            plan.runs[pc]=(debit<<5)|run;
             // Only the internal plan uses op+32 for unsigned arithmetic
             // and ordering. Comparisons have a bool destination, so their
             // signedness comes from the left operand. All other opcodes
@@ -243,7 +250,7 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
                     tag=next.op;
                 }
             }
-            plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=operand,.run=run,.tag=tag};
+            plan.code[pc]=Instruction{.op=operation,.dst=dst,.a=a,.b=operand,.tag=tag};
         }
         f+=1;
     }
@@ -256,8 +263,8 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
 // A polling boundary or a short budget can end it before the run ends.
 fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining,
                        usize consumed,errors::Error error){
-    let usize tail=if(stop-pc<plan.code[pc].run as usize){plan.suffix[stop]}else{0};
-    *remaining+=plan.suffix[pc]-tail-consumed;
+    let usize tail=if(stop-pc<length(plan.runs[pc])){cost(plan.runs[stop])}else{0};
+    *remaining+=cost(plan.runs[pc])-tail-consumed;
     return error;
 }
 
@@ -265,9 +272,9 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize pc,usize available){
     var usize credit=available;
     let u8 kind=plan.code[pc].dst;
-    let usize body=pc+(plan.code[pc].run as usize);
-    let usize steps=body-pc+(plan.code[body].run as usize);
-    let usize cost=plan.suffix[pc]+plan.suffix[body];
+    let usize body=pc+length(plan.runs[pc]);
+    let usize steps=body-pc+length(plan.runs[body]);
+    let usize iteration=cost(plan.runs[pc])+cost(plan.runs[body]);
     let usize counter=base+(plan.code[pc].a as usize);
     let usize acc=base+(plan.code[body].a as usize);
     var i64 limit=0;
@@ -275,12 +282,12 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     else if(plan.code[pc+1].op==72){limit=cells::pack(input.len,0)?;}
     else{limit=p.constants[plan.code[pc+1].a as usize];}
     let i64 start=registers[counter];
-    if(start<0 || start>=limit || *remaining<cost){return .ok(credit);}
+    if(start<0 || start>=limit || *remaining<iteration){return .ok(credit);}
 
     // Bound the range by complete, funded iterations. Keep the partial
     // iteration at the original header for instruction-level fault order.
     let usize span=cells::unpack(limit-start,0)?;
-    let usize funded=*remaining/cost;
+    let usize funded=*remaining/iteration;
     let usize count=if(span<funded){span}else{funded};
     let i64 end=start+cells::pack(count,0)?;
     var i64 value=registers[acc];
@@ -322,13 +329,13 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         // interior poll. Only the prefix is visible on stop.
         if(credit<steps){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                let usize rest=if(pc+credit<body){plan.suffix[body]}else{0};
-                *remaining=budget-(cost-plan.suffix[pc+credit]-rest);
+                let usize rest=if(pc+credit<body){cost(plan.runs[body])}else{0};
+                *remaining=budget-(iteration-cost(plan.runs[pc+credit])-rest);
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit+=16;
         };
-        budget-=cost;
+        budget-=iteration;
         credit-=steps;
         if(kind==129){
             value+=input[cursor] as i64;
@@ -360,16 +367,29 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             credit=16;
         }
         let usize base=frame*128;
-        let usize length=plan.code[pc].run as usize;
-        var usize take=if(length<credit){length}else{credit};
-        // Exclude any instructions beyond the next polling boundary.
-        let usize full=plan.suffix[pc];
-        var usize debit=if(take==length){full}else{full-plan.suffix[pc+take]};
+        let usize run=plan.runs[pc];
+        let usize full=cost(run);
+        var usize take=length(run);
+        var usize debit=full;
+        if(take>credit){
+            take=credit;
+            debit-=cost(plan.runs[pc+take]);
+        }
         if(*remaining<debit){
-            // A fault in the affordable prefix must win over later Fuel
-            // exhaustion. Advance one instruction at a time in this case.
-            take=1;
-            debit=if(length==1){full}else{full-plan.suffix[pc+1]};
+            // Find the funded prefix, stopping at the first shortfall.
+            // The last instruction is already known to be unaffordable
+            // together with its predecessors. Never probe past this poll.
+            if(take>1){
+                let usize cap=take;
+                take=1;
+                debit=full-cost(plan.runs[pc+1]);
+                while(take+1<cap && debit<=*remaining){
+                    let usize next=full-cost(plan.runs[pc+take+1]);
+                    if(next>*remaining){break;}
+                    debit=next;
+                    take+=1;
+                }
+            }
             if(*remaining<debit){
                 let u8 op=plan.code[pc].op;
                 if(*remaining>0){

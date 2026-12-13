@@ -1,4 +1,4 @@
-# Brownie C 1.31.0 on Linux AMD64
+# Brownie C 1.32.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1438,3 +1438,66 @@ at 263616 retained and 513224 peak bytes. The 504 scalar comparisons,
 1560 byte events and 2183814-event nested read sweep matched 1.30.
 The extracted SDK reproduced the previous deployment and batch JSON.
 No other platform was qualified.
+
+## Compact Fuel accounting in 1.32
+
+During preparation the compact byte VM stores the original instruction
+count (1 through 16) in the low five bits of each run descriptor and the
+full Fuel debit in the remaining bits. An oversized debit would decline
+compact execution. The operand array no longer needs a separate length
+byte per instruction. Normal dispatch reads one descriptor. A poll inside
+a run still excludes the suffix beyond the original boundary.
+
+When the available Fuel covers only a prefix, the VM finds its end from
+the prepared suffix costs, stopping at the first unaffordable instruction.
+It executes that prefix together and preserves the original partial
+debit for the next instruction. A trap earlier in the prefix still wins.
+In particular, an indexed read needs the full operation budget to start
+even when a bounds failure consumes only dispatch and metadata.
+
+The stop helper has internal linkage in the Linux transport translation
+unit. This lets GCC inline the helper without changing how the entire
+runtime is compiled. The order of revocation and clock checks, deadline
+units, 16-instruction poll interval and publication checks are unchanged.
+A broader compiler option that also inlined the clock conversion slowed
+the modular arithmetic case in paired runs and was excluded.
+
+### Ubuntu results for 1.32.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`498fff2670380f3c7c61c923780462a97164a7faa5a6f7efddff5c57283620ff`.
+Disassembly of the optimized transport showed direct revocation and
+monotonic clock calls in the compact loop. A linker probe counting
+BOOTTIME reads matched 1.31 for all six bundled cases, including 36868
+reads for 2048 valid packets and 12292 for 2048 truncated packets.
+The heap probe measured 261568 retained bytes, down from 263616,
+with the same 513224-byte peak.
+
+Median paired throughput relative to 1.31, CPU 2, one worker, 20 cycles
+per order, following the 1.31 batch sizes and checking complete events.
+Preparation and the separate clock probe are outside these timings.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 1.050× | 1.072× |
+| Valid 37 bytes | 1.034× | 1.032× |
+| Valid 133 bytes | 1.044× | 1.035× |
+| Valid 261 bytes | 1.064× | 1.045× |
+| Truncated | 1.048× | 1.043× |
+| Checksum mismatch | 1.036× | 1.038× |
+| Fuel exhausted | 1.060× | 1.066× |
+| Modular arithmetic | 1.043× | 1.043× |
+| Empty packet | 1.014× | 1.019× |
+| Constant return | 0.993× | 0.988× |
+
+The constant-return case slowed slightly in both orders. A separate
+four-byte sum on nine-byte rows measured 1.122× and 1.130× with a
+180700 Fuel budget. At 180400, 181200 and 200000 Fuel the same rule
+stayed within 0.5% of 1.31. The gain depends on where Fuel runs out.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed, including the new read
+admission boundary sweep and a clock failure at an interior poll.
+The 504 scalar comparisons, 1560 byte events and 2183814-event nested
+read sweep matched 1.31. The extracted SDK reproduced its deployment
+and batch JSON. No other platform was qualified.

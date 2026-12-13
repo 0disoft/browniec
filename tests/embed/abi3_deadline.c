@@ -8,15 +8,16 @@
 #include <time.h>
 
 static uint64_t ticks;
-static unsigned reads,expire_at;
+static unsigned reads,expire_at,fail_at;
 static uintptr_t registry_sp,vm_sp;
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     if(clock!=CLOCK_BOOTTIME || !ticks)return __real_clock_gettime(clock,out);
-    if(expire_at){
+    if(expire_at || fail_at){
         ++reads;
         if(reads==1)registry_sp=(uintptr_t)&clock;
         if(reads==2)vm_sp=(uintptr_t)&clock;
+        if(reads==fail_at)return -1;
         if(reads==expire_at)ticks+=100000; /* 10 ms */
     }
     out->tv_sec=(time_t)(ticks/10000000);
@@ -63,6 +64,15 @@ static void byte_poll_interval(void){
         if(stop>=4)assert(e.fuel_used==last+16);
         last=e.fuel_used;
     }
+    // Failure to read BOOTTIME at an interior poll must stop at the
+    // same instruction and charge the same Fuel as an expired deadline.
+    bc3_event expired=e;
+    reads=0;
+    expire_at=0;
+    fail_at=10;
+    assert(!typed->eval_bytes(ctx,plan,&byte,1,&e) && reads==10);
+    assert(!memcmp(&e,&expired,sizeof e));
+    fail_at=0;
     // The finite row must still be checked on exit, after its final poll.
     reads=0;
     expire_at=3;
