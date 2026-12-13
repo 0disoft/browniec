@@ -136,6 +136,11 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
                 if(next==18){break;}
                 i+=1;
             }
+        }else if(inst.op==34 && inst.tag==12 && inst.run>=2 && uses[dst]==1 &&
+                 !target[pc+1] && plan.code[pc+1].op==71 && plan.code[pc+1].b==inst.dst){
+            // Private tag 13 on usize addition marks a single indexed read.
+            // Keep both PCs available if a poll or short debit splits them.
+            plan.code[pc].tag=13;
         }else if(op==22){
             let usize h=inst.a as usize;
             let u8 kind=reduction(p,plan,h,pc+1);
@@ -269,24 +274,46 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     if(body==pc+3){limit=registers[base+(plan.code[body-2].b as usize)];}
     else if(plan.code[pc+1].op==72){limit=cells::pack(input.len,0)?;}
     else{limit=p.constants[plan.code[pc+1].a as usize];}
-    // Enter only on a paired store/backedge. Other transfers,
-    // including an unfused backedge, use ordinary dispatch.
-    while(*remaining>=cost){
-        let i64 index=registers[counter];
-        if(index<0 || index>=limit){break;}
-        let i64 value=registers[acc];
-        var i64 next=0;
-        var bool safe=true;
-        if(kind==129){
-            safe=limit<=cells::pack(input.len,0)? && value<=2147483392;
-        }else if(kind==131){
-            let i64 product=value*p.constants[plan.code[body+1].a as usize];
-            next=product+index;
-            safe=product>= -2147483648 && product<=2147483647 && next<=2147483647;
-        }else{next=value+index;safe=next<=2147483647;}
-        if(!safe){break;}
+    let i64 start=registers[counter];
+    if(start<0 || start>=limit || *remaining<cost){return .ok(credit);}
+
+    // Bound the range by complete, funded iterations. Keep the partial
+    // iteration at the original header for instruction-level fault order.
+    let usize span=cells::unpack(limit-start,0)?;
+    let usize funded=*remaining/cost;
+    let usize count=if(span<funded){span}else{funded};
+    let i64 end=start+cells::pack(count,0)?;
+    var i64 value=registers[acc];
+    var usize cursor=0;
+    var i64 factor=0;
+    var i64 modulus=1;
+    if(kind==129){
+        // Unsigned indices are monotone. Prove the entire byte interval
+        // and worst-case sum once, without reading ahead of a poll.
+        if(cells::unpack(end,0)?>input.len ||
+           end-start>(2147483647-value)/255){return .ok(credit);}
+        cursor=cells::unpack(start,0)?;
+    }else if(kind==130){
+        // The nonnegative series is monotone and its doubled sum fits
+        // i64 for i32 endpoints. Polling still follows the source loop.
+        let i64 result=value+(end-start)*(start+end-1)/2;
+        if(result>2147483647){return .ok(credit);}
+        value=result;
+    }else{
+        factor=p.constants[plan.code[body+1].a as usize];
+        modulus=p.constants[plan.code[body+5].a as usize];
+    }
+    var usize budget=*remaining;
+    var i64 index=start;
+    while(index<end){
+        if(kind==131){
+            let i64 product=value*factor;
+            if(product< -2147483648 || product>2147483647 || product+index>2147483647){break;}
+            value=(product+index)%modulus;
+        }
         if(credit==0){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                *remaining=budget;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit=16;
@@ -296,18 +323,22 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         if(credit<steps){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
                 let usize rest=if(pc+credit<body){plan.suffix[body]}else{0};
-                *remaining-=cost-plan.suffix[pc+credit]-rest;
+                *remaining=budget-(cost-plan.suffix[pc+credit]-rest);
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit+=16;
         };
-        *remaining-=cost;
+        budget-=cost;
         credit-=steps;
-        if(kind==129){next=value+(input[cells::unpack(index,0)?] as i64);}
-        else if(kind==131){next=next%p.constants[plan.code[body+5].a as usize];}
-        registers[acc]=next;
-        registers[counter]=index+1;
+        if(kind==129){
+            value+=input[cursor] as i64;
+            cursor+=1;
+        }
+        index+=1;
     }
+    *remaining=budget;
+    registers[acc]=value;
+    registers[counter]=index;
     return .ok(credit);
 }
 
@@ -439,12 +470,38 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
                     };
                 }else if(op>=45){
-                    value=arithmetic::ordering(op-32,left,right,offset)?;
+                    // Positive offsets and lengths have identical signed
+                    // and unsigned order. Upper-half cells need the codec.
+                    if(left<0 || right<0){value=arithmetic::ordering(op-32,left,right,offset)?;}
+                    else if(op==45){value=if(left<right){1}else{0};}
+                    else if(op==46){value=if(left<=right){1}else{0};}
+                    else if(op==47){value=if(left>right){1}else{0};}
+                    else{value=if(left>=right){1}else{0};}
                 }else if(op>=34){
-                    value=switch(arithmetic::unsigned(op-32,left,right,inst.tag,offset)){
-                        case .ok(v):{v}
-                        case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
-                    };
+                    if(op==34 && inst.tag>=12 && left>=0 && right>=0 && left<=9223372036854775807-right){
+                        value=left+right;
+                        if(inst.tag==13 && pc+1<stop){
+                            pc+=1;
+                            let Instruction read=plan.code[pc];
+                            let usize index=cells::unpack(value,offset)?;
+                            if(index>=input.len){
+                                return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,p.offsets[pc])));
+                            }
+                            let i64 byte=input[index] as i64;
+                            if(read.tag!=0 && pc+1<stop){
+                                registers[base+(read.tag as usize)-1]=byte;
+                                pc+=1;
+                            }else{registers[base+(read.dst as usize)]=byte;}
+                            pc+=1;
+                            continue;
+                        }
+                    }else{
+                        let u8 width=if(inst.tag==13){12}else{inst.tag};
+                        value=switch(arithmetic::unsigned(op-32,left,right,width,offset)){
+                            case .ok(v):{v}
+                            case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
+                        };
+                    }
                 }else if(op>=31){
                     value=switch(shifts::apply(op,left,right,inst.tag,offset)){
                         case .ok(v):{v}

@@ -19,7 +19,7 @@ static bc3_program compile(const char *source,uint32_t expected){
 }
 
 /* Equal complete events include Fuel committed before a failed operation. */
-static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t length,int fast){
+static bc3_event compare_data(bc3_program p,uint64_t fuel,const uint8_t *data,uint32_t length,int fast){
     bc3_approval a={.generation=1,.fuel_ceiling=BC3_FUEL_MAX,.deadline_ceiling_ms=2000};
     memcpy(a.digest,p.digest,64);
     bc3_handle plan;
@@ -28,9 +28,6 @@ static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t lengt
                        .output_bytes=sizeof(bc3_event),.workers=1,.chunk_rows=1};
     bc3_event single,automatic,reference;
     bc3_progress progress;
-    uint8_t data[8];
-    assert(length<=sizeof data);
-    memset(data,byte,sizeof data);
     uint32_t ends[]={0,length};
     assert(!typed->eval_bytes(ctx,plan,data,length,&single));
     assert(!batch->bulk_bytes(ctx,plan,data,length,ends,1,&limits,&automatic,1,&progress));
@@ -41,6 +38,13 @@ static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t lengt
     assert(!memcmp(&single,&automatic,sizeof single) && !memcmp(&single,&reference,sizeof single));
     assert(!api->release(plan));
     return single;
+}
+
+static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t length,int fast){
+    uint8_t data[8];
+    assert(length<=sizeof data);
+    memset(data,byte,sizeof data);
+    return compare_data(p,fuel,data,length,fast);
 }
 
 int main(void){
@@ -145,6 +149,13 @@ int main(void){
               "let usize base=9223372036854775807;return x[base+x.len] as i32;}",BC3_BYTE_COMPACT);
     assert(compare(p,BC3_FUEL_MAX,42,1,1).error==14);
     assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let usize high=9223372036854775807+x.len;let usize top=18446744073709551615;"
+              "if(high<top && high>=x.len && top>high && x.len<=high){return 42;}"
+              "return 0;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,42,1,1);
+    assert(!ok.error && ok.value==42);
+    assert(!api->release(p.id));
     // Cross polling boundaries with a fault followed by additional work.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
               "let i32 k=x[0] as i32;let i32 y=k+1+2+3+4+5+6+7+8+9;"
@@ -247,6 +258,51 @@ int main(void){
     ok=compare(p,BC3_FUEL_MAX,255,2,1);
     assert(!ok.error && ok.value==2147483647);
     assert(compare(p,BC3_FUEL_MAX,255,3,1).error==6);
+    assert(!api->release(p.id));
+    // The funded prefix starts after the first iteration. Exercise odd
+    // and even prefix lengths with a negative initial accumulator.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s= -123;"
+              "let i32 n=x[0] as i32;"
+              "for(var i32 i=7;i<n;i=i+1){s=s+i;}return s;}",BC3_BYTE_COMPACT);
+    int total=-123;
+    for(int end=7;end<=67;end++){
+        ok=compare(p,BC3_FUEL_MAX,(uint8_t)end,1,1);
+        assert(!ok.error && ok.value==total);
+        total+=end;
+    }
+    for(uint64_t n=1;n<=780;n++)
+        assert(compare(p,ok.fuel_used-2048-196608-n,67,1,1).error==8);
+    assert(!api->release(p.id));
+    // Exact i32 endpoint, then a trap in the following iteration.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=2147483632;"
+              "let i32 n=x[0] as i32;"
+              "for(var i32 i=0;i<n;i=i+1){s=s+i;}return s;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,6,1,1);
+    assert(!ok.error && ok.value==2147483647);
+    assert(compare(p,BC3_FUEL_MAX,7,1,1).error==6);
+    assert(!api->release(p.id));
+    // Conservative byte bound fails, but the actual bytes still fit.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=2147483641;"
+              "for(var usize i=2;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,1,8,1);
+    assert(!ok.error && ok.value==2147483647);
+    assert(compare(p,BC3_FUEL_MAX,2,8,1).error==6);
+    assert(!api->release(p.id));
+    // Offset, read and widening straddle different poll and debit boundaries.
+    const uint8_t row[]={99,3,88,5,77,7,66,11};
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
+              "for(var usize i=0;i<8;i=i+2){s=s+(x[i+1] as i32);}return s;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
+    assert(!ok.error && ok.value==26);
+    for(uint64_t n=1;n<=640;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,row,sizeof row,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,row,sizeof row-1,1).error==14);
+    assert(!api->release(p.id));
+    // A second reader must see the computed offset even after the load.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){let usize j=(x[1] as usize)+2;"
+              "let u8 b=x[j];if(j==5){return b as i32;}return 0;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
+    assert(!ok.error && ok.value==7);
     assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;

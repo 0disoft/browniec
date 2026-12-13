@@ -80,6 +80,24 @@ static void byte_poll_interval(void){
     }
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
+    assert(!api->release(plan));
+    // Closed-form accumulation must still stop at every original poll.
+    const char series[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
+                        "for(var i32 i=7;i<71;i=i+1){s=s+i;}return s;}";
+    assert(!typed->compile_bytes((const uint8_t *)series,strlen(series),sizeof data,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned stop=2;stop<=52;stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        if(stop>=4)assert(e.fuel_used==last+16);
+        last=e.fuel_used;
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==2464);
     assert(!api->release(plan) && !api->release(ctx));
 }
 

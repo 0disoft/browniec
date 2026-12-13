@@ -1,4 +1,4 @@
-# Brownie C 1.28.0 on Linux AMD64
+# Brownie C 1.29.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1266,3 +1266,66 @@ deterministic deadline charges recorded with 1.27, short Fuel sweeps
 and checked arithmetic traps. The 504 scalar comparisons, 1560 byte
 events and 2183814-event nested read sweep matched 1.27. No worker
 protocol or other platform was changed or qualified.
+
+## Range specialization in 1.29
+
+The compact byte VM computes the number of complete iterations covered
+by the current Fuel budget. It keeps the counter, accumulator and budget
+local until the end of this range. An incomplete iteration still runs at
+the original instruction boundaries. Stops charge the completed iterations
+and the precise prefix up to the original 16-instruction poll.
+
+For a byte sum, the VM checks the funded interval against the input and
+reserves room for 255 per byte before reading. A conservative failure
+resumes ordinary execution, where the actual byte may still fit. For an
+i32 index sum over nonnegative indices, the VM evaluates the arithmetic
+series in i64 and checks the final value because every addition is
+nonnegative. It still polls throughout the range. Modular reductions
+retain the product and addition checks on each iteration.
+
+For byte reads at a computed offset, the prepared plan can combine a
+usize addition with its sole reader and optional widening. A jump into
+the read or a split poll or debit keeps the separate instructions. The
+direct addition requires two nonnegative cells and a sum in signed
+64-bit range. High-bit unsigned ordering and additions outside this
+range retain the unsigned codec. The ABI and approval format are unchanged.
+
+### Ubuntu results for 1.29.0
+
+Built with `python3 -B tools/build-abi3.py --optimized` on Linux AMD64
+using Fairy C 1.19.2. Library SHA-256
+`d1759b4d3a96c7e34e1ad64d37fc205b26e0cad3e01998746bb1553b0643e79a`.
+The extracted SDK passed doctor and reproduced the 1.28 deployment and
+batch JSON with the previous approvals. The heap probe retained 263616
+bytes and peaked at 513224 bytes for both libraries.
+
+Median paired throughput relative to 1.28 on CPU 2 with one worker and
+20 cycles per order, following the 1.28 protocol. The standalone sum
+reads all 261 bytes without parsing records. Both index sums start with
+the input byte and add consecutive indices starting at zero.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 0.992× | 0.936× |
+| Valid 37 bytes | 1.004× | 0.994× |
+| Valid 133 bytes | 1.010× | 1.005× |
+| Valid 261 bytes | 1.014× | 1.007× |
+| Truncated | 0.949× | 0.864× |
+| Checksum mismatch | 0.989× | 0.928× |
+| Fuel exhausted | 0.991× | 0.964× |
+| Multiply by 3, add index, mod 251 | 1.048× | 1.007× |
+| Standalone byte sum | 1.062× | 1.074× |
+| Add 32 indices | 1.029× | 1.032× |
+| Add 256 indices | 1.061× | 1.083× |
+
+The gains concentrate in long reductions. Short and rejected packets
+regressed in both orders, especially truncated rows which exit before
+the reduction. The measurements do not isolate the cause of that
+slowdown. Direct 1.24 comparisons measured 1.332×, 1.558× and 1.639×
+for valid 9, 37 and 261 byte packets. All timings exclude preparation.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed, including stops during
+closed-form accumulation, short budgets, high-bit offsets and indexed
+reads with multiple consumers. The 504 scalar comparisons, 1560 byte
+events and 2183814-event nested read sweep matched 1.28. Rust tests
+and Python type checks passed. No other platform was qualified.
