@@ -1,4 +1,4 @@
-# Brownie C 1.34.0 on Linux AMD64
+# Brownie C 1.35.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1630,3 +1630,67 @@ budgets and input for predicates and offset loops, matching 7680 events
 and 32 digests. The six bundled cases retained the same clock counts
 and Fuel. The extracted SDK reproduced the previous deployment and
 batch JSON. No other platform was qualified.
+
+## Fixed-stride fields in 1.35
+
+The compact planner finds usize slots incremented by a positive constant
+inside a backedge. This selects candidate byte reads followed by a literal
+comparison and branch. The VM checks the actual current slot on every
+entry, including after other assignments. It preserves the field register
+for later readers and follows the original branch before accessing any
+subsequent field.
+
+The planner also recognizes an i32 little-endian expression assembled
+from adjacent bytes at the same base, with a high-byte multiplier of 256.
+One index conversion and one bounds check cover both bytes. A match
+requires the original data flow, single-use intermediates and no interior
+jump targets. The plan uses the high bytes of existing load descriptors
+for span and destination. It handles a direct base and constant
+displacements, including unaligned fields.
+
+At a matching block entry the VM checks the complete debit and range
+before executing the group. A split at a 16-instruction poll charges
+only the completed prefix on cancellation. The longest group has 13
+original instructions. A missing byte, short budget or large offset uses
+the original checked path, preserving the location and order of faults.
+The public ABI, approval digest and Fuel schedule are unchanged. This
+optimization covers individual fields and adjacent pairs. It does not
+preload a whole record or replace its loop.
+
+### Ubuntu results for 1.35.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 and
+`python3 -B tools/build-abi3.py --optimized`. The SHA-256 of the
+packaged `libbrownie.so.3` was
+`3deb90bbe5f1cf8a81d5412b50a2a028687736fb311d0ca77b894b5dd5e8bd94`.
+
+A local harness timed prepared public bulk calls with one worker pinned
+to CPU 2. A was 1.34.0 and B was 1.35.0. Each column reports the median
+of 20 paired throughput changes after two warmup cycles. Each cycle
+averaged the two times per build before dividing A time by B time.
+Batches held 512 rows for 133–261 bytes and 2,048 for smaller inputs.
+The harness compared all output events outside the timed calls.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Valid packet, 9 bytes | +1.2% | +1.1% |
+| Valid packet, 37 bytes | +11.4% | +11.0% |
+| Valid packet, 133 bytes | +14.3% | +13.7% |
+| Valid packet, 261 bytes | +13.2% | +15.6% |
+| Guard and sum, stride 2, 37 bytes | +5.7% | +5.7% |
+| Guard and sum, stride 2, 261 bytes | +5.9% | +4.4% |
+| LE16 sum, 256 bytes, stride 2 | +25.6% | +34.9% |
+| LE16 sum, 256 bytes, stride 4 | +30.5% | +33.6% |
+| LE16 sum, 256 bytes, stride 8 | +32.1% | +35.7% |
+| Missing checksum, one record | −4.5% | −0.3% |
+| Wrong checksum, one record | −2.8% | −5.4% |
+| Arithmetic control | −3.2% | −2.0% |
+
+The guard reads the key at offset 1, exits above 250 and adds the byte
+at offset 2. LE16 sums use bytes 0 through 255 with starting offset 0
+for stride 2 and 2 for strides 4 and 8. The large packet exceeded the
+4–8% target. The guard alone fell short of 8–15%. Short failure paths
+and the arithmetic control lost throughput. Host load varied between
+runs, so these paired results are local observations. The packet heap
+probe reported the same 261,568 retained and 513,224 peak bytes in both
+builds.

@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-13): [Prepared blocks in 1.34](docs/embedding/abi3.md#prepared-blocks-in-134)
-  for pure integer and byte rules on Ubuntu (1.34.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-14): [Fixed-stride fields in 1.35](docs/embedding/abi3.md#fixed-stride-fields-in-135)
+  for pure integer and byte rules on Ubuntu (1.35.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.19.2 lock workflow.

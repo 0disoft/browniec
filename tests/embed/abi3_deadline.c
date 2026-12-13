@@ -115,6 +115,34 @@ static void byte_poll_interval(void){
     puts("PASS compact serial windows, per-row expiry, staged timeout and TLS restoration");
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
+    const char fields[]="module main;pub fn i32 evaluate(ref u8[] x){"
+                        "var usize pos=0;var i32 total=0;"
+                        "for(var usize i=0;i<16;i=i+1){"
+                        "let i32 word=(x[pos+2] as i32)+256*(x[pos+3] as i32);"
+                        "total=total+word;pos=pos+4;}return total;}";
+    uint8_t rows[64];
+    memset(rows,1,sizeof rows);
+    assert(!typed->compile_bytes((const uint8_t *)fields,strlen(fields),sizeof rows,&p,&e));
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    // 1.34 charges across all polls, including between adjacent reads.
+    const uint64_t fields_fuel[]={
+        180289,180594,180755,180916,181077,181383,181399,181705,181721,182027,
+        182188,182349,182510,182671,182977,182993,183299,183315,183621,183637,
+        183943,184104,184265,184426,184587,184893,184909,185215,185231,185537,384335
+    };
+    for(unsigned stop=2;stop<2+sizeof fields_fuel/sizeof fields_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,rows,sizeof rows,&e));
+        assert(e.fuel_used==fields_fuel[stop-2]);
+        assert(e.error==30 && !e.value && reads==stop);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,rows,sizeof rows,&e) && !e.error && e.value==4112);
+    assert(!api->release(plan) && !api->release(ctx));
     const char header[]="module main;pub fn i32 evaluate(ref u8[] x){"
                         "if(x[0]!=70 || x[1]!=66 || x[2]!=1){return 1;}"
                         "let usize n=x[3] as usize;"

@@ -83,6 +83,106 @@ fn u8 reduction(ref ir::Program p,ref Plan plan,usize h,usize end){
     return 0;
 }
 
+// Match the original load, optional displacement, read and widening.
+// The base is a mutable usize slot. No intervening instruction may
+// consume the temporary index or redefine the base.
+fn usize field_span(ref ir::Program p,usize pc){
+    if(pc+2>p.count || p.code[pc*8]!=17){return 0;}
+    var usize read=pc+1;
+    var u8 index=p.code[pc*8+1];
+    if(p.code[read*8]==1){
+        if(pc+4>p.count || p.code[(pc+2)*8]!=2 ||
+           p.code[(pc+2)*8+2]!=index || p.code[(pc+2)*8+3]!=p.code[read*8+1]){return 0;}
+        let i64 displacement=p.constants[p.code[read*8+2] as usize];
+        if(displacement<0 || displacement>2147483647){return 0;}
+        index=p.code[(pc+2)*8+1];
+        read+=2;
+    }
+    if(p.code[read*8]!=71 || p.code[read*8+3]!=index){return 0;}
+    let usize next=read+1;
+    if(next<p.count && p.code[next*8]==26 && p.code[next*8+2]==p.code[read*8+1]){
+        return next-pc+1;
+    }
+    return next-pc;
+}
+
+// A low byte plus 256 times the next byte is exact in i32. The two
+// reads must have the same base and the original operand order.
+fn bool little_pair(ref ir::Program p,usize pc,usize span){
+    let usize scale=pc+span;
+    if((span!=3 && span!=5) || scale+8>p.count || p.code[scale*8]!=1 ||
+       p.constants[p.code[scale*8+2] as usize]!=256 || field_span(p,scale+1)!=5 ||
+       p.code[(scale+1)*8+2]!=p.code[pc*8+2]){return false;}
+    let i64 low=if(span==3){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
+    if(p.constants[p.code[(scale+2)*8+2] as usize]!=low+1){return false;}
+    let usize mul=(scale+6)*8;
+    let usize add=mul+8;
+    return p.code[mul]==4 && p.code[mul+2]==p.code[scale*8+1] &&
+           p.code[mul+3]==p.code[(scale+5)*8+1] && p.code[add]==2 &&
+           p.code[add+2]==p.code[(scale-1)*8+1] && p.code[add+3]==p.code[mul+1] &&
+           p.types[p.code[add+1] as usize]==1;
+}
+
+// An adjacent literal test can branch without reloading the field.
+// Keep its register live for subsequent users on either path.
+fn bool field_guard(ref ir::Program p,ref Plan plan,usize at,ref usize[] uses,ref bool[] target){
+    if(at+3>p.count || target[at] || target[at+1] || target[at+2]){return false;}
+    let Instruction rhs=plan.code[at];
+    let Instruction test=plan.code[at+1];
+    let Instruction jump=plan.code[at+2];
+    return rhs.op==1 && uses[rhs.dst as usize]==1 && p.constants[rhs.a as usize]>=0 &&
+           (test.op==11 || test.op==12 || test.op==45 || test.op==47) &&
+           test.a==p.code[(at-1)*8+1] && test.b==rhs.dst && uses[test.dst as usize]==1 &&
+           (jump.op==20 || jump.op==21) && jump.a==test.dst;
+}
+
+// Discover positive constant steps at backedges. A stride is a selection
+// hint only: every access checks the actual current slot, even after a
+// branch or a different write. Keep the original PCs for partial debits.
+fn void lower_fields(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bool[] target){
+    var bool[128] stepped=[false;128];
+    var usize end=0;
+    while(end<p.count){
+        if(p.code[end*8]==22){
+            var usize at=p.code[end*8+2] as usize;
+            while(at+4<=end){
+                let usize i=at*8;
+                let u8 slot=p.code[i+2];
+                if(p.code[i]==17 && p.types[slot as usize]==12 && p.code[i+8]==1 &&
+                   p.code[i+16]==2 && p.code[i+18]==p.code[i+1] && p.code[i+19]==p.code[i+9] &&
+                   p.code[i+24]==18 && p.code[i+25]==slot && p.code[i+26]==p.code[i+17]){
+                    let i64 step=p.constants[p.code[i+10] as usize];
+                    if(step>0){stepped[slot as usize]=true;}
+                }
+                at+=1;
+            }
+        }
+        end+=1;
+    }
+    var usize pc=0;
+    while(pc<p.count){
+        let usize width=field_span(p,pc);
+        if(width!=0){
+            let usize slot=p.code[pc*8+2] as usize;
+            let bool pair=little_pair(p,pc,width);
+            let usize span=if(pair){width+8}else{width};
+            if(pair || (stepped[slot] && field_guard(p,plan,pc+width,uses,target))){
+                var usize i=pc;
+                while(i<pc+span){
+                    if((i>pc && target[i]) || (i+1<pc+span && uses[p.code[i*8+1] as usize]!=1)){break;}
+                    i+=1;
+                }
+                if(i==pc+span){
+                    let usize out=p.code[(i-1)*8+1] as usize;
+                    let usize block=plan.blocks[pc]|(out<<48)|(span<<56);
+                    plan.blocks[pc]=block;
+                }
+            }
+        }
+        pc+=1;
+    }
+}
+
 // Lower validated matches only after use counting and slot forwarding.
 // A descriptor is indexed by original PC, including every possible restart.
 // Bits 0..4 hold the span, 5..31 its debit, 32..39 the taken successor,
@@ -263,6 +363,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
         pc+=1;
     }
     lower_blocks(p,plan,ref uses,ref target);
+    lower_fields(p,plan,ref uses,ref target);
 }
 
 // Additional restrictions on a fully verified, immutable input program.
@@ -470,6 +571,50 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
         }
         let usize base=frame*128;
         let usize run=plan.blocks[pc];
+        // Upper bytes on a field entry encode the result and original
+        // span. Never read past a short prefix or skip an interior poll.
+        let usize span=run>>56;
+        if(span!=0){
+            let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
+            let bool pair=span>5;
+            let usize steps=if(pair){span}else{span+3};
+            let usize total=steps+read+if(pair){read}else{0};
+            let i64 start=registers[base+(plan.code[pc].a as usize)];
+            if(*remaining>=total && start>=0 && start<=2147483647){
+                let i64 delta=if(span==2 || span==3 || span==11){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
+                let usize index=cells::unpack(start+delta,0)?;
+                let usize last=if(pair){index+1}else{index};
+                if(last<input.len){
+                    if(credit<steps){
+                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                            // Only completed reads pay metadata and access.
+                            let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
+                            var usize prefix=credit;
+                            if(credit>=first){prefix+=read;}
+                            if(pair && credit>=span-3){prefix+=read;};
+                            *remaining-=prefix;
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                        credit+=16;
+                    };
+                    *remaining-=total;
+                    credit-=steps;
+                    var i64 value=input[index] as i64;
+                    if(pair){value+=256*(input[index+1] as i64);}
+                    registers[base+((run>>48)&255)]=value;
+                    pc+=span;
+                    if(!pair){
+                        let i64 rhs=p.constants[plan.code[pc].a as usize];
+                        let u8 op=plan.code[pc+1].op;
+                        let Instruction jump=plan.code[pc+2];
+                        let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
+                                        else if(op==45){value<rhs}else{value>rhs};
+                        pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
+                    }
+                    continue;
+                }
+            }
+        }
         let usize full=cost(run);
         var usize take=length(run);
         var usize debit=full;
@@ -610,7 +755,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             }else if(op==17 || op==18 || op==26 || op==79){
                 if(op==79 && pc+4<=stop){
                     let usize block=plan.blocks[pc];
-                    let usize action=block>>40;
+                    let usize action=(block>>40)&255;
                     let i64 start=registers[base+a];
                     // Guard misses leave the original checked path intact.
                     if(start>=0 && start<=2147483647){

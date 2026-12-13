@@ -407,6 +407,66 @@ int main(void){
     assert(compare(p,sub_fault.fuel_used-1,2,1,1).error==8);
     assert(compare(p,mul_fault.fuel_used-1,3,1,1).error==8);
     assert(!api->release(p.id));
+    // Adjacent little-endian fields at zero and nonzero displacements.
+    const uint8_t words[]={255,255,0,128,7,0,1,2};
+    const unsigned steps[]={2,4,8};
+    for(unsigned j=0;j<3;j++){
+        char source[512];
+        const unsigned step=steps[j];
+        const char *lo=j?"pos+2":"pos";
+        const char *hi=j?"pos+3":"pos+1";
+        int size=snprintf(source,sizeof source,
+            "module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+            "for(var usize i=0;i<%u;i=i+1){"
+            "let i32 word=(x[%s] as i32)+256*(x[%s] as i32);"
+            "s=s+word;pos=pos+%u;}return s;}",8/step,lo,hi,step);
+        assert(size>0 && (size_t)size<sizeof source);
+        p=compile(source,BC3_BYTE_COMPACT);
+        ok=compare_data(p,BC3_FUEL_MAX,words,sizeof words,1);
+        assert(!ok.error && ok.value==(j==0?98823:j==1?33281:32768));
+        for(uint64_t n=1;n<=320*(8/step);n++)
+            assert(compare_data(p,ok.fuel_used-2048-196608-n,words,sizeof words,1).error==8);
+        unsigned end=8-step+(j?4:2);
+        bc3_event low=compare_data(p,BC3_FUEL_MAX,words,end-2,1);
+        bc3_event high=compare_data(p,BC3_FUEL_MAX,words,end-1,1);
+        assert(low.error==14 && high.error==14 && low.offset!=high.offset);
+        assert(compare_data(p,high.fuel_used+16,words,end-1,1).error==8);
+        bc3_event admitted=compare_data(p,high.fuel_used+17,words,end-1,1);
+        assert(!memcmp(&high,&admitted,sizeof high));
+        assert(!api->release(p.id));
+    }
+    // An early return precedes a missing field. The high byte may also
+    // have other readers, in which case it must stay materialized.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;"
+              "if(x[pos]==0){return 42;}let i32 hi=x[pos+1] as i32;"
+              "return (x[pos] as i32)+256*hi+hi;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).value==42);
+    assert(compare(p,BC3_FUEL_MAX,1,1,1).error==14);
+    assert(compare(p,BC3_FUEL_MAX,1,2,1).value==258);
+    assert(!api->release(p.id));
+    // The compared byte remains available after the branch. A guard
+    // failure must return before reading the following truncated record.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+              "while(pos<x.len){let u8 k=x[pos+1];if(k>200){return s;}"
+              "s=s+(k as i32);pos=pos+2;}return s;}",BC3_BYTE_COMPACT);
+    uint8_t keys[]={0,1,0,2,0,3,0,4};
+    ok=compare_data(p,BC3_FUEL_MAX,keys,8,1);
+    assert(!ok.error && ok.value==10);
+    for(uint64_t n=1;n<=1280;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,keys,8,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,keys,7,1).error==14);
+    keys[5]=201;
+    ok=compare_data(p,BC3_FUEL_MAX,keys,7,1);
+    assert(!ok.error && ok.value==3);
+    assert(!api->release(p.id));
+    // Similar expressions with a different multiplier or nonadjacent
+    // fields must keep their exact original operands.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;"
+              "let i32 a=(x[pos] as i32)+255*(x[pos+1] as i32);"
+              "let i32 b=(x[pos] as i32)+256*(x[pos+2] as i32);return a+b;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,words,3,1);
+    assert(!ok.error && ok.value==65535);
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));
