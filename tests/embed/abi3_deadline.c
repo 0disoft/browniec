@@ -191,6 +191,54 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
     assert(!api->release(plan));
+    // Original v1.35 debits at polls inside a guarded strided sum.
+    const char records[]="module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+                         "while(pos+2<x.len){if(x[pos+1]>250){return s;}"
+                         "s=s+(x[pos+2] as i32);pos=pos+2;}return s;}";
+    assert(!typed->compile_bytes((const uint8_t *)records,strlen(records),sizeof data,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint64_t record_fuel[]={
+        180257,180706,180867,181172,181477,181783,182088,182249,182699,
+        182859,183165,183470,183775,184081,184386,184547,184852,185157,
+        185463,185768,185929,186379,186539,186845,187150,187455,386243
+    };
+    for(unsigned stop=2;stop<2+sizeof record_fuel/sizeof record_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        assert(e.fuel_used==record_fuel[stop-2]);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==45);
+    assert(!api->release(plan));
+    // v1.35 polls across signed multiply-add, saved key and both steps.
+    const char weighted[]="module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+                          "var u8 prev=0;let i32 factor=-7;"
+                          "for(var usize i=0;i<16;i=i+1){let u8 k=x[pos];if(k<prev){return -1;}"
+                          "let i32 q=x[pos+1] as i32;s=s+q*factor;prev=k;pos=pos+2;}return s;}";
+    assert(!typed->compile_bytes((const uint8_t *)weighted,strlen(weighted),sizeof data,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint64_t weighted_fuel[]={
+        180257,180417,180723,180884,181045,181351,181367,181673,
+        181689,181995,182156,182317,182623,182639,182945,182961,
+        183267,183428,183589,183895,183911,184217,184233,184539,
+        184700,184861,185167,185183,185489,185505,384291
+    };
+    for(unsigned stop=2;stop<2+sizeof weighted_fuel/sizeof weighted_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        assert(e.fuel_used==weighted_fuel[stop-2]);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==-336);
+    assert(!api->release(plan));
     // Closed-form accumulation must still stop at every original poll.
     const char series[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                         "for(var i32 i=7;i<71;i=i+1){s=s+i;}return s;}";

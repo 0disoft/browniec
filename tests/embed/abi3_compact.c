@@ -459,6 +459,53 @@ int main(void){
     ok=compare_data(p,BC3_FUEL_MAX,keys,7,1);
     assert(!ok.error && ok.value==3);
     assert(!api->release(p.id));
+    // A guard may return before a missing value. Otherwise the first
+    // missing byte and every partial debit must match the reference VM.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
+              "while(pos+1<x.len){if(x[pos+1]>250){return s;}"
+              "s=s+(x[pos+2] as i32);pos=pos+2;}return s;}",BC3_BYTE_COMPACT);
+    uint8_t rows[]={0,1,10,2,20,3,30,4};
+    ok=compare_data(p,BC3_FUEL_MAX,rows,7,1);
+    assert(!ok.error && ok.value==60);
+    for(uint64_t n=1;n<=1280;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,rows,7,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,rows,8,1).error==14);
+    rows[7]=251;
+    ok=compare_data(p,BC3_FUEL_MAX,rows,8,1);
+    assert(!ok.error && ok.value==60);
+    assert(!api->release(p.id));
+    // Direct indexing with a different step, crossing the i32 limit
+    // only on the last iteration.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=2147483392;"
+              "while(pos<x.len){s=s+(x[pos] as i32);pos=pos+3;}return s;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,words,3,1);
+    assert(!ok.error && ok.value==2147483647);
+    assert(compare_data(p,BC3_FUEL_MAX,words,4,1).error==6);
+    assert(!api->release(p.id));
+    // The weighted tail must commit the saved key and both increments.
+    // The product and running sum have separate i32 fault locations.
+    const char *weighted=
+        "module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var u8 prev=0;"
+        "var i32 s=0;let i32 factor=10000000;"
+        "for(var usize i=0;i<3;i=i+1){let u8 k=x[pos];if(k<=prev){return -1;}"
+        "let i32 q=x[pos+1] as i32;s=s+q*factor;prev=k;pos=pos+2;}return s;}";
+    p=compile(weighted,BC3_BYTE_COMPACT);
+    uint8_t items[]={1,100,2,110,3,4};
+    ok=compare_data(p,BC3_FUEL_MAX,items,6,1);
+    assert(!ok.error && ok.value==2140000000);
+    for(uint64_t n=1;n<=1280;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,items,6,1).error==8);
+    items[4]=2;
+    ok=compare_data(p,BC3_FUEL_MAX,items,5,1);
+    assert(!ok.error && ok.value==-1);
+    items[4]=3;
+    assert(compare_data(p,BC3_FUEL_MAX,items,5,1).error==14);
+    items[5]=5;
+    bc3_event sum_fault=compare_data(p,BC3_FUEL_MAX,items,6,1);
+    items[5]=215;
+    bc3_event product_fault=compare_data(p,BC3_FUEL_MAX,items,6,1);
+    assert(sum_fault.error==6 && product_fault.error==6 && sum_fault.offset!=product_fault.offset);
+    assert(!api->release(p.id));
     // Similar expressions with a different multiplier or nonadjacent
     // fields must keep their exact original operands.
     p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;"

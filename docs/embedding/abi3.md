@@ -1,4 +1,4 @@
-# Brownie C 1.35.0 on Linux AMD64
+# Brownie C 1.36.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1694,3 +1694,68 @@ and the arithmetic control lost throughput. Host load varied between
 runs, so these paired results are local observations. The packet heap
 probe reported the same 261,568 retained and 513,224 peak bytes in both
 builds.
+
+## Record accumulation in 1.36
+
+After a guard succeeds, the compact VM can execute an entire loop tail
+such as `sum = sum + (x[pos + 2] as i32); pos = pos + 2;` and the jump
+back to the loop header in one dispatch. Direct indexing and constant
+displacements use the same path. The planner checks for an i32 accumulator,
+a positive constant usize step, the same cursor for the read and increment,
+single-use temporaries and no interior jump targets. It reuses the existing
+block descriptor. The earlier guard still runs before any read of the value.
+
+The packet example also uses a 14-instruction tail. It adds an i32
+product to a running sum, saves a field and advances two independent
+usize slots before the backedge. Both the product and the sum must fit
+i32. The matcher checks the register dependencies so the field save
+cannot change either increment.
+
+The VM requires a fully funded block and bounded increments. The byte
+sum also requires a valid index and room to add 255. A failed check
+resumes the original instructions at the accumulator load. The original
+block debit and suffix costs preserve Fuel at polls inside the 11-, 13-
+and 14-instruction tails. The loop condition and guard still run on
+each iteration. No public ABI or Fuel schedule changes are required.
+
+Existing multi-iteration reductions take priority. They enter through the
+store and jump at the end of the first iteration. Replacing that jump with
+the new single-iteration tail bypassed the checksum reduction in an early
+candidate. With a wrong checksum on a 261-byte packet, that candidate lost
+41% throughput in both execution orders. The final planner leaves those
+backedges intact.
+
+### Ubuntu results for 1.36.0
+
+Built with `python3 -B tools/build-abi3.py --optimized` on Linux AMD64
+using Fairy C 1.19.2. The packaged library SHA-256 was
+`70658ff2ab96640e9a7acbc771e6bd6466843dac643b063432536f209e670d26`.
+
+The same local one-worker protocol as in 1.35 compared A (1.35.0) with
+B (1.36.0) on CPU 2. Each column shows the median paired throughput
+change across 20 cycles after two warmups. The harness checked complete
+events outside the timed calls. The 261-byte wrong-checksum case isolates
+the checksum loop by returning before record processing.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Valid packet, 9 bytes | +3.1% | +0.7% |
+| Valid packet, 37 bytes | +8.3% | +7.7% |
+| Valid packet, 133 bytes | +11.7% | +15.5% |
+| Valid packet, 261 bytes | +13.8% | +12.6% |
+| Guard and sum, stride 2, 37 bytes | +29.7% | +30.0% |
+| Guard and sum, stride 2, 261 bytes | +28.3% | +29.8% |
+| Wrong checksum, 261 bytes | −0.8% | 0.0% |
+| Wrong checksum, one record | −1.2% | −0.6% |
+| Missing checksum, one record | −2.7% | −2.3% |
+| LE16 sum, stride 2 | −2.2% | −0.9% |
+| LE16 sum, stride 4 | −1.6% | −1.0% |
+| LE16 sum, stride 8 | −2.0% | −1.8% |
+| Fuel exhaustion | +3.5% | +3.4% |
+| Arithmetic control | +0.1% | +1.2% |
+
+The short failure paths and standalone LE16 sums remain below baseline.
+Host load varied, so small differences warrant caution. The packet heap
+probe remained at 261,568 retained and 513,224 peak bytes. Clock call
+counts and Fuel totals agreed across six 2,048-row scenarios. The C
+deadline fixture checks 58 additional stop points against 1.35.0.

@@ -136,6 +136,61 @@ fn bool field_guard(ref ir::Program p,ref Plan plan,usize at,ref usize[] uses,re
            (jump.op==20 || jump.op==21) && jump.a==test.dst;
 }
 
+// A counted record loop can end with an i32 multiply-add, a saved
+// field, and two independent usize increments. Match original operands
+// before relying on the forwarded plan. The final increment was already
+// checked by lower_fields.
+fn bool weighted_tail(ref ir::Program p,usize pc){
+    let usize i=pc*8;
+    let u8 acc=p.code[i+2];
+    let usize j=i+40;
+    let u8 pos=p.code[j+2];
+    let u8 count=p.code[j+34];
+    if(p.code[i]!=17 || p.types[acc as usize]!=1 || p.code[i+8]!=4 ||
+       p.types[p.code[i+9] as usize]!=1 || p.code[i+16]!=2 ||
+       p.code[i+18]!=p.code[i+1] || p.code[i+19]!=p.code[i+9] ||
+       p.code[i+24]!=18 || p.code[i+25]!=acc || p.code[i+26]!=p.code[i+17] ||
+       p.code[i+32]!=18 || p.code[i+33]==acc || p.code[i+34]==acc ||
+       p.code[i+33]==pos || p.code[i+33]==count || pos==count){return false;}
+    if(p.code[j]!=17 || p.types[pos as usize]!=12 || p.code[j+8]!=1 ||
+       p.code[j+16]!=2 || p.code[j+18]!=p.code[j+1] || p.code[j+19]!=p.code[j+9] ||
+       p.code[j+24]!=18 || p.code[j+25]!=pos || p.code[j+26]!=p.code[j+17]){return false;}
+    let i64 stride=p.constants[p.code[j+10] as usize];
+    return stride>0 && stride<=2147483647;
+}
+
+// Fuse only a complete loop tail: acc += i32(input[pos + offset]),
+// pos += step, backedge. The caller verified the usize step and store.
+// A branch may enter at the accumulator load, never inside the tail.
+fn void lower_sum(ref ir::Program p,ref mut Plan plan,usize inc,ref usize[] uses,ref bool[] target){
+    var usize width=0;
+    var usize pc=0;
+    if(inc>=9 && length(plan.blocks[inc-9])==14 && weighted_tail(p,inc-9)){
+        pc=inc-9;
+    }else{
+        if(inc<6){return;}
+        width=if(p.code[(inc-4)*8]==71 && p.code[(inc-5)*8]==2){5}else{3};
+        if(inc<width+3){return;}
+        pc=inc-width-3;
+        let usize load=pc*8;
+        let usize sum=(inc-2)*8;
+        let u8 acc=p.code[load+2];
+        if(length(plan.blocks[pc])!=width+8 || p.code[load]!=17 || p.types[acc as usize]!=1 ||
+           field_span(p,pc+1)!=width || p.code[load+10]!=p.code[inc*8+2] ||
+           p.code[sum]!=2 || p.code[sum+2]!=p.code[load+1] || p.code[sum+3]!=p.code[sum-7] ||
+           p.code[sum+8]!=18 || p.code[sum+9]!=acc || p.code[sum+10]!=p.code[sum+1]){return;}
+    }
+    var usize j=pc;
+    while(j<=inc+4){
+        let u8 op=p.code[j*8];
+        if((j!=pc && target[j]) || (op!=18 && op!=22 && uses[p.code[j*8+1] as usize]!=1)){return;}
+        j+=1;
+    }
+    // The top byte distinguishes this tail from a field or LE16 pair.
+    let usize descriptor=plan.blocks[pc]|((128+width)<<56);
+    plan.blocks[pc]=descriptor;
+}
+
 // Discover positive constant steps at backedges. A stride is a selection
 // hint only: every access checks the actual current slot, even after a
 // branch or a different write. Keep the original PCs for partial debits.
@@ -152,7 +207,13 @@ fn void lower_fields(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bo
                    p.code[i+16]==2 && p.code[i+18]==p.code[i+1] && p.code[i+19]==p.code[i+9] &&
                    p.code[i+24]==18 && p.code[i+25]==slot && p.code[i+26]==p.code[i+17]){
                     let i64 step=p.constants[p.code[i+10] as usize];
-                    if(step>0){stepped[slot as usize]=true;}
+                    if(step>0){
+                        stepped[slot as usize]=true;
+                        // Existing reductions enter through the original backedge.
+                        // Replacing that jump would disable the multi-iteration path.
+                        let usize header=p.code[end*8+2] as usize;
+                        if(at+4==end && plan.code[header].dst<=128){lower_sum(p,plan,at,uses,target);}
+                    }
                 }
                 at+=1;
             }
@@ -575,43 +636,95 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
         // span. Never read past a short prefix or skip an interior poll.
         let usize span=run>>56;
         if(span!=0){
-            let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
-            let bool pair=span>5;
-            let usize steps=if(pair){span}else{span+3};
-            let usize total=steps+read+if(pair){read}else{0};
-            let i64 start=registers[base+(plan.code[pc].a as usize)];
-            if(*remaining>=total && start>=0 && start<=2147483647){
-                let i64 delta=if(span==2 || span==3 || span==11){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
-                let usize index=cells::unpack(start+delta,0)?;
-                let usize last=if(pair){index+1}else{index};
-                if(last<input.len){
-                    if(credit<steps){
-                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                            // Only completed reads pay metadata and access.
-                            let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
-                            var usize prefix=credit;
-                            if(credit>=first){prefix+=read;}
-                            if(pair && credit>=span-3){prefix+=read;};
-                            *remaining-=prefix;
-                            return .err(errors::absent(errors::deadline_kind(),0));
-                        }
-                        credit+=16;
-                    };
-                    *remaining-=total;
-                    credit-=steps;
-                    var i64 value=input[index] as i64;
-                    if(pair){value+=256*(input[index+1] as i64);}
-                    registers[base+((run>>48)&255)]=value;
-                    pc+=span;
-                    if(!pair){
-                        let i64 rhs=p.constants[plan.code[pc].a as usize];
-                        let u8 op=plan.code[pc+1].op;
-                        let Instruction jump=plan.code[pc+2];
-                        let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
-                                        else if(op==45){value<rhs}else{value>rhs};
-                        pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
+            if(span>=128){
+                let usize steps=length(run);
+                let usize inc=pc+steps-5;
+                let usize cursor=base+(plan.code[inc].a as usize);
+                let usize acc=base+(plan.code[pc].a as usize);
+                let i64 pos=registers[cursor];
+                let i64 step=p.constants[plan.code[inc+1].a as usize];
+                // Prove all arithmetic before changing a slot. On a miss
+                // the checked VM reports the first fault at its source PC.
+                if(*remaining>=cost(run) && pos>=0 && pos<=2147483647 && step<=2147483647){
+                    var bool ready=false;
+                    var i64 value=registers[acc];
+                    var usize other=0;
+                    var i64 next=0;
+                    if(span==128){
+                        let Instruction mul=plan.code[pc+1];
+                        let i64 product=registers[base+(mul.a as usize)]*registers[base+(mul.b as usize)];
+                        value+=product;
+                        other=base+(plan.code[pc+5].a as usize);
+                        let i64 start=registers[other];
+                        ready=product>=-2147483648 && product<=2147483647 &&
+                              value>=-2147483648 && value<=2147483647 && start>=0 && start<=2147483647;
+                        if(ready){next=start+p.constants[plan.code[pc+6].a as usize];}
+                    }else if(value<=2147483392){
+                        let i64 offset=if(span==131){0}else{p.constants[plan.code[pc+2].a as usize]};
+                        let usize index=cells::unpack(pos+offset,0)?;
+                        ready=index<input.len;
+                        if(ready){value+=input[index] as i64;}
                     }
-                    continue;
+                    if(ready){
+                        if(credit<steps){
+                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                                *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
+                                return .err(errors::absent(errors::deadline_kind(),0));
+                            }
+                            credit+=16;
+                        };
+                        *remaining-=cost(run);
+                        credit-=steps;
+                        if(span==128){
+                            let Instruction save=plan.code[pc+4];
+                            registers[base+(save.dst as usize)]=registers[base+(save.a as usize)];
+                            registers[other]=next;
+                        }
+                        registers[acc]=value;
+                        registers[cursor]=pos+step;
+                        pc=plan.code[inc+4].a as usize;
+                        continue;
+                    }
+                }
+            }else{
+                let usize read=meter::input_metadata()+meter::static_instruction(71,0,0);
+                let bool pair=span>5;
+                let usize steps=if(pair){span}else{span+3};
+                let usize total=steps+read+if(pair){read}else{0};
+                let i64 start=registers[base+(plan.code[pc].a as usize)];
+                if(*remaining>=total && start>=0 && start<=2147483647){
+                    let i64 delta=if(span==2 || span==3 || span==11){0}else{p.constants[p.code[(pc+1)*8+2] as usize]};
+                    let usize index=cells::unpack(start+delta,0)?;
+                    let usize last=if(pair){index+1}else{index};
+                    if(last<input.len){
+                        if(credit<steps){
+                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                                // Only completed reads pay metadata and access.
+                                let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
+                                var usize prefix=credit;
+                                if(credit>=first){prefix+=read;}
+                                if(pair && credit>=span-3){prefix+=read;};
+                                *remaining-=prefix;
+                                return .err(errors::absent(errors::deadline_kind(),0));
+                            }
+                            credit+=16;
+                        };
+                        *remaining-=total;
+                        credit-=steps;
+                        var i64 value=input[index] as i64;
+                        if(pair){value+=256*(input[index+1] as i64);}
+                        registers[base+((run>>48)&255)]=value;
+                        pc+=span;
+                        if(!pair){
+                            let i64 rhs=p.constants[plan.code[pc].a as usize];
+                            let u8 op=plan.code[pc+1].op;
+                            let Instruction jump=plan.code[pc+2];
+                            let bool result=if(op==11){value==rhs}else if(op==12){value!=rhs}
+                                            else if(op==45){value<rhs}else{value>rhs};
+                            pc=if(result==(jump.op==21)){jump.b as usize}else{pc+3};
+                        }
+                        continue;
+                    }
                 }
             }
         }
