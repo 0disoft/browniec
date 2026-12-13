@@ -177,6 +177,27 @@ int main(void){
         assert(e.error==8);
     }
     assert(!api->release(p.id));
+    // The first byte is widened immediately and also passed through the
+    // call argument table. The branch result stays live at the join.
+    p=compile("module main;fn i32 add(ref u8[] x,u8 b,i32 n){return n+(b as i32);}"
+              "pub fn i32 evaluate(ref u8[] x){let u8 b=x[0];let i32 n=b as i32;"
+              "let bool small=n<32;var i32 total=0;"
+              "if(small){total=add(ref x,b,n);}else{total=n;}"
+              "if(small && total>40){return total+1;}return total;}",BC3_BYTE_COMPACT);
+    for(unsigned i=0;i<256;i++){
+        ok=compare(p,BC3_FUEL_MAX,(uint8_t)i,1,1);
+        assert(!ok.error && ok.value==(i<32?2*i+(i>20):i));
+    }
+    assert(!api->release(p.id));
+    // A value defined outside the loop can be consumed on every back edge.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let u8 b=x[0];let i32 step=b as i32;var i32 total=0;"
+              "for(var i32 i=0;i<17;i=i+1){total=total+step;}"
+              "return total+(b as i32);}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,3,1,1);
+    assert(!ok.error && ok.value==54);
+    assert(compare(p,ok.fuel_used-1,3,1,1).error==8);
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));

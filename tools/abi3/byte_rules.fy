@@ -80,7 +80,7 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
 }
 // inspect_input_returns proves scalar definitions at joins and backedges.
 // The compact VM reads the entry slice separately, copies scalar arguments
-// before each call and preserves both writes of every fused pair. No cell
+// before each call and forwards only proven single-use values. No cell
 // needs an initial value. Keep the saved VM's depth-based reset otherwise.
 pub fn usize reset_cells(ref Store store){
     let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);

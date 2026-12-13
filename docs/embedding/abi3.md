@@ -1,4 +1,4 @@
-# Brownie C 1.26.0 on Linux AMD64
+# Brownie C 1.27.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1037,7 +1037,7 @@ preparation. A byte load can widen its result, a constant can initialize
 a local, and a register copy can load the next constant. Loop conditions
 can combine a comparison with its branch and an assignment can take the
 loop back edge. These pairs use spare fields in the existing instruction
-layout. Both register writes remain visible and every original instruction
+layout. In 1.24 both writes remain visible and every original instruction
 can still be entered independently.
 
 The interpreter executes a pair together only if both instructions fit
@@ -1162,3 +1162,52 @@ reran the compact fixtures with alternating nonzero bank patterns and
 checked the reset behavior of each path. Deadline recovery, multi-worker
 records and the 2183814-event nested read sweep passed. All 504 scalar
 and 1560 byte comparisons matched 1.25.
+
+## Single-use temporaries in 1.27
+
+Compact preparation counts uses of each verified temporary, including
+call arguments, and marks branch targets. A load can forward its source
+slot to a single consumer in the same straight-line run. Forwarding stops
+at an intervening store, call or jump target. The original load still
+counts toward Fuel and the polling interval.
+
+Fused byte reads, constants and comparisons omit their intermediate
+write only if the paired instruction is the sole reader and cannot be
+entered by a jump. If a poll or short budget splits the pair, the first
+instruction writes its normal result. Multiple readers keep the original
+instructions. This analysis is local to verified compact rules and its
+scratch arrays are discarded after preparation.
+
+### Ubuntu results for 1.27.0
+
+Optimized Linux AMD64 library SHA-256
+`f5bfced466e9243fa26cb2fbd89473a2dfb8a1b1bef6e8b9a08417fb95612149`.
+Separate instrumented builds counted writes to the compact VM register
+slice, excluding the call return stack. The valid packet went from 202
+to 122 writes per row and the arithmetic loop from 490 to 327. These
+counts describe VM writes, not hardware memory transactions.
+
+The uninstrumented 1.26 protocol on CPU 2 measured the following paired
+throughput ratios relative to 1.26, with 20 cycles in each order.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 1.030× | 1.033× |
+| Valid 37 bytes | 1.018× | 1.023× |
+| Valid 133 bytes | 1.032× | 1.030× |
+| Valid 261 bytes | 1.044× | 1.034× |
+| Truncated | 0.982× | 0.988× |
+| Checksum mismatch | 1.023× | 1.025× |
+| Fuel exhausted | 1.039× | 1.028× |
+| Arithmetic loop | 1.014× | 1.006× |
+
+The truncated case slowed down in both orders. Packet preparation took
+1.1% longer in a separate ten-cycle paired run. The heap probe remained
+at 263616 retained and 513224 peak bytes. Direct valid packet comparisons
+measured 1.109× against 1.24 and 3.585× against 1.19.
+
+The compact fixtures exercise values reused at joins, across loop back
+edges and in helper arguments, including nonzero register banks. All 504
+scalar comparisons, 1560 byte events and the 2183814-event nested read
+sweep matched 1.26. The extracted SDK accepted the 1.26 packet approvals
+and produced identical batch JSON.

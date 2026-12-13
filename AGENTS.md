@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-13): [Compact register reuse in 1.26](docs/embedding/abi3.md#compact-register-reuse-in-126)
-  for pure integer and byte rules on Ubuntu (1.26.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-13): [Single-use temporaries in 1.27](docs/embedding/abi3.md#single-use-temporaries-in-127)
+  for pure integer and byte rules on Ubuntu (1.27.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.19.2 lock workflow.

@@ -27,6 +27,69 @@ fn usize charge(u8 op,usize arity){
     return 1;
 }
 
+// Verified temporaries have one defining PC. Count all readers, including
+// calls and both sides of branches, before reducing their live ranges.
+// The arrays are preparation scratch only. A jump into a pair or between
+// a slot load and its consumer can reuse a prior iteration's value.
+fn void shorten(ref ir::Program p,ref mut Plan plan){
+    var usize[128] uses=[0;128];
+    var bool[256] target=[false;256];
+    var usize pc=p.count;
+    while(pc>0){
+        pc-=1;
+        let usize at=pc*8;
+        let u8 op=p.code[at];
+        let usize a=p.code[at+2] as usize;
+        let usize b=p.code[at+3] as usize;
+        if(op==19 || op==22){target[a]=true;}
+        else if(op==20 || op==21){target[b]=true;uses[a]+=1;}
+        else if(op==78){
+            var usize j=1;
+            while(j<p.arities[a]){
+                uses[p.call_args[b*8+j] as usize]+=1;
+                j+=1;
+            }
+        }else if(op==71){uses[b]+=1;}
+        else if(op!=1 && op!=70 && op!=72 && op!=77){
+            uses[a]+=1;
+            if((op>=2 && op<=6) || (op>=11 && op<=16) || (op>=28 && op<=32)){uses[b]+=1;}
+        }
+    }
+    while(pc<p.count){
+        let u8 op=p.code[pc*8];
+        let Instruction inst=plan.code[pc];
+        let usize dst=inst.dst as usize;
+        if(op==1 || op==71 || (op>=10 && op<=16)){
+            // These pairs may drop the producer's write only when the
+            // second instruction is its sole reader. Otherwise unfuse.
+            if(inst.tag!=0 && (uses[dst]!=1 || target[pc+1])){plan.code[pc].tag=0;}
+        }else if(op==17 && uses[dst]==1){
+            // Forward the source slot through a straight-line region with
+            // no intervening stores. Keep the load PC for Fuel and polls.
+            var usize i=pc+1;
+            while(i<pc+(inst.run as usize) && !target[i]){
+                let u8 next=p.code[i*8];
+                if(next==78){break;}
+                if(((next>=2 && next<=8) || (next>=10 && next<=16) || next==18 ||
+                    next==20 || next==21 || (next>=26 && next<=32)) && plan.code[i].a==inst.dst){
+                    plan.code[i].a=inst.a;
+                    plan.code[pc].dst=128;
+                    break;
+                }
+                if(((next>=2 && next<=6) || (next>=11 && next<=16) || (next>=28 && next<=32) ||
+                    next==71) && plan.code[i].b==inst.dst){
+                    plan.code[i].b=inst.a;
+                    plan.code[pc].dst=128;
+                    break;
+                }
+                if(next==18){break;}
+                i+=1;
+            }
+        }
+        pc+=1;
+    }
+}
+
 // Additional restrictions on a fully verified, immutable input program.
 // Every function takes the original input in position zero. No other
 // instruction can create a view, substitute a literal or return a reference.
@@ -116,6 +179,7 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
         }
         f+=1;
     }
+    shorten(p,ref mut plan);
     plan.ready=true;
     return plan;
 }
@@ -219,22 +283,21 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,offset)));
                     }
                     let i64 byte=input[index] as i64;
-                    registers[base+dst]=byte;
                     if(inst.tag!=0 && pc+1<stop){
                         registers[base+(inst.tag as usize)-1]=byte;
                         pc+=1;
-                    }
+                    }else{registers[base+dst]=byte;}
                 }
                 else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
             }else if(op==1){
                 let i64 literal=p.constants[a];
-                registers[base+dst]=literal;
                 if(inst.tag!=0 && pc+1<stop){
                     registers[base+(inst.tag as usize)-1]=literal;
                     pc+=1;
-                }
+                }else{registers[base+dst]=literal;}
             }else if(op==17 || op==18 || op==26){
-                registers[base+dst]=registers[base+a];
+                // 128 marks a forwarded load, outside the 128-cell frame.
+                if(dst!=128){registers[base+dst]=registers[base+a];}
                 // Only consume a pair inside the already funded poll window.
                 if(inst.tag!=0 && pc+1<stop){
                     if(op==18){
@@ -274,14 +337,14 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 else if(op==14){value=if(left<=right){1}else{0};}
                 else if(op==15){value=if(left>right){1}else{0};}
                 else{value=if(left>=right){1}else{0};}
-                registers[base+dst]=value;
-                // Width tags are at most 12. A comparison followed by
-                // a branch still materializes the boolean for later uses.
+                // Width tags are at most 12. Only a funded, single-use
+                // comparison/branch pair can consume the boolean directly.
                 if(inst.tag>=20 && pc+1<stop){
                     if((value==0)==(inst.tag==20)){pc=plan.code[pc+1].b as usize;}
                     else{pc+=2;}
                     break;
                 }
+                registers[base+dst]=value;
             }
             pc+=1;
         }
