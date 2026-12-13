@@ -373,7 +373,7 @@ def verify(sdk, work):
     optimized = json.loads((sdk/'receipt.json').read_bytes())['optimized']
     stack_flags = ['-DBC3_OPTIMIZED_BUILD'] if optimized else []
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
-                    *stack_flags,'-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_deadline.c', *objects,
+                    *stack_flags,'-I'+str(sdk/'include'),'-I'+str(TOOLS),ROOT/'tests/embed/abi3_deadline.c', *objects,
                     '-Wl,--wrap=clock_gettime,--gc-sections','-o',deadline],check=True)
     subprocess.run([deadline],timeout=10,check=True)
     bulk = work/'bulk'

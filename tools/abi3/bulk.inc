@@ -17,23 +17,23 @@ typedef struct {
     uint32_t fast, status;
 } lane;
 
+static uint32_t row_deadline(uint64_t limit,uint64_t duration,uint64_t *until){
+    if(bc3_revoked())return BC3_REVOKED;
+    uint64_t now=bc_runtime_engine_monotonic_ticks();
+    if(now>=limit)return BC3_DEADLINE;
+    *until=duration<limit-now?now+duration:limit;
+    return BC3_OK;
+}
+
 static void *run_lane(void *arg){
     lane *job=arg;
     slot *s=job->plan;
     slot local={.state=s->p->max_length?NULL:job->state};
     active=s;
     for(size_t i=0;i<job->count;i++){
-        if(bc3_revoked()){
-            job->status=BC3_REVOKED;
-            break;
-        }
-        uint64_t now=bc_runtime_engine_monotonic_ticks();
-        if(now>=job->until){
-            job->status=BC3_DEADLINE;
-            break;
-        }
-        uint64_t duration=s->terms.ms*10000;
-        uint64_t until=duration<job->until-now?now+duration:job->until;
+        uint64_t until;
+        job->status=row_deadline(job->until,s->terms.ms*10000,&until);
+        if(job->status)break;
         bc3_event e;
         if(s->p->max_length){
             size_t start=job->offsets[i], length=job->offsets[i+1]-start;
@@ -168,6 +168,33 @@ static uint32_t publish_window(slot *s,uint64_t until,bc3_event *out,const bc3_e
     return status;
 }
 
+/* The pinned plan and context bank stay fixed across the entire window.
+   Restore both TLS bindings before publication, including early stops. */
+static void run_compact_window(lane *job){
+    static const uint8_t empty=0;
+    const slot *previous=active;
+    bc3_workspace *workspace=bc3_current_workspace;
+    const slot *s=job->plan;
+    const void *image=s->p->image;
+    const uint64_t fuel=s->terms.fuel, duration=s->terms.ms*10000;
+    const uint8_t *payload=job->bytes->payload;
+    const uint32_t *offsets=job->offsets;
+    active=s;
+    bc3_current_workspace=&job->bytes->work;
+    for(size_t i=0;i<job->count;i++){
+        uint64_t until;
+        job->status=row_deadline(job->until,duration,&until);
+        if(job->status)break;
+        size_t start=offsets[i], length=offsets[i+1]-start;
+        const uint8_t *data=length?payload+start:&empty;
+        bc3_event e=bc3_eval_bytes(image,data,length,fuel,until);
+        job->rows[i]=finish_bytes_row(e,until);
+        job->used+=e.fuel_used;
+    }
+    bc3_current_workspace=workspace;
+    active=previous;
+}
+
 /* No team, partitioning, thread creation or condition variables. Keep
    staging even for one lane so a rejected window cannot leak output. */
 static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,size_t window,
@@ -181,7 +208,8 @@ static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,si
         job.count=count-first<window?count-first:window;
         if(batch.offsets)job.offsets=batch.offsets+first;
         else job.input=batch.inputs+first;
-        run_lane(&job);
+        if(batch.offsets && job.fast)run_compact_window(&job);
+        else run_lane(&job);
         report->fuel_used=job.used;
         uint32_t status=publish_window(s,until,out,rows,job.count,report,job.status);
         if(status)return status;
@@ -277,7 +305,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
                 .payload=batch.payload,
                 .work={.bank=k?states+(k-1)*state:c->state,
                        .arena=arena?memory+k*arena:NULL,
-                       .capacity=arena,.reference=reference}
+                       .capacity=arena,.reference=reference,.compact=compact && workers==1}
             };
         }
     }

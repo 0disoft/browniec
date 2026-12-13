@@ -1,4 +1,4 @@
-# Brownie C 1.30.0 on Linux AMD64
+# Brownie C 1.31.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1380,4 +1380,61 @@ was close to parity with 1.29. Results depend on the host and compiler.
 reference fallback, deadlines and Fuel. The 504 scalar comparisons, 1560
 byte events and 2183814-event nested read sweep matched 1.29. The
 extracted SDK reused 1.29 approvals and reproduced its batch JSON.
+No other platform was qualified.
+
+## Serial compact windows in 1.31
+
+For verified compact byte batches scheduled on one worker, the caller
+binds the pinned plan and thread-local workspace once per publication
+window. The host keeps the image, row Fuel limit and deadline duration
+for the window. The transport uses the scheduler's compact eligibility
+decision to skip the reset query and arena rewind. Single calls, general
+rules, explicit reference execution and multi-worker batches keep the
+existing reset path. The workspace layout still fits the original
+Linux AMD64 allocation.
+
+The VM still runs in Fairy C. Every row gets its own deadline bounded
+by the batch deadline, including empty rows. The host checks revocation
+before each row and restores the previous thread-local bindings before
+publishing or rejecting the window. Publication remains under the
+registry lock. The deterministic clock fixture checks row expiry, a
+successful next row, expiry midway through a window, unchanged rejected
+output, exact Fuel and restoration of an existing workspace.
+
+### Ubuntu results for 1.31.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`00d4aa1f23bd54be3825baa48c320d29edf04d81c1a941df7c920350eb7bdd04`.
+
+Median paired throughput relative to 1.30 on CPU 2, one worker and 20
+cycles per order. The two longest packets used 512 rows and all other
+cases used 2048. One window covered each batch. Timings exclude preparation
+and compare complete events.
+
+| Case | ABBA | BAAB |
+|---|---:|---:|
+| Valid 9 bytes | 0.997× | 1.009× |
+| Valid 37 bytes | 1.012× | 1.000× |
+| Valid 133 bytes | 1.011× | 1.007× |
+| Valid 261 bytes | 1.017× | 1.014× |
+| Truncated | 1.027× | 1.036× |
+| Checksum mismatch | 1.031× | 1.031× |
+| Fuel exhausted | 1.003× | 1.012× |
+| Modular arithmetic | 1.018× | 1.006× |
+| Empty packet | 1.065× | 1.050× |
+| Constant return | 1.081× | 1.060× |
+
+A separate linker probe measured bulk elapsed time minus time inside
+`bc3_eval_bytes`, divided by 2048 rows. Ten ABBA cycles with six measured
+pairs per invocation gave median estimates of 78.60 to 64.62 ns per valid
+9-byte row and 78.40 to 65.33 ns per truncated row. These estimates
+include instrumentation and window overhead. The 9-byte end-to-end
+throughput showed no consistent change. Gains depend on window size
+and the fraction of time spent inside the VM.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed. The heap probe remained
+at 263616 retained and 513224 peak bytes. The 504 scalar comparisons,
+1560 byte events and 2183814-event nested read sweep matched 1.30.
+The extracted SDK reproduced the previous deployment and batch JSON.
 No other platform was qualified.

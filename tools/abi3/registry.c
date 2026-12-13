@@ -348,15 +348,18 @@ static void finish(slot *c,slot *s){
     c->busy=0;
     c->pending=0;
 }
+static bc3_event finish_bytes_row(bc3_event e,uint64_t until){
+    if(e.error==30 || bc_runtime_engine_monotonic_ticks()>=until)
+        return (bc3_event){.error=30,.fuel_used=e.fuel_used};
+    return e;
+}
 static bc3_event evaluate_bytes_row(slot *s,bc3_workspace *workspace,const uint8_t *input,size_t length,uint64_t until){
     static const uint8_t empty=0;
     if(!until)return (bc3_event){.error=30};
     bc3_current_workspace=workspace;
     bc3_event e=bc3_eval_bytes(s->p->image,input?input:&empty,length,s->terms.fuel,until);
     bc3_current_workspace=NULL;
-    if(e.error==30 || bc_runtime_engine_monotonic_ticks()>=until)
-        return (bc3_event){.error=30,.fuel_used=e.fuel_used};
-    return e;
+    return finish_bytes_row(e,until);
 }
 static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t length,bc3_event *out){
     if(!out || (!input && length))return BC3_ARGUMENT;

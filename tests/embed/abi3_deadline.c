@@ -1,7 +1,7 @@
 /* Supply the same deterministic BOOTTIME to the registry and the Fairy VM.
    The fixture links the real SDK objects, including the production clock codec. */
 #define _GNU_SOURCE
-#include "brownie_v3.h"
+#include "transport.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -69,6 +69,40 @@ static void byte_poll_interval(void){
     assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && e.error==30 && reads==3);
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && !e.error && e.value==42);
+    // An expired row must not poison the next row in the same window.
+    // Reads 1 and 2 start the batch and preflight. Read 5 checks row 1
+    // on exit. Each remaining empty row gets a fresh deadline.
+    bc3_event results[3];
+    const uint32_t ends[]={0,0,0,0};
+    bc3_limits limits={.total_fuel=3ULL*BC3_FUEL_MAX,.deadline_ms=1000,
+                       .workspace_bytes=1<<20,.output_bytes=sizeof results,.workers=1,.chunk_rows=2};
+    bc3_progress progress;
+    bc3_workspace prior={0};
+    assert(!bc3_current_workspace);
+    bc3_current_workspace=&prior;
+    reads=0;
+    expire_at=5;
+    assert(!table.previous.bulk_bytes(ctx,plan,NULL,0,ends,3,&limits,results,3,&progress));
+    assert(progress.fast && progress.completed==3 && progress.fuel_used==3*e.fuel_used);
+    assert(results[0].error==30 && !results[0].value && results[0].fuel_used==e.fuel_used);
+    assert(!memcmp(results+1,&e,sizeof e) && !memcmp(results+2,&e,sizeof e));
+    assert(bc3_current_workspace==&prior && bc3_revoked());
+
+    // Expire the batch before row 2. No part of the window may escape.
+    limits.deadline_ms=10;
+    memset(results,0x5a,sizeof results);
+    bc3_event untouched[3];
+    memcpy(untouched,results,sizeof results);
+    reads=0;
+    expire_at=6;
+    assert(table.previous.bulk_bytes(ctx,plan,NULL,0,ends,3,&limits,results,3,&progress)==BC3_DEADLINE);
+    assert(!progress.completed && progress.fuel_used==e.fuel_used);
+    assert(!memcmp(results,untouched,sizeof results));
+    assert(bc3_current_workspace==&prior && bc3_revoked());
+    bc3_current_workspace=NULL;
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,NULL,0,results) && !memcmp(results,&e,sizeof e));
+    puts("PASS compact serial windows, per-row expiry, staged timeout and TLS restoration");
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
     const char counted[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"

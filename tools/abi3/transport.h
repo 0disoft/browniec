@@ -6,7 +6,7 @@ typedef struct {
     void *bank;
     uint8_t *arena;
     size_t capacity, used;
-    int reference;
+    int reference, compact;
 } bc3_workspace;
 extern _Thread_local bc3_workspace *bc3_current_workspace;
 

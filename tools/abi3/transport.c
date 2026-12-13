@@ -86,6 +86,9 @@ bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest
 }
 bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
     bc3_workspace *w=bc3_current_workspace;
+    /* Serial compact windows pin an eligible image and a non-reference
+       workspace. They use no arena and need no per-row reset query. */
+    if(w->compact)return convert(V8(p,w->bank,input,n,fuel,deadline,0));
     size_t cells=w->reference?4096:V11(p);
     _Static_assert(sizeof(((state *)0)->f_0)==4096*sizeof(int64_t),"byte register bank");
     /* V11 returns zero only for verified compact plans. Reference calls
