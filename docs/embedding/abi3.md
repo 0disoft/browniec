@@ -1,4 +1,4 @@
-# Brownie C 1.40.0 on Linux AMD64
+# Brownie C 1.41.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2058,3 +2058,83 @@ The separate dispatch probe counted 8 ordinary dispatches for a
 truncated row, down from 29 in 1.39.0. A valid 9-byte row went from
 64 to 43. Each used one guard entry and seven guard block attempts.
 These counts exclude the work performed inside the guards.
+
+## Compact returns in 1.41
+
+The compact plan distinguishes constant leaves and forwarding wrappers
+from ordinary entries. A wrapper must open its input view, call a
+function with that view as its only argument, close the view and return
+the call result unchanged. The evaluator retains both guest frames and
+their original register banks. It can derive the return address from
+the entry PC. When both exit instructions are funded, it applies the
+original poll before or after closing the view if the interval expires.
+An underfunded exit resumes at the close. Nested calls retain their
+return stack.
+
+The planner also recognizes a literal followed by an optional safe
+i32 negation, view close and return. An internal return tag records
+the number of original instructions. If the window ends inside that
+sequence, the evaluator writes the literal and resumes at the next
+original PC. A fully funded constant leaf exits after its initial poll
+and debit. Original opcodes determine partial charges. The ABI, source
+digest, error offsets and 16-instruction polling interval are unchanged.
+
+### Ubuntu results for 1.41.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`edb98611fb49c2a3462dff431b652b2af3a94ff58148215679c9e5a23ee999f9`.
+
+The 1.35 protocol compared A (1.40.0) with B (1.41.0) on CPU 2.
+Each order used one worker, two warmup cycles and 20 paired cycles
+with prepared plans. The table shows median paired elapsed-time
+throughput changes. Complete events matched outside the timed calls.
+The additional forwarding fixture calls a helper returning −27 for
+lengths below nine and 19 otherwise.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Constant leaf | +5.3% | +6.3% |
+| Empty input | +8.3% | +10.5% |
+| Missing checksum, one record | +1.5% | +0.9% |
+| Wrong first magic byte | +7.8% | +5.7% |
+| Wrong second magic byte | +7.1% | +5.6% |
+| Invalid version | +1.3% | +0.8% |
+| Invalid count | +4.7% | +4.7% |
+| Wrong checksum, one record | +0.1% | +1.7% |
+| Valid packet, 9 bytes | −1.1% | −1.3% |
+| Valid packet, 37 bytes | −0.3% | −0.3% |
+| Valid packet, 133 bytes | +0.8% | −0.1% |
+| Valid packet, 261 bytes | −0.1% | −0.6% |
+| Insufficient Fuel | −1.3% | −1.1% |
+| Arithmetic | +0.3% | −0.1% |
+| Forwarded length check, 8 bytes | +16.7% | +10.9% |
+| Forwarded length check, 9 bytes | +10.6% | +6.6% |
+| Guard and sum, 261 bytes | 0.0% | +0.2% |
+| Ordered keys and sum, 256 bytes | −1.5% | −0.9% |
+| LE16 sum, stride 2 | −0.4% | −0.3% |
+| LE16 sum, stride 4 | −0.4% | −0.2% |
+| LE16 sum, stride 8 | −0.1% | −0.1% |
+
+Host load varied. A second elapsed-time run measured +8.9% in both
+orders for the constant, +15.5% and +15.9% for empty input, +2.9%
+and +0.3% for the missing checksum and −0.9% and −2.0% for the valid
+9-byte packet. The insufficient Fuel case lost 4.4% and 1.3%.
+The separate thread CPU comparison measured +5.9% and +5.7% for
+the constant, −1.5% and −1.1% for the valid 9-byte packet and −1.8%
+and −0.8% for ordered keys. The constant met its 5–12% target.
+Only some early errors reached 5%. The valid packet missed its
+4–8% target. No general speedup is established for record loops.
+
+The isolated dispatch probe counted 4 → 0 ordinary dispatches for
+the constant, 8 → 1 for empty input, 8 → 4 for a missing checksum
+and 43 → 39 for the valid 9-byte packet. The counters exclude guard
+and field work. The heap probe stayed at 261,568 retained and 513,224
+peak bytes. Stack distance to the first compact poll rose from 832
+to 848 bytes.
+
+The ABI 3 verifier, relocated SDK, type checks and Rust suite passed.
+Six clock and Fuel cases matched, along with six wrapper deadline
+stops recorded on 1.40.0. Cross-version checks covered 504 scalar
+cases, 1,560 packet events and nine sets of 3,840 byte events.
+Windows was not evaluated.

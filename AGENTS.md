@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-14): [Prepared guards in 1.40](docs/embedding/abi3.md#prepared-guards-in-140)
-  for pure integer and byte rules on Ubuntu (1.40.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-14): [Compact returns in 1.41](docs/embedding/abi3.md#compact-returns-in-141)
+  for pure integer and byte rules on Ubuntu (1.41.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.29.2 lock workflow.

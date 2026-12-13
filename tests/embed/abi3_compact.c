@@ -47,9 +47,39 @@ static bc3_event compare(bc3_program p,uint64_t fuel,uint8_t byte,uint32_t lengt
     return compare_data(p,fuel,data,length,fast);
 }
 
+static void check_returns(void){
+    bc3_program p=compile("module main;pub fn i32 evaluate(ref u8[] x){return -27;}",BC3_BYTE_COMPACT);
+    bc3_event e=compare(p,BC3_FUEL_MAX,0,0,1);
+    assert(!e.error && e.value==-27);
+    assert(compare(p,e.fuel_used-1,0,0,1).error==8);
+    assert(compare(p,e.fuel_used,0,0,1).value==-27);
+    assert(!api->release(p.id));
+
+    /* Split the literal and its negation across the 16-PC poll. */
+    p=compile("module main;fn i32 decide(ref u8[] x){let i32 y=-1+1+1+1+1+1;return -27;}"
+              "pub fn i32 evaluate(ref u8[] x){return decide(ref x);}",BC3_BYTE_COMPACT);
+    e=compare(p,BC3_FUEL_MAX,0,0,1);
+    assert(!e.error && e.value==-27);
+    assert(!api->release(p.id));
+
+    p=compile("module main;fn i32 decide(ref u8[] x){if(x.len<2){return -27;}return 19;}"
+              "pub fn i32 evaluate(ref u8[] x){return decide(ref x);}",BC3_BYTE_COMPACT);
+    for(uint32_t n=1;n<=2;n++){
+        e=compare(p,BC3_FUEL_MAX,0,n,1);
+        assert(!e.error && e.value==(n==1?-27:19));
+        const uint64_t cuts[]={1,196608,196609,198656,198657,198658,198786,198787};
+        for(size_t j=0;j<sizeof cuts/sizeof cuts[0];j++){
+            assert(compare(p,e.fuel_used-cuts[j],0,n,1).error==8);
+        }
+        assert(compare(p,e.fuel_used,0,n,1).value==e.value);
+    }
+    assert(!api->release(p.id));
+}
+
 int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
+    check_returns();
     uint32_t path=77;
     assert(table.byte_path(ctx,&path)==BC3_INVALID && path==77);
     assert(table.byte_path(ctx,NULL)==BC3_ARGUMENT);

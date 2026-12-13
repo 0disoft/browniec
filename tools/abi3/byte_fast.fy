@@ -14,7 +14,7 @@ import shifts as shifts;
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
-pub struct Plan { bool ready; Instruction[256] code; usize[256] blocks; }
+pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
@@ -569,12 +569,48 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
     }
 }
 
+// A complete constant return is a literal, optional safe i32 negation,
+// view close and return. Keep all original PCs for short debits and
+// polls. The internal return tag holds the original PC count.
+fn void lower_returns(ref ir::Program p,ref mut Plan plan){
+    let usize entry=p.starts[p.entry];
+    let usize end=p.ends[p.entry];
+    var usize pc=0;
+    while(pc<p.count){
+        let usize n=length(plan.blocks[pc]);
+        if(plan.code[pc].op==1 && (n==3 || n==4) && p.code[(pc+n-2)*8]==70 &&
+           plan.code[pc+n-1].op==8 && plan.code[pc+n-1].a==plan.code[pc+n-3].dst){
+            if(n==3){plan.code[pc].op=8;plan.code[pc].tag=3;}
+            else{
+                let Instruction neg=plan.code[pc+1];
+                let i64 value=p.constants[plan.code[pc].a as usize];
+                if(neg.op==7 && neg.tag==1 && neg.a==plan.code[pc].dst &&
+                   value>=0 && value<=2147483647){plan.code[pc].op=8;plan.code[pc].tag=4;}
+            }
+        }
+        pc+=1;
+    }
+    // Mode zero uses normal entry. A constant leaf stores its return
+    // length (3 or 4), a forwarding wrapper its entry length (2).
+    if(entry+1<end && plan.code[entry+1].op==8 && plan.code[entry+1].tag!=0){
+        plan.mode=plan.code[entry+1].tag;
+        return;
+    }
+    // Only the root wrapper has no live caller whose registers could
+    // alias its result. Its only argument must be the original view.
+    if(end==entry+4 && p.code[entry*8]==77 && plan.code[entry+1].op==78 &&
+       p.arities[plan.code[entry+1].a as usize]==1 && p.code[(entry+2)*8]==70 &&
+       plan.code[entry+3].op==8 && plan.code[entry+3].a==plan.code[entry+1].dst){
+        plan.mode=2;
+    }
+}
+
 // Additional restrictions on a fully verified, immutable input program.
 // Every function takes the original input in position zero. No other
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
-    var Plan plan=Plan{.ready=false,.code=[blank;256],.blocks=[0;256]};
+    var Plan plan=Plan{.ready=false,.mode=0,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -672,6 +708,7 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
         f+=1;
     }
     shorten(p,ref mut plan);
+    lower_returns(p,ref mut plan);
     plan.ready=true;
     return plan;
 }
@@ -1027,7 +1064,7 @@ fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize
         take+=1;
     }
     if(*remaining<debit){
-        let u8 op=plan.code[pc].op;
+        let u8 op=p.code[pc*8];
         if(*remaining>0){
             *remaining-=1;
             if(op==78 && frame>=31){return .err(errors::make(12,p.offsets[pc]));}
@@ -1046,12 +1083,33 @@ fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize deadline){
+    // A funded constant leaf needs only its first poll and debit.
+    let usize entry=p.starts[p.entry];
+    if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){
+        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            return .err(errors::absent(errors::deadline_kind(),0));
+        };
+        *remaining-=cost(plan.blocks[entry]);
+        let i64 value=p.constants[plan.code[entry+1].a as usize];
+        return .ok(if(plan.mode==4){-value}else{value});
+    }
     var u8[32] resume=[0;32];
     var usize frame=1;
-    var usize pc=p.starts[p.entry];
+    var usize pc=entry;
     // A call, return or branch ends a run but does not reset the poll
     // interval. Split the next run when it crosses the 16-instruction bound.
     var usize credit=0;
+    // Preserve logical depth and the two entry PCs. No argument
+    // transfer or return stack write is needed for the wrapper.
+    if(plan.mode==2 && *remaining>=cost(plan.blocks[pc])){
+        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            return .err(errors::absent(errors::deadline_kind(),0));
+        };
+        *remaining-=cost(plan.blocks[pc]);
+        credit=14;
+        frame=2;
+        pc=p.starts[plan.code[pc+1].a as usize];
+    }
     while(pc<p.count){
         if(credit==0){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
@@ -1103,9 +1161,41 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             let usize a=inst.a as usize;
             let usize b=inst.b as usize;
             if(op==8){
-                let i64 value=registers[base+a];
+                var i64 value=0;
+                if(inst.tag==0){value=registers[base+a];}
+                else{
+                    value=p.constants[a];
+                    if(pc+(inst.tag as usize)>stop){
+                        // Only the literal is guaranteed to be paid.
+                        registers[base+dst]=value;
+                        pc+=1;
+                        continue;
+                    }
+                    if(inst.tag==4){value=-value;}
+                }
                 if(frame==1){return .ok(value);}
-                let usize caller=resume[frame] as usize;
+                // An underfunded wrapper exit resumes at its
+                // view close, with the result in the original slot.
+                var usize caller=0;
+                if(frame==2 && plan.mode==2){
+                    caller=p.starts[p.entry]+1;
+                    var usize leave=cost(plan.blocks[caller+1]);
+                    if(*remaining>=leave){
+                        if(credit<2){
+                            // One credit pays the view close before the poll.
+                            if(credit==1){
+                                let usize last=cost(plan.blocks[caller+2]);
+                                *remaining-=leave-last;
+                                leave=last;
+                            }
+                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                                return .err(errors::absent(errors::deadline_kind(),0));
+                            };
+                        };
+                        *remaining-=leave;
+                        return .ok(value);
+                    }
+                }else{caller=resume[frame] as usize;}
                 frame-=1;
                 registers[frame*128+(plan.code[caller].dst as usize)]=value;
                 pc=caller+1;

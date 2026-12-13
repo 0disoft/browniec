@@ -197,6 +197,31 @@ static void byte_poll_interval(void){
         assert(!e.error && e.value==answers[i]);
     }
     assert(!api->release(plan) && !api->release(ctx));
+    /* Poll immediately before or after the forwarding wrapper closes its view.
+       Each row records the three deadline stops observed with 1.40. */
+    const char *forwarded[]={
+        "module main;fn i32 decide(ref u8[] x){let i32 y=1+1+1+1+1;return -27;}"
+        "pub fn i32 evaluate(ref u8[] x){return decide(ref x);}",
+        "module main;fn i32 decide(ref u8[] x){let i32 y=-1+1+1+1;return -27;}"
+        "pub fn i32 evaluate(ref u8[] x){return decide(ref x);}"
+    };
+    const uint64_t forward_cost[][3]={{180231,529016,727802},{180231,529144,727801}};
+    for(unsigned k=0;k<2;k++){
+        assert(!typed->compile_bytes((const uint8_t *)forwarded[k],strlen(forwarded[k]),7,&p,&e));
+        assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+        memcpy(a.digest,p.digest,64);
+        assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+        assert(!api->release(p.id));
+        for(unsigned i=0;i<3;i++){
+            reads=0;
+            expire_at=i+2;
+            assert(!typed->eval_bytes(ctx,plan,packet,6,&e));
+            assert(e.error==30 && !e.value && reads==i+2 && e.fuel_used==forward_cost[k][i]);
+        }
+        expire_at=0;
+        assert(!typed->eval_bytes(ctx,plan,packet,6,&e) && !e.error && e.value==-27);
+        assert(!api->release(plan) && !api->release(ctx));
+    }
     const char counted[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                          "for(var usize i=0;i<x.len;i=i+1){s=s+(x[i] as i32);}return s;}";
     uint8_t data[32];
