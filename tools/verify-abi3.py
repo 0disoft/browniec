@@ -299,7 +299,7 @@ def check_domains():
 
 
 def check_byte_benchmark(sdk):
-    for case in ('valid', 'truncated', 'checksum', 'fuel'):
+    for case in ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant'):
         extra = ['--probe'] if case == 'valid' else []
         report = call(sdk/'examples/bench_bytes.py', sdk, '--rows', '17', '--pairs', '2',
                       '--chunk-rows', '8', '--case', case, *extra)
@@ -370,8 +370,10 @@ def verify(sdk, work):
                     '-Wl,--wrap=bc3_revoked,--wrap=bc3_eval_bytes,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
     deadline = work/'deadline'
+    optimized = json.loads((sdk/'receipt.json').read_bytes())['optimized']
+    stack_flags = ['-DBC3_OPTIMIZED_BUILD'] if optimized else []
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
-                    '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_deadline.c', *objects,
+                    *stack_flags,'-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_deadline.c', *objects,
                     '-Wl,--wrap=clock_gettime,--gc-sections','-o',deadline],check=True)
     subprocess.run([deadline],timeout=10,check=True)
     bulk = work/'bulk'

@@ -9,10 +9,16 @@
 
 static uint64_t ticks;
 static unsigned reads,expire_at;
+static uintptr_t registry_sp,vm_sp;
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     if(clock!=CLOCK_BOOTTIME || !ticks)return __real_clock_gettime(clock,out);
-    if(expire_at && ++reads==expire_at)ticks+=100000; /* 10 ms */
+    if(expire_at){
+        ++reads;
+        if(reads==1)registry_sp=(uintptr_t)&clock;
+        if(reads==2)vm_sp=(uintptr_t)&clock;
+        if(reads==expire_at)ticks+=100000; /* 10 ms */
+    }
     out->tv_sec=(time_t)(ticks/10000000);
     out->tv_nsec=(long)(ticks%10000000)*100;
     return 0;
@@ -45,6 +51,15 @@ static void byte_poll_interval(void){
         expire_at=stop;
         assert(!typed->eval_bytes(ctx,plan,&byte,1,&e));
         assert(e.error==30 && !e.value && reads==stop);
+        if(stop==2){
+            // Same clock wrapper at registry entry and the first compact
+            // poll. Detect a saved-VM frame leaking into optimized dispatch.
+            assert(registry_sp && vm_sp && registry_sp>vm_sp);
+            printf("compact entry stack delta %zu bytes\n",(size_t)(registry_sp-vm_sp));
+#ifdef BC3_OPTIMIZED_BUILD
+            assert(registry_sp-vm_sp<16384);
+#endif
+        }
         if(stop>=4)assert(e.fuel_used==last+16);
         last=e.fuel_used;
     }

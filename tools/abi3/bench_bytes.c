@@ -1,4 +1,4 @@
-/* Linux AMD64 benchmark driver. Only the bundled packet fixture is approved.
+/* Linux AMD64 benchmark driver. Only two pinned rule digests are approved.
    The optional linker probes run separately from shared-library timings. */
 #define _POSIX_C_SOURCE 200809L
 #include "brownie_v3.h"
@@ -58,21 +58,30 @@ static void prepare(size_t count,int scenario){
         unsigned price=i%80+1;
         uint8_t row[]={70,66,1,1,1,2,price,0,141+price};
         if(scenario==2)row[8]^=1;
-        size_t n=scenario==1?8:9;
+        size_t n=scenario==4?0:scenario==1?8:9;
         memcpy(payload+offsets[i],row,n);
         offsets[i+1]=offsets[i]+n;
     }
     uint8_t source[BC3_SOURCE_MAX+1];
-    FILE *file=fopen("examples/packet-evaluate.brc","rb");
-    CHECK(file);
-    size_t n=fread(source,1,sizeof source,file);
-    CHECK(!ferror(file) && !fclose(file));
+    const char *digest="c1fba8185d5d7df092d98899e7c5843d250aa7498b646b9790203b9facd492e2";
+    size_t n;
+    if(scenario==5){
+        static const char constant[]="module main;pub fn i32 evaluate(ref u8[] x){return 42;}";
+        n=sizeof constant-1;
+        memcpy(source,constant,n);
+        digest="21535c432438d204350d17f4526dadd7f69f12f6679e4a30421519c4dd067551";
+    }else{
+        FILE *file=fopen("examples/packet-evaluate.brc","rb");
+        CHECK(file);
+        n=fread(source,1,sizeof source,file);
+        CHECK(!ferror(file) && !fclose(file));
+    }
     bc3_program p;
     bc3_event diag={0};
     uint64_t start=now();
     CHECK(!typed->compile_bytes(source,n,261,&p,&diag));
     /* Refuse to auto-approve changes to either the fixture or its profile. */
-    CHECK(!memcmp(p.digest,"c1fba8185d5d7df092d98899e7c5843d250aa7498b646b9790203b9facd492e2",64));
+    CHECK(!memcmp(p.digest,digest,64));
     bc3_approval a={.generation=1,.fuel_ceiling=FUEL,.deadline_ceiling_ms=2000};
     memcpy(a.digest,p.digest,64);
     CHECK(!api->context(&ctx));
@@ -106,6 +115,8 @@ static void run(size_t count,int scenario,int bulk,unsigned chunk){
     uint64_t fuel=0;
     for(size_t i=0;i<count;i++){
         int64_t expected=scenario==1?-2:scenario==2?-3:2*(int64_t)(i%80+1);
+        if(scenario==4)expected=-1;
+        if(scenario==5)expected=42;
         if(scenario==3)CHECK(events[i].error==8 && events[i].fuel_used<=1000000);
         else CHECK(!events[i].error && events[i].value==expected);
         fuel+=events[i].fuel_used;
@@ -122,7 +133,7 @@ static void run(size_t count,int scenario,int bulk,unsigned chunk){
 int main(int argc,char **argv){
     CHECK(argc==5);
     unsigned count=atoi(argv[1]), pairs=atoi(argv[2]), chunk=atoi(argv[3]), scenario=atoi(argv[4]);
-    CHECK(count && count<=MAX_ROWS && pairs && pairs<=30 && chunk && chunk<=BC3_CHUNK_MAX && scenario<=3);
+    CHECK(count && count<=MAX_ROWS && pairs && pairs<=30 && chunk && chunk<=BC3_CHUNK_MAX && scenario<=5);
     CHECK(!bc_get_api_v3(3,sizeof sdk,api) && api->size==sizeof sdk);
     prepare(count,scenario);
     for(unsigned i=0;i<=pairs;i++){

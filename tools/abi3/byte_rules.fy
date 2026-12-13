@@ -131,22 +131,30 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] register
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
-    let ref images::Image image=programs::literals(program);
     let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);
-    let ref verifier::ReferenceReturnProof proof=ref plan.proof;
-    let ref ir::Program body=ref programs::code(program).body;
-    let usize capacity=plan.capacity;
-    let usize preparation=if(capacity==0){0}else{1+capacity};
-    let lists::Requirement list=plan.list;
-    let places::Requirement place=plan.place;
-    let usize work=plan.work;
-    if(*remaining<preparation+meter::input_prepare()+runtime::cost()+work+list.cost+place.cost){
+    let usize preparation=if(plan.capacity==0){0}else{1+plan.capacity};
+    let usize entry=meter::input_prepare()+runtime::cost()+plan.work;
+    if(*remaining<preparation+entry+plan.list.cost+plan.place.cost){
         return .err(errors::absent(8,0));
     }
     if(reference==0 && plan.compact.ready){
-        *remaining-=meter::input_prepare()+runtime::cost()+work;
-        return fast::run(ref plan.compact,body,registers,input,remaining,deadline);
+        *remaining-=entry;
+        return fast::run(ref plan.compact,ref programs::code(program).body,registers,input,remaining,deadline);
     }
+    return evaluate_general(program,plan,registers,input,remaining,deadline,preparation);
+}
+
+// Keep the saved VM's large frame and cleanup scope off the compact path.
+// Reference execution also enters here, even for compact-capable plans.
+fn Result<i64,errors::Error> evaluate_general(ref programs::Program program,ref Prepared plan,
+    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline,usize preparation){
+    let ref images::Image image=programs::literals(program);
+    let ref verifier::ReferenceReturnProof proof=ref plan.proof;
+    let ref ir::Program body=ref programs::code(program).body;
+    let usize capacity=plan.capacity;
+    let lists::Requirement list=plan.list;
+    let places::Requirement place=plan.place;
+    let usize work=plan.work;
     var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{backing::prepare(capacity)?};
     *remaining-=preparation;
     var views::State windows=views::open(input.len)?;

@@ -90,6 +90,8 @@ def build():
         # embedded runtime and unoptimized builds on their existing flags.
         if args.optimized and name in ('transport', 'registry'):
             extra.extend(['-mtls-dialect=gnu2', '-fno-plt'])
+        if name == 'transport' and args.optimized:
+            extra.append('-fstack-usage')
         if name == 'runtime':
             extra = ['-DBC3_BYTE_HEAP', '-I'+str(tools)]
         linux_stage(f'GCC compile {name}', [*flags,*extra,'-c',path,'-o',out/(name+'.o')],timeout=600)

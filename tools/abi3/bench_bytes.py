@@ -9,7 +9,7 @@ from statistics import median
 import subprocess
 import tempfile
 
-CASES = ('valid', 'truncated', 'checksum', 'fuel')
+CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant')
 
 
 def measure(sdk, directory, args, probe):

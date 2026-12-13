@@ -1,4 +1,4 @@
-# Brownie C 1.29.0 on Linux AMD64
+# Brownie C 1.30.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -630,15 +630,17 @@ the 16-step polling interval are unchanged.
 Run the bundled [benchmark](../../tools/abi3/bench_bytes.py) with Python 3
 and GCC on Linux AMD64. It compiles a temporary C driver for the installed
 library, without recompiling the SDK. Use a trusted SDK. The driver checks
-the packet program digest before issuing its local fixture approval.
+the selected program digest before issuing its local fixture approval.
 
 ```sh
 python3 -B "$SDK/examples/bench_bytes.py" "$SDK" --rows 10000 --pairs 6 --chunk-rows 512
 python3 -B "$SDK/examples/bench_bytes.py" "$SDK" --case truncated --rows 1000
 ```
 
-Choose `valid`, `truncated`, `checksum` or `fuel`. The last case expects
-a Fuel trap on every row. The driver pins the process to the first allowed
+Choose `valid`, `truncated`, `checksum`, `fuel`, `empty` or `constant`.
+The `fuel` case expects a Fuel trap on every row. The `empty` case passes
+zero bytes to the packet program. The `constant` case uses a separate
+pinned rule returning 42 with nine input bytes. The driver pins the process to the first allowed
 CPU unless given `--cpu N`. It measures preparation once, warms both paths,
 then alternates single/bulk and bulk/single pairs with one worker. Each
 pair must match on every event field and total Fuel. Result checks and
@@ -1329,3 +1331,53 @@ closed-form accumulation, short budgets, high-bit offsets and indexed
 reads with multiple consumers. The 504 scalar comparisons, 1560 byte
 events and 2183814-event nested read sweep matched 1.28. Rust tests
 and Python type checks passed. No other platform was qualified.
+
+## Compact entry in 1.30
+
+`byte_rules.evaluate` checks input and entry Fuel before dispatching.
+`evaluate_general` owns the saved VM's state, transaction, scratch buffers
+and cleanup. Explicit reference calls always use this path. Verified
+compact calls go directly to `byte_fast.run`. This keeps the original
+instruction costs, 16-instruction polls and public ABI.
+
+### Ubuntu results for 1.30.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`5a7fc13e9a5c59b4b9d8369e2b529eccdf19c59373ceba6affa7d635005294ae`.
+The optimized build now emits GCC's `transport.su` beside `transport.o`.
+In this build GCC inlined the compact loop into the 736-byte evaluation
+frame. The 170480-byte general frame is separate. Inspection with
+`nm -S` and `objdump -dr` confirmed the absence of the large page-probing
+loop at compact entry. No compiler inlining overrides were used.
+
+The deterministic deadline fixture samples the stack at the registry
+clock read and the first VM poll. The distance was 164816 bytes in 1.28,
+172096 in 1.29 and 1088 in 1.30. This measures entry depth only. The
+optimized fixture requires a delta below 16 KiB to catch a shared frame
+returning. The heap probe stayed at 263616 retained and 513224 peak bytes.
+
+Median paired throughput on CPU 2 with one worker and 20 cycles per order.
+The 133 and 261 byte cases used 512 rows and the others used 2048.
+The comparisons exclude preparation and check complete event equality.
+
+| Case | vs 1.29 ABBA | vs 1.29 BAAB | vs 1.28 ABBA | vs 1.28 BAAB |
+|---|---:|---:|---:|---:|
+| Valid 9 bytes | 1.056× | 1.132× | 1.075× | 1.048× |
+| Valid 37 bytes | 1.034× | 1.048× | 1.049× | 1.038× |
+| Valid 133 bytes | 1.014× | 1.019× | 1.034× | 1.029× |
+| Valid 261 bytes | 1.007× | 1.012× | 1.034× | 1.028× |
+| Truncated | 1.187× | 1.388× | 1.203× | 1.112× |
+| Checksum mismatch | 1.095× | 1.213× | 1.124× | 1.082× |
+| Fuel exhausted | 1.065× | 1.150× | 1.090× | 1.057× |
+| Modular arithmetic | 1.071× | 1.118× | 1.131× | 1.111× |
+| Empty packet | 1.666× | 1.835× | 1.545× | 1.557× |
+| Constant return | 2.153× | 2.210× | 2.009× | 2.045× |
+
+The short-input regression recovered in both orders. The 261-byte result
+was close to parity with 1.29. Results depend on the host and compiler.
+`python3 -B tools/verify-abi3.py <sdk>` exercised the benchmark fixtures,
+reference fallback, deadlines and Fuel. The 504 scalar comparisons, 1560
+byte events and 2183814-event nested read sweep matched 1.29. The
+extracted SDK reused 1.29 approvals and reproduced its batch JSON.
+No other platform was qualified.
