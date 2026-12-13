@@ -366,6 +366,47 @@ int main(void){
               "if(x.len==5+2*n){return 1;}return 0;}",BC3_BYTE_COMPACT);
     assert(compare(p,BC3_FUEL_MAX,0,1,1).error==6);
     assert(!api->release(p.id));
+    // The prepared offset blocks may end before a byte read, its widening,
+    // or a slot store. Check every debit around those splits and the return.
+    const uint8_t record[]={0,3,7,5,11,9,13,17};
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "var usize pos=x[0] as usize;var i32 sum=0;"
+              "for(var usize i=0;i<3;i=i+1){"
+              "let u8 key=x[pos+1];if(key==0 || key>20){return -1;}"
+              "sum=sum+(x[pos+2] as i32);pos=pos+2;}return sum;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,record,sizeof record,1);
+    assert(!ok.error && ok.value==31);
+    for(uint64_t n=1;n<=1300;n++)
+        assert(compare_data(p,ok.fuel_used-2048-196608-n,record,sizeof record,1).error==8);
+    for(uint32_t n=1;n<7;n++){
+        bc3_event fault=compare_data(p,BC3_FUEL_MAX,record,n,1);
+        assert(fault.error==14);
+        assert(compare_data(p,fault.fuel_used+16,record,n,1).error==8);
+        bc3_event admitted=compare_data(p,fault.fuel_used+17,record,n,1);
+        assert(!memcmp(&admitted,&fault,sizeof fault));
+    }
+    assert(!api->release(p.id));
+    // Large counters must fall back to full-width checked arithmetic.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "var usize i=18446744073709551614;i=i+1;return x[i+1] as i32;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).error==6);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "var usize i=2147483648;i=i+1;return x[i+1] as i32;}",BC3_BYTE_COMPACT);
+    assert(compare(p,BC3_FUEL_MAX,0,1,1).error==14);
+    assert(!api->release(p.id));
+    // Signed i32 operations use a wider cell, but must trap at each
+    // original instruction, even when a later operation would cancel it.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){"
+              "let i32 k=x[0] as i32;return ( -1073741824*k)-1+1;}",BC3_BYTE_COMPACT);
+    ok=compare(p,BC3_FUEL_MAX,1,1,1);
+    assert(!ok.error && ok.value== -1073741824);
+    bc3_event sub_fault=compare(p,BC3_FUEL_MAX,2,1,1);
+    bc3_event mul_fault=compare(p,BC3_FUEL_MAX,3,1,1);
+    assert(sub_fault.error==6 && mul_fault.error==6 && sub_fault.offset!=mul_fault.offset);
+    assert(compare(p,sub_fault.fuel_used-1,2,1,1).error==8);
+    assert(compare(p,mul_fault.fuel_used-1,3,1,1).error==8);
+    assert(!api->release(p.id));
     const uint8_t scalar[]="module main;fn i32 evaluate(i32 x){return x;}";
     bc3_event diag;
     assert(!api->compile(scalar,sizeof scalar-1,32,&p,&diag));

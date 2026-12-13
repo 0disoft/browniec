@@ -1,4 +1,4 @@
-# Brownie C 1.33.0 on Linux AMD64
+# Brownie C 1.34.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1559,3 +1559,74 @@ additions from zero to fifteen across 16 budgets and 15 inputs, matching
 and 2183814-event nested read sweep also matched 1.32. The extracted SDK
 reproduced the previous deployment and batch JSON. No other platform
 was qualified.
+
+## Prepared blocks in 1.34
+
+After checking incoming branches and uses, the compact planner lowers
+eligible instruction sequences to block descriptors. Each original PC
+indexes a restartable suffix, bounded by a transfer or 16 instructions.
+A descriptor carries the original span and debit. For a fused conditional
+exit it also records the taken PC and optional short-circuit slot. The
+other successor is the start PC plus the span. A partial debit or poll
+before the exit materializes the boolean for the remaining instructions.
+
+A forwarded usize slot load followed by a constant addition can feed a
+store, a byte read or a widening byte read. The descriptor records the
+action and destination. The fast path requires the entire sequence in
+the funded window, nonnegative operands up to 2147483647 and a valid
+index for reads. A missed guard leaves the original operation sequence
+in charge of overflow, bounds and partial Fuel. The planner declines
+compact execution if the debit exceeds the 27 bits available in the
+descriptor. The public bytecode, approval and Fuel contracts are unchanged.
+
+Verified i32 addition, subtraction and multiplication use i64 intermediates
+and check the guest range at each original PC. The largest product in
+magnitude is 2^62. Wider signed operations keep the full checked arithmetic
+path. No JIT or generated native rule code is involved.
+
+### Ubuntu results for 1.34.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`c37a2e4d125ee00e94e4485fce21a7878e412c7e61840504de580604ada4e3ac`.
+The final build shares one conditional exit path for simple and fused
+comparisons. It retains the five-byte instruction layout. The heap probe
+measured 261568 retained and 513224 peak bytes, unchanged from 1.33.
+The compact entry stack delta was 992 bytes.
+
+Median paired throughput on CPU 2, one worker, 20 cycles per order
+against each baseline directly. The two longest packet cases used
+512 rows and the others used 2048. The measurements exclude preparation
+and compare all event bytes. The malformed inputs follow the 1.33 protocol.
+
+| Case | vs 1.33 ABBA | vs 1.33 BAAB | vs 1.29 ABBA | vs 1.29 BAAB |
+|---|---:|---:|---:|---:|
+| Valid 9 bytes | 1.072× | 1.041× | 1.330× | 1.306× |
+| Valid 37 bytes | 1.063× | 1.059× | 1.182× | 1.174× |
+| Valid 133 bytes | 1.101× | 1.054× | 1.120× | 1.113× |
+| Valid 261 bytes | 1.059× | 1.057× | 1.125× | 1.121× |
+| Truncated | 1.044× | 1.052× | 1.811× | 1.722× |
+| Checksum mismatch | 1.079× | 1.036× | 1.434× | 1.378× |
+| Fuel exhausted | 1.050× | 1.046× | 1.358× | 1.332× |
+| Modular arithmetic | 1.013× | 1.013× | 1.190× | 1.165× |
+| Empty packet | 1.064× | 1.064× | 2.153× | 1.986× |
+| Constant return | 1.022× | 1.028× | 2.364× | 2.002× |
+| Invalid first magic byte | 1.046× | 1.047× | 1.948× | 1.730× |
+| Invalid second magic byte | 1.053× | 1.049× | 1.973× | 1.802× |
+| Invalid version | 1.039× | 1.031× | 1.855× | 1.753× |
+| Invalid record count | 1.036× | 1.042× | 1.843× | 1.705× |
+
+A separate stride-two rule checked a key byte and accumulated its adjacent
+value while advancing a mutable offset. Throughput relative to 1.33 was
+1.085× and 1.084× on 37 bytes, and 1.088× and 1.099× on 261 bytes.
+The first measurement order showed substantial timing variation for
+some packet cases. These results describe this workload and host.
+
+`python3 -B tools/verify-abi3.py <sdk>` passed, including offset block
+splits, out-of-bounds reads, upper-half usize values and intermediate
+i32 overflow. The 504 scalar comparisons, 1560 byte events and 2183814
+nested read events matched 1.33. Two additional sweeps varied alignment,
+budgets and input for predicates and offset loops, matching 7680 events
+and 32 digests. The six bundled cases retained the same clock counts
+and Fuel. The extracted SDK reproduced the previous deployment and
+batch JSON. No other platform was qualified.

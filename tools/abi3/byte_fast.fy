@@ -13,12 +13,12 @@ import shifts as shifts;
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
-pub struct Plan { bool ready; Instruction[256] code; usize[256] runs; }
+pub struct Plan { bool ready; Instruction[256] code; usize[256] blocks; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
 fn usize length(usize run){return run&31;}
-fn usize cost(usize run){return run>>5;}
+fn usize cost(usize run){return (run>>5)&134217727;}
 
 // Total debit on success, including the dispatch unit. A transfer is
 // always last in its run. No callee or branch target is charged here.
@@ -37,7 +37,7 @@ fn usize charge(u8 op,usize arity){
 fn u8 reduction(ref ir::Program p,ref Plan plan,usize h,usize end){
     if(end<h+12 || end>h+17 || plan.code[h].op!=17 || plan.code[h].dst!=128){return 0;}
     let u8 index=plan.code[h].a;
-    let usize body=h+length(plan.runs[h]);
+    let usize body=h+length(plan.blocks[h]);
     if((body!=h+3 && body!=h+4) || body+9>end){return 0;}
     let usize cmp=body-2;
     let Instruction test=plan.code[cmp];
@@ -83,6 +83,63 @@ fn u8 reduction(ref ir::Program p,ref Plan plan,usize h,usize end){
     return 0;
 }
 
+// Lower validated matches only after use counting and slot forwarding.
+// A descriptor is indexed by original PC, including every possible restart.
+// Bits 0..4 hold the span, 5..31 its debit, 32..39 the taken successor,
+// 40..47 the optional join slot plus one, and 48..55 the branch opcode.
+// Fallthrough is pc + span.
+// A load instead uses 32..39 for the destination and 40..47 for the
+// action: store (1), byte read (2), or byte read with widening (3).
+fn void lower_blocks(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bool[] target){
+    var usize pc=0;
+    while(pc<p.count){
+        let Instruction inst=plan.code[pc];
+        let usize span=length(plan.blocks[pc]);
+        if((inst.op>=10 && inst.op<=16 || inst.op>=45 && inst.op<=48) && inst.tag>=20){
+            let usize jump=pc+span-1;
+            let usize slot=if(inst.tag>=23){(plan.code[pc+1].dst as usize)+1}else{0};
+            let Instruction branch=plan.code[jump];
+            let usize descriptor=plan.blocks[pc]|((branch.b as usize)<<32)|(slot<<40)|
+                                 ((branch.op as usize)<<48);
+            plan.blocks[pc]=descriptor;
+            plan.code[pc].tag=branch.op;
+        }else if(inst.op==17 && inst.dst==128 && inst.tag!=0 && span>=4 &&
+                 !target[pc+1] && !target[pc+2] && !target[pc+3]){
+            // Private op 79: forwarded load, constant, usize add, store/read.
+            // Preserve both original destinations for a split or large index.
+            let Instruction literal=plan.code[pc+1];
+            let Instruction add=plan.code[pc+2];
+            let Instruction last=plan.code[pc+3];
+            if(literal.op==1 && add.op==34 && add.a==inst.a && add.b==literal.dst &&
+               uses[literal.dst as usize]==1 && uses[add.dst as usize]==1 &&
+               p.constants[literal.a as usize]>=0 && p.constants[literal.a as usize]<=2147483647){
+                var usize action=0;
+                var usize out=last.dst as usize;
+                if(add.tag==12 && last.op==18 && last.a==add.dst && last.tag==0){
+                    action=1;
+                }else if(add.tag==13 && last.op==71 && last.b==add.dst){
+                    action=2;
+                    if(last.tag!=0){
+                        action=3;
+                        out=(last.tag as usize)-1;
+                    }
+                }
+                if(action!=0){
+                    let usize descriptor=plan.blocks[pc]|(out<<32)|(action<<40);
+                    plan.blocks[pc]=descriptor;
+                    plan.code[pc].op=79;
+                }
+            }
+        }
+        // The debit and poll still include forwarded loads and view
+        // markers. They have no register effect in the whole-input VM.
+        if(inst.op==77 || inst.op==70 || (inst.op==17 && inst.dst>=128 && inst.tag==0)){
+            plan.code[pc].op=0;
+        }
+        pc+=1;
+    }
+}
+
 // Verified temporaries have one defining PC. Count all readers, including
 // calls and both sides of branches, before reducing their live ranges.
 // The arrays are preparation scratch only. A jump into a pair or between
@@ -119,7 +176,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
             // These pairs may drop the producer's write only when the
             // second instruction is its sole reader. Otherwise unfuse.
             if(inst.tag!=0 && (uses[dst]!=1 || target[pc+1])){plan.code[pc].tag=0;}
-            let usize span=length(plan.runs[pc]);
+            let usize span=length(plan.blocks[pc]);
             if(op==1 && uses[dst]==1 && span>=2 && !target[pc+1]){
                 // Literal tags above 128 cannot alias a paired store's dst+1.
                 // Only elide temporaries whose sole reader is inside the match.
@@ -167,7 +224,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
             // Forward the source slot through a straight-line region with
             // no intervening stores. Keep the load PC for Fuel and polls.
             var usize i=pc+1;
-            while(i<pc+length(plan.runs[pc]) && !target[i]){
+            while(i<pc+length(plan.blocks[pc]) && !target[i]){
                 let u8 next=p.code[i*8];
                 if(next==78){break;}
                 if(((next>=2 && next<=8) || (next>=10 && next<=16) || next==18 ||
@@ -185,7 +242,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
                 if(next==18){break;}
                 i+=1;
             }
-        }else if(inst.op==34 && inst.tag==12 && length(plan.runs[pc])>=2 && uses[dst]==1 &&
+        }else if(inst.op==34 && inst.tag==12 && length(plan.blocks[pc])>=2 && uses[dst]==1 &&
                  !target[pc+1] && plan.code[pc+1].op==71 && plan.code[pc+1].b==inst.dst){
             // Private tag 13 on usize addition marks a single indexed read.
             // Keep both PCs available if a poll or short debit splits them.
@@ -205,6 +262,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
         }
         pc+=1;
     }
+    lower_blocks(p,plan,ref uses,ref target);
 }
 
 // Additional restrictions on a fully verified, immutable input program.
@@ -212,7 +270,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
-    var Plan plan=Plan{.ready=false,.code=[blank;256],.runs=[0;256]};
+    var Plan plan=Plan{.ready=false,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -256,11 +314,11 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
             }else if(!((op>=1 && op<=22 && op!=9) || (op>=26 && op<=32))){return plan;}
             if(op==8 || op==78 || (op>=19 && op<=22) || run==16){run=0;}
             let usize arity=if(op==78){p.arities[a as usize]}else{0};
-            let usize rest=if(run==0){0}else{cost(plan.runs[pc+1])};
+            let usize rest=if(run==0){0}else{cost(plan.blocks[pc+1])};
             let usize debit=charge(op,arity)+rest;
-            if(debit>(18446744073709551615>>5)){return plan;}
+            if(debit>134217727){return plan;}
             run+=1;
-            plan.runs[pc]=(debit<<5)|run;
+            plan.blocks[pc]=(debit<<5)|run;
             // Only the internal plan uses op+32 for unsigned arithmetic
             // and ordering. Comparisons have a bool destination, so their
             // signedness comes from the left operand. All other opcodes
@@ -307,8 +365,8 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
 // A polling boundary or a short budget can end it before the run ends.
 fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining,
                        usize consumed,errors::Error error){
-    let usize tail=if(stop-pc<length(plan.runs[pc])){cost(plan.runs[stop])}else{0};
-    *remaining+=cost(plan.runs[pc])-tail-consumed;
+    let usize tail=if(stop-pc<length(plan.blocks[pc])){cost(plan.blocks[stop])}else{0};
+    *remaining+=cost(plan.blocks[pc])-tail-consumed;
     return error;
 }
 
@@ -316,9 +374,9 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize pc,usize available){
     var usize credit=available;
     let u8 kind=plan.code[pc].dst;
-    let usize body=pc+length(plan.runs[pc]);
-    let usize steps=body-pc+length(plan.runs[body]);
-    let usize iteration=cost(plan.runs[pc])+cost(plan.runs[body]);
+    let usize body=pc+length(plan.blocks[pc]);
+    let usize steps=body-pc+length(plan.blocks[body]);
+    let usize iteration=cost(plan.blocks[pc])+cost(plan.blocks[body]);
     let usize counter=base+(plan.code[pc].a as usize);
     let usize acc=base+(plan.code[body].a as usize);
     var i64 limit=0;
@@ -373,8 +431,8 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         // interior poll. Only the prefix is visible on stop.
         if(credit<steps){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                let usize rest=if(pc+credit<body){cost(plan.runs[body])}else{0};
-                *remaining=budget-(iteration-cost(plan.runs[pc+credit])-rest);
+                let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
+                *remaining=budget-(iteration-cost(plan.blocks[pc+credit])-rest);
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit+=16;
@@ -391,22 +449,6 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     registers[acc]=value;
     registers[counter]=index;
     return .ok(credit);
-}
-
-// A split poll or Fuel debit must materialize the original boolean if
-// either reader falls outside this window. Branches end the current run.
-fn usize finish_test(ref Plan plan,ref mut i64[] registers,usize base,usize pc,usize stop,i64 value){
-    let Instruction test=plan.code[pc];
-    var usize jump=pc+1;
-    if(test.tag>=23 && pc+2<stop){
-        registers[base+(plan.code[pc+1].dst as usize)]=value;
-        jump+=1;
-    }else if(test.tag==0 || test.tag>=23 || jump>=stop){
-        registers[base+(test.dst as usize)]=value;
-        return pc+1;
-    }
-    if((value==0)==(plan.code[jump].op==20)){return plan.code[jump].b as usize;}
-    return jump+1;
 }
 
 // Keep each debit at the same failure boundary as the saved VM. In
@@ -427,13 +469,13 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             credit=16;
         }
         let usize base=frame*128;
-        let usize run=plan.runs[pc];
+        let usize run=plan.blocks[pc];
         let usize full=cost(run);
         var usize take=length(run);
         var usize debit=full;
         if(take>credit){
             take=credit;
-            debit-=cost(plan.runs[pc+take]);
+            debit-=cost(plan.blocks[pc+take]);
         }
         if(*remaining<debit){
             // Find the funded prefix, stopping at the first shortfall.
@@ -442,9 +484,9 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             if(take>1){
                 let usize cap=take;
                 take=1;
-                debit=full-cost(plan.runs[pc+1]);
+                debit=full-cost(plan.blocks[pc+1]);
                 while(take+1<cap && debit<=*remaining){
-                    let usize next=full-cost(plan.runs[pc+take+1]);
+                    let usize next=full-cost(plan.blocks[pc+take+1]);
                     if(next>*remaining){break;}
                     debit=next;
                     take+=1;
@@ -469,10 +511,15 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
         while(pc<stop){
             let Instruction inst=plan.code[pc];
             let u8 op=inst.op;
-            let usize dst=inst.dst as usize;
+            if(op==0){
+                pc+=1;
+                continue;
+            }
+            var usize dst=inst.dst as usize;
+            var i64 condition=0;
+            var bool predicate=false;
             let usize a=inst.a as usize;
             let usize b=inst.b as usize;
-            let usize offset=p.offsets[pc];
             if(op==8){
                 let i64 value=registers[base+a];
                 if(frame==1){return .ok(value);}
@@ -484,7 +531,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             }
             if(op==78){
                 if(frame>=31){
-                    return .err(fault(plan,pc,stop,remaining,1,errors::make(12,offset)));
+                    return .err(fault(plan,pc,stop,remaining,1,errors::make(12,p.offsets[pc])));
                 }
                 frame+=1;
                 resume[frame]=pc;
@@ -503,13 +550,13 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 else{pc+=1;}
                 break;
             }
-            if(op==77 || op==70 || op==71 || op==72){
+            if(op==71 || op==72){
                 if(op==71){
                     // prepare proved that every view is the whole input.
                     // Negative cells unpack into the upper half, outside any packet.
-                    let usize index=cells::unpack(registers[base+b],offset)?;
+                    let usize index=cells::unpack(registers[base+b],p.offsets[pc])?;
                     if(index>=input.len){
-                        return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,offset)));
+                        return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,p.offsets[pc])));
                     }
                     let i64 byte=input[index] as i64;
                     if(inst.tag!=0 && pc+1<stop){
@@ -517,7 +564,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         pc+=1;
                     }else{registers[base+dst]=byte;}
                 }
-                else if(op==72){registers[base+dst]=cells::pack(input.len,offset)?;};
+                else if(op==72){registers[base+dst]=cells::pack(input.len,p.offsets[pc])?;};
             }else if(op==1){
                 let i64 literal=p.constants[a];
                 if(inst.tag>128){
@@ -525,7 +572,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     var i64 left=0;
                     var i64 right=literal;
                     if(inst.tag==129 && pc+3<stop){
-                        let usize index=cells::unpack(literal,offset)?;
+                        let usize index=cells::unpack(literal,p.offsets[pc])?;
                         if(index>=input.len){
                             return .err(fault(plan,pc+1,stop,remaining,1+meter::input_metadata(),
                                               errors::make(14,p.offsets[pc+1])));
@@ -547,18 +594,41 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         if(left>=0){cmp=pc+1;}
                     }
                     if(cmp!=pc){
-                        let u8 test=plan.code[cmp].op;
+                        let Instruction comparison=plan.code[cmp];
+                        let u8 test=comparison.op;
                         let bool result=if(test==11){left==right}else if(test==12){left!=right}
                                         else if(test==45){left<right}else{left>right};
-                        pc=finish_test(plan,registers,base,cmp,stop,if(result){1}else{0});
-                        continue;
-                    }
-                    registers[base+dst]=literal;
+                        pc=cmp;
+                        condition=if(result){1}else{0};
+                        dst=comparison.dst as usize;
+                        predicate=true;
+                    }else{registers[base+dst]=literal;}
                 }else if(inst.tag!=0 && pc+1<stop){
                     registers[base+(inst.tag as usize)-1]=literal;
                     pc+=1;
                 }else{registers[base+dst]=literal;}
-            }else if(op==17 || op==18 || op==26){
+            }else if(op==17 || op==18 || op==26 || op==79){
+                if(op==79 && pc+4<=stop){
+                    let usize block=plan.blocks[pc];
+                    let usize action=block>>40;
+                    let i64 start=registers[base+a];
+                    // Guard misses leave the original checked path intact.
+                    if(start>=0 && start<=2147483647){
+                        let usize out=base+((block>>32)&255);
+                        let i64 result=start+p.constants[b];
+                        if(action==1){
+                            registers[out]=result;
+                            pc+=4;
+                            continue;
+                        }
+                        let usize index=cells::unpack(result,p.offsets[pc])?;
+                        if(index<input.len && (action==2 || pc+5<=stop)){
+                            registers[out]=input[index] as i64;
+                            pc+=if(action==3){5}else{4};
+                            continue;
+                        }
+                    }
+                }
                 // 128..131 mark a forwarded load, outside the 128-cell frame.
                 if(dst<128){registers[base+dst]=registers[base+a];}
                 // Only consume a pair inside the already funded poll window.
@@ -578,15 +648,22 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 // Unary instructions have no second register in this frame.
                 let i64 right=if(op==7 || op==10 || op==27){0}else{registers[base+b]};
                 var i64 value=0;
-                if(op<=7){
-                    value=switch(arithmetic::signed(op,left,right,inst.tag,offset)){
+                if(op<=4 && inst.tag==1){
+                    // Both operands are verified i32. Even their product
+                    // fits i64, so only the guest-width check is needed.
+                    value=if(op==2){left+right}else if(op==3){left-right}else{left*right};
+                    if(value< -2147483648 || value>2147483647){
+                        return .err(fault(plan,pc,stop,remaining,1,errors::make(6,p.offsets[pc])));
+                    }
+                }else if(op<=7){
+                    value=switch(arithmetic::signed(op,left,right,inst.tag,p.offsets[pc])){
                         case .ok(v):{v}
                         case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
                     };
                 }else if(op>=45){
                     // Positive offsets and lengths have identical signed
                     // and unsigned order. Upper-half cells need the codec.
-                    if(left<0 || right<0){value=arithmetic::ordering(op-32,left,right,offset)?;}
+                    if(left<0 || right<0){value=arithmetic::ordering(op-32,left,right,p.offsets[pc])?;}
                     else if(op==45){value=if(left<right){1}else{0};}
                     else if(op==46){value=if(left<=right){1}else{0};}
                     else if(op==47){value=if(left>right){1}else{0};}
@@ -597,7 +674,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         if(inst.tag==13 && pc+1<stop){
                             pc+=1;
                             let Instruction read=plan.code[pc];
-                            let usize index=cells::unpack(value,offset)?;
+                            let usize index=cells::unpack(value,p.offsets[pc])?;
                             if(index>=input.len){
                                 return .err(fault(plan,pc,stop,remaining,1+meter::input_metadata(),errors::make(14,p.offsets[pc])));
                             }
@@ -611,17 +688,17 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         }
                     }else{
                         let u8 width=if(inst.tag==13){12}else{inst.tag};
-                        value=switch(arithmetic::unsigned(op-32,left,right,width,offset)){
+                        value=switch(arithmetic::unsigned(op-32,left,right,width,p.offsets[pc])){
                             case .ok(v):{v}
                             case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
                         };
                     }
                 }else if(op>=31){
-                    value=switch(shifts::apply(op,left,right,inst.tag,offset)){
+                    value=switch(shifts::apply(op,left,right,inst.tag,p.offsets[pc])){
                         case .ok(v):{v}
                         case .err(e):{return .err(fault(plan,pc,stop,remaining,1,e));}
                     };
-                }else if(op>=27){value=bits::apply(op,left,right,inst.tag,offset)?;}
+                }else if(op>=27){value=bits::apply(op,left,right,inst.tag,p.offsets[pc])?;}
                 else if(op==10){value=if(left==0){1}else{0};}
                 else if(op==11){value=if(left==right){1}else{0};}
                 else if(op==12){value=if(left!=right){1}else{0};}
@@ -630,10 +707,22 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 else if(op==15){value=if(left>right){1}else{0};}
                 else{value=if(left>=right){1}else{0};}
                 if(inst.tag>=20){
-                    pc=finish_test(plan,registers,base,pc,stop,value);
-                    continue;
+                    predicate=true;
+                    condition=value;
+                }else{registers[base+dst]=value;}
+            }
+            if(predicate){
+                // A complete conditional exit uses its prepared successors.
+                // A split still materializes the original comparison result.
+                let usize block=plan.blocks[pc];
+                let usize branch=block>>48;
+                if(branch!=0 && pc+length(block)<=stop){
+                    let usize slot=(block>>40)&255;
+                    if(slot!=0){registers[base+slot-1]=condition;}
+                    pc=if((condition==0)==(branch==20)){(block>>32)&255}else{stop};
+                    break;
                 }
-                registers[base+dst]=value;
+                registers[base+dst]=condition;
             }
             pc+=1;
         }
