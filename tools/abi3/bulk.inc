@@ -29,7 +29,7 @@ static void *run_lane(void *arg){
     lane *job=arg;
     slot *s=job->plan;
     slot local={.state=s->p->max_length?NULL:job->state};
-    active=s;
+    bc3_active=s;
     for(size_t i=0;i<job->count;i++){
         uint64_t until;
         job->status=row_deadline(job->until,s->terms.ms*10000,&until);
@@ -43,7 +43,7 @@ static void *run_lane(void *arg){
         job->used+=e.fuel_used;
         job->rows[i]=e;
     }
-    active=NULL;
+    bc3_active=NULL;
     return NULL;
 }
 
@@ -172,14 +172,14 @@ static uint32_t publish_window(slot *s,uint64_t until,bc3_event *out,const bc3_e
    Restore both TLS bindings before publication, including early stops. */
 static void run_compact_window(lane *job){
     static const uint8_t empty=0;
-    const slot *previous=active;
+    const slot *previous=bc3_active;
     bc3_workspace *workspace=bc3_current_workspace;
     const slot *s=job->plan;
     const void *image=s->p->image;
     const uint64_t fuel=s->terms.fuel, duration=s->terms.ms*10000;
     const uint8_t *payload=job->bytes->payload;
     const uint32_t *offsets=job->offsets;
-    active=s;
+    bc3_active=s;
     bc3_current_workspace=&job->bytes->work;
     for(size_t i=0;i<job->count;i++){
         uint64_t until;
@@ -192,7 +192,7 @@ static void run_compact_window(lane *job){
         job->used+=e.fuel_used;
     }
     bc3_current_workspace=workspace;
-    active=previous;
+    bc3_active=previous;
 }
 
 /* No team, partitioning, thread creation or condition variables. Keep

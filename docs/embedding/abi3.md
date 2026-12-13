@@ -1,4 +1,4 @@
-# Brownie C 1.41.0 on Linux AMD64
+# Brownie C 1.42.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2138,3 +2138,92 @@ Six clock and Fuel cases matched, along with six wrapper deadline
 stops recorded on 1.40.0. Cross-version checks covered 504 scalar
 cases, 1,560 packet events and nine sets of 3,840 byte events.
 Windows was not evaluated.
+
+## Funded reductions in 1.42
+
+The compact planner records the cost of a complete loop iteration
+in bits 32–47 of the header block and its original instruction count
+in bits 48–54. The existing reduction proof excludes other entries
+into the body. Preparation requires unit costs for arithmetic loops.
+Byte sums retain the original per-PC suffix costs for length and read
+charges. No additional per-PC table or per-row allocation is needed.
+
+A bounded, fully funded range can skip the division that determines
+the number of affordable iterations. Partial iterations still resume
+at the original header. A closed-form sum advances directly between
+polls. A checked multiply-add recurrence retains its 16-PC countdown
+and derives the exact debit from completed iterations and the current
+prefix. An arithmetic fallback leaves the failing iteration unpaid.
+
+The Linux transport reads the pinned thread-local plan directly and
+checks the atomic generation watermark before each clock read. It
+never caches a revocation decision across polls. The compact path
+compares BOOTTIME nanoseconds with the deadline scaled from 100 ns
+ticks. Large values use the original tick comparison to avoid
+overflow. Clock failure still stops evaluation. Row and batch exit
+checks retain their original clocks and publication rules.
+
+The deterministic revocation test pauses at the second compact clock
+read. It verifies that the next poll detects revocation before another
+clock read and that the caller's output is untouched. The deadline
+fixture checks both time scales at expiry and one nanosecond earlier,
+plus 36 stops in a 17-PC recurrence against 1.41.0.
+
+### Ubuntu results for 1.42.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`231f23c30eebb9c7817847d96e833f4936665a10f5a8eea65c3fb81789a65212`.
+
+Isolated experiments on the 1.41 VM measured +5.1% and +5.4% for
+the inline revocation check on a 261-byte packet. Comparing in
+nanoseconds alone measured +3.9% and +4.0% at ordinary uptime.
+The shipped comparison includes a large-uptime fallback. These
+experiments are separate and their gains cannot be added. An
+experimental cumulative poll counter slowed the multiply-add loop
+by about 3% in the Fuel-only build and was discarded.
+
+The 1.35 protocol compared A (1.41.0) with B (1.42.0) on CPU 2.
+One worker ran prepared plans for two warmups and 20 paired cycles
+per order. The table reports median paired elapsed-time throughput
+changes. Complete events were checked outside the timed calls.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Constant leaf | +3.4% | +2.7% |
+| Empty input | +2.2% | +1.9% |
+| Missing checksum, one record | +4.5% | +3.7% |
+| Wrong first magic byte | +3.3% | +3.6% |
+| Wrong second magic byte | +2.9% | +3.0% |
+| Invalid version | +3.7% | +3.5% |
+| Invalid count | +3.8% | +4.1% |
+| Wrong checksum, one record | +3.0% | +3.5% |
+| Valid packet, 9 bytes | +4.0% | +3.7% |
+| Valid packet, 37 bytes | +3.7% | +2.6% |
+| Valid packet, 133 bytes | +4.6% | +4.5% |
+| Valid packet, 261 bytes | +4.5% | +4.4% |
+| Insufficient Fuel | +2.8% | +3.2% |
+| Arithmetic | +1.7% | +2.0% |
+| Forwarded length check, 8 bytes | +2.1% | +2.1% |
+| Forwarded length check, 9 bytes | +1.2% | +1.1% |
+| Guard and sum, 261 bytes | +4.0% | +4.3% |
+| Ordered keys and sum, 256 bytes | +1.7% | +1.9% |
+| LE16 sum, stride 2 | +4.3% | +4.1% |
+| LE16 sum, stride 4 | +5.3% | +3.9% |
+| LE16 sum, stride 8 | +3.6% | +3.5% |
+| Wrong checksum, 261 bytes | +5.6% | +5.7% |
+| Sum of integers 7 through 70 | +6.0% | +5.8% |
+
+The valid 261-byte packet fell short of the 5–12% target. The
+checksum rejection met it. Guarded accumulation reached the lower
+end of the 4–10% record target. Ordered keys did not. The 32-step
+multiply-add loop missed its 3–8% target. Thread CPU measurements
+also showed gains of 4.5% and 4.9% for the valid 261-byte packet
+and 1.4% and 1.5% for the multiply-add loop.
+
+The heap probe remained at 261,568 retained and 513,224 peak bytes.
+Stack distance to the first compact poll decreased from 848 to 816
+bytes. The ABI 3 verifier, type checks, Rust suite and relocated SDK
+passed. Clock counts and Fuel matched in six scenarios. Cross-version
+checks covered 504 scalar cases, 1,560 packet events and nine sets of
+3,840 byte events. Windows was not evaluated.

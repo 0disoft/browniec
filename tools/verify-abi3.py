@@ -367,7 +367,7 @@ def verify(sdk, work):
     subprocess.run([workspace],timeout=30,check=True)
     subprocess.run(['gcc','-std=gnu11','-pthread','-Wall','-Wextra','-Werror',
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_revoke.c', *objects,
-                    '-Wl,--wrap=bc3_revoked,--wrap=bc3_eval_bytes,--gc-sections','-o',revoke],check=True)
+                    '-Wl,--wrap=bc3_revoked,--wrap=clock_gettime,--wrap=bc3_eval_bytes,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
     deadline = work/'deadline'
     optimized = json.loads((sdk/'receipt.json').read_bytes())['optimized']

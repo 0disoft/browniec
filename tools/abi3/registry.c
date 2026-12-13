@@ -1,45 +1,20 @@
 /* ABI 3 lifetime and OS synchronization shim. All guest work is in Fairy C. */
 #include "transport.h"
 #include <pthread.h>
-#include <stdatomic.h>
+#include "plan_poll.h"
 #include <stdlib.h>
 #include <string.h>
 
 enum { PROGRAM=1, PLAN, CONTEXT, ROUTE, SNAPSHOT, CAPACITY=1024 };
-typedef struct {
-    void *image;
-    char digest[64];
-    uint32_t bits, refs, max_length;
-    _Atomic uint64_t revoked;
-} program;
-typedef struct {
-    uint64_t generation, fuel, ms;
-} plan_terms;
-typedef struct {
-    uint64_t id;
-    plan_terms terms;
-    uint64_t owner;
-    program *p;
-    void *state;
-    uint64_t pending, until;
-    uint64_t current, epoch;
-    unsigned kind, busy, strict, retired;
-} slot;
 static slot slots[CAPACITY];
 static pthread_mutex_t guard=PTHREAD_MUTEX_INITIALIZER;
 static uint64_t next=1, thread_serial=1;
 static _Thread_local uint64_t thread_id;
-static _Thread_local const slot *active;
+_Thread_local const slot *bc3_active;
 _Thread_local bc3_workspace *bc3_current_workspace;
 
-static int generation_revoked(const program *p,uint64_t generation){
-    return generation<=atomic_load(&p->revoked);
-}
-static int plan_revoked(const slot *s){
-    return generation_revoked(s->p,s->terms.generation);
-}
 uint32_t bc3_revoked(void){
-    return !active || plan_revoked(active);
+    return active_revoked();
 }
 
 /* All metadata changes and result publication use guard. Never hold it
@@ -326,7 +301,7 @@ static uint64_t deadline(const slot *s){
 static uint32_t admit(slot *c,slot *s,const int64_t *inputs,size_t n){
     if(!c || !s || c->kind!=CONTEXT)return BC3_INVALID;
     if(c->owner!=thread_id)return BC3_WRONG_THREAD;
-    if(c->busy || active)return BC3_BUSY;
+    if(c->busy || bc3_active)return BC3_BUSY;
     if(plan_revoked(s))return BC3_REVOKED;
     if(s->p->max_length){
         if(inputs)return BC3_MISMATCH;
@@ -367,14 +342,14 @@ static uint32_t eval_bytes(uint64_t ctx,uint64_t id,const uint8_t *input,size_t 
     slot *s=resolve(id), *c=lookup(ctx);
     uint32_t status=admit(c,s,NULL,length);
     if(!status){
-        active=s;
+        bc3_active=s;
         pthread_mutex_unlock(&guard);
         bc3_workspace work={.bank=c->state};
         bc3_event e=evaluate_bytes_row(s,&work,input,length,deadline(s));
         pthread_mutex_lock(&guard);
         if(bc3_revoked())status=BC3_REVOKED;
         else *out=e;
-        active=NULL;
+        bc3_active=NULL;
         finish(c,s);
     }
     pthread_mutex_unlock(&guard);
@@ -407,7 +382,7 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
     slot *s=resolve(id), *c=lookup(ctx);
     uint32_t status=admit(c,s,inputs,count);
     if(!status){
-        active=s;
+        bc3_active=s;
         pthread_mutex_unlock(&guard);
         int fast=bc3_leaf_eligible(s->p->image,s->terms.fuel);
         for(size_t i=0;i<count && !bc3_revoked();i++)
@@ -418,7 +393,7 @@ static uint32_t batch(uint64_t ctx,uint64_t id,const int64_t *inputs,size_t coun
         }else{
             memcpy(out,rows,count*sizeof(*out));
         }
-        active=NULL;
+        bc3_active=NULL;
         finish(c,s);
     }
     pthread_mutex_unlock(&guard);
@@ -446,13 +421,13 @@ static uint32_t resume_or_cancel(uint64_t ctx,uint32_t blocks,bc3_event *out){
         slot *s=lookup(c->pending);
         if(c->owner!=thread_id){
             status=BC3_WRONG_THREAD;
-        }else if(active){
+        }else if(bc3_active){
             status=BC3_BUSY;
         }else if(!blocks){
             finish(c,s);
             status=BC3_OK;
         }else{
-            active=s;
+            bc3_active=s;
             pthread_mutex_unlock(&guard);
             bc3_event e=advance(s,c,c->until,blocks);
             pthread_mutex_lock(&guard);
@@ -465,7 +440,7 @@ static uint32_t resume_or_cancel(uint64_t ctx,uint32_t blocks,bc3_event *out){
                 *out=e;
                 status=BC3_OK;
             }
-            active=NULL;
+            bc3_active=NULL;
             if(status!=BC3_YIELD){
                 finish(c,s);
             }

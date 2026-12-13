@@ -6,11 +6,20 @@ static uint32_t bc3_vm_stopped(uintptr_t deadline);
 #include "bindings.h"
 #include "transport.h"
 #include "clock.inc"
+#include "plan_poll.h"
 
 /* Byte evaluations have a nonzero absolute deadline and a pinned plan.
    The compiler's thread-local stop probe is only for compilation. */
 static uint32_t bc3_vm_stopped(uintptr_t deadline){
-    return bc3_revoked() || bc_runtime_engine_monotonic_ticks()>=deadline;
+    if(active_revoked())return 1;
+    struct timespec now;
+    if(clock_gettime(CLOCK_BOOTTIME,&now)!=0)return 1;
+    /* Comparing ns with 100 * deadline is exact even between ticks.
+       Both 57-bit operands leave room for scaling and one second. */
+    uint64_t base=(uint64_t)now.tv_sec*10000000;
+    if((base|deadline)>>57)
+        return base+(uint64_t)now.tv_nsec/100>=deadline;
+    return base*100+(uint64_t)now.tv_nsec>=deadline*100;
 }
 
 typedef __typeof__(V1()) image;

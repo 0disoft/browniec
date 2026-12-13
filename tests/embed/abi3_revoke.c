@@ -1,10 +1,11 @@
-/* Link the production transport with --wrap=bc3_revoked to pause the
-   second VM block precisely, without a sleep or a production test hook. */
+/* Pause the second scalar revocation check or compact clock read.
+   The next compact poll must see revocation before reading the clock. */
 #include "brownie_v3.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 static pthread_barrier_t barrier;
 static bc3_api api;
@@ -15,15 +16,27 @@ static bc3_handle plan;
 static unsigned polls;
 uint32_t __real_bc3_revoked(void);
 uint32_t __wrap_bc3_revoked(void){
-    if(binary!=2 && ++polls==2){
+    if(!binary && ++polls==2){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);
     }
     return __real_bc3_revoked();
 }
+static _Thread_local int in_compact;
+int __real_clock_gettime(clockid_t,struct timespec *);
+int __wrap_clock_gettime(clockid_t clock,struct timespec *out){
+    if(in_compact && clock==CLOCK_BOOTTIME && ++polls==2){
+        pthread_barrier_wait(&barrier);
+        pthread_barrier_wait(&barrier);
+    }
+    return __real_clock_gettime(clock,out);
+}
 bc3_event __real_bc3_eval_bytes(const void *,const uint8_t *,size_t,uint64_t,uint64_t);
 bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint64_t fuel,uint64_t until){
+    in_compact=binary==1;
     bc3_event e=__real_bc3_eval_bytes(p,data,n,fuel,until);
+    in_compact=0;
+    if(binary==1)assert(e.error==30 && polls==2);
     if(binary==2 && ++polls==2){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);

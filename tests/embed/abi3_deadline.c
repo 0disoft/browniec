@@ -9,6 +9,7 @@
 
 static uint64_t ticks;
 static unsigned reads,expire_at,fail_at;
+static int one_ns_early;
 static uintptr_t registry_sp,vm_sp;
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
@@ -22,6 +23,10 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     }
     out->tv_sec=(time_t)(ticks/10000000);
     out->tv_nsec=(long)(ticks%10000000)*100;
+    if(one_ns_early && reads==expire_at){
+        if(!out->tv_nsec){out->tv_sec--;out->tv_nsec=1000000000;}
+        out->tv_nsec--;
+    }
     return 0;
 }
 
@@ -79,6 +84,24 @@ static void byte_poll_interval(void){
     assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && e.error==30 && reads==3);
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,NULL,0,&e) && !e.error && e.value==42);
+    // A poll one nanosecond early must reach the exit check. Exercise
+    // both ordinary uptime and a deadline too large to scale to ns.
+    const uint64_t starts[]={9999999,UINT64_MAX/100+1};
+    const uint64_t saved=ticks;
+    bc3_event boundary_event;
+    for(unsigned i=0;i<2;i++){
+        for(int early=0;early<=1;early++){
+            ticks=starts[i];
+            reads=0;
+            expire_at=2;
+            one_ns_early=early;
+            assert(!typed->eval_bytes(ctx,plan,NULL,0,&boundary_event) && boundary_event.error==30);
+            assert(reads==2u+(unsigned)early);
+        }
+    }
+    ticks=saved;
+    one_ns_early=0;
+    expire_at=0;
     // An expired row must not poison the next row in the same window.
     // Reads 1 and 2 start the batch and preflight. Read 5 checks row 1
     // on exit. Each remaining empty row gets a fresh deadline.
@@ -343,6 +366,26 @@ static void byte_poll_interval(void){
     }
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,pairs,sizeof pairs,&e) && !e.error && e.value==272);
+    assert(!api->release(plan));
+    // A 17-PC recurrence sometimes crosses two polls. Check every
+    // original 1.41 deadline debit, including the last result check.
+    const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"
+                            "for(var i32 i=0;i<32;i=i+1){s=(s*3+i)%251;}return s;}";
+    assert(!typed->compile_bytes((const uint8_t *)recurrence,strlen(recurrence),sizeof data,&p,&e));
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned stop=2;stop<=37;stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        uint64_t expected=stop==2?180257:stop==37?379888:180562+16*(stop-3);
+        assert(e.fuel_used==expected);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==85);
     assert(!api->release(plan));
     // Closed-form accumulation must still stop at every original poll.
     const char series[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"

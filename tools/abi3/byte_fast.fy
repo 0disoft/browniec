@@ -555,7 +555,17 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
                     if((j!=h && target[j]) || (raw!=18 && raw!=20 && uses[p.code[j*8+1] as usize]!=1)){break;}
                     j+=1;
                 }
-                if(j==pc && !target[pc]){plan.code[h].dst=kind;}
+                if(j==pc && !target[pc]){
+                    // A reduction has exactly two runs. Keep the combined
+                    // debit and PC count below the guard and field bits.
+                    let usize body=h+length(plan.blocks[h]);
+                    let usize debit=cost(plan.blocks[h])+cost(plan.blocks[body]);
+                    let usize steps=pc+1-h;
+                    if(debit<=65535 && (kind==129 || debit==steps)){
+                        plan.code[h].dst=kind;
+                        plan.blocks[h]|=(debit<<32)|(steps<<48);
+                    }
+                }
             }
         }
         pc+=1;
@@ -727,8 +737,8 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     var usize credit=available;
     let u8 kind=plan.code[pc].dst;
     let usize body=pc+length(plan.blocks[pc]);
-    let usize steps=body-pc+length(plan.blocks[body]);
-    let usize iteration=cost(plan.blocks[pc])+cost(plan.blocks[body]);
+    let usize steps=plan.blocks[pc]>>48;
+    let usize iteration=(plan.blocks[pc]>>32)&65535;
     let usize counter=base+(plan.code[pc].a as usize);
     let usize acc=base+(plan.code[body].a as usize);
     var i64 limit=0;
@@ -741,12 +751,11 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     // Bound the range by complete, funded iterations. Keep the partial
     // iteration at the original header for instruction-level fault order.
     let usize span=cells::unpack(limit-start,0)?;
-    let usize funded=*remaining/iteration;
-    let usize count=if(span<funded){span}else{funded};
+    // The prepared debit fits 16 bits. Avoid division on fully funded
+    // ordinary ranges and never multiply an unbounded guest limit.
+    let usize count=if(span<=2147483647 && span*iteration<=*remaining){span}else{*remaining/iteration};
     let i64 end=start+cells::pack(count,0)?;
     var i64 value=registers[acc];
-    var i64 factor=0;
-    var i64 modulus=1;
     if(kind==129){
         // Unsigned indices are monotone. Prove the entire byte interval
         // and worst-case sum once, without reading ahead of a poll.
@@ -779,41 +788,50 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         // i64 for i32 endpoints. Polling still follows the source loop.
         let i64 result=value+(end-start)*(start+end-1)/2;
         if(result>2147483647){return .ok(credit);}
-        value=result;
-    }else{
-        factor=p.constants[plan.code[body+1].a as usize];
-        modulus=p.constants[plan.code[body+5].a as usize];
+        // Every PC costs one unit. Visit only the polls in the funded
+        // range, leaving a poll exactly at its end to the next header.
+        let usize total=count*steps;
+        while(credit<total){
+            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                *remaining-=credit;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit+=16;
+        }
+        *remaining-=total;
+        registers[acc]=result;
+        registers[counter]=end;
+        return .ok(credit-total);
     }
-    var usize budget=*remaining;
+    let i64 factor=p.constants[plan.code[body+1].a as usize];
+    let i64 modulus=p.constants[plan.code[body+5].a as usize];
+    // A 16 or 17 PC recurrence has one unit per PC. Keep the
+    // original credit countdown and derive the paid prefix only on
+    // a stop or a checked arithmetic fallback.
     var i64 index=start;
     while(index<end){
-        if(kind==131){
-            let i64 product=value*factor;
-            if(product< -2147483648 || product>2147483647 || product+index>2147483647){break;}
-            value=(product+index)%modulus;
-        }
+        let i64 product=value*factor;
+        if(product< -2147483648 || product>2147483647 || product+index>2147483647){break;}
+        value=(product+index)%modulus;
         if(credit==0){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                *remaining=budget;
+                *remaining-=cells::unpack(index-start,0)?*steps;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit=16;
         }
-        // A 12..17 instruction iteration crosses at most one
-        // interior poll. Only the prefix is visible on stop.
         if(credit<steps){
             if(unsafe{bc3_vm_stopped(deadline)}!=0){
-                let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
-                *remaining=budget-(iteration-cost(plan.blocks[pc+credit])-rest);
+                *remaining-=cells::unpack(index-start,0)?*steps+credit;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit+=16;
-        };
-        budget-=iteration;
+        }
         credit-=steps;
         index+=1;
     }
-    *remaining=budget;
+    let usize completed=if(index==end){count}else{cells::unpack(index-start,0)?};
+    *remaining-=completed*steps;
     registers[acc]=value;
     registers[counter]=index;
     return .ok(credit);
