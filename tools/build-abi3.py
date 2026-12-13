@@ -86,6 +86,10 @@ def build():
     for name, path in [('transport', tools/'transport.c'), ('runtime', out/'runtime.c'),
                        ('registry', tools/'registry.c')]:
         extra = ['-Wall', '-Wextra', '-Werror'] if name == 'registry' else []
+        # Use dynamic TLS descriptors for late-loaded SDKs. Keep the
+        # embedded runtime and unoptimized builds on their existing flags.
+        if args.optimized and name in ('transport', 'registry'):
+            extra.extend(['-mtls-dialect=gnu2', '-fno-plt'])
         if name == 'runtime':
             extra = ['-DBC3_BYTE_HEAP', '-I'+str(tools)]
         linux_stage(f'GCC compile {name}', [*flags,*extra,'-c',path,'-o',out/(name+'.o')],timeout=600)

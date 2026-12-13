@@ -331,6 +331,11 @@ def verify(sdk, work):
                         '-I'+str(sdk/'include'), source, '-L'+str(sdk), '-Wl,-rpath,'+str(sdk),
                         '-lbrownie', '-o', executable], check=True)
         subprocess.run([executable], cwd=sdk, timeout=15, check=True)
+    loader = work/'loader'
+    subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
+                    '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_dlopen.c',
+                    '-ldl', '-o', loader], check=True)
+    subprocess.run([loader, sdk/'lib/libbrownie.so.3'], timeout=15, check=True)
     host = work/'host'
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), ROOT/'tests/embed/abi3_host.c',

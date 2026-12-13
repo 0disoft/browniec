@@ -1,4 +1,4 @@
-# Brownie C 1.24.0 on Linux AMD64
+# Brownie C 1.25.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1076,3 +1076,47 @@ Packet preparation medians were 2.57 and 2.55 ms. Both heap probes showed
 read sweep matched across 2183814 events, along with 504 scalar and 1560
 byte comparisons. The extracted SDK accepted the previous packet approval
 and returned identical batch JSON.
+
+## Optimized Linux calls in 1.25
+
+On Linux AMD64, `tools/build-abi3.py --optimized` adds GCC
+`-mtls-dialect=gnu2` and `-fno-plt` to the VM transport and handle registry.
+These use TLS descriptors for thread-local state and indirect calls through
+the global offset table for external functions. The embedded runtime and
+unoptimized builds keep their existing flags. The SDK still exports only
+`bc_get_api_v3` and keeps the same SONAME, dependencies and polling interval.
+
+`tests/embed/abi3_dlopen.c` loads the SDK after starting two threads, adds
+another thread and evaluates a shared byte plan with independent contexts.
+The host has no link-time Brownie dependency. Each worker also checks
+rejection of the main thread's context.
+
+### Ubuntu results for 1.25.0
+
+Ubuntu 26.04.1 AMD64, GCC 15.2, Fairy C v1.19.2, optimized library SHA-256
+`8e57352dbc3f10e11020c10f6662565245826746ecf99e6b2f4bf4facb5f8733`.
+The unpacked SDK and 1.24 libraries ran in the same process on CPU 2 of
+an Intel Core i5-12450H. Timings cover prepared one-worker bulk calls.
+Each ABBA cycle averaged two calls per version. After two warmup cycles,
+20 cycles gave the following medians and paired throughput ratios.
+Each batch used 2048 rows except 133 and 261 bytes, which used 512.
+All complete output events matched.
+
+| Case | 1.24 ns/row | 1.25 ns/row | Throughput ratio |
+|---|---:|---:|---:|
+| Valid 9 bytes | 897 | 850 | 1.058× |
+| Valid 37 bytes | 3037 | 2826 | 1.076× |
+| Valid 133 bytes | 10266 | 9550 | 1.072× |
+| Valid 261 bytes | 19878 | 18498 | 1.073× |
+| Truncated | 377 | 370 | 1.018× |
+| Checksum mismatch | 931 | 880 | 1.059× |
+| Fuel exhausted | 1138 | 1081 | 1.058× |
+| Arithmetic loop | 2636 | 2492 | 1.063× |
+
+For the 9-byte packet, separate builds with just GNU2 TLS or just
+`-fno-plt` measured 1.038× and 1.009× respectively. The heap probe
+reported 263616 retained bytes and 513224 peak bytes for both SDKs.
+The separate 15-cycle comparison with 1.19 measured 3.368× on valid
+9-byte packets. The nested read sweep matched 1.24 across 2183814
+events, as did 504 scalar and 1560 byte comparisons. These results
+cover the tested Ubuntu host only.
