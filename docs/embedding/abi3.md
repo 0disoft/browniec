@@ -1,4 +1,4 @@
-# Brownie C 1.36.0 on Linux AMD64
+# Brownie C 1.37.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -1759,3 +1759,59 @@ Host load varied, so small differences warrant caution. The packet heap
 probe remained at 261,568 retained and 513,224 peak bytes. Clock call
 counts and Fuel totals agreed across six 2,048-row scenarios. The C
 deadline fixture checks 58 additional stop points against 1.35.0.
+
+## Counted sums in 1.37
+
+For loops that add an already computed i32 field, the compact planner
+recognizes a 12-instruction tail with two independent usize increments
+and a backedge. This includes little-endian words at fixed strides. The
+same matcher handles the 14-instruction weighted case from 1.36. Both
+paths check the actual accumulator and indices before committing stores.
+An unfunded tail or an out-of-range result resumes at the original load.
+
+The byte checksum reduction uses one cursor over fully funded iterations.
+Its 14- and 15-instruction iterations need at most one clock check each,
+including when the previous iteration ended with zero polling credit.
+On success the VM debits the complete range once. On cancellation it uses
+the cursor distance and the original block costs to debit only completed
+iterations and the executed prefix. A partial iteration still runs in the
+ordinary VM. The ABI, Fuel prices and 16-instruction polling interval are
+unchanged.
+
+### Ubuntu results for 1.37.0
+
+Built on Linux AMD64 with Fairy C 1.19.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`f151820be9f3bfbd4fdd5350c844bd724bc31940c9533ebd908ac5d7e179a30d`.
+
+The 1.35 single-worker protocol compared 1.36.0 (A) with 1.37.0 (B)
+on CPU 2. Each column reports the median paired throughput change over
+20 cycles after two warmups. All output events were compared outside the
+timed region. The LE16 cases sum fields in 256-byte inputs.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| LE16 sum, stride 2 | +27.6% | +27.6% |
+| LE16 sum, stride 4 | +23.8% | +21.6% |
+| LE16 sum, stride 8 | +22.5% | +22.6% |
+| Valid packet, 9 bytes | +2.6% | +2.1% |
+| Valid packet, 37 bytes | +1.0% | +1.8% |
+| Valid packet, 133 bytes | +0.8% | +0.9% |
+| Valid packet, 261 bytes | +1.5% | +1.1% |
+| Wrong checksum, 261 bytes | +3.3% | +2.8% |
+| Wrong checksum, one record | +1.7% | +1.5% |
+| Missing checksum, one record | +2.8% | +2.6% |
+| Guard and sum, stride 2, 37 bytes | +0.2% | +0.2% |
+| Guard and sum, stride 2, 261 bytes | +0.2% | +0.3% |
+| Empty input | −0.3% | +0.2% |
+
+Most of the gain is specific to counted word sums. The example packet
+uses the existing weighted tail. Small differences in ordinary guard and
+sum rules and empty inputs are within local measurement noise. The heap
+probe reported 261,568 retained and 513,224 peak bytes in both builds.
+
+`python3 -B tools/verify-abi3.py <sdk>`, Python type checks and offline
+Rust tests passed. The deadline fixture matched 28 additional stop points
+from 1.36.0. Six 2,048-row scenarios matched clock counts and Fuel. Local
+differential runs matched 504 scalar cases, 1,560 packet events and seven
+sets of 3,840 byte events. Windows was not evaluated.

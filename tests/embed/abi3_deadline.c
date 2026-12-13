@@ -239,6 +239,29 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==-336);
     assert(!api->release(plan));
+    // A bound held in a register makes this a 14-PC reduction. Begin
+    // at a nonzero offset and check polls after multiple full cycles.
+    const char range[]="module main;pub fn i32 evaluate(ref u8[] x){let usize end=x.len;"
+                       "var i32 s=7;for(var usize i=3;i<end;i=i+1){s=s+(x[i] as i32);}return s;}";
+    assert(!typed->compile_bytes((const uint8_t *)range,strlen(range),sizeof data,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint64_t range_fuel[]={
+        180257,180706,180867,181028,181189,181350,181656,181817,181978,
+        182139,182300,182461,182622,182928,183089,183250,183411,183572,
+        183733,183894,184200,184361,184522,184683,184844,185005,185166,383952
+    };
+    for(unsigned stop=2;stop<2+sizeof range_fuel/sizeof range_fuel[0];stop++){
+        reads=0;
+        expire_at=stop;
+        assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e));
+        assert(e.error==30 && !e.value && reads==stop);
+        assert(e.fuel_used==range_fuel[stop-2]);
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==94);
+    assert(!api->release(plan));
     // Closed-form accumulation must still stop at every original poll.
     const char series[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=0;"
                         "for(var i32 i=7;i<71;i=i+1){s=s+i;}return s;}";

@@ -136,22 +136,27 @@ fn bool field_guard(ref ir::Program p,ref Plan plan,usize at,ref usize[] uses,re
            (jump.op==20 || jump.op==21) && jump.a==test.dst;
 }
 
-// A counted record loop can end with an i32 multiply-add, a saved
-// field, and two independent usize increments. Match original operands
-// before relying on the forwarded plan. The final increment was already
-// checked by lower_fields.
-fn bool weighted_tail(ref ir::Program p,usize pc){
+// A counted record loop ends with two independent usize increments.
+// Accept either an i32 sum of an already computed field, or an i32
+// multiply-add followed by a saved field. Check original operands before
+// relying on the forwarded plan. lower_fields checked the final increment.
+fn bool counted_tail(ref ir::Program p,usize pc,usize inc){
     let usize i=pc*8;
     let u8 acc=p.code[i+2];
-    let usize j=i+40;
+    let usize j=(inc-4)*8;
     let u8 pos=p.code[j+2];
     let u8 count=p.code[j+34];
-    if(p.code[i]!=17 || p.types[acc as usize]!=1 || p.code[i+8]!=4 ||
-       p.types[p.code[i+9] as usize]!=1 || p.code[i+16]!=2 ||
-       p.code[i+18]!=p.code[i+1] || p.code[i+19]!=p.code[i+9] ||
-       p.code[i+24]!=18 || p.code[i+25]!=acc || p.code[i+26]!=p.code[i+17] ||
-       p.code[i+32]!=18 || p.code[i+33]==acc || p.code[i+34]==acc ||
-       p.code[i+33]==pos || p.code[i+33]==count || pos==count){return false;}
+    if(p.code[i]!=17 || p.types[acc as usize]!=1 || pos==count){return false;}
+    if(inc==pc+7){
+        if(p.code[i+8]!=2 || p.code[i+10]!=p.code[i+1] || p.code[i+16]!=18 ||
+           p.code[i+17]!=acc || p.code[i+18]!=p.code[i+9]){return false;}
+    }else{
+        if(p.code[i+8]!=4 || p.types[p.code[i+9] as usize]!=1 || p.code[i+16]!=2 ||
+           p.code[i+18]!=p.code[i+1] || p.code[i+19]!=p.code[i+9] ||
+           p.code[i+24]!=18 || p.code[i+25]!=acc || p.code[i+26]!=p.code[i+17] ||
+           p.code[i+32]!=18 || p.code[i+33]==acc || p.code[i+34]==acc ||
+           p.code[i+33]==pos || p.code[i+33]==count){return false;}
+    }
     if(p.code[j]!=17 || p.types[pos as usize]!=12 || p.code[j+8]!=1 ||
        p.code[j+16]!=2 || p.code[j+18]!=p.code[j+1] || p.code[j+19]!=p.code[j+9] ||
        p.code[j+24]!=18 || p.code[j+25]!=pos || p.code[j+26]!=p.code[j+17]){return false;}
@@ -165,8 +170,11 @@ fn bool weighted_tail(ref ir::Program p,usize pc){
 fn void lower_sum(ref ir::Program p,ref mut Plan plan,usize inc,ref usize[] uses,ref bool[] target){
     var usize width=0;
     var usize pc=0;
-    if(inc>=9 && length(plan.blocks[inc-9])==14 && weighted_tail(p,inc-9)){
+    if(inc>=9 && length(plan.blocks[inc-9])==14 && counted_tail(p,inc-9,inc)){
         pc=inc-9;
+    }else if(inc>=7 && length(plan.blocks[inc-7])==12 && counted_tail(p,inc-7,inc)){
+        pc=inc-7;
+        width=1;
     }else{
         if(inc<6){return;}
         width=if(p.code[(inc-4)*8]==71 && p.code[(inc-5)*8]==2){5}else{3};
@@ -555,15 +563,35 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     let usize count=if(span<funded){span}else{funded};
     let i64 end=start+cells::pack(count,0)?;
     var i64 value=registers[acc];
-    var usize cursor=0;
     var i64 factor=0;
     var i64 modulus=1;
     if(kind==129){
         // Unsigned indices are monotone. Prove the entire byte interval
         // and worst-case sum once, without reading ahead of a poll.
-        if(cells::unpack(end,0)?>input.len ||
-           end-start>(2147483647-value)/255){return .ok(credit);}
-        cursor=cells::unpack(start,0)?;
+        let usize stop=cells::unpack(end,0)?;
+        if(stop>input.len || end-start>(2147483647-value)/255){return .ok(credit);}
+        var usize cursor=cells::unpack(start,0)?;
+        // Byte iterations are 14 or 15 PCs. Even with zero initial
+        // credit, one poll covers the rest of the iteration. Derive
+        // completed debits from the cursor only when reporting a stop.
+        while(cursor<stop){
+            if(credit<steps){
+                if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                    let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
+                    let usize prefix=iteration-cost(plan.blocks[pc+credit])-rest;
+                    *remaining-=(count-(stop-cursor))*iteration+prefix;
+                    return .err(errors::absent(errors::deadline_kind(),0));
+                }
+                credit+=16;
+            };
+            credit-=steps;
+            value+=input[cursor] as i64;
+            cursor+=1;
+        }
+        *remaining-=count*iteration;
+        registers[acc]=value;
+        registers[counter]=end;
+        return .ok(credit);
     }else if(kind==130){
         // The nonnegative series is monotone and its doubled sum fits
         // i64 for i32 endpoints. Polling still follows the source loop.
@@ -601,10 +629,6 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         };
         budget-=iteration;
         credit-=steps;
-        if(kind==129){
-            value+=input[cursor] as i64;
-            cursor+=1;
-        }
         index+=1;
     }
     *remaining=budget;
@@ -650,15 +674,16 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     var i64 value=registers[acc];
                     var usize other=0;
                     var i64 next=0;
-                    if(span==128){
-                        let Instruction mul=plan.code[pc+1];
-                        let i64 product=registers[base+(mul.a as usize)]*registers[base+(mul.b as usize)];
-                        value+=product;
-                        other=base+(plan.code[pc+5].a as usize);
+                    if(span<=129){
+                        let Instruction term=plan.code[pc+1];
+                        var i64 addend=registers[base+(term.b as usize)];
+                        if(span==128){addend*=registers[base+(term.a as usize)];}
+                        value+=addend;
+                        other=base+(plan.code[inc-4].a as usize);
                         let i64 start=registers[other];
-                        ready=product>=-2147483648 && product<=2147483647 &&
+                        ready=addend>=-2147483648 && addend<=2147483647 &&
                               value>=-2147483648 && value<=2147483647 && start>=0 && start<=2147483647;
-                        if(ready){next=start+p.constants[plan.code[pc+6].a as usize];}
+                        if(ready){next=start+p.constants[plan.code[inc-3].a as usize];}
                     }else if(value<=2147483392){
                         let i64 offset=if(span==131){0}else{p.constants[plan.code[pc+2].a as usize]};
                         let usize index=cells::unpack(pos+offset,0)?;
@@ -678,8 +703,8 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                         if(span==128){
                             let Instruction save=plan.code[pc+4];
                             registers[base+(save.dst as usize)]=registers[base+(save.a as usize)];
-                            registers[other]=next;
                         }
+                        if(span<=129){registers[other]=next;}
                         registers[acc]=value;
                         registers[cursor]=pos+step;
                         pc=plan.code[inc+4].a as usize;

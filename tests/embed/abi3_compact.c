@@ -482,6 +482,28 @@ int main(void){
     assert(!ok.error && ok.value==2147483647);
     assert(compare_data(p,BC3_FUEL_MAX,words,4,1).error==6);
     assert(!api->release(p.id));
+    // Upper and lower i32 boundaries with independent cursor and counter.
+    // Check a partial final iteration and the exact faulting addition.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=1;var i32 s=2147483640;"
+              "for(var usize i=0;i<4;i=i+2){let i32 value=x[pos] as i32;"
+              "s=s+value;pos=pos+3;}return s;}",BC3_BYTE_COMPACT);
+    uint8_t counts[]={0,4,0,0,3};
+    ok=compare_data(p,BC3_FUEL_MAX,counts,5,1);
+    assert(!ok.error && ok.value==2147483647);
+    counts[4]=4;
+    bc3_event over=compare_data(p,BC3_FUEL_MAX,counts,5,1);
+    assert(over.error==6);
+    assert(compare_data(p,over.fuel_used-1,counts,5,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,counts,4,1).error==14);
+    assert(!api->release(p.id));
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var usize pos=1;var i32 s=-2147483640;"
+              "for(var usize i=0;i<4;i=i+2){let i32 value=0-(x[pos] as i32);"
+              "s=s+value;pos=pos+3;}return s;}",BC3_BYTE_COMPACT);
+    ok=compare_data(p,BC3_FUEL_MAX,counts,5,1);
+    assert(!ok.error && ok.value==INT32_MIN);
+    counts[4]=5;
+    assert(compare_data(p,BC3_FUEL_MAX,counts,5,1).error==6);
+    assert(!api->release(p.id));
     // The weighted tail must commit the saved key and both increments.
     // The product and running sum have separate i32 fault locations.
     const char *weighted=
