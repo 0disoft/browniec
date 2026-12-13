@@ -2,14 +2,14 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v1.19.2 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.19.2),
-revision `a2842a4a04ec0add8f89d8590d2c21171652a917`. The Linux compiler and
+The current source uses the [Fairy C v1.29.2 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.29.2),
+revision `ad764cb92aec8d3ec202d01de338f5aa25ae2a60`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 The release bundles standard library 2.0.0 for language 21 and runtime ABI 0.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v1.19.2/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/v1.29.2/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -25,10 +25,45 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-The official binary reports `v1.19.2` via `--release-version`. Its Go
-module version in `--version` is `v1.19.2-0.20261212215227-a2842a4a04ec`.
+The official binary reports `v1.29.2` via `--release-version`. Its Go
+module version in `--version` is `v1.29.2-0.20261213185339-ad764cb92aec`.
 To reproduce this build, setup verifies the release tag separately and
-exposes only the preceding `v1.19.1` tag to Go in its isolated checkout.
+exposes only the preceding `v1.29.1` tag to Go in its isolated checkout.
+
+### v1.29.2 Ubuntu adoption (2026-12-14)
+
+Ubuntu 26.04.1 AMD64, GCC 15.2 and Go 1.27.1. The Linux archive matched
+the public download byte for byte. Its SHA-256 was
+`25a7bf815bd07e7c37352d6a73fadc98963104124721f59d8f361e236815650b`.
+The installed executable and isolated rebuild both matched
+`70366932f2389123846fa300b1bbeec47bab1b2a6520fae44ebee78a4e53e687`.
+All 17 provisioning cases passed. The SDK source digest and five runtime
+input hashes were unchanged. The Windows pin remains at v0.39.0.
+
+After one partition timeout, `fairyc prepare --all --dry-run --json`
+reported matching sources, two missing development profiles and two
+changed release profiles. `fairyc prepare --release --json` updated only
+the tracked release and release-run entries. The locked release build
+with a 300-second compile timeout produced CLI SHA-256
+`3e857e237d2f01c6fb34cb0791e9126a1757302c80785c76e10325f55cc90a70`.
+The answer example returned 77. The default CLI verifier expected
+unconfigured isolation. Running `tools/verify-linux-cli.py` with
+`--configured-isolation` for this build passed.
+
+The root `fairyc check --locked` passed on 430 files. The separate M0
+project still declares language 20. Its locked check failed on both
+v1.19.2 and v1.29.2, which require language 21. No M0 migration or
+Windows build was performed.
+
+`python3 -B tools/build-linux-c-sdk.py --profile development` passed the
+ABI 2 host suite. `python3 -B tools/build-abi3.py --optimized` rebuilt
+Brownie C SDK 1.38.0. The library SHA-256 was
+`06cea4365d6347a481f7c78eb5cc756cd9948d6318490173945bbe355b2a4dc0`.
+The relocated SDK, ABI 3 verifier, type checks, six Rust tests and
+compile-fail doctest passed. Against the v1.19.2 build of the same SDK,
+504 scalar comparisons, 1,560 byte events and the example deployment
+and batch output agreed. The original 1.38 performance measurements
+remain scoped to the earlier compiler.
 
 ### v1.19.2 Ubuntu adoption (2026-12-13)
 
@@ -138,7 +173,7 @@ These results do not establish Windows isolation or full broker ordering coverag
 ## Windows release build
 
 The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. The v1.19.2 release supplies a
+language 20 source before this migration. The v1.29.2 release supplies a
 Linux AMD64 archive only. The old Windows compiler cannot consume the new
 manifest and lock. Windows needs a compatible compiler before rebuilding.
 
