@@ -37,7 +37,14 @@ bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint6
     bc3_event e=__real_bc3_eval_bytes(p,data,n,fuel,until);
     in_compact=0;
     if(binary==1)assert(e.error==30 && polls==2);
-    if(binary==2 && ++polls==2){
+    return e;
+}
+struct bc3_serial;
+bc3_event __real_bc3_eval_serial(const struct bc3_serial *,const uint8_t *,size_t,uint64_t);
+bc3_event __wrap_bc3_eval_serial(const struct bc3_serial *row,const uint8_t *data,size_t n,uint64_t until){
+    assert(binary==2);
+    bc3_event e=__real_bc3_eval_serial(row,data,n,until);
+    if(++polls==2){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);
     }

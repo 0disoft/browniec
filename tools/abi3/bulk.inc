@@ -170,13 +170,12 @@ static uint32_t publish_window(slot *s,uint64_t until,bc3_event *out,const bc3_e
 
 /* The pinned plan and context bank stay fixed across the entire window.
    Restore both TLS bindings before publication, including early stops. */
-static void run_compact_window(lane *job){
+static void run_compact_window(lane *job,const bc3_serial *row){
     static const uint8_t empty=0;
     const slot *previous=bc3_active;
     bc3_workspace *workspace=bc3_current_workspace;
     const slot *s=job->plan;
-    const void *image=s->p->image;
-    const uint64_t fuel=s->terms.fuel, duration=s->terms.ms*10000;
+    const uint64_t duration=s->terms.ms*10000;
     const uint8_t *payload=job->bytes->payload;
     const uint32_t *offsets=job->offsets;
     bc3_active=s;
@@ -187,7 +186,7 @@ static void run_compact_window(lane *job){
         if(job->status)break;
         size_t start=offsets[i], length=offsets[i+1]-start;
         const uint8_t *data=length?payload+start:&empty;
-        bc3_event e=bc3_eval_bytes(image,data,length,fuel,until);
+        bc3_event e=bc3_eval_serial(row,data,length,until);
         job->rows[i]=finish_bytes_row(e,until);
         job->used+=e.fuel_used;
     }
@@ -201,6 +200,8 @@ static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,si
                                byte_lane *bytes,bc3_event *rows,bc3_event *out,
                                bc3_progress *report,uint64_t until){
     lane job={.plan=s,.rows=rows,.until=until,.fast=report->fast};
+    bc3_serial row;
+    if(batch.offsets && job.fast)row=bc3_bind_serial(s->p->image,bytes->work.bank,s->terms.fuel);
     if(batch.offsets)job.bytes=bytes;
     else job.state=c->state;
     while(report->completed<count){
@@ -208,7 +209,7 @@ static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,si
         job.count=count-first<window?count-first:window;
         if(batch.offsets)job.offsets=batch.offsets+first;
         else job.input=batch.inputs+first;
-        if(batch.offsets && job.fast)run_compact_window(&job);
+        if(batch.offsets && job.fast)run_compact_window(&job,&row);
         else run_lane(&job);
         report->fuel_used=job.used;
         uint32_t status=publish_window(s,until,out,rows,job.count,report,job.status);
@@ -305,7 +306,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
                 .payload=batch.payload,
                 .work={.bank=k?states+(k-1)*state:c->state,
                        .arena=arena?memory+k*arena:NULL,
-                       .capacity=arena,.reference=reference,.compact=compact && workers==1}
+                       .capacity=arena,.reference=reference}
             };
         }
     }

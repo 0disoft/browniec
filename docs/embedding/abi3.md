@@ -1,4 +1,4 @@
-# Brownie C 1.42.0 on Linux AMD64
+# Brownie C 1.43.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2227,3 +2227,81 @@ bytes. The ABI 3 verifier, type checks, Rust suite and relocated SDK
 passed. Clock counts and Fuel matched in six scenarios. Cross-version
 checks covered 504 scalar cases, 1,560 packet events and nine sets of
 3,840 byte events. Windows was not evaluated.
+
+## Prepared serial rows in 1.43
+
+The registry binds the immutable byte program, compact plan, context
+register bank and row Fuel once per single-worker compact request.
+The stack descriptor borrows the pinned objects across all windows
+in that request. Only input, length and deadline vary per row. The
+serial transport bypasses the per-row workspace TLS lookup and the
+general reset and reference selection branches. The public ABI and
+single-row and parallel entry points are unchanged.
+
+The planner stores the fixed entry debit and minimum admission cost.
+Both compact entry points share the same evaluator. Input length is
+still charged before checking the minimum. A rejected admission
+therefore keeps the original partial Fuel count. Each row retains
+its own deadline checks. Staging, cancellation, TLS restoration and
+publication remain under the registry's existing rules.
+
+### Ubuntu results for 1.43.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`1b0532488f2fba1f0d15c4f4804bb1e67bbc1ffbfa9283108c1dc93e427ca32f`.
+
+The 1.35 protocol compared A (1.42.0) with B (1.43.0) on CPU 2.
+A single worker ran prepared plans for two warmups and 20 paired
+cycles per order. The table reports median paired throughput changes
+by elapsed time. Complete events were checked outside the timed calls.
+
+| Workload | ABBA | BAAB |
+| --- | ---: | ---: |
+| Constant leaf | +3.5% | +4.2% |
+| Empty input | +1.1% | +2.9% |
+| Missing checksum, one record | −0.2% | +0.7% |
+| Wrong first magic byte | +0.1% | +1.0% |
+| Wrong second magic byte | +0.3% | +0.9% |
+| Invalid version | −0.3% | +1.2% |
+| Invalid count | −0.6% | +0.6% |
+| Wrong checksum, one record | +0.4% | +0.6% |
+| Valid packet, 9 bytes | +1.7% | +1.7% |
+| Valid packet, 37 bytes | +0.8% | +0.6% |
+| Valid packet, 133 bytes | +0.6% | +1.3% |
+| Valid packet, 261 bytes | +0.4% | +0.2% |
+| Insufficient Fuel | +1.4% | +1.9% |
+| Arithmetic | +0.7% | +0.8% |
+| Forwarded length check, 8 bytes | +3.0% | +2.9% |
+| Forwarded length check, 9 bytes | +1.7% | +2.2% |
+| Guard and sum, 261 bytes | −0.3% | +0.2% |
+| Ordered keys and sum, 256 bytes | +0.9% | +0.7% |
+| LE16 sum, stride 2 | −0.2% | −0.2% |
+| LE16 sum, stride 4 | −0.4% | −0.7% |
+| LE16 sum, stride 8 | +0.6% | 0.0% |
+
+The 9-byte case missed the 5–12% target. Thread CPU measurements
+showed +1.4% in both orders. The 261-byte case missed its 2–5%
+target and remained close to measurement noise. LE16 sums at
+strides 2 and 4 lost less than 1% in both elapsed-time orders.
+Retained heap increased by 128 bytes to 261,696 in the packet probe.
+Peak heap remained 513,224 bytes. The first compact poll's stack
+distance in the single-row test fell from 816 to 784 bytes.
+
+For a repeatable check from the repository, run
+`python3 -B tools/abi3/bench_serial.py BASELINE_SDK CANDIDATE_SDK --cpu 2`
+with two trusted optimized Linux SDK directories. The five groups
+cover short rejections, small and large valid packets, ordered
+records, and arithmetic and constant controls. The tool checks
+complete events and Fuel, then exits with status 1 if any case
+loses more than 2% in both orders. This is a local regression
+threshold, not a statistical confidence bound. All seven cases
+passed. In this separate run the 261-byte ratios ranged from
+−0.6% to +0.7%, and truncated packets lost 0.7–0.9%.
+
+The ABI 3 verifier, relocated SDK, type checks and Rust suite passed.
+The deadline test observed one binding across two windows and a
+fresh binding on the next request. Dirty-bank and revocation probes
+cover the serial entry. Clock counts and Fuel matched in six cases.
+Cross-version checks covered 504 scalar cases, 1,560 packet events
+and nine sets of 3,840 byte events. Windows was not evaluated.

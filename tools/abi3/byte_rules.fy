@@ -32,7 +32,7 @@ import runtime_execution_memory as memory;
 unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
 
 struct Digest { u8[64] hex; }
-struct Prepared {
+pub struct Prepared {
     verifier::ReferenceReturnProof proof;
     captures::Plan recipes;
     fast::Plan compact;
@@ -40,6 +40,8 @@ struct Prepared {
     places::Requirement place;
     usize capacity;
     usize work;
+    usize entry_cost;
+    usize minimum;
     usize scratch;
 }
 pub resource Store { Digest digest; vec::Vec<Prepared> plans; vec::Vec<programs::Program> programs; cleanup { } }
@@ -76,7 +78,9 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     var usize allowance=budget::unlimited();
     let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
     let fast::Plan compact=fast::prepare(body,ref proof.statics,recipes.frame_depth as usize);
-    return .ok(Prepared{.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
+    let usize entry_cost=meter::input_prepare()+runtime::cost()+work;
+    let usize minimum=entry_cost+list.cost+place.cost+if(capacity==0){0}else{1+capacity};
+    return .ok(Prepared{.entry_cost=entry_cost,.minimum=minimum,.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
 // inspect_input_returns proves scalar definitions at joins and backedges.
 // The compact VM reads the entry slice separately, copies scalar arguments
@@ -125,22 +129,33 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
     return .ok(Store{.digest=Digest{.hex=digest},.plans=plans,.programs=items});
 }
 
+// These borrows are valid only while the registry pins the Store.
+pub fn ref Prepared prepared(ref Store store){return vec::at<Prepared>(ref store.plans,0);}
+pub fn ref ir::Program body(ref Store store){
+    return ref programs::code(vec::at<programs::Program>(ref store.programs,0)).body;
+}
+
+pub fn Result<i64,errors::Error> compact_row(ref Prepared plan,ref ir::Program code,
+    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline){
+    if(*remaining<input.len){return .err(errors::absent(8,0));};
+    *remaining-=input.len;
+    if(*remaining<plan.minimum){return .err(errors::absent(8,0));};
+    *remaining-=plan.entry_cost;
+    return fast::run(ref plan.compact,code,registers,input,remaining,deadline);
+}
+
 // Reuse the verified input dialect and saved VM. Input remains borrowed only
 // during this synchronous call. No output transaction or host grant is opened.
 pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline,u32 reference){
+    let ref Prepared plan=prepared(store);
+    if(reference==0 && plan.compact.ready){
+        return compact_row(plan,body(store),registers,input,remaining,deadline);
+    }
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
+    if(*remaining<plan.minimum){return .err(errors::absent(8,0));}
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
-    let ref Prepared plan=vec::at<Prepared>(ref store.plans,0);
     let usize preparation=if(plan.capacity==0){0}else{1+plan.capacity};
-    let usize entry=meter::input_prepare()+runtime::cost()+plan.work;
-    if(*remaining<preparation+entry+plan.list.cost+plan.place.cost){
-        return .err(errors::absent(8,0));
-    }
-    if(reference==0 && plan.compact.ready){
-        *remaining-=entry;
-        return fast::run(ref plan.compact,ref programs::code(program).body,registers,input,remaining,deadline);
-    }
     return evaluate_general(program,plan,registers,input,remaining,deadline,preparation);
 }
 

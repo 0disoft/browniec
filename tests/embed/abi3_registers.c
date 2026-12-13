@@ -5,7 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
-static unsigned compact, general, reference;
+static unsigned compact, serial, general, reference;
 static size_t cleared;
 static void *bank;
 
@@ -20,7 +20,7 @@ bc3_event __wrap_bc3_eval_bytes(const void *image,const uint8_t *data,size_t siz
                                 uint64_t fuel,uint64_t deadline){
     bc3_workspace *w=bc3_current_workspace;
     const size_t bytes=4096*sizeof(int64_t);
-    const unsigned char pattern=(compact+general+reference)%2?0x55:0xaa;
+    const unsigned char pattern=(compact+serial+general+reference)%2?0x55:0xaa;
     __real_memset(w->bank,pattern,bytes);
     bank=w->bank;
     cleared=0;
@@ -42,10 +42,26 @@ bc3_event __wrap_bc3_eval_bytes(const void *image,const uint8_t *data,size_t siz
     return event;
 }
 
+bc3_event __real_bc3_eval_serial(const bc3_serial *,const uint8_t *,size_t,uint64_t);
+bc3_event __wrap_bc3_eval_serial(const bc3_serial *row,const uint8_t *data,size_t size,uint64_t deadline){
+    assert(row->bank==bc3_current_workspace->bank && row->body && row->plan);
+    const unsigned char pattern=(compact+serial+general+reference)%2?0x55:0xaa;
+    __real_memset(row->bank,pattern,4096*sizeof(int64_t));
+    bank=row->bank;
+    cleared=0;
+    bc3_event event=__real_bc3_eval_serial(row,data,size,deadline);
+    bank=NULL;
+    ++serial;
+    assert(!cleared);
+    for(size_t i=0;i<128*sizeof(int64_t);i++)
+        assert(((unsigned char *)row->bank)[i]==pattern);
+    return event;
+}
+
 int __real_main(void);
 int __wrap_main(void){
     int status=__real_main();
-    assert(compact && general && reference);
+    assert(compact && serial && general && reference);
     puts("PASS dirty register banks, compact reset elision and saved VM resets");
     return status;
 }

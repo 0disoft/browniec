@@ -19,7 +19,7 @@ def measure(sdk, directory, args, probe):
     if probe:
         cmd += ['-DBENCH_PROBE', '-pthread', *(sdk.parent/f'{name}.o' for name in
                 ('transport', 'registry', 'runtime')),
-                '-Wl,--gc-sections,--wrap=bc3_eval_bytes,--wrap=malloc,--wrap=calloc,--wrap=free']
+                '-Wl,--gc-sections,--wrap=bc3_eval_bytes,--wrap=bc3_eval_serial,--wrap=malloc,--wrap=calloc,--wrap=free']
     else:
         cmd += ['-L', sdk/'lib', '-lbrownie']
     subprocess.run(cmd, check=True, timeout=60)

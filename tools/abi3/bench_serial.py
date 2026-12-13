@@ -1,0 +1,121 @@
+"""Compare prepared, single-worker byte batches from two trusted Linux SDKs."""
+import argparse
+from contextlib import ExitStack
+import ctypes as c
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+from statistics import median
+from time import perf_counter_ns
+
+from host import Approval, Event, H, Limits, Program, Progress, U, checked, load_api, require
+
+FUEL = 2_000_000
+PACKET_SHA = '339639e014f0d890fd1a0ebf2e6ee5744ef532690265660521717fcf19c4a271'
+PREFIX = b'module main;pub fn i32 evaluate(ref u8[] x){'
+ORDERED = (PREFIX + b'var usize pos=0;var u8 prev=0;var i32 s=0;let usize n=x.len;'
+           b'while(pos<n){let u8 k=x[pos];if(k<=prev){return -1;}prev=k;'
+           b's=s+(x[pos+1] as i32);pos=pos+2;}return s;}')
+ARITH = (PREFIX + b'var i32 v=x[0] as i32;for(var i32 i=0;i<32;i=i+1){'
+         b'v=(v*3+i)%251;}return v;}')
+
+
+def packet(i, count):
+    body = b'FB' + bytes([1, count]) + b''.join(
+        bytes([j+1, 2, i % 80+1, 0]) for j in range(count))
+    return body + bytes([sum(body) % 251])
+
+
+def fixtures(source):
+    yield 'short', 'empty', source, [b''] * 2048
+    yield 'short', 'truncated', source, [packet(i, 1)[:-1] for i in range(2048)]
+    yield 'small', '9B', source, [packet(i, 1) for i in range(2048)]
+    yield 'large', '261B', source, [packet(i, 64) for i in range(512)]
+    yield 'records', 'ordered', ORDERED, [bytes([1, *range(1, 256)])] * 512
+    yield 'controls', 'arithmetic', ARITH, [bytes([i % 256]) for i in range(2048)]
+    yield 'controls', 'constant', PREFIX + b'return 42;}', [b''] * 2048
+
+
+def prepare(stack, table, source):
+    api = table.previous.previous.previous.previous.base
+    program, ctx, plan = Program(), H(), H()
+    checked(table.previous.compile_bytes(source, len(source), 261, c.byref(program), c.byref(Event())))
+    stack.callback(lambda: checked(api.release(program.id)))
+    checked(api.context(c.byref(ctx)))
+    stack.callback(lambda: checked(api.release(ctx)))
+    approval = Approval(program.digest, 1, FUEL, 2000)
+    checked(api.plan(program.id, c.byref(approval), FUEL, 2000, c.byref(plan)))
+    stack.callback(lambda: checked(api.release(plan)))
+    return table.bulk_bytes, ctx, plan, program.digest
+
+
+def compare(tables, source, rows, cycles, chunk):
+    count = len(rows)
+    data = b''.join(rows)
+    offsets = (U * (count+1))()
+    for i, row in enumerate(rows):
+        offsets[i+1] = offsets[i] + len(row)
+    limits = Limits(count*FUEL, 60000, 64 << 20, count*c.sizeof(Event), 1, chunk, 0, 0)
+    results = {}
+    expected = None
+    with ExitStack() as stack:
+        runs = [prepare(stack, table, source) for table in tables]
+        require(runs[0][3] == runs[1][3], 'different program digests')
+        for order in ('ABBA', 'BAAB'):
+            ratios = []
+            for cycle in range(cycles+2):
+                times = {'A': 0, 'B': 0}
+                for side in order:
+                    bulk, ctx, plan, _ = runs[0 if side == 'A' else 1]
+                    out, progress = (Event * count)(), Progress()
+                    start = perf_counter_ns()
+                    status = bulk(ctx, plan, data, len(data), offsets, count, c.byref(limits),
+                                  out, count, c.byref(progress))
+                    times[side] += perf_counter_ns()-start
+                    checked(status)
+                    require(progress.completed == count and progress.workers == 1 and progress.fast,
+                            'incomplete or noncompact batch')
+                    actual = bytes(out), progress.fuel_used
+                    if expected is None:
+                        require(all(not event.error for event in out), 'unexpected VM error')
+                        expected = actual
+                    require(actual == expected, 'event or Fuel mismatch')
+                if cycle >= 2:
+                    ratios.append(times['A']/times['B'])
+            results[order] = median(ratios)
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('baseline', type=Path)
+    parser.add_argument('candidate', type=Path)
+    parser.add_argument('--cycles', type=int, default=20)
+    parser.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
+    parser.add_argument('--chunk-rows', type=int, default=2048)
+    args = parser.parse_args()
+    if not (5 <= args.cycles <= 100 and 1 <= args.chunk_rows <= 16384):
+        parser.error('expected 5..100 cycles and 1..16384 rows per window')
+    os.sched_setaffinity(0, {args.cpu})
+    source = (args.baseline/'examples/packet-evaluate.brc').read_bytes()
+    require(sha256(source).hexdigest() == PACKET_SHA, 'unexpected packet fixture')
+    builds, apis, cases = [], [], []
+    for sdk in (args.baseline, args.candidate):
+        lib = sdk/'lib/libbrownie.so.3'
+        receipt = json.loads((sdk/'receipt.json').read_bytes())
+        digest = sha256(lib.read_bytes()).hexdigest()
+        require(receipt['optimized'] and receipt['librarySha256'] == digest, 'invalid optimized SDK')
+        builds.append(dict(version=receipt['version'], sha256=digest))
+        apis.append(load_api(lib, records=True))
+    for group, name, rule, rows in fixtures(source):
+        ratios = compare([api for _, api in apis], rule, rows, args.cycles, args.chunk_rows)
+        cases.append(dict(group=group, name=name, ratios=ratios, regression=max(ratios.values()) < 0.98))
+    print(json.dumps(dict(builds=builds, cpu=args.cpu, cycles=args.cycles,
+                          chunk_rows=args.chunk_rows, cases=cases), indent=2))
+    if any(case['regression'] for case in cases):
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    main()

@@ -94,11 +94,14 @@ bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest
     if(!e.f_3)memcpy(digest,&p->f_0,64);
     return convert(e);
 }
+bc3_serial bc3_bind_serial(const void *p,void *bank,uint64_t fuel){
+    return (bc3_serial){.plan=V13(p),.body=V14(p),.bank=bank,.fuel=fuel};
+}
+bc3_event bc3_eval_serial(const bc3_serial *row,const uint8_t *input,size_t n,uint64_t deadline){
+    return convert(V15(row->plan,row->body,row->bank,input,n,row->fuel,deadline));
+}
 bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
     bc3_workspace *w=bc3_current_workspace;
-    /* Serial compact windows pin an eligible image and a non-reference
-       workspace. They use no arena and need no per-row reset query. */
-    if(w->compact)return convert(V8(p,w->bank,input,n,fuel,deadline,0));
     size_t cells=w->reference?4096:V11(p);
     _Static_assert(sizeof(((state *)0)->f_0)==4096*sizeof(int64_t),"byte register bank");
     /* V11 returns zero only for verified compact plans. Reference calls

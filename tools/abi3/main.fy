@@ -467,6 +467,17 @@ fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usiz
     };
 }
 
+// The serial lane has already selected a compact, non-reference plan.
+fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut State state,
+    ptr u8 data,usize length,usize fuel,usize deadline){
+    let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    var usize remaining=fuel;
+    return switch(binary::compact_row(plan,code,ref mut state.registers,input,ref mut remaining,deadline)){
+        case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
+        case .err(e):{failure(e,fuel-remaining)}
+    };
+}
+
 // Transport roots, never called by a host.
 fn i32 main(){
     unsafe{bc3_marker(1)};
@@ -487,6 +498,12 @@ fn i32 main(){
     let binary::Store store=compile_bytes(ref mut diagnostic,source,1,0);
     unsafe{bc3_marker(8)};
     discard eval_bytes(ref store,ref mut state,source,1,1,0,0);
+    unsafe{bc3_marker(13)};
+    let ref binary::Prepared prepared=binary::prepared(ref store);
+    unsafe{bc3_marker(14)};
+    let ref ir::Program body=binary::body(ref store);
+    unsafe{bc3_marker(15)};
+    discard compact_row(prepared,body,ref mut state,source,1,1,0);
     unsafe{bc3_marker(12)};
     discard binary::eligible(ref store);
     unsafe{bc3_marker(10)};

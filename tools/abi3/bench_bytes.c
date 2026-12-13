@@ -44,6 +44,14 @@ void __wrap_free(void *p){
     if(p)live-=malloc_usable_size(p);
     __real_free(p);
 }
+struct bc3_serial;
+bc3_event __real_bc3_eval_serial(const struct bc3_serial *,const uint8_t *,size_t,uint64_t);
+bc3_event __wrap_bc3_eval_serial(const struct bc3_serial *row,const uint8_t *data,size_t n,uint64_t until){
+    uint64_t start=now();
+    bc3_event e=__real_bc3_eval_serial(row,data,n,until);
+    vm_ns+=now()-start;
+    return e;
+}
 bc3_event __real_bc3_eval_bytes(const void *,const uint8_t *,size_t,uint64_t,uint64_t);
 bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint64_t fuel,uint64_t until){
     uint64_t start=now();

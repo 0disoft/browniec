@@ -46,7 +46,7 @@ def probe(build, tmp):
     if sha256(compiler.read_bytes()).hexdigest() != target['sha256']:
         raise ValueError('Unexpected compiler')
     source = emit(compiler, engine, tmp/'generated.c', LINUX_TARGET)
-    write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 12))
+    write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 15))
     # The fixture runs one row in both single and serial bulk modes.
     write(tmp/'driver.c', f'''#define main original_benchmark
 #include "bench_bytes.c"

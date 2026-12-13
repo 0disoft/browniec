@@ -357,7 +357,7 @@ def verify(sdk, work):
     subprocess.run(['gcc', '-std=c11', '-pthread', '-Wall', '-Wextra', '-Werror',
                     '-I'+str(sdk/'include'), '-I'+str(TOOLS),
                     ROOT/'tests/embed/abi3_compact.c', ROOT/'tests/embed/abi3_registers.c', *objects,
-                    '-Wl,--wrap=main,--wrap=bc3_eval_bytes,--wrap=memset,--gc-sections',
+                    '-Wl,--wrap=main,--wrap=bc3_eval_bytes,--wrap=bc3_eval_serial,--wrap=memset,--gc-sections',
                     '-o', registers], check=True)
     subprocess.run([registers], timeout=15, check=True)
     workspace = work/'workspace'
@@ -367,14 +367,14 @@ def verify(sdk, work):
     subprocess.run([workspace],timeout=30,check=True)
     subprocess.run(['gcc','-std=gnu11','-pthread','-Wall','-Wextra','-Werror',
                     '-I'+str(sdk/'include'),ROOT/'tests/embed/abi3_revoke.c', *objects,
-                    '-Wl,--wrap=bc3_revoked,--wrap=clock_gettime,--wrap=bc3_eval_bytes,--gc-sections','-o',revoke],check=True)
+                    '-Wl,--wrap=bc3_revoked,--wrap=clock_gettime,--wrap=bc3_eval_bytes,--wrap=bc3_eval_serial,--gc-sections','-o',revoke],check=True)
     subprocess.run([revoke],timeout=10,check=True)
     deadline = work/'deadline'
     optimized = json.loads((sdk/'receipt.json').read_bytes())['optimized']
     stack_flags = ['-DBC3_OPTIMIZED_BUILD'] if optimized else []
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',
                     *stack_flags,'-I'+str(sdk/'include'),'-I'+str(TOOLS),ROOT/'tests/embed/abi3_deadline.c', *objects,
-                    '-Wl,--wrap=clock_gettime,--gc-sections','-o',deadline],check=True)
+                    '-Wl,--wrap=clock_gettime,--wrap=bc3_bind_serial,--gc-sections','-o',deadline],check=True)
     subprocess.run([deadline],timeout=10,check=True)
     bulk = work/'bulk'
     subprocess.run(['gcc','-std=c11','-pthread','-Wall','-Wextra','-Werror',

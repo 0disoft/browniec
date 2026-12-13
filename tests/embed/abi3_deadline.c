@@ -30,6 +30,13 @@ int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     return 0;
 }
 
+static unsigned bindings;
+bc3_serial __real_bc3_bind_serial(const void *,void *,uint64_t);
+bc3_serial __wrap_bc3_bind_serial(const void *image,void *bank,uint64_t fuel){
+    ++bindings;
+    return __real_bc3_bind_serial(image,bank,fuel);
+}
+
 static void byte_poll_interval(void){
     bc3_api_118 table;
     bc3_api *api=&table.previous.previous.previous.previous.previous.base;
@@ -113,9 +120,11 @@ static void byte_poll_interval(void){
     bc3_workspace prior={0};
     assert(!bc3_current_workspace);
     bc3_current_workspace=&prior;
+    bindings=0;
     reads=0;
     expire_at=5;
     assert(!table.previous.bulk_bytes(ctx,plan,NULL,0,ends,3,&limits,results,3,&progress));
+    assert(bindings==1); /* Two windows share one binding. */
     assert(progress.fast && progress.completed==3 && progress.fuel_used==3*e.fuel_used);
     assert(results[0].error==30 && !results[0].value && results[0].fuel_used==e.fuel_used);
     assert(!memcmp(results+1,&e,sizeof e) && !memcmp(results+2,&e,sizeof e));
@@ -129,6 +138,7 @@ static void byte_poll_interval(void){
     reads=0;
     expire_at=6;
     assert(table.previous.bulk_bytes(ctx,plan,NULL,0,ends,3,&limits,results,3,&progress)==BC3_DEADLINE);
+    assert(bindings==2); /* A new request binds again, even on timeout. */
     assert(!progress.completed && progress.fuel_used==e.fuel_used);
     assert(!memcmp(results,untouched,sizeof results));
     assert(bc3_current_workspace==&prior && bc3_revoked());
