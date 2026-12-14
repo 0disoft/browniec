@@ -3,6 +3,6 @@ schema = "fairyc.manifest/v1"
 [package]
 uid = "browniec.sdk"
 name = "browniec"
-version = "1.53.0"
+version = "1.54.0"
 language = "fairyc-language/21"
 source = "src"

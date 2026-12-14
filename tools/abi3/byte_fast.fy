@@ -16,7 +16,12 @@ unsafe extern C fn u32 bc3_sum_stopped(usize poll_token);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
 pub struct Leaf { usize index; usize rhs; usize yes_cost; usize no_cost; i64 yes; i64 no; u8 op; }
-pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; }
+pub struct Header {
+    usize first; usize count; usize upper;
+    usize[4] indices; i64[4] limits;
+    usize first_cost; usize second_cost; usize full_cost;
+}
+pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
@@ -829,7 +834,9 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
     let Leaf leaf=Leaf{.index=0,.rhs=0,.yes_cost=0,.no_cost=0,.yes=0,.no=0,.op=0};
-    var Plan plan=Plan{.ready=false,.mode=0,.leaf=leaf,.code=[blank;256],.blocks=[0;256]};
+    let Header header=Header{.first=0,.count=0,.upper=0,.indices=[0;4],.limits=[0;4],
+                             .first_cost=0,.second_cost=0,.full_cost=0};
+    var Plan plan=Plan{.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -1098,12 +1105,68 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     return .ok(credit);
 }
 
+// The first and second poll prefixes are fixed by prepare_header.
+// All rejecting arms resume at a verified literal return.
+fn Result<ResumePoint,errors::Error> run_header(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize pc){
+    let ref Header hdr=ref plan.header;
+    let usize m=hdr.first;
+    let bool first=(input[hdr.indices[0]] as i64)!=hdr.limits[0];
+    if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+        *remaining-=hdr.first_cost;
+        return .err(errors::absent(errors::deadline_kind(),0));
+    }
+    if(first){
+        *remaining-=hdr.first_cost+5;
+        return .ok(ResumePoint{.pc=m+21,.credit=11});
+    }
+    if((input[hdr.indices[1]] as i64)!=hdr.limits[1]){
+        *remaining-=hdr.first_cost+cost(plan.blocks[m+6])+2;
+        return .ok(ResumePoint{.pc=m+21,.credit=6});
+    }
+    if((input[hdr.indices[2]] as i64)!=hdr.limits[2]){
+        *remaining-=hdr.second_cost;
+        return .ok(ResumePoint{.pc=m+21,.credit=1});
+    }
+    // The count index literal fills PC 32. Its byte is read only
+    // after polling. A failed upper bound skips six arithmetic PCs.
+    if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+        *remaining-=hdr.second_cost+1;
+        return .err(errors::absent(errors::deadline_kind(),0));
+    }
+    let usize c=hdr.count;
+    let i64 count=input[hdr.indices[3]] as i64;
+    if(count>hdr.limits[3]){
+        *remaining-=hdr.full_cost-6;
+        return .ok(ResumePoint{.pc=c+15,.credit=8});
+    };
+    *remaining-=hdr.full_cost;
+    let i64 size=cells::pack(input.len,0)?;
+    if(size!=p.constants[plan.code[c+7].a as usize]+p.constants[plan.code[c+8].a as usize]*count){
+        return .ok(ResumePoint{.pc=c+15,.credit=2});
+    }
+    // Preserve all guard outputs for arbitrary successful continuations.
+    registers[base+(plan.code[pc+1].dst as usize)]=size;
+    registers[base+(plan.code[m+4].dst as usize)]=0;
+    registers[base+(plan.code[m+12].dst as usize)]=0;
+    registers[base+(plan.code[c+2].dst as usize)]=count;
+    registers[base+(plan.code[c+5].dst as usize)]=0;
+    return .ok(ResumePoint{.pc=plan.code[c+14].b as usize,.credit=2});
+}
+
 // Follow the original short-circuit successors. Each block checks its
 // own budget and range before reading, including after a taken branch.
 fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize start_pc,usize available){
     var usize pc=start_pc;
     var usize credit=available;
+    // The forwarding call paid two PCs. The length guards and first
+    // comparison use the remaining 14. Keep the unfunded path intact.
+    let ref Header hdr=ref plan.header;
+    if(hdr.first!=0 && available==14 && pc==p.starts[plan.code[p.starts[p.entry]+1].a as usize] &&
+       input.len>=plan.leaf.rhs && input.len<=hdr.upper && *remaining>=hdr.full_cost){
+        return run_header(plan,p,registers,input,remaining,poll_token,base,pc);
+    }
     while(pc<p.count){
         let usize run=plan.blocks[pc];
         if(run>>55!=1){break;}
@@ -1543,18 +1606,27 @@ fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program 
     }
     credit-=5;
     var usize i=0;
-    while(i<count){
-        if(credit<14){
-            if(unsafe{bc3_sum_stopped(poll_token)}!=0){
-                let usize prefix=if(credit<3){credit}else{iteration-cost(plan.blocks[h+credit])};
-                *remaining-=setup+i*iteration+prefix;
-                return .err(errors::absent(errors::deadline_kind(),0));
-            }
-            credit+=16;
-        }
+    // As in run_sum, consume the existing credit first. Each poll
+    // then covers one 14-PC iteration and occasionally a second.
+    if(credit>=14 && count!=0){
+        sum+=input[0] as i64;
+        i=1;
         credit-=14;
+    }
+    while(i<count){
+        if(unsafe{bc3_sum_stopped(poll_token)}!=0){
+            let usize prefix=if(credit<3){credit}else{iteration-cost(plan.blocks[h+credit])};
+            *remaining-=setup+i*iteration+prefix;
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        credit+=2;
         sum+=input[i] as i64;
         i+=1;
+        if(credit>=14 && i<count){
+            sum+=input[i] as i64;
+            i+=1;
+            credit-=14;
+        }
     }
     // Final header, eight return PCs, then the caller's NOT and jump.
     if(credit<13){
@@ -1629,6 +1701,59 @@ fn void prepare_short_return(ref ir::Program p,ref mut Plan plan){
     plan.leaf.yes=value;
     plan.leaf.yes_cost=cost(plan.blocks[entry])+cost(plan.blocks[hi])+cost(plan.blocks[lo])+
                        cost(plan.blocks[lo+3])+cost(plan.blocks[entry+2]);
+    prepare_header(p,plan,hi,lo);
+}
+
+fn bool guard_shape(ref Plan plan,usize pc,usize kind,usize steps,u8 branch){
+    let usize block=plan.blocks[pc];
+    return block>>55==1 && ((block>>48)&7)==kind && length(block)==steps &&
+           plan.code[pc+steps-1].op==branch;
+}
+
+// Prove the two short-circuit joins and their shared slots. The
+// original guard lowering already checked each comparison's operands.
+fn void prepare_header(ref ir::Program p,ref mut Plan plan,usize hi,usize lo){
+    let usize m=plan.code[lo+2].b as usize;
+    if(m+21>=p.count || !guard_shape(plan,m,3,6,21) ||
+       !guard_shape(plan,m+6,3,8,21) || !guard_shape(plan,m+14,3,7,20) ||
+       !guard_shape(plan,m+11,6,3,21) || !guard_shape(plan,m+19,6,2,20) ||
+       plan.code[m+5].b as usize!=m+11 || plan.code[m+13].b as usize!=m+19 ||
+       plan.code[m+3].op!=12 || plan.code[m+9].op!=12 || plan.code[m+17].op!=12 ||
+       plan.code[m+4].dst!=plan.code[m+11].a || plan.code[m+10].dst!=plan.code[m+11].a ||
+       plan.code[m+12].dst!=plan.code[m+19].a || plan.code[m+18].dst!=plan.code[m+19].a ||
+       plan.code[m+21].op!=8 || plan.code[m+21].tag<3){return;}
+    let usize c=plan.code[m+20].b as usize;
+    if(c+15>=p.count || !guard_shape(plan,c,5,7,21) || !guard_shape(plan,c+7,4,8,20) ||
+       !guard_shape(plan,c+13,6,2,20) || plan.code[c+6].b as usize!=c+13 ||
+       plan.code[c+4].op!=47 || plan.code[c+11].op!=12 ||
+       plan.code[c+5].dst!=plan.code[c+13].a || plan.code[c+12].dst!=plan.code[c+13].a ||
+       plan.code[c+7].b!=plan.code[c+2].dst || plan.code[c+11].a!=plan.code[hi+1].dst ||
+       plan.code[c+15].op!=8 || plan.code[c+15].tag<3){return;}
+    var usize i=0;
+    while(i<4){
+        let usize at=if(i==0){m}else if(i==1){m+6}else if(i==2){m+14}else{c};
+        let usize index=switch(cells::unpack(p.constants[plan.code[at].a as usize],0)){
+            case .ok(v):{v}case .err(_):{return;}
+        };
+        if(index>=plan.leaf.rhs){return;}
+        let usize rhs=if(i==3){at+3}else{at+2};
+        let i64 literal=p.constants[plan.code[rhs].a as usize];
+        plan.header.indices[i]=index;
+        plan.header.limits[i]=literal;
+        i+=1;
+    }
+    let usize upper=switch(cells::unpack(p.constants[plan.code[hi+2].a as usize],0)){
+        case .ok(v):{v}case .err(_):{return;}
+    };
+    let usize first=cost(plan.blocks[hi])+cost(plan.blocks[lo])+cost(plan.blocks[m]);
+    let usize second=first+cost(plan.blocks[m+6])+cost(plan.blocks[m+14]);
+    let usize full=second+cost(plan.blocks[c])+cost(plan.blocks[c+7]);
+    plan.header.first=m;
+    plan.header.count=c;
+    plan.header.upper=upper;
+    plan.header.first_cost=first;
+    plan.header.second_cost=second;
+    plan.header.full_cost=full;
 }
 
 // Keep each debit at the same failure boundary as the saved VM. In

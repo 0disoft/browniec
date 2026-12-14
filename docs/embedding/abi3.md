@@ -1,4 +1,4 @@
-# Brownie C 1.53.0 on Linux AMD64
+# Brownie C 1.54.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3231,3 +3231,111 @@ compared with single evaluation. Additional checks included native
 deadline, revocation and register tests, 100,000 ordered rows, Rust
 tests and relocated SDK checks. Windows and the full repository suite
 were not run.
+
+## Prepared header checks in 1.54
+
+The compact planner recognizes a forwarded helper with upper and lower
+length checks, three short-circuited byte mismatches, a byte count
+limit and a length comparison of the form `base + stride * count`.
+Both failure arms must return literals. The planner checks the original
+branch targets, shared Boolean slots, count and length operands. It
+derives the offsets and constants from the rule. Every byte offset must
+be below the proven minimum length. A different guard shape or an
+unproven range keeps the existing VM path.
+
+The two wrapper instructions leave 14 PCs in the first poll interval.
+The length tests and first byte comparison consume those 14 PCs.
+On a matching prefix, the next two comparisons and count index reach
+the second boundary. The count byte is read after that poll. Each
+mismatch resumes at its own literal return with the original remaining
+poll credit. Excess counts skip the length calculation. A successful
+check restores length, count and join slots before continuing at the
+original success PC. An underfunded header falls back before consuming
+any part of the combined guard. The 1.53 short-input return still
+handles the empty packet.
+
+### Ubuntu results for 1.54.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`6f46160358026f9c6a232cc518ca37087fafd0cc9a6e8ea24d957faee76b2882`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.54
+with 1.53 on CPU 2 of an Intel Core i5-12450H. Each cell is the median
+of four throughput changes from ABBA and BAAB with both library load
+orders and 20 cycles per order. The truncated case removes the final
+byte of a nine-byte packet. The five-byte valid case declares zero
+records.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +0.1% | +0.3% | +0.3% |
+| truncated | +31.7% | +43.4% | +43.7% |
+| magic-0 | +26.5% | +30.1% | +31.5% |
+| magic-1 | +27.6% | +31.4% | +31.3% |
+| version | +23.6% | +31.3% | +31.4% |
+| count | +36.8% | +44.1% | +44.8% |
+| 5B | +16.8% | +18.3% | +20.0% |
+| 9B | +10.3% | +13.6% | +11.8% |
+| 13B | +8.5% | +10.2% | +10.0% |
+| checksum-error-9B | +15.0% | +19.2% | +21.3% |
+| fixed-9B | +10.0% | +13.5% | +12.0% |
+| mixed | +10.7% | +13.6% | +12.6% |
+| zero-call | +0.2% | +0.6% | +0.3% |
+| mixed-call | +0.5% | −0.5% | +0.2% |
+| one-pair | +1.8% | +0.7% | +0.4% |
+| 261B | +1.4% | −1.3% | −0.5% |
+| checksum-error | +2.3% | −2.2% | +2.4% |
+| sum-length | −0.6% | +0.2% | +0.9% |
+| sum-register | −0.3% | +0.0% | −0.7% |
+| sum-3B | 0.0% | +0.3% | +0.4% |
+| sum-4B | +0.0% | −0.4% | +0.7% |
+| sum-5B | +0.0% | 0.0% | +0.0% |
+| sum-6B | +0.1% | +0.2% | +0.3% |
+| sum-7B | +0.2% | +0.0% | +0.3% |
+| sum-8B | 0.0% | −0.6% | +0.2% |
+| sum-9B | 0.0% | +0.3% | +0.1% |
+| sum-10B | 0.0% | +0.4% | +0.1% |
+| sum-11B | −0.4% | +0.0% | +0.7% |
+| sum-12B | 0.0% | +0.0% | +0.8% |
+| sum-13B | +0.0% | 0.0% | +0.2% |
+| sum-14B | −0.1% | −0.1% | +0.3% |
+| sum-15B | 0.0% | −0.3% | +0.1% |
+| sum-16B | +0.0% | 0.0% | +0.1% |
+| ordered | −0.2% | +0.0% | −0.5% |
+| weighted | −0.1% | −0.5% | −2.2% |
+| bad-id-0 | +2.5% | −2.2% | −0.3% |
+| bad-id-31 | +1.8% | −1.3% | −0.8% |
+| bad-id-63 | +1.3% | −1.5% | +0.1% |
+| arithmetic | +0.1% | 0.0% | +0.1% |
+| constant | +0.2% | +0.6% | +0.2% |
+| length-leaf | −0.2% | −0.1% | −0.1% |
+| byte-leaf | −0.2% | −0.1% | −0.1% |
+
+The packet probe recorded one prepared header and zero ordinary guard
+attempts in place of seven attempts for the truncated and valid cases.
+The empty case kept its existing direct return. All nine probe cases
+retained the same VM clock reads and revocation checks across all three
+policies. Library text grew by 5,504 bytes. The compact entry stack
+delta increased from 864 to 960 bytes and the heap probe reported
+896 more retained bytes with the same 513,224-byte peak.
+
+An earlier build lost 10.4% on Throughput 261-byte checksum rejection.
+Separating the header handler alone did not recover that loss. The final
+checksum loop consumes the available poll credit first, then adds a
+second byte only when the original 14-PC iteration fits. It keeps the
+same interruption prefixes. The table uses a sequential rerun after
+two benchmark processes initially overlapped on the same CPU.
+
+The 50-cycle focused repeat measured Strict gains of 31.8% for
+truncation, 16.7% for 5 bytes and 10.2% for 9 bytes. Large-packet gains
+were mixed. Balanced checksum rejection and first-record ID failure
+crossed the 2% regression threshold in the reverse load order, with
+repeat medians across both orders of −2.09% and −2.12%. Throughput
+weighted records also lost 2.88% in the focused repeat.
+
+Checks included 175,792 cross-version events and 115,152 additional
+header scenarios across 24 rule variants, including near matches,
+multiple invalid fields and partial budgets. The native fixtures
+compared expiry at the header and checksum polls with reference events.
+The 100,000-row ordered check, Rust tests and relocated SDK checks
+passed. Windows and the full repository suite were not run.

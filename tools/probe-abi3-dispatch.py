@@ -34,6 +34,7 @@ HOOKS = {
     'empty_record_calls': 'let usize steps=setup+5;',
     'loop_initializers': 'while(pc<header){',
     'guard_entries': 'if(run>>55==1){',
+    'prepared_headers': 'let usize m=hdr.first;',
     'guard_attempts': 'if(run>>55!=1){break;}',
     'shortfalls': 'let usize full=cost(plan.blocks[pc]);',
 }

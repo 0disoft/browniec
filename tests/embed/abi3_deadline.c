@@ -3,6 +3,7 @@
 #define _GNU_SOURCE
 #include "transport.h"
 #include "abi3_record_call.h"
+#include "abi3_header.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -222,6 +223,29 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
+    // Expire each interior poll through the length-mismatch return.
+    const char compound_header[]=BC3_HEADER_RULE;
+    const uint8_t short_row[]={23,17,1,0,9,0,0};
+    const uint32_t short_ends[]={0,sizeof short_row};
+    assert(!typed->compile_bytes((const uint8_t *)compound_header,strlen(compound_header),8,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned stop=4;stop<=8;stop++){
+        bc3_event pair[2];
+        for(unsigned ref=0;ref<2;ref++){
+            budget.flags=ref?BC3_REFERENCE:0;
+            reads=0;
+            expire_at=stop;
+            assert(!table.previous.bulk_bytes(ctx,plan,short_row,sizeof short_row,short_ends,1,
+                                              &budget,pair+ref,1,&progress));
+            assert(progress.completed==1 && progress.fast==!ref && pair[ref].error==30);
+        }
+        assert(!memcmp(pair,pair+1,sizeof *pair));
+    }
+    budget.flags=0;
+    expire_at=0;
+    assert(!api->release(plan) && !api->release(ctx));
     const char fields[]="module main;pub fn i32 evaluate(ref u8[] x){"
                         "var usize pos=0;var i32 total=0;"
                         "for(var usize i=0;i<16;i=i+1){"
@@ -668,6 +692,36 @@ static void byte_poll_interval(void){
         assert(e.value==6+(pad%2?-1:1)+(int)(pad/2));
         assert(!api->release(plan));
     }
+    // Cross repeated two-byte poll windows and compare every sampled
+    // deadline against the equivalent original 16-PC boundary.
+    const char long_check[]=BC3_CHECKSUM_HELPERS
+        "pub fn i32 evaluate(ref u8[] x){return check(ref x,64);}";
+    uint8_t many[65]={0};
+    many[64]=7;
+    assert(!typed->compile_bytes((const uint8_t *)long_check,strlen(long_check),65,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned mode=16;mode<=256;mode*=4){
+        for(unsigned poll=0;poll<=56;poll+=mode/16){
+            bc3_progress report;
+            budget.flags=BC3_REFERENCE;
+            reads=0;
+            expire_at=4+poll;
+            assert(!table.previous.bulk_bytes(ctx,plan,many,65,sum_ends,1,&budget,interrupted,1,&report));
+            assert(report.completed==1 && !report.fast && interrupted[0].error==30);
+            budget.flags=0;
+            reads=0;
+            expire_at=4+poll/(mode/16);
+            assert(!policies.bulk_bytes_policy(ctx,plan,many,65,sum_ends,1,&budget,mode,
+                                               interrupted+1,1,&report));
+            assert(report.completed==1 && report.fast);
+            assert(!memcmp(interrupted,interrupted+1,sizeof *interrupted));
+        }
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,many,65,&e) && !e.error && e.value==7);
+    assert(!api->release(plan));
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

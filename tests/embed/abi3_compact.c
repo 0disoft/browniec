@@ -1,5 +1,6 @@
 #include "brownie_v3.h"
 #include "abi3_record_call.h"
+#include "abi3_header.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -262,6 +263,34 @@ static void check_guarded_leaves(void){
     }
 }
 
+static void check_header(void){
+    bc3_program p=compile(BC3_HEADER_RULE,BC3_BYTE_COMPACT);
+    uint8_t row[]={23,17,1,0,9,0,0,41};
+    for(unsigned n=0;n<=8;n++){
+        bc3_event e=compare_data(p,BC3_FUEL_MAX,row,n,1);
+        assert(!e.error && e.value==(n<5?-7:n<8?-9:58));
+        assert(compare_data(p,e.fuel_used,row,n,1).value==e.value);
+        if(n==7){
+            // Split the guard path and both returns at every nearby debit.
+            for(unsigned cut=1;cut<=960;cut++){
+                assert(compare_data(p,e.fuel_used-397572-cut,row,n,1).error==8);
+            }
+        }
+    }
+    row[2]=0;
+    assert(compare_data(p,BC3_FUEL_MAX,row,5,1).value==32);
+    row[2]=255;
+    assert(compare_data(p,BC3_FUEL_MAX,row,7,1).value==-9);
+    const unsigned positions[]={1,0,4};
+    for(unsigned i=0;i<3;i++){
+        unsigned at=positions[i];
+        row[at]^=1;
+        assert(compare_data(p,BC3_FUEL_MAX,row,7,1).value==-8);
+        row[at]^=1;
+    }
+    assert(!api->release(p.id));
+}
+
 static void check_returns(void){
     bc3_program p=compile("module main;pub fn i32 evaluate(ref u8[] x){return -27;}",BC3_BYTE_COMPACT);
     bc3_event e=compare(p,BC3_FUEL_MAX,0,0,1);
@@ -325,6 +354,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_guarded_leaves();
+    check_header();
     check_returns();
     check_checksum_calls();
     check_empty_call();
