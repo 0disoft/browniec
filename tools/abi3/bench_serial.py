@@ -25,6 +25,9 @@ PREFIX = b'module main;pub fn i32 evaluate(ref u8[] x){'
 ORDERED = (PREFIX + b'var usize pos=0;var u8 prev=0;var i32 s=0;let usize n=x.len;'
            b'while(pos<n){let u8 k=x[pos];if(k<=prev){return -1;}prev=k;'
            b's=s+(x[pos+1] as i32);pos=pos+2;}return s;}')
+WEIGHTED = (PREFIX + b'var usize pos=0;var u8 prev=0;var i32 s=0;let i32 factor=-7;'
+            b'for(var usize i=0;i<128;i=i+1){let u8 k=x[pos];if(k<prev){return -1;}'
+            b'let i32 q=x[pos+1] as i32;s=s+q*factor;prev=k;pos=pos+2;}return s;}')
 ARITH = (PREFIX + b'var i32 v=x[0] as i32;for(var i32 i=0;i<32;i=i+1){'
          b'v=(v*3+i)%251;}return v;}')
 
@@ -47,7 +50,16 @@ def fixtures(source):
         rule = (PREFIX + init + b'var i32 s=0;for(var usize i=0;i<' + bound +
                 b';i=i+1){s=s+(x[i] as i32);}return s;}')
         yield 'large', 'sum-' + name, rule, rows
-    yield 'records', 'ordered', ORDERED, [bytes([1, *range(1, 256)])] * 512
+    pairs = [bytes([1, *range(1, 256)])] * 512
+    yield 'records', 'ordered', ORDERED, pairs
+    yield 'records', 'weighted', WEIGHTED, pairs
+    for index in (0, 31, 63):
+        invalid = []
+        for row in rows:
+            body = bytearray(row[:-1])
+            body[4+4*index] = 0
+            invalid.append(bytes(body) + bytes([sum(body) % 251]))
+        yield 'records', f'bad-id-{index}', source, invalid
     yield 'controls', 'arithmetic', ARITH, [bytes([i % 256]) for i in range(2048)]
     yield 'controls', 'constant', PREFIX + b'return 42;}', [b''] * 2048
 
@@ -98,6 +110,11 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                     actual = bytes(out), progress.fuel_used
                     if expected is None:
                         require(all(not event.error for event in out), 'unexpected VM error')
+                        if name.startswith('bad-id-'):
+                            require(all(event.value == -4 for event in out), 'expected key rejection')
+                        if name in ('ordered', 'weighted'):
+                            factor = -7 if name == 'weighted' else 1
+                            require(all(event.value == 128*128*factor for event in out), 'incorrect record sum')
                         if name == 'checksum-error':
                             require(all(event.value == -3 for event in out), 'expected checksum rejection')
                         if name.startswith('sum-'):

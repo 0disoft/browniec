@@ -12,6 +12,8 @@ from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
 CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant', 'valid_261')
 # Fail on source drift. Never link instrumentation into the timed SDK.
 HOOKS = {
+    'record_entries': 'if(span>=68 && span<=70){',
+    'records_completed': 'pos+=step;',
     'byte_sum_polls': 'while(cursor<stop){',
     'byte_sum_pairs': 'if(credit>=steps && cursor<stop){',
     'constant_leaves': 'if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){',

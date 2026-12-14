@@ -432,6 +432,49 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,pairs,sizeof pairs,&e) && !e.error && e.value==272);
     assert(!api->release(plan));
+    // Ordered records with a checked quantity and little-endian price.
+    // Compare every interior clock against the original 16-PC interpreter.
+    const char priced[]="module main;pub fn i32 evaluate(ref u8[] x){"
+        "let usize count=x[0] as usize;var usize pos=1;var u8 prev=0;var i32 s=0;"
+        "for(var usize i=0;i<count;i=i+1){let u8 k=x[pos];if(k<=prev){return -4;}"
+        "let i32 q=x[pos+1] as i32;if(q==0){return -5;}"
+        "let i32 w=(x[pos+2] as i32)+256*(x[pos+3] as i32);"
+        "s=s+q*w;prev=k;pos=pos+4;}return s;}";
+    uint8_t prices[49]={12};
+    for(unsigned i=0;i<12;i++){
+        prices[1+i*4]=i+1;
+        prices[2+i*4]=i+2;
+        prices[3+i*4]=3;
+        prices[4+i*4]=1;
+    }
+    assert(!typed->compile_bytes((const uint8_t *)priced,strlen(priced),sizeof prices,&p,&e));
+    assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    const uint32_t price_ends[]={0,sizeof prices};
+    for(unsigned mode=16;mode<=256;mode*=4){
+        for(unsigned poll=0;poll<=32;poll+=mode/16){
+            bc3_progress report;
+            bc3_event expected,actual;
+            budget.flags=BC3_REFERENCE;
+            reads=0;
+            expire_at=4+poll;
+            assert(!table.previous.bulk_bytes(ctx,plan,prices,sizeof prices,price_ends,1,
+                                              &budget,&expected,1,&report));
+            assert(expected.error==30 && report.completed==1 && !report.fast);
+            budget.flags=0;
+            reads=0;
+            expire_at=4+poll/(mode/16);
+            assert(!policies.bulk_bytes_policy(ctx,plan,prices,sizeof prices,price_ends,1,
+                                               &budget,mode,&actual,1,&report));
+            assert(report.completed==1 && report.fast && report.fuel_used==expected.fuel_used);
+            assert(!memcmp(&actual,&expected,sizeof actual));
+        }
+    }
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,prices,sizeof prices,&e) && !e.error && e.value==90*259);
+    assert(!api->release(plan));
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

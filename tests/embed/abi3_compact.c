@@ -86,6 +86,48 @@ static void check_byte_sums(void){
     }
 }
 
+static void check_priced_records(void){
+    // Padded records, displaced fields and a constant count. Each early
+    // return reads state that must reflect only the successful prefix.
+    const char *src="module main;pub fn i32 evaluate(ref u8[] x){"
+        "var usize pos=1;var u8 prev=0;var i32 s=0;"
+        "for(var usize i=0;i<4;i=i+1){let u8 k=x[pos];"
+        "if(k<=prev){return s+(prev as i32);}"
+        "let i32 q=x[pos+2] as i32;if(q==0){return s+(x[pos] as i32);}"
+        "let i32 w=(x[pos+3] as i32)+256*(x[pos+4] as i32);"
+        "s=s+q*w;prev=k;pos=pos+5;}return s;}";
+    bc3_program p;
+    bc3_event diag;
+    uint8_t data[21]={0};
+    assert(!typed->compile_bytes((const uint8_t *)src,strlen(src),sizeof data,&p,&diag));
+    for(unsigned i=0;i<4;i++){
+        data[1+5*i]=i+1;
+        data[3+5*i]=2;
+        data[4+5*i]=1;
+        data[5+5*i]=1;
+    }
+    bc3_event ok=compare_data(p,BC3_FUEL_MAX,data,sizeof data,1);
+    assert(!ok.error && ok.value==4*514);
+    for(unsigned cut=0;cut<2600;cut++){
+        assert(compare_data(p,ok.fuel_used-198786-cut,data,sizeof data,1).error==8);
+    }
+    assert(compare_data(p,BC3_FUEL_MAX,data,sizeof data-1,1).error==14);
+    for(int i=0;i<4;i++){
+        int pos=1+5*i;
+        data[pos]=i;
+        data[pos+2]=0;
+        bc3_event bad=compare_data(p,BC3_FUEL_MAX,data,sizeof data,1);
+        assert(!bad.error && bad.value==i*514+i);
+        data[pos]=i+1;
+        bad=compare_data(p,BC3_FUEL_MAX,data,sizeof data,1);
+        assert(!bad.error && bad.value==i*514+i+1);
+        bad=compare_data(p,BC3_FUEL_MAX,data,pos+3,1);
+        assert(!bad.error && bad.value==i*514+i+1);
+        data[pos+2]=2;
+    }
+    assert(!api->release(p.id));
+}
+
 static void check_returns(void){
     bc3_program p=compile("module main;pub fn i32 evaluate(ref u8[] x){return -27;}",BC3_BYTE_COMPACT);
     bc3_event e=compare(p,BC3_FUEL_MAX,0,0,1);
@@ -121,6 +163,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_returns();
+    check_priced_records();
     check_byte_sums();
     uint32_t path=77;
     assert(table.byte_path(ctx,&path)==BC3_INVALID && path==77);

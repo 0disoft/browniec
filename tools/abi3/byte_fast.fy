@@ -304,6 +304,72 @@ fn void lower_fields(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bo
     }
 }
 
+// Match the successful path of a complete ordered record loop. A failed
+// guard resumes the original header, so its failure arm stays arbitrary.
+// Tags 68..70 describe a byte sum, a scaled byte or a byte times LE16.
+fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] uses){
+    let usize header=plan.blocks[h];
+    if(header>>56!=64 && header>>56!=65){return;}
+    let usize end=(header>>48)&255;
+    let usize key=h+length(header);
+    if(key+19>end || p.code[key*8]!=17 || field_span(p,key)!=2){return;}
+    let u8 pos=p.code[key*8+2];
+    let u8 id=p.code[(key+1)*8+1];
+    let u8 prev=p.code[(key+2)*8+2];
+    let Instruction cmp=plan.code[key+3];
+    let Instruction jump=plan.code[key+4];
+    if(p.code[(key+2)*8]!=17 || (cmp.op!=45 && cmp.op!=46) || jump.op!=20 ||
+       jump.a!=cmp.dst || cmp.a!=id || p.code[(key+3)*8+3]!=p.code[(key+2)*8+1] ||
+       uses[p.code[key*8+1] as usize]!=1 || uses[id as usize]!=2 ||
+       uses[p.code[(key+2)*8+1] as usize]!=1 || uses[cmp.dst as usize]!=1){return;}
+    let usize next=jump.b as usize;
+    let u8 index=plan.code[h].a;
+    if(next<key+5 || next>=end || (length(header)==3 && plan.code[h+1].b==pos)){return;}
+    var usize kind=68;
+    if(next+14==end && plan.blocks[next+1]>>56==133){
+        if(index!=pos || p.code[next*8]!=18 || p.code[next*8+1]!=prev ||
+           p.code[next*8+2]!=id){return;}
+    }else{
+        let usize tail=end-14;
+        if(next+5>tail || index==pos || plan.blocks[tail]>>56!=128 ||
+           plan.code[tail+9].a!=index || plan.code[tail+5].a!=pos ||
+           p.constants[plan.code[end-4].a as usize]!=1 ||
+           p.code[(tail+4)*8+1]!=prev || p.code[(tail+4)*8+2]!=id ||
+           field_span(p,next)!=5 || p.code[next*8+2]!=pos){return;}
+        let u8 quantity=p.code[(next+4)*8+1];
+        if(p.code[(tail+1)*8+2]!=quantity){return;}
+        let u8 factor=p.code[(tail+1)*8+3];
+        if(next+5==tail){
+            if(p.slots[factor as usize] || uses[quantity as usize]!=1){return;}
+            kind=69;
+        }else{
+            if(next+21>tail || plan.blocks[next]>>56!=5 ||
+               plan.code[next+6].op!=11 || plan.code[next+7].op!=20 ||
+               p.constants[plan.code[next+5].a as usize]!=0 || uses[quantity as usize]!=2){return;}
+            let usize price=plan.code[next+7].b as usize;
+            if(price<next+8 || price+13!=tail || plan.blocks[price]>>56!=13 ||
+               p.code[price*8+2]!=pos || factor!=p.code[(price+12)*8+1] ||
+               uses[factor as usize]!=1){return;}
+            kind=70;
+        }
+        var usize i=next;
+        while(i<next+4){
+            if(uses[p.code[i*8+1] as usize]!=1){return;}
+            i+=1;
+        }
+    }
+    // Skip the failure arms when counting successful PCs. The key
+    // read (op 71) has no block action. Its spare bits hold the steps
+    // and debit below bit 55, leaving every original PC restartable.
+    if(plan.blocks[key+1]>>32!=0){return;}
+    let usize skipped=next-(key+5)+if(kind==70){(plan.code[next+7].b as usize)-(next+8)}else{0};
+    let usize steps=end-h-skipped;
+    let usize debit=steps+(charge(71,0)-1)*if(kind==70){4}else{2};
+    if(steps>=64 || debit>=65536){return;}
+    plan.blocks[key+1]|=(steps<<48)|(debit<<32);
+    plan.blocks[h]=header+((kind-(header>>56))<<56);
+}
+
 // Lower validated matches only after use counting and slot forwarding.
 // A descriptor is indexed by original PC, including every possible restart.
 // Bits 0..4 hold the span, 5..31 its debit, 32..39 the taken successor,
@@ -576,6 +642,7 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
     pc=0;
     while(pc<p.count){
         lower_guard(p,plan,pc,ref uses);
+        lower_record(p,plan,pc,ref uses);
         pc+=1;
     }
 }
@@ -930,6 +997,106 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
     return .ok(ResumePoint{.pc=pc,.credit=credit});
 }
 
+// The header and tail descriptors retain the slots and exit PC. Decode
+// the invariant operands once and prove the complete input interval.
+// On a miss only completed records are committed. The current header
+// remains available for ordinary error ordering and partial debits.
+fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize h,usize available){
+    let usize header=plan.blocks[h];
+    let usize kind=header>>56;
+    let usize n=length(header);
+    let usize key=h+n;
+    let usize next=plan.code[key+4].b as usize;
+    let usize end=(header>>48)&255;
+    let usize tail=if(kind==68){next+1}else{end-14};
+    let usize index=base+((header>>32)&255);
+    let usize cursor=base+(plan.code[key].a as usize);
+    let usize previous=base+(p.code[(key+2)*8+2] as usize);
+    let usize acc=base+((plan.blocks[tail]>>40)&255);
+    let usize rhs=(header>>40)&255;
+    let i64 limit=if(n==3){registers[base+rhs]}else{p.constants[rhs]};
+    let i64 start=registers[index];
+    let i64 offset=registers[cursor];
+    if(start<0 || start>=limit || limit>2147483647 || offset<0 || offset>2147483647){return .ok(available);}
+    let usize step_pc=if(kind==68){end-4}else{end-8};
+    let i64 stride=p.constants[plan.code[step_pc].a as usize];
+    if(stride<=0 || stride>2147483647){return .ok(available);}
+    let i64 total=if(kind==68){(limit-start+stride-1)/stride}else{limit-start};
+    let usize descriptor=plan.blocks[key+1];
+    let usize steps=descriptor>>48;
+    let usize debit=(descriptor>>32)&65535;
+    var usize count=cells::unpack(total,0)?;
+    if(count*debit>*remaining){count=*remaining/debit;}
+    if(count==0){return .ok(available);}
+    let usize field=if(kind==68){tail+2}else{next+1};
+    let i64 displacement=p.constants[plan.code[field].a as usize];
+    let i64 price=if(kind==70){p.constants[plan.code[tail-12].a as usize]}else{0};
+    let i64 width=if(kind==70 && price+1>displacement){price+1}else{displacement};
+    let i64 last=offset+(cells::pack(count,0)?-1)*stride+width;
+    if(cells::unpack(last,0)?>=input.len){return .ok(available);}
+    let usize delta=cells::unpack(displacement,0)?;
+    let usize low=cells::unpack(price,0)?;
+    let usize step=cells::unpack(stride,0)?;
+    let i64 factor=if(kind==69){registers[base+(plan.code[tail+1].b as usize)]}else{1};
+    let bool strict=plan.code[key+3].op==46;
+    var usize credit=available;
+    var usize pos=cells::unpack(offset,0)?;
+    var i64 prev=registers[previous];
+    var i64 value=registers[acc];
+    var usize done=0;
+    while(done<count){
+        if(credit==0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                *remaining-=done*debit;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit=16;
+        }
+        // These local checks inspect only the proven immutable range.
+        // A failed candidate leaves the entire record to the original VM.
+        let i64 id=input[pos] as i64;
+        if(id<prev || (strict && id==prev)){break;}
+        let i64 q=input[pos+delta] as i64;
+        var i64 weight=factor;
+        if(kind==70){
+            if(q==0){break;}
+            weight=(input[pos+low] as i64)+256*(input[pos+low+1] as i64);
+        }
+        let i64 product=q*weight;
+        let i64 sum=value+product;
+        if(product< -2147483648 || product>2147483647 || sum< -2147483648 || sum>2147483647){break;}
+        while(credit<steps){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                // Prefix PCs count only the successful path. Each completed
+                // byte read adds its metadata and access charge.
+                let usize read=charge(71,0)-1;
+                var usize prefix=credit;
+                if(credit>=n+2){prefix+=read;}
+                if(credit>=n+if(kind==68){11}else{9}){prefix+=read;}
+                if(kind==70 && credit>=n+17){prefix+=read;}
+                if(kind==70 && credit>=n+23){prefix+=read;};
+                *remaining-=done*debit+prefix;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit+=16;
+        }
+        credit-=steps;
+        value=sum;
+        prev=id;
+        pos+=step;
+        done+=1;
+    }
+    if(done!=0){
+        registers[acc]=value;
+        registers[previous]=prev;
+        registers[cursor]=cells::pack(pos,0)?;
+        if(kind!=68){registers[index]=start+cells::pack(done,0)?;};
+        *remaining-=done*debit;
+    }
+    return .ok(credit);
+}
+
 // Stay in the record loop across consecutive prepared spans. Return the
 // first ordinary PC or the exact entry whose guard failed, even after a
 // backedge. Only poll here when a specialized span actually follows.
@@ -1003,6 +1170,10 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                     if(span<64 || span>=128){continue;}
                 }else{break;}
             }else{break;}
+        }
+        if(span>=68 && span<=70){
+            credit=run_records(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
+            span=if(length(run)==3){64}else{65};
         }
         if(span>=64){
             let usize steps=length(run);

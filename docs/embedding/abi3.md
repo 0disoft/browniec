@@ -1,4 +1,4 @@
-# Brownie C 1.45.0 on Linux AMD64
+# Brownie C 1.46.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2488,3 +2488,73 @@ nine sets of 3,840 byte events and 36,096 additional byte sum events.
 The deadline fixture compared 132 stops with the saved VM across both
 loop shapes. Revocation at the 256-instruction clock boundary stopped
 all modes at the next 16-instruction check. Windows was not evaluated.
+
+## Ordered record loops in 1.46
+
+The compact planner can combine an ordered byte key check with a
+fixed-stride sum, a byte multiplied by an invariant i32 factor, or
+a nonzero quantity multiplied by a little-endian 16-bit price.
+It accepts both increasing and nondecreasing key checks. The plan
+matches the verified operands, use counts, branches and stores.
+Field displacements, strides, register numbers and failure arms come
+from the program. A different shape keeps its existing execution path.
+
+Header tags 68–70 select the three forms. Spare bits of the key read
+descriptor hold the successful instruction count and Fuel debit,
+excluding the skipped failure arms. The original instructions and
+suffix costs remain addressable. No extra plan array is allocated.
+
+On entry, the evaluator limits the run to complete funded iterations
+and proves the maximum byte index for that range. It keeps the cursor,
+counter, previous key and sum in local variables. A failed ordering or
+quantity check, possible i32 overflow, missing byte or partial budget
+returns to the existing VM at the first uncommitted header. Only
+completed iterations update guest state. On interruption, the prefix
+charge includes each read whose original PC has completed. The ABI,
+deadline policies, revocation checks and publication rules are unchanged.
+
+### Ubuntu results for 1.46.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`064dea052b72c84e52a3b7dcbc578169c500b80d88b6dfb36a7c38a9f80d2dc3`.
+
+Run `python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2 --baseline-policy 16 --candidate-policy 16`
+with trusted 1.45 and 1.46 SDKs. Repeat with 64 and 256 on both sides.
+The benchmark compares complete events and Fuel outside timed calls.
+The ordered and weighted cases each process 128 two-byte records.
+The bad-ID packets have valid checksums and a zero ID at index 0, 31
+or 63. The table reports median paired throughput changes for ABBA
+and BAAB after two warmups and 20 cycles per order on one worker.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| Empty input | −0.2% / −0.6% | −0.5% / −0.7% | −0.4% / −0.2% |
+| Truncated packet | 0.0% / −0.2% | +1.1% / +1.0% | +1.0% / +1.5% |
+| Valid 9 bytes | −0.2% / −0.4% | −0.4% / −0.7% | −1.9% / −1.1% |
+| Valid 261 bytes | +22.2% / +22.5% | +44.5% / +44.3% | +80.6% / +79.4% |
+| Bad checksum, 261 bytes | −0.3% / +0.3% | +0.5% / +0.2% | +0.7% / −0.1% |
+| Byte sum, input length | 0.0% / 0.0% | +0.2% / 0.0% | +1.5% / +1.7% |
+| Byte sum, register bound | −0.2% / −0.1% | +0.2% / −0.8% | +0.9% / +0.1% |
+| Ordered IDs | +115.9% / +118.5% | +287.6% / +279.3% | +401.5% / +398.7% |
+| Weighted sum | +146.4% / +147.2% | +382.9% / +377.2% | +512.3% / +508.3% |
+| Bad ID, first | +0.1% / +0.1% | −0.7% / −0.3% | +1.2% / +0.4% |
+| Bad ID, middle | +10.2% / +13.3% | +26.1% / +26.3% | +47.4% / +46.1% |
+| Bad ID, last | +21.5% / +21.1% | +43.7% / +44.1% | +78.7% / +77.5% |
+| Arithmetic | −0.4% / 0.0% | +0.4% / +0.3% | +0.8% / +0.2% |
+| Constant | +0.5% / −0.9% | −0.7% / −1.0% | +0.4% / −0.5% |
+
+On the Intel Core i5-12450H, the 261-byte packet processed its first
+record through the existing field path and the remaining 63 in one
+prepared run. Instrumented field span attempts fell from 256 to 4.
+The 9-byte packet reached the same header with no records left to
+amortize entry overhead. Its throughput fell by 0.2–1.9%. The checksum
+failure exits before the record loop. These results depend on the
+workload and host.
+
+The dispatch probe reported identical VM poll counts across versions.
+Library text grew by 6,848 bytes. The measured compact entry stack
+delta stayed at 832 bytes. Cross-version checks compared 89,976 byte
+events, including padded strides, malformed records and partial Fuel.
+The compact and deadline fixtures also check the saved VM against
+the prepared path at Fuel boundaries and interior stop points.
