@@ -25,17 +25,9 @@ static inline row_poll begin_row_poll(uint64_t deadline,uint32_t mask){
                       .deadline=deadline,.mask=mask};
 }
 
-static inline uint32_t bc3_sum_stopped(uintptr_t token){
-    row_poll *poll=(row_poll *)token;
-    if(!poll->image || generation_revoked(poll->image,poll->generation))return 1;
-    /* First poll always reads BOOTTIME. The VM still visits this
-       function at every original 16-PC boundary for all policies. */
-    if(poll->skip){
-        --poll->skip;
-        return 0;
-    }
-    poll->skip=poll->mask;
-    uint64_t deadline=poll->deadline;
+/* Keep the clock frame off the general VM skip path. Inline the
+   clock in the byte reduction, which can poll once per byte. */
+static inline __attribute__((always_inline)) uint32_t clock_expired(uint64_t deadline){
     struct timespec now;
     if(clock_gettime(CLOCK_BOOTTIME,&now)!=0)return 1;
     /* Comparing ns with 100 * deadline is exact even between ticks.
@@ -46,10 +38,31 @@ static inline uint32_t bc3_sum_stopped(uintptr_t token){
     return base*100+(uint64_t)now.tv_nsec>=deadline*100;
 }
 
+static __attribute__((noinline)) uint32_t read_deadline(uint64_t deadline){
+    return clock_expired(deadline);
+}
+
+static inline __attribute__((always_inline)) uint32_t poll_stopped(uintptr_t token,int sum){
+    row_poll *poll=(row_poll *)token;
+    if(!poll->image || generation_revoked(poll->image,poll->generation))return 1;
+    /* First poll always reads BOOTTIME. The VM still visits this
+       function at every original 16-PC boundary for all policies. */
+    if(__builtin_expect(poll->skip!=0,1)){
+        --poll->skip;
+        return 0;
+    }
+    if(poll->mask)poll->skip=poll->mask;
+    return sum?clock_expired(poll->deadline):read_deadline(poll->deadline);
+}
+
+static inline uint32_t bc3_sum_stopped(uintptr_t token){
+    return poll_stopped(token,1);
+}
+
 /* Inline the shared check only for the tight byte reduction. Keeping
    the general call boundary avoids expanding every dispatch path. */
 static uint32_t bc3_vm_stopped(uintptr_t token){
-    return bc3_sum_stopped(token);
+    return poll_stopped(token,0);
 }
 
 typedef __typeof__(V1()) image;

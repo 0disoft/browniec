@@ -101,6 +101,16 @@ static void byte_poll_interval(void){
         assert(!policies.bulk_bytes_policy(ctx,plan,&byte,1,offsets,1,&budget,mode,&actual,1,&report));
         assert(report.completed==1 && report.fuel_used==expected.fuel_used);
         assert(!memcmp(&actual,&expected,sizeof actual));
+        // A failed sampled read must stop at that same 16/64/256-PC
+        // boundary, including when intermediate polls skipped the clock.
+        reads=0;
+        expire_at=0;
+        fail_at=5;
+        memset(&actual,0,sizeof actual);
+        assert(!policies.bulk_bytes_policy(ctx,plan,&byte,1,offsets,1,&budget,mode,&actual,1,&report));
+        assert(report.completed==1 && report.fuel_used==expected.fuel_used);
+        assert(!memcmp(&actual,&expected,sizeof actual));
+        fail_at=0;
     }
     // Failure to read BOOTTIME at an interior poll must stop at the
     // same instruction and charge the same Fuel as an expired deadline.

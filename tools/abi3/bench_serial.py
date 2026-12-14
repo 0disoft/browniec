@@ -50,6 +50,8 @@ def fixtures(source):
         yield 'short', name, source, invalid
     for count in (0, 1, 2):
         yield 'small', f'{5+4*count}B', source, [packet(i, count) for i in range(2048)]
+    yield 'small', 'fixed-9B', source, [packet(0, 1)] * 2048
+    yield 'small', 'mixed', source, [packet(i, i % 3) for i in range(2048)]
     yield 'small', 'one-pair', ORDERED, [bytes([1, i % 256]) for i in range(2048)]
     rows = [packet(i, 64) for i in range(512)]
     yield 'large', '261B', source, rows
@@ -59,6 +61,9 @@ def fixtures(source):
         rule = (PREFIX + init + b'var i32 s=0;for(var usize i=0;i<' + bound +
                 b';i=i+1){s=s+(x[i] as i32);}return s;}')
         yield 'large', 'sum-' + name, rule, rows
+        if name == 'register':
+            for length in range(3, 17):
+                yield 'small', f'sum-{length}B', rule, [bytes(range(length))] * 2048
     pairs = [bytes([1, *range(1, 256)])] * 512
     yield 'records', 'ordered', ORDERED, pairs
     yield 'records', 'weighted', WEIGHTED, pairs
@@ -94,12 +99,14 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
         offsets[i+1] = offsets[i] + len(row)
     limits = Limits(count*FUEL, 60000, 64 << 20, count*c.sizeof(Event), 1, chunk, 0, 0)
     results = {}
+    ns_per_row = {}
     expected = None
     with ExitStack() as stack:
         runs = [prepare(stack, table, source) for table in tables]
         require(runs[0][3] == runs[1][3], 'different program digests')
         for order in ('ABBA', 'BAAB'):
             ratios = []
+            samples = {side: [] for side in ('A', 'B')}
             for cycle in range(cycles+2):
                 times = {'A': 0, 'B': 0}
                 for side in order:
@@ -122,7 +129,9 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                         if name in ('empty', 'magic-0', 'magic-1', 'version', 'truncated', 'count'):
                             code = -2 if name in ('truncated', 'count') else -1
                             require(all(event.value == code for event in out), 'incorrect header rejection')
-                        if name in ('5B', '9B', '13B', '261B'):
+                        if name == 'fixed-9B':
+                            require(all(event.value == 2 for event in out), 'incorrect fixed packet total')
+                        if name in ('5B', '9B', '13B', '261B', 'mixed'):
                             require(all(event.value == row[3]*2*(i % 80+1) for i, (event, row)
                                         in enumerate(zip(out, rows, strict=True))), 'incorrect packet total')
                         if name == 'one-pair':
@@ -142,8 +151,11 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                     require(actual == expected, 'event or Fuel mismatch')
                 if cycle >= 2:
                     ratios.append(times['A']/times['B'])
+                    for side in samples:
+                        samples[side].append(times[side]/(2*count))
             results[order] = median(ratios)
-    return results
+            ns_per_row[order] = {side: median(values) for side, values in samples.items()}
+    return results, ns_per_row
 
 
 def main():
@@ -157,6 +169,8 @@ def main():
                         help='use the optional 1.44 deadline policy on A')
     parser.add_argument('--candidate-policy', type=int, choices=(16, 64, 256),
                         help='use the optional 1.44 deadline policy on B only')
+    parser.add_argument('--reverse-load', action='store_true',
+                        help='load B before A without changing timing order or ratio direction')
     args = parser.parse_args()
     if not (5 <= args.cycles <= 100 and 1 <= args.chunk_rows <= 16384):
         parser.error('expected 5..100 cycles and 1..16384 rows per window')
@@ -164,13 +178,17 @@ def main():
     source = (args.baseline/'examples/packet-evaluate.brc').read_bytes()
     require(sha256(source).hexdigest() == PACKET_SHA, 'unexpected packet fixture')
     builds, apis, cases = [], [], []
-    for sdk in (args.baseline, args.candidate):
+    sdks = [args.baseline, args.candidate]
+    for sdk in reversed(sdks) if args.reverse_load else sdks:
         lib = sdk/'lib/libbrownie.so.3'
         receipt = json.loads((sdk/'receipt.json').read_bytes())
         digest = sha256(lib.read_bytes()).hexdigest()
         require(receipt['optimized'] and receipt['librarySha256'] == digest, 'invalid optimized SDK')
         builds.append(dict(version=receipt['version'], sha256=digest))
         apis.append(load_api(lib, records=True))
+    if args.reverse_load:
+        builds.reverse()
+        apis.reverse()
     policies = {}
     for side, (lib, _), mode in zip('AB', apis, (args.baseline_policy, args.candidate_policy), strict=True):
         table = None
@@ -181,12 +199,13 @@ def main():
             require(base.contents.size == c.sizeof(table), f'{side} lacks the 1.44 table')
         policies[side] = table, mode
     for group, name, rule, rows in fixtures(source):
-        ratios = compare([api for _, api in apis], rule, rows, args.cycles, args.chunk_rows,
-                         policies, name)
-        cases.append(dict(group=group, name=name, ratios=ratios, regression=max(ratios.values()) < 0.98))
+        ratios, ns_per_row = compare([api for _, api in apis], rule, rows, args.cycles,
+                                     args.chunk_rows, policies, name)
+        cases.append(dict(group=group, name=name, ratios=ratios, ns_per_row=ns_per_row,
+                          warning=max(ratios.values()) < 0.99, regression=max(ratios.values()) < 0.98))
     print(json.dumps(dict(builds=builds, cpu=args.cpu, cycles=args.cycles,
                           baseline_policy=args.baseline_policy, candidate_policy=args.candidate_policy,
-                          chunk_rows=args.chunk_rows, cases=cases), indent=2))
+                          reverse_load=args.reverse_load, chunk_rows=args.chunk_rows, cases=cases), indent=2))
     if any(case['regression'] for case in cases):
         raise SystemExit(1)
 

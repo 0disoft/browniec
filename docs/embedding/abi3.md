@@ -1,4 +1,4 @@
-# Brownie C 1.48.0 on Linux AMD64
+# Brownie C 1.49.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2711,3 +2711,115 @@ Under this separate comparison, throughput increased by 15.5% / 15.8%
 for truncated packets, 5.5% / 5.6% for valid 9-byte packets and
 27.7% / 27.2% for valid 261-byte packets. Ordered IDs improved by
 126.6% / 126.1% and weighted sums by 153.2% / 152.8%.
+
+## Sampled VM polls in 1.49
+
+The compact VM still checks the live revocation watermark at each
+16-PC boundary. The first poll reads BOOTTIME. Later polls test
+the remaining skip count first, and only reload it for sampled
+policies when a clock read is due. Strict keeps its zero counter.
+No input length or rule shape selects a different policy.
+
+The general VM calls a separate deadline helper so a skipped sample
+does not need the clock's stack frame. The tight byte sum keeps the
+same clock comparison inline. Both paths share the deadline arithmetic
+and stop on a failed read. The deadline fixture compares the complete
+event and charged Fuel for a failed second VM read with expiry at
+the corresponding original PC under each policy.
+
+### Single-worker benchmark
+
+The single-worker comparison adds fixed 9-byte packets, a mix of
+5-, 9- and 13-byte packets and standalone register-bound sums at every
+length from 3 through 16 bytes. The short sums use the same prepared
+rule as the large register-bound sum. Each case checks complete
+events and total Fuel outside the timed calls.
+
+Run `python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2 --cycles 20 --baseline-policy 16 --candidate-policy 16`
+with trusted optimized SDK directories. Repeat with both intervals
+set to 64 and then 256. Run each command again with `--reverse-load`
+in a separate process to load the candidate first. A always denotes
+the baseline and B the candidate, regardless of library load order.
+
+For each ABBA and BAAB cycle the harness times two batches per SDK.
+After two warmups, `ns_per_row` reports the median per-row time for
+each side. The throughput ratio is the median of paired A/B times,
+which can differ from the ratio of the two medians. A loss over 1%
+in both orders sets `warning`. The existing failure threshold remains
+a loss over 2% in both orders.
+
+### Ubuntu results for 1.49.0
+
+Built with Fairy C 1.29.2 and `python3 -B tools/build-abi3.py --optimized`
+on Linux AMD64. Packaged library SHA-256
+`173cf076647bcffc9da407f70cece9a904b52988483b565e5579455a118a85b5`.
+
+On the Intel Core i5-12450H, the measured compact entry stack delta
+fell from 880 to 848 bytes. The general VM poll function shrank from
+248 to 67 bytes with a separate 160-byte clock helper. The benchmark
+compares 1.48 and 1.49 on CPU 2. Each cell below is the median of
+four paired throughput changes (ABBA and BAAB for each library load
+order). Regression checks are evaluated separately for each load order.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | −0.3% | −0.1% | −0.1% |
+| truncated | −0.8% | +0.2% | +0.4% |
+| magic-0 | −0.8% | +0.3% | −0.2% |
+| magic-1 | −0.2% | +0.4% | +0.3% |
+| version | −0.2% | +0.7% | −0.1% |
+| count | +0.0% | +0.2% | +0.8% |
+| 5B | +1.4% | +2.5% | +1.9% |
+| 9B | +0.5% | +0.1% | −0.2% |
+| 13B | +0.2% | +0.8% | +0.4% |
+| fixed-9B | +0.4% | +0.0% | −0.5% |
+| mixed | +0.3% | +0.7% | +1.0% |
+| one-pair | +0.5% | +0.3% | +0.4% |
+| 261B | +0.0% | +0.1% | +4.0% |
+| checksum-error | −0.1% | −1.1% | +0.9% |
+| sum-length | −0.2% | −1.0% | +0.4% |
+| sum-register | −0.2% | −0.8% | +0.9% |
+| sum-3B | +0.2% | +1.1% | +0.3% |
+| sum-4B | −0.2% | +2.4% | +2.7% |
+| sum-5B | +0.4% | +0.9% | +2.7% |
+| sum-6B | 0.0% | +0.0% | +0.5% |
+| sum-7B | −0.2% | 0.0% | −0.1% |
+| sum-8B | −0.4% | +0.8% | +0.6% |
+| sum-9B | −0.2% | +0.6% | +0.7% |
+| sum-10B | −0.3% | +0.3% | +0.3% |
+| sum-11B | +0.3% | −0.2% | +0.0% |
+| sum-12B | +0.5% | +0.2% | +2.4% |
+| sum-13B | +0.1% | +0.9% | +1.9% |
+| sum-14B | 0.0% | +0.1% | +1.0% |
+| sum-15B | −0.3% | −0.1% | −0.2% |
+| sum-16B | −0.3% | −0.3% | −0.3% |
+| ordered | −2.0% | +1.6% | +5.3% |
+| weighted | −0.2% | +2.9% | +6.7% |
+| bad-id-0 | −0.2% | −0.7% | −0.2% |
+| bad-id-31 | −0.2% | −0.2% | +3.3% |
+| bad-id-63 | −0.1% | 0.0% | +3.5% |
+| arithmetic | −0.3% | 0.0% | +0.9% |
+| constant | +0.1% | −0.5% | −0.2% |
+
+The 37-case runs did not cross the 2% failure threshold in both
+orders, but Strict ordered IDs and Balanced checksum errors triggered
+the 1% warning in both library load orders. Strict magic-0 warned
+with reversed loading only. A focused 50-cycle follow-up on CPUs 2
+and 3 confirmed a **2.03–2.25% loss on Strict ordered IDs** relative
+to 1.48. This exceeds the performance target. Inlining the record
+poll increased that loss and slowed several standalone sums, so the
+general poll remains in use there. The Balanced checksum loss was
+0.75–0.86% in the same follow-up.
+
+Throughput gained 2.79–3.44% on 5-byte packets, 3.25–5.15% on
+4-byte sums and 3.89–4.80% on 261-byte packets in that follow-up.
+With 1.47 as baseline, the 5-byte and 4-byte cases gained 1.18–1.50%
+and 0.21–2.64% respectively. The 9-byte gain over 1.48 was not
+consistent. Other processes were active, so small differences and
+absolute times are host-specific.
+
+The nine dispatch probe cases retained identical poll counts, clock
+reads and dispatch counts. Cross-version checks covered 96,024 byte
+events and 504 scalar cases. The optimized Linux SDK passed relocated
+package checks, native deadline and compact tests, and Rust tests.
+Windows and the full repository suite were not run.
