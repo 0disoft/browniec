@@ -110,6 +110,26 @@ static void check_byte_sums(void){
     assert(!api->release(p.id));
 }
 
+static void check_checksum_calls(void){
+    bc3_program p=compile(BC3_CHECKSUM_HELPERS
+        "pub fn i32 evaluate(ref u8[] x){return check(ref x,2)+5;}",BC3_BYTE_COMPACT);
+    uint8_t row[]={13,20,6};
+    for(unsigned n=0;n<3;n++)assert(compare_data(p,BC3_FUEL_MAX,row,n,1).error==14);
+    for(unsigned bad=0;bad<2;bad++){
+        row[2]=6+bad;
+        bc3_event ok=compare_data(p,BC3_FUEL_MAX,row,3,1);
+        assert(!ok.error && ok.value==(bad?-4:11));
+        assert(compare_data(p,ok.fuel_used,row,3,1).value==ok.value);
+        // Cross each outstanding return, including a partially funded close.
+        for(unsigned depth=0;depth<=(bad?2:3);depth++){
+            for(unsigned cut=1;cut<=360;cut++){
+                assert(compare_data(p,ok.fuel_used-198786*depth-cut,row,3,1).error==8);
+            }
+        }
+    }
+    assert(!api->release(p.id));
+}
+
 static void check_empty_call(void){
     bc3_program p=compile(BC3_RECORD_HELPER
         "pub fn i32 evaluate(ref u8[] x){return accumulate(ref x,x[0] as usize)+3;}",
@@ -264,6 +284,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_returns();
+    check_checksum_calls();
     check_empty_call();
     check_first_record();
     check_priced_records();

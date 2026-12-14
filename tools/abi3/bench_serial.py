@@ -57,6 +57,10 @@ def fixtures(source):
         yield 'short', name, source, invalid
     for count in (0, 1, 2):
         yield 'small', f'{5+4*count}B', source, [packet(i, count) for i in range(2048)]
+    # A failed checksum skips the record helper. Keep its short-call
+    # overhead visible separately from the 261-byte scan.
+    short = [packet(i, 1) for i in range(2048)]
+    yield 'small', 'checksum-error-9B', source, [r[:-1] + bytes([r[-1] ^ 1]) for r in short]
     yield 'small', 'fixed-9B', source, [packet(0, 1)] * 2048
     yield 'small', 'mixed', source, [packet(i, i % 3) for i in range(2048)]
     yield 'small', 'zero-call', COUNTED, [bytes(1)] * 2048
@@ -155,7 +159,7 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                         if name in ('ordered', 'weighted'):
                             factor = -7 if name == 'weighted' else 1
                             require(all(event.value == 128*128*factor for event in out), 'incorrect record sum')
-                        if name == 'checksum-error':
+                        if name in ('checksum-error', 'checksum-error-9B'):
                             require(all(event.value == -3 for event in out), 'expected checksum rejection')
                         if name.startswith('sum-'):
                             require(all(event.value == sum(row) for event, row in zip(out, rows, strict=True)),

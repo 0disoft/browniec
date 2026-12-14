@@ -616,6 +616,36 @@ static void byte_poll_interval(void){
         assert(e.value==7+(pad%2?-1:1)+(int)(pad/2));
         assert(!api->release(plan));
     }
+    // Move the poll through the checksum exit, caller branch and
+    // forwarded result. Compare the original interrupted Fuel prefix.
+    const uint8_t checksum[]={13,20,6};
+    const uint32_t checksum_ends[]={0,3};
+    for(unsigned pad=0;pad<16;pad++){
+        char source_text[640];
+        int size=snprintf(source_text,sizeof source_text,"%s"
+            "pub fn i32 evaluate(ref u8[] x){let i32 y=%s1%.*s;return check(ref x,2)+y;}",
+            BC3_CHECKSUM_HELPERS,pad%2?"-":"",(int)(pad/2)*2,"+1+1+1+1+1+1+1");
+        assert(size>0 && (size_t)size<sizeof source_text);
+        assert(!typed->compile_bytes((const uint8_t *)source_text,size,3,&p,&e));
+        memcpy(a.digest,p.digest,64);
+        assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+        assert(!api->release(p.id));
+        for(unsigned ref=0;ref<2;ref++){
+            bc3_progress report;
+            budget.flags=ref?BC3_REFERENCE:0;
+            reads=0;
+            expire_at=4+(42+pad+15)/16;
+            assert(!table.previous.bulk_bytes(ctx,plan,checksum,3,checksum_ends,1,
+                                              &budget,&interrupted[ref],1,&report));
+            assert(report.completed==1 && report.fast==!ref && interrupted[ref].error==30);
+        }
+        assert(!memcmp(interrupted,interrupted+1,sizeof *interrupted));
+        budget.flags=0;
+        expire_at=0;
+        assert(!typed->eval_bytes(ctx,plan,checksum,3,&e) && !e.error);
+        assert(e.value==6+(pad%2?-1:1)+(int)(pad/2));
+        assert(!api->release(plan));
+    }
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

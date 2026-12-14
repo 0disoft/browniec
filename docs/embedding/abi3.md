@@ -1,4 +1,4 @@
-# Brownie C 1.51.0 on Linux AMD64
+# Brownie C 1.52.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3020,3 +3020,109 @@ gained 10.9% and 6.6%, and the 261-byte packet changed by −0.02%.
 Checks included 113,008 cross-version event comparisons, native Fuel
 and deadline tests, 100,000 ordered rows, Rust tests and relocated SDK
 checks. Windows and the full repository suite were not run.
+
+## Checksum returns in 1.52
+
+The compact byte planner resolves the scalar argument slot of a call
+with one input view and one scalar. It also recognizes two caller
+continuations. A helper can forward its result through a view close
+and return, or feed a single-use Boolean result to a negation and
+conditional jump. Both continuations require two funded instructions
+in the current poll window. A split resumes at the original caller PC.
+
+A narrower plan handles the entire validation call. It requires a
+literal i32 seed, a zero-based byte sum over the immutable scalar bound,
+a positive literal modulus, equality with the widened input byte at
+that same bound, and the Boolean continuation above. The planner
+checks the operand chain and exact function extent. It accepts other
+seeds and moduli, including the test rule with seed 7 and modulus 17.
+
+The VM charges the call and checks depth before entering this path.
+It proves the byte interval, worst-case sum and remaining Fuel before
+skipping the frame transfers. A failed proof enters the normal callee
+without charging the call again. The five setup PCs, fourteen PCs per
+byte, final comparison, return and caller branch all retain their
+original poll boundaries and partial debits. Standalone byte sums
+keep the 1.51 loop. No public ABI, policy or packet format changed.
+
+### Ubuntu results for 1.52.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`3a264718cbe6855677fe819a0cfcc89a6e4fdac77fbe78090b952d5ebe2617e5`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.52
+with 1.51 on CPU 2 of an Intel Core i5-12450H. Each cell reports the
+median of four throughput changes from ABBA and BAAB across both
+library load orders, with 20 cycles per order. The new
+`checksum-error-9B` fixture flips one checksum bit and requires −3
+for every row. The existing `checksum-error` case uses 261 bytes.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | −0.6% | −0.7% | 0.0% |
+| truncated | +0.2% | −1.3% | −1.5% |
+| magic-0 | −0.5% | −1.4% | −1.2% |
+| magic-1 | −0.1% | −1.2% | −0.8% |
+| version | −0.6% | −1.9% | −0.6% |
+| count | +0.5% | −0.7% | −0.1% |
+| 5B | +10.9% | +17.1% | +24.6% |
+| 9B | +7.9% | +17.1% | +25.4% |
+| 13B | +6.1% | +14.3% | +21.8% |
+| checksum-error-9B | +8.4% | +17.2% | +26.1% |
+| fixed-9B | +7.9% | +17.2% | +26.0% |
+| mixed | +8.6% | +19.1% | +25.2% |
+| zero-call | −0.6% | −0.7% | −0.5% |
+| mixed-call | −0.6% | −1.3% | −2.0% |
+| one-pair | 0.0% | −0.2% | −0.3% |
+| 261B | +0.1% | +4.1% | +7.6% |
+| checksum-error | +0.1% | +6.8% | +12.3% |
+| sum-length | +0.1% | 0.0% | +0.1% |
+| sum-register | 0.0% | −0.1% | +0.4% |
+| sum-3B | +0.0% | −0.7% | −1.1% |
+| sum-4B | +0.0% | −0.3% | −0.7% |
+| sum-5B | −0.3% | −0.3% | −0.3% |
+| sum-6B | −0.2% | −0.4% | 0.0% |
+| sum-7B | −0.1% | 0.0% | −0.5% |
+| sum-8B | −0.3% | −0.1% | −0.3% |
+| sum-9B | 0.0% | −0.3% | −1.1% |
+| sum-10B | −0.1% | −0.1% | −0.2% |
+| sum-11B | −0.2% | +0.1% | −0.4% |
+| sum-12B | +0.1% | −0.3% | −0.3% |
+| sum-13B | −0.1% | −0.4% | −0.7% |
+| sum-14B | +0.1% | +0.0% | +0.0% |
+| sum-15B | +0.1% | +0.2% | −0.1% |
+| sum-16B | +0.0% | +0.0% | −0.6% |
+| ordered | −0.1% | +0.2% | +0.4% |
+| weighted | −0.1% | +0.4% | +0.8% |
+| bad-id-0 | +0.1% | +6.9% | +13.0% |
+| bad-id-31 | +0.1% | +5.4% | +10.8% |
+| bad-id-63 | +0.2% | +4.3% | +8.5% |
+| arithmetic | −1.7% | −0.8% | 0.0% |
+| constant | −0.2% | −0.1% | +0.0% |
+
+No case crossed the benchmark's 2% regression threshold in both
+timing sequences of a single run. The 1% warnings repeated in both
+load orders for Strict arithmetic, Balanced version rejection and
+Throughput mixed-call. Strict reached the 5-byte target. Its 9-byte
+gain fell just below 8%, short checksum rejection fell below 10% and
+261-byte throughput was nearly unchanged. The same VM polling schedule
+still dominates longer Strict scans.
+
+The separate probe recorded 5 ordinary dispatches instead of 14 for
+a valid 5-byte packet, 7 instead of 16 for valid 9- and 261-byte packets
+and 4 instead of 11 for a 9-byte checksum rejection. VM clock reads
+and revocation checks matched 1.51 across nine probe cases and three
+policies. Library text grew by 5,568 bytes and the compact entry stack
+delta rose from 832 to 864 bytes.
+
+A focused 50-cycle repeat in both load orders measured Strict gains
+of 12.8% for 5 bytes, 8.1% for 9 bytes, 8.5% for 9-byte checksum
+rejection and 0.2% for 261 bytes. The same three warning cases
+measured −1.77%, −1.64% and −1.96%, respectively.
+
+Checks included 157,808 cross-version event comparisons, including
+44,800 checksum cases with alternate bounds, moduli, truncation and
+partial Fuel. The native tests compare interrupted events across 16
+call alignments with the reference VM. Other checks included 100,000
+ordered rows, Rust tests and relocated SDK checks. Windows and the
+full repository suite were not run.

@@ -426,6 +426,26 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
     }
 }
 
+// A terminal sum % positive_literal == i32(input[bound]) has
+// no live intermediates beyond its return. Match the original load
+// using its raw register and require the same immutable loop bound.
+fn bool checksum_exit(ref ir::Program p,ref Plan plan,usize body,usize end){
+    if(end+8>p.count || length(plan.blocks[end])!=8){return false;}
+    let Instruction load=plan.code[end];
+    let Instruction literal=plan.code[end+1];
+    let Instruction rem=plan.code[end+2];
+    let Instruction read=plan.code[end+3];
+    let Instruction widen=plan.code[end+4];
+    let Instruction test=plan.code[end+5];
+    return load.op==17 && load.a==plan.code[body].a &&
+           literal.op==1 && p.constants[literal.a as usize]>0 &&
+           rem.op==6 && rem.tag==1 && p.code[(end+2)*8+2]==p.code[end*8+1] && rem.b==literal.dst &&
+           read.op==71 && read.b==plan.code[body-2].b &&
+           widen.op==26 && widen.a==read.dst && p.types[widen.dst as usize]==1 &&
+           test.op==11 && test.a==rem.dst && test.b==widen.dst &&
+           p.code[(end+6)*8]==70 && plan.code[end+7].op==8 && plan.code[end+7].a==test.dst;
+}
+
 // Lower validated matches only after use counting and slot forwarding.
 // A descriptor is indexed by original PC, including every possible restart.
 // Bits 0..4 hold the span, 5..31 its debit, 32..39 the taken successor,
@@ -699,6 +719,25 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
     lower_fields(p,plan,ref uses,ref target);
     pc=0;
     while(pc<p.count){
+        if(plan.code[pc].op==78){
+            let Instruction call=plan.code[pc];
+            // A two-argument call needs just one scalar source slot.
+            if(p.arities[call.a as usize]==2){
+                plan.code[pc].b=p.call_args[(call.b as usize)*8+1];
+            }
+            // Bits above the debit encode a two-PC continuation:
+            // 1 forwards the return, 2+target branches on success.
+            if(pc+2<p.count && length(plan.blocks[pc+1])==2){
+                let Instruction next=plan.code[pc+1];
+                let Instruction last=plan.code[pc+2];
+                if(p.code[(pc+1)*8]==70 && last.op==8 && last.a==call.dst){
+                    plan.blocks[pc]|=1<<32;
+                }else if(next.op==10 && next.tag==20 && next.a==call.dst &&
+                         last.op==20 && last.a==next.dst && uses[call.dst as usize]==1){
+                    plan.blocks[pc]|=((last.b as usize)+2)<<32;
+                }
+            }
+        }
         lower_guard(p,plan,pc,ref uses);
         lower_record(p,plan,pc,ref uses);
         if(p.code[pc*8]==17 && plan.code[pc].dst==129){
@@ -718,6 +757,20 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
     var usize pc=0;
     while(pc<p.count){
         let usize n=length(plan.blocks[pc]);
+        if(plan.code[pc].op==78 && plan.blocks[pc]>>32>=2){
+            // Private call 80: two literal stores, a register-bound byte
+            // sum, then an exact checksum return and caller predicate.
+            let usize f=plan.code[pc].a as usize;
+            let usize start=p.starts[f];
+            let usize h=start+5;
+            if(p.arities[f]==2 && p.ends[f]==h+22 && plan.blocks[start]>>56==71 &&
+               length(plan.blocks[start])==5 && plan.blocks[h]>>56==72 &&
+               length(plan.blocks[h])==3 && plan.code[h+1].b as usize==p.register_starts[f]+1 &&
+               plan.code[start+2].dst==plan.code[h+3].a && plan.code[start+4].dst==plan.code[h].a &&
+               p.constants[plan.code[start+3].a as usize]==0 && checksum_exit(p,plan,h+3,h+14)){
+                plan.code[pc].op=80;
+            }
+        }
         if(plan.code[pc].op==1 && (n==3 || n==4) && p.code[(pc+n-2)*8]==70 &&
            plan.code[pc+n-1].op==8 && plan.code[pc+n-1].a==plan.code[pc+n-3].dst){
             if(n==3){plan.code[pc].op=8;plan.code[pc].tag=3;}
@@ -1434,6 +1487,65 @@ fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize
     return .ok(take);
 }
 
+// The call PC has already paid its normal debit and depth check.
+// Prove the entire invocation before skipping its register transfers.
+// A miss resumes the ordinary call without paying it twice.
+fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program p,
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize site,i64 bound,usize available){
+    let ResumePoint retry=ResumePoint{.pc=site,.credit=available};
+    if(bound<0 || bound>=cells::pack(input.len,0)?){return .ok(retry);}
+    let usize start=p.starts[plan.code[site].a as usize];
+    let usize h=start+5;
+    let usize exit=h+14;
+    let usize count=cells::unpack(bound,0)?;
+    var i64 sum=p.constants[plan.code[start+1].a as usize];
+    if(bound>(2147483647-sum)/255){return .ok(retry);}
+    let usize setup=cost(plan.blocks[start]);
+    let usize iteration=(plan.blocks[h]>>32)&65535;
+    let usize leave=cost(plan.blocks[exit]);
+    let usize total=setup+count*iteration+3+leave+2;
+    if(*remaining<total){return .ok(retry);}
+    var usize credit=available;
+    if(credit<5){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            *remaining-=setup-cost(plan.blocks[start+credit]);
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        credit+=16;
+    }
+    credit-=5;
+    var usize i=0;
+    while(i<count){
+        if(credit<14){
+            if(unsafe{bc3_sum_stopped(poll_token)}!=0){
+                let usize prefix=if(credit<3){credit}else{iteration-cost(plan.blocks[h+credit])};
+                *remaining-=setup+i*iteration+prefix;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit+=16;
+        }
+        credit-=14;
+        sum+=input[i] as i64;
+        i+=1;
+    }
+    // Final header, eight return PCs, then the caller's NOT and jump.
+    if(credit<13){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            let usize unpaid=if(credit<3){3-credit+leave+2}
+                             else if(credit<11){cost(plan.blocks[exit+credit-3])+2}
+                             else{13-credit};
+            *remaining-=total-unpaid;
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        credit+=16;
+    };
+    *remaining-=total;
+    let i64 modulus=p.constants[plan.code[exit+1].a as usize];
+    let bool valid=sum%modulus==input[count] as i64;
+    let usize next=if(valid){(plan.blocks[site]>>32)-2}else{site+3};
+    return .ok(ResumePoint{.pc=next,.credit=credit-13});
+}
+
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
@@ -1550,6 +1662,21 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     }
                     if(inst.tag==4){value=-value;}
                 }
+                // Keep the logical frame until the callee has returned.
+                // A split continuation uses the ordinary resume slots.
+                if(frame>1 && !(frame==2 && plan.mode==2) && credit>=2){
+                    let usize site=resume[frame] as usize;
+                    let usize action=plan.blocks[site]>>32;
+                    if(action!=0 && *remaining>=cost(plan.blocks[site+1])){
+                        *remaining-=cost(plan.blocks[site+1]);
+                        credit-=2;
+                        frame-=1;
+                        if(action>1){
+                            pc=if(value!=0){action-2}else{site+3};
+                            break;
+                        }
+                    }
+                }
                 if(frame==1){return .ok(value);}
                 // An underfunded wrapper exit resumes at its
                 // view close, with the result in the original slot.
@@ -1578,17 +1705,29 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 pc=caller+1;
                 break;
             }
-            if(op==78){
+            if(op==78 || op==80){
                 if(frame>=31){
                     return .err(fault(plan,pc,stop,remaining,1,errors::make(12,p.offsets[pc])));
+                }
+                if(op==80){
+                    let ResumePoint next=run_checksum(plan,p,input,remaining,poll_token,pc,registers[base+b],credit)?;
+                    if(next.pc!=pc){
+                        credit=next.credit;
+                        pc=next.pc;
+                        break;
+                    }
                 }
                 frame+=1;
                 resume[frame]=inst.tag;
                 let usize target=frame*128+p.register_starts[a];
-                var usize j=1;
-                while(j<p.arities[a]){
-                    registers[target+j]=registers[base+(p.call_args[b*8+j] as usize)];
-                    j+=1;
+                if(p.arities[a]==2){
+                    registers[target+1]=registers[base+b];
+                }else{
+                    var usize j=1;
+                    while(j<p.arities[a]){
+                        registers[target+j]=registers[base+(p.call_args[b*8+j] as usize)];
+                        j+=1;
+                    }
                 }
                 pc=p.starts[a];
                 break;

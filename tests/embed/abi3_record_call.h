@@ -10,4 +10,13 @@
     "let i32 w=(x[pos+2] as i32)+256*(x[pos+3] as i32);" \
     "s=s+q*w;prev=k;pos=pos+4;}return s;}"
 
+/* The caller uses the forwarded scalar after a nested checksum call. */
+#define BC3_CHECKSUM_HELPERS \
+    "module main;fn bool valid(ref u8[] x,usize end){var i32 s=7;" \
+    "for(var usize i=0;i<end;i=i+1){s=s+(x[i] as i32);}" \
+    "return s%17==(x[end] as i32);}" \
+    "fn i32 get(ref u8[] x,usize n){return x[n] as i32;}" \
+    "fn i32 check(ref u8[] x,usize n){if(!valid(ref x,n)){return -9;}" \
+    "return get(ref x,n);}"
+
 #endif
