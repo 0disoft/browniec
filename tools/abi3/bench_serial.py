@@ -41,7 +41,9 @@ def packet(i, count):
 def fixtures(source):
     yield 'short', 'empty', source, [b''] * 2048
     yield 'short', 'truncated', source, [packet(i, 1)[:-1] for i in range(2048)]
-    yield 'small', '9B', source, [packet(i, 1) for i in range(2048)]
+    for count in (0, 1, 2):
+        yield 'small', f'{5+4*count}B', source, [packet(i, count) for i in range(2048)]
+    yield 'small', 'one-pair', ORDERED, [bytes([1, i % 256]) for i in range(2048)]
     rows = [packet(i, 64) for i in range(512)]
     yield 'large', '261B', source, rows
     yield 'large', 'checksum-error', source, [r[:-1] + bytes([r[-1] ^ 1]) for r in rows]
@@ -110,6 +112,12 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                     actual = bytes(out), progress.fuel_used
                     if expected is None:
                         require(all(not event.error for event in out), 'unexpected VM error')
+                        if name in ('5B', '9B', '13B', '261B'):
+                            require(all(event.value == row[3]*2*(i % 80+1) for i, (event, row)
+                                        in enumerate(zip(out, rows, strict=True))), 'incorrect packet total')
+                        if name == 'one-pair':
+                            require(all(event.value == i % 256 for i, event in enumerate(out)),
+                                    'incorrect single pair')
                         if name.startswith('bad-id-'):
                             require(all(event.value == -4 for event in out), 'expected key rejection')
                         if name in ('ordered', 'weighted'):

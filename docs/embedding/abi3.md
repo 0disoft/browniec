@@ -1,4 +1,4 @@
-# Brownie C 1.46.0 on Linux AMD64
+# Brownie C 1.47.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2558,3 +2558,73 @@ delta stayed at 832 bytes. Cross-version checks compared 89,976 byte
 events, including padded strides, malformed records and partial Fuel.
 The compact and deadline fixtures also check the saved VM against
 the prepared path at Fuel boundaries and interior stop points.
+
+## First record dispatch in 1.47
+
+In 1.46, a straight-line block could include both the loop setup and
+the first comparison. Its fallthrough bypassed the prepared header,
+so a one-record input reached that header only after the work was done.
+
+For the three record shapes recognized by `lower_record`, preparation
+now ends an ordinary setup block at the loop header. Every affected
+suffix retains its own length and Fuel debit. A view marker followed
+only by fused literal stores can initialize the frame in the same
+dispatch as the header (internal tag 71). A poll inside setup charges
+only its completed prefix on interruption. A short setup budget
+falls back to the original instructions.
+The header checks the bound before entering `run_records`, including
+when the input declares zero records. A short budget after a completed
+record leaves the next header to the normal partial-debit path.
+
+This changes the internal execution plan only. ABI 3, program digests,
+the Fuel schedule and the three deadline policies are unchanged.
+
+### Ubuntu results for 1.47.0
+
+On Linux AMD64 (Intel Core i5-12450H), build with Fairy C 1.29.2 and
+`python3 -B tools/build-abi3.py --optimized`. The packaged library
+SHA-256 is `b73c2b29f2824f62b7848d59455aad33f98b1f1ab601f1e4657f77ae4974b9d6`.
+
+Run `python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2 --baseline-policy 16 --candidate-policy 16 --cycles 20`
+with the 1.46 and 1.47 SDK directories. Repeat with both intervals
+set to 64 and then 256. Each cell shows median paired throughput
+change for ABBA and BAAB after two warmups per order, on one worker.
+The 5-, 9- and 13-byte packets contain zero, one and two records.
+The one-pair rule evaluates an ordered key and value without a packet
+header or checksum. The benchmark checks results and Fuel outside
+the timed calls.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| Empty input | −0.2% / +0.8% | +0.1% / −0.7% | +0.1% / +0.2% |
+| Truncated packet | −0.9% / −1.2% | +0.7% / −0.4% | −1.1% / −0.2% |
+| Valid 5 bytes | −0.4% / −1.3% | −1.2% / −0.4% | +1.8% / +1.2% |
+| Valid 9 bytes | +3.0% / +2.8% | +4.3% / +4.0% | +6.7% / +5.4% |
+| Valid 13 bytes | +7.2% / +4.0% | +8.0% / +7.2% | +10.9% / +11.0% |
+| One ordered pair | +13.4% / +13.1% | +20.0% / +20.4% | +20.8% / +20.4% |
+| Valid 261 bytes | +0.1% / +1.0% | +1.0% / +1.1% | +7.0% / +7.7% |
+| Bad checksum, 261 bytes | +0.4% / +0.4% | 0.0% / −0.2% | 0.0% / −1.4% |
+| Byte sum, input length | +2.5% / −0.2% | −0.8% / −1.0% | −0.5% / +0.9% |
+| Byte sum, register bound | −0.1% / −2.0% | −0.5% / −0.1% | −1.4% / +0.7% |
+| Ordered IDs | +1.8% / −0.2% | +3.1% / +3.2% | +5.1% / +4.8% |
+| Weighted sum | +1.1% / +0.8% | +2.6% / +3.0% | +9.7% / +10.4% |
+| Bad ID, first | −0.7% / −0.8% | −1.0% / −0.5% | +0.7% / +1.1% |
+| Bad ID, middle | +0.3% / −0.1% | +1.6% / +1.3% | +6.8% / +6.3% |
+| Bad ID, last | +0.3% / +0.3% | +1.2% / +1.2% | +6.5% / +6.4% |
+| Arithmetic | −0.6% / −0.3% | −1.0% / −0.3% | −1.3% / −1.2% |
+| Constant | +0.1% / +0.3% | 0.0% / −0.3% | +0.2% / +0.4% |
+
+On 9-byte packets the dispatch probe counted 32 ordinary dispatches
+instead of 39. Prepared iterations rose from 0 to 1, from 1 to 2 on
+13-byte packets and from 63 to 64 on 261-byte packets. The 5-byte
+packet bypassed the record body entirely. It showed no consistent
+gain across policies. Changes near zero, including Strict on large
+packets, should be treated as noise. Timings are host-specific and
+other processes were active during the measurements.
+
+VM poll counts matched for all nine probe inputs under all three
+policies. Library text grew by 1,344 bytes. The compact entry stack
+delta remained 832 bytes. Cross-version checks compared 89,976 byte
+events and 504 scalar cases. The compact and deadline tests cover
+setup faults, a zero bound, short records, partial Fuel and a stop
+five instructions into the nine-instruction initializer.

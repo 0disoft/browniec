@@ -475,6 +475,34 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,prices,sizeof prices,&e) && !e.error && e.value==90*259);
     assert(!api->release(plan));
+    // Eleven caller PCs leave five credits inside the nine-PC setup.
+    // Interrupt before the third literal and compare the paid prefix.
+    const char setup[]="module main;fn i32 sum(ref u8[] x){"
+        "var usize pos=1;var u8 prev=0;var i32 s=7;"
+        "for(var usize i=0;i<1;i=i+1){let u8 k=x[pos];if(k<=prev){return -4;}"
+        "let i32 q=x[pos+1] as i32;if(q==0){return -5;}"
+        "let i32 w=(x[pos+2] as i32)+256*(x[pos+3] as i32);"
+        "s=s+q*w;prev=k;pos=pos+4;}return s;}"
+        "pub fn i32 evaluate(ref u8[] x){let i32 v=(x[0] as i32)+1+1+1;return sum(ref x)+v;}";
+    assert(!typed->compile_bytes((const uint8_t *)setup,strlen(setup),sizeof prices,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    bc3_event interrupted[2];
+    for(unsigned ref=0;ref<2;ref++){
+        bc3_progress report;
+        budget.flags=ref?BC3_REFERENCE:0;
+        reads=0;
+        expire_at=5;
+        assert(!table.previous.bulk_bytes(ctx,plan,prices,sizeof prices,price_ends,1,
+                                          &budget,&interrupted[ref],1,&report));
+        assert(report.completed==1 && report.fast==!ref && interrupted[ref].error==30);
+    }
+    assert(!memcmp(interrupted,interrupted+1,sizeof *interrupted));
+    budget.flags=0;
+    expire_at=0;
+    assert(!typed->eval_bytes(ctx,plan,prices,sizeof prices,&e) && !e.error && e.value==540);
+    assert(!api->release(plan));
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

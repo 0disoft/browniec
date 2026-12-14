@@ -9,10 +9,11 @@ import tempfile
 
 from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
 
-CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant', 'valid_261')
+CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant', 'valid_261', 'valid_5', 'valid_13')
 # Fail on source drift. Never link instrumentation into the timed SDK.
 HOOKS = {
-    'record_entries': 'if(span>=68 && span<=70){',
+    'record_setups': 'let usize header=pc+setup;',
+    'record_entries': 'if(span>=68 && start<limit){',
     'records_completed': 'pos+=step;',
     'byte_sum_polls': 'while(cursor<stop){',
     'byte_sum_pairs': 'if(credit>=steps && cursor<stop){',
@@ -74,25 +75,26 @@ int main(void){{
                        .output_bytes=sizeof *batch,.workers=1,.chunk_rows=1}};
     for(int scenario=0;scenario<{len(CASES)};scenario++){{
         prepare(1,scenario);
-        if(scenario==6){{
-            payload[3]=64;
-            for(unsigned i=0;i<64;i++){{
+        if(scenario>=6){{
+            unsigned records=scenario==6?64:scenario==7?0:2;
+            payload[3]=records;
+            for(unsigned i=0;i<records;i++){{
                 payload[4+4*i]=i+1;
                 payload[5+4*i]=2;
                 payload[6+4*i]=1;
                 payload[7+4*i]=0;
             }}
-            unsigned sum=0;
-            for(unsigned i=0;i<260;i++)sum+=payload[i];
-            payload[260]=sum%251;
-            offsets[1]=261;
+            unsigned sum=0,end=4+4*records;
+            for(unsigned i=0;i<end;i++)sum+=payload[i];
+            payload[end]=sum%251;
+            offsets[1]=end+1;
         }}
         CHECK(!typed->eval_bytes(ctx,plan,payload,offsets[1],single));
-        if(scenario==6)CHECK(!single->error && single->value==128);
+        if(scenario>=6)CHECK(!single->error && single->value==2*payload[3]);
         memset(counts,0,sizeof counts);
-        if(scenario==6){{
+        if(scenario>=6){{
             bc3_progress r;
-            CHECK(!sdk.bulk_bytes(ctx,plan,payload,261,offsets,1,&limits,batch,1,&r));
+            CHECK(!sdk.bulk_bytes(ctx,plan,payload,offsets[1],offsets,1,&limits,batch,1,&r));
         }}else run(1,scenario,1,1);
         CHECK(!memcmp(single,batch,sizeof *single));
         printf("counts");

@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-14): [Ordered record loops in 1.46](docs/embedding/abi3.md#ordered-record-loops-in-146)
-  for pure integer and byte rules on Ubuntu (1.46.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-14): [First record dispatch in 1.47](docs/embedding/abi3.md#first-record-dispatch-in-147)
+  for pure integer and byte rules on Ubuntu (1.47.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.29.2 lock workflow.

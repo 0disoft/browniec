@@ -368,6 +368,32 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
     if(steps>=64 || debit>=65536){return;}
     plan.blocks[key+1]|=(steps<<48)|(debit<<32);
     plan.blocks[h]=header+((kind-(header>>56))<<56);
+
+    // End the ordinary setup block before the header. Otherwise the
+    // first iteration enters through the generic comparison and only
+    // a backedge reaches the prepared loop. Trim every suffix together
+    // so split polls, faults and partial debits keep their original PCs.
+    var usize prefix=h;
+    while(prefix>0 && length(plan.blocks[prefix-1])>h-prefix+1){
+        if(plan.blocks[prefix-1]>>32!=0){return;}
+        prefix-=1;
+    }
+    let usize setup=prefix;
+    while(prefix<h){
+        let usize debit=cost(plan.blocks[prefix])-cost(header);
+        plan.blocks[prefix]=(debit<<5)|(h-prefix);
+        prefix+=1;
+    }
+    // A view marker followed only by literal/store pairs can initialize
+    // the frame and enter the header in the same field dispatch.
+    if(setup==h || p.code[setup*8]!=77 || (h-setup)%2!=1){return;}
+    var usize init=setup+1;
+    while(init<h){
+        let Instruction literal=plan.code[init];
+        if(literal.op!=1 || literal.tag==0 || literal.tag>128){return;}
+        init+=2;
+    }
+    plan.blocks[setup]|=71<<56;
 }
 
 // Lower validated matches only after use counting and slot forwarding.
@@ -1002,7 +1028,7 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
 // On a miss only completed records are committed. The current header
 // remains available for ordinary error ordering and partial debits.
 fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
-    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize h,usize available){
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize h,usize available,i64 start,i64 limit){
     let usize header=plan.blocks[h];
     let usize kind=header>>56;
     let usize n=length(header);
@@ -1014,11 +1040,8 @@ fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref m
     let usize cursor=base+(plan.code[key].a as usize);
     let usize previous=base+(p.code[(key+2)*8+2] as usize);
     let usize acc=base+((plan.blocks[tail]>>40)&255);
-    let usize rhs=(header>>40)&255;
-    let i64 limit=if(n==3){registers[base+rhs]}else{p.constants[rhs]};
-    let i64 start=registers[index];
     let i64 offset=registers[cursor];
-    if(start<0 || start>=limit || limit>2147483647 || offset<0 || offset>2147483647){return .ok(available);}
+    if(limit>2147483647 || offset<0 || offset>2147483647){return .ok(available);}
     let usize step_pc=if(kind==68){end-4}else{end-8};
     let i64 stride=p.constants[plan.code[step_pc].a as usize];
     if(stride<=0 || stride>2147483647){return .ok(available);}
@@ -1114,6 +1137,30 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
             }
             credit=16;
         }
+        if(span==71){
+            let usize setup=length(run);
+            if(*remaining<cost(run)){break;}
+            // No store can trap. A stop inside setup pays only the
+            // marker and literal/store PCs preceding that poll.
+            if(credit<setup){
+                if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                    *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
+                    return .err(errors::absent(errors::deadline_kind(),0));
+                }
+                credit+=16;
+            }
+            let usize header=pc+setup;
+            pc+=1;
+            while(pc<header){
+                let Instruction literal=plan.code[pc];
+                registers[base+(literal.tag as usize)-1]=p.constants[literal.a as usize];
+                pc+=2;
+            }
+            *remaining-=cost(run);
+            credit-=setup;
+            run=plan.blocks[pc];
+            span=run>>56;
+        }
         if(span>=128){
             let usize steps=length(run);
             let usize inc=pc+steps-5;
@@ -1171,20 +1218,22 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                 }else{break;}
             }else{break;}
         }
-        if(span>=68 && span<=70){
-            credit=run_records(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
-            span=if(length(run)==3){64}else{65};
-        }
         if(span>=64){
             let usize steps=length(run);
-            let i64 start=registers[base+((run>>32)&255)];
+            let usize index=base+((run>>32)&255);
+            var i64 start=registers[index];
             if(*remaining>=cost(run) && start>=0 && start<=2147483647){
                 let usize rhs=(run>>40)&255;
                 var i64 limit=0;
-                if(span==64){limit=registers[base+rhs];}
-                else if(span==65){limit=p.constants[rhs];}
+                if(span==64 || (span>=68 && steps==3)){limit=registers[base+rhs];}
+                else if(span==65 || span>=68){limit=p.constants[rhs];}
                 else{limit=cells::pack(input.len,0)?;}
                 if(limit>=0){
+                    if(span>=68 && start<limit){
+                        credit=run_records(plan,p,registers,input,remaining,poll_token,base,pc,credit,start,limit)?;
+                        start=registers[index];
+                        if(*remaining<cost(run)){break;}
+                    }
                     if(credit<steps){
                         if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                             *remaining-=cost(run)-cost(plan.blocks[pc+credit]);

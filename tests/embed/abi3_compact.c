@@ -86,6 +86,35 @@ static void check_byte_sums(void){
     }
 }
 
+static void check_first_record(void){
+    // A fault in setup must not pay for the following loop header.
+    const char *src="module main;pub fn i32 evaluate(ref u8[] x){"
+        "let usize n=x[0] as usize;var usize pos=1;var u8 prev=0;var i32 s=7;"
+        "for(var usize i=0;i<n;i=i+1){let u8 k=x[pos];"
+        "if(k<=prev){return s+(prev as i32);}"
+        "let i32 q=x[pos+1] as i32;if(q==0){return -5;}"
+        "let i32 w=(x[pos+2] as i32)+256*(x[pos+3] as i32);"
+        "s=s+q*w;prev=k;pos=pos+4;}return s;}";
+    bc3_program p=compile(src,BC3_BYTE_COMPACT);
+    uint8_t data[]={0,1,3,2,1};
+    assert(compare_data(p,BC3_FUEL_MAX,data,0,1).error==14);
+    bc3_event empty=compare_data(p,BC3_FUEL_MAX,data,1,1);
+    assert(!empty.error && empty.value==7);
+    data[0]=1;
+    for(unsigned n=1;n<sizeof data;n++){
+        assert(compare_data(p,BC3_FUEL_MAX,data,n,1).error==14);
+    }
+    bc3_event ok=compare_data(p,BC3_FUEL_MAX,data,sizeof data,1);
+    assert(!ok.error && ok.value==781);
+    for(unsigned cut=0;cut<900;cut++){
+        assert(compare_data(p,ok.fuel_used-198786-cut,data,sizeof data,1).error==8);
+    }
+    data[1]=0;
+    bc3_event bad=compare_data(p,BC3_FUEL_MAX,data,2,1);
+    assert(!bad.error && bad.value==7);
+    assert(!api->release(p.id));
+}
+
 static void check_priced_records(void){
     // Padded records, displaced fields and a constant count. Each early
     // return reads state that must reflect only the successful prefix.
@@ -163,6 +192,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_returns();
+    check_first_record();
     check_priced_records();
     check_byte_sums();
     uint32_t path=77;
