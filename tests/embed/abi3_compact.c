@@ -85,6 +85,29 @@ static void check_byte_sums(void){
         }
         assert(!api->release(p.id));
     }
+
+    // Nonzero start, constant bound and a truncated first or last read.
+    bc3_program p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=7;"
+        "for(var usize i=1;i<4;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    uint8_t row[]={255,2,4,8};
+    for(unsigned n=0;n<4;n++)assert(compare_data(p,BC3_FUEL_MAX,row,n,1).error==14);
+    bc3_event ok=compare_data(p,BC3_FUEL_MAX,row,4,1);
+    assert(!ok.error && ok.value==21);
+    for(unsigned cut=1;cut<=640;cut++){
+        assert(compare_data(p,ok.fuel_used-198786-cut,row,4,1).error==8);
+    }
+    assert(!api->release(p.id));
+
+    // The first addition can overflow even when later reads would fail.
+    p=compile("module main;pub fn i32 evaluate(ref u8[] x){var i32 s=2147483646;"
+        "for(var usize i=1;i<3;i=i+1){s=s+(x[i] as i32);}return s;}",BC3_BYTE_COMPACT);
+    assert(compare_data(p,BC3_FUEL_MAX,row,2,1).error==6);
+    assert(compare_data(p,BC3_FUEL_MAX,row,3,1).error==6);
+    row[1]=1;
+    row[2]=0;
+    ok=compare_data(p,BC3_FUEL_MAX,row,3,1);
+    assert(!ok.error && ok.value==2147483647);
+    assert(!api->release(p.id));
 }
 
 static void check_empty_call(void){

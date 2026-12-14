@@ -12,9 +12,11 @@ from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
 CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant', 'valid_261', 'valid_5', 'valid_13')
 # Fail on source drift. Never link instrumentation into the timed SDK.
 HOOKS = {
-    'record_setups': 'let usize header=pc+setup;',
+    'loop_setups': 'let usize header=pc+setup;',
     'record_entries': 'if(span>=68 && start<limit){',
     'records_completed': 'pos+=step;',
+    'byte_sum_entries': 'if(span==72){',
+    'byte_sum_exits': '*remaining-=cost(header);',
     'byte_sum_polls': 'while(cursor<stop){',
     'byte_sum_pairs': 'if(credit>=steps && cursor<stop){',
     'constant_leaves': 'if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){',
@@ -27,7 +29,7 @@ HOOKS = {
     'direct_headers': 'if(span<64 || span>=128){continue;}',
     'guard_exits': 'if(*remaining>=total){',
     'empty_record_calls': 'let usize steps=setup+5;',
-    'record_initializers': 'while(pc<header){',
+    'loop_initializers': 'while(pc<header){',
     'guard_entries': 'if(run>>55==1){',
     'guard_attempts': 'if(run>>55!=1){break;}',
     'shortfalls': 'let usize full=cost(plan.blocks[pc]);',

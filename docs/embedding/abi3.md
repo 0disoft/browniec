@@ -1,4 +1,4 @@
-# Brownie C 1.50.0 on Linux AMD64
+# Brownie C 1.51.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2920,3 +2920,103 @@ identical VM clock reads and revocation checks. Library text grew by
 Checks included 113,008 cross-version event comparisons, partial Fuel
 and interruption tests, 100,000 ordered rows, Rust tests and relocated
 SDK checks. Windows and the full repository suite were not run.
+
+## Byte sum entry in 1.51
+
+The compact byte VM now enters a recognized byte sum at the first
+loop test. Previously the first byte went through the ordinary VM
+before the backedge could start the reduction. The planner reuses
+the record loop's setup split and literal initialization. It marks
+the sum header in the existing block descriptor, preserving every
+original instruction as a possible restart point.
+
+The handler accepts a register, input length or literal bound. It
+checks the funded range and the worst-case i32 sum before reading.
+A partial budget can cover a prefix of whole iterations. The VM
+resumes at the original test for the rest. Unproven ranges and sums
+use ordinary checked execution so an earlier overflow still takes
+precedence over a later invalid read. A funded final comparison
+charges its original debit and transfers directly to the loop exit.
+The native deadline fixture checks all four poll positions inside
+the final input-length test against the reference VM.
+
+The diagnostic probe reports shared setup activity as `loop_setups`
+and `loop_initializers` in place of `record_setups` and
+`record_initializers`. It also counts `byte_sum_entries` and
+`byte_sum_exits`. The SDK ABI and execution policies are unchanged.
+
+### Ubuntu results for 1.51.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`4696a2e40ccd773c4abdd8fe504f01d0ca2863e4cc8fc5c5fd6df7fc3d46a7d0`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.51
+with 1.50 on CPU 2 of an Intel Core i5-12450H. Each percentage is the
+median of four throughput changes from ABBA and BAAB measurements in
+both library load orders, with 20 cycles per order.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +0.6% | +0.6% | +0.2% |
+| truncated | +0.9% | +0.2% | +0.5% |
+| magic-0 | +0.8% | +0.3% | +0.2% |
+| magic-1 | −0.4% | −0.2% | −0.6% |
+| version | −0.2% | +0.1% | +0.3% |
+| count | +0.3% | −0.1% | −0.2% |
+| 5B | +11.8% | +21.0% | +25.0% |
+| 9B | +5.7% | +11.9% | +18.1% |
+| 13B | +6.6% | +10.2% | +15.2% |
+| fixed-9B | +5.4% | +12.7% | +18.6% |
+| mixed | +8.7% | +11.9% | +19.8% |
+| zero-call | 0.0% | −0.7% | −0.6% |
+| mixed-call | −1.6% | −1.4% | −0.6% |
+| one-pair | −0.9% | −1.8% | −2.0% |
+| 261B | +0.2% | −0.1% | −1.0% |
+| checksum-error | +0.3% | −0.4% | −0.1% |
+| sum-length | +0.3% | +0.3% | −0.8% |
+| sum-register | +0.9% | −0.6% | −2.4% |
+| sum-3B | +17.3% | +34.3% | +28.4% |
+| sum-4B | +19.0% | +33.0% | +32.0% |
+| sum-5B | +14.1% | +28.0% | +28.0% |
+| sum-6B | +15.3% | +29.2% | +27.6% |
+| sum-7B | +14.0% | +28.6% | +27.2% |
+| sum-8B | +12.6% | +27.1% | +26.3% |
+| sum-9B | +13.2% | +23.3% | +25.6% |
+| sum-10B | +12.8% | +23.1% | +24.5% |
+| sum-11B | +10.2% | +22.5% | +23.1% |
+| sum-12B | +10.1% | +26.7% | +26.1% |
+| sum-13B | +11.2% | +20.2% | +23.5% |
+| sum-14B | +8.9% | +22.7% | +23.3% |
+| sum-15B | +9.8% | +19.1% | +22.1% |
+| sum-16B | +8.6% | +18.8% | +21.3% |
+| ordered | −0.1% | +0.2% | +0.2% |
+| weighted | +0.5% | −0.2% | +4.3% |
+| bad-id-0 | +0.1% | −1.5% | +0.8% |
+| bad-id-31 | −0.3% | −0.7% | −1.4% |
+| bad-id-63 | +0.7% | −0.4% | −1.6% |
+| arithmetic | −0.3% | −0.3% | −1.7% |
+| constant | −0.3% | +0.3% | +0.4% |
+
+The isolated 4–8 byte sums and the 5- and 9-byte packets reached
+their Strict throughput targets. The 261-byte packet missed the
+1–4% target. Shared host load varied during measurement. Use the
+paired changes as local observations, especially for small differences.
+
+The separate probe saw ordinary dispatches drop from 31 to 14 for
+5 bytes, 32 to 16 for 9 bytes and 33 to 16 for 261 bytes. The large
+packet still runs 227 polls in the byte sum alone. All nine cases
+preserved VM clock reads and revocation checks. Library text grew by
+1,728 bytes. The compact entry stack delta went from 848 to 832 bytes.
+
+In one load order the 2% regression threshold was crossed for Balanced
+bad-id-0 and Throughput one-pair, sum-register and arithmetic. The
+opposite order did not flag these cases in the 20-cycle run.
+A focused 50-cycle repeat on CPU 2 gave medians of −1.25%, −1.40%,
+−1.71% and −0.44%, respectively. Throughput sum-register still lost
+2.86–3.50% in one load order and 0.18–0.57% in the other. Strict
+4- and 8-byte sums gained 18.6% and 12.5%, 5- and 9-byte packets
+gained 10.9% and 6.6%, and the 261-byte packet changed by −0.02%.
+
+Checks included 113,008 cross-version event comparisons, native Fuel
+and deadline tests, 100,000 ordered rows, Rust tests and relocated SDK
+checks. Windows and the full repository suite were not run.

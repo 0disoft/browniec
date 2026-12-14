@@ -304,6 +304,37 @@ fn void lower_fields(ref ir::Program p,ref mut Plan plan,ref usize[] uses,ref bo
     }
 }
 
+fn usize lower_setup(ref ir::Program p,ref mut Plan plan,usize h){
+    let usize header=plan.blocks[h];
+    // End the ordinary setup block before the header. Otherwise the
+    // first iteration enters through the generic comparison and only
+    // a backedge reaches the prepared loop. Trim every suffix together
+    // so split polls, faults and partial debits keep their original PCs.
+    var usize prefix=h;
+    while(prefix>0 && length(plan.blocks[prefix-1])>h-prefix+1){
+        if(plan.blocks[prefix-1]>>32!=0){return h;}
+        prefix-=1;
+    }
+    let usize setup=prefix;
+    while(prefix<h){
+        let usize debit=cost(plan.blocks[prefix])-cost(header);
+        plan.blocks[prefix]=(debit<<5)|(h-prefix);
+        prefix+=1;
+    }
+    // A view marker followed only by literal/store pairs can initialize
+    // the frame and enter the header in the same field dispatch.
+    if(setup==h || p.code[setup*8]!=77 || (h-setup)%2!=1){return h;}
+    var usize init=setup+1;
+    while(init<h){
+        let Instruction literal=plan.code[init];
+        if(literal.op!=1 || literal.tag==0 || literal.tag>128){return h;}
+        init+=2;
+    }
+    plan.blocks[setup]|=71<<56;
+
+    return setup;
+}
+
 // Match the successful path of a complete ordered record loop. A failed
 // guard resumes the original header, so its failure arm stays arbitrary.
 // Tags 68..70 describe a byte sum, a scaled byte or a byte times LE16.
@@ -369,31 +400,8 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
     plan.blocks[key+1]|=(steps<<48)|(debit<<32);
     plan.blocks[h]=header+((kind-(header>>56))<<56);
 
-    // End the ordinary setup block before the header. Otherwise the
-    // first iteration enters through the generic comparison and only
-    // a backedge reaches the prepared loop. Trim every suffix together
-    // so split polls, faults and partial debits keep their original PCs.
-    var usize prefix=h;
-    while(prefix>0 && length(plan.blocks[prefix-1])>h-prefix+1){
-        if(plan.blocks[prefix-1]>>32!=0){return;}
-        prefix-=1;
-    }
-    let usize setup=prefix;
-    while(prefix<h){
-        let usize debit=cost(plan.blocks[prefix])-cost(header);
-        plan.blocks[prefix]=(debit<<5)|(h-prefix);
-        prefix+=1;
-    }
-    // A view marker followed only by literal/store pairs can initialize
-    // the frame and enter the header in the same field dispatch.
-    if(setup==h || p.code[setup*8]!=77 || (h-setup)%2!=1){return;}
-    var usize init=setup+1;
-    while(init<h){
-        let Instruction literal=plan.code[init];
-        if(literal.op!=1 || literal.tag==0 || literal.tag>128){return;}
-        init+=2;
-    }
-    plan.blocks[setup]|=71<<56;
+    let usize setup=lower_setup(p,plan,h);
+    if(setup==h){return;}
 
     // A zero-bound loop falls straight through to a slot load, view
     // close and return. Only the returned slot's last literal is live.
@@ -404,7 +412,7 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
     let usize result=p.code[end*8+2] as usize;
     var usize seed=256;
     var bool zero=false;
-    init=setup+1;
+    var usize init=setup+1;
     while(init<h){
         let Instruction literal=plan.code[init];
         let usize slot=(literal.tag as usize)-1;
@@ -693,6 +701,10 @@ fn void shorten(ref ir::Program p,ref mut Plan plan){
     while(pc<p.count){
         lower_guard(p,plan,pc,ref uses);
         lower_record(p,plan,pc,ref uses);
+        if(p.code[pc*8]==17 && plan.code[pc].dst==129){
+            plan.blocks[pc]|=72<<56;
+            lower_setup(p,plan,pc);
+        }
         pc+=1;
     }
 }
@@ -850,36 +862,41 @@ fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining
     return error;
 }
 
-fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+struct ResumePoint { usize pc; usize credit; }
+
+fn Result<i64,errors::Error> reduction_limit(ref Plan plan,ref ir::Program p,ref i64[] registers,
+    ref u8[] input,usize base,usize pc,usize body){
+    if(body==pc+3){return .ok(registers[base+(plan.code[body-2].b as usize)]);}
+    if(plan.code[pc+1].op==72){return cells::pack(input.len,0);}
+    return .ok(p.constants[plan.code[pc+1].a as usize]);
+}
+
+fn Result<ResumePoint,errors::Error> run_sum(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize pc,usize available){
     var usize credit=available;
-    let u8 kind=plan.code[pc].dst;
+    let ResumePoint retry=ResumePoint{.pc=pc,.credit=available};
     let usize body=pc+length(plan.blocks[pc]);
-    let usize steps=plan.blocks[pc]>>48;
+    let usize steps=(plan.blocks[pc]>>48)&255;
     let usize iteration=(plan.blocks[pc]>>32)&65535;
     let usize counter=base+(plan.code[pc].a as usize);
     let usize acc=base+(plan.code[body].a as usize);
-    var i64 limit=0;
-    if(body==pc+3){limit=registers[base+(plan.code[body-2].b as usize)];}
-    else if(plan.code[pc+1].op==72){limit=cells::pack(input.len,0)?;}
-    else{limit=p.constants[plan.code[pc+1].a as usize];}
+    let i64 limit=reduction_limit(plan,p,registers,input,base,pc,body)?;
     let i64 start=registers[counter];
-    if(start<0 || start>=limit || *remaining<iteration){return .ok(credit);}
-
-    // Bound the range by complete, funded iterations. Keep the partial
-    // iteration at the original header for instruction-level fault order.
-    let usize span=cells::unpack(limit-start,0)?;
-    // The prepared debit fits 16 bits. Avoid division on fully funded
-    // ordinary ranges and never multiply an unbounded guest limit.
-    let usize count=if(span<=2147483647 && span*iteration<=*remaining){span}else{*remaining/iteration};
-    let i64 end=start+cells::pack(count,0)?;
-    var i64 value=registers[acc];
-    if(kind==129){
-        // Unsigned indices are monotone. Prove the entire byte interval
-        // and worst-case sum once, without reading ahead of a poll.
-        let usize stop=cells::unpack(end,0)?;
-        if(stop>input.len || end-start>(2147483647-value)/255){return .ok(credit);}
+    if(start<0 || limit<0){return .ok(retry);}
+    if(start<limit){
+        if(*remaining<iteration){return .ok(retry);}
+        // Limit the proof to complete, funded iterations. A partial
+        // iteration must re-enter at the original header for fault order.
         var usize cursor=cells::unpack(start,0)?;
+        var usize stop=cells::unpack(limit,0)?;
+        if(stop>input.len || (stop-cursor)*iteration>*remaining){
+            let usize funded=*remaining/iteration;
+            if(cursor>=input.len || funded>input.len-cursor){return .ok(retry);}
+            stop=cursor+funded;
+        }
+        let usize count=stop-cursor;
+        var i64 value=registers[acc];
+        if(cells::pack(count,0)?>(2147483647-value)/255){return .ok(retry);}
         // A 16-PC poll covers one or two complete byte iterations
         // after the carry. Peel a funded first byte, then run once per
         // poll. No read may cross the next original polling boundary.
@@ -907,9 +924,46 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         }
         *remaining-=count*iteration;
         registers[acc]=value;
-        registers[counter]=end;
-        return .ok(credit);
-    }else if(kind==130){
+        registers[counter]=cells::pack(stop,0)?;
+        if(registers[counter]!=limit){return .ok(ResumePoint{.pc=pc,.credit=credit});}
+    }
+    // The terminating comparison is false. Its prefix still counts
+    // when the next poll falls between the load and branch.
+    let usize header=plan.blocks[pc];
+    if(*remaining<cost(header)){return .ok(ResumePoint{.pc=pc,.credit=credit});}
+    if(credit<length(header)){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            *remaining-=cost(header)-cost(plan.blocks[pc+credit]);
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        credit+=16;
+    };
+    *remaining-=cost(header);
+    return .ok(ResumePoint{.pc=pc+steps,.credit=credit-length(header)});
+}
+
+fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize pc,usize available){
+    var usize credit=available;
+    let u8 kind=plan.code[pc].dst;
+    let usize body=pc+length(plan.blocks[pc]);
+    let usize steps=plan.blocks[pc]>>48;
+    let usize iteration=(plan.blocks[pc]>>32)&65535;
+    let usize counter=base+(plan.code[pc].a as usize);
+    let usize acc=base+(plan.code[body].a as usize);
+    let i64 limit=reduction_limit(plan,p,registers,input,base,pc,body)?;
+    let i64 start=registers[counter];
+    if(start<0 || start>=limit || *remaining<iteration){return .ok(credit);}
+
+    // Bound the range by complete, funded iterations. Keep the partial
+    // iteration at the original header for instruction-level fault order.
+    let usize span=cells::unpack(limit-start,0)?;
+    // The prepared debit fits 16 bits. Avoid division on fully funded
+    // ordinary ranges and never multiply an unbounded guest limit.
+    let usize count=if(span<=2147483647 && span*iteration<=*remaining){span}else{*remaining/iteration};
+    let i64 end=start+cells::pack(count,0)?;
+    var i64 value=registers[acc];
+    if(kind==130){
         // The nonnegative series is monotone and its doubled sum fits
         // i64 for i32 endpoints. Polling still follows the source loop.
         let i64 result=value+(end-start)*(start+end-1)/2;
@@ -962,8 +1016,6 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
     registers[counter]=index;
     return .ok(credit);
 }
-
-struct ResumePoint { usize pc; usize credit; }
 
 // Follow the original short-circuit successors. Each block checks its
 // own budget and range before reading, including after a taken branch.
@@ -1213,6 +1265,9 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
             credit-=setup;
             run=plan.blocks[pc];
             span=run>>56;
+        }
+        if(span==72){
+            return run_sum(plan,p,registers,input,remaining,poll_token,base,pc,credit);
         }
         if(span>=128){
             let usize steps=length(run);
@@ -1629,7 +1684,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                 if(inst.tag!=0 && pc+1<stop){
                     if(op==18){
                         pc=b;
-                        if(plan.code[pc].dst>128){
+                        if(plan.code[pc].dst>129){
                             credit=reduce(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
                         }
                         break;

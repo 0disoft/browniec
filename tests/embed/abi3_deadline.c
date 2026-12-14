@@ -362,6 +362,24 @@ static void byte_poll_interval(void){
         assert(e.error==30 && !e.value && reads==stop);
         assert(e.fuel_used==charged[stop-2]);
     }
+    // Five setup PCs plus 15 per byte place the last poll at each
+    // of the four PCs of the terminating test for lengths 5 through 8.
+    for(unsigned n=5;n<=8;n++){
+        const uint32_t ends[]={0,n};
+        bc3_event expected,actual;
+        bc3_progress report;
+        budget.total_fuel=BC3_FUEL_MAX;
+        budget.flags=BC3_REFERENCE;
+        reads=0;
+        expire_at=4+n;
+        assert(!table.previous.bulk_bytes(ctx,plan,data,n,ends,1,&budget,&expected,1,&report));
+        assert(expected.error==30 && report.completed==1 && !report.fast);
+        budget.flags=0;
+        reads=0;
+        assert(!table.previous.bulk_bytes(ctx,plan,data,n,ends,1,&budget,&actual,1,&report));
+        assert(report.completed==1 && report.fast && reads==expire_at+1);
+        assert(!memcmp(&actual,&expected,sizeof actual));
+    }
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
     assert(!api->release(plan));
