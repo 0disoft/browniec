@@ -1,4 +1,5 @@
 #include "brownie_v3.h"
+#include "abi3_record_call.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -84,6 +85,42 @@ static void check_byte_sums(void){
         }
         assert(!api->release(p.id));
     }
+}
+
+static void check_empty_call(void){
+    bc3_program p=compile(BC3_RECORD_HELPER
+        "pub fn i32 evaluate(ref u8[] x){return accumulate(ref x,x[0] as usize)+3;}",
+        BC3_BYTE_COMPACT);
+    uint8_t row[]={0,1,3,2,1};
+    bc3_event empty=compare_data(p,BC3_FUEL_MAX,row,1,1);
+    assert(!empty.error && empty.value==10);
+    assert(compare_data(p,empty.fuel_used,row,1,1).value==10);
+    // Cover partial setup, header, callee return and caller return.
+    for(unsigned cut=1;cut<=900;cut++){
+        assert(compare_data(p,empty.fuel_used-cut,row,1,1).error==8);
+        assert(compare_data(p,empty.fuel_used-198786-cut,row,1,1).error==8);
+        assert(compare_data(p,empty.fuel_used-397572-cut,row,1,1).error==8);
+    }
+    assert(compare_data(p,BC3_FUEL_MAX,row,0,1).error==14);
+    row[0]=1;
+    assert(compare_data(p,BC3_FUEL_MAX,row,1,1).error==14);
+    bc3_event full=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
+    assert(!full.error && full.value==784);
+    row[0]=0;
+    assert(compare_data(p,BC3_FUEL_MAX,row,1,1).value==10);
+    assert(!api->release(p.id));
+
+    // Each call must use its own argument slot, even for the same helper.
+    p=compile(BC3_RECORD_HELPER
+        "pub fn i32 evaluate(ref u8[] x){return accumulate(ref x,x[0] as usize)"
+        "+accumulate(ref x,x[1] as usize);}",BC3_BYTE_COMPACT);
+    bc3_event mixed=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
+    assert(!mixed.error && mixed.value==788);
+    row[0]=1;
+    row[1]=0;
+    mixed=compare_data(p,BC3_FUEL_MAX,row,sizeof row,1);
+    assert(!mixed.error && mixed.value==3);
+    assert(!api->release(p.id));
 }
 
 static void check_first_record(void){
@@ -204,6 +241,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_returns();
+    check_empty_call();
     check_first_record();
     check_priced_records();
     check_byte_sums();

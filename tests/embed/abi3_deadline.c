@@ -2,6 +2,7 @@
    The fixture links the real SDK objects, including the production clock codec. */
 #define _GNU_SOURCE
 #include "transport.h"
+#include "abi3_record_call.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -567,6 +568,36 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,prices,sizeof prices,&e) && !e.error && e.value==540);
     assert(!api->release(plan));
+    // Vary the call alignment so the 16-PC clock can split any
+    // literal/store pair, the loop comparison or the callee return.
+    const uint8_t zero=0;
+    for(unsigned pad=0;pad<16;pad++){
+        char source_text[640];
+        int size=snprintf(source_text,sizeof source_text,BC3_RECORD_HELPER
+            "pub fn i32 evaluate(ref u8[] x){let i32 y=%s1%.*s;"
+            "return accumulate(ref x,x[0] as usize)+y;}",
+            pad%2?"-":"",(int)(pad/2)*2,"+1+1+1+1+1+1+1");
+        assert(size>0 && (size_t)size<sizeof source_text);
+        assert(!typed->compile_bytes((const uint8_t *)source_text,size,1,&p,&e));
+        memcpy(a.digest,p.digest,64);
+        assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+        assert(!api->release(p.id));
+        for(unsigned ref=0;ref<2;ref++){
+            bc3_progress report;
+            budget.flags=ref?BC3_REFERENCE:0;
+            reads=0;
+            expire_at=5+(5+pad)/16;
+            assert(!table.previous.bulk_bytes(ctx,plan,&zero,1,offsets,1,
+                                              &budget,&interrupted[ref],1,&report));
+            assert(report.completed==1 && report.fast==!ref && interrupted[ref].error==30);
+        }
+        assert(!memcmp(interrupted,interrupted+1,sizeof *interrupted));
+        budget.flags=0;
+        expire_at=0;
+        assert(!typed->eval_bytes(ctx,plan,&zero,1,&e) && !e.error);
+        assert(e.value==7+(pad%2?-1:1)+(int)(pad/2));
+        assert(!api->release(plan));
+    }
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

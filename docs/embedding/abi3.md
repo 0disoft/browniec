@@ -1,4 +1,4 @@
-# Brownie C 1.49.0 on Linux AMD64
+# Brownie C 1.50.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2823,3 +2823,100 @@ reads and dispatch counts. Cross-version checks covered 96,024 byte
 events and 504 scalar cases. The optimized Linux SDK passed relocated
 package checks, native deadline and compact tests, and Rust tests.
 Windows and the full repository suite were not run.
+
+## Empty record calls in 1.50
+
+The compact byte planner recognizes calls to a counted record helper
+whose entry initializes slots from literals, whose counter starts at
+zero and whose loop bound comes directly from a scalar parameter.
+The exit must load an initialized slot, close the view and return it.
+The setup, comparison, result load and view close must fit in 16
+original instructions. The setup descriptor records the bound slot,
+the result literal and the exit PC.
+No additional plan array or per-row allocation is needed.
+
+For a zero bound with sufficient Fuel the record handler writes the
+literal directly to the return register. It skips the initializer
+stores and loop test, charging the original instruction costs. A stop
+charges only the completed prefix. The normal call, depth check and
+return path are unchanged.
+Nonzero bounds, partial budgets and other helper shapes keep their usual path.
+No packet size, checksum or initial accumulator value is assumed.
+
+The new zero-call benchmark uses a seed of seven and adds three in
+the caller. Mixed-call alternates empty and single-record inputs.
+The native deadline test varies call alignment over 16 positions and
+compares the interrupted event with the reference VM.
+
+### Ubuntu results for 1.50.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`55753a82c4ed65a63e2c8e1553c1b2d2a52afaefa97621dd613e1374f2fb9cf0`.
+On the Intel Core i5-12450H, use the [1.49 protocol](#single-worker-benchmark)
+with 1.49 and 1.50 SDKs. Each cell is the median of four throughput
+changes across ABBA and BAAB with both library load orders, CPU 2,
+20 cycles per order. These are the repeat results for all 39 cases.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +0.3% | −0.4% | −0.5% |
+| truncated | +0.1% | −0.1% | +0.4% |
+| magic-0 | 0.0% | −0.1% | +0.1% |
+| magic-1 | −0.2% | +0.3% | +0.4% |
+| version | 0.0% | +0.2% | +0.2% |
+| count | −0.2% | −0.1% | −0.2% |
+| 5B | +0.8% | +1.1% | +1.3% |
+| 9B | −0.4% | +0.7% | −0.5% |
+| 13B | +0.3% | +0.9% | +1.3% |
+| fixed-9B | −0.3% | +0.8% | −0.2% |
+| mixed | +0.4% | +1.8% | +1.6% |
+| zero-call | +3.2% | +6.7% | +6.6% |
+| mixed-call | +1.0% | +2.7% | +3.2% |
+| one-pair | +2.0% | +2.3% | +1.9% |
+| 261B | +0.2% | −0.3% | +0.2% |
+| checksum-error | +0.2% | −0.3% | −1.0% |
+| sum-length | 0.0% | +0.2% | −0.4% |
+| sum-register | +0.0% | −0.2% | −0.7% |
+| sum-3B | −0.3% | −1.4% | −0.7% |
+| sum-4B | 0.0% | −0.3% | −1.2% |
+| sum-5B | +0.0% | −0.8% | −0.9% |
+| sum-6B | −0.3% | −0.6% | −1.4% |
+| sum-7B | +0.2% | −1.1% | −1.3% |
+| sum-8B | +0.5% | +0.1% | −0.7% |
+| sum-9B | −0.2% | +0.2% | −0.8% |
+| sum-10B | +0.1% | +0.1% | −1.0% |
+| sum-11B | −0.1% | +0.1% | −0.2% |
+| sum-12B | +0.0% | 0.0% | −1.0% |
+| sum-13B | +0.1% | −0.4% | −1.1% |
+| sum-14B | +0.2% | −0.1% | −0.5% |
+| sum-15B | −0.1% | −0.3% | −0.7% |
+| sum-16B | 0.0% | −0.2% | −0.6% |
+| ordered | +0.4% | −0.1% | +0.3% |
+| weighted | +0.0% | +0.7% | +2.4% |
+| bad-id-0 | +0.1% | −0.1% | +0.4% |
+| bad-id-31 | +0.1% | −0.5% | −0.3% |
+| bad-id-63 | +0.1% | −0.4% | +0.4% |
+| arithmetic | +0.1% | +0.0% | +0.1% |
+| constant | +0.2% | +0.2% | −0.1% |
+
+The first run flagged mixed packets in Balanced with reversed library
+loading. Other builds were active. The full repeat had no 2% failures.
+A separate 50-cycle check on CPUs 2 and 3 measured a 1.07–2.24% gain
+on that case. Balanced 3-byte sums and Throughput 6-byte sums triggered
+the 1% warning under both load orders in the repeat. Strict ordered
+records gained 0.35–0.43% over 1.49 in the focused check but remained
+1.83–1.89% below 1.48.
+
+The 5-byte packet and isolated empty call missed their 8–15% and
+15–30% targets. Skipping the entire call was faster on empty helpers
+but slowed nonempty packets and byte sums. The selected implementation
+keeps the general dispatcher unchanged. The 5-byte packet retains
+checksum and call costs. It executes no record initializer stores and
+uses 31 ordinary dispatches instead of 33. All nine probe cases retained
+identical VM clock reads and revocation checks. Library text grew by
+1,728 bytes and the compact entry stack delta remained 848 bytes.
+
+Checks included 113,008 cross-version event comparisons, partial Fuel
+and interruption tests, 100,000 ordered rows, Rust tests and relocated
+SDK checks. Windows and the full repository suite were not run.

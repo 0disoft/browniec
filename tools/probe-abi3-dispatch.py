@@ -26,6 +26,8 @@ HOOKS = {
     'span_attempts': 'if(span==0){break;}',
     'direct_headers': 'if(span<64 || span>=128){continue;}',
     'guard_exits': 'if(*remaining>=total){',
+    'empty_record_calls': 'let usize steps=setup+5;',
+    'record_initializers': 'while(pc<header){',
     'guard_entries': 'if(run>>55==1){',
     'guard_attempts': 'if(run>>55!=1){break;}',
     'shortfalls': 'let usize full=cost(plan.blocks[pc]);',

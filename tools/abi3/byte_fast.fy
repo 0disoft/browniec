@@ -394,6 +394,28 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
         init+=2;
     }
     plan.blocks[setup]|=71<<56;
+
+    // A zero-bound loop falls straight through to a slot load, view
+    // close and return. Only the returned slot's last literal is live.
+    if(length(header)!=3 || end+3>p.count || h-setup+5>16 ||
+       p.code[end*8]!=17 || p.code[(end+1)*8]!=70 || p.code[(end+2)*8]!=8 ||
+       p.code[(end+2)*8+2]!=p.code[end*8+1]){return;}
+    let usize bound=(header>>40)&255;
+    let usize result=p.code[end*8+2] as usize;
+    var usize seed=256;
+    var bool zero=false;
+    init=setup+1;
+    while(init<h){
+        let Instruction literal=plan.code[init];
+        let usize slot=(literal.tag as usize)-1;
+        if(slot==bound){return;}
+        if(slot==index as usize){zero=p.constants[literal.a as usize]==0;}
+        if(slot==result){seed=literal.a as usize;}
+        init+=2;
+    }
+    if(zero && seed<256){
+        plan.blocks[setup]|=((bound+1)<<32)|(seed<<40)|(end<<48);
+    }
 }
 
 // Lower validated matches only after use counting and slot forwarding.
@@ -1152,6 +1174,35 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                 credit+=16;
             }
             let usize header=pc+setup;
+            let usize bound=(run>>32)&255;
+            if(bound!=0 && registers[base+bound-1]==0){
+                let usize end=(run>>48)&255;
+                let usize test=cost(plan.blocks[header]);
+                let usize debit=cost(run)+test+cost(plan.blocks[end])-cost(plan.blocks[end+2]);
+                if(*remaining>=debit){
+                    // The setup poll above ensures credit >= setup.
+                    // Pay the header and load/close, then resume the
+                    // ordinary return with its original caller and PC.
+                    let usize steps=setup+5;
+                    if(credit<steps){
+                        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                            let usize paid=if(credit<setup+3){
+                                cost(run)+test-cost(plan.blocks[pc+credit])
+                            }else{
+                                cost(run)+test+cost(plan.blocks[end])-cost(plan.blocks[end+credit-setup-3])
+                            };
+                            *remaining-=paid;
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                        credit+=16;
+                    };
+                    *remaining-=debit;
+                    credit-=steps;
+                    pc=end+2;
+                    registers[base+(plan.code[pc].a as usize)]=p.constants[(run>>40)&255];
+                    break;
+                }
+            }
             pc+=1;
             while(pc<header){
                 let Instruction literal=plan.code[pc];

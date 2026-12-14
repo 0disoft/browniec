@@ -28,6 +28,13 @@ ORDERED = (PREFIX + b'var usize pos=0;var u8 prev=0;var i32 s=0;let usize n=x.le
 WEIGHTED = (PREFIX + b'var usize pos=0;var u8 prev=0;var i32 s=0;let i32 factor=-7;'
             b'for(var usize i=0;i<128;i=i+1){let u8 k=x[pos];if(k<prev){return -1;}'
             b'let i32 q=x[pos+1] as i32;s=s+q*factor;prev=k;pos=pos+2;}return s;}')
+COUNTED = (b'module main;fn i32 accumulate(ref u8[] x,usize n){'
+           b'var usize pos=1;var u8 prev=0;var i32 s=7;'
+           b'for(var usize i=0;i<n;i=i+1){let u8 k=x[pos];if(k<=prev){return -4;}'
+           b'let i32 q=x[pos+1] as i32;if(q==0){return -5;}'
+           b'let i32 w=(x[pos+2] as i32)+256*(x[pos+3] as i32);'
+           b's=s+q*w;prev=k;pos=pos+4;}return s;}'
+           b'pub fn i32 evaluate(ref u8[] x){return accumulate(ref x,x[0] as usize)+3;}')
 ARITH = (PREFIX + b'var i32 v=x[0] as i32;for(var i32 i=0;i<32;i=i+1){'
          b'v=(v*3+i)%251;}return v;}')
 
@@ -52,6 +59,8 @@ def fixtures(source):
         yield 'small', f'{5+4*count}B', source, [packet(i, count) for i in range(2048)]
     yield 'small', 'fixed-9B', source, [packet(0, 1)] * 2048
     yield 'small', 'mixed', source, [packet(i, i % 3) for i in range(2048)]
+    yield 'small', 'zero-call', COUNTED, [bytes(1)] * 2048
+    yield 'small', 'mixed-call', COUNTED, [bytes(1), bytes([1, 1, 3, 2, 1])] * 1024
     yield 'small', 'one-pair', ORDERED, [bytes([1, i % 256]) for i in range(2048)]
     rows = [packet(i, 64) for i in range(512)]
     yield 'large', '261B', source, rows
@@ -134,6 +143,10 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                         if name in ('5B', '9B', '13B', '261B', 'mixed'):
                             require(all(event.value == row[3]*2*(i % 80+1) for i, (event, row)
                                         in enumerate(zip(out, rows, strict=True))), 'incorrect packet total')
+                        if name in ('zero-call', 'mixed-call'):
+                            require(all(event.value == (784 if row[0] else 10)
+                                        for event, row in zip(out, rows, strict=True)),
+                                    'incorrect result after record call')
                         if name == 'one-pair':
                             require(all(event.value == i % 256 for i, event in enumerate(out)),
                                     'incorrect single pair')
