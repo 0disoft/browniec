@@ -184,6 +184,18 @@ static void check_returns(void){
         assert(compare(p,e.fuel_used,0,n,1).value==e.value);
     }
     assert(!api->release(p.id));
+
+    // A caller with work after the call must receive the guarded
+    // result in its own register before continuing.
+    p=compile("module main;fn i32 decide(ref u8[] x){let usize n=x.len;"
+              "if(n<1){return -27;}if(x[0]==7){return 19;}return 3;}"
+              "pub fn i32 evaluate(ref u8[] x){return decide(ref x)+4;}",BC3_BYTE_COMPACT);
+    for(unsigned i=0;i<3;i++){
+        e=compare(p,BC3_FUEL_MAX,i==1?7:0,i,1);
+        assert(!e.error && e.value==(i==0?-23:i==1?23:7));
+        assert(compare(p,e.fuel_used-1,i==1?7:0,i,1).error==8);
+    }
+    assert(!api->release(p.id));
 }
 
 int main(void){

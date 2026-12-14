@@ -1,4 +1,4 @@
-# Brownie C 1.47.0 on Linux AMD64
+# Brownie C 1.48.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2628,3 +2628,86 @@ delta remained 832 bytes. Cross-version checks compared 89,976 byte
 events and 504 scalar cases. The compact and deadline tests cover
 setup faults, a zero bound, short records, partial Fuel and a stop
 five instructions into the nine-instruction initializer.
+
+## Guard exits in 1.48
+
+The compact byte VM now records the comparison predicate during
+`lower_guard`. Each guard kind already fixes its operand positions.
+The prepared byte equality check reuses the constant index in the
+first instruction. This avoids decoding a separate comparison on
+every row without allocating another plan table.
+
+When a guard chain leads to a constant return, the root function or
+its sole forwarding wrapper can finish in one step. The return and
+optional wrapper exit cover at most six original instructions. A poll
+inside that span charges only the completed prefix, including a view
+close when appropriate. A partial budget, computed return or live
+caller still uses the ordinary VM path. The optimization does not
+change ABI 3, the Fuel schedule or the deadline policies.
+
+The row poll token holds the program pointer and approved generation
+from the pinned plan. Both stay fixed until the registry releases the
+row. Every VM poll still loads the live atomic revocation watermark,
+even when a sampled policy skips a clock read. A per-row countdown
+starts at zero and skips 0, 3 or 15 subsequent clock reads after each
+sample for Strict, Balanced or Throughput. The deadline fixture
+revokes the plan during the first VM clock read and checks that the
+next 16-PC boundary stops execution without publishing the row.
+
+### Ubuntu results for 1.48.0
+
+Build the optimized Linux AMD64 SDK with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. The packaged library
+SHA-256 is `0e5161553725f96dfaa106eaaa6d83b3d1059640b40f7828a93296d4f1ffe9bd`.
+
+Run `python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2 --baseline-policy 16 --candidate-policy 16 --cycles 20`
+with 1.47 and 1.48 SDK directories. Repeat with 64 then 256 on
+both sides. Results show median paired throughput changes for ABBA
+and BAAB on one worker after two warmups per order. The four new
+malformed headers have recomputed checksums and independent expected
+return values. The harness compares full events and Fuel outside
+the timed calls.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| Empty input | +1.3% / +0.3% | +1.6% / +1.6% | +1.2% / +1.6% |
+| Truncated packet | +7.9% / +7.1% | +6.5% / +6.4% | +6.1% / +6.3% |
+| Bad magic, first | +0.3% / +1.4% | +1.1% / +1.3% | +0.7% / +1.6% |
+| Bad magic, second | +2.8% / +3.6% | +1.5% / +1.3% | +0.9% / +1.9% |
+| Bad version | +8.5% / +9.8% | +9.6% / +8.8% | +8.6% / +8.2% |
+| Excess count | +3.8% / +3.7% | +0.8% / +1.8% | +1.7% / +1.3% |
+| Valid 5 bytes | +1.7% / +1.5% | −0.4% / −0.4% | −2.5% / −1.8% |
+| Valid 9 bytes | +0.7% / +1.3% | +0.9% / +1.7% | +2.9% / +2.8% |
+| Valid 13 bytes | +1.4% / +2.3% | +1.9% / +1.3% | +2.5% / +2.0% |
+| One ordered pair | +0.2% / +0.8% | +0.1% / +0.4% | +0.5% / +1.5% |
+| Valid 261 bytes | 0.0% / 0.0% | +2.3% / +2.2% | +6.4% / +6.1% |
+| Bad checksum, 261 bytes | +0.9% / +0.4% | +1.1% / +0.9% | +3.0% / +3.1% |
+| Byte sum, input length | +0.4% / +0.7% | +2.0% / +2.1% | +4.8% / +6.0% |
+| Byte sum, register bound | +1.1% / +0.7% | +1.9% / +2.0% | +2.8% / +3.5% |
+| Ordered IDs | 0.0% / +0.1% | +1.9% / +1.9% | +5.6% / +4.7% |
+| Weighted sum | +0.1% / +0.1% | +2.5% / +2.6% | +4.8% / +4.4% |
+| Bad ID, first | +0.7% / +0.9% | +1.5% / +1.0% | +4.1% / +4.0% |
+| Bad ID, middle | +0.2% / +0.2% | +2.0% / +2.2% | +4.9% / +4.9% |
+| Bad ID, last | 0.0% / +0.2% | +2.0% / +2.4% | +6.0% / +6.3% |
+| Arithmetic | +0.2% / −0.1% | −1.0% / −0.3% | −1.2% / −1.2% |
+| Constant | +0.2% / −0.1% | +0.1% / −1.2% | −0.3% / −0.3% |
+
+These timings are specific to the Intel Core i5-12450H host with other
+processes active. The truncated packet went from four ordinary VM
+dispatches to zero and empty input from one to zero. Strict showed
+no measurable throughput change for the valid 261-byte packet. The
+5-byte packet with no records lost 1.8–2.5% under Throughput. No
+case lost more than 2% in both orders for the same policy.
+
+The dispatch probe reported identical revocation checks and clock
+reads across all nine inputs and all three policies. Library text
+grew by 1,152 bytes. The compact entry stack delta rose from 832 to
+880 bytes. Cross-version checks compared 96,024 byte events and 504
+scalar cases, including 6,048 guard events across 32 programs.
+
+For a cumulative comparison from 1.43 to 1.48, repeat the command
+with both policy options omitted to use the original default API.
+Under this separate comparison, throughput increased by 15.5% / 15.8%
+for truncated packets, 5.5% / 5.6% for valid 9-byte packets and
+27.7% / 27.2% for valid 261-byte packets. Ordered IDs improved by
+126.6% / 126.1% and weighted sums by 153.2% / 152.8%.

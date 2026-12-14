@@ -10,14 +10,20 @@
 static uint64_t ticks;
 static unsigned reads,expire_at,fail_at;
 static int one_ns_early;
+static bc3_api *revoke_api;
+static bc3_handle revoke_plan;
 static uintptr_t registry_sp,vm_sp;
 int __real_clock_gettime(clockid_t, struct timespec *);
 int __wrap_clock_gettime(clockid_t clock, struct timespec *out){
     if(clock!=CLOCK_BOOTTIME || !ticks)return __real_clock_gettime(clock,out);
-    if(expire_at || fail_at){
+    if(expire_at || fail_at || revoke_plan){
         ++reads;
         if(reads==1)registry_sp=(uintptr_t)&clock;
         if(reads==2)vm_sp=(uintptr_t)&clock;
+        if(reads==4 && revoke_plan){
+            assert(!revoke_api->revoke(revoke_plan));
+            revoke_plan=0;
+        }
         if(reads==fail_at)return -1;
         if(reads==expire_at)ticks+=100000; /* 10 ms */
     }
@@ -165,6 +171,21 @@ static void byte_poll_interval(void){
     bc3_current_workspace=NULL;
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,NULL,0,results) && !memcmp(results,&e,sizeof e));
+    // Revoke after the first VM generation check. Even with a
+    // 256-PC clock interval the next 16-PC poll must stop this row.
+    reads=0;
+    expire_at=3;
+    assert(!typed->eval_bytes(ctx,plan,&byte,1,&e) && e.error==30);
+    expire_at=0;
+    reads=0;
+    revoke_api=api;
+    revoke_plan=plan;
+    memcpy(results,untouched,sizeof results);
+    assert(policies.bulk_bytes_policy(ctx,plan,&byte,1,offsets,1,&budget,256,
+                                      results,1,&progress)==BC3_REVOKED);
+    assert(!revoke_plan && progress.fast && !progress.completed && progress.fuel_used==e.fuel_used);
+    assert(!memcmp(results,untouched,sizeof results));
+    revoke_api=NULL;
     puts("PASS compact serial windows, per-row expiry, staged timeout and TLS restoration");
     assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
@@ -250,6 +271,39 @@ static void byte_poll_interval(void){
         assert(!e.error && e.value==answers[i]);
     }
     assert(!api->release(plan) && !api->release(ctx));
+    // The second VM poll lands before the wrapper close, before
+    // its return, or inside the negative literal after one extra guard.
+    const char *guards[]={
+        "if(x[0]!=42){return -27;}",
+        "if(x[0]!=42){return 27;}",
+        "if(n<1){return 2;}if(x[0]!=42){return -27;}"
+    };
+    const int guarded_values[]={-27,27,-27};
+    for(unsigned k=0;k<3;k++){
+        char rule[320];
+        int size=snprintf(rule,sizeof rule,
+            "module main;fn i32 decide(ref u8[] x){let usize n=x.len;if(n>7){return 1;}"
+            "%sreturn 9;}pub fn i32 evaluate(ref u8[] x){return decide(ref x);}",guards[k]);
+        assert(size>0 && (size_t)size<sizeof rule);
+        assert(!typed->compile_bytes((const uint8_t *)rule,size,7,&p,&e));
+        memcpy(a.digest,p.digest,64);
+        assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+        assert(!api->release(p.id));
+        bc3_event stopped[2];
+        for(unsigned ref=0;ref<2;ref++){
+            bc3_progress report;
+            budget.flags=ref?BC3_REFERENCE:0;
+            reads=0;
+            expire_at=5;
+            assert(!table.previous.bulk_bytes(ctx,plan,packet,1,offsets,1,&budget,&stopped[ref],1,&report));
+            assert(report.completed==1 && report.fast==!ref && stopped[ref].error==30);
+        }
+        assert(!memcmp(stopped,stopped+1,sizeof *stopped));
+        budget.flags=0;
+        expire_at=0;
+        assert(!typed->eval_bytes(ctx,plan,packet,1,&e) && !e.error && e.value==guarded_values[k]);
+        assert(!api->release(plan) && !api->release(ctx));
+    }
     /* Poll immediately before or after the forwarding wrapper closes its view.
        Each row records the three deadline stops observed with 1.40. */
     const char *forwarded[]={

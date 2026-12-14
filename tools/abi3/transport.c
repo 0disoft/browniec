@@ -12,17 +12,29 @@ static inline __attribute__((always_inline)) uint32_t bc3_sum_stopped(uintptr_t 
 /* V8 and V15 only forward this opaque token to the stop probe during
    a synchronous row. Never cache the value of the atomic watermark. */
 typedef struct {
-    const slot *active;
-    uint64_t deadline;
-    uint32_t mask, phase;
+    const program *image;
+    uint64_t generation, deadline;
+    uint32_t mask, skip;
 } row_poll;
+
+/* The registry pins the plan for the row. Resolve the immutable
+   program and generation once, then reload revocation at every poll. */
+static inline row_poll begin_row_poll(uint64_t deadline,uint32_t mask){
+    const slot *s=bc3_active;
+    return (row_poll){.image=s?s->p:NULL,.generation=s?s->terms.generation:0,
+                      .deadline=deadline,.mask=mask};
+}
 
 static inline uint32_t bc3_sum_stopped(uintptr_t token){
     row_poll *poll=(row_poll *)token;
-    if(!poll->active || plan_revoked(poll->active))return 1;
+    if(!poll->image || generation_revoked(poll->image,poll->generation))return 1;
     /* First poll always reads BOOTTIME. The VM still visits this
        function at every original 16-PC boundary for all policies. */
-    if(poll->mask && (poll->phase++ & poll->mask))return 0;
+    if(poll->skip){
+        --poll->skip;
+        return 0;
+    }
+    poll->skip=poll->mask;
     uint64_t deadline=poll->deadline;
     struct timespec now;
     if(clock_gettime(CLOCK_BOOTTIME,&now)!=0)return 1;
@@ -116,7 +128,7 @@ bc3_serial bc3_bind_serial(const void *p,void *bank,uint64_t fuel){
     return (bc3_serial){.plan=V13(p),.body=V14(p),.bank=bank,.fuel=fuel};
 }
 bc3_event bc3_eval_serial(const bc3_serial *row,const uint8_t *input,size_t n,uint64_t deadline){
-    row_poll poll={.active=bc3_active,.deadline=deadline,.mask=row->clock_mask};
+    row_poll poll=begin_row_poll(deadline,row->clock_mask);
     return convert(V15(row->plan,row->body,row->bank,input,n,row->fuel,(uintptr_t)&poll));
 }
 bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
@@ -127,7 +139,7 @@ bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fu
        always start with a fresh bank, even on a compact-capable program. */
     if(cells)memset(w->bank,0,cells*sizeof(int64_t));
     w->used=0;
-    row_poll poll={.active=bc3_active,.deadline=deadline};
+    row_poll poll=begin_row_poll(deadline,0);
     return convert(V8(p,w->bank,input,n,fuel,(uintptr_t)&poll,w->reference));
 }
 void bc3_drop_bytes(void *storage){V9(*(byte_image *)storage);}

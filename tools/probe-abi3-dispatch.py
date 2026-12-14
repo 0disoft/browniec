@@ -25,6 +25,7 @@ HOOKS = {
     'field_entries': 'if(run>>56!=0){',
     'span_attempts': 'if(span==0){break;}',
     'direct_headers': 'if(span<64 || span>=128){continue;}',
+    'guard_exits': 'if(*remaining>=total){',
     'guard_entries': 'if(run>>55==1){',
     'guard_attempts': 'if(run>>55!=1){break;}',
     'shortfalls': 'let usize full=cost(plan.blocks[pc]);',
@@ -53,7 +54,7 @@ def probe(build, tmp):
     source = emit(compiler, engine, tmp/'generated.c', LINUX_TARGET)
     write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 15))
     transport = (tools/'transport.c').read_text()
-    for index, site in enumerate(('if(!poll->active', 'if(clock_gettime(CLOCK_BOOTTIME')):
+    for index, site in enumerate(('if(!poll->image', 'if(clock_gettime(CLOCK_BOOTTIME')):
         if transport.count(site) != 1:
             raise ValueError('Expected a unique VM poll site')
         transport = transport.replace(site, f'bc3_poll_count({index});\n    ' + site)

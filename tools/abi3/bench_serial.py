@@ -41,6 +41,13 @@ def packet(i, count):
 def fixtures(source):
     yield 'short', 'empty', source, [b''] * 2048
     yield 'short', 'truncated', source, [packet(i, 1)[:-1] for i in range(2048)]
+    for index, name in enumerate(('magic-0', 'magic-1', 'version', 'count')):
+        invalid = []
+        for i in range(2048):
+            body = bytearray(packet(i, 1)[:-1])
+            body[index] = 65 if index == 3 else 0
+            invalid.append(bytes(body) + bytes([sum(body) % 251]))
+        yield 'short', name, source, invalid
     for count in (0, 1, 2):
         yield 'small', f'{5+4*count}B', source, [packet(i, count) for i in range(2048)]
     yield 'small', 'one-pair', ORDERED, [bytes([1, i % 256]) for i in range(2048)]
@@ -112,6 +119,9 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                     actual = bytes(out), progress.fuel_used
                     if expected is None:
                         require(all(not event.error for event in out), 'unexpected VM error')
+                        if name in ('empty', 'magic-0', 'magic-1', 'version', 'truncated', 'count'):
+                            code = -2 if name in ('truncated', 'count') else -1
+                            require(all(event.value == code for event in out), 'incorrect header rejection')
                         if name in ('5B', '9B', '13B', '261B'):
                             require(all(event.value == row[3]*2*(i % 80+1) for i, (event, row)
                                         in enumerate(zip(out, rows, strict=True))), 'incorrect packet total')

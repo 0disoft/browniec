@@ -524,10 +524,12 @@ fn void lower_guard(ref ir::Program p,ref mut Plan plan,usize pc,ref usize[] use
             }else{return;}
         }
     }
-    // The high byte stays zero to keep these out of the record loop.
-    // Bit 55 marks a guard, bits 52..54 its comparison offset, bits
-    // 48..51 its kind. The two lower bytes hold optional slot IDs + 1.
-    let usize descriptor=plan.blocks[pc]|(save<<32)|(copy<<40)|((cmp-pc)<<52)|(1<<55)|(kind<<48);
+    // Each kind fixes the operand positions. Store the comparison
+    // instead of its PC offset to avoid decoding the term on every row.
+    // Bits 48..50 hold the kind, 51..52 the predicate and 55 the guard.
+    let u8 op=plan.code[cmp].op;
+    let usize predicate=if(op==11){0}else if(op==12){1}else if(op==45){2}else{3};
+    let usize descriptor=plan.blocks[pc]|(save<<32)|(copy<<40)|(predicate<<51)|(1<<55)|(kind<<48);
     plan.blocks[pc]=descriptor;
 }
 
@@ -950,7 +952,7 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
     while(pc<p.count){
         let usize run=plan.blocks[pc];
         if(run>>55!=1){break;}
-        let usize kind=(run>>48)&15;
+        let usize kind=(run>>48)&7;
         // A complete guard ends at its original conditional jump.
         // Prove bounds and arithmetic before committing any debit.
         let usize steps=length(run);
@@ -972,15 +974,14 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
             pc=if((flag!=0)==(branch.op==21)){branch.b as usize}else{pc+steps};
             continue;
         }
-        let usize cmp=pc+((run>>52)&7);
-        let Instruction term=plan.code[cmp];
+        let usize predicate=(run>>51)&3;
         let Instruction first=plan.code[pc];
         var i64 left=0;
         var i64 right=0;
         var usize index=0;
         if(kind==1){
             left=cells::pack(input.len,0)?;
-            right=p.constants[plan.code[cmp-1].a as usize];
+            right=p.constants[plan.code[pc+2].a as usize];
         }else if(kind==2){
             left=registers[base+(first.b as usize)];
             if(left<0){break;}
@@ -988,12 +989,13 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
         }else if(kind==4){
             let i64 count=registers[base+(first.b as usize)];
             if(count<0 || count>2147483647){break;}
-            left=registers[base+(term.a as usize)];
+            left=registers[base+(plan.code[pc+4].a as usize)];
             right=p.constants[first.a as usize]+p.constants[plan.code[pc+1].a as usize]*count;
         }else{
             index=cells::unpack(p.constants[first.a as usize],0)?;
             if(index>=input.len){break;}
-            right=p.constants[plan.code[cmp-1].a as usize];
+            let u8 literal=if(kind==3){first.b}else{plan.code[pc+3].a};
+            right=p.constants[literal as usize];
         }
         if(credit<steps){
             if(unsafe{bc3_vm_stopped(poll_token)}!=0){
@@ -1009,8 +1011,8 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
             left=input[index] as i64;
             if(kind==5){registers[base+(plan.code[pc+2].dst as usize)]=left;}
         }
-        let bool result=if(term.op==11){left==right}else if(term.op==12){left!=right}
-                        else if(term.op==45){left<right}else{left>right};
+        let bool result=if(predicate==0){left==right}else if(predicate==1){left!=right}
+                        else if(predicate==2){left<right}else{left>right};
         let usize save=(run>>32)&255;
         let usize copy=(run>>40)&255;
         let i64 value=if(result){1}else{0};
@@ -1377,9 +1379,31 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
             let ResumePoint next=run_guards(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
             pc=next.pc;
             credit=next.credit;
-            if(credit==0 || pc>=p.count){continue;}
+            if(pc>=p.count){continue;}
             run=plan.blocks[pc];
-            if(run>>55>1){continue;}
+            // A constant guard exit and its optional root wrapper have
+            // at most six PCs and one interior poll. Keep short debits
+            // and live callers on the ordinary return path.
+            let Instruction exit=plan.code[pc];
+            if(exit.op==8 && exit.tag!=0 && (frame==1 || (frame==2 && plan.mode==2))){
+                let usize steps=exit.tag as usize;
+                let usize leave=if(frame==2){cost(plan.blocks[entry+2])}else{0};
+                let usize total=cost(run)+leave;
+                if(*remaining>=total){
+                    if(credit<steps+if(frame==2){2}else{0}){
+                        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                            let usize unpaid=if(credit<steps){cost(plan.blocks[pc+credit])+leave}
+                                               else{cost(plan.blocks[entry+2+credit-steps])};
+                            *remaining-=total-unpaid;
+                            return .err(errors::absent(errors::deadline_kind(),0));
+                        }
+                    };
+                    *remaining-=total;
+                    let i64 literal=p.constants[exit.a as usize];
+                    return .ok(if(steps==4){-literal}else{literal});
+                }
+            }
+            if(credit==0 || run>>55>1){continue;}
         }
         let usize full=cost(run);
         var usize take=length(run);
