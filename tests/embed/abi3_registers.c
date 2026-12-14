@@ -1,6 +1,7 @@
 /* Link alongside abi3_compact.c. Feed different old register contents
    to every single, bulk and reference call in the same fixture suite. */
 #include "transport.h"
+#include "plan_poll.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -45,6 +46,8 @@ bc3_event __wrap_bc3_eval_bytes(const void *image,const uint8_t *data,size_t siz
 bc3_event __real_bc3_eval_serial(const bc3_serial *,const uint8_t *,size_t,uint64_t);
 bc3_event __wrap_bc3_eval_serial(const bc3_serial *row,const uint8_t *data,size_t size,uint64_t deadline){
     assert(row->bank==bc3_current_workspace->bank && row->body && row->plan);
+    assert(bc3_active && row->program==bc3_active->p);
+    assert(row->generation==bc3_active->terms.generation);
     const unsigned char pattern=(compact+serial+general+reference)%2?0x55:0xaa;
     __real_memset(row->bank,pattern,4096*sizeof(int64_t));
     bank=row->bank;

@@ -15,7 +15,8 @@ unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
 unsafe extern C fn u32 bc3_sum_stopped(usize poll_token);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
-pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; }
+pub struct Leaf { usize index; usize rhs; usize yes_cost; usize no_cost; i64 yes; i64 no; u8 op; }
+pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
@@ -789,6 +790,30 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
         plan.mode=plan.code[entry+1].tag;
         return;
     }
+    // Two literal returns separated by a single forward branch fit
+    // in the first poll window. Mode 5 tests length, 6 an indexed byte.
+    let usize n=length(plan.blocks[entry]);
+    if((n==5 || n==6) && entry+n<end && p.code[entry*8]==77){
+        let usize yes=entry+n;
+        let Instruction jump=plan.code[yes-1];
+        let Instruction cmp=plan.code[yes-2];
+        let Instruction rhs=plan.code[yes-3];
+        let usize no=jump.b as usize;
+        if(jump.op==20 && jump.a==cmp.dst && rhs.op==1 && cmp.b==rhs.dst &&
+           plan.code[yes].op==8 && plan.code[yes].tag>=3 &&
+           no==yes+(plan.code[yes].tag as usize) && no<end &&
+           plan.code[no].op==8 && plan.code[no].tag>=3 && no+(plan.code[no].tag as usize)==end){
+            let Instruction first=plan.code[entry+1];
+            if(n==5 && first.op==72 && cmp.a==first.dst && p.constants[rhs.a as usize]>=0 &&
+               (cmp.op==45 || cmp.op==47 || cmp.op==11 || cmp.op==12)){
+                plan.mode=5;
+            }else if(n==6 && first.op==1 && plan.code[entry+2].op==71 &&
+                     plan.code[entry+2].b==first.dst && cmp.a==plan.code[entry+2].dst &&
+                     (cmp.op==11 || cmp.op==12)){
+                plan.mode=6;
+            }
+        }
+    }
     // Only the root wrapper has no live caller whose registers could
     // alias its result. Its only argument must be the original view.
     if(end==entry+4 && p.code[entry*8]==77 && plan.code[entry+1].op==78 &&
@@ -803,7 +828,8 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
 // instruction can create a view, substitute a literal or return a reference.
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
-    var Plan plan=Plan{.ready=false,.mode=0,.code=[blank;256],.blocks=[0;256]};
+    let Leaf leaf=Leaf{.index=0,.rhs=0,.yes_cost=0,.no_cost=0,.yes=0,.no=0,.op=0};
+    var Plan plan=Plan{.ready=false,.mode=0,.leaf=leaf,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -902,6 +928,8 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     }
     shorten(p,ref mut plan);
     lower_returns(p,ref mut plan);
+    if(plan.mode>=3){prepare_leaf(p,ref mut plan);}
+    else if(plan.mode==2){prepare_short_return(p,ref mut plan);}
     plan.ready=true;
     return plan;
 }
@@ -1546,13 +1574,70 @@ fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program 
     return .ok(ResumePoint{.pc=next,.credit=credit-13});
 }
 
+// Resolve both branches once. The row only needs a poll, a possible
+// byte read and a debit. The original PCs handle every partial budget.
+fn i64 literal_return(ref Plan plan,ref ir::Program p,usize pc){
+    let i64 value=p.constants[plan.code[pc].a as usize];
+    return if(plan.code[pc].tag==4){-value}else{value};
+}
+
+fn void prepare_leaf(ref ir::Program p,ref mut Plan plan){
+    let usize entry=p.starts[p.entry];
+    let usize debit=cost(plan.blocks[entry]);
+    if(plan.mode<5){
+        let i64 value=literal_return(plan,p,entry+1);
+        plan.leaf.yes=value;
+        plan.leaf.yes_cost=debit;
+        return;
+    }
+    let usize yes=entry+length(plan.blocks[entry]);
+    let usize no=plan.code[yes-1].b as usize;
+    let usize rhs=switch(cells::unpack(p.constants[plan.code[yes-3].a as usize],0)){
+        case .ok(v):{v}case .err(_):{plan.mode=0;return;}
+    };
+    var usize index=0;
+    if(plan.mode==6){
+        index=switch(cells::unpack(p.constants[plan.code[entry+1].a as usize],0)){
+            case .ok(v):{v}case .err(_):{plan.mode=0;return;}
+        };
+    }
+    let i64 hit=literal_return(plan,p,yes);
+    let i64 miss=literal_return(plan,p,no);
+    plan.leaf=Leaf{.index=index,.rhs=rhs,.yes_cost=debit+cost(plan.blocks[yes]),
+                   .no_cost=debit+cost(plan.blocks[no]),.yes=hit,.no=miss,.op=plan.code[yes-2].op};
+}
+
+// A forwarded length range check may reject a short input before
+// reading any bytes. Only fold the path through both comparisons if
+// setup, both returns and the wrapper all fit in the first 16 PCs.
+fn void prepare_short_return(ref ir::Program p,ref mut Plan plan){
+    let usize entry=p.starts[p.entry];
+    let usize f=plan.code[entry+1].a as usize;
+    let usize hi=p.starts[f];
+    if(hi+5>=p.ends[f] || length(plan.blocks[hi])!=5 || plan.blocks[hi]>>55!=1 ||
+       ((plan.blocks[hi]>>48)&7)!=1 || plan.code[hi+3].op!=47 || plan.code[hi+4].op!=20){return;}
+    let usize lo=plan.code[hi+4].b as usize;
+    if(lo+3>=p.ends[f] || length(plan.blocks[lo])!=3 || plan.blocks[lo]>>55!=1 ||
+       ((plan.blocks[lo]>>48)&7)!=2 || plan.code[lo].b!=plan.code[hi+1].dst ||
+       plan.code[lo+1].op!=45 || plan.code[lo+2].op!=20 ||
+       plan.code[lo+3].op!=8 || plan.code[lo+3].tag<3){return;}
+    let i64 minimum=p.constants[plan.code[lo].a as usize];
+    if(minimum<=0 || minimum>p.constants[plan.code[hi+2].a as usize]){return;}
+    let usize limit=switch(cells::unpack(minimum,0)){case .ok(v):{v}case .err(_):{return;}};
+    let i64 value=literal_return(plan,p,lo+3);
+    plan.leaf.rhs=limit;
+    plan.leaf.yes=value;
+    plan.leaf.yes_cost=cost(plan.blocks[entry])+cost(plan.blocks[hi])+cost(plan.blocks[lo])+
+                       cost(plan.blocks[lo+3])+cost(plan.blocks[entry+2]);
+}
+
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize poll_token){
     // A funded constant leaf needs only its first poll and debit.
     let usize entry=p.starts[p.entry];
-    if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){
+    if((plan.mode==3 || plan.mode==4) && *remaining>=cost(plan.blocks[entry])){
         if(unsafe{bc3_vm_stopped(poll_token)}!=0){
             return .err(errors::absent(errors::deadline_kind(),0));
         };

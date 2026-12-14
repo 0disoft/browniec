@@ -237,6 +237,31 @@ static void check_priced_records(void){
     assert(!api->release(p.id));
 }
 
+static void check_guarded_leaves(void){
+    const char *rules[]={
+        "module main;pub fn i32 evaluate(ref u8[] x){if(x.len<2){return -27;}return 19;}",
+        "module main;pub fn i32 evaluate(ref u8[] x){if(x.len==2){return 19;}return -27;}",
+        "module main;pub fn i32 evaluate(ref u8[] x){if(x[1]==42){return -27;}return 19;}",
+        "module main;pub fn i32 evaluate(ref u8[] x){if(x[1]!=42){return 19;}return -27;}"
+    };
+    for(unsigned i=0;i<sizeof rules/sizeof rules[0];i++){
+        bc3_program p=compile(rules[i],BC3_BYTE_COMPACT);
+        if(i>=2)assert(compare(p,BC3_FUEL_MAX,42,1,1).error==14);
+        for(unsigned j=0;j<2;j++){
+            uint8_t row[]={7,42+j};
+            unsigned n=i>=2?2:1+j;
+            bc3_event e=compare_data(p,BC3_FUEL_MAX,row,n,1);
+            assert(!e.error && e.value==(j?19:-27));
+            assert(compare_data(p,e.fuel_used,row,n,1).value==e.value);
+            const uint64_t cuts[]={1,196608,196609,198786,198787,198790,198930};
+            for(unsigned k=0;k<sizeof cuts/sizeof cuts[0];k++){
+                assert(compare_data(p,e.fuel_used-cuts[k],row,n,1).error==8);
+            }
+        }
+        assert(!api->release(p.id));
+    }
+}
+
 static void check_returns(void){
     bc3_program p=compile("module main;pub fn i32 evaluate(ref u8[] x){return -27;}",BC3_BYTE_COMPACT);
     bc3_event e=compare(p,BC3_FUEL_MAX,0,0,1);
@@ -265,6 +290,22 @@ static void check_returns(void){
     }
     assert(!api->release(p.id));
 
+    // The low-bound exit, including the forwarding caller, uses
+    // exactly 16 PCs. A longer row must still reach the ordinary VM.
+    p=compile("module main;fn i32 decide(ref u8[] x){let usize n=x.len;"
+              "if(n>7){return -13;}if(n<3){return -9;}return x[2] as i32;}"
+              "pub fn i32 evaluate(ref u8[] x){return decide(ref x);}",BC3_BYTE_COMPACT);
+    for(unsigned n=0;n<=8;n++){
+        e=compare(p,BC3_FUEL_MAX,42,n,1);
+        assert(!e.error && e.value==(n<3?-9:n>7?-13:42));
+        assert(compare(p,e.fuel_used,42,n,1).value==e.value);
+        const uint64_t cuts[]={1,198786,198787,397572,397573,397574,397717};
+        for(unsigned k=0;k<sizeof cuts/sizeof cuts[0];k++){
+            assert(compare(p,e.fuel_used-cuts[k],42,n,1).error==8);
+        }
+    }
+    assert(!api->release(p.id));
+
     // A caller with work after the call must receive the guarded
     // result in its own register before continuing.
     p=compile("module main;fn i32 decide(ref u8[] x){let usize n=x.len;"
@@ -283,6 +324,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof policies,base) && base->size==sizeof policies);
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
+    check_guarded_leaves();
     check_returns();
     check_checksum_calls();
     check_empty_call();

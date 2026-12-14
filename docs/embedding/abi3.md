@@ -1,4 +1,4 @@
-# Brownie C 1.52.0 on Linux AMD64
+# Brownie C 1.53.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3126,3 +3126,108 @@ partial Fuel. The native tests compare interrupted events across 16
 call alignments with the reference VM. Other checks included 100,000
 ordered rows, Rust tests and relocated SDK checks. Windows and the
 full repository suite were not run.
+
+## Serial byte entry in 1.53
+
+The single-worker compact lane binds the pinned program and approval
+generation together with the execution plan, register bank and clock
+policy for the request. Each row gets its own deadline, input slice,
+Fuel and clock sampling counter. Polls still read the atomic revocation
+watermark. The exit clock check updates the staged event in place.
+Publication still checks revocation and the batch deadline under the
+registry lock before copying any event to the host.
+
+The Fairy C planner resolves literal results and their exact debits
+for a constant return or a single length or byte test with two constant
+exits. It can also prove a forwarded helper's short-input return after
+upper and lower length checks. This path includes both returns and must
+fit the initial 16-instruction poll window. No packet length or result
+code is fixed in the planner.
+
+Serial entry checks the required budget and index before the first
+poll. A failed proof leaves all charging, polling and fault handling
+to the original VM. A successful proof still performs the entry poll
+before any input byte read. A stop at that poll pays only the original
+input and entry costs. Single evaluation, reference execution and
+multi-worker batches retain their original execution paths.
+
+### Ubuntu results for 1.53.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`0bfeaaa26748aa6250f52e30db5076e040e52499e3aa0e4986c239f72820fe4b`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.53
+with 1.52 on CPU 2 of an Intel Core i5-12450H. Each cell is the median
+of four throughput changes from ABBA and BAAB in both library load
+orders, with 20 cycles per order. The length-leaf and byte-leaf cases
+alternate both outcomes and check the expected signed result per row.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +29.5% | +29.0% | +29.5% |
+| truncated | −0.6% | +0.0% | −0.1% |
+| magic-0 | +0.5% | −0.2% | +0.2% |
+| magic-1 | +0.2% | +0.4% | +0.9% |
+| version | −0.4% | +0.2% | +0.3% |
+| count | −0.4% | +0.5% | +0.4% |
+| 5B | −0.2% | −0.2% | +0.4% |
+| 9B | −0.3% | −0.6% | +0.2% |
+| 13B | −0.2% | −0.6% | −0.1% |
+| checksum-error-9B | −0.1% | +0.4% | +0.7% |
+| fixed-9B | −0.3% | −0.9% | +0.2% |
+| mixed | −0.4% | −0.8% | +0.3% |
+| zero-call | −0.2% | −0.2% | +0.3% |
+| mixed-call | −0.3% | +1.0% | +1.1% |
+| one-pair | −0.9% | −0.6% | +0.2% |
+| 261B | +0.0% | +0.1% | −0.7% |
+| checksum-error | +0.2% | −0.2% | −1.0% |
+| sum-length | +0.0% | −0.2% | −0.8% |
+| sum-register | 0.0% | +0.0% | −0.7% |
+| sum-3B | −0.3% | −0.1% | +0.9% |
+| sum-4B | +0.0% | −0.2% | +0.7% |
+| sum-5B | −0.3% | +0.1% | +0.4% |
+| sum-6B | −0.1% | −0.2% | +0.2% |
+| sum-7B | −0.4% | −0.3% | +0.2% |
+| sum-8B | −0.1% | +0.0% | +0.1% |
+| sum-9B | −0.4% | −0.2% | +0.2% |
+| sum-10B | −0.2% | −0.2% | −0.1% |
+| sum-11B | −0.1% | −0.3% | +0.5% |
+| sum-12B | 0.0% | −0.2% | −0.1% |
+| sum-13B | −0.2% | +0.1% | +0.2% |
+| sum-14B | +0.0% | −0.1% | +0.2% |
+| sum-15B | 0.0% | 0.0% | +0.2% |
+| sum-16B | −0.1% | −0.1% | +0.6% |
+| ordered | +0.1% | −0.1% | −0.6% |
+| weighted | 0.0% | −0.1% | +0.3% |
+| bad-id-0 | +0.0% | +0.3% | −0.5% |
+| bad-id-31 | −0.1% | 0.0% | −0.6% |
+| bad-id-63 | +0.1% | −0.2% | −0.3% |
+| arithmetic | +0.3% | −0.3% | −0.4% |
+| constant | +5.3% | +5.6% | +5.6% |
+| length-leaf | +18.9% | +19.0% | +19.0% |
+| byte-leaf | +21.5% | +21.6% | +21.7% |
+
+The empty-input and constant cases reached their targets. The truncated
+packet passes the initial length guards and still needs the header
+and count checks. Valid packets also retain the checksum and record
+work. Truncated and valid packets missed their targets across the
+three policies. No case crossed the 2% regression threshold. The 1%
+warning appeared in just one load order for Balanced sum-7B and
+Throughput sum-length.
+
+An earlier version added a general dispatch wrapper and increased the
+compact entry stack delta from 864 to 1,072 bytes. It slowed short sums
+and was discarded. The final build restored the 864-byte delta.
+Library text grew by 3,008 bytes. The heap probe reported 448 additional
+retained bytes and the same 513,224-byte peak. The diagnostic probe
+now counts direct serial returns as `serial_leaves` in place of
+`constant_leaves`. The empty and constant cases each used one direct
+return. VM clock reads and revocation checks matched 1.52 in all nine
+probe cases under all three policies.
+
+Checks covered 175,792 cross-version events. The 17,984 guarded-return
+cases were also repeated as three-row batches spanning two windows and
+compared with single evaluation. Additional checks included native
+deadline, revocation and register tests, 100,000 ordered rows, Rust
+tests and relocated SDK checks. Windows and the full repository suite
+were not run.

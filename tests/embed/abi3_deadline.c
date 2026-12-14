@@ -199,6 +199,28 @@ static void byte_poll_interval(void){
     revoke_api=NULL;
     puts("PASS compact serial windows, per-row expiry, staged timeout and TLS restoration");
     assert(!api->release(plan) && !api->release(ctx));
+    // A precomputed return still pays the entry prefix on an expired
+    // first poll and the full debit when the exit clock expires.
+    const char guarded[]="module main;pub fn i32 evaluate(ref u8[] x){"
+                         "if(x[0]==42){return -27;}return 19;}";
+    assert(!typed->compile_bytes((const uint8_t *)guarded,strlen(guarded),1,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->context(&ctx) && !api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned stop=4;stop<=5;stop++){
+        bc3_event pair[2];
+        for(unsigned ref=0;ref<2;ref++){
+            budget.flags=ref?BC3_REFERENCE:0;
+            reads=0;
+            expire_at=stop;
+            assert(!table.previous.bulk_bytes(ctx,plan,&byte,1,offsets,1,&budget,pair+ref,1,&progress));
+            assert(progress.completed==1 && progress.fast==!ref && pair[ref].error==30);
+        }
+        assert(!memcmp(pair,pair+1,sizeof *pair));
+    }
+    budget.flags=0;
+    expire_at=0;
+    assert(!api->release(plan) && !api->release(ctx));
     puts("PASS byte entry, 16-instruction polling across branches and exit deadline");
     const char fields[]="module main;pub fn i32 evaluate(ref u8[] x){"
                         "var usize pos=0;var i32 total=0;"

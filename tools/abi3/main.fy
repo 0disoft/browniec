@@ -2,6 +2,7 @@ module main;
 
 import ir as ir;
 import byte_rules as binary;
+import byte_fast as fast;
 import runtime_engine as engine;
 import source_snapshot as sources;
 import module_index as modules;
@@ -18,6 +19,7 @@ import runtime_clock as clock;
 
 unsafe extern C fn void bc3_marker(u32 index);
 unsafe extern C fn u32 bc3_revoked();
+unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
 @ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc3_witness();
 
@@ -471,6 +473,25 @@ fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usiz
 fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut State state,
     ptr u8 data,usize length,usize fuel,usize poll_token){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    // Only complete, funded exits bypass the general result conversion.
+    // A miss has not polled, charged Fuel or touched the input.
+    let ref fast::Leaf leaf=ref plan.compact.leaf;
+    let u8 mode=plan.compact.mode;
+    if((mode>=3 || (mode==2 && length<leaf.rhs)) && (mode!=6 || leaf.index<length)){
+        let usize start=length+plan.entry_cost;
+        if(fuel>=length+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+                return failure(errors::absent(errors::deadline_kind(),0),start);
+            }
+            if(mode>=5){
+                let usize left=if(mode==6){input[leaf.index] as usize}else{length};
+                let bool hit=if(leaf.op==11){left==leaf.rhs}else if(leaf.op==12){left!=leaf.rhs}
+                              else if(leaf.op==45){left<leaf.rhs}else{left>leaf.rhs};
+                if(!hit){return Event{.value=leaf.no,.used=start+leaf.no_cost,.offset=0,.error=0};}
+            }
+            return Event{.value=leaf.yes,.used=start+leaf.yes_cost,.offset=0,.error=0};
+        }
+    }
     var usize remaining=fuel;
     return switch(binary::compact_row(plan,code,ref mut state.registers,input,ref mut remaining,poll_token)){
         case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}

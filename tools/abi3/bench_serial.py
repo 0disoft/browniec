@@ -89,6 +89,8 @@ def fixtures(source):
         yield 'records', f'bad-id-{index}', source, invalid
     yield 'controls', 'arithmetic', ARITH, [bytes([i % 256]) for i in range(2048)]
     yield 'controls', 'constant', PREFIX + b'return 42;}', [b''] * 2048
+    yield 'controls', 'length-leaf', PREFIX + b'if(x.len<2){return -27;}return 19;}', [b'a', b'ab'] * 1024
+    yield 'controls', 'byte-leaf', PREFIX + b'if(x[1]==42){return -27;}return 19;}', [b'a*', b'ab'] * 1024
 
 
 def prepare(stack, table, source):
@@ -142,6 +144,11 @@ def compare(tables, source, rows, cycles, chunk, policies, name):
                         if name in ('empty', 'magic-0', 'magic-1', 'version', 'truncated', 'count'):
                             code = -2 if name in ('truncated', 'count') else -1
                             require(all(event.value == code for event in out), 'incorrect header rejection')
+                        if name in ('length-leaf', 'byte-leaf'):
+                            require(all(event.value == (19 if i % 2 else -27) for i, event in enumerate(out)),
+                                    'incorrect guarded return')
+                        if name == 'constant':
+                            require(all(event.value == 42 for event in out), 'incorrect constant return')
                         if name == 'fixed-9B':
                             require(all(event.value == 2 for event in out), 'incorrect fixed packet total')
                         if name in ('5B', '9B', '13B', '261B', 'mixed'):

@@ -22,7 +22,7 @@ HOOKS = {
     'validation_branches': 'if(action>1){',
     'byte_sum_polls': 'while(cursor<stop){',
     'byte_sum_pairs': 'if(credit>=steps && cursor<stop){',
-    'constant_leaves': 'if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){',
+    'serial_leaves': 'if(fuel>=length+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){',
     'forwarded_entries': 'if(plan.mode==2 && *remaining>=cost(plan.blocks[pc])){',
     'direct_exits': 'if(*remaining>=leave){',
     'ordinary_blocks': 'let usize stop=pc+take;',
@@ -39,12 +39,15 @@ HOOKS = {
 }
 
 
-def instrument(source):
+def instrument(src):
+    sources = {path: path.read_text() for path in (src/'byte_fast.fy', src/'main.fy')}
     for index, (name, site) in enumerate(HOOKS.items()):
-        if source.count(site) != 1:
+        if sum(source.count(site) for source in sources.values()) != 1:
             raise ValueError(f'Expected one probe site for {name}')
-        source = source.replace(site, site + f'\n        unsafe{{bc3_count({index})}};')
-    return source + '\nunsafe extern C fn void bc3_count(u32 kind);\n'
+        path = next(path for path, source in sources.items() if site in source)
+        sources[path] = sources[path].replace(site, site + f'\n        unsafe{{bc3_count({index})}};')
+    for path, source in sources.items():
+        write(path, source + '\nunsafe extern C fn void bc3_count(u32 kind);\n')
 
 
 def probe(build, tmp):
@@ -52,8 +55,7 @@ def probe(build, tmp):
     engine = tmp/'engine'
     shutil.copytree(build/'engine/src', engine/'src')
     shutil.copyfile(build/'engine/fairy.toml', engine/'fairy.toml')
-    fast = engine/'src/byte_fast.fy'
-    write(fast, instrument(fast.read_text()))
+    instrument(engine/'src')
     compiler = ROOT/'build/toolchain/fairyc'
     target = json.loads((ROOT/'toolchain.json').read_bytes())['platforms']['linux/amd64']
     if sha256(compiler.read_bytes()).hexdigest() != target['sha256']:

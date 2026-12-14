@@ -13,6 +13,8 @@ typedef struct bc3_serial {
     const void *plan, *body;
     void *bank;
     uint64_t fuel;
+    const void *program;
+    uint64_t generation;
     uint32_t clock_mask;
 } bc3_serial;
 bc3_serial bc3_bind_serial(const void *,void *,uint64_t);

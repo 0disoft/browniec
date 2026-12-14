@@ -17,8 +17,8 @@ typedef struct {
     uint32_t fast, status;
 } lane;
 
-static uint32_t row_deadline(uint64_t limit,uint64_t duration,uint64_t *until){
-    if(bc3_revoked())return BC3_REVOKED;
+static uint32_t row_deadline(const slot *s,uint64_t limit,uint64_t duration,uint64_t *until){
+    if(plan_revoked(s))return BC3_REVOKED;
     uint64_t now=bc_runtime_engine_monotonic_ticks();
     if(now>=limit)return BC3_DEADLINE;
     *until=duration<limit-now?now+duration:limit;
@@ -32,7 +32,7 @@ static void *run_lane(void *arg){
     bc3_active=s;
     for(size_t i=0;i<job->count;i++){
         uint64_t until;
-        job->status=row_deadline(job->until,s->terms.ms*10000,&until);
+        job->status=row_deadline(s,job->until,s->terms.ms*10000,&until);
         if(job->status)break;
         bc3_event e;
         if(s->p->max_length){
@@ -179,18 +179,21 @@ static void run_compact_window(lane *job,const bc3_serial *row){
     const uint64_t duration=s->terms.ms*10000;
     const uint8_t *payload=job->bytes->payload;
     const uint32_t *offsets=job->offsets;
+    bc3_event *rows=job->rows;
+    uint64_t used=job->used;
     bc3_active=s;
     bc3_current_workspace=&job->bytes->work;
     for(size_t i=0;i<job->count;i++){
         uint64_t until;
-        job->status=row_deadline(job->until,duration,&until);
+        job->status=row_deadline(s,job->until,duration,&until);
         if(job->status)break;
         size_t start=offsets[i], length=offsets[i+1]-start;
         const uint8_t *data=length?payload+start:&empty;
-        bc3_event e=bc3_eval_serial(row,data,length,until);
-        job->rows[i]=finish_bytes_row(e,until);
-        job->used+=e.fuel_used;
+        rows[i]=bc3_eval_serial(row,data,length,until);
+        finish_bytes_row(&rows[i],until);
+        used+=rows[i].fuel_used;
     }
+    job->used=used;
     bc3_current_workspace=workspace;
     bc3_active=previous;
 }
@@ -204,6 +207,8 @@ static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,si
     bc3_serial row;
     if(batch.offsets && job.fast){
         row=bc3_bind_serial(s->p->image,bytes->work.bank,s->terms.fuel);
+        row.program=s->p;
+        row.generation=s->terms.generation;
         row.clock_mask=batch.clock_mask;
     }
     if(batch.offsets)job.bytes=bytes;
