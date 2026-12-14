@@ -9,7 +9,7 @@ import tempfile
 
 from embed_sdk_build import ROOT, LINUX_TARGET, emit, preview_bindings, write
 
-CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant')
+CASES = ('valid', 'truncated', 'checksum', 'fuel', 'empty', 'constant', 'valid_261')
 # Fail on source drift. Never link instrumentation into the timed SDK.
 HOOKS = {
     'constant_leaves': 'if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){',
@@ -47,23 +47,65 @@ def probe(build, tmp):
         raise ValueError('Unexpected compiler')
     source = emit(compiler, engine, tmp/'generated.c', LINUX_TARGET)
     write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 15))
-    # The fixture runs one row in both single and serial bulk modes.
+    transport = (tools/'transport.c').read_text()
+    for index, site in enumerate(('if(!poll->active', 'if(clock_gettime(CLOCK_BOOTTIME')):
+        if transport.count(site) != 1:
+            raise ValueError('Expected a unique VM poll site')
+        transport = transport.replace(site, f'bc3_poll_count({index});\n    ' + site)
+    write(tmp/'transport.c', '#include <stdint.h>\nvoid bc3_poll_count(uint32_t);\n' + transport)
+    # Count only VM reads. The row and publication clocks are independent.
     write(tmp/'driver.c', f'''#define main original_benchmark
 #include "bench_bytes.c"
 #undef main
 static uint64_t counts[{len(HOOKS)}];
 void bc3_count(uint32_t kind){{counts[kind]++;}}
+static uint64_t probes[2];
+void bc3_poll_count(uint32_t kind){{probes[kind]++;}}
 int main(void){{
     CHECK(!bc_get_api_v3(3,sizeof sdk,api) && api->size==sizeof sdk);
+    bc3_api_144 policies;
+    bc3_api *base=&policies.previous.previous.previous.previous.previous.previous.previous.base;
+    CHECK(!bc_get_api_v3(3,sizeof policies,base) && base->size==sizeof policies);
+    bc3_limits limits={{.total_fuel=FUEL,.deadline_ms=60000,.workspace_bytes=1<<20,
+                       .output_bytes=sizeof *batch,.workers=1,.chunk_rows=1}};
     for(int scenario=0;scenario<{len(CASES)};scenario++){{
         prepare(1,scenario);
-        run(1,scenario,0,1);
+        if(scenario==6){{
+            payload[3]=64;
+            for(unsigned i=0;i<64;i++){{
+                payload[4+4*i]=i+1;
+                payload[5+4*i]=2;
+                payload[6+4*i]=1;
+                payload[7+4*i]=0;
+            }}
+            unsigned sum=0;
+            for(unsigned i=0;i<260;i++)sum+=payload[i];
+            payload[260]=sum%251;
+            offsets[1]=261;
+        }}
+        CHECK(!typed->eval_bytes(ctx,plan,payload,offsets[1],single));
+        if(scenario==6)CHECK(!single->error && single->value==128);
         memset(counts,0,sizeof counts);
-        run(1,scenario,1,1);
+        if(scenario==6){{
+            bc3_progress r;
+            CHECK(!sdk.bulk_bytes(ctx,plan,payload,261,offsets,1,&limits,batch,1,&r));
+        }}else run(1,scenario,1,1);
         CHECK(!memcmp(single,batch,sizeof *single));
         printf("counts");
         for(size_t i=0;i<sizeof counts/sizeof *counts;i++)printf(" %" PRIu64,counts[i]);
         puts("");
+        uint64_t strict=0;
+        for(unsigned mode=16;mode<=256;mode*=4){{
+            bc3_progress r;
+            memset(probes,0,sizeof probes);
+            CHECK(!policies.bulk_bytes_policy(ctx,plan,payload,offsets[1],offsets,1,
+                                               &limits,mode,batch,1,&r));
+            CHECK(r.completed==1 && r.fast && !memcmp(single,batch,sizeof *single));
+            if(mode==16)strict=probes[0];
+            unsigned stride=mode/16;
+            CHECK(strict && strict==probes[0] && probes[1]==(strict+stride-1)/stride);
+            printf("poll %d %u %" PRIu64 " %" PRIu64 "\\n",scenario,mode,probes[0],probes[1]);
+        }}
         CHECK(!api->release(plan) && !api->release(ctx));
     }}
     return 0;
@@ -72,12 +114,19 @@ int main(void){{
     exe = tmp/'driver'
     subprocess.run(['gcc', '-std=gnu11', '-D_GNU_SOURCE', '-pthread', '-ffunction-sections',
                     '-fdata-sections', '-I', tmp, '-I', tools, '-I', ROOT/'native/runtime-engine',
-                    '-I', build/'sdk/include', tools/'transport.c', tmp/'driver.c', build/'runtime.o',
+                    '-I', build/'sdk/include', tmp/'transport.c', tmp/'driver.c', build/'runtime.o',
                     build/'registry.o', '-Wl,--gc-sections', '-o', exe], check=True, timeout=300)
     output = subprocess.check_output([exe], cwd=build/'sdk', text=True, timeout=60)
     rows = [dict(zip(HOOKS, map(int, line.split()[1:]), strict=True))
             for line in output.splitlines() if line.startswith('counts ')]
-    return dict(zip(CASES, rows, strict=True))
+    policies = {case: {} for case in CASES}
+    for line in output.splitlines():
+        if line.startswith('poll '):
+            _, case, mode, checks, reads = line.split()
+            policies[CASES[int(case)]][mode] = dict(revocation_checks=int(checks),
+                                                    clock_reads=int(reads),
+                                                    max_extra_pcs=int(mode)-16)
+    return dict(zip(CASES, rows, strict=True)), policies
 
 
 def main():
@@ -93,9 +142,9 @@ def main():
     sizes = subprocess.check_output(['size', '-A', library], text=True)
     text_bytes = next(int(line.split()[1]) for line in sizes.splitlines() if line.startswith('.text '))
     with tempfile.TemporaryDirectory(dir=ROOT/'build') as tmp:
-        cases = probe(build, Path(tmp))
+        cases, policies = probe(build, Path(tmp))
     report = json.dumps(dict(library_sha256=receipt['librarySha256'], text_bytes=text_bytes,
-                             bulk_per_row=cases), indent=2)
+                             bulk_per_row=cases, vm_polls=policies), indent=2)
     if args.output:
         write(args.output, report+'\n')
     else:

@@ -76,6 +76,26 @@ static void byte_poll_interval(void){
         if(stop>=4)assert(e.fuel_used==last+16);
         last=e.fuel_used;
     }
+    // Single-row strict reads 3, 6 and 18 are the same original
+    // boundaries as the second VM clock in the three bulk policies.
+    bc3_api_144 policies;
+    bc3_api *base=&policies.previous.previous.previous.previous.previous.previous.previous.base;
+    assert(!bc_get_api_v3(3,sizeof policies,base) && base->size==sizeof policies);
+    const uint32_t offsets[]={0,1};
+    bc3_limits budget={.total_fuel=BC3_FUEL_MAX,.deadline_ms=1000,.workspace_bytes=1<<20,
+                       .output_bytes=sizeof e,.workers=1,.chunk_rows=1};
+    for(unsigned mode=16;mode<=256;mode*=4){
+        bc3_event expected,actual;
+        bc3_progress report;
+        reads=0;
+        expire_at=2+mode/16;
+        assert(!typed->eval_bytes(ctx,plan,&byte,1,&expected) && expected.error==30);
+        reads=0;
+        expire_at=5;
+        assert(!policies.bulk_bytes_policy(ctx,plan,&byte,1,offsets,1,&budget,mode,&actual,1,&report));
+        assert(report.completed==1 && report.fuel_used==expected.fuel_used);
+        assert(!memcmp(&actual,&expected,sizeof actual));
+    }
     // Failure to read BOOTTIME at an interior poll must stop at the
     // same instruction and charge the same Fuel as an expired deadline.
     bc3_event expired=e;

@@ -4,6 +4,7 @@
 #include <string.h>
 
 static bc3_api_118 table;
+static bc3_api_144 policies;
 static bc3_api_114 *batch=&table.previous;
 static bc3_api_113 *typed=&table.previous.previous;
 static bc3_api *api=&table.previous.previous.previous.previous.previous.base;
@@ -32,6 +33,14 @@ static bc3_event compare_data(bc3_program p,uint64_t fuel,const uint8_t *data,ui
     assert(!typed->eval_bytes(ctx,plan,data,length,&single));
     assert(!batch->bulk_bytes(ctx,plan,data,length,ends,1,&limits,&automatic,1,&progress));
     assert(progress.completed==1 && progress.fast==(uint32_t)fast && progress.fuel_used==single.fuel_used);
+    if(fast){
+        for(unsigned mode=64;mode<=256;mode*=4){
+            bc3_event sampled;
+            assert(!policies.bulk_bytes_policy(ctx,plan,data,length,ends,1,&limits,mode,&sampled,1,&progress));
+            assert(progress.completed==1 && progress.fast && progress.fuel_used==single.fuel_used);
+            assert(!memcmp(&sampled,&single,sizeof single));
+        }
+    }
     limits.flags=BC3_REFERENCE;
     assert(!batch->bulk_bytes(ctx,plan,data,length,ends,1,&limits,&reference,1,&progress));
     assert(!progress.fast && progress.completed==1 && progress.fuel_used==reference.fuel_used);
@@ -77,6 +86,8 @@ static void check_returns(void){
 }
 
 int main(void){
+    bc3_api *base=&policies.previous.previous.previous.previous.previous.previous.previous.base;
+    assert(!bc_get_api_v3(3,sizeof policies,base) && base->size==sizeof policies);
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_returns();

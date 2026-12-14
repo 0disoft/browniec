@@ -29,7 +29,7 @@ import call_capture_plan as captures;
 import fuel as meter;
 import runtime_execution_memory as memory;
 
-unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
+unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
 
 struct Digest { u8[64] hex; }
 pub struct Prepared {
@@ -136,33 +136,33 @@ pub fn ref ir::Program body(ref Store store){
 }
 
 pub fn Result<i64,errors::Error> compact_row(ref Prepared plan,ref ir::Program code,
-    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline){
+    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize poll_token){
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
     if(*remaining<plan.minimum){return .err(errors::absent(8,0));};
     *remaining-=plan.entry_cost;
-    return fast::run(ref plan.compact,code,registers,input,remaining,deadline);
+    return fast::run(ref plan.compact,code,registers,input,remaining,poll_token);
 }
 
 // Reuse the verified input dialect and saved VM. Input remains borrowed only
 // during this synchronous call. No output transaction or host grant is opened.
-pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline,u32 reference){
+pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize poll_token,u32 reference){
     let ref Prepared plan=prepared(store);
     if(reference==0 && plan.compact.ready){
-        return compact_row(plan,body(store),registers,input,remaining,deadline);
+        return compact_row(plan,body(store),registers,input,remaining,poll_token);
     }
     if(*remaining<input.len){return .err(errors::absent(8,0));};
     *remaining-=input.len;
     if(*remaining<plan.minimum){return .err(errors::absent(8,0));}
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
     let usize preparation=if(plan.capacity==0){0}else{1+plan.capacity};
-    return evaluate_general(program,plan,registers,input,remaining,deadline,preparation);
+    return evaluate_general(program,plan,registers,input,remaining,poll_token,preparation);
 }
 
 // Keep the saved VM's large frame and cleanup scope off the compact path.
 // Reference execution also enters here, even for compact-capable plans.
 fn Result<i64,errors::Error> evaluate_general(ref programs::Program program,ref Prepared plan,
-    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize deadline,usize preparation){
+    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize poll_token,usize preparation){
     let ref images::Image image=programs::literals(program);
     let ref verifier::ReferenceReturnProof proof=ref plan.proof;
     let ref ir::Program body=ref programs::code(program).body;
@@ -193,7 +193,7 @@ fn Result<i64,errors::Error> evaluate_general(ref programs::Program program,ref 
         bytes::view_mut(ref mut payload),ref mut bindings,ref mut windows,remaining,
         ref mut cursor,ref mut live,ref mut words,registers,work)?;
     while(cursor.active){
-        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
             execution::abort_saved(ref mut state,capacity,ref mut places_state);
             return .err(errors::absent(errors::deadline_kind(),0));
         }

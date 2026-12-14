@@ -458,10 +458,10 @@ fn binary::Store compile_bytes(ref mut Event diagnostic,ptr u8 data,usize length
         case .err(e):{*diagnostic=failure(e,0);binary::empty()}
     };
 }
-fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usize length,usize fuel,usize deadline,u32 reference){
+fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usize length,usize fuel,usize poll_token,u32 reference){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     var usize remaining=fuel;
-    return switch(binary::evaluate(store,ref mut state.registers,input,ref mut remaining,deadline,reference)){
+    return switch(binary::evaluate(store,ref mut state.registers,input,ref mut remaining,poll_token,reference)){
         case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
         case .err(e):{failure(e,fuel-remaining)}
     };
@@ -469,10 +469,10 @@ fn Event eval_bytes(ref binary::Store store,ref mut State state,ptr u8 data,usiz
 
 // The serial lane has already selected a compact, non-reference plan.
 fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut State state,
-    ptr u8 data,usize length,usize fuel,usize deadline){
+    ptr u8 data,usize length,usize fuel,usize poll_token){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     var usize remaining=fuel;
-    return switch(binary::compact_row(plan,code,ref mut state.registers,input,ref mut remaining,deadline)){
+    return switch(binary::compact_row(plan,code,ref mut state.registers,input,ref mut remaining,poll_token)){
         case .ok(v):{Event{.value=v,.used=fuel-remaining,.offset=0,.error=0}}
         case .err(e):{failure(e,fuel-remaining)}
     };

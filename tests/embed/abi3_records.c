@@ -50,7 +50,27 @@ int main(void){
     assert(progress.workers>=1 && progress.workers<=4 && !memcmp(out,expected,sizeof out));
     limits.workers=1;
     assert(!RUN() && !memcmp(out,expected,sizeof out));
+    bc3_api_144 policies;
+    bc3_api *base=&policies.previous.previous.previous.previous.previous.previous.previous.base;
+    assert(!bc_get_api_v3(3,sizeof policies,base) && base->size==sizeof policies);
+#define POLICY(mode) policies.bulk_bytes_policy(ctx,route,payload,n,offsets,N,&limits,mode,out,N,&progress)
+    for(unsigned mode=16;mode<=256;mode*=4){
+        memset(out,0x55,sizeof out);
+        assert(!POLICY(mode) && progress.completed==N && progress.fast);
+        assert(progress.fuel_used==used && !memcmp(out,expected,sizeof out));
+    }
     uint64_t single=progress.workspace_bytes;
+    out[0].value=77;
+    assert(POLICY(0)==BC3_ARGUMENT && !progress.completed);
+    assert(POLICY(32)==BC3_ARGUMENT && !progress.fuel_used);
+    limits.workers=2;
+    assert(POLICY(BC3_DEADLINE_BALANCED)==BC3_ARGUMENT && !progress.completed);
+    limits.workers=1;
+    limits.flags=BC3_REFERENCE;
+    assert(POLICY(BC3_DEADLINE_THROUGHPUT)==BC3_ARGUMENT && out[0].value==77);
+    assert(!POLICY(BC3_DEADLINE_STRICT) && !progress.fast && !memcmp(out,expected,sizeof out));
+    limits.flags=0;
+#undef POLICY
     limits.workers=4;
     limits.workspace_bytes=single;
     assert(!RUN() && progress.workers==1 && progress.fuel_used==used);
@@ -89,6 +109,16 @@ int main(void){
     assert(progress.completed==2 && out[0].error==14 && out[1].error==14);
     assert(records.bulk_bytes(ctx,route,NULL,1,empty,2,&limits,out,N,&progress)==BC3_ARGUMENT);
     assert(records.bulk_bytes(ctx,route,payload,n,NULL,N,&limits,out,N,&progress)==BC3_ARGUMENT);
+    const uint8_t general[]="module main;pub fn i32 evaluate(ref u8[] x){"
+                            "let ref u8[] tail=x[1..];return tail[0] as i32;}";
+    assert(!typed->compile_bytes(general,sizeof general-1,2,&p,&diag));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,FUEL,5000,&plan));
+    limits.workers=1;
+    out[0].value=77;
+    assert(policies.bulk_bytes_policy(ctx,plan,NULL,0,empty,2,&limits,64,out,N,&progress)==BC3_DENIED);
+    assert(!progress.completed && !progress.fuel_used && out[0].value==77);
+    assert(!api->release(plan) && !api->release(p.id));
     assert(!api->release(ctx) && !api->release(route));
     puts("PASS 1025 byte records, exact scalar events, worker budgets and offset preflight");
 }

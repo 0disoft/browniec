@@ -9,7 +9,15 @@ from pathlib import Path
 from statistics import median
 from time import perf_counter_ns
 
-from host import Approval, Event, H, Limits, Program, Progress, U, checked, load_api, require
+from host import (API, API119, Approval, Event, F, H, Limits, P, Program, Progress, U,
+                  checked, load_api, require)
+
+
+class PolicyAPI(c.Structure):
+    _fields_ = [('previous', API119),
+                ('bulk_bytes_policy', F(U, H, H, c.c_char_p, H, P(U), H, P(Limits),
+                                        U, P(Event), H, P(Progress)))]
+
 
 FUEL = 2_000_000
 PACKET_SHA = '339639e014f0d890fd1a0ebf2e6ee5744ef532690265660521717fcf19c4a271'
@@ -50,7 +58,7 @@ def prepare(stack, table, source):
     return table.bulk_bytes, ctx, plan, program.digest
 
 
-def compare(tables, source, rows, cycles, chunk):
+def compare(tables, source, rows, cycles, chunk, policy_api=None, interval=16):
     count = len(rows)
     data = b''.join(rows)
     offsets = (U * (count+1))()
@@ -69,9 +77,12 @@ def compare(tables, source, rows, cycles, chunk):
                 for side in order:
                     bulk, ctx, plan, _ = runs[0 if side == 'A' else 1]
                     out, progress = (Event * count)(), Progress()
+                    params = (ctx, plan, data, len(data), offsets, count, c.byref(limits))
+                    if side == 'B' and policy_api is not None:
+                        bulk = policy_api.bulk_bytes_policy
+                        params = (*params, interval)
                     start = perf_counter_ns()
-                    status = bulk(ctx, plan, data, len(data), offsets, count, c.byref(limits),
-                                  out, count, c.byref(progress))
+                    status = bulk(*params, out, count, c.byref(progress))
                     times[side] += perf_counter_ns()-start
                     checked(status)
                     require(progress.completed == count and progress.workers == 1 and progress.fast,
@@ -94,6 +105,8 @@ def main():
     parser.add_argument('--cycles', type=int, default=20)
     parser.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument('--chunk-rows', type=int, default=2048)
+    parser.add_argument('--candidate-policy', type=int, choices=(16, 64, 256),
+                        help='use the optional 1.44 deadline policy on B only')
     args = parser.parse_args()
     if not (5 <= args.cycles <= 100 and 1 <= args.chunk_rows <= 16384):
         parser.error('expected 5..100 cycles and 1..16384 rows per window')
@@ -108,11 +121,18 @@ def main():
         require(receipt['optimized'] and receipt['librarySha256'] == digest, 'invalid optimized SDK')
         builds.append(dict(version=receipt['version'], sha256=digest))
         apis.append(load_api(lib, records=True))
+    policy_api = None
+    if args.candidate_policy is not None:
+        policy_api = PolicyAPI()
+        base = c.cast(c.byref(policy_api), P(API))
+        checked(apis[1][0].bc_get_api_v3(3, c.sizeof(policy_api), base))
+        require(base.contents.size == c.sizeof(policy_api), 'candidate lacks the 1.44 table')
     for group, name, rule, rows in fixtures(source):
-        ratios = compare([api for _, api in apis], rule, rows, args.cycles, args.chunk_rows)
+        ratios = compare([api for _, api in apis], rule, rows, args.cycles, args.chunk_rows,
+                         policy_api, args.candidate_policy or 16)
         cases.append(dict(group=group, name=name, ratios=ratios, regression=max(ratios.values()) < 0.98))
     print(json.dumps(dict(builds=builds, cpu=args.cpu, cycles=args.cycles,
-                          chunk_rows=args.chunk_rows, cases=cases), indent=2))
+                          candidate_policy=args.candidate_policy, chunk_rows=args.chunk_rows, cases=cases), indent=2))
     if any(case['regression'] for case in cases):
         raise SystemExit(1)
 

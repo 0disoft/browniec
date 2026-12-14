@@ -152,6 +152,7 @@ typedef struct {
     const uint8_t *payload;
     const uint32_t *offsets;
     size_t length;
+    uint32_t clock_mask;
 } input_batch;
 
 /* Revoke and commit serialize exactly as in the 64-row API. */
@@ -201,7 +202,10 @@ static uint32_t serial_windows(slot *s,slot *c,input_batch batch,size_t count,si
                                bc3_progress *report,uint64_t until){
     lane job={.plan=s,.rows=rows,.until=until,.fast=report->fast};
     bc3_serial row;
-    if(batch.offsets && job.fast)row=bc3_bind_serial(s->p->image,bytes->work.bank,s->terms.fuel);
+    if(batch.offsets && job.fast){
+        row=bc3_bind_serial(s->p->image,bytes->work.bank,s->terms.fuel);
+        row.clock_mask=batch.clock_mask;
+    }
     if(batch.offsets)job.bytes=bytes;
     else job.state=c->state;
     while(report->completed<count){
@@ -253,6 +257,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
     const int reference=(limits->flags&BC3_REFERENCE)!=0;
     const size_t state=bc3_state_size();
     const int compact=offsets && !reference && bc3_byte_fast(s->p->image);
+    if(batch.clock_mask && !compact)return BC3_DENIED;
     const size_t scratch=offsets && !compact?(bc3_byte_scratch(s->p->image)+15u)&~(size_t)15u:0;
     const size_t first_lane=offsets?scratch+sizeof(byte_lane):state;
     const size_t worker=offsets?first_lane+state:state;
@@ -402,4 +407,18 @@ static uint32_t bulk_bytes_auto(uint64_t ctx,uint64_t id,const uint8_t *payload,
     *report=(bc3_auto_progress){0};
     input_batch batch={.payload=payload,.length=length,.offsets=offsets};
     return schedule(ctx,id,batch,count,limits,out,capacity,&report->progress,&report->chunk_rows);
+}
+
+static uint32_t bulk_bytes_policy(uint64_t ctx,uint64_t id,const uint8_t *payload,size_t length,
+                                  const uint32_t *offsets,size_t count,const bc3_limits *limits,
+                                  uint32_t policy,bc3_event *out,size_t capacity,bc3_progress *report){
+    if(policy==BC3_DEADLINE_STRICT)
+        return bulk_bytes(ctx,id,payload,length,offsets,count,limits,out,capacity,report);
+    if(!report)return BC3_ARGUMENT;
+    *report=(bc3_progress){0};
+    if(!limits || limits->workers!=1 || (limits->flags&BC3_REFERENCE) ||
+       (policy!=BC3_DEADLINE_BALANCED && policy!=BC3_DEADLINE_THROUGHPUT))return BC3_ARGUMENT;
+    input_batch batch={.payload=payload,.length=length,.offsets=offsets,
+                       .clock_mask=policy/BC3_DEADLINE_STRICT-1};
+    return schedule(ctx,id,batch,count,limits,out,capacity,report,NULL);
 }

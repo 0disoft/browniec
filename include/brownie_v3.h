@@ -176,6 +176,21 @@ typedef struct bc3_api_119 {
                                 const bc3_limits *, bc3_event *out,
                                 size_t capacity, bc3_auto_progress *progress);
 } bc3_api_119;
+/* Optional 1.44 table. Existing calls always use Strict. The other
+   policies require manual workers=1 and a compact non-reference byte
+   plan. They delay deadline detection, potentially changing timeout Fuel.
+   Revocation is still checked every 16 original instructions. */
+enum bc3_deadline_policy {
+    BC3_DEADLINE_STRICT=16, BC3_DEADLINE_BALANCED=64, BC3_DEADLINE_THROUGHPUT=256
+};
+typedef struct bc3_api_144 {
+    bc3_api_119 previous;
+    uint32_t (*bulk_bytes_policy)(bc3_handle context, bc3_handle plan,
+                                  const uint8_t *payload, size_t length,
+                                  const uint32_t *offsets, size_t count,
+                                  const bc3_limits *, uint32_t policy, bc3_event *out,
+                                  size_t capacity, bc3_progress *progress);
+} bc3_api_144;
 uint32_t bc_get_api_v3(uint32_t revision, size_t capacity, bc3_api *out);
 #ifdef __cplusplus
 }

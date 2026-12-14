@@ -1,4 +1,4 @@
-# Brownie C 1.43.0 on Linux AMD64
+# Brownie C 1.44.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2305,3 +2305,98 @@ fresh binding on the next request. Dirty-bank and revocation probes
 cover the serial entry. Clock counts and Fuel matched in six cases.
 Cross-version checks covered 504 scalar cases, 1,560 packet events
 and nine sets of 3,840 byte events. Windows was not evaluated.
+
+## Deadline policies in 1.44
+
+The optional C table `bc3_api_144` adds `bulk_bytes_policy`. Existing
+entry points, automatic scheduling, the CLI and Rust bindings keep
+Strict behavior. The policy belongs to the call and never changes a
+Plan, Route, approval, digest or subsequent request. Check the returned
+table size before using the new function on an older library.
+
+```c
+bc3_api_144 table;
+bc3_api *base = &table.previous.previous.previous.previous.previous.previous.previous.base;
+uint32_t status = bc_get_api_v3(BC3_REVISION, sizeof table, base);
+if (status == BC3_OK && base->size == sizeof table) {
+    status = table.bulk_bytes_policy(ctx, plan, payload, length, offsets, count,
+                                     &limits, BC3_DEADLINE_BALANCED,
+                                     out, capacity, &progress);
+}
+```
+
+| Policy | Clock interval in original instructions | Extra instructions between checks vs Strict |
+| --- | ---: | ---: |
+| `BC3_DEADLINE_STRICT` | 16 | 0 |
+| `BC3_DEADLINE_BALANCED` | 64 | 48 |
+| `BC3_DEADLINE_THROUGHPUT` | 256 | 240 |
+
+Strict delegates to `bulk_bytes`. The two opt-in policies require a
+compact byte plan, manual scheduling with `workers=1` and no
+`BC3_REFERENCE`. Unknown modes, incompatible worker counts and
+reference requests return `BC3_ARGUMENT`. An otherwise admissible
+general byte plan returns `BC3_DENIED`. There is no automatic downgrade.
+
+Choose a longer interval only when the application accepts later
+deadline detection. Use Throughput for bounded work whose worst-case
+delay is acceptable to the host. The interval is an instruction count.
+Scheduling and individual instruction costs preclude a wall-time
+guarantee. Later detection can change Fuel charged on expiry and which
+rows reach the publication check. Keep Strict for deadline-sensitive
+rules. Every policy preserves Fuel checks, the original 16-instruction
+revocation checks and the row exit and batch publication checks.
+
+The transport creates a stack-local poll state for each invocation.
+The Fairy VM carries an opaque token only during that synchronous call.
+Each probe reads the pinned program's atomic revocation watermark.
+The first VM poll always reads BOOTTIME. Subsequent clock reads occur
+every first, fourth or sixteenth poll. No VM clock is needed for a row
+that fails admission before entering the interpreter.
+
+### Ubuntu results for 1.44.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`768a1a5ce116a487c296cd9e79e0ffcd9885cfd70bab9af18f59e110fc3a9bdc`.
+
+Run `python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2` to compare
+the unchanged entry points. For the opt-in comparisons use the same
+1.44 SDK for both paths and add `--candidate-policy 64` or
+`--candidate-policy 256`. Only B opts in. The following are median
+paired throughput changes on a single worker after two warmups, in
+ABBA / BAAB order. Each comparison checks full events and Fuel.
+The first column compares 1.44 with 1.43 over 20 cycles. The last two
+compare with 1.44 Strict over 30 cycles using `--cycles 30`.
+
+| Case | Strict vs 1.43 | Balanced vs Strict | Throughput vs Strict |
+| --- | ---: | ---: | ---: |
+| empty | +0.2% / +1.0% | +0.4% / +0.7% | +0.1% / 0.0% |
+| truncated | +0.3% / +0.1% | +40.2% / +40.7% | +39.7% / +39.4% |
+| 9B | +1.9% / +2.1% | +50.0% / +50.1% | +59.4% / +60.0% |
+| 261B | +3.2% / +3.2% | +110.7% / +110.7% | +171.9% / +173.5% |
+| ordered | +2.2% / +1.3% | +29.6% / +29.2% | +36.4% / +36.0% |
+| arithmetic | +1.2% / +1.2% | +74.7% / +76.1% | +108.5% / +109.9% |
+| constant | −0.7% / −0.1% | +0.8% / +0.4% | +0.5% / +0.7% |
+
+In the initial 20-cycle run, the 261-byte Balanced gain varied from
+84.9% to 108.6%. The repeat reached 110.7% in both orders. These
+numbers reflect different deadline sampling contracts. Strict alone
+gained 3.2% for 261 bytes and about 2% for 9 bytes. The constant case
+showed a small loss in the Strict run. None of the seven cases crossed
+the 2% regression threshold in both orders.
+
+`tools/probe-abi3-dispatch.py` instruments a separate build. For the
+9-byte packet the VM read the clock 16, 4 and 1 times respectively.
+For 261 bytes the counts were 405, 102 and 26 with 405 revocation
+checks in all three modes. These counts exclude scheduler reads.
+The heap probe stayed at 261,696 retained and 513,224 peak bytes.
+Single-row stack distance to the first poll increased from 784 to
+816 bytes.
+
+The relocated SDK, ABI 3 verifier, Rust tests and type checks passed.
+Tests cover rejection, route use, exact interrupted prefixes, in-flight
+revocation on a skipped clock boundary and compact/reference event
+parity across short Fuel budgets. Six legacy clock and Fuel scenarios
+matched 1.43. Cross-version comparisons covered 504 scalar cases,
+1,560 packet events and nine sets of 3,840 byte events. Windows was
+not evaluated.

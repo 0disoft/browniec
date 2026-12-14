@@ -11,7 +11,7 @@ import arithmetic as arithmetic;
 import bits as bits;
 import shifts as shifts;
 
-unsafe extern C fn u32 bc3_vm_stopped(usize deadline);
+unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
 pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; }
@@ -733,7 +733,7 @@ fn errors::Error fault(ref Plan plan,usize pc,usize stop,ref mut usize remaining
 }
 
 fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
-    ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize pc,usize available){
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize pc,usize available){
     var usize credit=available;
     let u8 kind=plan.code[pc].dst;
     let usize body=pc+length(plan.blocks[pc]);
@@ -767,7 +767,7 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         // completed debits from the cursor only when reporting a stop.
         while(cursor<stop){
             if(credit<steps){
-                if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                     let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
                     let usize prefix=iteration-cost(plan.blocks[pc+credit])-rest;
                     *remaining-=(count-(stop-cursor))*iteration+prefix;
@@ -792,7 +792,7 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         // range, leaving a poll exactly at its end to the next header.
         let usize total=count*steps;
         while(credit<total){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 *remaining-=credit;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
@@ -814,14 +814,14 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         if(product< -2147483648 || product>2147483647 || product+index>2147483647){break;}
         value=(product+index)%modulus;
         if(credit==0){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 *remaining-=cells::unpack(index-start,0)?*steps;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit=16;
         }
         if(credit<steps){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 *remaining-=cells::unpack(index-start,0)?*steps+credit;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
@@ -842,7 +842,7 @@ struct ResumePoint { usize pc; usize credit; }
 // Follow the original short-circuit successors. Each block checks its
 // own budget and range before reading, including after a taken branch.
 fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
-    ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize start_pc,usize available){
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize start_pc,usize available){
     var usize pc=start_pc;
     var usize credit=available;
     while(pc<p.count){
@@ -855,7 +855,7 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
         if(*remaining<cost(run)){break;}
         if(kind==6){
             if(credit<steps){
-                if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                     *remaining-=credit;
                     return .err(errors::absent(errors::deadline_kind(),0));
                 }
@@ -894,7 +894,7 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
             right=p.constants[plan.code[cmp-1].a as usize];
         }
         if(credit<steps){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
@@ -925,7 +925,7 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
 // first ordinary PC or the exact entry whose guard failed, even after a
 // backedge. Only poll here when a specialized span actually follows.
 fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
-    ref u8[] input,ref mut usize remaining,usize deadline,usize base,usize start_pc,usize available){
+    ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize start_pc,usize available){
     var usize pc=start_pc;
     var usize credit=available;
     while(pc<p.count){
@@ -933,7 +933,7 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
         var usize span=run>>56;
         if(span==0){break;}
         if(credit==0){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit=16;
@@ -970,7 +970,7 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                 }
                 if(ready){
                     if(credit<steps){
-                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                             *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
                             return .err(errors::absent(errors::deadline_kind(),0));
                         }
@@ -1006,7 +1006,7 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                 else{limit=cells::pack(input.len,0)?;}
                 if(limit>=0){
                     if(credit<steps){
-                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                             *remaining-=cost(run)-cost(plan.blocks[pc+credit]);
                             return .err(errors::absent(errors::deadline_kind(),0));
                         }
@@ -1031,7 +1031,7 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
                 let usize last=if(pair){index+1}else{index};
                 if(last<input.len){
                     if(credit<steps){
-                        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                             // Only completed reads pay metadata and access.
                             let usize first=if(pair){span-9}else if(span==3 || span==5){span-1}else{span};
                             var usize prefix=credit;
@@ -1100,11 +1100,11 @@ fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize
 // Keep each debit at the same failure boundary as the saved VM. In
 // particular a failed index consumes metadata but not the read itself.
 pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
-    ref u8[] input,ref mut usize remaining,usize deadline){
+    ref u8[] input,ref mut usize remaining,usize poll_token){
     // A funded constant leaf needs only its first poll and debit.
     let usize entry=p.starts[p.entry];
     if(plan.mode>=3 && *remaining>=cost(plan.blocks[entry])){
-        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
             return .err(errors::absent(errors::deadline_kind(),0));
         };
         *remaining-=cost(plan.blocks[entry]);
@@ -1120,7 +1120,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
     // Preserve logical depth and the two entry PCs. No argument
     // transfer or return stack write is needed for the wrapper.
     if(plan.mode==2 && *remaining>=cost(plan.blocks[pc])){
-        if(unsafe{bc3_vm_stopped(deadline)}!=0){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
             return .err(errors::absent(errors::deadline_kind(),0));
         };
         *remaining-=cost(plan.blocks[pc]);
@@ -1130,7 +1130,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
     }
     while(pc<p.count){
         if(credit==0){
-            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
             credit=16;
@@ -1138,14 +1138,14 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
         let usize base=frame*128;
         var usize run=plan.blocks[pc];
         if(run>>56!=0){
-            let ResumePoint next=run_fields(plan,p,registers,input,remaining,deadline,base,pc,credit)?;
+            let ResumePoint next=run_fields(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
             pc=next.pc;
             credit=next.credit;
             if(credit==0 || pc>=p.count){continue;}
             run=plan.blocks[pc];
         }
         if(run>>55==1){
-            let ResumePoint next=run_guards(plan,p,registers,input,remaining,deadline,base,pc,credit)?;
+            let ResumePoint next=run_guards(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
             pc=next.pc;
             credit=next.credit;
             if(credit==0 || pc>=p.count){continue;}
@@ -1206,7 +1206,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                                 *remaining-=leave-last;
                                 leave=last;
                             }
-                            if(unsafe{bc3_vm_stopped(deadline)}!=0){
+                            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                                 return .err(errors::absent(errors::deadline_kind(),0));
                             };
                         };
@@ -1326,7 +1326,7 @@ pub fn Result<i64,errors::Error> run(ref Plan plan,ref ir::Program p,ref mut i64
                     if(op==18){
                         pc=b;
                         if(plan.code[pc].dst>128){
-                            credit=reduce(plan,p,registers,input,remaining,deadline,base,pc,credit)?;
+                            credit=reduce(plan,p,registers,input,remaining,poll_token,base,pc,credit)?;
                         }
                         break;
                     }

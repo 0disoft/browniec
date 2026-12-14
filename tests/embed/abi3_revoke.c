@@ -12,6 +12,8 @@ static bc3_api api;
 static bc3_api_113 typed;
 static bc3_api_114 records;
 static int binary;
+static bc3_api_144 policies;
+static uint64_t prefix;
 static bc3_handle plan;
 static unsigned polls;
 uint32_t __real_bc3_revoked(void);
@@ -25,7 +27,7 @@ uint32_t __wrap_bc3_revoked(void){
 static _Thread_local int in_compact;
 int __real_clock_gettime(clockid_t,struct timespec *);
 int __wrap_clock_gettime(clockid_t clock,struct timespec *out){
-    if(in_compact && clock==CLOCK_BOOTTIME && ++polls==2){
+    if(in_compact && clock==CLOCK_BOOTTIME && ++polls==(binary>=3?1u:2u)){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);
     }
@@ -42,6 +44,15 @@ bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint6
 struct bc3_serial;
 bc3_event __real_bc3_eval_serial(const struct bc3_serial *,const uint8_t *,size_t,uint64_t);
 bc3_event __wrap_bc3_eval_serial(const struct bc3_serial *row,const uint8_t *data,size_t n,uint64_t until){
+    if(binary>=3){
+        in_compact=1;
+        bc3_event stopped=__real_bc3_eval_serial(row,data,n,until);
+        in_compact=0;
+        assert(stopped.error==30 && polls==1);
+        if(binary==3)prefix=stopped.fuel_used;
+        else assert(stopped.fuel_used==prefix);
+        return stopped;
+    }
     assert(binary==2);
     bc3_event e=__real_bc3_eval_serial(row,data,n,until);
     if(++polls==2){
@@ -56,6 +67,18 @@ static void *run(void *unused){
     bc3_event e={.value=77};
     assert(!api.context(&ctx));
     const uint8_t input=1;
+    if(binary>=3){
+        uint32_t offsets[]={0,1};
+        bc3_progress progress;
+        bc3_limits limits={.total_fuel=BC3_FUEL_MAX,.deadline_ms=5000,.workspace_bytes=1<<20,
+                           .output_bytes=sizeof e,.workers=1,.chunk_rows=1};
+        const unsigned modes[]={16,64,256};
+        assert(policies.bulk_bytes_policy(ctx,plan,&input,1,offsets,1,&limits,modes[binary-3],
+                                          &e,1,&progress)==BC3_REVOKED);
+        assert(!progress.completed && progress.fuel_used==prefix && prefix && e.value==77);
+        assert(!api.release(ctx));
+        return NULL;
+    }
     if(binary==2){
         uint32_t offsets[]={0,0,0};
         bc3_event out[2]={e,e};
@@ -96,7 +119,7 @@ static void exercise(int bytes){
     pthread_barrier_wait(&barrier);
     assert(!pthread_join(thread,NULL));
     assert(!pthread_barrier_destroy(&barrier));
-    assert(polls==2);
+    assert(polls==(binary>=3?1u:2u));
     assert(!api.release(plan));
 }
 int main(void){
@@ -106,5 +129,9 @@ int main(void){
     exercise(0);
     exercise(1);
     exercise(2);
+    assert(!bc_get_api_v3(3,sizeof policies,&policies.previous.previous.previous.previous.previous.previous.previous.base));
+    exercise(3);
+    exercise(4);
+    exercise(5);
     puts("PASS scalar and byte in-flight generation revocation before publication");
 }
