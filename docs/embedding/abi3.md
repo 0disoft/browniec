@@ -1,4 +1,4 @@
-# Brownie C 1.44.0 on Linux AMD64
+# Brownie C 1.45.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -2400,3 +2400,91 @@ parity across short Fuel budgets. Six legacy clock and Fuel scenarios
 matched 1.43. Cross-version comparisons covered 504 scalar cases,
 1,560 packet events and nine sets of 3,840 byte events. Windows was
 not evaluated.
+
+## Byte sum cycles in 1.45
+
+The compact evaluator now advances a proven byte sum by poll intervals.
+A register bound produces a 14-instruction iteration. A literal or
+input length bound produces a 15-instruction iteration. The existing
+planner has already proved the counter step, destination and backedge.
+Before entering the loop, the evaluator limits the range to funded
+iterations and checks the last index and the worst-case i32 sum.
+
+Any complete byte covered by the incoming credit is consumed first.
+Each subsequent successful poll covers one byte and carries one or two
+instructions forward. A second byte is consumed only when the credit
+covers its entire iteration and the funded range still contains it.
+The evaluator never reads ahead of the next revocation check. This
+limits a single interval to two complete iterations, even under the
+longer clock policies. A four- or eight-byte unchecked load would cross
+an original polling boundary.
+
+On a stop, the completed byte count and original suffix charges recover
+the exact prefix debit, including a partially funded header or read.
+An unsafe range, overflow risk or unfunded final iteration still follows
+the ordinary VM. There is no change to the ABI, policy intervals or
+preparation data.
+
+For a like-for-like comparison, run
+`python3 -B tools/abi3/bench_serial.py OLD NEW --cpu 2 --baseline-policy 64 --candidate-policy 64`.
+Use 16 or 256 on both sides to measure Strict or Throughput.
+Omitting either flag uses the existing manual serial entry on that side.
+The three added cases cover a 261-byte packet with an incorrect
+checksum and two sums over complete 261-byte inputs. The benchmark
+checks the rejection code and the sums against independent expectations.
+
+### Ubuntu results for 1.45.0
+
+Built on Linux AMD64 with Fairy C 1.29.2 using
+`python3 -B tools/build-abi3.py --optimized`. Packaged library SHA-256
+`fbb91f996c3d2ab1ddbda73415cf8f210edea7b9143524a176ae760a6e691f12`.
+
+Grouping consecutive polls with an extra inner loop reduced Balanced
+checksum throughput by about 5% in a preliminary run. Inlining the
+poll across the whole VM also reduced ordered ID throughput under
+the optional policies. The selected build inlines the shared probe
+only in the byte reduction. The ordinary VM still calls its wrapper.
+Both use the same atomic check, clock phase and BOOTTIME conversion.
+
+The table compares 1.44.0 with 1.45.0 at the same deadline interval
+on CPU 2 with a single worker, two warmups and 20 measured cycles per
+order. Each cell shows the median paired throughput change for ABBA
+and BAAB. The baseline always uses the same policy as the candidate.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| Empty input | +1.0% / +0.1% | +0.1% / −0.4% | −0.4% / +0.3% |
+| Truncated packet | −0.6% / +0.1% | −1.7% / −1.0% | −0.9% / −0.7% |
+| Valid 9 bytes | 0.0% / +0.1% | +0.4% / −0.5% | +2.5% / +2.2% |
+| Valid 261 bytes | +1.5% / +1.4% | +2.1% / +1.9% | +7.1% / +7.5% |
+| Bad checksum, 261 bytes | +2.8% / +3.0% | +5.3% / +4.3% | +31.1% / +30.3% |
+| Byte sum, input length | +3.1% / +3.2% | +5.0% / +5.8% | +34.9% / +36.0% |
+| Byte sum, register bound | +3.1% / +3.3% | +5.6% / +5.8% | +38.3% / +39.4% |
+| Ordered IDs | +0.4% / −0.2% | +0.8% / +0.9% | +0.9% / +1.2% |
+| Arithmetic | +0.2% / −0.2% | +1.3% / +0.4% | +1.4% / +0.7% |
+| Constant | −0.5% / −0.7% | −0.2% / −0.6% | −0.2% / −0.5% |
+
+Throughput had the largest improvement because most of its polls
+only check revocation. Balanced missed its 10–25% checksum target.
+Strict was close to the 3% lower bound. Only Throughput reached the
+3–10% target for a complete 261-byte packet. The truncated Balanced
+case lost up to 1.7%. No case lost more than 2% in both orders in
+the final comparison. Host load varied. A preliminary 12-cycle Strict
+run flagged empty, ordered and constant cases. Those losses did not
+repeat over 30 cycles, when the bad checksum improved by 7.0–7.4%.
+
+The isolated probe observed 226 byte-sum polls on a valid 261-byte
+packet. Of these, 33 covered two bytes. The first byte was handled
+before entering the reduction. Across the entire packet the three
+policies still performed 405 revocation checks and 405, 102 and 26
+VM clock reads respectively. All seven fixtures retained their 1.44
+poll counts. Retained and peak heap stayed at 261,696 and 513,224
+bytes. The single-row stack distance to the first poll rose from
+816 to 832 bytes. Library text grew by 384 bytes.
+
+The ABI 3 verifier, relocated SDK, Rust tests and type checks passed.
+Cross-version checks included 504 scalar cases, 1,560 packet events,
+nine sets of 3,840 byte events and 36,096 additional byte sum events.
+The deadline fixture compared 132 stops with the saved VM across both
+loop shapes. Revocation at the 256-instruction clock boundary stopped
+all modes at the next 16-instruction check. Windows was not evaluated.

@@ -1,5 +1,6 @@
 #include "cell_codec.h"
 static uint32_t bc3_vm_stopped(uintptr_t token);
+static inline __attribute__((always_inline)) uint32_t bc3_sum_stopped(uintptr_t token);
 #define main bc3_unused_driver
 #include "generated.c"
 #undef main
@@ -16,7 +17,7 @@ typedef struct {
     uint32_t mask, phase;
 } row_poll;
 
-static uint32_t bc3_vm_stopped(uintptr_t token){
+static inline uint32_t bc3_sum_stopped(uintptr_t token){
     row_poll *poll=(row_poll *)token;
     if(!poll->active || plan_revoked(poll->active))return 1;
     /* First poll always reads BOOTTIME. The VM still visits this
@@ -31,6 +32,12 @@ static uint32_t bc3_vm_stopped(uintptr_t token){
     if((base|deadline)>>57)
         return base+(uint64_t)now.tv_nsec/100>=deadline;
     return base*100+(uint64_t)now.tv_nsec>=deadline*100;
+}
+
+/* Inline the shared check only for the tight byte reduction. Keeping
+   the general call boundary avoids expanding every dispatch path. */
+static uint32_t bc3_vm_stopped(uintptr_t token){
+    return bc3_sum_stopped(token);
 }
 
 typedef __typeof__(V1()) image;

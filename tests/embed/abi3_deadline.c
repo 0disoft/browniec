@@ -300,6 +300,41 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
     assert(!api->release(plan));
+    // Compare every interior clock in three full 16-byte cycles with
+    // the saved VM. Start one byte into storage and leave an odd tail.
+    const char *sums[]={counted,
+        "module main;pub fn i32 evaluate(ref u8[] x){let usize end=x.len;var i32 s=0;"
+        "for(var usize i=0;i<end;i=i+1){s=s+(x[i] as i32);}return s;}"};
+    uint8_t storage[66];
+    for(unsigned i=0;i<sizeof storage;i++)storage[i]=(uint8_t)(i*137);
+    const uint32_t sum_ends[]={0,65};
+    budget.total_fuel=BC3_FUEL_MAX;
+    for(unsigned shape=0;shape<2;shape++){
+        assert(!typed->compile_bytes((const uint8_t *)sums[shape],strlen(sums[shape]),65,&p,&e));
+        assert(!table.byte_path(p.id,&path) && path==BC3_BYTE_COMPACT);
+        memcpy(a.digest,p.digest,64);
+        assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+        assert(!api->release(p.id));
+        for(unsigned mode=16;mode<=256;mode*=4){
+            for(unsigned poll=0;poll<=48;poll+=mode/16){
+                bc3_progress report;
+                bc3_event expected,actual;
+                budget.flags=BC3_REFERENCE;
+                reads=0;
+                expire_at=4+poll;
+                assert(!table.previous.bulk_bytes(ctx,plan,storage+1,65,sum_ends,1,&budget,&expected,1,&report));
+                assert(expected.error==30 && report.completed==1 && !report.fast);
+                budget.flags=0;
+                reads=0;
+                expire_at=4+poll/(mode/16);
+                assert(!policies.bulk_bytes_policy(ctx,plan,storage+1,65,sum_ends,1,&budget,mode,&actual,1,&report));
+                assert(report.completed==1 && report.fast && report.fuel_used==expected.fuel_used);
+                assert(!memcmp(&actual,&expected,sizeof actual));
+            }
+        }
+        expire_at=0;
+        assert(!api->release(plan));
+    }
     // Original v1.35 debits at polls inside a guarded strided sum.
     const char records[]="module main;pub fn i32 evaluate(ref u8[] x){var usize pos=0;var i32 s=0;"
                          "while(pos+2<x.len){if(x[pos+1]>250){return s;}"

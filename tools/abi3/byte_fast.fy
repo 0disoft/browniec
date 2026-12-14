@@ -12,6 +12,7 @@ import bits as bits;
 import shifts as shifts;
 
 unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
+unsafe extern C fn u32 bc3_sum_stopped(usize poll_token);
 
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
 pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; }
@@ -762,22 +763,30 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
         let usize stop=cells::unpack(end,0)?;
         if(stop>input.len || end-start>(2147483647-value)/255){return .ok(credit);}
         var usize cursor=cells::unpack(start,0)?;
-        // Byte iterations are 14 or 15 PCs. Even with zero initial
-        // credit, one poll covers the rest of the iteration. Derive
-        // completed debits from the cursor only when reporting a stop.
-        while(cursor<stop){
-            if(credit<steps){
-                if(unsafe{bc3_vm_stopped(poll_token)}!=0){
-                    let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
-                    let usize prefix=iteration-cost(plan.blocks[pc+credit])-rest;
-                    *remaining-=(count-(stop-cursor))*iteration+prefix;
-                    return .err(errors::absent(errors::deadline_kind(),0));
-                }
-                credit+=16;
-            };
-            credit-=steps;
+        // A 16-PC poll covers one or two complete byte iterations
+        // after the carry. Peel a funded first byte, then run once per
+        // poll. No read may cross the next original polling boundary.
+        if(credit>=steps){
             value+=input[cursor] as i64;
             cursor+=1;
+            credit-=steps;
+        }
+        let usize gain=16-steps;
+        while(cursor<stop){
+            if(unsafe{bc3_sum_stopped(poll_token)}!=0){
+                let usize rest=if(pc+credit<body){cost(plan.blocks[body])}else{0};
+                let usize prefix=iteration-cost(plan.blocks[pc+credit])-rest;
+                *remaining-=(count-(stop-cursor))*iteration+prefix;
+                return .err(errors::absent(errors::deadline_kind(),0));
+            }
+            credit+=gain;
+            value+=input[cursor] as i64;
+            cursor+=1;
+            if(credit>=steps && cursor<stop){
+                value+=input[cursor] as i64;
+                cursor+=1;
+                credit-=steps;
+            }
         }
         *remaining-=count*iteration;
         registers[acc]=value;

@@ -39,7 +39,14 @@ def fixtures(source):
     yield 'short', 'empty', source, [b''] * 2048
     yield 'short', 'truncated', source, [packet(i, 1)[:-1] for i in range(2048)]
     yield 'small', '9B', source, [packet(i, 1) for i in range(2048)]
-    yield 'large', '261B', source, [packet(i, 64) for i in range(512)]
+    rows = [packet(i, 64) for i in range(512)]
+    yield 'large', '261B', source, rows
+    yield 'large', 'checksum-error', source, [r[:-1] + bytes([r[-1] ^ 1]) for r in rows]
+    for name, bound in [('length', b'x.len'), ('register', b'end')]:
+        init = b'let usize end=x.len;' if name == 'register' else b''
+        rule = (PREFIX + init + b'var i32 s=0;for(var usize i=0;i<' + bound +
+                b';i=i+1){s=s+(x[i] as i32);}return s;}')
+        yield 'large', 'sum-' + name, rule, rows
     yield 'records', 'ordered', ORDERED, [bytes([1, *range(1, 256)])] * 512
     yield 'controls', 'arithmetic', ARITH, [bytes([i % 256]) for i in range(2048)]
     yield 'controls', 'constant', PREFIX + b'return 42;}', [b''] * 2048
@@ -58,7 +65,7 @@ def prepare(stack, table, source):
     return table.bulk_bytes, ctx, plan, program.digest
 
 
-def compare(tables, source, rows, cycles, chunk, policy_api=None, interval=16):
+def compare(tables, source, rows, cycles, chunk, policies, name):
     count = len(rows)
     data = b''.join(rows)
     offsets = (U * (count+1))()
@@ -78,7 +85,8 @@ def compare(tables, source, rows, cycles, chunk, policy_api=None, interval=16):
                     bulk, ctx, plan, _ = runs[0 if side == 'A' else 1]
                     out, progress = (Event * count)(), Progress()
                     params = (ctx, plan, data, len(data), offsets, count, c.byref(limits))
-                    if side == 'B' and policy_api is not None:
+                    policy_api, interval = policies[side]
+                    if policy_api is not None:
                         bulk = policy_api.bulk_bytes_policy
                         params = (*params, interval)
                     start = perf_counter_ns()
@@ -90,6 +98,11 @@ def compare(tables, source, rows, cycles, chunk, policy_api=None, interval=16):
                     actual = bytes(out), progress.fuel_used
                     if expected is None:
                         require(all(not event.error for event in out), 'unexpected VM error')
+                        if name == 'checksum-error':
+                            require(all(event.value == -3 for event in out), 'expected checksum rejection')
+                        if name.startswith('sum-'):
+                            require(all(event.value == sum(row) for event, row in zip(out, rows, strict=True)),
+                                    'incorrect byte sum')
                         expected = actual
                     require(actual == expected, 'event or Fuel mismatch')
                 if cycle >= 2:
@@ -105,6 +118,8 @@ def main():
     parser.add_argument('--cycles', type=int, default=20)
     parser.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument('--chunk-rows', type=int, default=2048)
+    parser.add_argument('--baseline-policy', type=int, choices=(16, 64, 256),
+                        help='use the optional 1.44 deadline policy on A')
     parser.add_argument('--candidate-policy', type=int, choices=(16, 64, 256),
                         help='use the optional 1.44 deadline policy on B only')
     args = parser.parse_args()
@@ -121,18 +136,22 @@ def main():
         require(receipt['optimized'] and receipt['librarySha256'] == digest, 'invalid optimized SDK')
         builds.append(dict(version=receipt['version'], sha256=digest))
         apis.append(load_api(lib, records=True))
-    policy_api = None
-    if args.candidate_policy is not None:
-        policy_api = PolicyAPI()
-        base = c.cast(c.byref(policy_api), P(API))
-        checked(apis[1][0].bc_get_api_v3(3, c.sizeof(policy_api), base))
-        require(base.contents.size == c.sizeof(policy_api), 'candidate lacks the 1.44 table')
+    policies = {}
+    for side, (lib, _), mode in zip('AB', apis, (args.baseline_policy, args.candidate_policy), strict=True):
+        table = None
+        if mode is not None:
+            table = PolicyAPI()
+            base = c.cast(c.byref(table), P(API))
+            checked(lib.bc_get_api_v3(3, c.sizeof(table), base))
+            require(base.contents.size == c.sizeof(table), f'{side} lacks the 1.44 table')
+        policies[side] = table, mode
     for group, name, rule, rows in fixtures(source):
         ratios = compare([api for _, api in apis], rule, rows, args.cycles, args.chunk_rows,
-                         policy_api, args.candidate_policy or 16)
+                         policies, name)
         cases.append(dict(group=group, name=name, ratios=ratios, regression=max(ratios.values()) < 0.98))
     print(json.dumps(dict(builds=builds, cpu=args.cpu, cycles=args.cycles,
-                          candidate_policy=args.candidate_policy, chunk_rows=args.chunk_rows, cases=cases), indent=2))
+                          baseline_policy=args.baseline_policy, candidate_policy=args.candidate_policy,
+                          chunk_rows=args.chunk_rows, cases=cases), indent=2))
     if any(case['regression'] for case in cases):
         raise SystemExit(1)
 
