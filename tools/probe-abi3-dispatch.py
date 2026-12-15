@@ -70,6 +70,10 @@ def probe(build, tmp):
         if transport.count(site) != 1:
             raise ValueError('Expected a unique VM poll site')
         transport = transport.replace(site, f'bc3_poll_count({index});\n    ' + site)
+    fast_poll = 'if(generation_revoked(image,generation))'
+    if transport.count(fast_poll) != 1:
+        raise ValueError('Expected a unique grouped poll site')
+    transport = transport.replace(fast_poll, 'bc3_poll_count(0);\n            ' + fast_poll)
     write(tmp/'transport.c', '#include <stdint.h>\nvoid bc3_poll_count(uint32_t);\n' + transport)
     # Count only VM reads. The row and publication clocks are independent.
     write(tmp/'driver.c', f'''#define main original_benchmark

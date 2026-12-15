@@ -1,6 +1,7 @@
 #include "cell_codec.h"
 static uint32_t bc3_vm_stopped(uintptr_t token);
 static inline __attribute__((always_inline)) uint32_t bc3_sum_stopped(uintptr_t token);
+static uint32_t bc3_poll_seven(uintptr_t token);
 #define main bc3_unused_driver
 #include "generated.c"
 #undef main
@@ -57,6 +58,31 @@ static inline __attribute__((always_inline)) uint32_t poll_stopped(uintptr_t tok
 
 static inline uint32_t bc3_sum_stopped(uintptr_t token){
     return poll_stopped(token,1);
+}
+
+/* Return the one-based first interrupted poll, or zero. Each poll
+   reloads the generation and advances the same row clock schedule. */
+static inline uint32_t bc3_poll_seven(uintptr_t token){
+    row_poll *poll=(row_poll *)token;
+    if(poll->skip>=7){
+        /* No clock is due. Keep all seven atomic loads, but commit
+           the skip counter once, including the prefix on revocation. */
+        const program *image=poll->image;
+        if(!image)return 1;
+        const uint64_t generation=poll->generation;
+        #pragma GCC unroll 7
+        for(uint32_t i=0;i<7;++i){
+            if(generation_revoked(image,generation)){
+                poll->skip-=i;
+                return i+1;
+            }
+        }
+        poll->skip-=7;
+        return 0;
+    }
+    for(uint32_t i=1;i<=7;++i)
+        if(poll_stopped(token,1))return i;
+    return 0;
 }
 
 /* Inline the shared check only for the tight byte reduction. Keeping

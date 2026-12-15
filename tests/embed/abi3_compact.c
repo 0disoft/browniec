@@ -129,6 +129,26 @@ static void check_checksum_calls(void){
         }
     }
     assert(!api->release(p.id));
+
+    const char rule[]=BC3_CHECKSUM_HELPERS
+        "pub fn i32 evaluate(ref u8[] x){return check(ref x,x[0] as usize);}";
+    bc3_event diag;
+    uint8_t bytes[34];
+    assert(!typed->compile_bytes((const uint8_t *)rule,strlen(rule),sizeof bytes,&p,&diag));
+    for(unsigned n=7;n<sizeof bytes;n++){
+        unsigned sum=7;
+        for(unsigned i=0;i<n;i++){
+            bytes[i]=i?(uint8_t)(i*31):n;
+            sum+=bytes[i];
+        }
+        bytes[n]=sum%17;
+        bc3_event ok=compare_data(p,BC3_FUEL_MAX,bytes,n+1,1);
+        assert(!ok.error && ok.value==bytes[n]);
+        assert(compare_data(p,ok.fuel_used-1,bytes,n+1,1).error==8);
+        bytes[n]^=1;
+        assert(compare_data(p,BC3_FUEL_MAX,bytes,n+1,1).value==-9);
+    }
+    assert(!api->release(p.id));
 }
 
 static void check_empty_call(void){

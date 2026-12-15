@@ -14,6 +14,8 @@ import shifts as shifts;
 unsafe extern C fn u32 bc3_vm_stopped(usize poll_token);
 unsafe extern C fn u32 bc3_sum_stopped(usize poll_token);
 
+unsafe extern C fn u32 bc3_poll_seven(usize poll_token);
+
 pub struct Instruction { u8 op; u8 dst; u8 a; u8 b; u8 tag; }
 pub struct Leaf { usize index; usize rhs; usize yes_cost; usize no_cost; i64 yes; i64 no; u8 op; }
 pub struct Header {
@@ -24,7 +26,11 @@ pub struct Header {
     usize steps; usize debit;
     usize first_cost; usize second_cost; usize full_cost;
 }
-pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
+pub struct Checksum {
+    usize start; usize setup; usize iteration; usize leave;
+    i64 seed; i64 modulus; i64 limit;
+}
+pub struct Plan { Checksum checksum; bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
@@ -778,6 +784,7 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
                plan.code[start+2].dst==plan.code[h+3].a && plan.code[start+4].dst==plan.code[h].a &&
                p.constants[plan.code[start+3].a as usize]==0 && checksum_exit(p,plan,h+3,h+14)){
                 plan.code[pc].op=80;
+                if(plan.checksum.iteration==0){plan.checksum=checksum_plan(p,plan,start);}
             }
         }
         if(plan.code[pc].op==1 && (n==3 || n==4) && p.code[(pc+n-2)*8]==70 &&
@@ -840,7 +847,8 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Header header=Header{.id=0,.quantity=0,.price=0,.minimum=0,.seed=0,.steps=0,.debit=0,
                              .args=0,.records=0,.result=0,.first=0,.count=0,.upper=0,.indices=[0;4],.limits=[0;4],
                              .first_cost=0,.second_cost=0,.full_cost=0};
-    var Plan plan=Plan{.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
+    let Checksum checksum=Checksum{.start=0,.setup=0,.iteration=0,.leave=0,.seed=0,.modulus=0,.limit=0};
+    var Plan plan=Plan{.checksum=checksum,.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -1634,6 +1642,14 @@ fn Result<usize,errors::Error> fund_prefix(ref Plan plan,ref ir::Program p,usize
 
 // The call PC has already paid its normal debit and depth check.
 // Prove the entire invocation before skipping its register transfers.
+fn Checksum checksum_plan(ref ir::Program p,ref Plan plan,usize start){
+    let i64 seed=p.constants[plan.code[start+1].a as usize];
+    return Checksum{.start=start,.setup=cost(plan.blocks[start]),
+        .iteration=(plan.blocks[start+5]>>32)&65535,.leave=cost(plan.blocks[start+19]),
+        .seed=seed,.modulus=p.constants[plan.code[start+20].a as usize],
+        .limit=(2147483647-seed)/255};
+}
+
 // A miss resumes the ordinary call without paying it twice.
 fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program p,
     ref u8[] input,ref mut usize remaining,usize poll_token,usize site,i64 bound,usize available){
@@ -1643,11 +1659,12 @@ fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program 
     let usize h=start+5;
     let usize exit=h+14;
     let usize count=cells::unpack(bound,0)?;
-    var i64 sum=p.constants[plan.code[start+1].a as usize];
-    if(bound>(2147483647-sum)/255){return .ok(retry);}
-    let usize setup=cost(plan.blocks[start]);
-    let usize iteration=(plan.blocks[h]>>32)&65535;
-    let usize leave=cost(plan.blocks[exit]);
+    let Checksum check=if(start==plan.checksum.start){plan.checksum}else{checksum_plan(p,plan,start)};
+    if(bound>check.limit){return .ok(retry);}
+    var i64 sum=check.seed;
+    let usize setup=check.setup;
+    let usize iteration=check.iteration;
+    let usize leave=check.leave;
     let usize total=setup+count*iteration+3+leave+2;
     if(*remaining<total){return .ok(retry);}
     var usize credit=available;
@@ -1666,6 +1683,21 @@ fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program 
         sum+=input[0] as i64;
         i=1;
         credit-=14;
+    }
+    // Eight immutable bytes span exactly seven polls. No arithmetic
+    // can fail here. Recover the original iteration and PC on a stop.
+    while(count-i>=8){
+        let usize stopped=unsafe{bc3_poll_seven(poll_token)} as usize;
+        if(stopped!=0){
+            let usize paid=credit+16*(stopped-1);
+            let usize at=paid%14;
+            let usize prefix=if(at<3){at}else{iteration-cost(plan.blocks[h+at])};
+            *remaining-=setup+(i+paid/14)*iteration+prefix;
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        sum+=(input[i] as i64)+(input[i+1] as i64)+(input[i+2] as i64)+(input[i+3] as i64)
+            +(input[i+4] as i64)+(input[i+5] as i64)+(input[i+6] as i64)+(input[i+7] as i64);
+        i+=8;
     }
     while(i<count){
         if(unsafe{bc3_sum_stopped(poll_token)}!=0){
@@ -1694,7 +1726,7 @@ fn Result<ResumePoint,errors::Error> run_checksum(ref Plan plan,ref ir::Program 
         credit+=16;
     };
     *remaining-=total;
-    let i64 modulus=p.constants[plan.code[exit+1].a as usize];
+    let i64 modulus=check.modulus;
     let bool valid=sum%modulus==input[count] as i64;
     let usize next=if(valid){(plan.blocks[site]>>32)-2}else{site+3};
     return .ok(ResumePoint{.pc=next,.credit=credit-13});

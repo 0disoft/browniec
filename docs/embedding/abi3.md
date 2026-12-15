@@ -1,4 +1,4 @@
-# Brownie C 1.55.0 on Linux AMD64
+# Brownie C 1.56.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3432,3 +3432,78 @@ scenarios and 43,488 linked scenarios across 12 linked rule variants.
 Native checks covered partial Fuel, interrupted calls, revocation and
 100,000 ordered rows. The relocated SDK checks and Rust tests passed.
 Windows and the full repository suite were not run.
+
+## Checksum cycles in 1.56
+
+The first recognized checksum helper caches its seed, modulus,
+overflow bound and setup, loop and exit costs. Other helpers use
+the same decoder at entry. An eight-byte cycle covers 112 original
+PCs. Seven consecutive row polls preserve the atomic generation
+reads and policy clock schedule. Only immutable reads and proven
+non-trapping additions move past the probes. The first stopped
+poll determines the completed iterations and charged PC prefix.
+A short tail uses the individual polls.
+
+The compact test compares 7 through 33 bytes against the reference,
+including a bad checksum and a one-unit Fuel shortfall. Deadline
+tests cross the seven-poll cycles at each policy. The ABI 3 suite,
+Rust tests and relocated SDK checks passed on Ubuntu.
+
+When all seven polls fall before the next clock read, the shim
+commits the skip count once. An earlier loop that updated it on
+every poll lost 4.7% on 261 bytes in a focused Throughput repeat.
+The final six comparisons did not flag regressions. The five-byte
+Throughput case still lost 1.7%. Standalone sums use their old loop.
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK. Library SHA-256
+`27cdcd8edfb7e61e91a68d3b48622984e72e6adaf64b35bea096690d6e306686`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.56
+against 1.55 on CPU 2. Each cell shows the median throughput
+change across ABBA and BAAB in both library load orders, 20 cycles per
+order. The compact entry stack delta was 1056 bytes. Results are
+local measurements on a shared machine. Positive values mean faster.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | −0.2% | 0.0% | −0.1% |
+| truncated | +0.2% | −0.2% | −0.3% |
+| magic-0 | +0.4% | +0.6% | +0.4% |
+| magic-1 | +0.8% | +0.5% | +0.9% |
+| version | +0.3% | +0.6% | +0.6% |
+| count | +0.3% | +0.3% | +0.0% |
+| 5B | +3.0% | +6.4% | −1.7% |
+| 9B | +2.2% | +5.4% | +8.5% |
+| 13B | +1.2% | +5.1% | +4.7% |
+| checksum-error-9B | +2.9% | +8.4% | +8.9% |
+| fixed-9B | +2.0% | +5.7% | +8.4% |
+| mixed | +1.5% | +5.4% | +4.6% |
+| zero-call | +0.1% | −0.5% | +0.4% |
+| mixed-call | −0.1% | +0.3% | −0.3% |
+| one-pair | +0.1% | 0.0% | +0.4% |
+| 261B | +0.7% | +6.7% | +8.8% |
+| checksum-error | +1.3% | +13.3% | +19.6% |
+| sum-length | +0.1% | 0.0% | +0.3% |
+| sum-register | 0.0% | −0.2% | +0.0% |
+| sum-3B | +0.0% | −0.2% | +0.8% |
+| sum-4B | +0.3% | +0.1% | +0.0% |
+| sum-5B | −0.2% | +0.3% | +0.0% |
+| sum-6B | +0.0% | −0.1% | +0.1% |
+| sum-7B | +0.2% | +0.5% | +1.0% |
+| sum-8B | −0.1% | −0.4% | −0.3% |
+| sum-9B | +0.1% | −0.1% | −0.1% |
+| sum-10B | +0.1% | −0.1% | +0.2% |
+| sum-11B | +0.0% | 0.0% | +0.0% |
+| sum-12B | +0.1% | +0.1% | +0.4% |
+| sum-13B | −0.1% | −0.6% | −0.2% |
+| sum-14B | +0.0% | −0.1% | +0.5% |
+| sum-15B | +0.1% | −0.4% | 0.0% |
+| sum-16B | 0.0% | +0.1% | −0.1% |
+| ordered | −0.1% | 0.0% | +0.2% |
+| weighted | −0.2% | +0.2% | −1.2% |
+| bad-id-0 | +1.4% | +10.9% | +18.4% |
+| bad-id-31 | +1.2% | +9.1% | +14.2% |
+| bad-id-63 | +0.8% | +6.2% | +9.4% |
+| arithmetic | +0.4% | −0.4% | −0.3% |
+| constant | 0.0% | +0.3% | 0.0% |
+| length-leaf | +0.0% | +0.2% | −0.1% |
+| byte-leaf | +0.1% | +0.1% | +0.0% |

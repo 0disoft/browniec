@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-16): [Linked byte calls in 1.55](docs/embedding/abi3.md#linked-byte-calls-in-155)
-  for pure integer and byte rules on Ubuntu (1.55.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-16): [Checksum cycles in 1.56](docs/embedding/abi3.md#checksum-cycles-in-156)
+  for pure integer and byte rules on Ubuntu (1.56.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.29.2 lock workflow.
