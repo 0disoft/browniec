@@ -1,4 +1,4 @@
-# Brownie C 1.56.0 on Linux AMD64
+# Brownie C 1.57.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3507,3 +3507,78 @@ local measurements on a shared machine. Positive values mean faster.
 | constant | 0.0% | +0.3% | 0.0% |
 | length-leaf | +0.0% | +0.2% | −0.1% |
 | byte-leaf | +0.1% | +0.1% | +0.0% |
+
+## Prepared record loops in 1.57
+
+One RecordPlan per compact program holds the first matched loop's
+slot indices, stride, field displacements, width, ordering predicate,
+PC count and debit. Subsequent loops use the same decoder with their
+own header PC. The reduction poll path handles repeated checks in
+the shared loop. Range, order, quantity and overflow guards still
+commit only the successful prefix. The original header handles the
+first failed record.
+
+The two-loop fixture runs pair and triple layouts in one program.
+It checks the sum, short Fuel, truncated field and out-of-order ID
+against the reference. Cross-version checks include 17,760 record
+events, 44,800 checksum events and 43,488 linked scenarios.
+
+Using the reduction poll for every record entry also slowed arithmetic
+in the first candidate. The final build uses it within records and
+recurrences, leaving entry polls alone. Throughput improved for ordered
+and weighted records, but both load orders flagged long standalone sums
+in Balanced and Throughput and early rejection in Strict. The next
+integration comparison must include those cases.
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK. Library SHA-256
+`a4b7a5818f4469df9af95fa21b95ea4478ea21409cccdc4b7bc88b5188983e0a`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.57
+against 1.56 on CPU 2. Each cell shows the median throughput
+change across ABBA and BAAB in both library load orders, 20 cycles per
+order. The compact entry stack delta was 944 bytes. Results are
+local measurements on a shared machine. Positive values mean faster.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +0.1% | +0.1% | 0.0% |
+| truncated | −0.3% | −0.5% | −0.4% |
+| magic-0 | +0.3% | −0.3% | −0.1% |
+| magic-1 | +0.0% | −0.5% | −0.5% |
+| version | −0.3% | −0.1% | −0.2% |
+| count | −0.1% | +0.1% | −0.1% |
+| 5B | −1.2% | −1.4% | +1.9% |
+| 9B | −1.6% | −1.4% | −1.9% |
+| 13B | +0.2% | −0.6% | −1.5% |
+| checksum-error-9B | −1.8% | −1.8% | −1.9% |
+| fixed-9B | −1.4% | −1.7% | −1.6% |
+| mixed | −0.8% | −1.5% | −1.1% |
+| zero-call | +0.6% | −0.3% | −0.6% |
+| mixed-call | +1.7% | +2.2% | +1.3% |
+| one-pair | +2.0% | +1.6% | +1.6% |
+| 261B | −0.2% | +5.7% | +6.8% |
+| checksum-error | −2.7% | +0.1% | +5.7% |
+| sum-length | −0.1% | −3.5% | −4.7% |
+| sum-register | +0.0% | −2.9% | −4.2% |
+| sum-3B | +0.3% | +0.2% | +0.2% |
+| sum-4B | +0.4% | +0.2% | +0.2% |
+| sum-5B | +0.2% | +0.5% | −0.7% |
+| sum-6B | +0.5% | +0.2% | −0.1% |
+| sum-7B | +0.3% | −0.3% | −0.3% |
+| sum-8B | +0.1% | −0.6% | −0.6% |
+| sum-9B | +0.2% | −0.4% | −0.9% |
+| sum-10B | +0.2% | −0.9% | 0.0% |
+| sum-11B | +0.1% | −0.6% | −0.7% |
+| sum-12B | +0.2% | −0.6% | −1.1% |
+| sum-13B | +0.3% | −1.0% | −1.8% |
+| sum-14B | +0.0% | −0.6% | −0.8% |
+| sum-15B | +0.2% | −0.8% | −1.5% |
+| sum-16B | +0.3% | −1.1% | −1.9% |
+| ordered | +1.2% | +2.8% | +5.6% |
+| weighted | +1.7% | +6.3% | +10.7% |
+| bad-id-0 | −2.6% | +0.6% | +6.3% |
+| bad-id-31 | −1.1% | +4.4% | +5.6% |
+| bad-id-63 | +0.0% | +6.0% | +6.9% |
+| arithmetic | +2.6% | +1.5% | −0.6% |
+| constant | +0.1% | +0.2% | +0.2% |
+| length-leaf | +0.1% | +0.2% | +0.1% |
+| byte-leaf | 0.0% | −0.2% | −0.1% |

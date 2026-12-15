@@ -30,7 +30,12 @@ pub struct Checksum {
     usize start; usize setup; usize iteration; usize leave;
     i64 seed; i64 modulus; i64 limit;
 }
-pub struct Plan { Checksum checksum; bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
+pub struct RecordPlan {
+    usize pc; usize steps; usize debit;
+    u8 cursor; u8 previous; usize acc; u8 factor; bool strict;
+    i64 stride; i64 delta; i64 price; i64 width;
+}
+pub struct Plan { RecordPlan record; Checksum checksum; bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
 
 // Each run ends at a transfer or after at most 16 instructions. Keep
 // the length and full debit in one word, separate from operand decoding.
@@ -415,6 +420,7 @@ fn void lower_record(ref ir::Program p,ref mut Plan plan,usize h,ref usize[] use
     plan.blocks[key+1]|=(steps<<48)|(debit<<32);
     plan.blocks[h]=header+((kind-(header>>56))<<56);
 
+    if(plan.record.steps==0){plan.record=record_plan(plan,p,h);}
     let usize setup=lower_setup(p,plan,h);
     if(setup==h){return;}
 
@@ -848,7 +854,9 @@ pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
                              .args=0,.records=0,.result=0,.first=0,.count=0,.upper=0,.indices=[0;4],.limits=[0;4],
                              .first_cost=0,.second_cost=0,.full_cost=0};
     let Checksum checksum=Checksum{.start=0,.setup=0,.iteration=0,.leave=0,.seed=0,.modulus=0,.limit=0};
-    var Plan plan=Plan{.checksum=checksum,.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
+    let RecordPlan record=RecordPlan{.pc=0,.steps=0,.debit=0,.cursor=0,.previous=0,
+        .acc=0,.factor=0,.strict=false,.stride=0,.delta=0,.price=0,.width=0};
+    var Plan plan=Plan{.record=record,.checksum=checksum,.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
     var usize f=0;
     while(f<p.function_count){
@@ -1101,7 +1109,7 @@ fn Result<usize,errors::Error> reduce(ref Plan plan,ref ir::Program p,ref mut i6
             credit=16;
         }
         if(credit<steps){
-            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            if(unsafe{bc3_sum_stopped(poll_token)}!=0){
                 *remaining-=cells::unpack(index-start,0)?*steps+credit;
                 return .err(errors::absent(errors::deadline_kind(),0));
             }
@@ -1263,46 +1271,54 @@ fn Result<ResumePoint,errors::Error> run_guards(ref Plan plan,ref ir::Program p,
     return .ok(ResumePoint{.pc=pc,.credit=credit});
 }
 
-// The header and tail descriptors retain the slots and exit PC. Decode
-// the invariant operands once and prove the complete input interval.
-// On a miss only completed records are committed. The current header
-// remains available for ordinary error ordering and partial debits.
+// Cache one loop per image. Other loops use the same decoder at
+// entry, without allocating an additional table indexed by PC.
+fn RecordPlan record_plan(ref Plan plan,ref ir::Program p,usize h){
+    let usize header=plan.blocks[h];
+    let usize kind=header>>56;
+    let usize key=h+length(header);
+    let usize next=plan.code[key+4].b as usize;
+    let usize end=(header>>48)&255;
+    let usize tail=if(kind==68){next+1}else{end-14};
+    let usize step_pc=if(kind==68){end-4}else{end-8};
+    let usize field=if(kind==68){tail+2}else{next+1};
+    let usize descriptor=plan.blocks[key+1];
+    let i64 delta=p.constants[plan.code[field].a as usize];
+    let i64 price=if(kind==70){p.constants[plan.code[tail-12].a as usize]}else{0};
+    return RecordPlan{.pc=h,.steps=descriptor>>48,.debit=(descriptor>>32)&65535,
+        .cursor=plan.code[key].a,.previous=p.code[(key+2)*8+2],
+        .acc=((plan.blocks[tail]>>40)&255),.factor=plan.code[tail+1].b,
+        .strict=plan.code[key+3].op==46,.stride=p.constants[plan.code[step_pc].a as usize],
+        .delta=delta,.price=price,.width=if(kind==70 && price+1>delta){price+1}else{delta}};
+}
+
 fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref mut i64[] registers,
     ref u8[] input,ref mut usize remaining,usize poll_token,usize base,usize h,usize available,i64 start,i64 limit){
     let usize header=plan.blocks[h];
     let usize kind=header>>56;
     let usize n=length(header);
-    let usize key=h+n;
-    let usize next=plan.code[key+4].b as usize;
-    let usize end=(header>>48)&255;
-    let usize tail=if(kind==68){next+1}else{end-14};
+    let RecordPlan spec=if(plan.record.pc==h && plan.record.steps!=0){plan.record}else{record_plan(plan,p,h)};
     let usize index=base+((header>>32)&255);
-    let usize cursor=base+(plan.code[key].a as usize);
-    let usize previous=base+(p.code[(key+2)*8+2] as usize);
-    let usize acc=base+((plan.blocks[tail]>>40)&255);
+    let usize cursor=base+(spec.cursor as usize);
+    let usize previous=base+(spec.previous as usize);
+    let usize acc=base+spec.acc;
     let i64 offset=registers[cursor];
     if(limit>2147483647 || offset<0 || offset>2147483647){return .ok(available);}
-    let usize step_pc=if(kind==68){end-4}else{end-8};
-    let i64 stride=p.constants[plan.code[step_pc].a as usize];
+    let i64 stride=spec.stride;
     if(stride<=0 || stride>2147483647){return .ok(available);}
     let i64 total=if(kind==68){(limit-start+stride-1)/stride}else{limit-start};
-    let usize descriptor=plan.blocks[key+1];
-    let usize steps=descriptor>>48;
-    let usize debit=(descriptor>>32)&65535;
+    let usize steps=spec.steps;
+    let usize debit=spec.debit;
     var usize count=cells::unpack(total,0)?;
     if(count*debit>*remaining){count=*remaining/debit;}
     if(count==0){return .ok(available);}
-    let usize field=if(kind==68){tail+2}else{next+1};
-    let i64 displacement=p.constants[plan.code[field].a as usize];
-    let i64 price=if(kind==70){p.constants[plan.code[tail-12].a as usize]}else{0};
-    let i64 width=if(kind==70 && price+1>displacement){price+1}else{displacement};
-    let i64 last=offset+(cells::pack(count,0)?-1)*stride+width;
+    let i64 last=offset+(cells::pack(count,0)?-1)*stride+spec.width;
     if(cells::unpack(last,0)?>=input.len){return .ok(available);}
-    let usize delta=cells::unpack(displacement,0)?;
-    let usize low=cells::unpack(price,0)?;
+    let usize delta=cells::unpack(spec.delta,0)?;
+    let usize low=cells::unpack(spec.price,0)?;
     let usize step=cells::unpack(stride,0)?;
-    let i64 factor=if(kind==69){registers[base+(plan.code[tail+1].b as usize)]}else{1};
-    let bool strict=plan.code[key+3].op==46;
+    let i64 factor=if(kind==69){registers[base+(spec.factor as usize)]}else{1};
+    let bool strict=spec.strict;
     var usize credit=available;
     var usize pos=cells::unpack(offset,0)?;
     var i64 prev=registers[previous];
@@ -1330,7 +1346,7 @@ fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref m
         let i64 sum=value+product;
         if(product< -2147483648 || product>2147483647 || sum< -2147483648 || sum>2147483647){break;}
         while(credit<steps){
-            if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            if(unsafe{bc3_sum_stopped(poll_token)}!=0){
                 // Prefix PCs count only the successful path. Each completed
                 // byte read adds its metadata and access charge.
                 let usize read=charge(71,0)-1;

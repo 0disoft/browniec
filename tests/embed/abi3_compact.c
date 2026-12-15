@@ -945,6 +945,24 @@ int main(void){
     ok=compare_data(p,BC3_FUEL_MAX,chained,7,1);
     assert(!ok.error && ok.value==67);
     assert(!api->release(p.id));
+    // The second loop must decode its own stride and field offset
+    // even when the first loop already occupies the prepared slot.
+    p=compile("module main;fn i32 pairs(ref u8[] x){var usize pos=0;var u8 prev=0;"
+              "var i32 s=0;let usize n=x.len;while(pos<n){let u8 k=x[pos];"
+              "if(k<=prev){return -1;}prev=k;s=s+(x[pos+1] as i32);pos=pos+2;}return s;}"
+              "fn i32 triples(ref u8[] x){var usize pos=0;var u8 prev=0;"
+              "var i32 s=0;let usize n=x.len;while(pos<n){let u8 k=x[pos];"
+              "if(k<=prev){return -2;}prev=k;s=s+(x[pos+2] as i32);pos=pos+3;}return s;}"
+              "pub fn i32 evaluate(ref u8[] x){return pairs(ref x)+triples(ref x);}",BC3_BYTE_COMPACT);
+    uint8_t two_loops[]={1,7,2,9,3,11};
+    ok=compare_data(p,BC3_FUEL_MAX,two_loops,6,1);
+    assert(!ok.error && ok.value==40);
+    assert(compare_data(p,ok.fuel_used-1,two_loops,6,1).error==8);
+    assert(compare_data(p,BC3_FUEL_MAX,two_loops,4,1).error==14);
+    two_loops[3]=1;
+    ok=compare_data(p,BC3_FUEL_MAX,two_loops,6,1);
+    assert(!ok.error && ok.value==17);
+    assert(!api->release(p.id));
     // The weighted tail must commit the saved key and both increments.
     // The product and running sum have separate i32 fault locations.
     const char *weighted=
