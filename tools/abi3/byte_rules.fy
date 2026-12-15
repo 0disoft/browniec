@@ -5,6 +5,7 @@ import std::vec as vec;
 import errors as errors;
 import ir as ir;
 import byte_fast as fast;
+import byte_plan as layout;
 import source_error as diagnostics;
 import source_snapshot as sources;
 import module_index as modules;
@@ -35,7 +36,7 @@ struct Digest { u8[64] hex; }
 pub struct Prepared {
     verifier::ReferenceReturnProof proof;
     captures::Plan recipes;
-    fast::Plan compact;
+    layout::Plan compact;
     lists::Requirement list;
     places::Requirement place;
     usize capacity;
@@ -77,7 +78,7 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     let usize scratch=memory::scratch_bytes(ref list,ref place,capacity!=0,true)?;
     var usize allowance=budget::unlimited();
     let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
-    let fast::Plan compact=fast::prepare(body,ref proof.statics,recipes.frame_depth as usize);
+    let layout::Plan compact=layout::prepare(body,ref proof.statics,recipes.frame_depth as usize);
     let usize entry_cost=meter::input_prepare()+runtime::cost()+work;
     let usize minimum=entry_cost+list.cost+place.cost+if(capacity==0){0}else{1+capacity};
     return .ok(Prepared{.entry_cost=entry_cost,.minimum=minimum,.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});

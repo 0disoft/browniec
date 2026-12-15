@@ -74,6 +74,7 @@ def build():
     shutil.copyfile(tools/'main.fy', engine/'src/main.fy')
     shutil.copyfile(tools/'cells.fy', engine/'src/cells.fy')
     shutil.copyfile(tools/'byte_fast.fy', engine/'src/byte_fast.fy')
+    shutil.copyfile(tools/'byte_plan.fy', engine/'src/byte_plan.fy')
     shutil.copyfile(tools/'byte_rules.fy', engine/'src/byte_rules.fy')
     shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
     source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)

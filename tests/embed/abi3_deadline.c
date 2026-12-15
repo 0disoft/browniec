@@ -429,7 +429,7 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,data,sizeof data,&e) && !e.error && e.value==96);
     assert(!api->release(plan));
-    // Compare every interior clock in three full 16-byte cycles with
+    // Compare interior clocks across grouped byte sums with
     // the saved VM. Start one byte into storage and leave an odd tail.
     const char *sums[]={counted,
         "module main;pub fn i32 evaluate(ref u8[] x){let usize end=x.len;var i32 s=0;"
@@ -445,7 +445,7 @@ static void byte_poll_interval(void){
         assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
         assert(!api->release(p.id));
         for(unsigned mode=16;mode<=256;mode*=4){
-            for(unsigned poll=0;poll<=48;poll+=mode/16){
+            for(unsigned poll=0;poll<=56;poll+=mode/16){
                 bc3_progress report;
                 bc3_event expected,actual;
                 budget.flags=BC3_REFERENCE;

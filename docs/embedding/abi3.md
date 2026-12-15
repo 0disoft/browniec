@@ -1,4 +1,4 @@
-# Brownie C 1.58.0 on Linux AMD64
+# Brownie C 1.59.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3656,3 +3656,144 @@ local measurements on a shared machine. Positive values mean faster.
 | constant | +11.3% | +11.7% | +11.1% |
 | length-leaf | +10.8% | +11.0% | +10.6% |
 | byte-leaf | +10.8% | +11.4% | +10.4% |
+
+## Compact planning and grouped sums in 1.59
+
+`tools/abi3/byte_plan.fy` owns the instruction and descriptor layout,
+slot forwarding, lowering, prepared calls and debit decoding.
+`tools/abi3/byte_fast.fy` runs the prepared program and reconstructs
+interrupted prefixes. Both the SDK builder and isolated dispatch
+probe use the same modules.
+
+Standalone byte sums now share the seven-poll cycle and immutable
+seven-byte addition with checksums. A register-bound loop consumes
+14 PCs per byte and a length-bound loop consumes 15. Both enter
+the group only with at least eight proven, funded bytes. The original
+header and body debits determine partial charges. Scalar tails keep
+their original poll order. Deadline fixtures compare both forms
+through poll 56 under all three policies.
+
+The first grouped candidate kept a separate sum call. That lost
+12.1% for four bytes in Throughput mode. Keeping the sum in the field
+dispatcher shares the decoded run and removes this call. The final
+four-byte result was −0.1% and the long register sum gained 32.3%.
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK. Library SHA-256
+`98721dd61978895b8e70a9fb4c5f5919e7c111cd3a56a877793eb59a46ae7164`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.59
+against 1.58 on CPU 2. Each cell shows the median throughput
+change across ABBA and BAAB in both library load orders, 20 cycles per
+order. The compact entry stack delta was 1072 bytes. Results are
+local measurements on a shared machine. Positive values mean faster.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | 0.0% | 0.0% | 0.0% |
+| truncated | −0.6% | +0.3% | +0.1% |
+| magic-0 | −0.3% | −0.1% | +0.2% |
+| magic-1 | −0.3% | +0.1% | +0.1% |
+| version | 0.0% | +0.2% | +0.4% |
+| count | 0.0% | −0.1% | −0.1% |
+| 5B | +0.1% | +1.1% | +2.3% |
+| 9B | +0.9% | +0.5% | +0.8% |
+| 13B | +0.8% | +4.8% | +8.0% |
+| checksum-error-9B | +2.0% | +1.8% | +1.7% |
+| fixed-9B | +0.9% | +0.6% | +0.6% |
+| mixed | +0.8% | +2.7% | +3.7% |
+| zero-call | +0.1% | +1.2% | +1.2% |
+| mixed-call | +0.1% | +0.0% | +1.5% |
+| one-pair | +0.5% | +1.4% | +1.3% |
+| 261B | +1.7% | +0.2% | +1.6% |
+| checksum-error | +3.0% | +0.8% | +4.2% |
+| sum-length | −0.4% | +15.8% | +29.4% |
+| sum-register | +0.8% | +15.9% | +32.3% |
+| sum-3B | +0.3% | −0.2% | −0.8% |
+| sum-4B | +0.5% | +0.5% | −0.1% |
+| sum-5B | +0.0% | +0.7% | +0.0% |
+| sum-6B | +0.4% | +1.0% | −0.1% |
+| sum-7B | +0.5% | +0.6% | −0.3% |
+| sum-8B | +0.3% | +2.6% | +6.0% |
+| sum-9B | +0.8% | +3.0% | +7.6% |
+| sum-10B | +0.6% | +2.7% | +6.6% |
+| sum-11B | +1.0% | +2.3% | +6.8% |
+| sum-12B | +0.8% | +3.3% | +6.7% |
+| sum-13B | +0.4% | +2.6% | +6.6% |
+| sum-14B | +0.5% | +2.7% | +6.9% |
+| sum-15B | +0.7% | +2.4% | +6.3% |
+| sum-16B | +0.9% | +5.3% | +14.3% |
+| ordered | +0.4% | +0.6% | −0.9% |
+| weighted | +0.7% | −0.9% | +0.3% |
+| bad-id-0 | +2.7% | +0.9% | +5.5% |
+| bad-id-31 | +2.1% | +0.7% | +2.1% |
+| bad-id-63 | +1.7% | +0.1% | +2.1% |
+| arithmetic | +0.2% | −0.1% | −0.1% |
+| constant | −0.2% | +0.0% | −0.1% |
+| length-leaf | +0.0% | +0.2% | 0.0% |
+| byte-leaf | +0.1% | +0.1% | −0.1% |
+
+### Cumulative results against 1.53.0
+
+These are direct measurements against the optimized 1.53 SDK with
+the same protocol. No run against either 1.53 or 1.58 crossed the
+regression threshold (both orders within a run losing over 2%).
+The 261-byte Throughput gain narrowly missed the 21% lower target.
+Strict still checks the clock on every VM poll. A length-bound
+standalone sum lost 0.4% in Strict.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +11.1% | +11.3% | +11.5% |
+| truncated | +38.9% | +50.7% | +55.7% |
+| magic-0 | +34.9% | +42.2% | +42.9% |
+| magic-1 | +37.6% | +42.6% | +42.9% |
+| version | +31.3% | +43.5% | +43.7% |
+| count | +45.9% | +56.3% | +57.0% |
+| 5B | +23.7% | +37.2% | +38.4% |
+| 9B | +22.8% | +47.7% | +62.3% |
+| 13B | +13.1% | +29.8% | +36.0% |
+| checksum-error-9B | +22.9% | +44.1% | +54.3% |
+| fixed-9B | +22.8% | +47.7% | +62.2% |
+| mixed | +18.8% | +35.6% | +41.5% |
+| zero-call | +5.9% | +6.9% | +7.1% |
+| mixed-call | +6.4% | +7.7% | +9.3% |
+| one-pair | +7.1% | +9.0% | +8.9% |
+| 261B | +4.0% | +12.1% | +20.9% |
+| checksum-error | +4.2% | +14.2% | +38.4% |
+| sum-length | −0.4% | +14.6% | +29.5% |
+| sum-register | +1.1% | +14.7% | +31.1% |
+| sum-3B | +5.3% | +7.5% | +8.1% |
+| sum-4B | +5.0% | +6.1% | +7.1% |
+| sum-5B | +4.2% | +6.7% | +6.1% |
+| sum-6B | +4.1% | +6.9% | +5.9% |
+| sum-7B | +4.3% | +6.0% | +5.6% |
+| sum-8B | +3.8% | +6.1% | +12.7% |
+| sum-9B | +3.6% | +7.4% | +13.5% |
+| sum-10B | +3.2% | +7.0% | +14.2% |
+| sum-11B | +3.2% | +7.2% | +13.4% |
+| sum-12B | +3.0% | +7.3% | +13.7% |
+| sum-13B | +2.8% | +6.2% | +12.4% |
+| sum-14B | +2.7% | +6.4% | +12.4% |
+| sum-15B | +2.8% | +6.6% | +12.3% |
+| sum-16B | +2.7% | +9.3% | +19.9% |
+| ordered | +1.6% | +3.6% | +2.7% |
+| weighted | +2.6% | +5.1% | +7.4% |
+| bad-id-0 | +4.2% | +14.1% | +35.8% |
+| bad-id-31 | +4.1% | +13.5% | +26.1% |
+| bad-id-63 | +3.7% | +12.4% | +20.6% |
+| arithmetic | +4.0% | +2.7% | +1.0% |
+| constant | +11.3% | +11.3% | +11.4% |
+| length-leaf | +10.8% | +10.9% | +11.2% |
+| byte-leaf | +10.6% | +10.9% | +11.1% |
+
+The isolated probe matched 1.53 VM poll and clock counts across all
+nine fixtures and three policies. Ordinary dispatches fell from 7 to
+3 on a nine-byte packet and 7 to 5 at 261 bytes. Library text grew by
+15,456 bytes. Retained heap in the packet probe rose from 262,144 to
+264,768 bytes, with the same 513,224-byte peak. The compact entry
+stack delta rose from 864 to 1,072 bytes.
+
+Validation against 1.58 covered 175,792 event comparisons, 115,152
+header scenarios and 43,488 linked scenarios. The ABI 3 verifier,
+100,000-row ordered check, native deadline and revocation fixtures,
+Rust tests, Python type checks and relocated SDK checks passed on
+Ubuntu AMD64. Windows and the full repository suite were not run.

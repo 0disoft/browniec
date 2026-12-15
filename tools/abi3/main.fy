@@ -2,7 +2,7 @@ module main;
 
 import ir as ir;
 import byte_rules as binary;
-import byte_fast as fast;
+import byte_plan as layout;
 import runtime_engine as engine;
 import source_snapshot as sources;
 import module_index as modules;
@@ -475,7 +475,7 @@ fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut Stat
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     // Only complete, funded exits bypass the general result conversion.
     // A miss has not polled, charged Fuel or touched the input.
-    let ref fast::Leaf leaf=ref plan.compact.leaf;
+    let ref layout::Leaf leaf=ref plan.compact.leaf;
     let u8 mode=plan.compact.mode;
     if((mode>=3 || (mode==2 && length<leaf.rhs)) && (mode!=6 || leaf.index<length)){
         let usize start=length+plan.entry_cost;
