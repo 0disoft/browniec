@@ -1,5 +1,5 @@
-- Latest development checkpoint (2026-12-16): [Prepared record loops in 1.57](docs/embedding/abi3.md#prepared-record-loops-in-157)
-  for pure integer and byte rules on Ubuntu (1.57.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-16): [Compact row staging in 1.58](docs/embedding/abi3.md#compact-row-staging-in-158)
+  for pure integer and byte rules on Ubuntu (1.58.0). The root CLI and SDK 2 remain 0.73.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v1.29.2 lock workflow.

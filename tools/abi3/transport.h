@@ -18,7 +18,7 @@ typedef struct bc3_serial {
     uint32_t clock_mask;
 } bc3_serial;
 bc3_serial bc3_bind_serial(const void *,void *,uint64_t);
-bc3_event bc3_eval_serial(const bc3_serial *,const uint8_t *,size_t,uint64_t);
+void bc3_eval_serial(bc3_event *out,const bc3_serial *,const uint8_t *,size_t,uint64_t);
 extern _Thread_local bc3_workspace *bc3_current_workspace;
 
 void bc3_trace_copy(const void *,bc3_trace *);

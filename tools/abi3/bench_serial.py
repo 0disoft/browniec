@@ -189,6 +189,7 @@ def main():
     parser.add_argument('--cycles', type=int, default=20)
     parser.add_argument('--cpu', type=int, default=min(os.sched_getaffinity(0)))
     parser.add_argument('--chunk-rows', type=int, default=2048)
+    parser.add_argument('--row-limit', type=int, help='limit each fixture to its first N rows')
     parser.add_argument('--baseline-policy', type=int, choices=(16, 64, 256),
                         help='use the optional 1.44 deadline policy on A')
     parser.add_argument('--candidate-policy', type=int, choices=(16, 64, 256),
@@ -198,6 +199,8 @@ def main():
     args = parser.parse_args()
     if not (5 <= args.cycles <= 100 and 1 <= args.chunk_rows <= 16384):
         parser.error('expected 5..100 cycles and 1..16384 rows per window')
+    if args.row_limit is not None and args.row_limit < 1:
+        parser.error('expected a positive row limit')
     os.sched_setaffinity(0, {args.cpu})
     source = (args.baseline/'examples/packet-evaluate.brc').read_bytes()
     require(sha256(source).hexdigest() == PACKET_SHA, 'unexpected packet fixture')
@@ -223,13 +226,16 @@ def main():
             require(base.contents.size == c.sizeof(table), f'{side} lacks the 1.44 table')
         policies[side] = table, mode
     for group, name, rule, rows in fixtures(source):
+        if args.row_limit is not None:
+            rows = rows[:args.row_limit]
         ratios, ns_per_row = compare([api for _, api in apis], rule, rows, args.cycles,
                                      args.chunk_rows, policies, name)
         cases.append(dict(group=group, name=name, ratios=ratios, ns_per_row=ns_per_row,
                           warning=max(ratios.values()) < 0.99, regression=max(ratios.values()) < 0.98))
     print(json.dumps(dict(builds=builds, cpu=args.cpu, cycles=args.cycles,
                           baseline_policy=args.baseline_policy, candidate_policy=args.candidate_policy,
-                          reverse_load=args.reverse_load, chunk_rows=args.chunk_rows, cases=cases), indent=2))
+                          reverse_load=args.reverse_load, row_limit=args.row_limit,
+                          chunk_rows=args.chunk_rows, cases=cases), indent=2))
     if any(case['regression'] for case in cases):
         raise SystemExit(1)
 

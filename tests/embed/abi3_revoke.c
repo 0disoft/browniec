@@ -49,24 +49,23 @@ bc3_event __wrap_bc3_eval_bytes(const void *p,const uint8_t *data,size_t n,uint6
     return e;
 }
 struct bc3_serial;
-bc3_event __real_bc3_eval_serial(const struct bc3_serial *,const uint8_t *,size_t,uint64_t);
-bc3_event __wrap_bc3_eval_serial(const struct bc3_serial *row,const uint8_t *data,size_t n,uint64_t until){
+void __real_bc3_eval_serial(bc3_event *out,const struct bc3_serial *,const uint8_t *,size_t,uint64_t);
+void __wrap_bc3_eval_serial(bc3_event *out,const struct bc3_serial *row,const uint8_t *data,size_t n,uint64_t until){
     if(binary>=3){
         in_compact=1;
-        bc3_event stopped=__real_bc3_eval_serial(row,data,n,until);
+        __real_bc3_eval_serial(out,row,data,n,until);
         in_compact=0;
-        assert(stopped.error==30 && polls==pause_at());
-        if(binary==3 || binary==6)prefix=stopped.fuel_used;
-        else assert(stopped.fuel_used==prefix);
-        return stopped;
+        assert(out->error==30 && polls==pause_at());
+        if(binary==3 || binary==6)prefix=out->fuel_used;
+        else assert(out->fuel_used==prefix);
+        return;
     }
     assert(binary==2);
-    bc3_event e=__real_bc3_eval_serial(row,data,n,until);
+    __real_bc3_eval_serial(out,row,data,n,until);
     if(++polls==2){
         pthread_barrier_wait(&barrier);
         pthread_barrier_wait(&barrier);
     }
-    return e;
 }
 static void *run(void *unused){
     (void)unused;

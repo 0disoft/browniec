@@ -311,10 +311,14 @@ def check_byte_benchmark(sdk):
             probe = report['probe']
             assert probe['prepare_peak_bytes'] >= probe['retained_bytes'] > 0
             for pair in probe['samples']:
-                assert pair['single']['allocations'] == 0 and pair['bulk']['allocations'] == 1
+                assert pair['single']['allocations'] == 0 and pair['bulk']['allocations'] == 0
                 for row in pair.values():
                     assert 0 < row['vm_ns'] <= row['ns']
                     assert row['allocations'] >= 0 and row['extra_peak_bytes'] >= 0
+    large = call(sdk/'examples/bench_bytes.py', sdk, '--rows', '17', '--pairs', '2',
+                 '--chunk-rows', '17', '--case', 'valid', '--probe')
+    for pair in large['probe']['samples']:
+        assert pair['single']['allocations'] == 0 and pair['bulk']['allocations'] == 1
     print('PASS byte benchmark order, nested calls, malformed packets, Fuel and heap probe')
 
 

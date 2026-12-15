@@ -189,7 +189,7 @@ static void run_compact_window(lane *job,const bc3_serial *row){
         if(job->status)break;
         size_t start=offsets[i], length=offsets[i+1]-start;
         const uint8_t *data=length?payload+start:&empty;
-        rows[i]=bc3_eval_serial(row,data,length,until);
+        bc3_eval_serial(&rows[i],row,data,length,until);
         finish_bytes_row(&rows[i],until);
         used+=rows[i].fuel_used;
     }
@@ -296,13 +296,17 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
         if(workers-1>extra)workers=(unsigned)extra+1;
         if(workers==1)pthread_attr_destroy(&attr);
     }
-    bc3_event *rows=malloc(window*sizeof(*rows));
+    /* Small compact windows reuse private staging across chunks.
+       Preserve the same workspace admission and publication boundary. */
+    bc3_event local_rows[16];
+    int local=workers==1 && offsets && compact && window<=16;
+    bc3_event *rows=local?local_rows:malloc(window*sizeof(*rows));
     size_t arena=reference?0:scratch;
     size_t storage=workers*arena+(workers-1)*state;
     unsigned char *memory=storage?malloc(storage):NULL;
     if(!rows || (storage && !memory)){
         if(workers>1)pthread_attr_destroy(&attr);
-        free(rows);
+        if(!local)free(rows);
         free(memory);
         return BC3_LIMIT;
     }
@@ -329,7 +333,7 @@ static uint32_t chunks(slot *s,slot *c,input_batch batch,size_t count,
     if(workers==1){
         uint32_t status=serial_windows(s,c,batch,count,window,bytes,rows,out,report,until);
         free(memory);
-        free(rows);
+        if(!local)free(rows);
         return status;
     }
     team t={.lock=PTHREAD_MUTEX_INITIALIZER,.work=PTHREAD_COND_INITIALIZER,

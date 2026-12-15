@@ -166,11 +166,11 @@ bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest
 bc3_serial bc3_bind_serial(const void *p,void *bank,uint64_t fuel){
     return (bc3_serial){.plan=V13(p),.body=V14(p),.bank=bank,.fuel=fuel};
 }
-bc3_event bc3_eval_serial(const bc3_serial *row,const uint8_t *input,size_t n,uint64_t deadline){
+void bc3_eval_serial(bc3_event *out,const bc3_serial *row,const uint8_t *input,size_t n,uint64_t deadline){
     // Only the pin is shared. Deadline and clock sampling start fresh.
     row_poll poll={.image=row->program,.generation=row->generation,
                    .deadline=deadline,.mask=row->clock_mask};
-    return convert(V15(row->plan,row->body,row->bank,input,n,row->fuel,(uintptr_t)&poll));
+    *out=convert(V15(row->plan,row->body,row->bank,input,n,row->fuel,(uintptr_t)&poll));
 }
 bc3_event bc3_eval_bytes(const void *p,const uint8_t *input,size_t n,uint64_t fuel,uint64_t deadline){
     bc3_workspace *w=bc3_current_workspace;

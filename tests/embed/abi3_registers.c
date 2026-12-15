@@ -43,8 +43,8 @@ bc3_event __wrap_bc3_eval_bytes(const void *image,const uint8_t *data,size_t siz
     return event;
 }
 
-bc3_event __real_bc3_eval_serial(const bc3_serial *,const uint8_t *,size_t,uint64_t);
-bc3_event __wrap_bc3_eval_serial(const bc3_serial *row,const uint8_t *data,size_t size,uint64_t deadline){
+void __real_bc3_eval_serial(bc3_event *out,const bc3_serial *,const uint8_t *,size_t,uint64_t);
+void __wrap_bc3_eval_serial(bc3_event *out,const bc3_serial *row,const uint8_t *data,size_t size,uint64_t deadline){
     assert(row->bank==bc3_current_workspace->bank && row->body && row->plan);
     assert(bc3_active && row->program==bc3_active->p);
     assert(row->generation==bc3_active->terms.generation);
@@ -52,13 +52,12 @@ bc3_event __wrap_bc3_eval_serial(const bc3_serial *row,const uint8_t *data,size_
     __real_memset(row->bank,pattern,4096*sizeof(int64_t));
     bank=row->bank;
     cleared=0;
-    bc3_event event=__real_bc3_eval_serial(row,data,size,deadline);
+    __real_bc3_eval_serial(out,row,data,size,deadline);
     bank=NULL;
     ++serial;
     assert(!cleared);
     for(size_t i=0;i<128*sizeof(int64_t);i++)
         assert(((unsigned char *)row->bank)[i]==pattern);
-    return event;
 }
 
 int __real_main(void);

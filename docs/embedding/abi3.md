@@ -1,4 +1,4 @@
-# Brownie C 1.57.0 on Linux AMD64
+# Brownie C 1.58.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3582,3 +3582,77 @@ local measurements on a shared machine. Positive values mean faster.
 | constant | +0.1% | +0.2% | +0.2% |
 | length-leaf | +0.1% | +0.2% | +0.1% |
 | byte-leaf | 0.0% | −0.2% | −0.1% |
+
+## Compact row staging in 1.58
+
+The private serial evaluator writes directly into a staged event
+slot. The C window still owns TLS restoration, per-row deadlines
+and publication under the registry lock. Keeping that boundary avoids
+introducing a second owner of cancellation and publication state.
+No public API changed. Up to 16 compact single-worker events reuse
+512 bytes of local staging. Larger windows keep a single heap buffer.
+The admission charge still includes all staged events.
+
+Use `bench_serial.py --row-limit N` to cap each fixture independently
+of the publication window. Allocation probes check zero bulk allocations
+for an eight-row compact window and one at 17, including the original
+single-evaluation allocation checks.
+
+At row limits of 1, 8, 16, 17 and 64 the median Throughput gains
+across the 42 cases and both orders were 0.79%, 2.16%, 3.25%,
+3.02% and 4.97% (80 cycles). Single-row batches missed the 5%
+goal. None of the six standard runs flagged regressions. The
+Fairy C whole-window alternative was not benchmarked.
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK. Library SHA-256
+`4d4530c0310b451d9ac40de59b68ecfc12007e551827fd48ce621b23ea2ed17a`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.58
+against 1.57 on CPU 2. Each cell shows the median throughput
+change across ABBA and BAAB in both library load orders, 20 cycles per
+order. The compact entry stack delta was 944 bytes. Results are
+local measurements on a shared machine. Positive values mean faster.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | +11.4% | +11.8% | +11.2% |
+| truncated | +5.3% | +8.8% | +8.3% |
+| magic-0 | +7.5% | +9.7% | +8.8% |
+| magic-1 | +7.4% | +9.9% | +8.8% |
+| version | +6.1% | +9.3% | +8.3% |
+| count | +5.9% | +9.1% | +8.1% |
+| 5B | +2.9% | +4.8% | +4.9% |
+| 9B | +2.0% | +4.3% | +5.4% |
+| 13B | +1.3% | +2.9% | +3.2% |
+| checksum-error-9B | +2.2% | +5.5% | +6.6% |
+| fixed-9B | +1.9% | +4.2% | +5.4% |
+| mixed | +1.8% | +3.6% | +4.2% |
+| zero-call | +6.5% | +7.2% | +6.7% |
+| mixed-call | +4.1% | +6.3% | +5.7% |
+| one-pair | +5.1% | +6.8% | +6.7% |
+| 261B | +0.1% | +0.2% | +0.7% |
+| checksum-error | +0.1% | +0.5% | +2.1% |
+| sum-length | +0.0% | +0.5% | +1.0% |
+| sum-register | +0.2% | +0.2% | +0.9% |
+| sum-3B | +4.8% | +8.2% | +7.2% |
+| sum-4B | +4.1% | +6.6% | +7.1% |
+| sum-5B | +3.9% | +6.2% | +6.6% |
+| sum-6B | +3.8% | +6.4% | +6.5% |
+| sum-7B | +3.6% | +6.3% | +6.5% |
+| sum-8B | +3.0% | +6.2% | +6.5% |
+| sum-9B | +2.7% | +5.1% | +6.5% |
+| sum-10B | +2.7% | +4.9% | +6.4% |
+| sum-11B | +2.4% | +5.0% | +5.9% |
+| sum-12B | +2.4% | +4.6% | +6.3% |
+| sum-13B | +2.1% | +4.7% | +5.6% |
+| sum-14B | +2.3% | +4.7% | +5.8% |
+| sum-15B | +2.1% | +4.6% | +5.9% |
+| sum-16B | +2.0% | +4.2% | +5.6% |
+| ordered | +0.1% | +0.2% | +0.8% |
+| weighted | +0.3% | +0.7% | +0.7% |
+| bad-id-0 | +0.2% | +0.5% | +0.1% |
+| bad-id-31 | +0.1% | +0.8% | +1.2% |
+| bad-id-63 | +0.1% | +0.3% | +0.9% |
+| arithmetic | +0.9% | +1.6% | +1.5% |
+| constant | +11.3% | +11.7% | +11.1% |
+| length-leaf | +10.8% | +11.0% | +10.6% |
+| byte-leaf | +10.8% | +11.4% | +10.4% |
