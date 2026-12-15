@@ -722,6 +722,37 @@ static void byte_poll_interval(void){
     expire_at=0;
     assert(!typed->eval_bytes(ctx,plan,many,65,&e) && !e.error && e.value==7);
     assert(!api->release(plan));
+    // Match every original poll through both linked calls, including
+    // the boundary immediately before the checksum call.
+    const char linked[]=BC3_LINKED_RULE;
+    uint8_t linked_row[]={17,23,1,0,14,0,0,0,3};
+    assert(!typed->compile_bytes((const uint8_t *)linked,strlen(linked),17,&p,&e));
+    memcpy(a.digest,p.digest,64);
+    assert(!api->plan(p.id,&a,BC3_FUEL_MAX,10,&plan));
+    assert(!api->release(p.id));
+    for(unsigned n=5;n<=9;n+=4){
+        const uint32_t ends[]={0,n};
+        if(n==9){linked_row[3]=1;linked_row[4]=5;}
+        for(unsigned mode=16;mode<=256;mode*=4){
+            for(unsigned poll=0;poll<(n==5?9u:16u);poll+=mode/16){
+                bc3_progress report;
+                budget.flags=BC3_REFERENCE;
+                reads=0;
+                expire_at=4+poll;
+                assert(!table.previous.bulk_bytes(ctx,plan,linked_row,n,ends,1,&budget,interrupted,1,&report));
+                assert(report.completed==1 && !report.fast && interrupted[0].error==30);
+                budget.flags=0;
+                reads=0;
+                expire_at=4+poll/(mode/16);
+                assert(!policies.bulk_bytes_policy(ctx,plan,linked_row,n,ends,1,&budget,mode,
+                                                   interrupted+1,1,&report));
+                assert(report.completed==1 && report.fast);
+                assert(!memcmp(interrupted,interrupted+1,sizeof *interrupted));
+            }
+        }
+    }
+    expire_at=0;
+    assert(!api->release(plan));
     // A 17-PC recurrence sometimes crosses two polls. Check every
     // original 1.41 deadline debit, including the last result check.
     const char recurrence[]="module main;pub fn i32 evaluate(ref u8[] x){var i32 s=x[0] as i32;"

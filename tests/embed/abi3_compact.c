@@ -263,6 +263,28 @@ static void check_guarded_leaves(void){
     }
 }
 
+static void check_linked_calls(void){
+    const char rule[]=BC3_LINKED_RULE;
+    bc3_event diag;
+    bc3_program p;
+    assert(!typed->compile_bytes((const uint8_t *)rule,strlen(rule),17,&p,&diag));
+    uint8_t row[]={17,23,1,0,14,0,0,0,3};
+    const uint64_t cuts[]={1,2,3,198785,198786,198787,397572,397573,596358,596359};
+    for(unsigned n=5;n<=9;n+=4){
+        if(n==9){row[3]=1;row[4]=5;}
+        for(unsigned bad=0;bad<2;bad++){
+            row[n-1]^=bad;
+            bc3_event e=compare_data(p,BC3_FUEL_MAX,row,n,1);
+            assert(!e.error && e.value==(bad?-10:n==5?7:1288));
+            assert(compare_data(p,e.fuel_used,row,n,1).value==e.value);
+            for(unsigned k=0;k<sizeof cuts/sizeof cuts[0];k++){
+                assert(compare_data(p,e.fuel_used-cuts[k],row,n,1).error==8);
+            }
+        }
+    }
+    assert(!api->release(p.id));
+}
+
 static void check_header(void){
     bc3_program p=compile(BC3_HEADER_RULE,BC3_BYTE_COMPACT);
     uint8_t row[]={23,17,1,0,9,0,0,41};
@@ -354,6 +376,7 @@ int main(void){
     assert(!bc_get_api_v3(3,sizeof table,api) && api->size==sizeof table);
     assert(!api->context(&ctx));
     check_guarded_leaves();
+    check_linked_calls();
     check_header();
     check_returns();
     check_checksum_calls();

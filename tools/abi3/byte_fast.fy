@@ -19,6 +19,9 @@ pub struct Leaf { usize index; usize rhs; usize yes_cost; usize no_cost; i64 yes
 pub struct Header {
     usize first; usize count; usize upper;
     usize[4] indices; i64[4] limits;
+    usize args; usize records; usize result;
+    i64 id; i64 quantity; i64 price; i64 minimum; i64 seed;
+    usize steps; usize debit;
     usize first_cost; usize second_cost; usize full_cost;
 }
 pub struct Plan { bool ready; u8 mode; Instruction[256] code; usize[256] blocks; Leaf leaf; Header header; }
@@ -834,7 +837,8 @@ fn void lower_returns(ref ir::Program p,ref mut Plan plan){
 pub fn Plan prepare(ref ir::Program p,ref statics::Sites sites,usize depth){
     let Instruction blank=Instruction{.op=0,.dst=0,.a=0,.b=0,.tag=0};
     let Leaf leaf=Leaf{.index=0,.rhs=0,.yes_cost=0,.no_cost=0,.yes=0,.no=0,.op=0};
-    let Header header=Header{.first=0,.count=0,.upper=0,.indices=[0;4],.limits=[0;4],
+    let Header header=Header{.id=0,.quantity=0,.price=0,.minimum=0,.seed=0,.steps=0,.debit=0,
+                             .args=0,.records=0,.result=0,.first=0,.count=0,.upper=0,.indices=[0;4],.limits=[0;4],
                              .first_cost=0,.second_cost=0,.full_cost=0};
     var Plan plan=Plan{.ready=false,.mode=0,.leaf=leaf,.header=header,.code=[blank;256],.blocks=[0;256]};
     if(depth==0 || depth>31 || p.arrays.count!=0 || p.records.count!=0 || p.list_used!=0){return plan;}
@@ -1151,6 +1155,14 @@ fn Result<ResumePoint,errors::Error> run_header(ref Plan plan,ref ir::Program p,
     registers[base+(plan.code[m+12].dst as usize)]=0;
     registers[base+(plan.code[c+2].dst as usize)]=count;
     registers[base+(plan.code[c+5].dst as usize)]=0;
+    // The length guard proves the subtraction. These two unit PCs
+    // end exactly at the next poll, before the normal checksum call.
+    if(hdr.args!=0 && *remaining>=2){
+        let usize site=hdr.args+2;
+        registers[base+(plan.code[site].b as usize)]=size-1;
+        *remaining-=2;
+        return .ok(ResumePoint{.pc=site,.credit=0});
+    }
     return .ok(ResumePoint{.pc=plan.code[c+14].b as usize,.credit=2});
 }
 
@@ -1340,6 +1352,43 @@ fn Result<usize,errors::Error> run_records(ref Plan plan,ref ir::Program p,ref m
     return .ok(credit);
 }
 
+// The setup fits the current poll interval. Check the full debit below.
+// A miss leaves the setup stores to run_fields. A hit consumes one
+// complete priced record, the final test and the forwarded load/close.
+fn Result<ResumePoint,errors::Error> single_record(ref Plan plan,
+    ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize poll_token,
+    usize base,usize start,usize available){
+    let ResumePoint retry=ResumePoint{.pc=start,.credit=available};
+    let ref Header hdr=ref plan.header;
+    let usize id=cells::unpack(hdr.id,0)?;
+    let usize quantity=cells::unpack(hdr.quantity,0)?;
+    let usize price=cells::unpack(hdr.price,0)?;
+    let usize end=hdr.result;
+    if(*remaining<hdr.debit || id>=input.len || quantity>=input.len ||
+       price+1>=input.len){return .ok(retry);}
+    let i64 q=input[quantity] as i64;
+    if((input[id] as i64)<hdr.minimum || q==0){return .ok(retry);}
+    let i64 value=hdr.seed+q*((input[price] as i64)+256*(input[price+1] as i64));
+    if(value>2147483647){return .ok(retry);}
+    var usize credit=available-9;
+    while(credit<hdr.steps){
+        if(unsafe{bc3_vm_stopped(poll_token)}!=0){
+            let usize read=charge(71,0)-1;
+            var usize prefix=cost(plan.blocks[start])+credit;
+            if(credit>=5){prefix+=read;}
+            if(credit>=12){prefix+=read;}
+            if(credit>=20){prefix+=read;}
+            if(credit>=26){prefix+=read;};
+            *remaining-=prefix;
+            return .err(errors::absent(errors::deadline_kind(),0));
+        }
+        credit+=16;
+    }
+    *remaining-=hdr.debit;
+    registers[base+(plan.code[end+2].a as usize)]=value;
+    return .ok(ResumePoint{.pc=end+2,.credit=credit-hdr.steps});
+}
+
 // Stay in the record loop across consecutive prepared spans. Return the
 // first ordinary PC or the exact entry whose guard failed, even after a
 // backedge. Only poll here when a specialized span actually follows.
@@ -1371,6 +1420,11 @@ fn Result<ResumePoint,errors::Error> run_fields(ref Plan plan,ref ir::Program p,
             }
             let usize header=pc+setup;
             let usize bound=(run>>32)&255;
+            if(pc==plan.header.records && plan.header.result!=0 &&
+               registers[base+bound-1]==1){
+                let ResumePoint one=single_record(plan,registers,input,remaining,poll_token,base,pc,credit)?;
+                if(one.pc!=pc){return .ok(one);}
+            }
             if(bound!=0 && registers[base+bound-1]==0){
                 let usize end=(run>>48)&255;
                 let usize test=cost(plan.blocks[header]);
@@ -1754,6 +1808,59 @@ fn void prepare_header(ref ir::Program p,ref mut Plan plan,usize hi,usize lo){
     plan.header.first_cost=first;
     plan.header.second_cost=second;
     plan.header.full_cost=full;
+    link_calls(p,plan,hi,c);
+}
+
+// Connect only the exact success chain. The checksum takes length-1,
+// rejects with a literal and branches to a forwarded counted helper.
+// Its setup descriptor already proves the zero-trip result and exit.
+fn void link_calls(ref ir::Program p,ref mut Plan plan,usize hi,usize c){
+    let usize args=plan.code[c+14].b as usize;
+    if(args+5>=p.count || length(plan.blocks[args])!=3){return;}
+    let Instruction one=plan.code[args];
+    let Instruction sub=plan.code[args+1];
+    let Instruction check=plan.code[args+2];
+    if(one.op!=1 || p.constants[one.a as usize]!=1 || sub.op!=35 || sub.tag!=12 ||
+       sub.a!=plan.code[hi+1].dst || sub.b!=one.dst || check.op!=80 || check.b!=sub.dst ||
+       plan.code[args+5].op!=8 || plan.code[args+5].tag<3){return;}
+    let usize records=(plan.blocks[args+2]>>32)-2;
+    if(records!=args+5+(plan.code[args+5].tag as usize) ||
+       plan.code[records].op!=78 || plan.blocks[records]>>32!=1 ||
+       plan.code[records].b!=plan.code[c+2].dst){return;}
+    let usize f=plan.code[records].a as usize;
+    let usize setup=plan.blocks[p.starts[f]];
+    if(p.arities[f]!=2 || setup>>56!=71 || ((setup>>32)&255)!=p.register_starts[f]+2){return;}
+    let usize result=(setup>>48)&255;
+    if(plan.code[result].op!=0 || plan.code[result+1].op!=0 ||
+       plan.code[result+2].a!=plan.code[result].a){return;}
+    // Nine setup PCs initialize offset, previous ID, accumulator and
+    // counter in that order. Require the returned slot to be the sum.
+    let usize start=p.starts[f];
+    let usize h=start+9;
+    if(length(setup)!=9 || plan.blocks[h]>>56!=70 ||
+       plan.code[start+2].dst!=plan.code[h+3].a ||
+       plan.code[start+4].dst!=p.code[(h+5)*8+2] ||
+       plan.code[start+6].dst!=plan.code[result].a ||
+       (plan.code[result].a as usize)!=((plan.blocks[result-14]>>40)&255) ||
+       plan.code[start+8].dst!=plan.code[h].a){return;}
+    let usize key=h+3;
+    let usize field=plan.code[key+4].b as usize;
+    let usize descriptor=plan.blocks[key+1];
+    let i64 offset=p.constants[plan.code[start+1].a as usize];
+    let i64 delta=p.constants[plan.code[field+1].a as usize];
+    let i64 low=p.constants[plan.code[result-26].a as usize];
+    if(offset<0 || offset>2147483647 || delta<0 || delta>2147483647 ||
+       low<0 || low>2147483647){return;}
+    plan.header.id=offset;
+    plan.header.quantity=offset+delta;
+    plan.header.price=offset+low;
+    plan.header.minimum=p.constants[plan.code[start+3].a as usize]+if(plan.code[key+3].op==46){1}else{0};
+    plan.header.seed=p.constants[plan.code[start+5].a as usize];
+    plan.header.steps=(descriptor>>48)+5;
+    plan.header.debit=cost(setup)+((descriptor>>32)&65535)+3+cost(plan.blocks[result])-cost(plan.blocks[result+2]);
+    plan.header.args=args;
+    plan.header.records=start;
+    plan.header.result=result;
 }
 
 // Keep each debit at the same failure boundary as the saved VM. In

@@ -1,4 +1,4 @@
-# Brownie C 1.54.0 on Linux AMD64
+# Brownie C 1.55.0 on Linux AMD64
 
 This is a development SDK for trusted hosts running pure integer and read-only byte rules.
 The root CLI and ABI 2 remain on the 0.73 line. The new library exports
@@ -3339,3 +3339,96 @@ multiple invalid fields and partial budgets. The native fixtures
 compared expiry at the header and checksum polls with reference events.
 The 100,000-row ordered check, Rust tests and relocated SDK checks
 passed. Windows and the full repository suite were not run.
+
+## Linked byte calls in 1.55
+
+The compact planner links the successful header path to a checksum
+over length minus one, a literal rejection and a forwarded record
+call using the validated count. The header pays the two argument PCs
+and resumes at the checksum call with a poll due. The checksum and
+its rejection still run before any record is consumed.
+
+The record target must have a nine-PC view and literal setup, a
+counted ordered loop with a quantity and little-endian 16-bit price,
+and a forwarded accumulator return. The existing zero-count path
+returns the seed. For count one the VM checks the input range, ID,
+quantity, arithmetic and Fuel before committing the result. It keeps
+the original poll positions and partial charges. A missed guard
+resumes ordinary record processing. Longer runs keep the existing
+record loop. No public ABI or clock policy changed.
+
+### Ubuntu results for 1.55.0
+
+Linux AMD64, Fairy C 1.29.2, optimized SDK built with
+`python3 -B tools/build-abi3.py --optimized`. Library SHA-256
+`77bd9bbb4ebad1b37e3a2a38c8d8295f44f5140b91ed7d18272be7cad920c2c0`.
+The [single-worker protocol](#single-worker-benchmark) compares 1.55
+with 1.54 on CPU 2 of an Intel Core i5-12450H. Each cell shows the
+median throughput change across ABBA and BAAB in both library load
+orders, 20 cycles per order. Positive values mean faster execution.
+
+| Workload | Strict | Balanced | Throughput |
+| --- | ---: | ---: | ---: |
+| empty | −0.1% | +0.1% | −0.3% |
+| truncated | −0.1% | +0.3% | −0.2% |
+| magic-0 | −0.2% | −0.3% | −0.7% |
+| magic-1 | +0.4% | −1.4% | −0.3% |
+| version | −0.4% | 0.0% | +0.8% |
+| count | 0.0% | −1.2% | +0.4% |
+| 5B | +1.0% | +4.4% | +6.8% |
+| 9B | +7.8% | +18.8% | +27.9% |
+| 13B | +0.9% | +4.4% | +7.4% |
+| checksum-error-9B | +1.6% | +5.7% | +9.4% |
+| fixed-9B | +7.7% | +19.1% | +28.2% |
+| mixed | +3.8% | +8.3% | +12.9% |
+| zero-call | −0.6% | −1.2% | −0.9% |
+| mixed-call | −0.5% | +0.1% | +0.5% |
+| one-pair | −0.8% | −0.7% | −0.6% |
+| 261B | 0.0% | +0.1% | +0.7% |
+| checksum-error | +0.1% | +0.7% | +1.9% |
+| sum-length | −0.1% | +1.5% | +3.4% |
+| sum-register | +0.2% | +1.3% | +3.4% |
+| sum-3B | −0.3% | −0.8% | −0.3% |
+| sum-4B | −0.7% | −0.4% | −0.6% |
+| sum-5B | −0.6% | −0.3% | −0.7% |
+| sum-6B | −0.6% | −0.1% | −0.1% |
+| sum-7B | −0.6% | −0.2% | −0.5% |
+| sum-8B | −0.6% | −0.2% | +0.1% |
+| sum-9B | −0.6% | −0.4% | −0.2% |
+| sum-10B | −0.6% | +0.2% | −0.4% |
+| sum-11B | −0.5% | −0.2% | −0.7% |
+| sum-12B | −0.3% | +0.0% | 0.0% |
+| sum-13B | +0.0% | +0.2% | +0.7% |
+| sum-14B | −0.4% | 0.0% | +0.1% |
+| sum-15B | −0.3% | +0.2% | +0.4% |
+| sum-16B | −0.4% | +0.1% | +1.3% |
+| ordered | +0.3% | +0.1% | −1.1% |
+| weighted | +0.1% | −0.5% | +0.4% |
+| bad-id-0 | +0.1% | +0.8% | +3.3% |
+| bad-id-31 | +0.0% | −0.2% | +1.5% |
+| bad-id-63 | −0.1% | −0.1% | +0.9% |
+| arithmetic | 0.0% | +0.3% | +0.2% |
+| constant | −0.3% | −0.4% | −0.2% |
+| length-leaf | +0.3% | −0.7% | 0.0% |
+| byte-leaf | +0.2% | +0.7% | +0.2% |
+
+The instrumented build counted 3 ordinary dispatches instead of 7
+for a valid nine-byte packet, 3 instead of 5 for five bytes and 5
+instead of 7 for 13 and 261 bytes. Checksum rejection fell from 4
+to 2. The probe reported identical VM poll counts. Library text grew
+by 4,288 bytes. The heap probe reported 640 more retained bytes and
+an unchanged peak of 513,224 bytes. The compact entry stack delta
+remained 960 bytes.
+
+None of the six comparisons crossed the 2% regression threshold.
+A 50-cycle focused repeat in Throughput mode measured gains of 7.0%,
+27.9%, 7.2% and 12.6% for 5, 9, 13 bytes and mixed rows respectively.
+Five bytes missed the 10% target. The zero-record path already skipped
+the loop in 1.54. Truncation exits before the link and changed by
+−0.3%. The four-byte sum changed by −0.4% and 261 bytes by +1.1%.
+
+Validation included 175,792 cross-version events, 115,152 header
+scenarios and 43,488 linked scenarios across 12 linked rule variants.
+Native checks covered partial Fuel, interrupted calls, revocation and
+100,000 ordered rows. The relocated SDK checks and Rust tests passed.
+Windows and the full repository suite were not run.

@@ -17,6 +17,8 @@ HOOKS = {
     'records_completed': 'pos+=step;',
     'byte_sum_entries': 'if(span==72){',
     'byte_sum_exits': '*remaining-=cost(header);',
+    'linked_checksums': 'let usize site=hdr.args+2;',
+    'single_records': 'registers[base+(plan.code[end+2].a as usize)]=value;',
     'checksum_exits': 'let bool valid=sum%modulus==input[count] as i64;',
     'call_continuations': '*remaining-=cost(plan.blocks[site+1]);',
     'validation_branches': 'if(action>1){',
