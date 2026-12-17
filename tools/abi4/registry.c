@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum kind { DOMAIN, IMAGE, PLAN, ROUTE, CALL, STREAM };
+enum kind { DOMAIN, IMAGE, PLAN, ROUTE, CALL, STREAM, PIPELINE };
 enum input_mode { BORROW, SNAPSHOT, STREAMING };
 typedef struct watermark {
     program key;
@@ -39,6 +39,12 @@ typedef struct {
         struct { uint32_t length, header_bytes; };
     };
 } invocation;
+typedef struct {
+    bc4_handle stages[BC4_STAGE_MAX];
+    size_t count;
+    int busy, done;
+} pipeline;
+_Static_assert(sizeof(pipeline)<=sizeof(invocation),"preserve existing workspace ceilings");
 struct bc4_object {
     enum kind kind;
     _Atomic size_t refs;
@@ -48,6 +54,7 @@ struct bc4_object {
         plan_data plan;
         struct { bc4_handle plan; uint64_t epoch; } route;
         invocation call;
+        pipeline chain;
     };
 };
 
@@ -93,6 +100,9 @@ static uint32_t release(bc4_handle h){
         break;
     case ROUTE:
         release(h->route.plan);
+        break;
+    case PIPELINE:
+        for(size_t i=0;i<h->chain.count;i++)release(h->chain.stages[i]);
         break;
     case STREAM:
     case CALL:
@@ -505,6 +515,16 @@ static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *
     return drive(c,quantum,buf,out,0,NULL);
 }
 static uint32_t cancel(bc4_handle h){
+    if(h && h->kind==PIPELINE){
+        pthread_mutex_lock(&guard);
+        uint32_t status=h->chain.done?BC4_STALE:BC4_OK;
+        if(!status){
+            for(size_t i=0;i<h->chain.count;i++)
+                atomic_store(&h->chain.stages[i]->call.cancelled,1);
+        }
+        pthread_mutex_unlock(&guard);
+        return status;
+    }
     if(!h || (h->kind!=CALL && h->kind!=STREAM))return BC4_ARGUMENT;
     pthread_mutex_lock(&guard);
     invocation *c=&h->call;
@@ -599,7 +619,9 @@ static int complete(const invocation *c){
     return c->header_bytes==4 && c->size==c->length;
 }
 
+static uint32_t pipeline_finish(bc4_handle h);
 static uint32_t stream_finish(bc4_handle h){
+    if(h && h->kind==PIPELINE)return pipeline_finish(h);
     if(!h || h->kind!=STREAM)return BC4_ARGUMENT;
     pthread_mutex_lock(&guard);
     invocation *c=&h->call;
@@ -678,6 +700,145 @@ static uint32_t stream_feed(bc4_handle h,const uint8_t *data,size_t len,size_t *
     return status;
 }
 
+/* Capture all routes under one lock, then allocate the private workspaces
+   outside it. The first stream owns framing. Later stages only load scalars. */
+static uint32_t pipeline_stop(const pipeline *chain){
+    for(size_t i=0;i<chain->count;i++){
+        uint32_t status=check_stop(&chain->stages[i]->call);
+        if(status)return status;
+    }
+    return BC4_OK;
+}
+
+static uint32_t pipeline_open(const bc4_handle *targets,const bc4_limits *limits,
+                              size_t count,bc4_handle *out){
+    if(!targets || !limits || !out || count<2 || count>BC4_STAGE_MAX)return BC4_ARGUMENT;
+    bc4_handle plans[BC4_STAGE_MAX]={0};
+    uint32_t status=BC4_OK;
+    uint64_t budget=0,now=bc_runtime_engine_monotonic_ticks(),until=UINT64_MAX;
+    pthread_mutex_lock(&guard);
+    for(size_t i=0;i<count;i++){
+        bc4_handle t=targets[i];
+        if(!t || (t->kind!=PLAN && t->kind!=ROUTE)){status=BC4_ARGUMENT;break;}
+        bc4_handle p=t->kind==PLAN?t:t->route.plan;
+        if(revoked(p)){status=BC4_REVOKED;break;}
+        if(i && p->plan.domain!=plans[0]->plan.domain){status=BC4_DENIED;break;}
+        if(i && plans[i-1]->plan.image->image.desc.signature.output!=
+                p->plan.image->image.desc.signature.input){status=BC4_ARGUMENT;break;}
+        if(!limits[i].fuel || !limits[i].deadline_ms || limits[i].deadline_ms>BC4_MS_MAX){
+            status=BC4_ARGUMENT;break;
+        }
+        if(limits[i].fuel>BC4_FUEL_MAX-budget){status=BC4_LIMIT;break;}
+        budget+=limits[i].fuel;
+        uint64_t duration=limits[i].deadline_ms*10000;
+        if(now>=UINT64_MAX-duration){status=BC4_DEADLINE;break;}
+        if(now+duration<until)until=now+duration;
+        plans[i]=retain(p);
+    }
+    pthread_mutex_unlock(&guard);
+    bc4_handle h=NULL;
+    if(!status && !(h=create(PIPELINE)))status=BC4_LIMIT;
+    for(size_t i=0;i<count && !status;i++){
+        bc4_handle stage;
+        status=stream_open(plans[i],&limits[i],&stage);
+        if(!status){
+            stage->call.until=until;
+            h->chain.stages[h->chain.count++]=stage;
+        }
+    }
+    for(size_t i=0;i<count && plans[i];i++)release(plans[i]);
+    if(!status)status=pipeline_stop(&h->chain);
+    if(status){if(h)release(h);return status;}
+    *out=h;
+    return BC4_OK;
+}
+
+static uint32_t pipeline_finish(bc4_handle h){
+    pipeline *chain=&h->chain;
+    pthread_mutex_lock(&guard);
+    uint32_t status=chain->busy?BC4_BUSY:chain->done?BC4_STALE:pipeline_stop(chain);
+    invocation *first=&chain->stages[0]->call;
+    if(!status && first->header_bytes)status=complete(first)?BC4_NEED_OUTPUT:BC4_TRUNCATED;
+    if(status!=BC4_BUSY && status!=BC4_NEED_OUTPUT)chain->done=1;
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
+static uint32_t pipeline_run(bc4_handle h,const bc4_value *direct,const uint8_t *data,
+                             size_t len,size_t *consumed,bc4_buffer buf,bc4_report *out){
+    if(!h || h->kind!=PIPELINE || !out || !consumed || (len && !data) ||
+       (buf.capacity && !buf.data))return BC4_ARGUMENT;
+    *consumed=0;
+    pipeline *chain=&h->chain;
+    pthread_mutex_lock(&guard);
+    if(chain->busy || chain->done){
+        uint32_t status=chain->busy?BC4_BUSY:BC4_STALE;
+        pthread_mutex_unlock(&guard);
+        return status;
+    }
+    chain->busy=1;
+    pthread_mutex_unlock(&guard);
+    invocation *first=&chain->stages[0]->call;
+    const bc4_signature sig=first->plan->plan.image->image.desc.signature;
+    const size_t width=sig.output==BC4_I32?4:8;
+    bc4_report report={0};
+    uint64_t value=0;
+    bc4_buffer tmp={&value,sizeof value};
+    uint32_t status=pipeline_stop(chain);
+    if(!status && direct){
+        if(first->header_bytes)status=BC4_BUSY;
+        else if(direct->reserved || direct->type!=sig.input ||
+                (sig.input!=BC4_BYTES && len!=sig.max_bytes))status=BC4_ARGUMENT;
+        else if(len>first->limits.input_bytes)status=BC4_DENIED;
+        else if(buf.capacity<width)status=BC4_NEED_OUTPUT;
+        else{
+            first->length=(uint32_t)len;
+            first->header_bytes=4;
+        }
+    }
+    if(!status){
+        bc4_buffer dest=buf.capacity<width?(bc4_buffer){0}:tmp;
+        status=stream_feed(chain->stages[0],data,len,consumed,dest,&report.events[0]);
+    }
+    if(!status){
+        report.count=1;
+        report.fuel_used=report.events[0].fuel_used;
+        for(size_t i=1;i<chain->count && !report.events[i-1].error;i++){
+            status=pipeline_stop(chain);
+            if(status)break;
+            invocation *c=&chain->stages[i]->call;
+            c->done=0;
+            c->used=0;
+            bc4_value input={sig.output,0,&value,width};
+            status=load_row(c,input,0);
+            if(status)break;
+            do{status=drive(c,4096,tmp,&report.events[i],1,NULL);}while(status==BC4_YIELD);
+            if(status)break;
+            report.count++;
+            report.fuel_used+=report.events[i].fuel_used;
+        }
+    }
+    pthread_mutex_lock(&guard);
+    uint32_t stop=pipeline_stop(chain);
+    if(stop)status=stop;
+    if(!status){
+        if(!report.events[report.count-1].error)memcpy(buf.data,&value,width);
+        *out=report;
+    }else if(status!=BC4_NEED_INPUT && status!=BC4_NEED_OUTPUT && status!=BC4_BUSY &&
+             status!=BC4_ARGUMENT && !(direct && status==BC4_DENIED))chain->done=1;
+    chain->busy=0;
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t pipeline_execute(bc4_handle h,bc4_value input,bc4_buffer buf,bc4_report *out){
+    size_t consumed;
+    return pipeline_run(h,&input,input.data,input.size,&consumed,buf,out);
+}
+static uint32_t pipeline_feed(bc4_handle h,const uint8_t *data,size_t len,size_t *consumed,
+                              bc4_buffer buf,bc4_report *out){
+    return pipeline_run(h,NULL,data,len,consumed,buf,out);
+}
+
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
     if(!out || revision!=BC4_REVISION || capacity<sizeof(*out))return BC4_ARGUMENT;
     *out=(bc4_api){BC4_REVISION,sizeof(*out),
@@ -696,6 +857,14 @@ uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
         ext->stream_finish=stream_finish;
         out->size=sizeof(*ext);
         out->features|=BC4_STREAM;
+    }
+    if(capacity>=sizeof(bc4_api_25)){
+        bc4_api_25 *ext=(bc4_api_25 *)out;
+        ext->pipeline_open=pipeline_open;
+        ext->pipeline_execute=pipeline_execute;
+        ext->pipeline_feed=pipeline_feed;
+        out->size=sizeof(*ext);
+        out->features|=BC4_PIPELINE;
     }
     return BC4_OK;
 }

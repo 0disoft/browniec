@@ -142,6 +142,10 @@ struct Api {
     stream_open: unsafe extern "C" fn(Raw, *const Limits, *mut Raw) -> u32,
     stream_feed: unsafe extern "C" fn(Raw, *const u8, usize, *mut usize, Buffer, *mut Event) -> u32,
     stream_finish: unsafe extern "C" fn(Raw) -> u32,
+    pipeline_open: unsafe extern "C" fn(*const Raw, *const Limits, usize, *mut Raw) -> u32,
+    pipeline_execute: unsafe extern "C" fn(Raw, Value, Buffer, *mut Report) -> u32,
+    pipeline_feed:
+        unsafe extern "C" fn(Raw, *const u8, usize, *mut usize, Buffer, *mut Report) -> u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -217,6 +221,100 @@ pub struct Route(Plan);
 pub struct Invocation(Handle);
 /// One framed stream pins a plan and an absolute deadline until completion.
 pub struct Stream(Handle);
+/// A single driver for direct inputs or framed rows.
+pub struct Pipeline(Handle);
+#[repr(C)]
+#[derive(Default)]
+struct Report {
+    fuel_used: u64,
+    count: usize,
+    events: [Event; 8],
+}
+#[derive(Debug)]
+pub struct PipelineRow {
+    pub value: Option<i64>,
+    pub fuel_used: u64,
+    pub events: Vec<Event>,
+}
+impl Report {
+    fn row(self, data: [u8; 8]) -> Result<PipelineRow, Error> {
+        let events = self.events.get(..self.count).ok_or(Error::Host(1))?;
+        let event = *events.last().ok_or(Error::Host(1))?;
+        let value = if event.error == 0 {
+            Some(finish(event, data)?.0)
+        } else {
+            None
+        };
+        Ok(PipelineRow {
+            value,
+            fuel_used: self.fuel_used,
+            events: events.to_vec(),
+        })
+    }
+}
+impl Pipeline {
+    pub fn open(plans: &[&Plan], limits: &[Limits]) -> Result<Self, Error> {
+        if !(2..=8).contains(&plans.len()) || plans.len() != limits.len() {
+            return Err(Error::Host(1));
+        }
+        let targets: Vec<_> = plans.iter().map(|p| p.0 .0).collect();
+        let mut h = ptr::null_mut();
+        unsafe {
+            check((api().pipeline_open)(
+                targets.as_ptr(),
+                limits.as_ptr(),
+                plans.len(),
+                &mut h,
+            ))?;
+        }
+        Ok(Self(Handle(h)))
+    }
+    fn run(&self, input: Value) -> Result<PipelineRow, Error> {
+        let mut data = [0; 8];
+        let mut report = Report::default();
+        unsafe {
+            check((api().pipeline_execute)(
+                self.0 .0,
+                input,
+                output(&mut data),
+                &mut report,
+            ))?;
+        }
+        report.row(data)
+    }
+    pub fn execute(&self, input: Input<'_>) -> Result<PipelineRow, Error> {
+        self.run(input.view())
+    }
+    pub fn execute_record(&self, row: &[u8]) -> Result<PipelineRow, Error> {
+        self.run(record_view(row))
+    }
+    pub fn feed(&self, bytes: &[u8]) -> Result<(usize, Option<PipelineRow>), Error> {
+        let mut data = [0; 8];
+        let mut report = Report::default();
+        let mut used = 0;
+        let code = unsafe {
+            (api().pipeline_feed)(
+                self.0 .0,
+                bytes.as_ptr(),
+                bytes.len(),
+                &mut used,
+                output(&mut data),
+                &mut report,
+            )
+        };
+        if code == 12 {
+            return Ok((used, None));
+        }
+        check(code)?;
+        Ok((used, Some(report.row(data)?)))
+    }
+    pub fn finish(&self) -> Result<(), Error> {
+        unsafe { check((api().stream_finish)(self.0 .0)) }
+    }
+    pub fn cancel(&self) -> Result<(), Error> {
+        unsafe { check((api().cancel)(self.0 .0)) }
+    }
+}
 
 #[derive(Debug)]
 pub struct StreamStep {
@@ -574,6 +672,44 @@ mod tests {
         row.fill(0);
         assert_eq!(q.resume(16).unwrap().unwrap().0, i64::MIN);
         assert_eq!(plan.batch_records(&l, &[&row]).unwrap()[0].0, Some(0));
+    }
+    #[test]
+    fn pipeline() {
+        let p = Program::compile(
+            Signature::I32,
+            b"module main;fn i32 evaluate(i32 x){return x+1;}",
+        )
+        .unwrap();
+        let d = p.describe().unwrap();
+        let a = Approval {
+            digest: d.digest,
+            generation: 9,
+            fuel: 100,
+            deadline_ms: 5000,
+            workspace_bytes: d.workspace_bytes,
+            input_bytes: 4,
+            flags: 2,
+        };
+        let plan = Domain::new().unwrap().approve(&p, &a).unwrap();
+        let chain = Pipeline::open(
+            &[&plan, &plan],
+            &[Limits::new(100, 5000, 4), Limits::new(100, 5000, 4)],
+        )
+        .unwrap();
+        drop(plan);
+        let row = chain.execute(Input::I32(40)).unwrap();
+        assert_eq!(row.value, Some(42));
+        assert_eq!(
+            row.fuel_used,
+            row.events.iter().map(|e| e.fuel_used).sum::<u64>()
+        );
+        let trap = chain.execute(Input::I32(i32::MAX - 1)).unwrap();
+        assert!(trap.value.is_none());
+        assert_eq!(trap.events[1].error, 6);
+        assert_eq!(chain.feed(&[4, 0]).unwrap().0, 2);
+        let (n, row) = chain.feed(&[0, 0, 7, 0, 0, 0]).unwrap();
+        assert_eq!((n, row.unwrap().value), (6, Some(9)));
+        chain.finish().unwrap();
     }
     #[test]
     fn roundtrip() {

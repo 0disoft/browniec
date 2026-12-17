@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "schema",
+    "stages"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "const": "brownie.pipeline/1"
+    },
+    "stages": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "deployment",
+          "policy",
+          "run"
+        ],
+        "properties": {
+          "project": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\\.json$"
+          },
+          "deployment": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\\.json$"
+          },
+          "policy": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\\.json$"
+          },
+          "run": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\\.json$"
+          }
+        }
+      }
+    }
+  }
+}

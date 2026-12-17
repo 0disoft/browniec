@@ -24,7 +24,7 @@ enum bc4_type { BC4_I32=1, BC4_I64, BC4_BYTES, BC4_RECORD };
 enum bc4_format { BC4_SOURCE=1, BC4_PROJECT };
 enum bc4_feature { BC4_SCALAR=1, BC4_BYTE_INPUT=2, BC4_PROJECT_INPUT=4,
                    BC4_BLOCK_RESUME=8, BC4_VARIABLE_TRACE=16, BC4_ORDERED_BATCH=32, BC4_RECORD_INPUT=64,
-                   BC4_BYTE_PROOF=128, BC4_STREAM=256 };
+                   BC4_BYTE_PROOF=128, BC4_STREAM=256, BC4_PIPELINE=512 };
 enum bc4_reason { BC4_FINITE, BC4_CYCLE, BC4_PROOF_LIMIT, BC4_UNSUPPORTED };
 enum bc4_proof { BC4_UNKNOWN, BC4_PROVEN, BC4_EXCEEDS };
 enum bc4_state { BC4_CREATED, BC4_RUNNING, BC4_PAUSED, BC4_WAIT_OUTPUT,
@@ -116,6 +116,23 @@ typedef struct {
                             bc4_buffer,bc4_result *);
     uint32_t (*stream_finish)(bc4_handle);
 } bc4_api_24;
+/* One driver, 2..8 approved stages in one domain. Each output type must
+   equal the next input type. Sum of per-row budgets <= BC4_FUEL_MAX.
+   Pins one snapshot and the earliest absolute deadline at open. Only the
+   last value is published. A guest trap is the last event in the report.
+   Feed follows stream_feed. Finish, cancel and release accept pipelines. */
+#define BC4_STAGE_MAX 8u
+typedef struct {
+    uint64_t fuel_used;
+    size_t count;
+    bc4_result events[BC4_STAGE_MAX];
+} bc4_report;
+typedef struct {
+    bc4_api_24 previous;
+    uint32_t (*pipeline_open)(const bc4_handle *,const bc4_limits *,size_t,bc4_handle *);
+    uint32_t (*pipeline_execute)(bc4_handle,bc4_value,bc4_buffer,bc4_report *);
+    uint32_t (*pipeline_feed)(bc4_handle,const uint8_t *,size_t,size_t *,bc4_buffer,bc4_report *);
+} bc4_api_25;
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out);
 #ifdef __cplusplus
 }

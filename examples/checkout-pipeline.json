@@ -1,0 +1,17 @@
+{
+  "schema": "brownie.pipeline/1",
+  "stages": [
+    {
+      "project": "record-checkout.json",
+      "deployment": "discount-deployment.json",
+      "policy": "discount-policy.json",
+      "run": "discount-run.json"
+    },
+    {
+      "project": "checkout-total.json",
+      "deployment": "total-deployment.json",
+      "policy": "total-policy.json",
+      "run": "total-run.json"
+    }
+  ]
+}

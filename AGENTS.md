@@ -1,4 +1,4 @@
-- Latest development checkpoint (2026-12-18): [Linux AMD64 SDK 2.4.0, ABI 4](docs/embedding/abi4.md).
+- Latest development checkpoint (2026-12-18): [Linux AMD64 SDK 2.5.0, ABI 4](docs/embedding/abi4.md).
   Keep the ABI 3 SDK 1.59.0 and root CLI 0.73 separate. Use explicit
   `--abi 4` for the new SDK. Preserve the ABI 3 reference and run both
   verifiers for changes to shared code.

@@ -1,4 +1,4 @@
-# Brownie C SDK 2.4.0 on Linux AMD64
+# Brownie C SDK 2.5.0 on Linux AMD64
 
 This development SDK targets trusted hosts evaluating pure integer and read-only
 byte rules. Install it under its own prefix. The root CLI stays at 0.73 and
@@ -28,6 +28,80 @@ the status, returned size and feature bits. See the [C API](../../include/browni
 [host example and assertions](../../tests/embed/abi4.c) and
 [Rust crate](../../bindings/rust-v4/src/lib.rs). The build shares private
 Fairy compiler and VM code with ABI 3. The loader needs no ABI 3 library.
+
+## Rule pipelines in 2.5
+
+Connect two to eight approved plans in order. Open captures all routes
+under one lock and retains those generations for the pipeline lifetime.
+The plans must share a domain. The first rule accepts any existing input
+type. Each later input must match the preceding signed integer result
+exactly. A record or byte rule can therefore feed a scalar rule. There
+are no implicit width conversions, branches or joins between stages.
+
+Each stage keeps its own approval, proof requirement and per-row Fuel
+limit. Allocate at most 16,000,000 units in total across the stage run
+limits. The earliest stage deadline applies to the entire pipeline from
+open, including pauses. Each stage owns one workspace. The host is
+responsible for approving the composition and ordering of rules as well
+as the individual deployments.
+
+### Native API
+
+Request bc4_api_25 with sizeof(table) and &table.previous.previous.base.
+Check the size and BC4_PIPELINE feature. Pass parallel arrays of plans
+or routes and limits to pipeline_open. Use one driver per handle.
+
+- pipeline_execute runs one typed row. pipeline_feed uses the 2.4 frame
+  format and consumed count. Drain any pending frame before direct use.
+  BC4_NEED_OUTPUT preserves a framed row. Retry a direct call with its input.
+- On BC4_OK, report.count includes all executed stages, up to and including
+  the first guest trap. report.events holds stage metadata in order.
+  report.fuel_used sums their actual costs. The output buffer receives
+  only the final value and remains unchanged on any trap or host failure.
+  An ordinary negative integer is a value. A trap stops that row and the
+  pipeline can accept the next one.
+- Use stream_finish at EOF. The existing cancel and release functions
+  accept pipelines. Cancellation, expiry and revocation stop publication.
+  A drained route keeps its original plan. Reopen to use a newer route.
+- Rust Pipeline::open accepts plan references and limits. Use execute,
+  execute_record or feed, then finish. PipelineRow exposes value, events
+  and fuel_used. Dropping the pipeline releases the retained stages.
+
+### Checkout example
+
+The [pipeline file](../../examples/checkout-pipeline.json) uses the
+[pipeline schema](../../schemas/v3/pipeline.schema.json). Each entry names
+a project, deployment, policy and run file in the manifest directory.
+Treat this manifest as trusted host configuration. Use the CLI with a
+writable copy of the SDK examples. Inspect and analyze both stages first.
+
+```sh
+cli="$sdk/bin/browniec-sdk"
+cp -r "$sdk/examples" checkout
+cd checkout
+"$cli" inspect record-checkout.json >discount-deployment.json
+"$cli" inspect checkout-total.json >total-deployment.json
+"$cli" analyze record-checkout.json
+"$cli" analyze checkout-total.json
+```
+
+Issue discount-policy.json and discount-run.json for the record stage
+and total-policy.json and total-run.json for the signed i64 stage.
+Follow the approval procedure below with each stage's own digest,
+workspace and proven Fuel bound. Use input_bytes 20 and 8 respectively.
+The SDK includes no preapproved policies.
+
+```sh
+printf '%s\n' '{"subtotal":31000,"member":1,"coupon":2000}' >cart.json
+"$cli" pipeline checkout-pipeline.json --input cart.json
+```
+
+The coupon reduces 31000 to 29000 and the fixed delivery fee adds 3000.
+The CLI reports 32000, per-stage metadata, total Fuel and a null
+failed_stage. A trap reports the zero-based failing stage and a null
+value. For ordered JSON lines, add --framed and supply a length-prefixed
+binary file containing packed records. Earlier completed rows remain
+published if a later frame is truncated.
 
 ## Framed streams in 2.4
 

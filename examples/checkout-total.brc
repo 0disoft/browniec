@@ -1,0 +1,9 @@
+module main;
+
+fn i64 evaluate(i64 discounted) {
+    if (discounted < 0) {
+        return discounted;
+    } else {
+        return discounted + 3000;
+    }
+}

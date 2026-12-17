@@ -545,6 +545,86 @@ static void streams(void){
     api.release(s);api.release(p);api.release(h);
     puts("PASS stream fragmentation, backpressure, frame errors, pinned lifetime, stops and records");
 }
+static void pipelines(void){
+    bc4_api_25 ext;
+    assert(!bc_get_api_v4(4,sizeof ext,&ext.previous.previous.base));
+    assert(ext.previous.previous.base.size==sizeof ext);
+    assert(ext.previous.previous.base.features&BC4_PIPELINE);
+    bc4_api_24 old;
+    assert(!bc_get_api_v4(4,sizeof old,&old.previous.base));
+    assert(old.previous.base.size==sizeof old && !(old.previous.base.features&BC4_PIPELINE));
+    bc4_handle domain,other,p,q,wrong,r,chain;
+    assert(!api.domain(&domain) && !api.domain(&other));
+    bc4_descriptor info;
+    bc4_handle h=compile("module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}",
+                         (bc4_signature){BC4_BYTES,BC4_I32,32,BC4_SOURCE},&info);
+    bc4_approval a=grant(info);
+    a.flags=BC4_REQUIRE_PROOF;
+    assert(!api.approve(domain,h,&a,&p));
+    bc4_limits l[]={{witness(h).fuel,5000,32,0},{100,5000,4,0},{100,5000,4,0}};
+    api.release(h);
+    h=compile("module main;fn i32 evaluate(i32 x){return 100/x;}",
+              (bc4_signature){BC4_I32,BC4_I32,4,BC4_SOURCE},&info);
+    a=grant(info);
+    a.generation=3;
+    assert(!api.approve(domain,h,&a,&q) && !api.route(q,&r));
+    assert(!api.approve(other,h,&a,&wrong));
+    bc4_handle plans[]={p,r,q};
+    assert(ext.pipeline_open(plans,l,1,&chain)==BC4_ARGUMENT);
+    assert(ext.pipeline_open(plans,l,9,&chain)==BC4_ARGUMENT);
+    assert(ext.pipeline_open((bc4_handle[]){p,wrong},l,2,&chain)==BC4_DENIED);
+    assert(ext.pipeline_open((bc4_handle[]){p,p},l,2,&chain)==BC4_ARGUMENT);
+    l[2].fuel=BC4_FUEL_MAX;
+    assert(ext.pipeline_open(plans,l,3,&chain)==BC4_LIMIT);
+    l[2].fuel=100;
+    assert(!ext.pipeline_open(plans,l,3,&chain));
+    uint64_t epoch;
+    bc4_handle newer;
+    a.generation++;
+    assert(!api.approve(domain,h,&a,&newer));
+    assert(!api.replace(r,1,newer,BC4_DRAIN,&epoch));
+    int32_t value=-1;
+    uint8_t frame[]={1,0,0,0,4};
+    bc4_value input={BC4_BYTES,0,frame+4,1};
+    bc4_buffer output={&value,4};
+    bc4_report report={.count=99};
+    assert(ext.pipeline_execute(chain,input,(bc4_buffer){0},&report)==BC4_NEED_OUTPUT);
+    assert(report.count==99 && !ext.pipeline_execute(chain,input,output,&report));
+    assert(value==4 && report.count==3 && report.events[1].generation==3);
+    assert(report.fuel_used==report.events[0].fuel_used+report.events[1].fuel_used+report.events[2].fuel_used);
+    value=-1;
+    frame[4]=0;
+    assert(!ext.pipeline_execute(chain,input,output,&report));
+    assert(report.count==2 && report.events[1].error && value==-1);
+    input.size=0;
+    assert(!ext.pipeline_execute(chain,input,output,&report));
+    assert(report.count==1 && report.events[0].error==14 && value==-1);
+    frame[4]=4;
+    size_t n;
+    assert(ext.pipeline_feed(chain,frame,2,&n,output,&report)==BC4_NEED_INPUT && n==2);
+    assert(ext.pipeline_execute(chain,input,output,&report)==BC4_BUSY);
+    assert(ext.pipeline_feed(chain,frame+2,3,&n,(bc4_buffer){0},&report)==BC4_NEED_OUTPUT && n==3);
+    assert(ext.previous.stream_finish(chain)==BC4_NEED_OUTPUT);
+    assert(!ext.pipeline_feed(chain,NULL,0,&n,output,&report) && !n && value==4);
+    assert(!api.cancel(chain));
+    assert(ext.pipeline_execute(chain,input,output,&report)==BC4_CANCELLED);
+    api.release(chain);
+    l[2].deadline_ms=1;
+    assert(!ext.pipeline_open(plans,l,3,&chain));
+    usleep(10000);
+    assert(ext.previous.stream_finish(chain)==BC4_DEADLINE);
+    api.release(chain);
+    l[2].deadline_ms=5000;
+    assert(!ext.pipeline_open(plans,l,3,&chain));
+    assert(!ext.pipeline_feed(chain,frame,5,&n,output,&report) && report.events[1].generation==4);
+    assert(!api.revoke(domain,info.digest,3));
+    value=-1;
+    assert(ext.pipeline_feed(chain,frame,5,&n,output,&report)==BC4_REVOKED && !n && value==-1);
+    api.release(chain);
+    api.release(newer);api.release(r);api.release(wrong);api.release(q);api.release(p);
+    api.release(h);api.release(other);api.release(domain);
+    puts("PASS pipeline type, domain, Fuel, route pinning, first failure, output, stops and framing");
+}
 int main(void){
     assert(bc_get_api_v4(3,sizeof api,&api)==BC4_ARGUMENT);
     assert(bc_get_api_v4(4,sizeof api-1,&api)==BC4_ARGUMENT);
@@ -553,6 +633,7 @@ int main(void){
 #ifdef COMPARE_ABI3
     compare_packets();
 #endif
+    pipelines();
     streams();
     windows();
     records();

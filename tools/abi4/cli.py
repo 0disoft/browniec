@@ -50,6 +50,10 @@ class Result(c.Structure):
                 ('error', U), ('type', U), ('state', U), ('reserved', U)]
 
 
+class Report(c.Structure):
+    _fields_ = [('fuel', H), ('count', H), ('events', Result*8)]
+
+
 class Proof(c.Structure):
     _fields_ = [('fuel', H), ('frames', H), ('count', H), ('status', U),
                 ('entry', U), ('reason', U), ('unresolved', U)]
@@ -80,7 +84,10 @@ class API(c.Structure):
                 ('layout', F(U, V, P(Field))),
                 ('stream_open', F(U, V, P(Limits), P(V))),
                 ('stream_feed', F(U, V, V, H, P(H), Buffer, P(Result))),
-                ('stream_finish', F(U, V))]
+                ('stream_finish', F(U, V)),
+                ('pipeline_open', F(U, P(V), P(Limits), H, P(V))),
+                ('pipeline_execute', F(U, V, Value, Buffer, P(Report))),
+                ('pipeline_feed', F(U, V, V, H, P(H), Buffer, P(Report)))]
 
 
 def checked(status):
@@ -222,8 +229,11 @@ def row_result(result, out):
 
 
 def stream_rows(api, plan, limits, path):
-    stream = V()
-    checked(api.stream_open(plan, c.byref(limits), c.byref(stream)))
+    if limits is None:
+        stream, feed, event_type, decode = plan, api.pipeline_feed, Report, pipeline_result
+    else:
+        stream, feed, event_type, decode = V(), api.stream_feed, Result, row_result
+        checked(api.stream_open(plan, c.byref(limits), c.byref(stream)))
     index = 0
     try:
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
@@ -233,14 +243,14 @@ def stream_rows(api, plan, limits, path):
                 data = c.create_string_buffer(chunk)
                 at = 0
                 while at < len(chunk):
-                    consumed, result, out = H(), Result(), c.create_string_buffer(8)
-                    code = api.stream_feed(stream, c.addressof(data)+at, len(chunk)-at,
+                    consumed, result, out = H(), event_type(), c.create_string_buffer(8)
+                    code = feed(stream, c.addressof(data)+at, len(chunk)-at,
                                            c.byref(consumed), Buffer(c.addressof(out), 8), c.byref(result))
                     require(code in (0, 12), f'frame {index}: ABI 4 status {code}')
                     require(0 < consumed.value <= len(chunk)-at, 'invalid stream progress')
                     at += consumed.value
                     if code == 0:
-                        print(json.dumps(dict(index=index, **row_result(result, out))), flush=True)
+                        print(json.dumps(dict(index=index, **decode(result, out))), flush=True)
                         index += 1
         finally:
             os.close(fd)
@@ -248,33 +258,106 @@ def stream_rows(api, plan, limits, path):
         require(code != 13, f'truncated frame {index}')
         checked(code)
     finally:
-        api.release(stream)
+        if limits is not None:
+            api.release(stream)
+
+
+def compile_image(api, prog, dep, data, sig):
+    result, desc = Result(), Descriptor()
+    status = api.compile(c.byref(sig), data, len(data), c.byref(prog), c.byref(result))
+    require(not status, f'compile status {status}, error {result.error} at {result.offset}')
+    checked(api.describe(prog, c.byref(desc)))
+    require(desc.digest.decode() == dep['program_digest'] and desc.cost_revision == 3, 'identity mismatch')
+    if sig.input == 4:
+        fields = (Field*8)()
+        checked(api.layout(prog, fields))
+        actual = [f.name.decode() + (':i32' if f.type == 1 else ':i64') for f in fields if f.type]
+        require(actual == dep['project']['signature']['fields'], 'record layout mismatch')
+    return desc
+
+
+def input_row(dep, sig, limits, path):
+    if sig.input == 4:
+        row = record_row(dep['project']['signature']['fields'], path)
+    elif sig.input == 3:
+        row = host.read(path, limits.size, allow_empty=True)
+    else:
+        row = int(path).to_bytes(sig.max_bytes, 'little', signed=True)
+    return row
+
+
+def pipeline_result(report, out):
+    events = report.events[:report.count]
+    last = events[-1]
+    return dict(value=row_result(last, out)['value'], fuel_used=report.fuel,
+                failed_stage=report.count-1 if last.error else None,
+                stages=[dict(generation=e.generation, error=e.error, offset=e.offset,
+                             fuel_used=e.fuel) for e in events])
+
+
+def pipeline(args, api):
+    manifest = load(args.project)
+    host.fields(manifest, 'schema', 'stages')
+    stages = manifest['stages']
+    require(manifest['schema'] == 'brownie.pipeline/1' and type(stages) is list
+            and 2 <= len(stages) <= 8, 'expected a pipeline of 2..8 stages')
+    domain, chain = V(), V()
+    owned = [domain]
+    plans = (V*len(stages))()
+    limits = (Limits*len(stages))()
+    try:
+        checked(api.domain(c.byref(domain)))
+        for i, stage in enumerate(stages):
+            host.fields(stage, 'project', 'deployment', 'policy', 'run')
+            for name in stage.values():
+                host.string(name, r'[A-Za-z0-9_-][A-Za-z0-9_.-]{0,235}\.json')
+            files = {k: args.project.parent / v for k, v in stage.items()}
+            dep, data, sig = snapshot(files['project'])
+            require(load(files['deployment']) == dep, f'stage {i}: stale deployment')
+            approval, limits[i] = authorize(dep, sig, load(files['policy']), load(files['run']))
+            prog, plan = V(), V()
+            owned.extend((prog, plan))
+            compile_image(api, prog, dep, data, sig)
+            checked(api.approve(domain, prog, c.byref(approval), c.byref(plan)))
+            plans[i] = plan.value
+            if i == 0:
+                first = dep, sig
+        owned.append(chain)
+        require(sum(l.fuel for l in limits) <= host.MAX_FUEL, 'pipeline fuel exceeds 16000000')
+        checked(api.pipeline_open(plans, limits, len(stages), c.byref(chain)))
+        if args.framed:
+            return stream_rows(api, chain, None, args.input)
+        dep, sig = first
+        row = input_row(dep, sig, limits[0], args.input)
+        buf, out, report = c.create_string_buffer(row), c.create_string_buffer(8), Report()
+        checked(api.pipeline_execute(chain, Value(sig.input, 0, c.addressof(buf), len(row)),
+                                     Buffer(c.addressof(out), 8), c.byref(report)))
+        return pipeline_result(report, out)
+    finally:
+        for handle in reversed(owned):
+            if handle.value:
+                api.release(handle)
 
 
 def invoke(args):
     if args.command == 'migrate':
         old, _ = host.snapshot(args.project)
         return migrate(old)
-    dep, data, sig = snapshot(args.project)
     if args.command == 'review':
-        return dict(schema='brownie.review/3', previous=dep, candidate=snapshot(args.candidate)[0])
+        return dict(schema='brownie.review/3', previous=snapshot(args.project)[0],
+                    candidate=snapshot(args.candidate)[0])
     lib = c.CDLL(str(ROOT/'lib/libbrownie.so.4'))
     api = API()
     lib.bc_get_api_v4.argtypes = [U, H, P(API)]
     checked(lib.bc_get_api_v4(4, c.sizeof(api), c.byref(api)))
     require(api.revision == 4 and api.size == c.sizeof(api), 'ABI mismatch')
+    if args.command == 'pipeline':
+        return pipeline(args, api)
+    dep, data, sig = snapshot(args.project)
     prog, domain, plan = V(), V(), V()
-    result, desc = Result(), Descriptor()
+    result = Result()
     try:
-        status = api.compile(c.byref(sig), data, len(data), c.byref(prog), c.byref(result))
-        require(not status, f'compile status {status}, error {result.error} at {result.offset}')
-        checked(api.describe(prog, c.byref(desc)))
-        require(desc.digest.decode() == dep['program_digest'] and desc.cost_revision == 3, 'identity mismatch')
-        if sig.input == 4:
-            fields = (Field*8)()
-            checked(api.layout(prog, fields))
-            actual = [f.name.decode() + (':i32' if f.type == 1 else ':i64') for f in fields if f.type]
-            require(actual == dep['project']['signature']['fields'], 'record layout mismatch')
+        desc = compile_image(api, prog, dep, data, sig)
         if args.command == 'inspect':
             return dep
         if args.command == 'analyze':
@@ -300,12 +383,7 @@ def invoke(args):
         checked(api.approve(domain, prog, c.byref(approval), c.byref(plan)))
         if args.command == 'stream':
             return stream_rows(api, plan, limits, args.input)
-        if sig.input == 4:
-            row = record_row(dep['project']['signature']['fields'], args.input)
-        elif sig.input == 3:
-            row = host.read(args.input, limits.size, allow_empty=True)
-        else:
-            row = int(args.input).to_bytes(sig.max_bytes, 'little', signed=True)
+        row = input_row(dep, sig, limits, args.input)
         buf = c.create_string_buffer(row)
         out = c.create_string_buffer(8)
         checked(api.execute(plan, c.byref(limits), Value(sig.input, 0, c.addressof(buf), len(row)),
@@ -320,9 +398,12 @@ def invoke(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('migrate', 'inspect', 'analyze', 'review', 'run', 'stream'):
+    for name in ('migrate', 'inspect', 'analyze', 'review', 'run', 'stream', 'pipeline'):
         cmd = commands.add_parser(name)
         cmd.add_argument('project', type=Path)
+        if name == 'pipeline':
+            cmd.add_argument('--input', required=True)
+            cmd.add_argument('--framed', action='store_true')
         if name == 'analyze':
             cmd.add_argument('--fuel', type=int, default=host.MAX_FUEL)
             cmd.add_argument('--trace', action='store_true')

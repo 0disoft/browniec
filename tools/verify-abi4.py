@@ -176,6 +176,45 @@ def exercise(sdk, work):
     assert large['proof'] == 'exceeds' and large['maximum_fuel'] > 16000000
     assert large['deployment_digest'] != proof['deployment_digest']
     print('PASS byte sum proof, visit counts, strict policy, budget and declared input limit')
+    for name in ('record-checkout.json', 'checkout-pipeline.json', 'checkout-total.brc', 'checkout-total.json'):
+        shutil.copy(sdk/'examples'/name, work)
+    manifest = json.loads((work/'checkout-pipeline.json').read_text())
+    validate('pipeline', manifest)
+    for i, stage in enumerate(manifest['stages']):
+        dep = invoke('inspect', stage['project'])
+        save(stage['deployment'], dep)
+        proof = invoke('analyze', stage['project'])
+        limits = dict(fuel=proof['maximum_fuel'], deadline_ms=5000, input_bytes=[20, 8][i])
+        run = dict(schema='brownie.run/3', generation=i+1,
+                   deployment_digest=proof['deployment_digest'], limits=limits)
+        policy = dict(run, schema='brownie.policy/3', capabilities=[], require_proof=True,
+                      limits=dict(limits, workspace_bytes=proof['workspace_bytes']))
+        save(stage['run'], run)
+        save(stage['policy'], policy)
+    args = ('pipeline', 'checkout-pipeline.json', '--input', 'cart.json')
+    save('cart.json', dict(subtotal=31000, member=1, coupon=2000))
+    result = invoke(*args)
+    assert result['value'] == 32000 and result['failed_stage'] is None
+    assert [e['generation'] for e in result['stages']] == [1, 2]
+    assert result['fuel_used'] == sum(e['fuel_used'] for e in result['stages'])
+    save('cart.json', dict(subtotal=2**63-1, member=0, coupon=0))
+    trap = invoke(*args)
+    assert trap['value'] is None and trap['failed_stage'] == 1 and trap['stages'][1]['error'] == 6
+    save('cart.json', dict(subtotal=-1, member=1, coupon=1))
+    assert invoke(*args)['value'] == -1
+    row = (31000).to_bytes(8, 'little') + (1).to_bytes(4, 'little') + (2000).to_bytes(8, 'little')
+    (work/'rows.bin').write_bytes(((20).to_bytes(4, 'little') + row)*2)
+    proc = subprocess.run([sdk/'bin/browniec-sdk', *args[:-1], 'rows.bin', '--framed'],
+                          cwd=work, capture_output=True, text=True, check=True)
+    assert [json.loads(line) for line in proc.stdout.splitlines()] == [dict(result, index=i) for i in range(2)]
+    manifest['stages'].reverse()
+    save('checkout-pipeline.json', manifest)
+    invoke(*args, reject=True)
+    manifest['stages'].reverse()
+    save('checkout-pipeline.json', manifest)
+    save('total-run.json', dict(run, generation=10))
+    invoke(*args, reject=True)
+    print('PASS checkout pipeline, signed record to i64, framed rows, order and stale approval')
     print('PASS migration, five schemas, identity, approval, runs and denials')
 
 

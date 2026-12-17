@@ -29,7 +29,8 @@ def package(sdk, version):
     for name in ('host', 'domains', 'review'):
         shutil.copy(ROOT/f'tools/abi3/{name}.py', sdk/f'abi3/{name}.py')
     (sdk/'examples').mkdir()
-    for name in ('record-checkout.brc', 'record-checkout.json', 'byte-sum.brc', 'byte-sum.json'):
+    for name in ('record-checkout.brc', 'record-checkout.json', 'byte-sum.brc', 'byte-sum.json',
+                 'checkout-total.brc', 'checkout-total.json', 'checkout-pipeline.json'):
         shutil.copyfile(ROOT/'examples'/name, sdk/'examples'/name)
     for name in ('shipping-fee', 'coupon-checkout', 'packet-ledger'):
         data = (ROOT/f'examples/{name}.brc').read_text()

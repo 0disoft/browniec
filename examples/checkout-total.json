@@ -1,0 +1,9 @@
+{
+  "schema": "brownie.project/3",
+  "name": "checkout-total",
+  "format": "source",
+  "requires": [],
+  "entry": {"module": "main", "function": "evaluate"},
+  "sources": [{"module": "main", "path": "checkout-total.brc"}],
+  "signature": {"input": {"type": "i64"}, "output": {"type": "i64"}}
+}
