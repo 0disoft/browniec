@@ -1,0 +1,7 @@
+rule sum(data: bytes): i32 {
+    var total: i32 = 0
+    for byte in data {
+        total += i32(byte)
+    }
+    return total
+}

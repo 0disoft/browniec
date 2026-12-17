@@ -1,0 +1,141 @@
+# Brownie C 3.0.0 rule SDK
+
+The Linux AMD64 SDK includes the native rule compiler and VM in
+libbrownie.so.5, a Python command line host, C and Rust interfaces, the
+rule grammar, five JSON schemas and examples. The compiler, structural
+verifier and interpreter run in Fairy C. Rule compilation never invokes
+a system compiler.
+
+## Build and verify in the repository
+
+Use the pinned Linux Fairy C 2.88.0 installation under build/toolchain.
+
+```sh
+python3 -B tools/build-abi5.py
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
+./brownie check examples/v3/checkout.brc
+```
+
+The repository launcher uses the same SDK command as bin/brownie.
+The verifier uses GCC, Cargo, Python jsonschema and referencing. The
+legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
+installed under its own prefix for existing deployments.
+
+## Run the shipping example
+
+From an extracted SDK, start in a writable directory. Use the absolute
+path of bin/brownie for cli and copy examples/shipping.brc and
+examples/shipping.json into the working directory.
+
+```sh
+"$cli" check shipping.json
+"$cli" inspect shipping.json >deployment.json
+```
+
+The trusted reviewer checks the source, deployment and limits. For local
+testing only, the following example creates a fresh approval after review.
+Set DIGEST to the deployment_digest shown by check.
+
+```sh
+export DIGEST
+python3 - <<'PY'
+import json, os
+from pathlib import Path
+for kind in ('policy', 'run'):
+    doc = dict(schema='brownie.'+kind+'/4', deployment_digest=os.environ['DIGEST'],
+               generation=1, limits=dict(fuel=100, deadline_ms=500, input_bytes=8))
+    if kind == 'policy':
+        doc['capabilities'] = []
+    Path(kind+'.json').write_text(json.dumps(doc))
+PY
+printf '%s\n' '{"total":29999}' >row.json
+"$cli" run shipping.json --deployment deployment.json --policy policy.json --run run.json --input row.json
+```
+
+The expected return value is 3000. The CLI accepts exact JSON objects for
+scalars and raw binary files for a sole bytes argument. For a zero-argument
+rule supply an empty object. A guest return, explicit fail and execution trap
+have different outcome fields. On fail the reason is the name written in
+the rule. No value is published on fail or trap. Check outcome as well as
+the process exit code. Host errors have nonzero exit status.
+
+## Language and execution
+
+The grammar is in grammar.ebnf. Write zero or more helper functions followed
+by one named rule. A helper can call earlier helpers. Recursion and forward
+references are rejected. Parameters and results carry explicit types. Names
+are ASCII identifiers up to 64 bytes. New bindings are immutable unless
+declared with var. There is no local shadowing. Write one statement per line.
+Parentheses and brackets allow multiline expressions. A closing brace may
+end the last statement. All paths must return or fail.
+
+- Signed and unsigned integers have 8, 16, 32 and 64-bit widths. index is
+  unsigned 64-bit. Arithmetic is checked. Use wrap.add or sat.add to change
+  addition overflow semantics. An untyped decimal literal defaults to i32
+  when there is no integer context. Use explicit widening and narrow[T].
+- Helpers can use maybe[T] and result[T,E] with scalar payloads. Match arms
+  occur in some/none or ok/err order. try propagates the failure variant
+  to a helper with the same error type. Entry results are scalars.
+- Local arrays require explicit elements. Helper slice[T] and edit[T]
+  arguments borrow arrays for one call. Mutable access requires edit at
+  the call site. A mutable borrow excludes other view arguments on the
+  same binding, even disjoint subranges. Subrange bounds are decimal
+  constants. Views cannot be returned. Bytes are read-only.
+- Use for over an input byte sequence or a half-open index range.
+  A while loop requires a decimal limit. A true condition past the limit
+  traps with error 41. Invalid indexing traps with error 14.
+- The compiler accepts at most 65536 source bytes, 128 functions, eight
+  arguments per function, 512 local bindings per function, 1024 elements
+  per array and 4096 instructions. The implementation currently reserves
+  fixed-capacity instruction and register arrays. There is no external
+  bytecode loader.
+
+Fuel 4 charges one admission unit plus one per scalar field or started
+32-byte input span. Calls cost eight units, division and remainder four,
+byte indexing two, and other executed instructions one. An insufficient
+budget traps before the next debit. The maximum is 16000000 units.
+The VM checks the deadline and image revocation every 16 instructions.
+The deadline limit is 60000 ms. A bytes argument is limited to 1 MiB.
+
+## Embedding and file contracts
+
+Include brownie_v5.h and link with -l:libbrownie.so.5. Request revision
+5 and sizeof(bc5_api). The descriptor gives the ordered names, types,
+rule name and digest. Native scalar input uses one little-endian 64-bit
+cell per field with sign extension for signed inputs. Native result bits
+use the same representation. Only the trusted host issues approvals.
+Revocation covers all plans of the same compiled image through a generation.
+Persist revocations in the host across recompilation and process restarts.
+
+The program digest hashes the ASCII prefix
+`brownie.program/4|rule/3|pure|fuel/4|` followed by the lowercase hex
+SHA-256 of the exact source. The deployment digest hashes the complete
+deployment as compact, key-sorted JSON. Project, deployment, policy and
+run use revision 4. Only empty capabilities and requires are supported.
+
+The CLI stream command accepts the same flags as run and a regular file
+of LE u32 length-prefixed payloads in the native encoding. It publishes
+one JSON line per complete row under one deadline. A truncated last row
+leaves prior lines intact. Pipeline accepts a trusted brownie.pipeline/2
+manifest and --input. Each stage references sibling project, deployment,
+policy and run JSON files. Two to eight stages run with exact type matches,
+a combined Fuel ceiling and the shortest stage deadline. Fail or trap
+stops the chain. These two operations are CLI host adapters. ABI 5 does
+not yet expose ABI 4's resumable stream, batch, proof or route APIs.
+
+## Migration and rollback
+
+```sh
+"$cli" migrate old.brc >candidate.brc
+"$cli" check candidate.brc
+```
+
+Use a new output path. Migration accepts a limited legacy subset with
+module main and one integer or boolean evaluate function. It tokenizes
+the old source, rewrites declarations and emits a newly compiled candidate.
+Comments are discarded. Input and output are each limited to 4096 bytes.
+Review semantics and compare representative rows before issuing new
+permissions. Byte rules, multi-file projects and more complex syntax
+require manual conversion. Old approvals, Fuel values and handle layouts
+are incompatible. For rollback use the original source, approved policy
+and matching older binary. No deployment is modified by migration.

@@ -1,0 +1,80 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "project",
+    "program_digest",
+    "rule",
+    "output",
+    "cost_model",
+    "inputs"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.deployment/4"
+    },
+    "project": {
+      "$ref": "project.schema.json"
+    },
+    "program_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "rule": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+    },
+    "output": {
+      "enum": [
+        "bool",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "u8",
+        "u16",
+        "u32",
+        "u64",
+        "index"
+      ]
+    },
+    "cost_model": {
+      "const": "brownie.fuel/4"
+    },
+    "inputs": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+          },
+          "type": {
+            "enum": [
+              "bool",
+              "i8",
+              "i16",
+              "i32",
+              "i64",
+              "u8",
+              "u16",
+              "u32",
+              "u64",
+              "index",
+              "bytes"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

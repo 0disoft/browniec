@@ -1,0 +1,20 @@
+rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
+    if subtotal < 0 {
+        fail InvalidSubtotal
+    }
+    if coupon < 0 {
+        fail InvalidCoupon
+    }
+    var total := subtotal
+    if member && subtotal >= 30000 {
+        if coupon > subtotal {
+            total = 0
+        } else {
+            total -= coupon
+        }
+    }
+    if total < 30000 {
+        total += 3000
+    }
+    return total
+}

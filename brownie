@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+cli="$root/build/sdk5/bin/brownie"
+if [ ! -x "$cli" ]; then
+    echo 'Build the Linux AMD64 SDK with python3 -B tools/build-abi5.py first.' >&2
+    exit 1
+fi
+exec "$cli" "$@"

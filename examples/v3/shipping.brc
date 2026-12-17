@@ -1,0 +1,6 @@
+rule shipping(total: i32): i32 {
+    if total < 30000 {
+        return 3000
+    }
+    return 0
+}

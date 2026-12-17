@@ -9,6 +9,8 @@ Brownie C (`.brc`) is an embedded rule and byte-transformation language with a b
 [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
+[Brownie C 3.0.0 rule SDK (ABI 5)](docs/embedding/abi5.md) introduces named rules, typed inputs, bounded loops, explicit rejection and Fuel 4. Build with `python3 -B tools/build-abi5.py` and run `./brownie check examples/v3/checkout.brc`. See the [grammar](tools/abi5/grammar.ebnf) and [v3 examples](examples/v3). Older examples and the original Fairy manifest use the legacy language.
+
 [Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md) connects up to eight [rules in a pipeline](docs/embedding/abi4.md#rule-pipelines-in-25), supports [framed streams](docs/embedding/abi4.md#framed-streams-in-24), proves Fuel bounds for [supported byte rules](docs/embedding/abi4.md#byte-rule-proofs-in-22), and accepts named records with up to eight integer fields. See [single-worker measurements](docs/embedding/abi4.md#single-worker-execution-in-23) and the [checkout example](examples/record-checkout.brc). Keep the ABI 3 SDK for rollback. Reapprove migrated projects before running them.
 
 [Linux AMD64 development SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk) provides `browniec-sdk`, CMake, pkg-config and Rust for single and batched integer and read-only byte rules. The root CLI and SDK 2 stay on 0.73. [Packet benchmark](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [Automatic scheduling and tuning](docs/embedding/abi3.md#adaptive-byte-batches-in-119)

@@ -1,0 +1,51 @@
+#ifndef BROWNIE_V5_H
+#define BROWNIE_V5_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define BC5_SOURCE_MAX 65536u
+#define BC5_INPUT_MAX 1048576u
+#define BC5_FUEL_MAX 16000000u
+#define BC5_MS_MAX 60000u
+enum bc5_type {BC5_I32=1,BC5_BOOL,BC5_I8,BC5_I16,BC5_U16,BC5_U64,BC5_BYTES,
+               BC5_I64=9,BC5_U8,BC5_U32,BC5_INDEX};
+enum bc5_status {BC5_OK,BC5_ARGUMENT,BC5_LIMIT,BC5_COMPILE,BC5_DENIED,BC5_REVOKED,BC5_DEADLINE};
+enum bc5_outcome {BC5_RETURN,BC5_FAIL,BC5_TRAP};
+typedef struct bc5_image bc5_image;
+typedef struct bc5_plan bc5_plan;
+typedef struct { char name[65]; uint8_t type; } bc5_field;
+typedef struct {
+    uint32_t size,revision;
+    char digest[64],rule[65];
+    uint8_t output;
+    uint32_t count,instructions,functions,cost_revision;
+    bc5_field fields[8];
+} bc5_descriptor;
+typedef struct { uint64_t fuel,deadline_ms,input_bytes; } bc5_limits;
+typedef struct { char digest[64]; uint64_t generation; bc5_limits limits; } bc5_approval;
+typedef struct {
+    uint64_t value,fuel_used,offset,generation;
+    uint32_t outcome,error;
+    char reason[65];
+} bc5_result;
+/* Linux AMD64. Typed scalars use one LE 64-bit cell per field, sign
+   extended for signed fields. Bytes use the raw payload, including empty.
+   Plans retain their immutable image. Keep handles live throughout calls.
+   Release each returned handle once. Only the trusted host can approve. */
+typedef struct {
+    uint32_t revision,size;
+    uint32_t (*compile)(const uint8_t *,size_t,bc5_image **,bc5_descriptor *,bc5_result *);
+    uint32_t (*approve)(bc5_image *,const bc5_approval *,bc5_plan **);
+    uint32_t (*execute)(bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
+    uint32_t (*revoke)(bc5_image *,uint64_t through);
+    void (*drop_image)(bc5_image *);
+    void (*drop_plan)(bc5_plan *);
+    uint32_t (*migrate)(const uint8_t *,size_t,uint8_t *,size_t,size_t *,bc5_result *);
+} bc5_api;
+uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
+#ifdef __cplusplus
+}
+#endif
+#endif

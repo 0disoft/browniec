@@ -1,0 +1,24 @@
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def package(sdk):
+    (sdk / "include").mkdir()
+    shutil.copy(ROOT / "include/brownie_v5.h", sdk / "include")
+    (sdk / "bin").mkdir()
+    shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
+    shutil.copytree(ROOT / "examples/v3", sdk / "examples")
+    shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
+    for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copyfile(ROOT / name, sdk / name)
+    shutil.copytree(
+        ROOT / "bindings/rust-v5",
+        sdk / "bindings/rust-v5",
+        ignore=shutil.ignore_patterns("target"),
+    )
+    shutil.copy(ROOT / "tools/abi5/grammar.ebnf", sdk)
+    shutil.copyfile(ROOT / "docs/embedding/abi5.md", sdk / "README.md")
+    shutil.copy(ROOT / "tests/embed/abi5.c", sdk)
+    (sdk / "lib/libbrownie.so").symlink_to("libbrownie.so.5")

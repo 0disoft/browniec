@@ -1,0 +1,43 @@
+(* Brownie 3 rule profile. ASCII names, decimal integers, UTF-8 source.
+   A statement ends at a newline outside () and [] or at a closing brace.
+   Semicolons are rejected. Parentheses group expressions. *)
+unit       = { helper }, rule ;
+helper     = "fn", name, "(", [ params ], ")", ":", value_type, block ;
+rule       = "rule", name, "(", [ inputs ], ")", ":", scalar, block ;
+inputs     = name, ":", "bytes" | field, { ",", field } ;
+field      = name, ":", scalar ;
+params     = parameter, { ",", parameter } ;
+parameter  = name, ":", ( value_type | ("slice" | "edit"), "[", scalar, "]" ) ;
+value_type = scalar | "maybe", "[", scalar, "]"
+           | "result", "[", scalar, ",", scalar, "]" ;
+scalar     = "bool" | integer ;
+integer    = "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "index" ;
+block      = "{", { statement }, "}" ;
+statement  = [ "var" ], name, ( ":=", expr | ":", value_type, "=", expr
+           | ":", "[", decimal, "]", scalar, "=", "[", expr, { ",", expr }, "]" )
+           | name, ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ), expr
+           | name, "[", expr, "]", "=", expr
+           | "if", expr, block, [ "else", block ]
+           | "for", name, "in", ( name | expr, "..", expr ), block
+           | "while", expr, "limit", decimal, block
+           | "return", expr | "fail", name
+           | "match", expr, "{", ( "some", binding, block, "none", block
+           | "ok", binding, block, "err", binding, block ), "}" ;
+binding    = "(", name, ")" ;
+expr       = and_expr, { "||", and_expr } ;
+and_expr   = compare, { "&&", compare } ;
+compare    = sum, { ("==" | "!=" | "<" | "<=" | ">" | ">="), sum } ;
+sum        = product, { ("+" | "-"), product } ;
+product    = atom, { ("*" | "/" | "%"), atom } ;
+atom       = decimal | "true" | "false" | "(", expr, ")" | ("-" | "!" | "try"), atom
+           | name, [ ".len" | "[", expr, "]" | "(", [ arg, { ",", arg } ], ")" ]
+           | (integer | "narrow", "[", integer, "]"), "(", expr, ")"
+           | ("wrap.add" | "sat.add" | "min" | "max"), "(", expr, ",", expr, ")"
+           | ("some" | "ok" | "err"), "(", expr, ")" | "none" ;
+arg        = expr | [ "edit" ], name, [ "[", decimal, "..", decimal, "]" ] ;
+(* The declared parameter type selects scalar expression or view argument.
+   A byte name selects byte iteration. Ranges use index operands. *)
+name       = letter, { letter | digit } ;
+decimal    = digit, { digit } ;
+letter     = ? ASCII letter or underscore ? ;
+digit      = ? ASCII decimal digit ? ;

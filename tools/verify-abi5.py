@@ -1,0 +1,307 @@
+"""Relocated Ubuntu AMD64 v3 SDK, native host and file contract checks."""
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+import jsonschema
+from referencing import Registry, Resource
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def exercise(sdk, work):
+    def call(*args, reject=False):
+        proc = subprocess.run(
+            [sdk / "bin/brownie", *args],
+            cwd=work,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=False,
+        )
+        if reject:
+            assert proc.returncode == 2 and "error:" in proc.stderr, (args, proc)
+            return {}
+        assert proc.returncode == 0, (args, proc.stderr)
+        return json.loads(proc.stdout)
+
+    def save(name, obj):
+        (work / name).write_text(json.dumps(obj))
+
+    paths = sdk / "schemas/v4"
+    registry = Registry().with_resources(
+        (p.as_uri(), Resource.from_contents(json.loads(p.read_text())))
+        for p in paths.glob("*.schema.json")
+    )
+
+    def validate(name, value):
+        path = paths / f"{name}.schema.json"
+        schema = json.loads(path.read_text())
+        schema["$id"] = path.as_uri()
+        jsonschema.validate(value, schema, registry=registry)
+
+    def prepare(name, fuel=100000):
+        files = {k: f"{name}-{k}.json" for k in ("deployment", "policy", "run")}
+        files["project"] = name + ".json"
+        project = {
+            "schema": "brownie.project/4",
+            "source": name + ".brc",
+            "requires": [],
+        }
+        save(files["project"], project)
+        d = call("inspect", files["project"])
+        info = call("check", files["project"])
+        inputs = d["inputs"]
+        width = 1048576 if inputs and inputs[0]["type"] == "bytes" else 8 * len(inputs)
+        run = {
+            "schema": "brownie.run/4",
+            "deployment_digest": info["deployment_digest"],
+            "generation": 1,
+            "limits": {"fuel": fuel, "deadline_ms": 1000, "input_bytes": width},
+        }
+        policy = dict(run, schema="brownie.policy/4", capabilities=[])
+        for key, obj in [("deployment", d), ("policy", policy), ("run", run)]:
+            save(files[key], obj)
+            validate(key, obj)
+        validate("project", project)
+        return files
+
+    def run(files, row, reject=False):
+        if isinstance(row, bytes):
+            (work / "row").write_bytes(row)
+        else:
+            save("row", row)
+        return call(
+            "run",
+            files["project"],
+            "--deployment",
+            files["deployment"],
+            "--policy",
+            files["policy"],
+            "--run",
+            files["run"],
+            "--input",
+            "row",
+            reject=reject,
+        )
+
+    def custom(code, row, fuel=100000):
+        (work / "test.brc").write_text(code)
+        return run(prepare("test", fuel), row)
+
+    for path in (sdk / "examples").glob("*.brc"):
+        shutil.copy(path, work)
+    for legacy in ["shipping-fee", "coupon-checkout", "record-checkout"]:
+        converted = subprocess.run(
+            [sdk / "bin/brownie", "migrate", ROOT / f"examples/{legacy}.brc"],
+            capture_output=True,
+            check=True,
+        ).stdout
+        assert converted.startswith(b"rule evaluate(") and b";" not in converted
+        (work / "migrated.brc").write_bytes(converted)
+        converted_files = prepare("migrated")
+        if legacy == "shipping-fee":
+            assert run(converted_files, {"order_total": 29999})["value"] == 3000
+        elif legacy == "coupon-checkout":
+            assert run(converted_files, {"order_total": 33333})["value"] == 30000
+        else:
+            assert (
+                run(converted_files, {"subtotal": 31000, "member": 1, "coupon": 2000})[
+                    "value"
+                ]
+                == 29000
+            )
+    call("migrate", ROOT / "examples/byte-sum.brc", reject=True)
+    checkout = prepare("checkout")
+    assert (
+        run(checkout, {"subtotal": 31000, "member": True, "coupon": 2000})["value"]
+        == 32000
+    )
+    denied = run(checkout, {"subtotal": -1, "member": True, "coupon": 0})
+    assert (
+        denied["outcome"] == "fail"
+        and denied["reason"] == "InvalidSubtotal"
+        and denied["value"] is None
+    )
+    run(checkout, {"subtotal": 31000, "member": 1, "coupon": 2000}, reject=True)
+    ratio = prepare("ratio")
+    assert run(ratio, {"n": 10, "d": 2})["value"] == 6
+    assert run(ratio, {"n": 10, "d": 0})["reason"] == "InvalidRatio"
+    assert run(prepare("arrays"), {"x": 37})["value"] == 42
+    binary = prepare("sum")
+    assert run(binary, b"")["value"] == 0
+    assert run(binary, bytes(range(256)))["value"] == 32640
+    assert run(prepare("shipping"), {"total": 30000})["value"] == 0
+    stages = [binary, prepare("shipping")]
+    frames = work / "frames"
+    frames.write_bytes(bytes([2, 0, 0, 0, 10, 20, 0, 0, 0, 0]))
+    cmd = [
+        sdk / "bin/brownie",
+        "stream",
+        binary["project"],
+        "--deployment",
+        binary["deployment"],
+        "--policy",
+        binary["policy"],
+        "--run",
+        binary["run"],
+        "--input",
+        frames,
+    ]
+    result = subprocess.run(cmd, cwd=work, capture_output=True, check=True, text=True)
+    assert [json.loads(line)["value"] for line in result.stdout.splitlines()] == [30, 0]
+    frames.write_bytes(frames.read_bytes()[:-1])
+    bad = subprocess.run(cmd, cwd=work, capture_output=True, text=True, check=False)
+    assert (
+        bad.returncode == 2
+        and "truncated" in bad.stderr
+        and json.loads(bad.stdout)["value"] == 30
+    )
+    print("PASS migration candidates, framed rows and truncated EOF")
+    manifest = {"schema": "brownie.pipeline/2", "stages": stages}
+    validate("pipeline", manifest)
+    save("chain.json", manifest)
+    (work / "packet").write_bytes(b"abc")
+    assert call("pipeline", "chain.json", "--input", "packet")["value"] == 3000
+    stages.reverse()
+    save("chain.json", manifest)
+    call("pipeline", "chain.json", "--input", "packet", reject=True)
+    save("checkout-run.json", {"schema": "brownie.run/3"})
+    run(checkout, {}, reject=True)
+    (work / "sum.brc").write_text("rule sum(data: bytes): i32 { return 0 }")
+    run(binary, b"abc", reject=True)
+    print(
+        "PASS v4 contracts, pipeline/2, typed records, bytes, match, try, arrays, edit, stale identities"
+    )
+    assert custom("rule tiny(x: i8): i8 { return x + 1 }", {"x": 127})["error"] == 6
+    assert custom("rule tiny(): i16 { return -32768 }", {})["value"] == -32768
+    assert (
+        custom("rule big(): u64 { return 18446744073709551615 }", {})["value"]
+        == 2**64 - 1
+    )
+    assert custom("rule neg(): i64 { return -9223372036854775808 }", {})["value"] == -(
+        2**63
+    )
+    assert (
+        custom("rule down(x: u32): u16 { return narrow[u16](x) }", {"x": 65536})[
+            "error"
+        ]
+        == 6
+    )
+    assert (
+        custom("rule wrap8(x: u8): u8 { return wrap.add(x, 1) }", {"x": 255})["value"]
+        == 0
+    )
+    assert (
+        custom("rule sat8(x: i8): i8 { return sat.add(x, -1) }", {"x": -128})["value"]
+        == -128
+    )
+    assert (
+        custom("rule branch(x: i32): bool { return x == 0 || 4 / x > 0 }", {"x": 0})[
+            "value"
+        ]
+        is True
+    )
+    assert custom("rule byte(x: bytes): u8 { return x[0] }", b"")["error"] == 14
+    assert (
+        custom("rule loop(x: i32): i32 { while x > 0 limit 4 {}\nreturn x }", {"x": 1})[
+            "error"
+        ]
+        == 41
+    )
+    assert custom("rule fuel(x: i32): i32 { return x + 1 }", {"x": 1}, 2)["error"] == 8
+    assert (
+        custom(
+            "fn find(x: i32): maybe[i32] { if x < 0 { return none }\nreturn some(x) }\n"
+            "rule test(x: i32): i32 { match find(x) { some(n) { return n } none { return 0 } } }",
+            {"x": -3},
+        )["value"]
+        == 0
+    )
+    print(
+        "PASS checked integer and signed codec edges, explicit overflow, short circuit, limits, maybe"
+    )
+    for code in [
+        "module main;fn i32 evaluate(i32 x){return x;}",
+        "rule test(x: i32): i32 { return x; }",
+        "rule test(x: i32): i32 { return x as i32 }",
+        "rule test(x: i32): i32 { x = 3\nreturn x }",
+        "rule test(x: i32): i32 { if true { x := 3 }\nreturn x }",
+        "rule test(x: i32): i32 { while true {}\nreturn x }",
+        "rule test(x: i32): i32 { if true { return x } }",
+        "rule test(x: i32): i32 { return x + true }",
+        "rule test(x: i32): i32 { return test(x) }",
+        "rule test(x: i32): i32 { return x }\nrule duplicate(): i32 { return 1 }",
+        "rule test(x: i32): i32 { return try x }",
+        (
+            "fn f(a: edit[i32], b: slice[i32]): i32 { return b[0] }\n"
+            "rule test(): i32 { var v: [1]i32 = [1]\nreturn f(edit v, v) }"
+        ),
+    ]:
+        (work / "bad.brc").write_text(code)
+        call("check", "bad.brc", reject=True)
+
+    def long_rule(n):
+        return "rule large(): i32 {\nvar x: i32 = 0\n" + "x += 1\n" * n + "return x\n}"
+
+    assert custom(long_rule(1300), {})["value"] == 1300
+    (work / "bad.brc").write_text(long_rule(1400))
+    call("check", "bad.brc", reject=True)
+    funcs = "".join(f"fn f{i}(): i32 {{ return {i} }}\n" for i in range(127))
+    assert custom(funcs + "rule end(): i32 { return f126() }", {})["value"] == 126
+    assert custom("rule exact(): i32 { return 42 }".ljust(65536), {})["value"] == 42
+    (work / "bad.brc").write_text("rule big(): i32 { return 1 }".ljust(65537))
+    call("check", "bad.brc", reject=True)
+    print("PASS grammar rejections, 3903 instructions, 128 functions and 64 KiB source")
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("sdk", type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        sdk = work / "sdk"
+        shutil.copytree(args.sdk, sdk, symlinks=True)
+        subprocess.run(
+            [
+                "gcc",
+                "-std=c11",
+                "-Wall",
+                "-Wextra",
+                "-Werror",
+                "-I" + str(sdk / "include"),
+                ROOT / "tests/embed/abi5.c",
+                "-L" + str(sdk / "lib"),
+                "-l:libbrownie.so.5",
+                "-o",
+                work / "test",
+            ],
+            check=True,
+        )
+        subprocess.run(
+            [work / "test"],
+            env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
+            check=True,
+        )
+        subprocess.run(
+            ["cargo", "test", "--locked", "--offline"],
+            cwd=sdk / "bindings/rust-v5",
+            env=dict(
+                os.environ,
+                LD_LIBRARY_PATH=str(sdk / "lib"),
+                RUSTFLAGS=f"-L native={sdk}/lib",
+                CARGO_TARGET_DIR=str(work / "rust"),
+            ),
+            check=True,
+        )
+        exercise(sdk, work)
+
+
+if __name__ == "__main__":
+    main()

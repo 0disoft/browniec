@@ -1,0 +1,18 @@
+fn increment(data: edit[i32]): i32 {
+    data[0] = data[0] + 1
+    return data[0]
+}
+
+fn total(items: slice[i32]): i32 {
+    var sum: i32 = 0
+    for i in 0..items.len {
+        sum += items[i]
+    }
+    return sum
+}
+
+rule array_total(x: i32): i32 {
+    var values: [3]i32 = [1, x, 3]
+    changed := increment(edit values[1..2])
+    return total(values)
+}

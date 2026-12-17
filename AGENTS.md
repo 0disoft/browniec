@@ -1,7 +1,8 @@
-- Latest development checkpoint (2026-12-18): [Linux AMD64 SDK 2.5.0, ABI 4](docs/embedding/abi4.md).
-  Keep the ABI 3 SDK 1.59.0 and root CLI 0.73 separate. Use explicit
-  `--abi 4` for the new SDK. Preserve the ABI 3 reference and run both
-  verifiers for changes to shared code.
+- Latest development checkpoint (2026-12-18): [Brownie C 3.0.0 rules, ABI 5](docs/embedding/abi5.md).
+  Build the new rule host with `python3 -B tools/build-abi5.py`. Run
+  `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` and use `./brownie`.
+  Keep the [2.5 ABI 4 SDK](docs/embedding/abi4.md), ABI 3 and the historical
+  root Fairy manifest separate. Preserve old deployments for rollback.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v2.88.0 lock workflow.

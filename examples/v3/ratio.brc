@@ -1,0 +1,18 @@
+fn divide(n: i32, d: i32): result[i32, i32] {
+    if d == 0 {
+        return err(1)
+    }
+    return ok(n / d)
+}
+
+fn adjusted(n: i32, d: i32): result[i32, i32] {
+    value := try divide(n, d)
+    return ok(value + 1)
+}
+
+rule ratio(n: i32, d: i32): i32 {
+    match adjusted(n, d) {
+        ok(value) { return value }
+        err(code) { fail InvalidRatio }
+    }
+}

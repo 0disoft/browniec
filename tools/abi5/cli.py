@@ -1,0 +1,427 @@
+#!/usr/bin/env python3
+"""Brownie 3 trusted command line host."""
+
+import argparse
+import ctypes as c
+import hashlib
+import json
+import os
+import re
+import stat
+import sys
+import time
+from contextlib import ExitStack
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
+TYPES = {
+    1: "i32",
+    2: "bool",
+    3: "i8",
+    4: "i16",
+    5: "u16",
+    6: "u64",
+    7: "bytes",
+    9: "i64",
+    10: "u8",
+    11: "u32",
+    12: "index",
+}
+
+
+class Field(c.Structure):
+    _fields_ = [("name", c.c_char * 65), ("type", c.c_uint8)]
+
+
+class Descriptor(c.Structure):
+    _fields_ = [
+        ("size", U),
+        ("revision", U),
+        ("digest", c.c_char * 64),
+        ("rule", c.c_char * 65),
+        ("output", c.c_uint8),
+        ("count", U),
+        ("instructions", U),
+        ("functions", U),
+        ("cost", U),
+        ("fields", Field * 8),
+    ]
+
+
+class Limits(c.Structure):
+    _fields_ = [("fuel", H), ("deadline_ms", H), ("input_bytes", H)]
+
+
+class Approval(c.Structure):
+    _fields_ = [("digest", c.c_char * 64), ("generation", H), ("limits", Limits)]
+
+
+class Result(c.Structure):
+    _fields_ = [
+        ("value", H),
+        ("fuel", H),
+        ("offset", H),
+        ("generation", H),
+        ("outcome", U),
+        ("error", U),
+        ("reason", c.c_char * 65),
+    ]
+
+
+class Api(c.Structure):
+    _fields_ = [
+        ("revision", U),
+        ("size", U),
+        ("compile", F(U, V, H, P(V), P(Descriptor), P(Result))),
+        ("approve", F(U, V, P(Approval), P(V))),
+        ("execute", F(U, V, P(Limits), V, H, P(Result))),
+        ("revoke", F(U, V, H)),
+        ("drop_image", F(None, V)),
+        ("drop_plan", F(None, V)),
+        ("migrate", F(U, V, H, V, H, P(H), P(Result))),
+    ]
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def read(path, cap=65536):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
+        data = file.read(cap + 1)
+        require(len(data) <= cap, "input too large")
+        return data
+
+
+def unique(pairs):
+    obj = dict(pairs)
+    require(len(obj) == len(pairs), "duplicate key")
+    return obj
+
+
+def load(path):
+    obj = json.loads(read(path).decode(), object_pairs_hook=unique)
+    require(type(obj) is dict, "expected JSON object")
+    return obj
+
+
+def fields(obj, *keys):
+    require(type(obj) is dict and obj.keys() == set(keys), f"expected fields {keys}")
+
+
+def member(base, name, ext):
+    require(
+        type(name) is str
+        and re.fullmatch(r"[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,230}\." + ext, name),
+        "expected sibling file",
+    )
+    return base / name
+
+
+def identity(obj):
+    return hashlib.sha256(
+        json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def compile_rule(api, stack, path):
+    if path.suffix == ".brc":
+        project = {"schema": "brownie.project/4", "source": path.name, "requires": []}
+    else:
+        project = load(path)
+    fields(project, "schema", "source", "requires")
+    require(
+        project["schema"] == "brownie.project/4" and project["requires"] == [],
+        "pure project/4 required",
+    )
+    src = read(member(path.parent, project["source"], "brc"))
+    im, d, e = V(), Descriptor(), Result()
+    status = api.compile(src, len(src), c.byref(im), c.byref(d), c.byref(e))
+    if status:
+        before = src[: e.offset]
+        line = before.count(b"\n") + 1
+        col = len(before.rsplit(b"\n", 1)[-1]) + 1
+        reason = {
+            1: "invalid token",
+            2: "syntax",
+            3: "type or binding",
+            4: "limit",
+        }.get(e.error, "compile")
+        raise ValueError(
+            f"{project['source']}:{line}:{col} E{e.error:04d} {reason} at byte {e.offset}"
+        )
+    stack.callback(api.drop_image, im)
+    require(
+        d.size == c.sizeof(d) and d.revision == 5 and d.cost == 4, "descriptor mismatch"
+    )
+    digest = hashlib.sha256(
+        b"brownie.program/4|rule/3|pure|fuel/4|"
+        + hashlib.sha256(src).hexdigest().encode()
+    ).hexdigest()
+    require(d.digest.decode() == digest, "program identity mismatch")
+    dep = {
+        "schema": "brownie.deployment/4",
+        "project": project,
+        "program_digest": digest,
+        "rule": d.rule.decode(),
+        "output": TYPES[d.output],
+        "cost_model": "brownie.fuel/4",
+        "inputs": [
+            {"name": f.name.decode(), "type": TYPES[f.type]}
+            for f in d.fields[: d.count]
+        ],
+    }
+    return im, d, dep
+
+
+def authorize(api, stack, im, d, dep, deployment, policy, run):
+    require(load(deployment) == dep, "stale deployment")
+    a, r = load(policy), load(run)
+    for name, obj in [("policy", a), ("run", r)]:
+        fields(
+            obj,
+            "schema",
+            "deployment_digest",
+            "generation",
+            "limits",
+            *(["capabilities"] if name == "policy" else []),
+        )
+        require(
+            obj["schema"] == f"brownie.{name}/4"
+            and obj["deployment_digest"] == identity(dep),
+            "deployment identity mismatch",
+        )
+        require(
+            type(obj["generation"]) is int and 0 < obj["generation"] < 2**64,
+            "invalid generation",
+        )
+        lim = obj["limits"]
+        fields(lim, "fuel", "deadline_ms", "input_bytes")
+        for k, cap in [
+            ("fuel", 16000000),
+            ("deadline_ms", 60000),
+            ("input_bytes", 1048576),
+        ]:
+            require(
+                type(lim[k]) is int
+                and (0 if k == "input_bytes" else 1) <= lim[k] <= cap,
+                f"invalid {k}",
+            )
+        if d.count and d.fields[0].type == 7:
+            require(lim["input_bytes"] > 0, "expected positive input limit")
+        else:
+            require(lim["input_bytes"] == d.count * 8, "expected 8 bytes per scalar")
+    require(
+        a["capabilities"] == []
+        and a["generation"] == r["generation"]
+        and all(r["limits"][k] <= v for k, v in a["limits"].items()),
+        "policy exceeded",
+    )
+    plan = V()
+    approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
+    require(api.approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
+    stack.callback(api.drop_plan, plan)
+    return plan, Limits(**r["limits"])
+
+
+def pack(value, kind):
+    if kind == "bool":
+        require(type(value) is bool, "expected bool")
+        return int(value).to_bytes(8, "little")
+    require(type(value) is int, f"expected {kind}")
+    return value.to_bytes(8, "little", signed=kind.startswith("i"))
+
+
+def input_data(dep, path, limit):
+    args = dep["inputs"]
+    if args and args[0]["type"] == "bytes":
+        return read(path, limit)
+    values = load(path)
+    fields(values, *(f["name"] for f in args))
+    return b"".join(pack(values[f["name"]], f["type"]) for f in args)
+
+
+def execute(api, plan, limits, dep, data):
+    result = Result()
+    status = api.execute(plan, c.byref(limits), data, len(data), c.byref(result))
+    require(status == 0, f"ABI 5 status {status}")
+    kind = dep["output"]
+    value = int.from_bytes(
+        result.value.to_bytes(8, "little"), "little", signed=kind.startswith("i")
+    )
+    return {
+        "outcome": ["return", "fail", "trap"][result.outcome],
+        "value": None if result.outcome else (bool(value) if kind == "bool" else value),
+        "reason": result.reason.decode() or None,
+        "error": result.error,
+        "offset": result.offset,
+        "generation": result.generation,
+        "fuel_used": result.fuel,
+    }
+
+
+def migrate(api, path):
+    source = read(path, 4096)
+    target, written, diag = c.create_string_buffer(4096), H(), Result()
+    status = api.migrate(
+        source, len(source), target, len(target), c.byref(written), c.byref(diag)
+    )
+    require(
+        status == 0,
+        f"unsupported migration at byte {diag.offset} (status {status}, error {diag.error})",
+    )
+    sys.stdout.buffer.write(target.raw[: written.value])
+
+
+def stream(api, plan, limits, dep, path):
+    until = time.monotonic_ns() + limits.deadline_ms * 1000000
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "regular file required")
+        index = 0
+        while header := source.read(4):
+            require(len(header) == 4, f"truncated header {index}")
+            n = int.from_bytes(header, "little")
+            require(n <= limits.input_bytes, f"oversized frame {index}")
+            row = source.read(n)
+            require(len(row) == n, f"truncated row {index}")
+            remaining = (until - time.monotonic_ns() + 999999) // 1000000
+            require(remaining > 0, "stream deadline")
+            result = execute(
+                api,
+                plan,
+                Limits(
+                    limits.fuel, min(limits.deadline_ms, remaining), limits.input_bytes
+                ),
+                dep,
+                row,
+            )
+            require(time.monotonic_ns() < until, "stream deadline")
+            print(json.dumps(dict(index=index, **result)), flush=True)
+            index += 1
+
+
+def invoke(api, stack, args):
+    if args.command == "migrate":
+        return migrate(api, args.project)
+    if args.command == "pipeline":
+        manifest = load(args.project)
+        fields(manifest, "schema", "stages")
+        stages = manifest["stages"]
+        require(
+            manifest["schema"] == "brownie.pipeline/2"
+            and type(stages) is list
+            and 2 <= len(stages) <= 8,
+            "expected 2..8 stages",
+        )
+        jobs = []
+        for stage in stages:
+            fields(stage, "project", "deployment", "policy", "run")
+            files = {
+                k: member(args.project.parent, v, "json") for k, v in stage.items()
+            }
+            im, d, dep = compile_rule(api, stack, files["project"])
+            if jobs:
+                require(
+                    len(dep["inputs"]) == 1
+                    and dep["inputs"][0]["type"] == jobs[-1][2]["output"],
+                    "pipeline type mismatch",
+                )
+            plan, limits = authorize(
+                api,
+                stack,
+                im,
+                d,
+                dep,
+                files["deployment"],
+                files["policy"],
+                files["run"],
+            )
+            jobs.append((plan, limits, dep))
+        require(
+            sum(l.fuel for _, l, _ in jobs) <= 16000000, "pipeline exceeds fuel ceiling"
+        )
+        data = input_data(jobs[0][2], args.input, jobs[0][1].input_bytes)
+        events = []
+        until = time.monotonic_ns() + min(l.deadline_ms for _, l, _ in jobs) * 1000000
+        for plan, limits, dep in jobs:
+            remaining = (until - time.monotonic_ns() + 999999) // 1000000
+            require(remaining > 0, "pipeline deadline")
+            e = execute(
+                api,
+                plan,
+                Limits(
+                    limits.fuel, min(remaining, limits.deadline_ms), limits.input_bytes
+                ),
+                dep,
+                data,
+            )
+            require(time.monotonic_ns() < until, "pipeline deadline")
+            value = e.pop("value")
+            events.append(e)
+            if e["outcome"] != "return":
+                return {
+                    "value": None,
+                    "failed_stage": len(events) - 1,
+                    "stages": events,
+                }
+            data = pack(value, dep["output"])
+        return {"value": value, "failed_stage": None, "stages": events}
+    im, d, dep = compile_rule(api, stack, args.project)
+    if args.command == "inspect":
+        return dep
+    if args.command == "check":
+        return {
+            "rule": dep["rule"],
+            "deployment_digest": identity(dep),
+            "instructions": d.instructions,
+            "functions": d.functions,
+            "inputs": dep["inputs"],
+            "output": dep["output"],
+        }
+    plan, limits = authorize(
+        api, stack, im, d, dep, args.deployment, args.policy, args.run
+    )
+    if args.command == "stream":
+        return stream(api, plan, limits, dep, args.input)
+    return execute(
+        api, plan, limits, dep, input_data(dep, args.input, limits.input_bytes)
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("check", "inspect", "run", "pipeline", "migrate", "stream"):
+        cmd = commands.add_parser(name)
+        cmd.add_argument("project", type=Path)
+        if name in ("run", "stream"):
+            for key in ("deployment", "policy", "run"):
+                cmd.add_argument("--" + key, required=True, type=Path)
+        if name in ("pipeline", "run", "stream"):
+            cmd.add_argument("--input", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        lib = c.CDLL(str(ROOT / "lib/libbrownie.so.5"))
+        api = Api()
+        lib.bc_get_api_v5.argtypes = [U, H, P(Api)]
+        require(
+            lib.bc_get_api_v5(5, c.sizeof(api), c.byref(api)) == 0
+            and api.revision == 5
+            and api.size == c.sizeof(api),
+            "ABI 5 required",
+        )
+        with ExitStack() as stack:
+            result = invoke(api, stack, args)
+            if result is not None:
+                print(json.dumps(result, indent=2))
+    except (OSError, ValueError, RecursionError, OverflowError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == "__main__":
+    main()

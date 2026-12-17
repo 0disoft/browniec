@@ -1,0 +1,135 @@
+#include "brownie_v5.h"
+#include "cell_codec.h"
+#include <stdlib.h>
+#include <stdatomic.h>
+#define main bc5_unused_driver
+#include "generated.c"
+#undef main
+#include "bindings.h"
+#include "clock.inc"
+
+typedef __typeof__(V1()) program;
+struct bc5_image {
+    _Atomic size_t refs;
+    _Atomic uint64_t revoked;
+    bc5_descriptor desc;
+    program body;
+    uint8_t source[];
+};
+struct bc5_plan { bc5_image *image; bc5_approval grant; };
+
+static _Thread_local const bc5_plan *active;
+uint32_t bc5_stopped(void){
+    return active && active->grant.generation<=atomic_load(&active->image->revoked);
+}
+static void drop_image(bc5_image *image){
+    if(image && atomic_fetch_sub(&image->refs,1)==1)free(image);
+}
+static void drop_plan(bc5_plan *plan){
+    if(plan){drop_image(plan->image);free(plan);}
+}
+static uint32_t compile(const uint8_t *source,size_t size,bc5_image **out,
+                        bc5_descriptor *desc,bc5_result *error){
+    if(!source || !size || !out || !desc || !error)return BC5_ARGUMENT;
+    if(size>BC5_SOURCE_MAX)return BC5_LIMIT;
+    bc5_image *image=calloc(1,sizeof(*image)+size);
+    if(!image)return BC5_LIMIT;
+    atomic_init(&image->refs,1);
+    atomic_init(&image->revoked,0);
+    memcpy(image->source,source,size);
+    program *p=&image->body;
+    *p=V1();
+    __auto_type e=V2(p,image->source,size);
+    if(e.f_3){
+        *error=(bc5_result){.offset=e.f_2,.error=e.f_3,.outcome=BC5_TRAP};
+        drop_image(image);
+        return BC5_COMPILE;
+    }
+    const __auto_type entry=p->f_4.data[p->f_2];
+    bc5_descriptor *d=&image->desc;
+    d->size=sizeof(*d);
+    d->revision=5;
+    d->cost_revision=4;
+    d->instructions=p->f_1;
+    d->functions=p->f_3;
+    d->output=entry.f_3;
+    d->count=entry.f_2;
+    memcpy(d->digest,p->f_0.data,64);
+    memcpy(d->rule,image->source+entry.f_0.f_0,entry.f_0.f_1-entry.f_0.f_0);
+    for(size_t i=0;i<d->count;i++){
+        const __auto_type field=p->f_5.data[entry.f_1+i];
+        memcpy(d->fields[i].name,image->source+field.f_2,field.f_3-field.f_2);
+        d->fields[i].type=field.f_1;
+    }
+    *desc=*d;
+    *out=image;
+    return BC5_OK;
+}
+static int valid(const bc5_descriptor *d,bc5_limits l){
+    int bytes=d->count && d->fields[0].type==BC5_BYTES;
+    return l.fuel && l.fuel<=BC5_FUEL_MAX && l.deadline_ms && l.deadline_ms<=BC5_MS_MAX &&
+        (bytes?(l.input_bytes && l.input_bytes<=BC5_INPUT_MAX):l.input_bytes==8*d->count);
+}
+static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
+    if(!image || !a || !out || !a->generation)return BC5_ARGUMENT;
+    if(memcmp(image->desc.digest,a->digest,64) || !valid(&image->desc,a->limits))return BC5_DENIED;
+    if(a->generation<=atomic_load(&image->revoked))return BC5_REVOKED;
+    bc5_plan *p=malloc(sizeof(*p));
+    if(!p)return BC5_LIMIT;
+    atomic_fetch_add(&image->refs,1);
+    p->image=image;
+    p->grant=*a;
+    *out=p;
+    return BC5_OK;
+}
+static uint32_t revoke(bc5_image *im,uint64_t through){
+    if(!im || !through)return BC5_ARGUMENT;
+    uint64_t old=atomic_load(&im->revoked);
+    while(old<through && !atomic_compare_exchange_weak(&im->revoked,&old,through)){}
+    return BC5_OK;
+}
+static uint32_t execute(bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+    if(!plan || !l || (!input && n) || !out)return BC5_ARGUMENT;
+    bc5_image *im=plan->image;
+    bc5_approval a=plan->grant;
+    if(!valid(&im->desc,*l) || l->fuel>a.limits.fuel || l->deadline_ms>a.limits.deadline_ms ||
+       l->input_bytes>a.limits.input_bytes || n>l->input_bytes)return BC5_DENIED;
+    if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
+    if(now>=UINT64_MAX-duration)return BC5_DEADLINE;
+    static const uint8_t empty=0;
+    active=plan;
+    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration);
+    active=NULL;
+    if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    if(e.f_3==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
+    if(e.f_3==10)return BC5_ARGUMENT;
+    bc5_result result={.value=(uint64_t)e.f_0,.fuel_used=e.f_1,.offset=e.f_2,
+        .generation=a.generation,.error=e.f_3,.outcome=e.f_3==40?BC5_FAIL:e.f_3?BC5_TRAP:BC5_RETURN};
+    if(e.f_3==40)memcpy(result.reason,im->source+e.f_2,e.f_4);
+    *out=result;
+    return BC5_OK;
+}
+static uint32_t migrate(const uint8_t *src,size_t n,uint8_t *out,size_t cap,size_t *written,bc5_result *diag){
+    if(!src || !n || !out || !written || !diag)return BC5_ARGUMENT;
+    if(n>4096)return BC5_LIMIT;
+    __auto_type candidate=V4(src,n);
+    if(candidate.f_2){
+        *diag=(bc5_result){.error=candidate.f_2,.offset=candidate.f_3};
+        return BC5_COMPILE;
+    }
+    if(candidate.f_1>cap)return BC5_LIMIT;
+    bc5_image *image;
+    bc5_descriptor descriptor;
+    uint32_t status=compile(candidate.f_0.data,candidate.f_1,&image,&descriptor,diag);
+    if(status)return status;
+    drop_image(image);
+    memcpy(out,candidate.f_0.data,candidate.f_1);
+    *written=candidate.f_1;
+    return BC5_OK;
+}
+uint32_t bc_get_api_v5(uint32_t revision,size_t size,bc5_api *api){
+    if(!api || revision!=5 || size<sizeof(*api))return BC5_ARGUMENT;
+    *api=(bc5_api){5,sizeof(*api),compile,approve,execute,revoke,drop_image,drop_plan,migrate};
+    return BC5_OK;
+}
