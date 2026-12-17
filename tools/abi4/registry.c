@@ -309,6 +309,53 @@ static uint32_t replace(bc4_handle r,uint64_t epoch,bc4_handle p,uint32_t mode,u
     return status;
 }
 
+// A private synchronous batch owns one invocation. Reload every guest
+// register frame through the normal entry codec before starting a new row.
+static uint32_t load_row(invocation *c,bc4_value value,int copy){
+    image_data *im=&c->plan->plan.image->image;
+    bc4_signature sig=im->desc.signature;
+    if(sig.input==BC4_BYTES){
+        static const uint8_t empty=0;
+        c->input=value.size?value.data:&empty;
+        c->size=value.size;
+        if(copy && value.size){
+            void *buffer=malloc(value.size);
+            if(!buffer)return BC4_LIMIT;
+            memcpy(buffer,value.data,value.size);
+            c->input=buffer;
+            c->owned=1;
+        }
+    }else if(sig.input==BC4_RECORD){
+        uint8_t fields[273];
+        bc4_record_layout(im->body,fields);
+        bc3_begin(im->body,c->work.bank,0,c->limits.fuel);
+        const uint8_t *row=value.data;
+        for(size_t i=0;i<8 && fields[34*i];i++){
+            int64_t cell;
+            if(fields[34*i]==BC4_I32){
+                int32_t small;
+                memcpy(&small,row,4);
+                cell=small;
+                row+=4;
+            }else{
+                memcpy(&cell,row,8);
+                row+=8;
+            }
+            memcpy((uint8_t *)c->work.bank+8*(fields[272]+i),&cell,8);
+        }
+    }else{
+        int64_t arg;
+        if(value.type==BC4_I32){
+            int32_t small;
+            memcpy(&small,value.data,4);
+            arg=small;
+        }else memcpy(&arg,value.data,8);
+        if(c->leaf)c->argument=arg;
+        else bc3_begin(im->body,c->work.bank,arg,c->limits.fuel);
+    }
+    return BC4_OK;
+}
+
 static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value,
                       int copy,bc4_handle *out){
     if(!target || (target->kind!=PLAN && target->kind!=ROUTE) || !out || !limits ||
@@ -337,54 +384,20 @@ static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value
     c->limits=*limits;
     c->until=now+duration;
     atomic_init(&c->cancelled,0);
-    size_t bank=bc3_state_size();
-    c->work.bank=malloc(bank+im->scratch);
-    if(!c->work.bank){release(h);return BC4_LIMIT;}
     c->work.reference=!!(a->flags&BC4_REFERENCE);
+    c->leaf=!copy && !c->work.reference && sig.input!=BC4_BYTES &&
+            bc3_leaf_eligible(im->body,limits->fuel);
+    size_t bank=bc3_state_size();
+    if(!c->leaf || sig.input==BC4_RECORD){
+        c->work.bank=malloc(bank+im->scratch);
+        if(!c->work.bank){release(h);return BC4_LIMIT;}
+    }
     if(im->scratch){
         c->work.arena=(uint8_t *)c->work.bank+bank;
         c->work.capacity=im->scratch;
     }
-    if(sig.input==BC4_BYTES){
-        static const uint8_t empty=0;
-        c->input=value.size?value.data:&empty;
-        c->size=value.size;
-        if(copy && value.size){
-            void *buffer=malloc(value.size);
-            if(!buffer){release(h);return BC4_LIMIT;}
-            memcpy(buffer,value.data,value.size);
-            c->input=buffer;
-            c->owned=1;
-        }
-    }else if(sig.input==BC4_RECORD){
-        uint8_t fields[273];
-        bc4_record_layout(im->body,fields);
-        bc3_begin(im->body,c->work.bank,0,limits->fuel);
-        const uint8_t *row=value.data;
-        for(size_t i=0;i<8 && fields[34*i];i++){
-            int64_t cell;
-            if(fields[34*i]==BC4_I32){
-                int32_t small;
-                memcpy(&small,row,4);
-                cell=small;
-                row+=4;
-            }else{
-                memcpy(&cell,row,8);
-                row+=8;
-            }
-            memcpy((uint8_t *)c->work.bank+8*(fields[272]+i),&cell,8);
-        }
-    }else{
-        int64_t arg;
-        if(value.type==BC4_I32){
-            int32_t small;
-            memcpy(&small,value.data,4);
-            arg=small;
-        }else memcpy(&arg,value.data,8);
-        c->leaf=!copy && !c->work.reference && bc3_leaf_eligible(im->body,limits->fuel);
-        if(c->leaf)c->argument=arg;
-        else bc3_begin(im->body,c->work.bank,arg,limits->fuel);
-    }
+    uint32_t loaded=load_row(c,value,copy);
+    if(loaded){release(h);return loaded;}
     *out=h;
     return BC4_OK;
 }
@@ -397,14 +410,14 @@ static uint32_t check_stop(invocation *c){
     if(bc_runtime_engine_monotonic_ticks()>=c->until)return BC4_DEADLINE;
     return BC4_OK;
 }
-static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *out){
-    if(!h || h->kind!=CALL || !quantum || quantum>4096 || !out ||
-       (buf.capacity && !buf.data))return BC4_ARGUMENT;
-    invocation *c=&h->call;
-    pthread_mutex_lock(&guard);
+// Staged results belong to the batch until the guarded publication below.
+// Its private invocation is never exposed to another driver or to cancel.
+static uint32_t drive(invocation *c,uint32_t quantum,bc4_buffer buf,bc4_result *out,
+                      int staged,const bc3_serial *serial){
+    if(!staged)pthread_mutex_lock(&guard);
     if(c->done || c->busy){
         uint32_t status=c->done?BC4_STALE:BC4_BUSY;
-        pthread_mutex_unlock(&guard);
+        if(!staged)pthread_mutex_unlock(&guard);
         return status;
     }
     plan_data *p=&c->plan->plan;
@@ -417,25 +430,29 @@ static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *
         result.state=BC4_WAIT_OUTPUT;
         result.output_bytes=width;
         *out=result;
-        pthread_mutex_unlock(&guard);
+        if(!staged)pthread_mutex_unlock(&guard);
         return BC4_NEED_OUTPUT;
     }
     bc3_event e={0};
     if(!status){
         c->busy=1;
-        pthread_mutex_unlock(&guard);
+        if(!staged)pthread_mutex_unlock(&guard);
         slot pinned={.p=&p->mark->key,.terms={.generation=p->approval.generation}};
         bc3_active=&pinned;
         active_call=c;
         bc3_current_workspace=&c->work;
-        if(sig.input==BC4_BYTES)
+        if(serial)
+            bc3_eval_serial(&e,serial,c->input,c->size,c->until);
+        else if(sig.input==BC4_BYTES)
             e=bc3_eval_bytes(im->body,c->input,c->size,c->limits.fuel,c->until);
+        else if(c->leaf && sig.input==BC4_RECORD)
+            e=bc4_record_leaf(im->body,c->work.bank,c->limits.fuel,c->until);
         else if(c->leaf)e=bc3_leaf(im->body,c->argument,c->limits.fuel,c->until);
         else e=bc3_step(im->body,c->work.bank,c->limits.fuel,c->until,quantum);
         bc3_current_workspace=NULL;
         active_call=NULL;
         bc3_active=NULL;
-        pthread_mutex_lock(&guard);
+        if(!staged)pthread_mutex_lock(&guard);
         c->busy=0;
         result.fuel_used=c->used=e.fuel_used;
         status=check_stop(c);
@@ -456,8 +473,14 @@ static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *
     }
     c->done=status!=BC4_YIELD;
     *out=result;
-    pthread_mutex_unlock(&guard);
+    if(!staged)pthread_mutex_unlock(&guard);
     return status;
+}
+static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *out){
+    if(!h || h->kind!=CALL || !quantum || quantum>4096 || !out ||
+       (buf.capacity && !buf.data))return BC4_ARGUMENT;
+    invocation *c=&h->call;
+    return drive(c,quantum,buf,out,0,NULL);
 }
 static uint32_t cancel(bc4_handle h){
     if(!h || h->kind!=CALL)return BC4_ARGUMENT;
@@ -501,9 +524,34 @@ static uint32_t batch(bc4_handle target,const bc4_limits *limits,const bc4_value
     }
     bc4_result staged[BC4_BATCH_MAX];
     uint64_t values[BC4_BATCH_MAX];
-    for(size_t i=0;i<count && !status;i++){
-        bc4_buffer tmp={&values[i],sizeof(values[i])};
-        status=execute(p,limits,inputs[i],tmp,&staged[i]);
+    bc4_handle h=NULL;
+    if(!status)status=start(p,limits,inputs[0],0,&h);
+    if(!status){
+        invocation *c=&h->call;
+        image_data *im=&p->plan.image->image;
+        bc3_serial bound;
+        const bc3_serial *serial=NULL;
+        if(sig.input==BC4_BYTES && im->desc.compact && !c->work.reference &&
+           im->proof.fuel && limits->fuel>=im->proof.fuel){
+            bound=bc3_bind_serial(im->body,c->work.bank,limits->fuel);
+            bound.program=&p->plan.mark->key;
+            bound.generation=p->plan.approval.generation;
+            serial=&bound;
+        }
+        for(size_t i=0;i<count && !status;i++){
+            if(i){
+                uint64_t now=bc_runtime_engine_monotonic_ticks(), duration=limits->deadline_ms*10000;
+                if(now>=UINT64_MAX-duration){status=BC4_DEADLINE;break;}
+                c->until=now+duration;
+                c->done=0;
+                c->used=0;
+                status=load_row(c,inputs[i],0);
+                if(status)break;
+            }
+            bc4_buffer tmp={&values[i],sizeof(values[i])};
+            do{status=drive(c,4096,tmp,&staged[i],1,serial);}while(status==BC4_YIELD);
+        }
+        release(h);
     }
     if(!status){
         pthread_mutex_lock(&guard);

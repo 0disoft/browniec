@@ -1,4 +1,4 @@
-# Brownie C SDK 2.2.0 on Linux AMD64
+# Brownie C SDK 2.3.0 on Linux AMD64
 
 This development SDK targets trusted hosts evaluating pure integer and read-only
 byte rules. Install it under its own prefix. The root CLI stays at 0.73 and
@@ -28,6 +28,53 @@ the status, returned size and feature bits. See the [C API](../../include/browni
 [host example and assertions](../../tests/embed/abi4.c) and
 [Rust crate](../../bindings/rust-v4/src/lib.rs). The build shares private
 Fairy compiler and VM code with ABI 3. The loader needs no ABI 3 library.
+
+## Single-worker execution in 2.3
+
+A synchronous batch reuses one private invocation and one VM workspace
+across its 1–64 rows. Each row starts with a fresh deadline, Fuel budget
+and input. Guest traps leave that row's output unchanged. The host stages
+all results until the final revocation check under the publication lock.
+A route switch cannot mix generations within a batch.
+
+Synchronous call-free record rules with a funded finite proof use the
+decoded scalar instructions. A scalar leaf needs no separate VM bank.
+For compact byte rules with a funded proof, a batch binds the verified
+plan and register bank once. BC4_REFERENCE uses the reference VM.
+Unfunded and unknown cases retain the ordinary metered execution paths.
+Submit and resume retain their independent snapshots and polling schedule.
+The public ABI, Fuel prices, workspace ceilings and digests are unchanged.
+
+### Ubuntu AMD64 measurements
+
+Median nanoseconds per row in 64-row batches on an Intel i5-12450H,
+CPU 2, Fairy C 2.88.0, optimized builds. Each clock used seven runs per
+version with alternating order. Preparation and warmup are excluded.
+
+| Rule | 2.2 elapsed | 2.3 elapsed | 2.2 thread CPU | 2.3 thread CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Signed scalar branch | 554 | 356 | 420 | 305 |
+| Mixed-width record | 896 | 522 | 704 | 456 |
+| Byte index | 467 | 298 | 388 | 248 |
+| Byte sum | 2120 | 2002 | 1842 | 1694 |
+| General VM with local array | 46823 | 47967 | 39150 | 38361 |
+
+The host had other work running. Elapsed and CPU results diverged for
+the general VM, so its performance change is inconclusive. The byte
+fixtures mix empty, truncated and valid inputs through 65 bytes. The
+results describe these workloads only. Library SHA-256 prefixes were
+`f9940103a54c` (2.2) and `e9e2cb9b7c76` (2.3).
+
+To reproduce, set sdk to the unpacked 2.3 SDK and run the same executable
+against each library directory. Set BC4_BENCH_CLOCK to CLOCK_THREAD_CPUTIME_ID
+at compile time for the separate thread CPU series. Each timed run has
+2000 batches after 100 warmups, or 64 after 3 for the general VM.
+
+```sh
+gcc -O2 -std=gnu11 -Wall -Wextra -Werror -pthread -DBC4_BENCH \
+  -I"$sdk/include" "$sdk/tests/embed/abi4.c" -L"$sdk/lib" -l:libbrownie.so.4 -o bench
+LD_LIBRARY_PATH="$sdk/lib" taskset -c 2 ./bench
+```
 
 ## Byte rule proofs in 2.2
 

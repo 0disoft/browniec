@@ -136,6 +136,12 @@ bc3_event bc3_step(const void *p,void *storage,uint64_t fuel,uint64_t deadline,u
     return convert(V4(p,storage,fuel,deadline,quantum));
 }
 
+#ifdef BC_ABI4
+bc3_event bc4_record_leaf(const void *p,void *storage,uint64_t fuel,uint64_t deadline){
+    return convert(V17(p,storage,fuel,deadline));
+}
+#endif
+
 /* Internal transport of the verifier-derived, immutable bound. */
 bc3_cost bc3_bound(const void *storage,uint64_t budget){
     const image *p=storage;

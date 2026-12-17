@@ -289,7 +289,7 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     var Trace trace=empty_trace();
     let Bound bound=proof(ref program.body,ref costs,ref mut trace,0);
     program.trace=trace;
-    program.fast=!record_input && bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
+    program.fast=bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
     if(program.fast){
         var Decoded[256] decoded=[blank();256];
         prepare_leaf(ref program.body,ref costs,ref mut decoded);
@@ -407,6 +407,13 @@ fn Event leaf(ref Program program,i64 argument,usize fuel,usize deadline){
     }
     var i64[128] full=[0;128];
     return run_leaf(program,argument,fuel,deadline,ref mut full);
+}
+
+// The host has already unpacked all verified fields into the entry frame.
+// Use the same decoded operations and charged boundaries as scalar leaves.
+fn Event record_leaf(ref Program program,ref mut State state,usize fuel,usize deadline){
+    let i64 first=state.registers[program.body.register_starts[program.body.entry]];
+    return run_leaf(program,first,fuel,deadline,ref mut state.registers[..128]);
 }
 
 fn Event run_leaf(ref Program program,i64 argument,usize fuel,usize deadline,ref mut i64[] registers){
@@ -596,6 +603,8 @@ fn i32 main(){
     begin(ref program,ref mut state,0,1);
     unsafe{bc3_marker(4)};
     discard step(ref program,ref mut state,1,0,1);
+    unsafe{bc3_marker(17)};
+    discard record_leaf(ref program,ref mut state,1,0);
     unsafe{bc3_marker(5)};
     discard leaf(ref program,0,1,0);
     var Event diagnostic=Event{.value=0,.used=0,.offset=0,.error=0};

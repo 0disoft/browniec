@@ -4,6 +4,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <time.h>
+#ifndef BC4_BENCH_CLOCK
+#define BC4_BENCH_CLOCK CLOCK_MONOTONIC
+#endif
 
 static bc4_api api;
 static bc4_handle d;
@@ -338,6 +342,114 @@ static void records(void){
     api.release(h);
     puts("PASS mixed record layout, suspend, signed values, width and route guards");
 }
+// Check each published byte and event against independent reference calls.
+// Interleave errors, empty inputs and successful rows in a full window.
+static void window(const char *label,const char *source,bc4_signature sig){
+    bc4_descriptor info;
+    bc4_handle h=compile(source,sig,&info),p,reference;
+    bc4_approval a=grant(info);
+    assert(!api.approve(d,h,&a,&p));
+    a.flags=BC4_REFERENCE;
+    assert(!api.approve(d,h,&a,&reference));
+    bc4_proof_info proof=witness(h);
+    bc4_limits l={proof.fuel?proof.fuel:BC4_FUEL_MAX,5000,sig.max_bytes,0};
+    bc4_value inputs[64];
+    bc4_buffer outputs[64];
+    bc4_result events[64],expected[64];
+    uint8_t rows[64][65],dst[64][8],want[64][8];
+    for(int i=0;i<64;i++){
+        size_t n=sig.max_bytes;
+        if(sig.input==BC4_BYTES){
+            n=i%8==0?0:i%8==1?1:i%8==2?32:i%8==3?33:65;
+            for(size_t j=0;j<n;j++)rows[i][j]=(uint8_t)(i+j);
+        }else if(sig.input==BC4_RECORD){
+            int64_t subtotal=i==0?INT64_MIN:i==1?INT64_MAX:29970+i;
+            int32_t member=i%3;
+            int64_t coupon=i==1?-1:i*10;
+            memcpy(rows[i],&subtotal,8);
+            memcpy(rows[i]+8,&member,4);
+            memcpy(rows[i]+12,&coupon,8);
+        }else{
+            int32_t x=i==0?INT32_MAX:i-32;
+            memcpy(rows[i],&x,4);
+        }
+        inputs[i]=(bc4_value){sig.input,0,n?rows[i]:NULL,n};
+        outputs[i]=(bc4_buffer){dst[i],8};
+    }
+    for(int trial=0;trial<2;trial++){
+        if(trial)l.fuel=proof.fuel?proof.fuel-1:1;
+        memset(want,0x55,sizeof want);
+        for(int i=0;i<64;i++){
+            bc4_buffer b={want[i],8};
+            assert(!api.execute(reference,&l,inputs[i],b,&expected[i]));
+        }
+        if(sig.input==BC4_RECORD){
+            memset(dst,0x55,sizeof dst);
+            for(int i=0;i<64;i++){
+                assert(!api.execute(p,&l,inputs[i],outputs[i],&events[i]));
+            }
+            assert(!memcmp(events,expected,sizeof events) && !memcmp(dst,want,sizeof dst));
+        }
+        for(int ref=0;ref<2;ref++){
+            memset(dst,0x55,sizeof dst);
+            assert(!api.batch(ref?reference:p,&l,inputs,outputs,64,events));
+            assert(!memcmp(events,expected,sizeof events) && !memcmp(dst,want,sizeof dst));
+        }
+        if(!trial){
+            outputs[63].capacity=0;
+            memset(dst,0x55,sizeof dst);
+            memset(events,0,sizeof events);
+            assert(api.batch(p,&l,inputs,outputs,64,events)==BC4_NEED_OUTPUT);
+            for(int i=0;i<64;i++)assert(dst[i][0]==0x55 && !events[i].generation);
+            outputs[63].capacity=8;
+#ifdef BC4_BENCH
+            struct timespec first,last;
+            int rounds=proof.fuel?2000:64;
+            for(int i=0;i<rounds/20;i++)assert(!api.batch(p,&l,inputs,outputs,64,events));
+            assert(!clock_gettime(BC4_BENCH_CLOCK,&first));
+            for(int i=0;i<rounds;i++)assert(!api.batch(p,&l,inputs,outputs,64,events));
+            assert(!clock_gettime(BC4_BENCH_CLOCK,&last));
+            printf("BENCH %s %.2f\n",label,
+                   ((last.tv_sec-first.tv_sec)*1e9+last.tv_nsec-first.tv_nsec)/(64.0*rounds));
+#else
+            (void)label;
+#endif
+        }
+    }
+    api.release(reference);api.release(p);api.release(h);
+}
+static void yielded_window(void){
+    bc4_descriptor info;
+    bc4_handle h=compile("module main;fn i32 evaluate(i32 x){while(x>0){}return x;}",
+                         (bc4_signature){BC4_I32,BC4_I32,4,BC4_SOURCE},&info),p;
+    bc4_approval a=grant(info);
+    assert(!api.approve(d,h,&a,&p));
+    bc4_limits l={100000,5000,4,0};
+    int32_t args[]={1,-7},out[]={42,42};
+    bc4_value rows[]={{BC4_I32,0,args,4},{BC4_I32,0,args+1,4}};
+    bc4_buffer buffers[]={{out,4},{out+1,4}};
+    bc4_result events[2];
+    assert(!api.batch(p,&l,rows,buffers,2,events));
+    assert(events[0].error==8 && events[0].fuel_used>99000 && out[0]==42);
+    assert(!events[1].error && events[1].fuel_used<100 && out[1]==-7);
+    api.release(p);
+    api.release(h);
+}
+static void windows(void){
+    yielded_window();
+    window("scalar","module main;fn i32 evaluate(i32 x){if(x<0){return 0;}return x+3;}",
+           (bc4_signature){BC4_I32,BC4_I32,4,BC4_SOURCE});
+    window("record","module main;fn i64 evaluate(i64 subtotal,i32 member,i64 coupon){"
+           "if(member==0 || subtotal<30000){return subtotal;}return subtotal-coupon;}",
+           (bc4_signature){BC4_RECORD,BC4_I64,20,BC4_SOURCE});
+    bc4_signature bytes={BC4_BYTES,BC4_I32,65,BC4_SOURCE};
+    window("index","module main;pub fn i32 evaluate(ref u8[] x){return x[1] as i32;}",bytes);
+    window("sum","module main;pub fn i32 evaluate(ref u8[] x){var i32 sum=0;"
+           "for(var usize i=0;i<x.len;i=i+1){sum=sum+(x[i] as i32);}return sum;}",bytes);
+    window("general","module main;pub fn i32 evaluate(ref u8[] x){"
+           "let u8[2] a=[x[0],3];return a[0] as i32;}",bytes);
+    puts("PASS 64-row reference parity, traps, Fuel boundaries and staged publication");
+}
 int main(void){
     assert(bc_get_api_v4(3,sizeof api,&api)==BC4_ARGUMENT);
     assert(bc_get_api_v4(4,sizeof api-1,&api)==BC4_ARGUMENT);
@@ -346,6 +458,7 @@ int main(void){
 #ifdef COMPARE_ABI3
     compare_packets();
 #endif
+    windows();
     records();
     scalar();
     scalar_fuel();

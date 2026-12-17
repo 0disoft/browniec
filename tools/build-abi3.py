@@ -82,7 +82,7 @@ def build():
     shutil.copyfile(profile/'sdk_contract.fy', engine/'src/sdk_contract.fy')
     shutil.copyfile(profile/'fairy.toml', engine/'fairy.toml')
     source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)
-    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 16))
+    write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 17))
     runtime = import_module('build-linux-c-sdk').runtime_source
     write(out/'runtime.c', runtime(ROOT/pin['source']['localRepository'], revision, contract['runtimeInputs']))
     flags = ['gcc', '-std=gnu11', '-D_GNU_SOURCE', '-fPIC', '-pthread', '-ffunction-sections',
