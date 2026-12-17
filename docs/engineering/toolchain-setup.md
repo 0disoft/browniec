@@ -2,14 +2,16 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v1.29.2 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v1.29.2),
-revision `ad764cb92aec8d3ec202d01de338f5aa25ae2a60`. The Linux compiler and
+The current source uses the [Fairy C v2.88.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.88.0),
+revision `14e5ad9540407d6b7b78320dba445cc66d3d781f`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
-The release bundles standard library 2.0.0 for language 21 and runtime ABI 0.
+Brownie manifests select language 21, standard library 2.0.0 and runtime
+ABI 0. Fairy C's new console default (language 22 and SDK 2.2.0) uses
+different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v1.29.2/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/v2.88.0/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -25,10 +27,43 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-The official binary reports `v1.29.2` via `--release-version`. Its Go
-module version in `--version` is `v1.29.2-0.20261213185339-ad764cb92aec`.
+The official binary reports `v2.88.0` via `--release-version`. Its Go
+module version in `--version` is `v1.29.3-0.20261217161243-14e5ad954040`.
 To reproduce this build, setup verifies the release tag separately and
-exposes only the preceding `v1.29.1` tag to Go in its isolated checkout.
+exposes only the `v1.29.2` module base tag to Go in its isolated checkout.
+
+### v2.88.0 Ubuntu adoption (2026-12-18)
+
+The Linux AMD64 download matched the published checksum
+`fe11872ad61ee9a7f0626aea3077f1645a8913b937eecae111a9b186a8347b7c`.
+The installed compiler and the isolated Go 1.27.1 rebuild matched
+`adb0e084c7ecca720168bb0f5f94cb73ca8101cbc3eca6ec264c8f183e864a7a`.
+All 17 provisioning checks passed. The standard library digest and
+five Linux runtime input digests stayed unchanged. Windows remains
+pinned to v0.39.0.
+
+The root locked check passed on 430 files. The combined native
+preview hit the partition compile timeout. Run the two previews
+separately with a stable build cache if this occurs. Use
+`fairyc prepare --dry-run --json` for development and
+`fairyc prepare --release --dry-run --json` for release. Only
+`fairyc prepare --release --json` was applied. It refreshed the
+tracked release and release-run hashes without changing source identity.
+The development preview confirmed two untracked profiles. A second
+release preview after the update hit the link timeout. Both tracked
+profiles were verified directly with locked build and run commands.
+The locked run returned 77 for the answer example.
+
+The locked release CLI built with a 600-second compile timeout,
+returned 77 for the answer example and passed the configured isolation
+verifier. Its SHA-256 matched the previous CLI. The ABI 2 development
+host suite passed. The optimized ABI 3 SDK 1.59.0 library also matched
+the previous build byte for byte (SHA-256
+`98721dd61978895b8e70a9fb4c5f5919e7c111cd3a56a877793eb59a46ae7164`).
+The relocated SDK, ABI 3 verifier, Python type checks and seven Rust
+checks passed. Against the original 1.59.0 archive, 504 scalar cases,
+1,560 byte events, deployment identity and batch output matched.
+The historical 1.59 performance measurements used Fairy C v1.29.2.
 
 ### v1.29.2 Ubuntu adoption (2026-12-14)
 
@@ -173,7 +208,7 @@ These results do not establish Windows isolation or full broker ordering coverag
 ## Windows release build
 
 The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. The v1.29.2 release supplies a
+language 20 source before this migration. The v2.88.0 release supplies a
 Linux AMD64 archive only. The old Windows compiler cannot consume the new
 manifest and lock. Windows needs a compatible compiler before rebuilding.
 

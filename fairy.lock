@@ -1,7 +1,7 @@
 {
   "native": {
-    "x86_64-linux-gnu/release": "b9b018f629301335b2db5a681598ad9332acb14e924891254d5f1e55871d5d80",
-    "x86_64-linux-gnu/release-run": "a0d6fe7626a0b61a31adec1ce297fdeba92a67b78804af1cff61d6e0d799e37a"
+    "x86_64-linux-gnu/release": "dca5f4b1ed24983ecd34ea38acf94de1a7aa0b97f024c265229a7e5f97c8c824",
+    "x86_64-linux-gnu/release-run": "828dd1d6850f2be3b4716f7805cd7ed8049d16ae49b3e872509239d08293f75d"
   },
   "schema": "fairyc.lock/v2",
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",

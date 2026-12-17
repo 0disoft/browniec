@@ -7,8 +7,8 @@ license notices retains its respective terms and attribution.
 ## Fairy C runtime and SDK
 
 The native Linux Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from
-`v1.29.2`, revision `ad764cb92aec8d3ec202d01de338f5aa25ae2a60`, and
-SDK `2.0.0`. See the Linux [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/ad764cb92aec8d3ec202d01de338f5aa25ae2a60/LICENSING.md).
+`v2.88.0`, revision `14e5ad9540407d6b7b78320dba445cc66d3d781f`, and
+SDK `2.0.0`. See the Linux [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/14e5ad9540407d6b7b78320dba445cc66d3d781f/LICENSING.md).
 
 The native Windows Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from
 `v0.39.0`, revision `f08bfdbc64378eb7de3378a2d11851bd709fa4fe`, and
