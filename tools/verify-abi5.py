@@ -133,6 +133,81 @@ def exercise(sdk, work):
     assert run(ratio, {"n": 10, "d": 2})["value"] == 6
     assert run(ratio, {"n": 10, "d": 0})["reason"] == "InvalidRatio"
     assert run(prepare("arrays"), {"x": 37})["value"] == 42
+
+    def analyze(name, size):
+        return call("analyze", name + ".brc", "--input-bytes", str(size))
+
+    data = bytes(range(256))
+    proof = analyze("checksum", len(data))
+    measured = run(prepare("checksum"), data)
+    assert measured["value"] == sum(data) % 251
+    assert proof["reductions"] == 1 and measured["fuel_used"] == proof["fuel_upper"]
+    assert analyze("sum", 256)["slice_loops"] == 1
+    assert analyze("ledger", 128)["record_loops"] == 1
+    assert analyze("ledger", 128)["status"] == "bounded"
+    call("analyze", "sum.brc", "--input-bytes", "1048577", reject=True)
+    call("analyze", "shipping.brc", "--input-bytes", "3", reject=True)
+
+    nested = (
+        "fn twice(x: i32): i32 { return x * 2 }\n"
+        "rule loop(data: bytes): i32 { var total := 0\n"
+        "for item in records[P](data) { for i in 2..5 { total += twice(i32(item.v)) } }\n"
+        "return total }"
+    )
+    nested = "layout P { v: u8 }\n" + nested
+    result = custom(nested, data)
+    proof = analyze("test", 256)
+    assert result["value"] == 6 * sum(data)
+    assert proof["range_loops"] == proof["record_loops"] == 1
+    assert result["fuel_used"] == proof["fuel_upper"]
+    assert custom(nested, data, proof["fuel_upper"] - 1)["error"] == 8
+    assert (
+        custom(
+            "rule loop(): i32 { var x := 0\nwhile x < 5 limit 3 { x += 1 }\nreturn x }",
+            {},
+        )["error"]
+        == 41
+    )
+    assert analyze("test", 0)["bounded_loops"] == 1
+    for stop, status in [("n", "unknown"), ("16000000", "over_budget")]:
+        (work / "test.brc").write_text(
+            "rule loop(n: index): i32 { for i in 0.." + stop + " {}\nreturn 0 }"
+        )
+        bound = analyze("test", 8)
+        assert bound["status"] == status and bound["fuel_upper"] is None
+    for kind, expr, want in [
+        ("index", "count(x, 5)", 2),
+        ("index", "find(x, 2)", 1),
+        ("index", "find(x, 99)", 6),
+        ("bool", "all_equal(x[0..0], 0)", True),
+        ("bool", "equal(x[0..3], x[3..6])", True),
+        ("bool", "equal(x, x[1..6])", False),
+        ("u8", "min(x)", 2),
+        ("u8", "max(x)", 9),
+        ("u8", "min(x[0],x[1])", 2),
+        ("i64", "sum(i64, x[1..4])", 16),
+    ]:
+        assert (
+            custom(
+                f"rule f(x: bytes): {kind} {{ return {expr} }}", bytes([5, 2, 9] * 2)
+            )["value"]
+            == want
+        )
+    assert custom("rule f(x: bytes): u8 { return min(x) }", b"")["error"] == 14
+    assert (
+        custom("rule f(x: bytes): i32 { return sum(i32,x[1..0]) }", b"x")["error"] == 14
+    )
+    field = "layout P { a: u16le\nv: u16be } rule f(x: bytes): i64 { return sum(i64, records[P](x).v) }"
+    assert custom(field, bytes([1, 2, 3, 4] * 17))["value"] == 772 * 17
+    assert analyze("test", 68)["field_sums"] == 1
+    assert custom(field, b"abc")["error"] == 14
+    assert (
+        custom(
+            "fn count(x: i32): i32 { return x }\nrule t(): i32 { return count(9) }", {}
+        )["value"]
+        == 9
+    )
+    print("PASS structural Fuel bounds, nested calls, reductions and compare masks")
     ledger = prepare("ledger")
 
     def packet(items):
@@ -286,6 +361,11 @@ def exercise(sdk, work):
         == 1
     )
     for code in [
+        "rule t(b: bytes): i8 { return sum(i8, b) }",
+        "rule t(b: bytes): index { return count(b, 256) }",
+        "rule t(b: bytes): index { return find(b, true) }",
+        "rule t(x: i32): i32 { return sum(i32, x) }",
+        "layout P { x: u32le } rule t(b: bytes): i64 { return sum(i64, records[P](b).x) }",
         "layout Wide {\n" + fields + "extra: u8 }\nrule f(): i32 { return 1 }",
         declarations + "layout Extra { v: i8 }\nrule f(): i32 { return 1 }",
         "layout P {} rule f(): i32 { return 1 }",
@@ -340,27 +420,28 @@ def main():
         work = Path(tmp)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
-        subprocess.run(
-            [
-                "gcc",
-                "-std=c11",
-                "-Wall",
-                "-Wextra",
-                "-Werror",
-                "-I" + str(sdk / "include"),
-                ROOT / "tests/embed/abi5.c",
-                "-L" + str(sdk / "lib"),
-                "-l:libbrownie.so.5",
-                "-o",
-                work / "test",
-            ],
-            check=True,
-        )
-        subprocess.run(
-            [work / "test"],
-            env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
-            check=True,
-        )
+        for source in ("abi5.c", "abi5_bulk.c"):
+            subprocess.run(
+                [
+                    "gcc",
+                    "-std=c11",
+                    "-Wall",
+                    "-Wextra",
+                    "-Werror",
+                    "-I" + str(sdk / "include"),
+                    ROOT / "tests/embed" / source,
+                    "-L" + str(sdk / "lib"),
+                    "-l:libbrownie.so.5",
+                    "-o",
+                    work / "test",
+                ],
+                check=True,
+            )
+            subprocess.run(
+                [work / "test"],
+                env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
+                check=True,
+            )
         subprocess.run(
             ["cargo", "test", "--locked", "--offline"],
             cwd=sdk / "bindings/rust-v5",

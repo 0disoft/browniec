@@ -305,7 +305,24 @@ def stream(api, plan, limits, dep, path):
             index += 1
 
 
-def invoke(api, stack, args):
+class Proof(c.Structure):
+    _fields_ = [
+        (name, H)
+        for name in (
+            "fuel_upper",
+            "range_loops",
+            "slice_loops",
+            "record_loops",
+            "bounded_loops",
+            "reductions",
+            "compare_masks",
+            "field_sums",
+            "max_lane_bytes",
+        )
+    ]
+
+
+def invoke(lib, api, stack, args):
     if args.command == "migrate":
         return migrate(api, args.project)
     if args.command == "pipeline":
@@ -372,6 +389,21 @@ def invoke(api, stack, args):
             data = pack(value, dep["output"])
         return {"value": value, "failed_stage": None, "stages": events}
     im, d, dep = compile_rule(api, stack, args.project)
+    if args.command == "analyze":
+        binary = d.count and d.fields[0].type == 7
+        n = args.input_bytes
+        if n is None:
+            n = 1048576 if binary else 8 * d.count
+        require(0 <= n <= 1048576, "invalid input size")
+        proof = Proof()
+        lib.bc5_analyze.argtypes = [V, H, P(Proof)]
+        require(lib.bc5_analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
+        report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
+        status = {16000001: "over_budget", 16000002: "unknown"}
+        report["status"] = status.get(proof.fuel_upper, "bounded")
+        if proof.fuel_upper in status:
+            report["fuel_upper"] = None
+        return dict(report, input_bytes=n, rule=dep["rule"])
     if args.command == "inspect":
         return dep
     if args.command == "check":
@@ -396,9 +428,11 @@ def invoke(api, stack, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "inspect", "run", "pipeline", "migrate", "stream"):
+    for name in ("check", "inspect", "analyze", "run", "pipeline", "migrate", "stream"):
         cmd = commands.add_parser(name)
         cmd.add_argument("project", type=Path)
+        if name == "analyze":
+            cmd.add_argument("--input-bytes", type=int)
         if name in ("run", "stream"):
             for key in ("deployment", "policy", "run"):
                 cmd.add_argument("--" + key, required=True, type=Path)
@@ -416,7 +450,7 @@ def main():
             "ABI 5 required",
         )
         with ExitStack() as stack:
-            result = invoke(api, stack, args)
+            result = invoke(lib, api, stack, args)
             if result is not None:
                 print(json.dumps(result, indent=2))
     except (OSError, ValueError, RecursionError, OverflowError) as exc:

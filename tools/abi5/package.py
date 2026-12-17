@@ -21,4 +21,5 @@ def package(sdk):
     shutil.copy(ROOT / "tools/abi5/grammar.ebnf", sdk)
     shutil.copyfile(ROOT / "docs/embedding/abi5.md", sdk / "README.md")
     shutil.copy(ROOT / "tests/embed/abi5.c", sdk)
+    shutil.copy(ROOT / "tests/embed/abi5_bulk.c", sdk)
     (sdk / "lib/libbrownie.so").symlink_to("libbrownie.so.5")

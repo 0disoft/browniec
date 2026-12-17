@@ -1,5 +1,6 @@
 #include "brownie_v5.h"
 #include "cell_codec.h"
+#include "lanes.h"
 #include <stdlib.h>
 #include <stdatomic.h>
 #define main bc5_unused_driver
@@ -88,7 +89,8 @@ static uint32_t revoke(bc5_image *im,uint64_t through){
     while(old<through && !atomic_compare_exchange_weak(&im->revoked,&old,through)){}
     return BC5_OK;
 }
-static uint32_t execute(bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+    if(mode!=0 && mode!=1 && mode!=16 && !(mode==32 && bc5_width()==32))return BC5_ARGUMENT;
     if(!plan || !l || (!input && n) || !out)return BC5_ARGUMENT;
     bc5_image *im=plan->image;
     bc5_approval a=plan->grant;
@@ -99,7 +101,7 @@ static uint32_t execute(bc5_plan *plan,const bc5_limits *l,const uint8_t *input,
     if(now>=UINT64_MAX-duration)return BC5_DEADLINE;
     static const uint8_t empty=0;
     active=plan;
-    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration);
+    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration,mode);
     active=NULL;
     if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     if(e.f_3==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
@@ -108,6 +110,17 @@ static uint32_t execute(bc5_plan *plan,const bc5_limits *l,const uint8_t *input,
         .generation=a.generation,.error=e.f_3,.outcome=e.f_3==40?BC5_FAIL:e.f_3?BC5_TRAP:BC5_RETURN};
     if(e.f_3==40)memcpy(result.reason,im->source+e.f_2,e.f_4);
     *out=result;
+    return BC5_OK;
+}
+static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+    return bc5_execute_mode(0,p,l,input,n,out);
+}
+uint32_t bc5_analyze(const bc5_image *im,size_t n,bc5_proof *out){
+    if(!im || !out || n>BC5_INPUT_MAX)return BC5_ARGUMENT;
+    const bc5_descriptor *d=&im->desc;
+    if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=8*d->count)return BC5_ARGUMENT;
+    __auto_type v=V5(&im->body,n);
+    *out=(bc5_proof){v.f_0,v.f_1,v.f_2,v.f_3,v.f_4,v.f_5,v.f_6,v.f_7,bc5_width()};
     return BC5_OK;
 }
 static uint32_t migrate(const uint8_t *src,size_t n,uint8_t *out,size_t cap,size_t *written,bc5_result *diag){

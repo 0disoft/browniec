@@ -1,4 +1,4 @@
-# Brownie C 3.1.0 rule SDK
+# Brownie C 3.2.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -143,6 +143,68 @@ an item count, a series of four-byte items and a checksum. The hex input
 `46 42 01 02 01 02 2c 01 02 03 0a 00 ca` returns 630.
 For rollback retain the 3.0 SDK with its original rules and approvals.
 The 3.0 compiler cannot compile the new syntax.
+
+## Structural costs and byte operations in 3.2
+
+Run `bin/brownie analyze examples/checksum.brc --input-bytes 65536`
+from an extracted SDK. The ceiling defaults to 1 MiB for bytes and to
+the exact encoded width for scalar inputs. Analysis never runs a rule
+or grants approval. The optional C function bc5_analyze accepts the
+image and ceiling. The ABI 5 table and deployment schema are unchanged.
+
+For bounded programs fuel_upper includes admission, setup, per-iteration
+work and exit. A backward edge preserves loop kind and stride or limit.
+The analyzer folds inner regions before outer ones and includes earlier
+helper costs at each call site. It counts both sides of branches and a
+full extra iteration for bounded while conditions. Record loops use the
+input ceiling divided by stride. Range stops must be literal constants
+or the input length. An unknown start uses zero as the lower bound.
+An unproved stop produces unknown. An upper estimate above 16 million
+produces over_budget. Both return a null JSON bound and distinct C
+sentinels. Neither status predicts failure on a particular row.
+Loop and operation counts include all helpers, even unused ones.
+
+Use a bytes parameter or its half-open subrange as a span. Both bounds
+must be index expressions. The compiler emits typed instructions directly
+for the following operations. Existing scalar loops remain scalar.
+
+| Expression | Result |
+| --- | --- |
+| `sum(i32, data)` or `sum(i64, data)` | Byte sum, zero for empty input |
+| `min(data)`, `max(data)` | u8, trap 14 for empty input |
+| `count(data, 7)` | index number of matching bytes |
+| `find(data, 7)` | First relative index or span length if absent |
+| `all_equal(data, 7)` | bool, true for empty input |
+| `equal(data[0..4], data[4..8])` | bool, false for differing lengths |
+| `sum(i64, records[Item](data).price)` | Sum of u16le or u16be fields in two- or four-byte records |
+
+A partial record or invalid range traps with error 14. Existing helper
+names take precedence. Each reduction costs one instruction plus an
+atomic debit of one unit per byte of the first span, even on early
+matches. Span construction and bound expressions cost their own
+instructions. The 1 MiB input cap keeps byte sums within i32 and the
+supported field sums within i64. Bulk operations poll cancellation and
+deadline every 256 bytes in addition to the VM instruction checks.
+
+The Fairy VM selects scalar below 16 bytes, SSE2 from 16 bytes and AVX2
+from 32 bytes on capable CPUs. A fixed-width C codec uses GCC intrinsics.
+Only full lanes are loaded. Tails execute in Fairy C. bc5_execute_mode
+can constrain the lane width for comparisons. It enforces the same plan,
+deadline and fuel checks as normal execution. The Rust binding continues
+to use automatic selection. The new symbols are optional for older clients.
+
+The SDK includes abi5_bulk.c. Compile it at the SDK root with
+`gcc -O2 -std=c11 -Iinclude abi5_bulk.c -Llib -l:libbrownie.so.5 -o bulk`
+and run `LD_LIBRARY_PATH=lib ./bulk --bench`. The timing covers 100 calls
+on one prepared plan per mode, with a 64 KiB byte sum. On Ubuntu AMD64,
+Intel Core i5-12450H, the median of five per-call averages was 210.8 us
+scalar, 42.5 us SSE2, 30.4 us AVX2 and 30.0 us automatic. All used
+67590 Fuel. This comparison covers one operation within SDK 3.2.0.
+Scheduling and load were uncontrolled. It excludes compilation and CLI I/O.
+
+The ledger example now uses a span sum for its checksum. Reissue its
+approval after reviewing the new source digest. For rollback keep the
+3.1 source, deployment and SDK together.
 
 ## Embedding and file contracts
 

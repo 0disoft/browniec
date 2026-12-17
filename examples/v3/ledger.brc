@@ -28,11 +28,7 @@ rule ledger(packet: bytes): i64 {
     if packet.len != end + 1 {
         fail InvalidLength
     }
-    var checksum: i32 = 0
-    for i in 0..end {
-        checksum += i32(packet[i])
-    }
-    if checksum % 251 != i32(packet[end]) {
+    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {
         fail InvalidChecksum
     }
     var total: i64 = 0

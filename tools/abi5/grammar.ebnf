@@ -36,7 +36,15 @@ and_expr   = compare, { "&&", compare } ;
 compare    = sum, { ("==" | "!=" | "<" | "<=" | ">" | ">="), sum } ;
 sum        = product, { ("+" | "-"), product } ;
 product    = atom, { ("*" | "/" | "%"), atom } ;
-atom       = number | "size", layout_ref | name, ".", name
+span       = name, [ "[", expr, "..", expr, "]" ] ;
+bulk       = "sum", "(", ( "i32" | "i64" ), ",", span, ")"
+           | "sum", "(", "i64", ",", records, ".", name, ")"
+           | ( "min" | "max" ), "(", span, ")"
+           | ( "count" | "find" | "all_equal" ), "(", span, ",", expr, ")"
+           | "equal", "(", span, ",", span, ")" ;
+(* Bulk spans refer to the entry bytes input. A projected sum accepts
+   u16le/u16be fields in two- or four-byte records. *)
+atom       = bulk | number | "size", layout_ref | name, ".", name
            | "read", ".", wire, "(", name, ",", expr, ")"
            | "true" | "false" | "(", expr, ")" | ("-" | "!" | "try"), atom
            | name, [ ".len" | "[", expr, "]" | "(", [ arg, { ",", arg } ], ")" ]

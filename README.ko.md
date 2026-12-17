@@ -9,7 +9,7 @@ Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베
 [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
-[Brownie C 3.1.0 규칙 SDK (ABI 5)](docs/embedding/abi5.md)는 바이너리 레이아웃, 엔디언 지정 읽기, 레코드 순회를 지원합니다. [원장 예제](examples/v3/ledger.brc)에서 확인할 수 있습니다. `python3 -B tools/build-abi5.py`로 빌드한 뒤 `./brownie check examples/v3/checkout.brc`로 확인하세요. [새 문법](tools/abi5/grammar.ebnf)과 [v3 예제](examples/v3)는 기존 Fairy 매니페스트와 구문법 예제에서 분리했습니다.
+[Brownie C 3.2.0 규칙 SDK (ABI 5)](docs/embedding/abi5.md)는 바이너리 레코드, SIMD 바이트 연산과 Fuel 상한 분석을 지원합니다. 빌드 후 `./brownie analyze examples/v3/checksum.brc --input-bytes 65536`으로 확인할 수 있습니다. [원장 예제](examples/v3/ledger.brc)에서 확인할 수 있습니다. `python3 -B tools/build-abi5.py`로 빌드한 뒤 `./brownie check examples/v3/checkout.brc`로 확인하세요. [새 문법](tools/abi5/grammar.ebnf)과 [v3 예제](examples/v3)는 기존 Fairy 매니페스트와 구문법 예제에서 분리했습니다.
 
 [Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md)은 [최대 8단계 규칙 파이프라인](docs/embedding/abi4.md#rule-pipelines-in-25), [스트림 실행](docs/embedding/abi4.md#framed-streams-in-24), [바이트 규칙의 실행 비용 상한 증명](docs/embedding/abi4.md#byte-rule-proofs-in-22)과 최대 8개 정수 필드의 레코드 입력을 지원합니다. [단일 작업자 실측 결과](docs/embedding/abi4.md#single-worker-execution-in-23)와 [쿠폰 적용 예제](examples/record-checkout.brc)를 참고하세요. 전환 전 ABI 3 SDK를 보관하고 새 프로젝트는 재승인 후 실행하세요.
 

@@ -1,0 +1,3 @@
+rule checksum(data: bytes): i32 {
+    return sum(i32, data) % 251
+}

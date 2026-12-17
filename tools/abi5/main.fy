@@ -1,6 +1,7 @@
 module main;
 
 import errors as errors;
+import bulk as bulk;
 import lexer as lex;
 import arithmetic as math;
 import cells as cells;
@@ -351,6 +352,100 @@ fn bool follows(ref u8[] src,ref Parser s,u8 kind){
     token.tokens=0;
     return switch(lex::next_raw(src,ref mut token)){case .ok(_):{token.kind==kind}case .err(_):{false}};
 }
+// Contextual calls never steal an existing helper or scalar min/max.
+fn u8 reduction(ref u8[] src,ref Parser s,ref Program p){
+    if(!s.rule || s.token.kind!=2){return 0;}
+    var u8 op=0;
+    if(word(src,s,b"sum")){op=60;}
+    else if(word(src,s,b"min")){op=61;}
+    else if(word(src,s,b"max")){op=62;}
+    else if(word(src,s,b"count")){op=63;}
+    else if(word(src,s,b"find")){op=64;}
+    else if(word(src,s,b"all_equal")){op=65;}
+    else if(word(src,s,b"equal")){op=66;}
+    else{return 0;}
+    let Name n=Name{.start=s.token.begin,.end=s.token.end};
+    if(lookup(src,s,n)!=512){return 0;}
+    var usize f=0;
+    while(f<s.function){if(same(src,n,p.fnlist[f].name)){return 0;}f+=1;}
+    if(!follows(src,s,40)){return 0;}
+    if(op==61 || op==62){
+        var lex::State t=s.token;
+        t.tokens=0;
+        var usize level=0;
+        while(true){
+            discard switch(lex::next_raw(src,ref mut t)){case .err(_):{return 0;}case .ok(v):{v}};
+            if(t.kind==0 || (t.kind==44 && level==1)){return 0;}
+            if(t.kind==40 || t.kind==91){level+=1;}
+            if(t.kind==41 || t.kind==93){
+                if(level==0){return 0;}
+                level-=1;
+                if(level==0){break;}
+            }
+        }
+    }
+    return op;
+}
+fn Result<usize,errors::Error> span(ref u8[] src,ref mut Parser s,ref mut Program p,usize depth){
+    let Name n=name(src,s)?;
+    let usize id=lookup(src,s,n);
+    if(id==512 || !s.locals[id].live || p.code[s.locals[id].reg].tag!=7){return .err(errors::make(3,n.start));}
+    var usize lo=0;
+    var usize hi=0;
+    if(s.token.kind==91){
+        discard take(src,s,91)?;
+        lo=index_expr(src,s,p,depth+1)?;
+        let usize dot=take(src,s,46)?;
+        if(s.token.begin!=dot+1){return .err(errors::make(2,dot));}
+        discard take(src,s,46)?;
+        hi=index_expr(src,s,p,depth+1)?;
+        discard take(src,s,93)?;
+    }else{
+        lo=add(p,1,12,0,0,n.start,0)?;
+        hi=add(p,30,12,0,0,n.start,0)?;
+    }
+    return add(p,58,7,lo,hi,n.start,0);
+}
+fn Result<usize,errors::Error> reduce_expr(ref u8[] src,ref mut Parser s,ref mut Program p,u8 op,usize depth){
+    let usize at=take(src,s,2)?;
+    discard take(src,s,40)?;
+    var u8 t=if(op<=62){10}else if(op<=64){12}else{2};
+    if(op==60){
+        t=read_type(src,s)?;
+        if(t!=1 && t!=9){return .err(errors::make(3,at));}
+        discard take(src,s,44)?;
+        if(word(src,s,b"records") && lookup(src,s,Name{.start=s.token.begin,.end=s.token.end})==512){
+            discard take(src,s,2)?;
+            let usize id=layout_arg(src,s)?;
+            let Layout layout=s.layouts[id];
+            discard take(src,s,40)?;
+            let usize x=span(src,s,p,depth)?;
+            discard take(src,s,41)?;
+            discard take(src,s,46)?;
+            let Name key=name(src,s)?;
+            discard take(src,s,41)?;
+            var usize i=layout.first;
+            while(i<layout.end && !same(src,key,s.fields[i].name)){i+=1;}
+            if(t!=9 || i==layout.end || s.fields[i].tag!=5 || (layout.width!=2 && layout.width!=4)){
+                return .err(errors::make(3,key.start));
+            }
+            let Field field=s.fields[i];
+            return add(p,if(field.big){68}else{67},9,x,layout.width*8+field.offset,at,0);
+        }
+    }
+    let usize a=span(src,s,p,depth)?;
+    var usize b=0;
+    if(op>=63){
+        discard take(src,s,44)?;
+        if(op==66){b=span(src,s,p,depth)?;}
+        else{
+            b=expression(src,s,p,10,1,depth+1)?;
+            if(p.code[b].tag!=10){return .err(errors::make(3,at));}
+        }
+    }
+    discard take(src,s,41)?;
+    return add(p,op,t,a,b,at,0);
+}
 fn Result<usize,errors::Error> atom(ref u8[] src,ref mut Parser s,ref mut Program p,u8 hint,usize depth){
     let usize at=s.token.begin;
     let u8 k=s.token.kind;
@@ -419,6 +514,8 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut Parser s,ref mut Progra
         discard take(src,s,41)?;
         return add(p,if(good){34}else{35},hint,x,1,at,0);
     }
+    let u8 reduce=reduction(src,s,p);
+    if(reduce!=0){return reduce_expr(src,s,p,reduce,depth);}
     let bool wrap=word(src,s,b"wrap");
     let bool sat=word(src,s,b"sat");
     let bool least=word(src,s,b"min");
@@ -633,6 +730,9 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
     var usize cursor=0;
     var usize head=0;
     var usize branch=0;
+    // Backedge metadata: range, slice, record or bounded while.
+    var usize kind=1;
+    var i64 bound=1;
     var i64 stride=1;
     if(bounded){
         cursor=add(p,1,12,0,0,at,0)?;
@@ -643,6 +743,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
         let i64 limit=s.token.value;
         if(limit<1 || limit>16000000){return .err(errors::make(3,s.token.begin));}
         discard take(src,s,1)?;
+        kind=4;bound=limit;
         branch=add(p,20,0,condition,0,at,0)?;
         discard add(p,32,0,cursor,0,at,limit)?;
     }else{
@@ -697,6 +798,8 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
         let usize condition=add(p,13,2,cursor,stop,at,0)?;
         branch=add(p,20,0,condition,0,at,0)?;
         var usize item=cursor;
+        if(layout!=64){kind=3;bound=stride;}
+        if(bytes){kind=2;}
         if(layout!=64){item=record(p,s,layout,cursor,at)?;}
         if(bytes){item=add(p,31,10,cursor,0,at,0)?;}
         discard bind(src,s,n,item,false)?;
@@ -705,7 +808,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
     let usize step=add(p,1,12,0,0,at,stride)?;
     let usize increment=add(p,2,12,cursor,step,at,0)?;
     discard store(p,cursor,increment,at)?;
-    discard add(p,19,0,head,0,at,0)?;
+    discard add(p,19,0,head,kind,at,bound)?;
     let usize after=p.count;p.code[branch].b=after;
     if(s.count>scope){s.locals[scope].live=false;}
     return .ok(head);
@@ -837,6 +940,7 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
                     i+=1;
                 }
             }else if(op==19){
+                if(a<pc && (b<1 || b>4 || ins.value<=0 || (b!=4 && p.code[a].op!=13))){return .err(bad);}
                 // A terminal then arm can leave an unreachable jump to end.
                 if(a<start || a>end || (a==end && (pc==start || (p.code[pc-1].op!=8 && p.code[pc-1].op!=33)))){
                     return .err(bad);
@@ -849,7 +953,21 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
                 if(ins.tag<16){return .err(bad);}
             }else{
                 if(a>=pc || (a<fun.start && op!=18)){return .err(bad);}
-                if(op>=54 && op<=57){
+                if(op==58 || (op>=60 && op<=68)){
+                    if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}
+                    if(op==58){
+                        if(ins.tag!=7 || b<fun.start || b>=pc || p.code[a].tag!=12 || p.code[b].tag!=12){return .err(bad);}
+                    }else{
+                        if(p.code[a].op!=58){return .err(bad);}
+                        if(op==60 && ins.tag!=1 && ins.tag!=9){return .err(bad);}
+                        if((op==61 || op==62) && ins.tag!=10){return .err(bad);}
+                        if(op>=63 && op<=66){
+                            if(b<fun.start || b>=pc || ins.tag!=if(op<=64){12}else{2}){return .err(bad);}
+                            if((op==66 && p.code[b].op!=58) || (op!=66 && p.code[b].tag!=10)){return .err(bad);}
+                        }
+                        if(op>=67 && (ins.tag!=9 || (b!=16 && (b<32 || b>34)))){return .err(bad);}
+                    }
+                }else if(op>=54 && op<=57){
                     if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}
                     let Inst origin=p.code[a];
                     if(op==54 || op==56){
@@ -992,7 +1110,101 @@ fn Result<i64,errors::Error> calc(u8 op,i64 a,i64 b,u8 t,usize at){
     return .ok(if(yes){1}else{0});
 }
 
-fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until){
+fn usize price_of(u8 op){
+    return if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
+}
+// 16000001 exceeds every grant. 16000002 denotes an unknown count.
+fn usize plus_cost(usize a,usize b){
+    if(a==16000002 || b==16000002){return 16000002;}
+    if(a+b>16000000){return 16000001;}
+    return a+b;
+}
+fn usize times_cost(usize a,usize b){
+    if(a==0 || b==0){return 0;}
+    if(a==16000002 || b==16000002){return 16000002;}
+    if(a>16000000/b){return 16000001;}
+    return a*b;
+}
+fn usize iterations(ref Program p,Inst back,usize n){
+    if(back.b==2){return n;}
+    if(back.b==3 || back.b==4){
+        let usize size=switch(cells::unpack(back.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+        return if(back.b==3){n/size}else{size+1};
+    }
+    let Inst cmp=p.code[back.a];
+    let Inst hi=p.code[p.code[cmp.b].a];
+    let Inst lo=p.code[p.code[cmp.a].a];
+    var usize stop=n;
+    if(hi.op==1){
+        stop=switch(cells::unpack(hi.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+    }else if(hi.op!=30){return 16000002;}
+    var usize start=0;
+    if(lo.op==1){
+        start=switch(cells::unpack(lo.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+    }
+    if(stop<=start){return 0;}
+    return if(stop-start>16000000){16000001}else{stop-start};
+}
+// Back edges delimit properly nested regions emitted by loop_body.
+// Forward branches count both arms. Calls reference earlier summaries.
+fn usize region_cost(ref Program p,usize start,usize end,usize n,ref usize[] costs,usize depth){
+    if(depth>32){return 16000002;}
+    var usize pc=end;
+    var usize total=0;
+    while(pc>start){
+        pc-=1;
+        let Inst ins=p.code[pc];
+        if(ins.op==19 && ins.a<pc){
+            if(ins.a<start){return 16000002;}
+            let usize body=region_cost(p,ins.a,pc,n,costs,depth+1);
+            let usize count=iterations(p,ins,n);
+            let usize work=times_cost(count,plus_cost(body,1));
+            total=plus_cost(total,plus_cost(work,if(ins.b==4){0}else{2}));
+            pc=ins.a;
+        }else{
+            total=plus_cost(total,price_of(ins.op));
+            if(ins.op==9){total=plus_cost(total,costs[ins.a]);}
+            if(ins.op>=60 && ins.op<=68){total=plus_cost(total,n);}
+        }
+    }
+    return total;
+}
+struct Proof { usize bound; usize ranges; usize slices; usize records; usize bounded; usize reductions; usize masks; usize fields; }
+fn Proof analyze(ref Program p,usize n){
+    var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0};
+    var usize[128] costs=[0;128];
+    var usize f=0;
+    while(f<p.functions){
+        let Function fun=p.fnlist[f];
+        let usize end=if(f+1==p.functions){p.count}else{p.fnlist[f+1].start};
+        let usize cost=region_cost(p,fun.start+fun.count,end,n,ref costs[..],0);
+        costs[f]=cost;
+        f+=1;
+    }
+    let Function entry=p.fnlist[p.entry];
+    let bool binary=entry.count==1 && p.code[entry.start].tag==7;
+    let usize admission=1+if(binary){(n+31)/32}else{entry.count};
+    out.bound=plus_cost(admission,costs[p.entry]);
+    var usize i=0;
+    while(i<p.count){
+        let Inst ins=p.code[i];
+        if(ins.op==19 && ins.a<i){
+            if(ins.b==1){out.ranges+=1;}
+            if(ins.b==2){out.slices+=1;}
+            if(ins.b==3){out.records+=1;}
+            if(ins.b==4){out.bounded+=1;}
+        }
+        if(ins.op>=60 && ins.op<=68){
+            out.reductions+=1;
+            if(ins.op>=63 && ins.op<=66){out.masks+=1;}
+            if(ins.op>=67){out.fields+=1;}
+        }
+        i+=1;
+    }
+    return out;
+}
+
+fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,usize mode){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let Function entry=p.fnlist[p.entry];
     var i64[4096] r=[0;4096];
@@ -1022,7 +1234,7 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until){
         let u8 op=ins.op;
         if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return event(0,used,ins.offset,30,0);}
         ticks+=1;
-        let usize price=if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
+        let usize price=price_of(op);
         if(fuel-used<price){return event(0,used,ins.offset,8,0);}
         used+=price;
         let usize a=ins.a;
@@ -1062,6 +1274,23 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until){
             let usize index=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
             if(index>=length){return event(0,used,ins.offset,14,0);}
             r[pc]=input[index] as i64;
+        }else if(op==58){
+            let usize lo=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
+            let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
+            if(hi<lo || hi>length){return event(0,used,ins.offset,14,0);}
+            base[pc]=lo;lengths[pc]=hi-lo;
+        }else if(op>=60 && op<=68){
+            let usize n=lengths[a];
+            if(((op==61 || op==62) && n==0) || (op>=67 && n%(b/8)!=0)){return event(0,used,ins.offset,14,0);}
+            if(fuel-used<n){return event(0,used,ins.offset,8,0);}
+            used+=n;
+            var usize arg=0;
+            if(op>=67){arg=b;}
+            else if(op==66){arg=base[b];}
+            else if(op>=63){arg=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};}
+            let usize value=if(op==66 && n!=lengths[b]){0}else{bulk::reduce(data,length,base[a],n,op,arg,mode,until)};
+            if(value==18446744073709551615){return event(0,used,ins.offset,30,0);}
+            r[pc]=switch(cells::pack(value,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
         }else if(op>=54 && op<=57){
             let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
             if(pos>length){return event(0,used,ins.offset,14,0);}
@@ -1140,8 +1369,10 @@ fn i32 main(){
     unsafe{bc5_marker(2)};
     discard compile(ref mut p,data,1);
     unsafe{bc5_marker(3)};
-    discard execute(ref p,data,1,1,1);
+    discard execute(ref p,data,1,1,1,0);
     unsafe{bc5_marker(4)};
     discard migration::convert(data,1);
+    unsafe{bc5_marker(5)};
+    discard analyze(ref p,1);
     return 0;
 }

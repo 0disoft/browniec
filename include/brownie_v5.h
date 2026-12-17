@@ -44,6 +44,17 @@ typedef struct {
     void (*drop_plan)(bc5_plan *);
     uint32_t (*migrate)(const uint8_t *,size_t,uint8_t *,size_t,size_t *,bc5_result *);
 } bc5_api;
+/* Optional SDK 3.2 symbols. Existing API table and descriptors stay unchanged.
+   n is the input byte ceiling. Counts describe the complete source unit. */
+#define BC5_OVER_BUDGET 16000001u
+#define BC5_UNKNOWN_BOUND 16000002u
+typedef struct {
+    uint64_t fuel_upper,range_loops,slice_loops,record_loops,bounded_loops;
+    uint64_t reductions,compare_masks,field_sums,max_lane_bytes;
+} bc5_proof;
+uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
+/* 0 auto, 1 reference, 16 SSE2 ceiling, 32 require AVX2 support. */
+uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus
 }
