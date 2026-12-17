@@ -38,7 +38,7 @@ fn Trace empty_trace(){
     let Block blank=Block{.cost=0,.offset=0,.function_id=0,.successor=256,.callee=256,.visits=0};
     return Trace{.blocks=[blank;256],.entry=0,.reason=0,.unresolved=256};
 }
-fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
+fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace,usize byte_setup){
     var usize[256] order=[0;256];
     var usize count=0;
     var usize f=0;
@@ -46,7 +46,14 @@ fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
         var usize pc=p.starts[f];
         while(pc<p.ends[f]){
             if(costs[pc]!=0){
-                trace.blocks[pc].cost=contract::debit(p,pc,costs[pc]);
+                if(byte_setup!=0){
+                    let u8 op=p.code[pc*8];
+                    let usize arity=if(op==78){p.arities[p.code[pc*8+2] as usize]}else{0};
+                    trace.blocks[pc].cost=layout::charge(op,arity);
+                    if(pc==p.starts[p.entry]){trace.blocks[pc].cost+=byte_setup;}
+                }else{
+                    trace.blocks[pc].cost=contract::debit(p,pc,costs[pc]);
+                }
                 trace.blocks[pc].offset=p.offsets[pc];
                 trace.blocks[pc].function_id=f;
             }
@@ -89,7 +96,7 @@ fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
                 }
                 depth=tail.depth;
                 charge+=tail.fuel;
-                if(op==9){
+                if(op==9 || op==78){
                     let usize callee=p.starts[p.code[at+2] as usize];
                     if(solved[callee].fuel==0){
                         trace.blocks[start].successor=callee;
@@ -280,7 +287,7 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     var usize[256] costs=[0;256];
     discard schedule(ref program.body,ref mut costs)?;
     var Trace trace=empty_trace();
-    let Bound bound=proof(ref program.body,ref costs,ref mut trace);
+    let Bound bound=proof(ref program.body,ref costs,ref mut trace,0);
     program.trace=trace;
     program.fast=!record_input && bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
     if(program.fast){
@@ -513,6 +520,69 @@ fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut Stat
     };
 }
 
+// A compact byte proof prices original instructions before specialization.
+// Fold admission into the entry, which is never a legal call target.
+struct ByteProof { Bound bound; Trace trace; }
+
+// Recognize one straight-line reduction whose verified counter increases
+// by one up to input.len. The final failing test also consumes Fuel.
+fn usize sum_bound(ref ir::Program p,ref layout::Plan plan,usize limit,ref mut Trace trace){
+    if(p.function_count!=1){return 0;}
+    var usize head=256;
+    var usize back=256;
+    var usize branch=256;
+    var usize pc=0;
+    while(pc<p.count){
+        let usize at=pc*8;
+        let u8 op=p.code[at];
+        if(op==22){
+            if(back!=256){return 0;}
+            back=pc;
+            head=p.code[at+2] as usize;
+        }else if(op==20){
+            if(branch!=256){return 0;}
+            branch=pc;
+        }else if(op==19 || op==21 || op==78 || (op==8 && pc+1!=p.count)){return 0;}
+        pc+=1;
+    }
+    if(head==256 || branch!=head+3 || branch>=back || back+1>=p.count ||
+       plan.blocks[head]>>56!=72 || layout::length(plan.blocks[head])!=4 ||
+       p.code[(head+1)*8]!=72 || p.code[branch*8+3] as usize!=back+1){return 0;}
+    var usize total=0;
+    pc=0;
+    while(pc<p.count){
+        let usize visits=if(pc<head || pc>back){1}else if(pc<=branch){limit+1}else{limit};
+        trace.blocks[pc].visits=visits;
+        trace.blocks[pc].successor=if(pc==back){head}else if(pc+1<p.count){pc+1}else{256};
+        total+=trace.blocks[pc].cost*visits;
+        pc+=1;
+    }
+    trace.reason=0;
+    trace.unresolved=256;
+    return total;
+}
+
+fn ByteProof byte_proof(ref binary::Store store,usize limit){
+    var Trace trace=empty_trace();
+    let ref binary::Prepared plan=binary::prepared(store);
+    let ref ir::Program p=binary::body(store);
+    if(!plan.compact.ready){
+        trace.entry=256;
+        trace.reason=3;
+        return ByteProof{.bound=Bound{.fuel=0,.depth=0},.trace=trace};
+    }
+    var usize[256] spans=[0;256];
+    var usize pc=0;
+    while(pc<p.count){spans[pc]=1;pc+=1;}
+    let usize setup=contract::input_cost(limit)+plan.minimum;
+    var Bound bound=proof(p,ref spans,ref mut trace,setup);
+    if(bound.fuel==0 && trace.reason==1){
+        let usize total=sum_bound(p,ref plan.compact,limit,ref mut trace);
+        if(total!=0){bound=Bound{.fuel=total,.depth=1};}
+    }
+    return ByteProof{.bound=bound,.trace=trace};
+}
+
 // Transport roots, never called by a host.
 fn i32 main(){
     unsafe{bc3_marker(1)};
@@ -545,6 +615,8 @@ fn i32 main(){
     discard binary::scratch_bytes(ref store);
     unsafe{bc3_marker(11)};
     discard binary::reset_cells(ref store);
+    unsafe{bc3_marker(16)};
+    discard byte_proof(ref store,1);
     unsafe{bc3_marker(9)};
     binary::dispose(store);
     return 0;

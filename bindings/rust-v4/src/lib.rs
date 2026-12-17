@@ -446,6 +446,35 @@ impl Invocation {
 mod tests {
     use super::*;
     #[test]
+    fn byte_proof() {
+        let p = Program::compile(
+            Signature::bytes(33),
+            b"module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}",
+        )
+        .unwrap();
+        let (proof, nodes) = p.analyze(16_000_000).unwrap();
+        assert_eq!(proof.status, 1);
+        assert_eq!(
+            nodes.iter().map(|n| n.cost * n.visits).sum::<u64>(),
+            proof.fuel
+        );
+        assert_eq!(p.analyze(proof.fuel - 1).unwrap().0.status, 2);
+        let d = p.describe().unwrap();
+        let a = Approval {
+            digest: d.digest,
+            generation: 1,
+            fuel: proof.fuel,
+            deadline_ms: 1000,
+            workspace_bytes: d.workspace_bytes,
+            input_bytes: 33,
+            flags: 2,
+        };
+        let plan = Domain::new().unwrap().approve(&p, &a).unwrap();
+        let l = Limits::new(proof.fuel, 1000, 33);
+        let (value, e) = plan.execute(&l, Input::Bytes(&[255; 33])).unwrap();
+        assert_eq!((value, e.fuel_used), (255, proof.fuel));
+    }
+    #[test]
     fn records() {
         let p = Program::compile(
             Signature::record(12, true),

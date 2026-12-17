@@ -54,6 +54,15 @@ class Proof(c.Structure):
                 ('entry', U), ('reason', U), ('unresolved', U)]
 
 
+class Node(c.Structure):
+    _fields_ = [(key, H) for key in ('cost', 'offset', 'visits')] + [
+        (key, U) for key in ('id', 'function_id', 'successor', 'callee')]
+
+
+def node_id(value):
+    return None if value == 0xffffffff else value
+
+
 class Field(c.Structure):
     _fields_ = [('type', c.c_uint8), ('length', c.c_uint8), ('name', c.c_char*32)]
 
@@ -62,7 +71,7 @@ class API(c.Structure):
     _fields_ = [('revision', U), ('size', U), ('features', H), ('domain', F(U, P(V))),
                 ('compile', F(U, P(Signature), V, H, P(V), P(Result))),
                 ('describe', F(U, V, P(Descriptor))),
-                ('analyze', F(U, V, H, P(Proof), V, H)),
+                ('analyze', F(U, V, H, P(Proof), P(Node), H)),
                 ('approve', F(U, V, V, P(Approval), P(V))),
                 ('revoke', V), ('route', V), ('replace', V),
                 ('execute', F(U, V, P(Limits), Value, Buffer, P(Result))),
@@ -229,11 +238,22 @@ def invoke(args):
         if args.command == 'inspect':
             return dep
         if args.command == 'analyze':
+            host.number(args.fuel, host.MAX_FUEL)
             proof = Proof()
-            checked(api.analyze(prog, host.MAX_FUEL, c.byref(proof), None, 0))
-            return dict(deployment_digest=host.identity(dep), maximum_fuel=proof.fuel or None,
-                        proof=['unknown', 'proven', 'exceeds'][proof.status], nodes=proof.count,
-                        workspace_bytes=desc.workspace, compact=bool(desc.compact))
+            checked(api.analyze(prog, args.fuel, c.byref(proof), None, 0))
+            report = dict(deployment_digest=host.identity(dep), maximum_fuel=proof.fuel or None,
+                          proof=['unknown', 'proven', 'exceeds'][proof.status], nodes=proof.count,
+                          workspace_bytes=desc.workspace, compact=bool(desc.compact))
+            if args.trace:
+                nodes = (Node*proof.count)()
+                checked(api.analyze(prog, args.fuel, c.byref(proof), nodes, len(nodes)))
+                report.update(reason=['finite', 'cycle', 'proof_limit', 'unsupported'][proof.reason],
+                              maximum_frames=proof.frames or None, entry=node_id(proof.entry),
+                              unresolved=node_id(proof.unresolved),
+                              trace=[dict(id=n.id, cost=n.cost, offset=n.offset, visits=n.visits,
+                                          function_id=n.function_id, successor=node_id(n.successor),
+                                          callee=node_id(n.callee)) for n in nodes])
+            return report
         require(load(args.deployment) == dep, 'stale deployment')
         approval, limits = authorize(dep, sig, load(args.policy), load(args.run))
         checked(api.domain(c.byref(domain)))
@@ -263,6 +283,9 @@ def main():
     for name in ('migrate', 'inspect', 'analyze', 'review', 'run'):
         cmd = commands.add_parser(name)
         cmd.add_argument('project', type=Path)
+        if name == 'analyze':
+            cmd.add_argument('--fuel', type=int, default=host.MAX_FUEL)
+            cmd.add_argument('--trace', action='store_true')
         if name == 'review':
             cmd.add_argument('candidate', type=Path)
         if name == 'run':

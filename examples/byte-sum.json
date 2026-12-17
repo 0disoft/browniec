@@ -1,0 +1,12 @@
+{
+  "schema": "brownie.project/3",
+  "name": "byte-sum",
+  "format": "source",
+  "requires": [],
+  "entry": {"module": "main", "function": "evaluate"},
+  "sources": [{"module": "main", "path": "byte-sum.brc"}],
+  "signature": {
+    "input": {"type": "bytes", "max_length": 65},
+    "output": {"type": "i32"}
+  }
+}

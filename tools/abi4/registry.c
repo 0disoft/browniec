@@ -109,14 +109,21 @@ static uint32_t domain(bc4_handle *out){
 static uint32_t node_id(uint64_t pc){
     return pc==BC3_NO_PC?BC4_NO_NODE:(uint32_t)pc;
 }
+bc3_cost bc4_byte_bound(const void *,size_t,bc3_trace *);
 static int capture_proof(image_data *im){
     bc3_trace t;
-    bc3_trace_copy(im->body,&t);
-    bc3_cost bound=bc3_bound(im->body,BC4_FUEL_MAX);
+    bc3_cost bound;
+    if(im->desc.signature.input==BC4_BYTES){
+        bound=bc4_byte_bound(im->body,im->desc.signature.max_bytes,&t);
+    }else{
+        bc3_trace_copy(im->body,&t);
+        bound=bc3_bound(im->body,BC4_FUEL_MAX);
+    }
     size_t count=0;
     for(size_t i=0;i<BC3_NO_PC;i++)count+=t.blocks[i].cost!=0;
     im->proof=(bc4_proof_info){bound.maximum_fuel,bound.maximum_frames,count,
         bound.maximum_fuel?BC4_PROVEN:BC4_UNKNOWN,node_id(t.entry),t.reason,node_id(t.unresolved)};
+    if(!count)return 1;
     im->nodes=calloc(count,sizeof(bc4_node));
     if(!im->nodes)return 0;
     size_t k=0;
@@ -183,8 +190,8 @@ static uint32_t compile(const bc4_signature *sig,const uint8_t *src,size_t len,
     if(bytes){
         im->desc.compact=bc3_byte_fast(im->body);
         im->scratch=bc3_byte_scratch(im->body);
-        im->proof=(bc4_proof_info){.entry=BC4_NO_NODE,.unresolved=BC4_NO_NODE,.reason=3};
-    }else if(!capture_proof(im)){release(h);return BC4_LIMIT;}
+    }
+    if(!capture_proof(im)){release(h);return BC4_LIMIT;}
     if(record){
         bc4_field fields[8];
         layout(h,fields);
@@ -515,7 +522,7 @@ static uint32_t batch(bc4_handle target,const bc4_limits *limits,const bc4_value
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
     if(!out || revision!=BC4_REVISION || capacity<sizeof(*out))return BC4_ARGUMENT;
     *out=(bc4_api){BC4_REVISION,sizeof(*out),
-        BC4_SCALAR|BC4_BYTE_INPUT|BC4_PROJECT_INPUT|BC4_BLOCK_RESUME|BC4_VARIABLE_TRACE|BC4_ORDERED_BATCH,
+        BC4_SCALAR|BC4_BYTE_INPUT|BC4_PROJECT_INPUT|BC4_BLOCK_RESUME|BC4_VARIABLE_TRACE|BC4_ORDERED_BATCH|BC4_BYTE_PROOF,
         domain,compile,describe,analyze,approve,revoke,route,replace,execute,submit,resume,cancel,release,batch};
     if(capacity>=sizeof(bc4_api_21)){
         bc4_api_21 *extended=(bc4_api_21 *)out;

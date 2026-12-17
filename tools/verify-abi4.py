@@ -124,6 +124,40 @@ def exercise(sdk, work):
     save('p.json', project)
     invoke('inspect', 'p.json', reject=True)
     print('PASS named record checkout, exact proof, input bounds and mismatched layout')
+    for name in ('byte-sum.json', 'byte-sum.brc'):
+        shutil.copy(sdk/'examples'/name, work)
+    project = json.loads((work/'byte-sum.json').read_text())
+    validate('project', project)
+    save('p.json', project)
+    dep = invoke('inspect', 'p.json')
+    save('d.json', dep)
+    proof = invoke('analyze', 'p.json', '--trace')
+    bound = proof['maximum_fuel']
+    assert proof['reason'] == 'finite' and proof['proof'] == 'proven'
+    assert proof['maximum_frames'] == 1 and len(proof['trace']) == proof['nodes']
+    assert sum(n['cost']*n['visits'] for n in proof['trace']) == bound
+    assert max(n['visits'] for n in proof['trace']) == 66
+    assert invoke('analyze', 'p.json', '--fuel', str(bound-1))['proof'] == 'exceeds'
+    invoke('analyze', 'p.json', '--fuel', '0', reject=True)
+    limits = dict(fuel=bound, deadline_ms=5000, input_bytes=65)
+    run = dict(schema='brownie.run/3', generation=1,
+               deployment_digest=proof['deployment_digest'], limits=limits)
+    policy = dict(run, schema='brownie.policy/3', capabilities=[], require_proof=True,
+                  limits=dict(limits, workspace_bytes=proof['workspace_bytes']))
+    save('run.json', run)
+    save('policy.json', policy)
+    (work/'row.bin').write_bytes(bytes(range(65)))
+    byte_args = (*record_args[:-1], 'row.bin')
+    result = invoke(*byte_args)
+    assert result['value'] == sum(range(65)) and result['fuel_used'] == bound
+    save('run.json', dict(run, limits=dict(limits, fuel=bound-1)))
+    invoke(*byte_args, reject=True)
+    project['signature']['input']['max_length'] = 1048576
+    save('p.json', project)
+    large = invoke('analyze', 'p.json', '--trace')
+    assert large['proof'] == 'exceeds' and large['maximum_fuel'] > 16000000
+    assert large['deployment_digest'] != proof['deployment_digest']
+    print('PASS byte sum proof, visit counts, strict policy, budget and declared input limit')
     print('PASS migration, five schemas, identity, approval, runs and denials')
 
 

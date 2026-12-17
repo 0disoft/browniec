@@ -170,6 +170,15 @@ bc3_event bc3_build_bytes(void *storage,const uint8_t *data,size_t n,char digest
     if(!e.f_3)memcpy(digest,&p->f_0,64);
     return convert(e);
 }
+#ifdef BC_ABI4
+bc3_cost bc4_byte_bound(const void *storage,size_t limit,bc3_trace *trace){
+    const __typeof__(V16(storage,limit)) proof=V16(storage,limit);
+    _Static_assert(sizeof(proof.f_1)==sizeof(*trace),"byte trace layout");
+    memcpy(trace,&proof.f_1,sizeof(*trace));
+    return (bc3_cost){proof.f_0.f_0,proof.f_0.f_1,
+                      proof.f_0.f_0?BC3_PROVEN:BC3_UNKNOWN,0};
+}
+#endif
 bc3_serial bc3_bind_serial(const void *p,void *bank,uint64_t fuel){
     return (bc3_serial){.plan=V13(p),.body=V14(p),.bank=bank,.fuel=fuel};
 }

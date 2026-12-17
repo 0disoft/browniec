@@ -125,13 +125,89 @@ static void scalar_fuel(void){
     }
     api.release(h);
 }
+static bc4_proof_info witness(bc4_handle h){
+    bc4_proof_info proof;
+    assert(!api.analyze(h,BC4_FUEL_MAX,&proof,NULL,0));
+    if(proof.count){
+        bc4_node nodes[proof.count];
+        assert(!api.analyze(h,BC4_FUEL_MAX,&proof,nodes,proof.count));
+        uint64_t cost=0;
+        for(size_t i=0;i<proof.count;i++)cost+=nodes[i].cost*nodes[i].visits;
+        assert(cost==proof.fuel);
+    }
+    return proof;
+}
+static void byte_bounds(void){
+    const char *rules[]={
+        "module main;pub fn i32 evaluate(ref u8[] x){if(x.len<2){return -1;}return x[1] as i32;}",
+        "module main;fn i32 read(ref u8[] x,usize i){return x[i] as i32;}"
+        "pub fn i32 evaluate(ref u8[] x){return read(ref x,0)+read(ref x,1);}",
+        "module main;pub fn i32 evaluate(ref u8[] x){var i32 sum=0;"
+        "for(var usize i=0;i<x.len;i=i+1){sum=sum+(x[i] as i32);}return sum;}",
+        "module main;pub fn i32 evaluate(ref u8[] x){while(x.len>0){}return 0;}",
+        "module main;pub fn i32 evaluate(ref u8[] x){let u8[2] a=[x[0],3];return a[0] as i32;}"
+    };
+    for(unsigned k=0;k<sizeof rules/sizeof *rules;k++){
+        bc4_descriptor info;
+        bc4_signature sig={BC4_BYTES,BC4_I32,65,BC4_SOURCE};
+        bc4_handle h=compile(rules[k],sig,&info),p;
+        bc4_proof_info proof=witness(h);
+        bc4_approval a=grant(info);
+        a.flags=BC4_REQUIRE_PROOF;
+        if(k>=3){
+            assert(proof.status==BC4_UNKNOWN && !proof.fuel);
+            if(k==3)assert(proof.reason==BC4_CYCLE && proof.unresolved!=BC4_NO_NODE);
+            else assert(proof.reason==BC4_UNSUPPORTED && !proof.count && proof.entry==BC4_NO_NODE);
+            assert(api.approve(d,h,&a,&p)==BC4_DENIED);
+            api.release(h);
+            continue;
+        }
+        assert(proof.status==BC4_PROVEN && proof.frames==(k==1?2:1) && proof.fuel);
+        bc4_proof_info shortfall;
+        a.fuel=proof.fuel-1;
+        assert(!api.analyze(h,a.fuel,&shortfall,NULL,0) && shortfall.status==BC4_EXCEEDS);
+        assert(api.approve(d,h,&a,&p)==BC4_DENIED);
+        a.fuel++;
+        uint64_t costs[66]={0};
+        for(unsigned ref=0;ref<2;ref++){
+            if(ref)a.flags|=BC4_REFERENCE;
+            assert(!api.approve(d,h,&a,&p));
+            uint8_t input[65];
+            memset(input,255,sizeof input);
+            bc4_limits l={a.fuel,1000,65,0};
+            int32_t out=0;
+            bc4_buffer b={&out,4};
+            bc4_result e;
+            for(size_t n=0;n<=65;n++){
+                bc4_value v={BC4_BYTES,0,input,n};
+                assert(!api.execute(p,&l,v,b,&e) && e.fuel_used<=a.fuel);
+                if(k==1 && n<2)assert(e.error==14 && !e.output_bytes);
+                else assert(!e.error && out==(k==2?(int)n*255:k==1?510:n<2?-1:255));
+                if(ref)assert(costs[n]==e.fuel_used);
+                costs[n]=e.fuel_used;
+                if(n==65){
+                    assert(e.fuel_used==a.fuel);
+                    l.fuel--;
+                    assert(api.execute(p,&l,v,b,&e)==BC4_DENIED);
+                }
+            }
+            api.release(p);
+        }
+        api.release(h);
+    }
+}
 static void bytes(void){
     const char *s="module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}";
     bc4_descriptor info;
     bc4_handle h=compile(s,(bc4_signature){BC4_BYTES,BC4_I32,64,BC4_SOURCE},&info),p,c;
     bc4_approval a=grant(info);
+    assert(api.features&BC4_BYTE_PROOF);
+    bc4_proof_info proof=witness(h);
+    assert(proof.status==BC4_PROVEN);
     a.flags=BC4_REQUIRE_PROOF;
+    a.fuel=proof.fuel-1;
     assert(api.approve(d,h,&a,&p)==BC4_DENIED);
+    a.fuel=BC4_FUEL_MAX;
     uint64_t used=0;
     for(unsigned i=0;i<2;i++){
         a.flags=i?BC4_REFERENCE:0;
@@ -274,6 +350,8 @@ int main(void){
     scalar();
     scalar_fuel();
     bytes();
+    byte_bounds();
+    puts("PASS byte proof boundaries, repeated calls, sum, cycle and unsupported fallback");
     api.release(d);
     puts("PASS ABI 4 proof, domain, pinning, cancellation, publication, traps and Fuel 3");
 }

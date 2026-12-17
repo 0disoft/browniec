@@ -65,7 +65,7 @@ def probe(build, tmp):
     if sha256(compiler.read_bytes()).hexdigest() != target['sha256']:
         raise ValueError('Unexpected compiler')
     source = emit(compiler, engine, tmp/'generated.c', LINUX_TARGET)
-    write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 15))
+    write(tmp/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 16))
     transport = (tools/'transport.c').read_text()
     for index, site in enumerate(('if(!poll->image', 'if(clock_gettime(CLOCK_BOOTTIME')):
         if transport.count(site) != 1:

@@ -1,0 +1,9 @@
+module main;
+
+pub fn i32 evaluate(ref u8[] input) {
+    var i32 sum = 0;
+    for (var usize i = 0; i < input.len; i = i + 1) {
+        sum = sum + (input[i] as i32);
+    }
+    return sum;
+}

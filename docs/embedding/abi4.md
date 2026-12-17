@@ -1,4 +1,4 @@
-# Brownie C SDK 2.1.0 on Linux AMD64
+# Brownie C SDK 2.2.0 on Linux AMD64
 
 This development SDK targets trusted hosts evaluating pure integer and read-only
 byte rules. Install it under its own prefix. The root CLI stays at 0.73 and
@@ -28,6 +28,48 @@ the status, returned size and feature bits. See the [C API](../../include/browni
 [host example and assertions](../../tests/embed/abi4.c) and
 [Rust crate](../../bindings/rust-v4/src/lib.rs). The build shares private
 Fairy compiler and VM code with ABI 3. The loader needs no ABI 3 library.
+
+## Byte rule proofs in 2.2
+
+Compile a read-only byte rule once to get a Fuel 3 upper bound for all
+lengths through its declared max_length. The bound covers dispatch,
+input preparation, admission by started 32-byte spans, accesses, calls
+and returns. The entry node includes the setup charge. A shorter policy
+limit keeps the same conservative bound. Change the declared maximum
+and reapprove the new digest to specialize it.
+
+The [byte sum](../../examples/byte-sum.brc) has a [65-byte limit](../../examples/byte-sum.json).
+After building the SDK, try the following commands.
+
+```sh
+cli="$sdk/bin/browniec-sdk"
+project="$sdk/examples/byte-sum.json"
+"$cli" analyze "$project" --trace
+"$cli" analyze "$project" --fuel 399073
+"$cli" inspect "$project" >deployment.json
+```
+
+The example has 23 nodes, a worst case of 399074 units and a single
+frame. The second query returns exceeds. Use input_bytes 65 and fuel
+399074 for a strict run, with require_proof true in the policy. Pass a
+binary file to --input. The sum of bytes 0 through 64 is 2080.
+
+- Check BC4_BYTE_PROOF in the existing ABI 4 table. C analyze and Rust
+  Program::analyze return the cached witness. CLI --trace also reports
+  maximum_frames, reason and any unresolved node. A finite byte trace
+  uses original instruction IDs. Sum cost times visits across nodes to
+  recover the bound. Successors describe the cost witness. For a counted
+  loop, visits include the final failed comparison and the exit path.
+- Compact acyclic rules use the more expensive branch and include every
+  call, even when two calls share a callee. A single recognized byte sum
+  over input.len also has a finite bound. General VM rules, arbitrary
+  loops and composite packet parsers can return unknown. A finite cost
+  above the requested budget returns exceeds.
+- Strict approval rejects unknown and over-budget plans. Strict runs
+  also reject a reduced budget below the bound before execution.
+  Proof covers Fuel only. An invalid index can still trap, and deadlines,
+  revocation and cancellation still apply. Execution prices, program
+  identities and the ABI table sizes are unchanged from 2.1.
 
 ## Named record inputs in 2.1
 
@@ -136,7 +178,7 @@ Never reuse policy files, handle values or fuel measurements across ABIs.
 - Compile once, describe the signature and workspace, then analyze with
   NULL and zero capacity before allocating nodes. Follow node IDs, not
   array positions. BC4_NO_NODE is the missing edge. Reasons 0 through 3
-  mean finite, cycle, proof limit and unsupported. Byte proofs are unknown.
+  mean finite, cycle, proof limit and unsupported. See [byte proof limits](#byte-rule-proofs-in-22).
   Strict approval requires a proven bound covered by the actual run.
 - Fuel 3 charges one per scalar block plus operations (call 8, division
   and remainder 4, other operations 1 each). Blocks have at most 16
