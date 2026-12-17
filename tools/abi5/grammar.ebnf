@@ -1,7 +1,13 @@
-(* Brownie 3 rule profile. ASCII names, decimal integers, UTF-8 source.
+(* Brownie 3 rule profile. ASCII names, decimal and hex integers, UTF-8 source.
    A statement ends at a newline outside () and [] or at a closing brace.
    Semicolons are rejected. Parentheses group expressions. *)
-unit       = { helper }, rule ;
+unit       = { layout }, { helper }, rule ;
+layout     = "layout", name, "{", wire_field, { wire_field }, "}" ;
+wire_field = name, ":", wire ;
+wire       = "i8" | "u8" | ( "i16" | "u16" | "i32" | "u32" | "i64" | "u64" ), ( "le" | "be" ) ;
+(* A wire type is a single token. Separate fields with newlines. *)
+layout_ref = "[", name, "]" ;
+records    = "records", layout_ref, "(", name, [ "[", expr, "..", expr, "]" ], ")" ;
 helper     = "fn", name, "(", [ params ], ")", ":", value_type, block ;
 rule       = "rule", name, "(", [ inputs ], ")", ":", scalar, block ;
 inputs     = name, ":", "bytes" | field, { ",", field } ;
@@ -14,12 +20,13 @@ scalar     = "bool" | integer ;
 integer    = "i8" | "i16" | "i32" | "i64" | "u8" | "u16" | "u32" | "u64" | "index" ;
 block      = "{", { statement }, "}" ;
 statement  = [ "var" ], name, ( ":=", expr | ":", value_type, "=", expr
-           | ":", "[", decimal, "]", scalar, "=", "[", expr, { ",", expr }, "]" )
+           | ":", "[", number, "]", scalar, "=", "[", expr, { ",", expr }, "]" )
+           | name, ":=", "read", layout_ref, "(", name, ",", expr, ")"
            | name, ( "=" | "+=" | "-=" | "*=" | "/=" | "%=" ), expr
            | name, "[", expr, "]", "=", expr
            | "if", expr, block, [ "else", block ]
-           | "for", name, "in", ( name | expr, "..", expr ), block
-           | "while", expr, "limit", decimal, block
+           | "for", name, "in", ( records | name | expr, "..", expr ), block
+           | "while", expr, "limit", number, block
            | "return", expr | "fail", name
            | "match", expr, "{", ( "some", binding, block, "none", block
            | "ok", binding, block, "err", binding, block ), "}" ;
@@ -29,15 +36,19 @@ and_expr   = compare, { "&&", compare } ;
 compare    = sum, { ("==" | "!=" | "<" | "<=" | ">" | ">="), sum } ;
 sum        = product, { ("+" | "-"), product } ;
 product    = atom, { ("*" | "/" | "%"), atom } ;
-atom       = decimal | "true" | "false" | "(", expr, ")" | ("-" | "!" | "try"), atom
+atom       = number | "size", layout_ref | name, ".", name
+           | "read", ".", wire, "(", name, ",", expr, ")"
+           | "true" | "false" | "(", expr, ")" | ("-" | "!" | "try"), atom
            | name, [ ".len" | "[", expr, "]" | "(", [ arg, { ",", arg } ], ")" ]
            | (integer | "narrow", "[", integer, "]"), "(", expr, ")"
            | ("wrap.add" | "sat.add" | "min" | "max"), "(", expr, ",", expr, ")"
            | ("some" | "ok" | "err"), "(", expr, ")" | "none" ;
-arg        = expr | [ "edit" ], name, [ "[", decimal, "..", decimal, "]" ] ;
+arg        = expr | [ "edit" ], name, [ "[", number, "..", number, "]" ] ;
 (* The declared parameter type selects scalar expression or view argument.
    A byte name selects byte iteration. Ranges use index operands. *)
 name       = letter, { letter | digit } ;
+number     = decimal | "0x", hex, { hex } ;
+hex        = digit | ? A through F or a through f ? ;
 decimal    = digit, { digit } ;
 letter     = ? ASCII letter or underscore ? ;
 digit      = ? ASCII decimal digit ? ;

@@ -1,0 +1,51 @@
+layout Header {
+    magic: u16be
+    version: u8
+    count: u8
+}
+
+layout Item {
+    id: u8
+    quantity: u8
+    price: u16le
+}
+
+rule ledger(packet: bytes): i64 {
+    if packet.len < size[Header] + 1 {
+        fail Truncated
+    }
+    header := read[Header](packet, 0)
+    if header.magic != 0x4642 {
+        fail InvalidMagic
+    }
+    if header.version != 1 {
+        fail InvalidVersion
+    }
+    if header.count > 64 {
+        fail TooManyItems
+    }
+    end := size[Header] + index(header.count) * size[Item]
+    if packet.len != end + 1 {
+        fail InvalidLength
+    }
+    var checksum: i32 = 0
+    for i in 0..end {
+        checksum += i32(packet[i])
+    }
+    if checksum % 251 != i32(packet[end]) {
+        fail InvalidChecksum
+    }
+    var total: i64 = 0
+    var previous: u8 = 0
+    for item in records[Item](packet[size[Header]..end]) {
+        if item.id <= previous {
+            fail InvalidOrder
+        }
+        if item.quantity == 0 {
+            fail InvalidQuantity
+        }
+        previous = item.id
+        total += i64(item.quantity) * i64(item.price)
+    }
+    return total
+}

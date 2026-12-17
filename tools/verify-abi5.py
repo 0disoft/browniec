@@ -133,6 +133,52 @@ def exercise(sdk, work):
     assert run(ratio, {"n": 10, "d": 2})["value"] == 6
     assert run(ratio, {"n": 10, "d": 0})["reason"] == "InvalidRatio"
     assert run(prepare("arrays"), {"x": 37})["value"] == 42
+    ledger = prepare("ledger")
+
+    def packet(items):
+        body = b"FB\x01" + bytes([len(items) // 4]) + items
+        return body + bytes([sum(body) % 251])
+
+    sample = packet(bytes([1, 2, 44, 1, 2, 3, 10, 0]))
+    assert run(ledger, sample)["value"] == 630
+    assert run(ledger, packet(b""))["value"] == 0
+    assert run(ledger, sample[:4])["reason"] == "Truncated"
+    assert run(ledger, sample[:-1])["reason"] == "InvalidLength"
+    assert run(ledger, b"X" + sample[1:])["reason"] == "InvalidMagic"
+    assert run(ledger, sample[:-1] + b"\xff")["reason"] == "InvalidChecksum"
+    assert run(ledger, packet(bytes([1, 2, 0, 1] * 2)))["reason"] == "InvalidOrder"
+    assert run(ledger, packet(bytes(260)))["reason"] == "TooManyItems"
+    assert run(ledger, packet(bytes([1, 0, 1, 0])))["reason"] == "InvalidQuantity"
+    for width in (8, 16, 32, 64):
+        for sign in ("i", "u"):
+            kind = f"{sign}{width}"
+            for order in ("little",) if width == 8 else ("little", "big"):
+                suffix = "" if width == 8 else order[0] + "e"
+                wire = kind + suffix
+                code = f"rule get(b: bytes): {kind} {{ return read.{wire}(b, 1) }}"
+                raw = bytes.fromhex("ff8123456789abcd")[: width // 8]
+                data = b"!" + (raw if order == "big" else raw[::-1])
+                expected = int.from_bytes(raw, "big", signed=sign == "i")
+                (work / "test.brc").write_text(code)
+                reader = prepare("test")
+                assert run(reader, data)["value"] == expected, wire
+                assert run(reader, data[:-1])["error"] == 14
+    prefix = "layout Pair { a: u8\nb: i16be }\nrule get(x: bytes): i16 { "
+    first = prefix + "for v in records[Pair](x) { return v.b }\nreturn 0 }"
+    assert custom(first, b"\x01\x80\x00")["value"] == -32768
+    assert custom(first, b"\x01\x80\x00!")["error"] == 14
+    assert custom(first, b"")["value"] == 0
+    for bounds in ("2..1", "0..6", "0..2"):
+        assert custom(first.replace("(x)", f"(x[{bounds}])"), bytes(3))["error"] == 14
+    assert custom(prefix + "v := read[Pair](x, 0)\nreturn 1 }", b"!")["error"] == 14
+    assert custom(first, bytes(3), 3)["error"] == 8
+    assert (
+        custom("rule f(x: bytes): u8 { return read.u8(x, 0xffffffffffffffff) }", b"!")[
+            "error"
+        ]
+        == 14
+    )
+    print("PASS packed layouts, endian reads, record preflight, ledger and Fuel")
     binary = prepare("sum")
     assert run(binary, b"")["value"] == 0
     assert run(binary, bytes(range(256)))["value"] == 32640
@@ -226,7 +272,33 @@ def exercise(sdk, work):
     print(
         "PASS checked integer and signed codec edges, explicit overflow, short circuit, limits, maybe"
     )
+    fields = "".join(f"k{i}: u64be\n" for i in range(512))
+    declarations = "".join(f"layout T{i} {{ v: u8 }}\n" for i in range(64))
+    assert (
+        custom(
+            "layout Wide {\n" + fields + "}\nrule width(): index { return size[Wide] }",
+            {},
+        )["value"]
+        == 4096
+    )
+    assert (
+        custom(declarations + "rule width(): index { return size[T63] }", {})["value"]
+        == 1
+    )
     for code in [
+        "layout Wide {\n" + fields + "extra: u8 }\nrule f(): i32 { return 1 }",
+        declarations + "layout Extra { v: i8 }\nrule f(): i32 { return 1 }",
+        "layout P {} rule f(): i32 { return 1 }",
+        "layout P { x: u16 } rule f(): i32 { return 1 }",
+        "layout P { x: u8le } rule f(): i32 { return 1 }",
+        "layout P { x: u8\nx: i8 } rule f(): i32 { return 1 }",
+        "layout P { x: u8 } layout P { y: i8 } rule f(): i32 { return 1 }",
+        "rule f(x: i32): u8 { return read.u8(x, 0) }",
+        "rule f(x: bytes): u16 { return read.u16(x, 0) }",
+        "rule f(x: bytes): index { return size[Missing] }",
+        prefix + "v := read[Pair](x, 0)\nreturn v.missing }",
+        prefix + "var v := read[Pair](x, 0)\nreturn v.b }",
+        prefix + "for v in records[Pair](x) {}\nreturn v.b }",
         "module main;fn i32 evaluate(i32 x){return x;}",
         "rule test(x: i32): i32 { return x; }",
         "rule test(x: i32): i32 { return x as i32 }",

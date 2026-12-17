@@ -26,7 +26,10 @@ struct Program {
 }
 struct Event { i64 value; usize used; usize offset; usize error; usize detail; }
 struct Local { Name name; usize reg; bool writable; bool live; }
+struct Layout { Name name; usize first; usize end; usize width; }
+struct Field { Name name; usize offset; u8 tag; bool big; }
 struct Parser {
+    Layout[64] layouts; usize types; Field[512] fields; usize fields_used;
     lex::State token; bool newline; usize nesting;
     Local[512] locals; usize count; usize function; bool rule;
 }
@@ -57,6 +60,27 @@ fn Result<usize,errors::Error> take(ref u8[] src,ref mut Parser s,u8 kind){
     // The source cap and instruction limits bound the whole parse.
     s.token.tokens=0;
     discard lex::next_raw(src,ref mut s.token)?;
+    if(s.token.kind==1 && s.token.end==s.token.begin+1 && s.token.value==0 &&
+       s.token.end<src.len && src[s.token.end]==120){
+        var usize pos=s.token.end+1;
+        let usize start=pos;
+        var usize magnitude=0;
+        while(pos<src.len){
+            let u8 c=src[pos];
+            var usize digit=0;
+            if(c>=48 && c<=57){digit=(c-48) as usize;}
+            else if(c>=65 && c<=70){digit=(c-55) as usize;}
+            else if(c>=97 && c<=102){digit=(c-87) as usize;}
+            else{break;}
+            if(pos-start>=16){return .err(errors::make(3,start));}
+            magnitude=(magnitude<<4)|digit;
+            pos+=1;
+        }
+        if(pos==start){return .err(errors::make(2,start));}
+        s.token.cursor=pos;s.token.end=pos;
+        s.token.value=cells::pack(magnitude,start)?;
+        s.token.min_magnitude=magnitude==9223372036854775808;
+    }
     s.newline=false;
     while(i<s.token.begin){
         if(src[i]==10 && s.nesting==0){s.newline=true;}
@@ -225,6 +249,108 @@ fn Result<usize,errors::Error> view_arg(ref u8[] src,ref mut Parser s,ref mut Pr
     return add(p,45,t,x,lo*8192+hi,n.start,0);
 }
 
+// Layouts are compile-time only. A record register holds an input offset,
+// never an address. Its b operand identifies the layout during lowering.
+fn Result<Field,errors::Error> wire(ref u8[] src,ref mut Parser s,Name n,usize offset){
+    let usize at=s.token.begin;
+    var u8 t=type_id(src,s);
+    var bool big=false;
+    if(t!=3 && t!=10){
+        if(s.token.end-at<5){return .err(errors::make(3,at));}
+        let usize end=s.token.end;
+        big=lex::equal(src[end-2..end],b"be");
+        if(!big && !lex::equal(src[end-2..end],b"le")){return .err(errors::make(3,at));}
+        s.token.end=end-2;
+        t=type_id(src,s);
+        s.token.end=end;
+        if(t!=1 && t!=4 && t!=5 && t!=6 && t!=9 && t!=11){return .err(errors::make(3,at));}
+    }
+    discard take(src,s,2)?;
+    return .ok(Field{.name=n,.offset=offset,.tag=t,.big=big});
+}
+fn usize layout_id(ref u8[] src,ref Parser s,Name n){
+    var usize i=0;
+    while(i<s.types && !same(src,n,s.layouts[i].name)){i+=1;}
+    return i;
+}
+fn Result<usize,errors::Error> layout_decl(ref u8[] src,ref mut Parser s){
+    discard take(src,s,2)?;
+    let Name n=name(src,s)?;
+    if(s.types>=64){return .err(errors::make(4,n.start));}
+    if(layout_id(src,s,n)!=s.types){return .err(errors::make(3,n.start));}
+    discard take(src,s,123)?;
+    let usize first=s.fields_used;
+    var usize width=0;
+    while(s.token.kind!=125){
+        if(s.fields_used>=512){return .err(errors::make(4,s.token.begin));}
+        let Name key=name(src,s)?;
+        var usize i=first;
+        while(i<s.fields_used){
+            if(same(src,key,s.fields[i].name)){return .err(errors::make(3,key.start));}
+            i+=1;
+        }
+        discard take(src,s,58)?;
+        let Field field=wire(src,s,key,width)?;
+        let usize slot=s.fields_used;
+        s.fields[slot]=field;
+        s.fields_used+=1;
+        width+=bits(field.tag)/8;
+        if(!s.newline && s.token.kind!=125){return .err(errors::make(2,s.token.begin));}
+    }
+    if(width==0){return .err(errors::make(3,n.start));}
+    discard take(src,s,125)?;
+    let usize id=s.types;
+    let usize end=s.fields_used;
+    s.layouts[id]=Layout{.name=n,.first=first,.end=end,.width=width};
+    s.types+=1;
+    return .ok(id);
+}
+fn Result<usize,errors::Error> layout_arg(ref u8[] src,ref mut Parser s){
+    discard take(src,s,91)?;
+    let Name n=name(src,s)?;
+    let usize id=layout_id(src,s,n);
+    if(id==s.types){return .err(errors::make(3,n.start));}
+    discard take(src,s,93)?;
+    return .ok(id);
+}
+fn Result<usize,errors::Error> byte_input(ref u8[] src,ref mut Parser s,ref Program p){
+    discard take(src,s,40)?;
+    let Name n=name(src,s)?;
+    let usize id=lookup(src,s,n);
+    if(id==512 || !s.locals[id].live || p.code[s.locals[id].reg].tag!=7){
+        return .err(errors::make(3,n.start));
+    }
+    return .ok(id);
+}
+fn Result<usize,errors::Error> index_expr(ref u8[] src,ref mut Parser s,ref mut Program p,usize depth){
+    let usize x=expression(src,s,p,12,1,depth)?;
+    if(p.code[x].tag!=12){return .err(errors::make(3,s.token.begin));}
+    return .ok(x);
+}
+fn Result<usize,errors::Error> load_field(ref mut Program p,usize x,Field field,usize at){
+    return add(p,if(field.big){55}else{57},field.tag,x,field.offset,at,0);
+}
+fn Result<usize,errors::Error> member(ref u8[] src,ref mut Parser s,ref mut Program p,usize x){
+    let Layout layout=s.layouts[p.code[x].b];
+    discard take(src,s,46)?;
+    let Name key=name(src,s)?;
+    var usize i=layout.first;
+    while(i<layout.end){
+        if(same(src,key,s.fields[i].name)){return load_field(p,x,s.fields[i],key.start);}
+        i+=1;
+    }
+    return .err(errors::make(3,key.start));
+}
+fn Result<usize,errors::Error> record(ref mut Program p,ref Parser s,usize id,usize offset,usize at){
+    let i64 width=cells::pack(s.layouts[id].width,at)?;
+    return add(p,54,8,offset,id,at,width);
+}
+// Contextual operations preserve existing functions named read or size.
+fn bool follows(ref u8[] src,ref Parser s,u8 kind){
+    var lex::State token=s.token;
+    token.tokens=0;
+    return switch(lex::next_raw(src,ref mut token)){case .ok(_):{token.kind==kind}case .err(_):{false}};
+}
 fn Result<usize,errors::Error> atom(ref u8[] src,ref mut Parser s,ref mut Program p,u8 hint,usize depth){
     let usize at=s.token.begin;
     let u8 k=s.token.kind;
@@ -314,6 +440,24 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut Parser s,ref mut Progra
         let u8 op=if(wrap){50}else if(sat){51}else if(least){52}else{53};
         return add(p,op,t,x,y,at,0);
     }
+    if(word(src,s,b"size") && follows(src,s,91) &&
+       lookup(src,s,Name{.start=at,.end=s.token.end})==512){
+        discard take(src,s,2)?;
+        let usize id=layout_arg(src,s)?;
+        let i64 width=cells::pack(s.layouts[id].width,at)?;
+        return add(p,1,12,0,0,at,width);
+    }
+    if(word(src,s,b"read") && follows(src,s,46) &&
+       lookup(src,s,Name{.start=at,.end=s.token.end})==512){
+        discard take(src,s,2)?;
+        discard take(src,s,46)?;
+        let Field field=wire(src,s,blank(),0)?;
+        discard byte_input(src,s,p)?;
+        discard take(src,s,44)?;
+        let usize pos=index_expr(src,s,p,depth+1)?;
+        discard take(src,s,41)?;
+        return load_field(p,pos,field,at);
+    }
     let bool narrow=word(src,s,b"narrow");
     if(narrow || type_id(src,s)!=0){
         if(narrow){discard take(src,s,2)?;discard take(src,s,91)?;}
@@ -361,6 +505,7 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut Parser s,ref mut Progra
     let usize id=lookup(src,s,n);
     if(id==512 || !s.locals[id].live){return .err(errors::make(3,at));}
     let usize x=s.locals[id].reg;
+    if(p.code[x].tag==8){return member(src,s,p,x);}
     let bool sequence=view(p.code[x].tag);
     if(p.code[x].tag!=7 && !sequence){return .ok(x);}
     if(s.token.kind==46){
@@ -450,6 +595,18 @@ fn Result<usize,errors::Error> local(ref u8[] src,ref mut Parser s,ref mut Progr
             if(s.token.begin!=colon+1){return .err(errors::make(2,colon));}
         }else{t=declared(src,s,p)?;}
         discard take(src,s,61)?;
+        if(word(src,s,b"read") && follows(src,s,91) &&
+           lookup(src,s,Name{.start=s.token.begin,.end=s.token.end})==512){
+            if(writable || t!=0){return .err(errors::make(3,n.start));}
+            let usize at=take(src,s,2)?;
+            let usize layout=layout_arg(src,s)?;
+            discard byte_input(src,s,p)?;
+            discard take(src,s,44)?;
+            let usize pos=index_expr(src,s,p,0)?;
+            discard take(src,s,41)?;
+            let usize reg=record(p,s,layout,pos,at)?;
+            return bind(src,s,n,reg,false);
+        }
         let usize value=expression(src,s,p,t,1,0)?;
         if(t!=0 && t!=p.code[value].tag){return .err(errors::make(3,n.start));}
         let u8 actual=p.code[value].tag;
@@ -476,6 +633,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
     var usize cursor=0;
     var usize head=0;
     var usize branch=0;
+    var i64 stride=1;
     if(bounded){
         cursor=add(p,1,12,0,0,at,0)?;
         head=p.count;
@@ -497,7 +655,30 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
             bytes=id<512 && s.locals[id].live && p.code[s.locals[id].reg].tag==7;
         }
         var usize stop=0;
-        if(bytes){
+        var usize layout=64;
+        if(word(src,s,b"records") && follows(src,s,91) &&
+           lookup(src,s,Name{.start=s.token.begin,.end=s.token.end})==512){
+            discard take(src,s,2)?;
+            layout=layout_arg(src,s)?;
+            stride=cells::pack(s.layouts[layout].width,at)?;
+            discard byte_input(src,s,p)?;
+            if(s.token.kind==91){
+                discard take(src,s,91)?;
+                let usize lo=index_expr(src,s,p,0)?;
+                cursor=add(p,17,12,lo,0,at,0)?;
+                let usize dot=take(src,s,46)?;
+                if(s.token.begin!=dot+1){return .err(errors::make(2,dot));}
+                discard take(src,s,46)?;
+                let usize hi=index_expr(src,s,p,0)?;
+                stop=add(p,17,12,hi,0,at,0)?;
+                discard take(src,s,93)?;
+            }else{
+                cursor=add(p,1,12,0,0,at,0)?;
+                stop=add(p,30,12,0,0,at,0)?;
+            }
+            discard take(src,s,41)?;
+            discard add(p,56,0,cursor,stop,at,stride)?;
+        }else if(bytes){
             discard take(src,s,2)?;
             cursor=add(p,1,12,0,0,at,0)?;
             stop=add(p,30,12,0,0,at,0)?;
@@ -516,12 +697,13 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut Parser s,ref mut P
         let usize condition=add(p,13,2,cursor,stop,at,0)?;
         branch=add(p,20,0,condition,0,at,0)?;
         var usize item=cursor;
+        if(layout!=64){item=record(p,s,layout,cursor,at)?;}
         if(bytes){item=add(p,31,10,cursor,0,at,0)?;}
         discard bind(src,s,n,item,false)?;
     }
     discard block(src,s,p,depth+1)?;
-    let usize one=add(p,1,12,0,0,at,1)?;
-    let usize increment=add(p,2,12,cursor,one,at,0)?;
+    let usize step=add(p,1,12,0,0,at,stride)?;
+    let usize increment=add(p,2,12,cursor,step,at,0)?;
     discard store(p,cursor,increment,at)?;
     discard add(p,19,0,head,0,at,0)?;
     let usize after=p.count;p.code[branch].b=after;
@@ -667,7 +849,20 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
                 if(ins.tag<16){return .err(bad);}
             }else{
                 if(a>=pc || (a<fun.start && op!=18)){return .err(bad);}
-                if(op==20 || op==21){
+                if(op>=54 && op<=57){
+                    if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}
+                    let Inst origin=p.code[a];
+                    if(op==54 || op==56){
+                        if(origin.tag!=12 || ins.value<1 || ins.value>4096){return .err(bad);}
+                        if(op==54 && (ins.tag!=8 || b>=64)){return .err(bad);}
+                        if(op==56 && (ins.tag!=0 || b<start || b>=pc || p.code[b].tag!=12)){return .err(bad);}
+                    }else{
+                        if(!fits(0,ins.tag) || ins.tag==2 || ins.tag==12 || b>4096){return .err(bad);}
+                        if(origin.op==54){
+                            if(cells::pack(b+bits(ins.tag)/8,ins.offset)?>origin.value){return .err(bad);}
+                        }else if(origin.tag!=12 || b!=0){return .err(bad);}
+                    }
+                }else if(op==20 || op==21){
                     if(p.code[a].tag!=2 || b<start || b>=end){return .err(bad);}
                 }else if(op==18 || (op>=2 && op<=6) || (op>=11 && op<=16) ||
                          op==43 || op==44 || (op>=50 && op<=53)){
@@ -687,8 +882,11 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
 fn Result<usize,errors::Error> parse(ref u8[] src,ref mut Program p){
     let ref str valid=switch(text::validate_utf8(src)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
     let Local unused=Local{.name=blank(),.reg=0,.writable=false,.live=false};
-    var Parser s=Parser{.token=lex::empty(),.newline=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
+    let Layout empty_layout=Layout{.name=blank(),.first=0,.end=0,.width=0};
+    let Field empty_field=Field{.name=blank(),.offset=0,.tag=0,.big=false};
+    var Parser s=Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
     discard take(src,ref mut s,0)?;
+    while(word(src,ref s,b"layout")){discard layout_decl(src,ref mut s)?;}
     while(s.token.kind!=0){
         let usize f=p.functions;
         if(f>=128 || p.entry!=128){return .err(errors::make(4,s.token.begin));}
@@ -824,7 +1022,7 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until){
         let u8 op=ins.op;
         if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return event(0,used,ins.offset,30,0);}
         ticks+=1;
-        let usize price=if(op==9){8}else if(op==5 || op==6){4}else if(op==31){2}else{1};
+        let usize price=if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
         if(fuel-used<price){return event(0,used,ins.offset,8,0);}
         used+=price;
         let usize a=ins.a;
@@ -864,6 +1062,35 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until){
             let usize index=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
             if(index>=length){return event(0,used,ins.offset,14,0);}
             r[pc]=input[index] as i64;
+        }else if(op>=54 && op<=57){
+            let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
+            if(pos>length){return event(0,used,ins.offset,14,0);}
+            if(op==54 || op==56){
+                let usize width=switch(cells::unpack(ins.value,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+                if(op==54){
+                    if(width>length-pos){return event(0,used,ins.offset,14,0);}
+                    let i64 origin=r[a];r[pc]=origin;
+                }else{
+                    let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
+                    if(hi<pos || hi>length || (hi-pos)%width!=0){return event(0,used,ins.offset,14,0);}
+                }
+            }else{
+                let usize width=bits(ins.tag)/8;
+                if(b>length-pos || width>length-pos-b){return event(0,used,ins.offset,14,0);}
+                let usize start=pos+b;
+                var usize raw=0;
+                var usize j=0;
+                while(j<width){
+                    let usize offset=if(op==55){j}else{width-1-j};
+                    raw=(raw<<8)|(input[start+offset] as usize);
+                    j+=1;
+                }
+                if(!unsigned_type(ins.tag) && width<8 && (raw>>(width*8-1))!=0){
+                    let usize full=18446744073709551615;
+                    raw|=full-(full>>(64-width*8));
+                }
+                r[pc]=switch(cells::pack(raw,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+            }
         }else if(op==32){
             if(r[a]>=ins.value){return event(0,used,ins.offset,41,0);}
         }else if(op==33){return event(0,used,a,40,b-a);}

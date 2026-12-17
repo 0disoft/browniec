@@ -1,4 +1,4 @@
-# Brownie C 3.0.0 rule SDK
+# Brownie C 3.1.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -71,7 +71,7 @@ end the last statement. All paths must return or fail.
 
 - Signed and unsigned integers have 8, 16, 32 and 64-bit widths. index is
   unsigned 64-bit. Arithmetic is checked. Use wrap.add or sat.add to change
-  addition overflow semantics. An untyped decimal literal defaults to i32
+  addition overflow semantics. An untyped integer literal defaults to i32
   when there is no integer context. Use explicit widening and narrow[T].
 - Helpers can use maybe[T] and result[T,E] with scalar payloads. Match arms
   occur in some/none or ok/err order. try propagates the failure variant
@@ -79,10 +79,10 @@ end the last statement. All paths must return or fail.
 - Local arrays require explicit elements. Helper slice[T] and edit[T]
   arguments borrow arrays for one call. Mutable access requires edit at
   the call site. A mutable borrow excludes other view arguments on the
-  same binding, even disjoint subranges. Subrange bounds are decimal
+  same binding, even disjoint subranges. Subrange bounds are integer
   constants. Views cannot be returned. Bytes are read-only.
 - Use for over an input byte sequence or a half-open index range.
-  A while loop requires a decimal limit. A true condition past the limit
+  A while loop requires an integer limit. A true condition past the limit
   traps with error 41. Invalid indexing traps with error 14.
 - The compiler accepts at most 65536 source bytes, 128 functions, eight
   arguments per function, 512 local bindings per function, 1024 elements
@@ -92,10 +92,57 @@ end the last statement. All paths must return or fail.
 
 Fuel 4 charges one admission unit plus one per scalar field or started
 32-byte input span. Calls cost eight units, division and remainder four,
-byte indexing two, and other executed instructions one. An insufficient
+byte indexing and each binary scalar load two, and other executed instructions one. An insufficient
 budget traps before the next debit. The maximum is 16000000 units.
 The VM checks the deadline and image revocation every 16 instructions.
 The deadline limit is 60000 ms. A bytes argument is limited to 1 MiB.
+
+## Packed binary input in 3.1
+
+Declare up to 64 nonempty layouts before helpers and the rule. Across the
+unit at most 512 fields are allowed. Fields follow declaration order without
+padding. Use i8 or u8 for a single byte. Wider fields require le or be
+after the integer type. Signed fields use two's complement. Hex literals
+start with 0x and contain one to sixteen digits. Both decimal and hex
+literals use the same type inference.
+
+```text
+layout Item {
+    quantity: u8
+    price: u16le
+}
+
+rule subtotal(data: bytes): i64 {
+    var total: i64 = 0
+    for item in records[Item](data) {
+        total += i64(item.quantity) * i64(item.price)
+    }
+    return total
+}
+```
+
+Here size[Item] is a compile-time index equal to three. Use index offsets
+for read.u16le(data, 1) and for an immutable binding such as
+`first := read[Item](data, 0)`. The latter checks the entire layout
+immediately, even if no fields are used. Access fields with first.price.
+Records are local views. They cannot be passed, returned or mutated.
+Use distinct names for the read, records and size operations and local
+bindings. An existing local takes precedence over an operation.
+
+records[Item](data[lo..hi]) evaluates the half-open bounds once. Reversed
+bounds, out-of-range reads and partial records trap with error 14. The
+entire range is validated before entering the body, even when the first
+iteration returns. Empty ranges execute zero iterations. The VM keeps
+offsets into the original input and decodes only accessed fields. The
+span check and each record binding cost one Fuel unit each in addition
+to the compiled loop instructions. No ABI or policy schema change is
+required. Issue new approvals for changed sources.
+
+The examples/ledger.brc rule checks a big-endian magic number, a version,
+an item count, a series of four-byte items and a checksum. The hex input
+`46 42 01 02 01 02 2c 01 02 03 0a 00 ca` returns 630.
+For rollback retain the 3.0 SDK with its original rules and approvals.
+The 3.0 compiler cannot compile the new syntax.
 
 ## Embedding and file contracts
 
