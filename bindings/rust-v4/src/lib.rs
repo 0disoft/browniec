@@ -28,6 +28,14 @@ impl Signature {
         max_bytes: 8,
         format: 1,
     };
+    pub fn record(width: u32, wide_result: bool) -> Self {
+        Self {
+            input: 4,
+            output: if wide_result { 2 } else { 1 },
+            max_bytes: width,
+            format: 1,
+        }
+    }
     pub fn bytes(max_bytes: u32) -> Self {
         Self {
             input: 3,
@@ -130,6 +138,14 @@ struct Api {
         usize,
         *mut Event,
     ) -> u32,
+    layout: unsafe extern "C" fn(Raw, *mut Field) -> u32,
+}
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct Field {
+    kind: u8,
+    length: u8,
+    name: [u8; 32],
 }
 #[repr(C)]
 #[derive(Default, Debug)]
@@ -162,6 +178,11 @@ fn api() -> &'static Api {
     API.get_or_init(|| unsafe {
         let mut a = MaybeUninit::uninit();
         assert_eq!(bc_get_api_v4(4, size_of::<Api>(), a.as_mut_ptr()), 0);
+        // A 2.0 library writes only the prefix. Never read the tail in that case.
+        assert_eq!(
+            ptr::addr_of!((*a.as_ptr()).size).read() as usize,
+            size_of::<Api>()
+        );
         let a = a.assume_init();
         assert_eq!((a.revision, a.size as usize), (4, size_of::<Api>()));
         a
@@ -201,6 +222,22 @@ impl Program {
         }
         check(s)?;
         Ok(Self(Handle(h)))
+    }
+    /// Ordered (name, signed width in bytes) pairs.
+    pub fn layout(&self) -> Result<Vec<(String, usize)>, Error> {
+        let mut fields = [Field::default(); 8];
+        unsafe {
+            check((api().layout)(self.0 .0, fields.as_mut_ptr()))?;
+        }
+        fields
+            .iter()
+            .take_while(|f| f.kind != 0)
+            .map(|f| {
+                let name = std::str::from_utf8(&f.name[..f.length as usize])
+                    .map_err(|_| Error::Host(1))?;
+                Ok((name.to_owned(), if f.kind == 1 { 4 } else { 8 }))
+            })
+            .collect()
     }
     pub fn describe(&self) -> Result<Descriptor, Error> {
         let mut d = MaybeUninit::uninit();
@@ -308,18 +345,39 @@ fn finish(e: Event, data: [u8; 8]) -> Result<(i64, Event), Error> {
     };
     Ok((value, e))
 }
+fn record_view(row: &[u8]) -> Value {
+    Value {
+        kind: 4,
+        reserved: 0,
+        data: row.as_ptr().cast(),
+        size: row.len(),
+    }
+}
 impl Plan {
+    pub fn execute_record(&self, l: &Limits, row: &[u8]) -> Result<(i64, Event), Error> {
+        self.execute_view(l, record_view(row))
+    }
+    pub fn submit_record(&self, l: &Limits, row: &[u8]) -> Result<Invocation, Error> {
+        self.submit_view(l, record_view(row))
+    }
+    pub fn batch_records(
+        &self,
+        l: &Limits,
+        rows: &[&[u8]],
+    ) -> Result<Vec<(Option<i64>, Event)>, Error> {
+        if rows.is_empty() || rows.len() > 64 {
+            return Err(Error::Host(1));
+        }
+        self.batch_views(l, &rows.iter().map(|r| record_view(r)).collect::<Vec<_>>())
+    }
     pub fn execute(&self, l: &Limits, v: Input<'_>) -> Result<(i64, Event), Error> {
+        self.execute_view(l, v.view())
+    }
+    fn execute_view(&self, l: &Limits, v: Value) -> Result<(i64, Event), Error> {
         let mut e = Event::default();
         let mut data = [0; 8];
         unsafe {
-            check((api().execute)(
-                self.0 .0,
-                l,
-                v.view(),
-                output(&mut data),
-                &mut e,
-            ))?;
+            check((api().execute)(self.0 .0, l, v, output(&mut data), &mut e))?;
         }
         finish(e, data)
     }
@@ -332,16 +390,23 @@ impl Plan {
             return Err(Error::Host(1));
         }
         let inputs: Vec<_> = rows.iter().map(Input::view).collect();
-        let mut data = vec![[0; 8]; rows.len()];
+        self.batch_views(l, &inputs)
+    }
+    fn batch_views(
+        &self,
+        l: &Limits,
+        inputs: &[Value],
+    ) -> Result<Vec<(Option<i64>, Event)>, Error> {
+        let mut data = vec![[0; 8]; inputs.len()];
         let outputs: Vec<_> = data.iter_mut().map(|b| output(b)).collect();
-        let mut events = vec![Event::default(); rows.len()];
+        let mut events = vec![Event::default(); inputs.len()];
         unsafe {
             check((api().batch)(
                 self.0 .0,
                 l,
                 inputs.as_ptr(),
                 outputs.as_ptr(),
-                rows.len(),
+                inputs.len(),
                 events.as_mut_ptr(),
             ))?;
         }
@@ -352,9 +417,12 @@ impl Plan {
             .collect())
     }
     pub fn submit(&self, l: &Limits, v: Input<'_>) -> Result<Invocation, Error> {
+        self.submit_view(l, v.view())
+    }
+    fn submit_view(&self, l: &Limits, v: Value) -> Result<Invocation, Error> {
         let mut h = ptr::null_mut();
         unsafe {
-            check((api().submit)(self.0 .0, l, v.view(), &mut h))?;
+            check((api().submit)(self.0 .0, l, v, &mut h))?;
         }
         Ok(Invocation(Handle(h)))
     }
@@ -377,6 +445,36 @@ impl Invocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn records() {
+        let p = Program::compile(
+            Signature::record(12, true),
+            b"module main;fn i64 evaluate(i32 flag,i64 price){if(flag<0){return price;}return 0;}",
+        )
+        .unwrap();
+        assert_eq!(
+            p.layout().unwrap(),
+            vec![("flag".into(), 4), ("price".into(), 8)]
+        );
+        let d = p.describe().unwrap();
+        let a = Approval {
+            digest: d.digest,
+            generation: 1,
+            fuel: 100,
+            deadline_ms: 1000,
+            workspace_bytes: d.workspace_bytes,
+            input_bytes: 12,
+            flags: 2,
+        };
+        let plan = Domain::new().unwrap().approve(&p, &a).unwrap();
+        let l = Limits::new(100, 1000, 12);
+        let mut row = (-1i32).to_le_bytes().to_vec();
+        row.extend(i64::MIN.to_le_bytes());
+        let q = plan.submit_record(&l, &row).unwrap();
+        row.fill(0);
+        assert_eq!(q.resume(16).unwrap().unwrap().0, i64::MIN);
+        assert_eq!(plan.batch_records(&l, &[&row]).unwrap()[0].0, Some(0));
+    }
     #[test]
     fn roundtrip() {
         let p = Program::compile(

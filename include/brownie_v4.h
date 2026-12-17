@@ -19,10 +19,10 @@ enum bc4_status {
     BC4_OK, BC4_ARGUMENT, BC4_LIMIT, BC4_COMPILE, BC4_DENIED, BC4_REVOKED,
     BC4_BUSY, BC4_STALE, BC4_YIELD, BC4_NEED_OUTPUT, BC4_CANCELLED, BC4_DEADLINE
 };
-enum bc4_type { BC4_I32=1, BC4_I64, BC4_BYTES };
+enum bc4_type { BC4_I32=1, BC4_I64, BC4_BYTES, BC4_RECORD };
 enum bc4_format { BC4_SOURCE=1, BC4_PROJECT };
 enum bc4_feature { BC4_SCALAR=1, BC4_BYTE_INPUT=2, BC4_PROJECT_INPUT=4,
-                   BC4_BLOCK_RESUME=8, BC4_VARIABLE_TRACE=16, BC4_ORDERED_BATCH=32 };
+                   BC4_BLOCK_RESUME=8, BC4_VARIABLE_TRACE=16, BC4_ORDERED_BATCH=32, BC4_RECORD_INPUT=64 };
 enum bc4_proof { BC4_UNKNOWN, BC4_PROVEN, BC4_EXCEEDS };
 enum bc4_state { BC4_CREATED, BC4_RUNNING, BC4_PAUSED, BC4_WAIT_OUTPUT,
                  BC4_COMPLETED, BC4_FAILED, BC4_ABORTED };
@@ -91,6 +91,15 @@ typedef struct {
     uint32_t (*batch)(bc4_handle,const bc4_limits *,const bc4_value *,
                       const bc4_buffer *,size_t count,bc4_result *);
 } bc4_api;
+/* 2.1 extension. Pass sizeof(bc4_api_21) and &table.base. Check
+   base.size before reading layout. A BC4_RECORD signature specifies
+   exact packed width. Fields follow evaluate parameter order without
+   padding. Names are length-delimited and have no trailing NUL. */
+typedef struct { uint8_t type, length; char name[32]; } bc4_field;
+typedef struct {
+    bc4_api base;
+    uint32_t (*layout)(bc4_handle program, bc4_field fields[8]);
+} bc4_api_21;
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out);
 #ifdef __cplusplus
 }

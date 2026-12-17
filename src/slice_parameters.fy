@@ -19,11 +19,20 @@ pub fn Result<usize, errors::Error> metadata(ref ir::Program p) {return metadata
 // check excludes ordinary array-backed borrowing at the external entry.
 pub fn Result<usize,errors::Error> metadata_input(ref ir::Program p){return metadata_until(p,true,0);}
 pub fn Result<usize,errors::Error> metadata_until(ref ir::Program p,bool input,usize deadline) {
+    return metadata_arity(p,if(input){1}else{0},deadline);
+}
+pub fn Result<usize,errors::Error> metadata_arity(ref ir::Program p,usize arity,usize deadline) {
     if (p.function_count == 0 || p.function_count > 16 || p.entry >= p.function_count ||
         p.registers > 128 || p.arrays.count > 16) { return .err(errors::make(5, 0)); }
-    if(input){
-        if(p.arities[p.entry]!=1 || p.register_starts[p.entry]>=128 || p.slice_parameters[p.register_starts[p.entry]]!=0){return .err(errors::make(5,0));}
-    }else if(p.arities[p.entry]!=0){return .err(errors::make(5,0));}
+    if(arity>8 || p.arities[p.entry]!=arity){return .err(errors::make(5,0));}
+    var usize parameter=0;
+    while(parameter<arity){
+        let usize first=p.register_starts[p.entry];
+        if(first>=128 || first+parameter>=128 || p.slice_parameters[first+parameter]!=0){
+            return .err(errors::make(5,0));
+        }
+        parameter+=1;
+    }
     var usize end = 0;
     var usize f = 0;
     while (f < p.function_count) {

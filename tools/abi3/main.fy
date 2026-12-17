@@ -176,10 +176,10 @@ fn void prepare_leaf(ref ir::Program p,ref usize[] costs,ref mut Decoded[] code)
     }
 }
 
-struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; Trace trace; Decoded[256] decoded; }
+struct Program { ir::Program body; usize[256] costs; u8[64] digest; Bound bound; bool fast; Trace trace; Decoded[256] decoded; u8[273] fields; }
 struct Event { i64 value; usize used; usize offset; u8 error; }
 
-fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false,.trace=empty_trace(),.decoded=[blank();256]};}
+fn Program empty(){return Program{.body=ir::empty(),.costs=[0;256],.digest=[0;64],.bound=Bound{.fuel=0,.depth=0},.fast=false,.trace=empty_trace(),.decoded=[blank();256],.fields=[0;273]};}
 
 // Only verified pure scalar instructions can enter this schedule. Branch
 // targets, both sides of a conditional, calls and returns end a block.
@@ -261,9 +261,16 @@ fn Result<usize,errors::Error> lower_project(ref mut ir::Program p,ref u8[] data
 
 fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 kind,usize deadline){
     let bool project=kind>=16;
-    let u8 tag=if(project){kind-16}else{kind};
+    let bool record_input=kind==10 || kind==11;
+    let u8 tag=if(record_input){if(kind==10){1}else{9}}else if(project){kind-16}else{kind};
     if(source.len==0 || source.len>if(project){6400}else{4096} || (tag!=1 && tag!=9)){return .err(errors::absent(10,0));}
-    if(project){
+    if(record_input){
+        var usize fuel=budget::unlimited();
+        var u8[273] fields=[0;273];
+        discard compiler::lower_integer_entry(source,ref mut program.body,tag,ref mut fields,deadline,ref mut fuel)?;
+        discard verifier::inspect_record_entry(ref program.body,tag,deadline,ref mut fuel)?;
+        program.fields=fields;
+    }else if(project){
         discard lower_project(ref mut program.body,source,tag,deadline)?;
     }else{
         var usize fuel=budget::unlimited();
@@ -275,7 +282,7 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     var Trace trace=empty_trace();
     let Bound bound=proof(ref program.body,ref costs,ref mut trace);
     program.trace=trace;
-    program.fast=bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
+    program.fast=!record_input && bound.fuel!=0 && bound.depth==1 && program.body.call_count==0;
     if(program.fast){
         var Decoded[256] decoded=[blank();256];
         prepare_leaf(ref program.body,ref costs,ref mut decoded);
@@ -283,7 +290,9 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
     }
     program.bound=bound;
     program.costs=costs;
-    let ref u8[] prefix=if(kind==17){
+    let ref u8[] prefix=if(record_input){
+        b"brownie.record/1|packed-le|main::evaluate|pure|fuel/3|"
+    }else if(kind==17){
         b"brownie.deployment/1|project/1|i32|pure|fuel/2|"
     }else if(kind==25){
         b"brownie.deployment/1|project/1|i64|pure|fuel/2|"

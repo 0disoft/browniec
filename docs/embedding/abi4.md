@@ -1,4 +1,4 @@
-# Brownie C SDK 2.0.0 on Linux AMD64
+# Brownie C SDK 2.1.0 on Linux AMD64
 
 This development SDK targets trusted hosts evaluating pure integer and read-only
 byte rules. Install it under its own prefix. The root CLI stays at 0.73 and
@@ -28,6 +28,54 @@ the status, returned size and feature bits. See the [C API](../../include/browni
 [host example and assertions](../../tests/embed/abi4.c) and
 [Rust crate](../../bindings/rust-v4/src/lib.rs). The build shares private
 Fairy compiler and VM code with ABI 3. The loader needs no ABI 3 library.
+
+## Named record inputs in 2.1
+
+Use one source file with a private main::evaluate function. Declare one to
+eight named i32 or i64 arguments and return one signed i32 or i64. The
+compiler records each parameter name (up to 32 bytes), type and position.
+The verifier checks the entry registers before any host values are loaded.
+Record rules use the scalar block interpreter, proof and Fuel 3 schedule.
+A record is one invocation. Nested fields, record outputs, optional fields
+and multi-module record entry points are outside this profile.
+
+The [checkout example](../../examples/record-checkout.brc) applies a coupon
+to member purchases of at least 30000. Its [project](../../examples/record-checkout.json)
+lists the ordered signature as `["subtotal:i64","member:i32","coupon:i64"]`.
+Run these commands after the build above in a fresh working directory with
+the absolute SDK path in `sdk`.
+
+```sh
+cli="$sdk/bin/browniec-sdk"
+project="$sdk/examples/record-checkout.json"
+"$cli" inspect "$project" >deployment.json
+"$cli" analyze "$project"
+printf '%s\n' '{"member":1,"coupon":3000,"subtotal":30000}' >row.json
+# Issue policy.json and run.json as described below, with input_bytes 20.
+"$cli" run "$project" --deployment deployment.json --policy policy.json --run run.json --input row.json
+```
+
+The expected value is 27000. JSON key order is immaterial. Supply exactly
+one signed integer per field. The CLI rejects booleans, duplicates,
+unknown keys, missing keys, overflow and mismatched declarations. A
+source change requires a new approval. The record artifact hashes the
+ASCII prefix `brownie.record/1|packed-le|main::evaluate|pure|fuel/3|`
+followed by the lowercase source SHA-256 hex before applying the ABI 4
+program digest domain. A route also compares field names, order and types.
+
+C hosts request `bc4_api_21` with `bc_get_api_v4(4, sizeof table, &table.base)`.
+Check status, returned size and BC4_RECORD_INPUT before calling layout.
+The 2.0 base table retains its size. Compile with BC4_RECORD, the result
+type, exact packed byte width and BC4_SOURCE. Check the layout against
+the host schema before binding inputs. The first zero type ends the field
+list if fewer than eight slots are in use. Pack signed little-endian
+fields consecutively without native struct padding. The example uses
+offsets 0, 8 and 12. The C host owns the meaning of these bytes.
+Submit snapshots them into registers before returning. Execute and batch
+accept the same layout. Rust exposes Signature::record, Program::layout
+and Plan methods execute_record, submit_record and batch_records.
+Use the matching 2.1 library for the new binding. Retain the 2.0 SDK and
+its original approved rules for rollback.
 
 ## Migrate and roll back
 
@@ -82,7 +130,7 @@ Never reuse policy files, handle values or fuel measurements across ABIs.
 ## Execution and limits
 
 - Accept i32 to i32 and i64 to i64, including framed scalar projects
-  (same member encoding as bc3_api.compile_project), and one read-only
+  (same member encoding as bc3_api.compile_project), named record inputs, and one read-only
   byte slice up to 1 MiB to i32. Single-source entry is main::evaluate.
   Supply signed little-endian integer buffers and zero reserved fields.
 - Compile once, describe the signature and workspace, then analyze with

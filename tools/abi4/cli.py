@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from abi3 import host
 
 U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
-TYPES = {'i32': 1, 'i64': 2, 'bytes': 3}
+TYPES = {'i32': 1, 'i64': 2, 'bytes': 3, 'record': 4}
 MAX = 2**64-1
 require = host.require
 
@@ -54,6 +54,10 @@ class Proof(c.Structure):
                 ('entry', U), ('reason', U), ('unresolved', U)]
 
 
+class Field(c.Structure):
+    _fields_ = [('type', c.c_uint8), ('length', c.c_uint8), ('name', c.c_char*32)]
+
+
 class API(c.Structure):
     _fields_ = [('revision', U), ('size', U), ('features', H), ('domain', F(U, P(V))),
                 ('compile', F(U, P(Signature), V, H, P(V), P(Result))),
@@ -62,7 +66,8 @@ class API(c.Structure):
                 ('approve', F(U, V, V, P(Approval), P(V))),
                 ('revoke', V), ('route', V), ('replace', V),
                 ('execute', F(U, V, P(Limits), Value, Buffer, P(Result))),
-                ('submit', V), ('resume', V), ('cancel', V), ('release', F(U, V)), ('batch', V)]
+                ('submit', V), ('resume', V), ('cancel', V), ('release', F(U, V)), ('batch', V),
+                ('layout', F(U, V, P(Field)))]
 
 
 def checked(status):
@@ -87,6 +92,50 @@ def migrate(old):
                 signature=dict(input=inp, output=dict(type='i32' if binary else kind)))
 
 
+def record_snapshot(project, fd):
+    sig = project['signature']
+    host.fields(sig, 'input', 'output', 'fields')
+    host.fields(sig['output'], 'type')
+    output = sig['output']['type']
+    host.string(output, 'i32|i64')
+    fields = sig['fields']
+    require(type(fields) is list and 1 <= len(fields) <= 8, 'expected 1..8 record fields')
+    names = set()
+    width = 0
+    for item in fields:
+        host.string(item, '[A-Za-z_][A-Za-z0-9_]{0,31}:i(32|64)')
+        name, kind = item.split(':')
+        require(name not in names, 'duplicate record field')
+        names.add(name)
+        width += 4 if kind == 'i32' else 8
+    rows = project['sources']
+    require(type(rows) is list and len(rows) == 1, 'record requires one source')
+    host.fields(rows[0], 'module', 'path')
+    source = rows[0]['path']
+    expected = migrate(host.project_data(project['name'], source, 32))
+    expected['signature'] = sig
+    require(project == expected, 'record entry mismatch')
+    data = host.read(source, 4096, fd)
+    sha = hashlib.sha256(data).hexdigest()
+    prefix = 'brownie.record/1|packed-le|main::evaluate|pure|fuel/3|'
+    artifact = hashlib.sha256((prefix + sha).encode()).hexdigest()
+    digest = hashlib.sha256(('brownie.deployment/3|typed/1|pure|fuel/3|' + artifact).encode()).hexdigest()
+    dep = dict(schema='brownie.deployment/3', project=project, source_digest=sha,
+               program_digest=digest, cost_model='brownie.fuel/3', verifier='typed/1')
+    return dep, data, Signature(4, TYPES[output], width, 1)
+
+
+def record_row(fields, path):
+    row = load(path)
+    host.fields(row, *(item.split(':')[0] for item in fields))
+    data = bytearray()
+    for item in fields:
+        name, kind = item.split(':')
+        require(type(row[name]) is int, 'expected signed integer')
+        data.extend(row[name].to_bytes(4 if kind == 'i32' else 8, 'little', signed=True))
+    return bytes(data)
+
+
 def snapshot(path):
     fd = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
     try:
@@ -94,6 +143,9 @@ def snapshot(path):
         host.fields(project, 'schema', 'name', 'requires', 'entry', 'sources', 'signature', 'format')
         require(project['schema'] == 'brownie.project/3' and project['requires'] == [], 'pure project/3 required')
         sig = project['signature']
+        require(type(sig) is dict, 'invalid signature')
+        if sig.get('input') == dict(type='record'):
+            return record_snapshot(project, fd)
         host.fields(sig, 'input', 'output')
         require(type(sig['input']) is dict, 'invalid input')
         kind = sig['input'].get('type')
@@ -169,6 +221,11 @@ def invoke(args):
         require(not status, f'compile status {status}, error {result.error} at {result.offset}')
         checked(api.describe(prog, c.byref(desc)))
         require(desc.digest.decode() == dep['program_digest'] and desc.cost_revision == 3, 'identity mismatch')
+        if sig.input == 4:
+            fields = (Field*8)()
+            checked(api.layout(prog, fields))
+            actual = [f.name.decode() + (':i32' if f.type == 1 else ':i64') for f in fields if f.type]
+            require(actual == dep['project']['signature']['fields'], 'record layout mismatch')
         if args.command == 'inspect':
             return dep
         if args.command == 'analyze':
@@ -181,7 +238,9 @@ def invoke(args):
         approval, limits = authorize(dep, sig, load(args.policy), load(args.run))
         checked(api.domain(c.byref(domain)))
         checked(api.approve(domain, prog, c.byref(approval), c.byref(plan)))
-        if sig.input == 3:
+        if sig.input == 4:
+            row = record_row(dep['project']['signature']['fields'], args.input)
+        elif sig.input == 3:
             row = host.read(args.input, limits.size, allow_empty=True)
         else:
             row = int(args.input).to_bytes(sig.max_bytes, 'little', signed=True)

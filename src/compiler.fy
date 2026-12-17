@@ -4948,10 +4948,34 @@ pub fn Result<usize,errors::Error> lower_eval_i32(ref u8[] source,ref mut ir::Pr
 }
 
 pub fn Result<usize,errors::Error> lower_eval_scalar(ref u8[] source,ref mut ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
-    if(tag==9){discard scalar_profile::admit_eval_i64(source)?;}
+    var u8[1] unused=[0;1];
+    return lower_integer_entry(source,p,tag,ref mut unused,deadline,fuel);
+}
+
+// Record layout has eight slots (type, name length, 32 name bytes).
+// The last byte is private transport metadata for the verified entry frame.
+pub fn Result<usize,errors::Error> lower_integer_entry(ref u8[] source,ref mut ir::Program p,u8 tag,
+    ref mut u8[] layout,usize deadline,ref mut usize fuel){
+    let bool fields=layout.len==273;
+    if(!fields && tag==9){discard scalar_profile::admit_eval_i64(source)?;}
     if(source.len>4096){return .err(errors::make(4,4096));}
     let ref str valid=switch(text::validate_utf8(source)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
-    var functions::Table signatures=signature_scan::scan_eval_scalar(source,tag,deadline,fuel)?;
+    var functions::Table signatures=signature_scan::scan_integer_entry(source,tag,fields,deadline,fuel)?;
+    if(fields){
+        let usize f=signatures.entry;
+        var usize i=0;
+        while(i<signatures.arities[f]){
+            let usize slot=f*8+i;
+            let usize start=signatures.param_begins[slot];
+            let usize n=signatures.param_ends[slot]-start;
+            if(n==0 || n>32){return .err(errors::make(3,start));}
+            layout[i*34]=if(signatures.param_types[slot]==1){1}else{2};
+            layout[i*34+1]=ir::byte(n,start)?;
+            var usize j=0;
+            while(j<n){layout[i*34+2+j]=source[start+j];j+=1;}
+            i+=1;
+        }
+    }
     let literal_collection::Index literals=literal_collection::empty();
     var usize active=16;
     discard prepare_lowering(source,false,false,false,ref literals,ref mut signatures,p,0,deadline)?;
@@ -4963,6 +4987,7 @@ pub fn Result<usize,errors::Error> lower_eval_scalar(ref u8[] source,ref mut ir:
     }
     discard finish_lowering(p,ref signatures,false,ref mut active)?;
     if(p.arrays.count!=0 || p.records.count!=0){return .err(errors::make(3,signatures.begins[signatures.entry]));}
+    if(fields){layout[272]=ir::byte(p.register_starts[p.entry],0)?;}
     return .ok(p.count);
 }
 

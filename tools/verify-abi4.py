@@ -93,6 +93,37 @@ def exercise(sdk, work):
         save('policy.json', policy)
         save('d.json', dict(dep, program_digest='0'*64))
         invoke(*args, reject=True)
+    shutil.copy(sdk/'examples/record-checkout.brc', work)
+    project = json.loads((sdk/'examples/record-checkout.json').read_text())
+    validate('project', project)
+    save('p.json', project)
+    dep = invoke('inspect', 'p.json')
+    validate('deployment', dep)
+    save('d.json', dep)
+    proof = invoke('analyze', 'p.json')
+    assert proof['proof'] == 'proven'
+    limits = dict(fuel=proof['maximum_fuel'], deadline_ms=5000, input_bytes=20)
+    run = dict(schema='brownie.run/3', generation=1,
+               deployment_digest=proof['deployment_digest'], limits=limits)
+    policy = dict(run, schema='brownie.policy/3', capabilities=[], require_proof=True,
+                  limits=dict(limits, workspace_bytes=proof['workspace_bytes']))
+    save('run.json', run)
+    save('policy.json', policy)
+    record_args = ('run', 'p.json', '--deployment', 'd.json', '--policy', 'policy.json',
+                   '--run', 'run.json', '--input', 'row.json')
+    for subtotal, expected in [(29999, 29999), (30000, 27000), (2**63-1, 2**63-3001)]:
+        save('row.json', dict(coupon=3000, member=1, subtotal=subtotal))
+        assert invoke(*record_args)['value'] == expected
+    for bad in [dict(member=1), dict(member=True, subtotal=1, coupon=1),
+                dict(member=2**31, subtotal=1, coupon=1), dict(member=1, subtotal=1, coupon=1, extra=1)]:
+        save('row.json', bad)
+        invoke(*record_args, reject=True)
+    (work/'row.json').write_text('{"member":1,"member":0,"subtotal":30000,"coupon":20}')
+    invoke(*record_args, reject=True)
+    project['signature']['fields'].reverse()
+    save('p.json', project)
+    invoke('inspect', 'p.json', reject=True)
+    print('PASS named record checkout, exact proof, input bounds and mismatched layout')
     print('PASS migration, five schemas, identity, approval, runs and denials')
 
 

@@ -462,10 +462,21 @@ fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref stati
         id += 1;
     }
     let bool entry_input=entry_kind!=0 && entry_kind!=6;
-    if(p.return_types[p.entry]!=(if(buffer_output){0}else if(entry_kind==5){9}else{1})){return .err(errors::absent(5,0));}
+    if(p.return_types[p.entry]!=(if(buffer_output){0}else if(entry_kind==5 || entry_kind==9){9}else{1})){return .err(errors::absent(5,0));}
     if(entry_input){
         let usize first=p.register_starts[p.entry];
-        if(p.arities[p.entry]!=1 || first>=p.registers){return .err(errors::absent(5,0));}
+        if(entry_kind==8 || entry_kind==9){
+            let usize n=p.arities[p.entry];
+            if(n==0 || n>8 || first>=p.registers || n>p.registers-first || p.arrays.count!=0 || p.records.count!=0){
+                return .err(errors::absent(5,0));
+            }
+            var usize i=first;
+            while(i<first+n){
+                if((p.types[i]!=1 && p.types[i]!=9) || p.array_parameters[i]!=0 ||
+                    p.record_parameters[i]!=0 || p.slice_parameters[i]!=0){return .err(errors::absent(5,0));}
+                i+=1;
+            }
+        }else if(p.arities[p.entry]!=1 || first>=p.registers){return .err(errors::absent(5,0));}
         if(entry_kind==1 && static_sites.parameters[first]!=3){return .err(errors::absent(5,0));}
         if((entry_kind==4 || entry_kind==7) && (value_sites.parameters[first]<17 || value_sites.parameters[first]>32)){
             return .err(errors::absent(5,0));
@@ -493,7 +504,8 @@ fn Result<Validation,errors::Error> begin_validation(ref ir::Program p,ref stati
     if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
     discard budget::prepay(fuel,0)?;
     let usize copy_metadata=copying::metadata_until(p,deadline)?;
-    let usize borrowed_parameters = slice_parameters::metadata_until(p,entry_input,deadline)?;
+    let usize external_count=if(entry_kind==8 || entry_kind==9){p.arities[p.entry]}else if(entry_input){1}else{0};
+    let usize borrowed_parameters = slice_parameters::metadata_arity(p,external_count,deadline)?;
     let reborrows::Sites loans = reborrows::metadata_until(p,deadline)?;
     let usize parameters = array_parameters::metadata_until(p,deadline)?;
     let usize record_parameters = struct_parameters::metadata_until(p,deadline)?;
@@ -651,6 +663,13 @@ pub fn Result<usize,errors::Error> verify_eval_i32(ref ir::Program p){
 }
 pub fn Result<reborrows::Sites,errors::Error> inspect_eval_i32(ref ir::Program p,usize deadline,ref mut usize fuel){
     return inspect_eval_scalar(p,1,deadline,fuel);
+}
+pub fn Result<reborrows::Sites,errors::Error> inspect_record_entry(ref ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
+    let statics::Sites sites=statics::empty();
+    let value_ir::Sites values=value_ir::empty();
+    let reborrows::Sites loans=validate_values_metered(p,false,4,ref sites,ref values,if(tag==1){8}else{9},false,deadline,fuel)?;
+    discard executable_calls_until(p,ref loans,deadline)?;
+    return .ok(loans);
 }
 pub fn Result<reborrows::Sites,errors::Error> inspect_eval_scalar(ref ir::Program p,u8 tag,usize deadline,ref mut usize fuel){
     let statics::Sites sites=statics::empty();

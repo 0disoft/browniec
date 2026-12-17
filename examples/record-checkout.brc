@@ -1,0 +1,8 @@
+module main;
+
+fn i64 evaluate(i64 subtotal, i32 member, i64 coupon) {
+    if (subtotal < 0 || coupon < 0) { return -1; }
+    if (member == 0 || subtotal < 30000) { return subtotal; }
+    if (coupon > subtotal) { return 0; }
+    return subtotal - coupon;
+}

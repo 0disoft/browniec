@@ -78,7 +78,10 @@ pub fn Result<bool,errors::Error> advance_single(ref u8[] source,ref mut State w
     if(w.phase==1){if(!word(source,ref w.token,b"module")){return .err(errors::make(2,w.token.begin));}next(w,2);return .ok(false);}
     if(w.phase==2){if(!word(source,ref w.token,b"main")){return .err(errors::make(2,w.token.begin));}next(w,3);return .ok(false);}
     if(w.phase==3){if(w.token.kind!=59){return .err(errors::make(2,w.token.begin));}next(w,4);return .ok(false);}
-    if(w.phase==4){if(w.token.kind==0){if(w.mode==2 || w.mode==3){w.result.entry=eval_entry(source,ref w.result,if(w.mode==2){1}else{9})?;}if(w.result.entry==16){return .err(errors::make(3,source.len));}w.done=true;return .ok(true);}
+    if(w.phase==4){if(w.token.kind==0){if(w.mode==2 || w.mode==3 || w.mode==4 || w.mode==5){
+            let u8 tag=if(w.mode==2 || w.mode==4){1}else{9};
+            w.result.entry=eval_entry(source,ref w.result,tag,w.mode>=4)?;
+        }if(w.result.entry==16){return .err(errors::make(3,source.len));}w.done=true;return .ok(true);}
         let lexer::State current=w.token;
         if(word(source,ref w.token,b"struct")){w.declaration=declarations::structure(current);w.skipping=true;}
         else{w.signature=signatures::begin(current);w.parsing=true;}return .ok(false);}
@@ -104,14 +107,24 @@ pub fn Result<bool,errors::Error> advance_indexed(ref u8[] source,ref context::T
     if(w.phase==13){let lexer::State current=w.token;w.signature=signatures::begin(current);w.parsing=true;return .ok(false);}
     return .err(errors::make(5,w.active));
 }
-fn Result<usize,errors::Error> eval_entry(ref u8[] source,ref raw::Table table,u8 tag){
+fn Result<usize,errors::Error> eval_entry(ref u8[] source,ref raw::Table table,u8 tag,bool fields){
     var usize f=0;
     while(f<table.count){
         let usize at=table.begins[f];
         if(lexer::equal(source[at..table.ends[f]],b"evaluate")){
-            if(table.arities[f]!=1 || table.param_types[f*8]!=tag || table.param_lengths[f*8]!=0 ||
-                table.param_records[f*8]!=0 || table.param_slices[f*8] ||
-                table.return_types[f]!=tag || table.return_lengths[f]!=0 || table.return_records[f]!=0 ||
+            if(table.arities[f]==0 || table.arities[f]>8 || (!fields && table.arities[f]!=1)){
+                return .err(errors::make(3,at));
+            }
+            var usize i=f*8;
+            while(i<f*8+table.arities[f]){
+                let u8 t=table.param_types[i];
+                if((if(fields){t!=1 && t!=9}else{t!=tag}) || table.param_lengths[i]!=0 ||
+                    table.param_records[i]!=0 || table.param_slices[i]){
+                    return .err(errors::make(3,table.param_begins[i]));
+                }
+                i+=1;
+            }
+            if(table.return_types[f]!=tag || table.return_lengths[f]!=0 || table.return_records[f]!=0 ||
                 table.return_slice_elements[f]!=0){return .err(errors::make(3,at));}
             return .ok(f);
         }
@@ -123,7 +136,11 @@ pub fn Result<raw::Table,errors::Error> scan_eval_metered(ref u8[] source,usize 
     return scan_eval_scalar(source,1,deadline,fuel);
 }
 pub fn Result<raw::Table,errors::Error> scan_eval_scalar(ref u8[] source,u8 tag,usize deadline,ref mut usize fuel){
-    var State w=seed(if(tag==1){2}else{3},0,false);
+    return scan_integer_entry(source,tag,false,deadline,fuel);
+}
+pub fn Result<raw::Table,errors::Error> scan_integer_entry(ref u8[] source,u8 tag,bool fields,usize deadline,ref mut usize fuel){
+    let u8 mode=if(fields){if(tag==1){4}else{5}}else if(tag==1){2}else{3};
+    var State w=seed(mode,0,false);
     var budget::State meter=budget::empty();
     while(!w.done){
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}

@@ -211,6 +211,57 @@ static void compare_packets(void){
     puts("PASS ABI 3 + 4 same process, 195 packet comparisons");
 }
 #endif
+static void records(void){
+    bc4_api_21 ext;
+    assert(!bc_get_api_v4(4,sizeof ext,&ext.base));
+    assert(ext.base.size==sizeof ext && (ext.base.features&BC4_RECORD_INPUT));
+    assert(!(api.features&BC4_RECORD_INPUT));
+    const char *source="module main;fn i32 double_it(i32 x){return x+x;}"
+        "fn i32 evaluate(i32 fee,i64 total){if(total<0){return fee;}return double_it(fee);}";
+    bc4_signature sig={BC4_RECORD,BC4_I32,12,BC4_SOURCE};
+    bc4_descriptor info;
+    bc4_handle h=compile(source,sig,&info),p,r,q,call;
+    bc4_field fields[8];
+    assert(!ext.layout(h,fields));
+    assert(fields[0].type==BC4_I32 && fields[0].length==3 && !memcmp(fields[0].name,"fee",3));
+    assert(fields[1].type==BC4_I64 && fields[1].length==5 && !memcmp(fields[1].name,"total",5));
+    assert(!fields[2].type);
+    bc4_approval a=grant(info);
+    a.flags=BC4_REQUIRE_PROOF;
+    assert(!api.approve(d,h,&a,&p) && !api.route(p,&r));
+    bc4_limits l={BC4_FUEL_MAX,5000,12,0};
+    uint8_t row[12]={0};
+    int32_t fee=-31, out=222;
+    memcpy(row,&fee,4);
+    bc4_value v={BC4_RECORD,0,row,12};
+    bc4_buffer b={&out,4};
+    bc4_result e;
+    assert(!api.submit(r,&l,v,&call));
+    memset(row+4,255,8);
+    assert(api.resume(call,1,b,&e)==BC4_YIELD && out==222);
+    assert(!api.resume(call,32,b,&e) && !e.error && out==-62);
+    api.release(call);
+    assert(!api.execute(p,&l,v,b,&e) && !e.error && out==-31);
+    v.size=11;
+    assert(api.execute(p,&l,v,b,&e)==BC4_ARGUMENT && out==-31);
+    bc4_handle second=compile("module main;fn i32 evaluate(i64 total,i32 fee){return fee;}",sig,&info);
+    bc4_approval other=grant(info);
+    other.flags=a.flags;
+    assert(api.approve(d,second,&a,&q)==BC4_DENIED);
+    assert(!api.approve(d,second,&other,&q));
+    uint64_t epoch=0;
+    assert(api.replace(r,1,q,BC4_DRAIN,&epoch)==BC4_DENIED && !epoch);
+    api.release(q);api.release(second);api.release(p);api.release(r);api.release(h);
+    sig.max_bytes=8;
+    assert(api.compile(&sig,(const uint8_t *)source,strlen(source),&h,&e)==BC4_ARGUMENT);
+    const char *bad="module main;fn i32 evaluate(bool x,i32 fee){return fee;}";
+    assert(api.compile(&sig,(const uint8_t *)bad,strlen(bad),&h,&e)==BC4_COMPILE);
+    sig.max_bytes=32;
+    h=compile("module main;fn i32 evaluate(i32 a,i32 b,i32 c,i32 d,i32 e,i32 f,i32 g,i32 h){return h;}",sig,&info);
+    assert(!ext.layout(h,fields) && fields[7].name[0]=='h');
+    api.release(h);
+    puts("PASS mixed record layout, suspend, signed values, width and route guards");
+}
 int main(void){
     assert(bc_get_api_v4(3,sizeof api,&api)==BC4_ARGUMENT);
     assert(bc_get_api_v4(4,sizeof api-1,&api)==BC4_ARGUMENT);
@@ -219,6 +270,7 @@ int main(void){
 #ifdef COMPARE_ABI3
     compare_packets();
 #endif
+    records();
     scalar();
     scalar_fuel();
     bytes();

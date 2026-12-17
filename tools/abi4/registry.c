@@ -127,13 +127,32 @@ static int capture_proof(image_data *im){
     }
     return 1;
 }
+void bc4_record_layout(const void *p,uint8_t fields[273]);
+
+static uint32_t layout(bc4_handle h,bc4_field fields[8]){
+    if(!h || h->kind!=IMAGE || h->image.desc.signature.input!=BC4_RECORD || !fields)
+        return BC4_ARGUMENT;
+    uint8_t raw[273];
+    bc4_record_layout(h->image.body,raw);
+    _Static_assert(sizeof(bc4_field)==34,"packed record field");
+    memcpy(fields,raw,272);
+    return BC4_OK;
+}
+static int same_layout(bc4_handle a,bc4_handle b){
+    bc4_field x[8],y[8];
+    return !layout(a,x) && !layout(b,y) && !memcmp(x,y,sizeof x);
+}
 static uint32_t compile(const bc4_signature *sig,const uint8_t *src,size_t len,
                         bc4_handle *out,bc4_result *diagnostic){
     if(!sig || !src || !len || !out || !diagnostic)return BC4_ARGUMENT;
     int bytes=sig->input==BC4_BYTES, project=sig->format==BC4_PROJECT;
     if((!project && sig->format!=BC4_SOURCE) ||
        len>(project?BC3_PROJECT_MAX:BC3_SOURCE_MAX))return BC4_ARGUMENT;
-    if(bytes){
+    int record=sig->input==BC4_RECORD;
+    if(record){
+        if(project || (sig->output!=BC4_I32 && sig->output!=BC4_I64) ||
+           !sig->max_bytes || sig->max_bytes>64 || sig->max_bytes%4)return BC4_ARGUMENT;
+    }else if(bytes){
         if(project || sig->output!=BC4_I32 || !sig->max_bytes ||
            sig->max_bytes>BC4_INPUT_MAX)return BC4_ARGUMENT;
     }else if((sig->input!=BC4_I32 && sig->input!=BC4_I64) ||
@@ -153,7 +172,8 @@ static uint32_t compile(const bc4_signature *sig,const uint8_t *src,size_t len,
         memcpy(frame+4,src,len);
         event=bc3_build_bytes(im->body,frame,len+4,im->desc.digest);
     }else{
-        event=bc3_build(im->body,src,len,(sig->input==BC4_I32?1:9)+16*project,im->desc.digest);
+        unsigned tag=record?(sig->output==BC4_I32?10:11):(sig->input==BC4_I32?1:9)+16*project;
+        event=bc3_build(im->body,src,len,tag,im->desc.digest);
     }
     if(event.error){
         *diagnostic=(bc4_result){.error=event.error,.offset=event.offset,.state=BC4_FAILED};
@@ -165,6 +185,13 @@ static uint32_t compile(const bc4_signature *sig,const uint8_t *src,size_t len,
         im->scratch=bc3_byte_scratch(im->body);
         im->proof=(bc4_proof_info){.entry=BC4_NO_NODE,.unresolved=BC4_NO_NODE,.reason=3};
     }else if(!capture_proof(im)){release(h);return BC4_LIMIT;}
+    if(record){
+        bc4_field fields[8];
+        layout(h,fields);
+        size_t width=0;
+        for(size_t i=0;i<8 && fields[i].type;i++)width+=fields[i].type==BC4_I32?4:8;
+        if(width!=sig->max_bytes){release(h);return BC4_ARGUMENT;}
+    }
     im->desc.workspace_bytes=bc3_state_size()+im->scratch+sig->max_bytes+sizeof(*h);
     *out=h;
     return BC4_OK;
@@ -261,6 +288,7 @@ static uint32_t replace(bc4_handle r,uint64_t epoch,bc4_handle p,uint32_t mode,u
     else if(revoked(p))status=BC4_REVOKED;
     else if(p->plan.domain!=old->plan.domain || a.input!=b.input || a.output!=b.output ||
             a.max_bytes!=b.max_bytes ||
+            (a.input==BC4_RECORD && !same_layout(old->plan.image,p->plan.image)) ||
             (old->plan.approval.flags & BC4_REQUIRE_PROOF & ~p->plan.approval.flags) ||
             (old->plan.mark==p->plan.mark &&
              p->plan.approval.generation<=old->plan.approval.generation))status=BC4_DENIED;
@@ -320,6 +348,24 @@ static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value
             memcpy(buffer,value.data,value.size);
             c->input=buffer;
             c->owned=1;
+        }
+    }else if(sig.input==BC4_RECORD){
+        uint8_t fields[273];
+        bc4_record_layout(im->body,fields);
+        bc3_begin(im->body,c->work.bank,0,limits->fuel);
+        const uint8_t *row=value.data;
+        for(size_t i=0;i<8 && fields[34*i];i++){
+            int64_t cell;
+            if(fields[34*i]==BC4_I32){
+                int32_t small;
+                memcpy(&small,row,4);
+                cell=small;
+                row+=4;
+            }else{
+                memcpy(&cell,row,8);
+                row+=8;
+            }
+            memcpy((uint8_t *)c->work.bank+8*(fields[272]+i),&cell,8);
         }
     }else{
         int64_t arg;
@@ -471,5 +517,11 @@ uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
     *out=(bc4_api){BC4_REVISION,sizeof(*out),
         BC4_SCALAR|BC4_BYTE_INPUT|BC4_PROJECT_INPUT|BC4_BLOCK_RESUME|BC4_VARIABLE_TRACE|BC4_ORDERED_BATCH,
         domain,compile,describe,analyze,approve,revoke,route,replace,execute,submit,resume,cancel,release,batch};
+    if(capacity>=sizeof(bc4_api_21)){
+        bc4_api_21 *extended=(bc4_api_21 *)out;
+        extended->layout=layout;
+        out->size=sizeof(*extended);
+        out->features|=BC4_RECORD_INPUT;
+    }
     return BC4_OK;
 }

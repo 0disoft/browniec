@@ -107,6 +107,13 @@ bc3_event bc3_build(void *storage,const uint8_t *data,size_t n,uint32_t tag,char
     if(!e.f_3) memcpy(digest,&p->f_2,64);
     return convert(e);
 }
+#ifdef BC_ABI4
+void bc4_record_layout(const void *p,uint8_t fields[273]){
+    const image *program=p;
+    _Static_assert(sizeof(program->f_7)==273,"record layout");
+    memcpy(fields,&program->f_7,273);
+}
+#endif
 size_t bc3_state_size(void){return sizeof(state);}
 void bc3_begin(const void *p,void *storage,int64_t value,uint64_t fuel){
     /* Proof depth includes the entry. All scalar frame addresses have a

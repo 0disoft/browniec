@@ -114,7 +114,7 @@ pub fn Program empty() {
         .list_operands = [0;4096], .list_used = 0 };
 }
 
-fn Result<u8, errors::Error> byte(usize value, usize offset) {
+pub fn Result<u8, errors::Error> byte(usize value, usize offset) {
     let i64 wide = switch (num::i64_from_usize(value)) {
         case .ok(n): { n } case .err(_): { return .err(errors::make(4, offset)); }
     };

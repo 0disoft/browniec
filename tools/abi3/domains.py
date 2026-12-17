@@ -10,7 +10,9 @@ def prefix(project: bool, bits: int) -> str:
 
 
 def fairy_domains() -> str:
-    return f'''    let ref u8[] prefix=if(kind==17){{
+    return f'''    let ref u8[] prefix=if(record_input){{
+        b"brownie.record/1|packed-le|main::evaluate|pure|fuel/3|"
+    }}else if(kind==17){{
         b"{prefix(True, 32)}"
     }}else if(kind==25){{
         b"{prefix(True, 64)}"
