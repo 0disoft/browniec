@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""Trusted Linux host for the Brownie C 2.0 pure profile."""
+import argparse
+import ctypes as c
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from abi3 import host
+
+U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
+TYPES = {'i32': 1, 'i64': 2, 'bytes': 3}
+MAX = 2**64-1
+require = host.require
+
+
+class Signature(c.Structure):
+    _fields_ = [(key, U) for key in ('input', 'output', 'max_bytes', 'format')]
+
+
+class Descriptor(c.Structure):
+    _fields_ = [('signature', Signature), ('digest', c.c_char*64), ('workspace', H),
+                ('cost_revision', U), ('compact', U)]
+
+
+class Approval(c.Structure):
+    _fields_ = [('digest', c.c_char*64), ('generation', H), ('fuel', H), ('ms', H),
+                ('workspace', H), ('size', U), ('flags', U)]
+
+
+class Limits(c.Structure):
+    _fields_ = [('fuel', H), ('ms', H), ('size', U), ('reserved', U)]
+
+
+class Value(c.Structure):
+    _fields_ = [('type', U), ('reserved', U), ('data', V), ('size', H)]
+
+
+class Buffer(c.Structure):
+    _fields_ = [('data', V), ('capacity', H)]
+
+
+class Result(c.Structure):
+    _fields_ = [('fuel', H), ('offset', H), ('generation', H), ('size', H),
+                ('error', U), ('type', U), ('state', U), ('reserved', U)]
+
+
+class Proof(c.Structure):
+    _fields_ = [('fuel', H), ('frames', H), ('count', H), ('status', U),
+                ('entry', U), ('reason', U), ('unresolved', U)]
+
+
+class API(c.Structure):
+    _fields_ = [('revision', U), ('size', U), ('features', H), ('domain', F(U, P(V))),
+                ('compile', F(U, P(Signature), V, H, P(V), P(Result))),
+                ('describe', F(U, V, P(Descriptor))),
+                ('analyze', F(U, V, H, P(Proof), V, H)),
+                ('approve', F(U, V, V, P(Approval), P(V))),
+                ('revoke', V), ('route', V), ('replace', V),
+                ('execute', F(U, V, P(Limits), Value, Buffer, P(Result))),
+                ('submit', V), ('resume', V), ('cancel', V), ('release', F(U, V)), ('batch', V)]
+
+
+def checked(status):
+    require(status == 0, f'ABI 4 status {status}')
+
+
+def load(path):
+    return host.parse(host.read(path))
+
+
+def migrate(old):
+    binary = old['schema'] == 'brownie.project/2'
+    multi = 'sources' in old
+    kind = 'bytes' if binary else 'i'+str(old['bits'])
+    inp = dict(type=kind)
+    if binary:
+        inp['max_length'] = old['input']['max_length']
+    return dict(schema='brownie.project/3', name=old['name'], requires=[],
+                format='project' if multi else 'source',
+                entry=old['entry'] if multi else dict(module='main', function='evaluate'),
+                sources=old['sources'] if multi else [dict(module='main', path=old['source'])],
+                signature=dict(input=inp, output=dict(type='i32' if binary else kind)))
+
+
+def snapshot(path):
+    fd = os.open(path.parent, os.O_DIRECTORY | os.O_NOFOLLOW | os.O_RDONLY)
+    try:
+        project = host.parse(host.read(path.name, directory=fd))
+        host.fields(project, 'schema', 'name', 'requires', 'entry', 'sources', 'signature', 'format')
+        require(project['schema'] == 'brownie.project/3' and project['requires'] == [], 'pure project/3 required')
+        sig = project['signature']
+        host.fields(sig, 'input', 'output')
+        require(type(sig['input']) is dict, 'invalid input')
+        kind = sig['input'].get('type')
+        host.string(kind, 'i32|i64|bytes')
+        binary = kind == 'bytes'
+        bits = 64 if kind == 'i64' else 32
+        single = project['format'] == 'source'
+        if single:
+            rows = project['sources']
+            require(type(rows) is list and len(rows) == 1 and type(rows[0]) is dict, 'single source required')
+            source = rows[0].get('path')
+            if binary:
+                limit = sig['input'].get('max_length')
+                old = host.byte_project(project['name'], source, limit)
+            else:
+                limit = bits//8
+                old = host.project_data(project['name'], source, bits)
+            data = host.read(source, 4096, fd)
+        else:
+            require(not binary, 'byte projects require one source')
+            old = dict(schema='brownie.project/1', name=project['name'], requires=[],
+                       entry=project['entry'], sources=project['sources'], bits=bits)
+            data = host.project_snapshot(old, fd)
+            limit = bits//8
+        require(project == migrate(old), 'signature, entry or source mismatch')
+    finally:
+        os.close(fd)
+    inner = host.deployment(old, data)
+    digest = hashlib.sha256(b'brownie.deployment/3|typed/1|pure|fuel/3|' +
+                            inner['program_digest'].encode()).hexdigest()
+    dep = dict(schema='brownie.deployment/3', project=project, source_digest=inner['source_digest'],
+               program_digest=digest, cost_model='brownie.fuel/3', verifier='typed/1')
+    return dep, data, Signature(TYPES[kind], TYPES['i'+str(bits)], limit, 1 if single else 2)
+
+
+def authorize(dep, sig, policy, run):
+    host.fields(policy, 'schema', 'deployment_digest', 'generation', 'limits', 'capabilities', 'require_proof')
+    host.fields(run, 'schema', 'deployment_digest', 'generation', 'limits')
+    require(policy['capabilities'] == [] and type(policy['require_proof']) is bool, 'invalid policy')
+    for name, obj in [('policy', policy), ('run', run)]:
+        require(obj['schema'] == f'brownie.{name}/3' and obj['deployment_digest'] == host.identity(dep),
+                'deployment mismatch')
+        host.number(obj['generation'], MAX)
+        lim = obj['limits']
+        host.fields(lim, 'fuel', 'deadline_ms', 'input_bytes', *(['workspace_bytes'] if name=='policy' else []))
+        host.number(lim['fuel'], host.MAX_FUEL)
+        host.number(lim['deadline_ms'], host.MAX_MS)
+        host.number(lim['input_bytes'], sig.max_bytes)
+    a, b = policy['limits'], run['limits']
+    host.number(a['workspace_bytes'], MAX)
+    require(policy['generation'] == run['generation'] and all(b[k] <= a[k] for k in b), 'policy exceeded')
+    return (Approval(dep['program_digest'].encode(), policy['generation'], a['fuel'], a['deadline_ms'],
+                     a['workspace_bytes'], a['input_bytes'], 2*policy['require_proof']),
+            Limits(b['fuel'], b['deadline_ms'], b['input_bytes'], 0))
+
+
+def invoke(args):
+    if args.command == 'migrate':
+        old, _ = host.snapshot(args.project)
+        return migrate(old)
+    dep, data, sig = snapshot(args.project)
+    if args.command == 'review':
+        return dict(schema='brownie.review/3', previous=dep, candidate=snapshot(args.candidate)[0])
+    lib = c.CDLL(str(ROOT/'lib/libbrownie.so.4'))
+    api = API()
+    lib.bc_get_api_v4.argtypes = [U, H, P(API)]
+    checked(lib.bc_get_api_v4(4, c.sizeof(api), c.byref(api)))
+    require(api.revision == 4 and api.size == c.sizeof(api), 'ABI mismatch')
+    prog, domain, plan = V(), V(), V()
+    result, desc = Result(), Descriptor()
+    try:
+        status = api.compile(c.byref(sig), data, len(data), c.byref(prog), c.byref(result))
+        require(not status, f'compile status {status}, error {result.error} at {result.offset}')
+        checked(api.describe(prog, c.byref(desc)))
+        require(desc.digest.decode() == dep['program_digest'] and desc.cost_revision == 3, 'identity mismatch')
+        if args.command == 'inspect':
+            return dep
+        if args.command == 'analyze':
+            proof = Proof()
+            checked(api.analyze(prog, host.MAX_FUEL, c.byref(proof), None, 0))
+            return dict(deployment_digest=host.identity(dep), maximum_fuel=proof.fuel or None,
+                        proof=['unknown', 'proven', 'exceeds'][proof.status], nodes=proof.count,
+                        workspace_bytes=desc.workspace, compact=bool(desc.compact))
+        require(load(args.deployment) == dep, 'stale deployment')
+        approval, limits = authorize(dep, sig, load(args.policy), load(args.run))
+        checked(api.domain(c.byref(domain)))
+        checked(api.approve(domain, prog, c.byref(approval), c.byref(plan)))
+        if sig.input == 3:
+            row = host.read(args.input, limits.size, allow_empty=True)
+        else:
+            row = int(args.input).to_bytes(sig.max_bytes, 'little', signed=True)
+        buf = c.create_string_buffer(row)
+        out = c.create_string_buffer(8)
+        checked(api.execute(plan, c.byref(limits), Value(sig.input, 0, c.addressof(buf), len(row)),
+                            Buffer(c.addressof(out), 8), c.byref(result)))
+        return dict(error=result.error, offset=result.offset, generation=result.generation,
+                    fuel_used=result.fuel, value=None if result.error else
+                    int.from_bytes(out.raw[:result.size], 'little', signed=True))
+    finally:
+        for h in (plan, domain, prog):
+            if h.value:
+                api.release(h)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest='command', required=True)
+    for name in ('migrate', 'inspect', 'analyze', 'review', 'run'):
+        cmd = commands.add_parser(name)
+        cmd.add_argument('project', type=Path)
+        if name == 'review':
+            cmd.add_argument('candidate', type=Path)
+        if name == 'run':
+            for arg in ('deployment', 'policy', 'run'):
+                cmd.add_argument('--'+arg, type=Path, required=True)
+            cmd.add_argument('--input', required=True)
+    try:
+        print(json.dumps(invoke(parser.parse_args()), indent=2))
+    except (OSError, ValueError, OverflowError, RecursionError) as exc:
+        parser.error(str(exc))
+
+
+if __name__ == '__main__':
+    main()

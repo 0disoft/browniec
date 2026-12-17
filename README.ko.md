@@ -9,6 +9,8 @@ Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베
 [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
+[Linux AMD64 SDK 2.0.0 (ABI 4)](docs/embedding/abi4.md)은 타입이 지정된 입출력 버퍼, 독립 실행 객체, 승인 취소 범위와 Fuel 3을 도입합니다. 전환 전 ABI 3 SDK를 보관하고 새 프로젝트는 재승인 후 실행하세요.
+
 [Linux AMD64 개발 SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk)은 정수 규칙과 읽기 전용 바이트 규칙의 단건·일괄 실행을 위한 `browniec-sdk` 명령과 CMake, pkg-config, Rust 연동을 제공합니다. 루트 CLI와 SDK 2는 0.73을 유지합니다. [패킷 벤치마크](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [자동 작업자 선택과 실측 튜닝](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
 
 ## 한눈에 보기

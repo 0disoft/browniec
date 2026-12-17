@@ -1,0 +1,227 @@
+#include "brownie_v4.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+#include <pthread.h>
+
+static bc4_api api;
+static bc4_handle d;
+static bc4_handle compile(const char *source,bc4_signature sig,bc4_descriptor *desc){
+    bc4_handle h=NULL;
+    bc4_result e={0};
+    unsigned status=api.compile(&sig,(const uint8_t*)source,strlen(source),&h,&e);
+    if(status)fprintf(stderr,"compile %u error %u at %lu\n",status,e.error,e.offset);
+    assert(!status && !api.describe(h,desc) && desc->cost_revision==3);
+    return h;
+}
+static bc4_approval grant(bc4_descriptor info){
+    bc4_approval a={.generation=1,.fuel=BC4_FUEL_MAX,.deadline_ms=5000,
+                    .workspace_bytes=info.workspace_bytes,.input_bytes=info.signature.max_bytes};
+    memcpy(a.digest,info.digest,64);
+    return a;
+}
+static bc4_limits limits={BC4_FUEL_MAX,5000,4,0};
+static void *cancel_other(void *h){
+    assert(!api.cancel(h));
+    return NULL;
+}
+static void scalar(void){
+    const char *s="module main;fn i32 evaluate(i32 x){if(x<3){return 7;}return x+5;}";
+    bc4_descriptor desc,second;
+    bc4_signature sig={BC4_I32,BC4_I32,4,BC4_SOURCE};
+    bc4_handle h=compile(s,sig,&desc), h2=compile(s,sig,&second),p,r,c,q,other;
+    assert(!memcmp(desc.digest,second.digest,64));
+    bc4_approval a=grant(desc);
+    bc4_proof_info proof;
+    assert(!api.analyze(h,100,&proof,NULL,0) && proof.status==BC4_PROVEN && proof.count>1);
+    bc4_node nodes[proof.count];
+    assert(api.analyze(h,1,&proof,nodes,1)==BC4_LIMIT && proof.status==BC4_EXCEEDS);
+    assert(!api.analyze(h,100,&proof,nodes,proof.count));
+    uint64_t sum=0;
+    for(size_t i=0;i<proof.count;i++)sum+=nodes[i].cost*nodes[i].visits;
+    assert(sum==proof.fuel);
+    a.workspace_bytes--;
+    assert(api.approve(d,h,&a,&p)==BC4_DENIED);
+    a.workspace_bytes++;
+    a.flags=BC4_REQUIRE_PROOF;
+    assert(!api.approve(d,h,&a,&p) && !api.route(p,&r));
+    int32_t arg=10,out=-5;
+    bc4_value value={BC4_I32,0,&arg,4};
+    bc4_buffer buffer={&out,4};
+    bc4_result e;
+    assert(!api.submit(r,&limits,value,&c));
+    arg=1;
+    assert(api.resume(c,1,(bc4_buffer){NULL,0},&e)==BC4_NEED_OUTPUT);
+    assert(!e.fuel_used && e.output_bytes==4 && e.state==BC4_WAIT_OUTPUT);
+    assert(api.resume(c,1,buffer,&e)==BC4_YIELD && out==-5);
+    a.generation=2;
+    assert(!api.approve(d,h2,&a,&q));
+    uint64_t epoch=0;
+    assert(api.replace(r,3,q,BC4_DRAIN,&epoch)==BC4_STALE);
+    assert(!api.replace(r,1,q,BC4_DRAIN,&epoch) && epoch==2);
+    assert(!api.resume(c,4096,buffer,&e) && out==15 && e.generation==1 && e.fuel_used<=sum);
+    assert(api.resume(c,1,buffer,&e)==BC4_STALE);
+    api.release(c);
+    assert(!api.execute(r,&limits,value,buffer,&e) && out==7 && e.generation==2);
+    assert(!api.submit(p,&limits,value,&c));
+    assert(!api.revoke(d,desc.digest,1));
+    assert(api.resume(c,1,buffer,&e)==BC4_REVOKED && out==7);
+    api.release(c);
+    a.generation=1;
+    assert(api.approve(d,h2,&a,&c)==BC4_REVOKED);
+    assert(!api.domain(&other) && !api.approve(other,h2,&a,&c));
+    assert(api.replace(r,2,c,BC4_DRAIN,&epoch)==BC4_DENIED);
+    api.release(c);api.release(other);
+    assert(!api.submit(q,&limits,value,&c));
+    pthread_t t;
+    assert(!pthread_create(&t,NULL,cancel_other,c) && !pthread_join(t,NULL));
+    assert(api.resume(c,1,buffer,&e)==BC4_CANCELLED && out==7);
+    api.release(c);
+    bc4_limits short_time=limits;
+    short_time.deadline_ms=1;
+    assert(!api.submit(q,&short_time,value,&c));
+    usleep(10000);
+    assert(api.resume(c,1,buffer,&e)==BC4_DEADLINE && out==7);
+    api.release(c);
+    int32_t high=INT32_MAX,other_out=99;
+    bc4_value inputs[]={value,{BC4_I32,0,&high,4}};
+    bc4_buffer outputs[]={buffer,{&other_out,3}};
+    bc4_result events[2]={{.state=77},{.state=88}};
+    out=111;
+    assert(api.batch(r,&limits,inputs,outputs,2,events)==BC4_NEED_OUTPUT);
+    assert(out==111 && other_out==99 && events[0].state==77 && events[1].state==88);
+    outputs[1].capacity=4;
+    assert(!api.batch(r,&limits,inputs,outputs,2,events));
+    assert(out==7 && other_out==99 && !events[0].error && events[1].error==6);
+    arg=INT32_MAX;
+    assert(!api.execute(r,&limits,value,buffer,&e) && e.error==6 && !e.output_bytes && out==7);
+    api.release(q);api.release(p);api.release(r);api.release(h2);api.release(h);
+    h=compile(s,sig,&desc);
+    assert(api.approve(d,h,&a,&p)==BC4_REVOKED);
+    api.release(h);
+}
+static void scalar_fuel(void){
+    bc4_descriptor desc;
+    bc4_handle h=compile("module main;fn i32 evaluate(i32 x){return x/2;}",
+                         (bc4_signature){BC4_I32,BC4_I32,4,BC4_SOURCE},&desc),p;
+    bc4_proof_info proof;
+    assert(!api.analyze(h,100,&proof,NULL,0) && proof.status==BC4_PROVEN && proof.fuel>4);
+    bc4_approval a=grant(desc);
+    int32_t arg=-11;
+    for(unsigned i=0;i<2;i++){
+        a.flags=i?BC4_REFERENCE:0;
+        assert(!api.approve(d,h,&a,&p));
+        bc4_limits l=limits;
+        l.fuel=proof.fuel;
+        int32_t out=100;
+        bc4_result e;
+        bc4_value v={BC4_I32,0,&arg,4};
+        bc4_buffer b={&out,4};
+        assert(!api.execute(p,&l,v,b,&e) && !e.error && e.fuel_used==proof.fuel && out==-5);
+        l.fuel--;
+        assert(!api.execute(p,&l,v,b,&e) && e.error==8 && !e.output_bytes && out==-5);
+        api.release(p);
+    }
+    api.release(h);
+}
+static void bytes(void){
+    const char *s="module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}";
+    bc4_descriptor info;
+    bc4_handle h=compile(s,(bc4_signature){BC4_BYTES,BC4_I32,64,BC4_SOURCE},&info),p,c;
+    bc4_approval a=grant(info);
+    a.flags=BC4_REQUIRE_PROOF;
+    assert(api.approve(d,h,&a,&p)==BC4_DENIED);
+    uint64_t used=0;
+    for(unsigned i=0;i<2;i++){
+        a.flags=i?BC4_REFERENCE:0;
+        assert(!api.approve(d,h,&a,&p));
+        uint8_t bytes[33]={255};
+        bc4_limits l={BC4_FUEL_MAX,1000,33,0};
+        bc4_value value={BC4_BYTES,0,bytes,33};
+        bc4_result e;
+        int32_t out=42;
+        bc4_buffer b={&out,4};
+        assert(!api.submit(p,&l,value,&c));
+        bytes[0]=1;
+        assert(!api.resume(c,1,b,&e) && !e.error && out==255);
+        if(i)assert(e.fuel_used==used);
+        used=e.fuel_used;
+        api.release(c);
+        l.fuel=used-1;
+        assert(!api.execute(p,&l,value,b,&e) && e.error==8 && out==255);
+        l.fuel=used;
+        assert(!api.execute(p,&l,value,b,&e) && !e.error && out==1);
+        value.size=32;
+        assert(!api.execute(p,&l,value,b,&e) && e.fuel_used==used-1);
+        value.size=0;
+        assert(!api.execute(p,&l,value,b,&e) && e.error==14);
+        api.release(p);
+    }
+    api.release(h);
+}
+#ifdef COMPARE_ABI3
+#include "brownie_v3.h"
+static void compare_packets(void){
+    bc3_api_113 table;
+    bc3_api *old=&table.previous.previous.previous.base;
+    assert(!bc_get_api_v3(3,sizeof table,old) && old->size>=sizeof table);
+    char source[4097]={0};
+    FILE *file=fopen("examples/packet-ledger.brc","rb");
+    assert(file);
+    size_t n=fread(source,1,sizeof source,file);
+    assert(n && n<sizeof source && !ferror(file));
+    fclose(file);
+    bc3_program program;
+    bc3_event prev;
+    assert(!table.compile_bytes((uint8_t*)source,n,261,&program,&prev));
+    bc3_approval a={.generation=1,.fuel_ceiling=BC3_FUEL_MAX,.deadline_ceiling_ms=5000};
+    memcpy(a.digest,program.digest,64);
+    bc3_handle context,plan;
+    assert(!old->context(&context) && !old->plan(program.id,&a,BC3_FUEL_MAX,5000,&plan));
+    bc4_descriptor info;
+    bc4_handle h=compile(source,(bc4_signature){BC4_BYTES,BC4_I32,261,BC4_SOURCE},&info),p;
+    bc4_approval b=grant(info);
+    assert(memcmp(a.digest,b.digest,64) && !api.approve(d,h,&b,&p));
+    bc4_limits l={BC4_FUEL_MAX,5000,261,0};
+    for(unsigned count=0;count<=64;count++){
+        uint8_t row[261]={'F','B',1,count};
+        for(unsigned i=0;i<count;i++){
+            row[4+i*4]=i+1;
+            row[5+i*4]=2;
+            row[6+i*4]=21;
+        }
+        size_t last=4+4*count;
+        unsigned sum=0;
+        for(size_t i=0;i<last;i++)sum+=row[i];
+        row[last]=sum%251;
+        for(int trial=0;trial<3;trial++){
+            if(trial==1)row[last]^=1;
+            size_t size=last+(trial!=2);
+            assert(!table.eval_bytes(context,plan,row,size,&prev));
+            bc4_result e;
+            int32_t value;
+            assert(!api.execute(p,&l,(bc4_value){BC4_BYTES,0,row,size},(bc4_buffer){&value,4},&e));
+            assert(!e.error && !prev.error && e.offset==prev.offset && value==prev.value);
+            assert(value==(trial==0?(int)count*42:trial==1?-3:count?-2:-1));
+        }
+    }
+    api.release(p);api.release(h);
+    old->release(context);old->release(plan);old->release(program.id);
+    puts("PASS ABI 3 + 4 same process, 195 packet comparisons");
+}
+#endif
+int main(void){
+    assert(bc_get_api_v4(3,sizeof api,&api)==BC4_ARGUMENT);
+    assert(bc_get_api_v4(4,sizeof api-1,&api)==BC4_ARGUMENT);
+    assert(!bc_get_api_v4(4,sizeof api,&api) && api.revision==4 && api.size==sizeof api);
+    assert(!api.domain(&d));
+#ifdef COMPARE_ABI3
+    compare_packets();
+#endif
+    scalar();
+    scalar_fuel();
+    bytes();
+    api.release(d);
+    puts("PASS ABI 4 proof, domain, pinning, cancellation, publication, traps and Fuel 3");
+}

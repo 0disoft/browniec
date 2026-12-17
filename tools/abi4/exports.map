@@ -1,0 +1,1 @@
+BROWNIE_4 { global: bc_get_api_v4; local: *; };

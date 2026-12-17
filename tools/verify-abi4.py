@@ -1,0 +1,127 @@
+"""Exercise a relocated Linux SDK. Use Ubuntu python3-jsonschema."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+import jsonschema
+from referencing import Registry, Resource
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def exercise(sdk, work):
+    def invoke(*args, reject=False):
+        proc = subprocess.run([sdk/'bin/browniec-sdk', *args], cwd=work,
+                              capture_output=True, text=True)
+        if reject:
+            assert proc.returncode == 2 and 'error:' in proc.stderr, proc
+            return {}
+        assert proc.returncode == 0, proc.stderr
+        return json.loads(proc.stdout)
+
+    def save(name, obj):
+        (work/name).write_text(json.dumps(obj))
+
+    schemas = sdk/'schemas/v3'
+    registry = Registry().with_resources(
+        (p.as_uri(), Resource.from_contents(json.loads(p.read_text())))
+        for p in schemas.glob('*.schema.json')
+    )
+
+    def validate(name, obj):
+        path = sdk/'schemas/v3'/f'{name}.schema.json'
+        schema = json.loads(path.read_text())
+        schema['$id'] = path.as_uri()
+        jsonschema.validate(obj, schema, registry=registry)
+
+    shutil.copy(sdk/'examples/shipping-fee.brc', work)
+    shutil.copy(sdk/'examples/packet-ledger.brc', work)
+    (work/'empty').write_bytes(b'')
+    (work/'wide.brc').write_text('module main;fn i64 evaluate(i64 x){return x;}')
+    (work/'math.brc').write_text('module math; pub fn i32 bump(i32 x){return x+1;}')
+    (work/'app.brc').write_text('module app; import math as m; pub fn i32 price(i32 x){return m::bump(x);}')
+    for binary, bits, name, arg, expected in [
+        (False, 32, 'shipping-fee', '29999', 3000),
+        (False, 64, 'wide', str(-(2**63)), -(2**63)),
+        (False, 32, 'multi', '10', 11),
+        (True, 32, 'packet-ledger', 'empty', -1),
+    ]:
+        old: dict[str, object] = dict(name=name, source=name+'.brc', entry='main::evaluate', requires=[])
+        if binary:
+            old.update(schema='brownie.project/2', input=dict(type='bytes', max_length=261),
+                       output=dict(type='i32'))
+        else:
+            old.update(schema='brownie.project/1', bits=bits)
+        if name == 'multi':
+            del old['source']
+            old.update(entry=dict(module='app', function='price'),
+                       sources=[dict(module=m, path=m+'.brc') for m in ('app', 'math')])
+        save('old.json', old)
+        invoke('inspect', 'old.json', reject=True)
+        project = invoke('migrate', 'old.json')
+        validate('project', project)
+        save('p.json', project)
+        dep = invoke('inspect', 'p.json')
+        validate('deployment', dep)
+        save('d.json', dep)
+        review = invoke('review', 'p.json', 'p.json')
+        validate('review', review)
+        assert review['previous'] == review['candidate'] == dep
+        proof = invoke('analyze', 'p.json')
+        limits = dict(fuel=16000000, deadline_ms=5000, input_bytes=261 if binary else bits//8)
+        run = dict(schema='brownie.run/3', generation=1,
+                   deployment_digest=proof['deployment_digest'], limits=limits)
+        policy = dict(run, schema='brownie.policy/3', capabilities=[], require_proof=not binary,
+                      limits=dict(limits, workspace_bytes=proof['workspace_bytes']))
+        validate('run', run)
+        validate('policy', policy)
+        save('policy.json', policy)
+        save('run.json', run)
+        args = ('run', 'p.json', '--deployment', 'd.json', '--policy', 'policy.json',
+                '--run', 'run.json', '--input', arg)
+        result = invoke(*args)
+        assert result['value'] == expected and not result['error'] and result['fuel_used']
+        save('run.json', dict(run, generation=2))
+        invoke(*args, reject=True)
+        save('run.json', run)
+        save('policy.json', dict(policy, capabilities=['file']))
+        invoke(*args, reject=True)
+        save('policy.json', policy)
+        save('d.json', dict(dep, program_digest='0'*64))
+        invoke(*args, reject=True)
+    print('PASS migration, five schemas, identity, approval, runs and denials')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('sdk', type=Path)
+    parser.add_argument('--previous', type=Path)
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        sdk = work/'sdk'
+        shutil.copytree(args.sdk, sdk, symlinks=True)
+        lib = sdk/'lib'
+        paths = [str(lib)]
+        cmd = ['gcc', '-std=gnu11', '-Wall', '-Wextra', '-Werror', '-pthread',
+               '-I'+str(sdk/'include'), str(ROOT/'tests/embed/abi4.c'), '-L'+str(lib),
+               '-l:libbrownie.so.4', '-o', str(work/'test')]
+        if args.previous:
+            prev = args.previous.resolve()
+            paths.append(str(prev/'lib'))
+            cmd.extend(['-DCOMPARE_ABI3', '-I'+str(prev/'include'), '-L'+str(prev/'lib'),
+                        '-l:libbrownie.so.3'])
+        subprocess.run(cmd, check=True)
+        env = dict(os.environ, LD_LIBRARY_PATH=':'.join(paths), RUSTFLAGS=f'-L native={lib}')
+        subprocess.run([work/'test'], cwd=sdk, env=env, check=True)
+        subprocess.run(['cargo', 'test', '--offline', '--locked'], cwd=sdk/'bindings/rust-v4',
+                       env=env, check=True)
+        exercise(sdk, work)
+
+
+if __name__ == '__main__':
+    main()

@@ -1,0 +1,8 @@
+[package]
+name = "brownie-embed"
+version = "2.0.0"
+edition = "2021"
+rust-version = "1.82"
+license = "Apache-2.0"
+description = "Brownie C ABI 4 typed rule host for Linux AMD64"
+publish = false

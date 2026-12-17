@@ -1,0 +1,475 @@
+/* ABI 4 owns lifetimes and publication. The private engine transport is
+   statically linked. It does not call or load the ABI 3 shared library. */
+#include "brownie_v4.h"
+#include "transport.h"
+#include "plan_poll.h"
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum kind { DOMAIN, IMAGE, PLAN, ROUTE, CALL };
+typedef struct watermark {
+    program key;
+    struct watermark *next;
+} watermark;
+typedef struct {
+    bc4_descriptor desc;
+    void *body;
+    size_t scratch;
+    bc4_proof_info proof;
+    bc4_node *nodes;
+} image_data;
+typedef struct {
+    bc4_handle domain, image;
+    bc4_approval approval;
+    watermark *mark;
+} plan_data;
+typedef struct {
+    bc4_handle plan;
+    bc4_limits limits;
+    uint64_t until, used;
+    bc3_workspace work;
+    const uint8_t *input;
+    size_t size;
+    _Atomic int cancelled;
+    int busy, done, owned, leaf;
+    int64_t argument;
+} invocation;
+struct bc4_object {
+    enum kind kind;
+    _Atomic size_t refs;
+    union {
+        watermark *marks;
+        image_data image;
+        plan_data plan;
+        struct { bc4_handle plan; uint64_t epoch; } route;
+        invocation call;
+    };
+};
+
+static pthread_mutex_t guard=PTHREAD_MUTEX_INITIALIZER;
+_Thread_local const slot *bc3_active;
+_Thread_local bc3_workspace *bc3_current_workspace;
+static _Thread_local invocation *active_call;
+
+int bc4_cancel_requested(void){
+    return active_call && atomic_load(&active_call->cancelled);
+}
+uint32_t bc3_revoked(void){return active_revoked();}
+
+static bc4_handle create(enum kind kind){
+    bc4_handle h=calloc(1,sizeof(*h));
+    if(h){h->kind=kind;atomic_init(&h->refs,1);}
+    return h;
+}
+static bc4_handle retain(bc4_handle h){
+    atomic_fetch_add(&h->refs,1);
+    return h;
+}
+static uint32_t release(bc4_handle h){
+    if(!h)return BC4_ARGUMENT;
+    if(atomic_fetch_sub(&h->refs,1)!=1)return BC4_OK;
+    switch(h->kind){
+    case DOMAIN:
+        while(h->marks){
+            watermark *next=h->marks->next;
+            free(h->marks);
+            h->marks=next;
+        }
+        break;
+    case IMAGE:
+        if(h->image.body && h->image.desc.signature.input==BC4_BYTES)
+            bc3_drop_bytes(h->image.body);
+        free(h->image.body);
+        free(h->image.nodes);
+        break;
+    case PLAN:
+        release(h->plan.image);
+        release(h->plan.domain);
+        break;
+    case ROUTE:
+        release(h->route.plan);
+        break;
+    case CALL:
+        if(h->call.owned)free((void *)h->call.input);
+        free(h->call.work.bank);
+        release(h->call.plan);
+        break;
+    }
+    free(h);
+    return BC4_OK;
+}
+static uint32_t domain(bc4_handle *out){
+    if(!out)return BC4_ARGUMENT;
+    bc4_handle h=create(DOMAIN);
+    if(!h)return BC4_LIMIT;
+    *out=h;
+    return BC4_OK;
+}
+static uint32_t node_id(uint64_t pc){
+    return pc==BC3_NO_PC?BC4_NO_NODE:(uint32_t)pc;
+}
+static int capture_proof(image_data *im){
+    bc3_trace t;
+    bc3_trace_copy(im->body,&t);
+    bc3_cost bound=bc3_bound(im->body,BC4_FUEL_MAX);
+    size_t count=0;
+    for(size_t i=0;i<BC3_NO_PC;i++)count+=t.blocks[i].cost!=0;
+    im->proof=(bc4_proof_info){bound.maximum_fuel,bound.maximum_frames,count,
+        bound.maximum_fuel?BC4_PROVEN:BC4_UNKNOWN,node_id(t.entry),t.reason,node_id(t.unresolved)};
+    im->nodes=calloc(count,sizeof(bc4_node));
+    if(!im->nodes)return 0;
+    size_t k=0;
+    for(uint32_t i=0;i<BC3_NO_PC;i++){
+        bc3_block b=t.blocks[i];
+        if(b.cost)im->nodes[k++]=(bc4_node){b.cost,b.offset,b.visits,i,b.function_id,
+                                             node_id(b.successor),node_id(b.callee)};
+    }
+    return 1;
+}
+static uint32_t compile(const bc4_signature *sig,const uint8_t *src,size_t len,
+                        bc4_handle *out,bc4_result *diagnostic){
+    if(!sig || !src || !len || !out || !diagnostic)return BC4_ARGUMENT;
+    int bytes=sig->input==BC4_BYTES, project=sig->format==BC4_PROJECT;
+    if((!project && sig->format!=BC4_SOURCE) ||
+       len>(project?BC3_PROJECT_MAX:BC3_SOURCE_MAX))return BC4_ARGUMENT;
+    if(bytes){
+        if(project || sig->output!=BC4_I32 || !sig->max_bytes ||
+           sig->max_bytes>BC4_INPUT_MAX)return BC4_ARGUMENT;
+    }else if((sig->input!=BC4_I32 && sig->input!=BC4_I64) ||
+             sig->output!=sig->input || sig->max_bytes!=(sig->input==BC4_I32?4u:8u))
+        return BC4_ARGUMENT;
+    bc4_handle h=create(IMAGE);
+    if(!h)return BC4_LIMIT;
+    image_data *im=&h->image;
+    im->desc.signature=*sig;
+    im->desc.cost_revision=3;
+    im->body=malloc(bytes?bc3_bytes_size():bc3_image_size());
+    if(!im->body){release(h);return BC4_LIMIT;}
+    bc3_event event;
+    if(bytes){
+        uint8_t frame[BC3_SOURCE_MAX+4];
+        memcpy(frame,&sig->max_bytes,4);
+        memcpy(frame+4,src,len);
+        event=bc3_build_bytes(im->body,frame,len+4,im->desc.digest);
+    }else{
+        event=bc3_build(im->body,src,len,(sig->input==BC4_I32?1:9)+16*project,im->desc.digest);
+    }
+    if(event.error){
+        *diagnostic=(bc4_result){.error=event.error,.offset=event.offset,.state=BC4_FAILED};
+        release(h);
+        return BC4_COMPILE;
+    }
+    if(bytes){
+        im->desc.compact=bc3_byte_fast(im->body);
+        im->scratch=bc3_byte_scratch(im->body);
+        im->proof=(bc4_proof_info){.entry=BC4_NO_NODE,.unresolved=BC4_NO_NODE,.reason=3};
+    }else if(!capture_proof(im)){release(h);return BC4_LIMIT;}
+    im->desc.workspace_bytes=bc3_state_size()+im->scratch+sig->max_bytes+sizeof(*h);
+    *out=h;
+    return BC4_OK;
+}
+static uint32_t describe(bc4_handle h,bc4_descriptor *out){
+    if(!h || h->kind!=IMAGE || !out)return BC4_ARGUMENT;
+    *out=h->image.desc;
+    return BC4_OK;
+}
+static uint32_t analyze(bc4_handle h,uint64_t fuel,bc4_proof_info *out,bc4_node *nodes,size_t n){
+    if(!h || h->kind!=IMAGE || !out || (!nodes && n) || !fuel || fuel>BC4_FUEL_MAX)
+        return BC4_ARGUMENT;
+    *out=h->image.proof;
+    if(out->fuel>fuel)out->status=BC4_EXCEEDS;
+    if(!nodes || !out->count)return BC4_OK;
+    if(n<out->count)return BC4_LIMIT;
+    memcpy(nodes,h->image.nodes,out->count*sizeof(*nodes));
+    return BC4_OK;
+}
+
+/* Marks live until the domain dies, even when every image is released. */
+static watermark *lookup_mark(bc4_handle d,const char digest[64]){
+    for(watermark *m=d->marks;m;m=m->next)
+        if(!memcmp(m->key.digest,digest,64))return m;
+    watermark *m=calloc(1,sizeof(*m));
+    if(m){
+        memcpy(m->key.digest,digest,64);
+        atomic_init(&m->key.revoked,0);
+        m->next=d->marks;
+        d->marks=m;
+    }
+    return m;
+}
+static int revoked(bc4_handle p){
+    return generation_revoked(&p->plan.mark->key,p->plan.approval.generation);
+}
+static uint32_t approve(bc4_handle d,bc4_handle image,const bc4_approval *a,bc4_handle *out){
+    if(!d || d->kind!=DOMAIN || !image || image->kind!=IMAGE || !a || !out ||
+       !a->generation || !a->fuel || a->fuel>BC4_FUEL_MAX ||
+       !a->deadline_ms || a->deadline_ms>BC4_MS_MAX || !a->input_bytes ||
+       (a->flags & ~(BC4_REQUIRE_PROOF|BC4_REFERENCE)))return BC4_ARGUMENT;
+    bc4_descriptor *desc=&image->image.desc;
+    if(memcmp(desc->digest,a->digest,64) || a->workspace_bytes<desc->workspace_bytes ||
+       a->input_bytes>desc->signature.max_bytes ||
+       (desc->signature.input!=BC4_BYTES && a->input_bytes!=desc->signature.max_bytes))
+        return BC4_DENIED;
+    if((a->flags&BC4_REQUIRE_PROOF) &&
+       (!image->image.proof.fuel || image->image.proof.fuel>a->fuel))return BC4_DENIED;
+    bc4_handle p=create(PLAN);
+    if(!p)return BC4_LIMIT;
+    pthread_mutex_lock(&guard);
+    watermark *m=lookup_mark(d,a->digest);
+    uint32_t status=!m?BC4_LIMIT:generation_revoked(&m->key,a->generation)?BC4_REVOKED:BC4_OK;
+    if(!status){
+        p->plan=(plan_data){retain(d),retain(image),*a,m};
+        *out=p;
+    }else free(p);
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static void advance(watermark *m,uint64_t through){
+    if(through>atomic_load(&m->key.revoked))atomic_store(&m->key.revoked,through);
+}
+static uint32_t revoke(bc4_handle d,const char digest[64],uint64_t through){
+    if(!d || d->kind!=DOMAIN || !digest || !through)return BC4_ARGUMENT;
+    for(size_t i=0;i<64;i++)
+        if(!((digest[i]>='0' && digest[i]<='9') || (digest[i]>='a' && digest[i]<='f')))
+            return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    watermark *m=lookup_mark(d,digest);
+    if(m)advance(m,through);
+    pthread_mutex_unlock(&guard);
+    return m?BC4_OK:BC4_LIMIT;
+}
+static uint32_t route(bc4_handle p,bc4_handle *out){
+    if(!p || p->kind!=PLAN || !out)return BC4_ARGUMENT;
+    if(revoked(p))return BC4_REVOKED;
+    bc4_handle r=create(ROUTE);
+    if(!r)return BC4_LIMIT;
+    r->route.plan=retain(p);
+    r->route.epoch=1;
+    *out=r;
+    return BC4_OK;
+}
+static uint32_t replace(bc4_handle r,uint64_t epoch,bc4_handle p,uint32_t mode,uint64_t *out){
+    if(!r || r->kind!=ROUTE || !p || p->kind!=PLAN || !out || mode>BC4_REVOKE_OLD)
+        return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    bc4_handle old=r->route.plan;
+    bc4_signature a=old->plan.image->image.desc.signature,b=p->plan.image->image.desc.signature;
+    uint32_t status=BC4_OK;
+    if(epoch!=r->route.epoch)status=BC4_STALE;
+    else if(epoch==UINT64_MAX)status=BC4_LIMIT;
+    else if(revoked(p))status=BC4_REVOKED;
+    else if(p->plan.domain!=old->plan.domain || a.input!=b.input || a.output!=b.output ||
+            a.max_bytes!=b.max_bytes ||
+            (old->plan.approval.flags & BC4_REQUIRE_PROOF & ~p->plan.approval.flags) ||
+            (old->plan.mark==p->plan.mark &&
+             p->plan.approval.generation<=old->plan.approval.generation))status=BC4_DENIED;
+    else{
+        if(mode==BC4_REVOKE_OLD)advance(old->plan.mark,old->plan.approval.generation);
+        r->route.plan=retain(p);
+        *out=++r->route.epoch;
+    }
+    pthread_mutex_unlock(&guard);
+    if(!status)release(old);
+    return status;
+}
+
+static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value,
+                      int copy,bc4_handle *out){
+    if(!target || (target->kind!=PLAN && target->kind!=ROUTE) || !out || !limits ||
+       limits->reserved || !limits->fuel || !limits->deadline_ms || !limits->input_bytes ||
+       value.reserved || (value.size && !value.data))return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    bc4_handle p=retain(target->kind==PLAN?target:target->route.plan);
+    pthread_mutex_unlock(&guard);
+    image_data *im=&p->plan.image->image;
+    bc4_approval *a=&p->plan.approval;
+    bc4_signature sig=im->desc.signature;
+    uint32_t status=BC4_OK;
+    if(revoked(p))status=BC4_REVOKED;
+    else if(value.type!=sig.input || (sig.input!=BC4_BYTES && value.size!=sig.max_bytes))
+        status=BC4_ARGUMENT;
+    else if(limits->input_bytes>a->input_bytes || value.size>limits->input_bytes ||
+            limits->fuel>a->fuel || limits->deadline_ms>a->deadline_ms ||
+            ((a->flags&BC4_REQUIRE_PROOF) && limits->fuel<im->proof.fuel))status=BC4_DENIED;
+    if(status){release(p);return status;}
+    uint64_t now=bc_runtime_engine_monotonic_ticks(), duration=limits->deadline_ms*10000;
+    if(now>=UINT64_MAX-duration){release(p);return BC4_DEADLINE;}
+    bc4_handle h=create(CALL);
+    if(!h){release(p);return BC4_LIMIT;}
+    invocation *c=&h->call;
+    c->plan=p;
+    c->limits=*limits;
+    c->until=now+duration;
+    atomic_init(&c->cancelled,0);
+    size_t bank=bc3_state_size();
+    c->work.bank=malloc(bank+im->scratch);
+    if(!c->work.bank){release(h);return BC4_LIMIT;}
+    c->work.reference=!!(a->flags&BC4_REFERENCE);
+    if(im->scratch){
+        c->work.arena=(uint8_t *)c->work.bank+bank;
+        c->work.capacity=im->scratch;
+    }
+    if(sig.input==BC4_BYTES){
+        static const uint8_t empty=0;
+        c->input=value.size?value.data:&empty;
+        c->size=value.size;
+        if(copy && value.size){
+            void *buffer=malloc(value.size);
+            if(!buffer){release(h);return BC4_LIMIT;}
+            memcpy(buffer,value.data,value.size);
+            c->input=buffer;
+            c->owned=1;
+        }
+    }else{
+        int64_t arg;
+        if(value.type==BC4_I32){
+            int32_t small;
+            memcpy(&small,value.data,4);
+            arg=small;
+        }else memcpy(&arg,value.data,8);
+        c->leaf=!copy && !c->work.reference && bc3_leaf_eligible(im->body,limits->fuel);
+        if(c->leaf)c->argument=arg;
+        else bc3_begin(im->body,c->work.bank,arg,limits->fuel);
+    }
+    *out=h;
+    return BC4_OK;
+}
+static uint32_t submit(bc4_handle p,const bc4_limits *limits,bc4_value value,bc4_handle *out){
+    return start(p,limits,value,1,out);
+}
+static uint32_t check_stop(invocation *c){
+    if(atomic_load(&c->cancelled))return BC4_CANCELLED;
+    if(revoked(c->plan))return BC4_REVOKED;
+    if(bc_runtime_engine_monotonic_ticks()>=c->until)return BC4_DEADLINE;
+    return BC4_OK;
+}
+static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *out){
+    if(!h || h->kind!=CALL || !quantum || quantum>4096 || !out ||
+       (buf.capacity && !buf.data))return BC4_ARGUMENT;
+    invocation *c=&h->call;
+    pthread_mutex_lock(&guard);
+    if(c->done || c->busy){
+        uint32_t status=c->done?BC4_STALE:BC4_BUSY;
+        pthread_mutex_unlock(&guard);
+        return status;
+    }
+    plan_data *p=&c->plan->plan;
+    image_data *im=&p->image->image;
+    bc4_signature sig=im->desc.signature;
+    size_t width=sig.output==BC4_I32?4:8;
+    bc4_result result={.type=sig.output,.generation=p->approval.generation,.fuel_used=c->used};
+    uint32_t status=check_stop(c);
+    if(!status && buf.capacity<width){
+        result.state=BC4_WAIT_OUTPUT;
+        result.output_bytes=width;
+        *out=result;
+        pthread_mutex_unlock(&guard);
+        return BC4_NEED_OUTPUT;
+    }
+    bc3_event e={0};
+    if(!status){
+        c->busy=1;
+        pthread_mutex_unlock(&guard);
+        slot pinned={.p=&p->mark->key,.terms={.generation=p->approval.generation}};
+        bc3_active=&pinned;
+        active_call=c;
+        bc3_current_workspace=&c->work;
+        if(sig.input==BC4_BYTES)
+            e=bc3_eval_bytes(im->body,c->input,c->size,c->limits.fuel,c->until);
+        else if(c->leaf)e=bc3_leaf(im->body,c->argument,c->limits.fuel,c->until);
+        else e=bc3_step(im->body,c->work.bank,c->limits.fuel,c->until,quantum);
+        bc3_current_workspace=NULL;
+        active_call=NULL;
+        bc3_active=NULL;
+        pthread_mutex_lock(&guard);
+        c->busy=0;
+        result.fuel_used=c->used=e.fuel_used;
+        status=check_stop(c);
+        if(!status && e.error==30)status=BC4_DEADLINE;
+    }
+    if(status)result.state=BC4_ABORTED;
+    else if(e.error==255){
+        result.state=BC4_PAUSED;
+        status=BC4_YIELD;
+    }else if(e.error){
+        result.state=BC4_FAILED;
+        result.error=e.error;
+        result.offset=e.offset;
+    }else{
+        memcpy(buf.data,&e.value,width);
+        result.output_bytes=width;
+        result.state=BC4_COMPLETED;
+    }
+    c->done=status!=BC4_YIELD;
+    *out=result;
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t cancel(bc4_handle h){
+    if(!h || h->kind!=CALL)return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    invocation *c=&h->call;
+    uint32_t status=c->done?BC4_STALE:BC4_OK;
+    if(!status)atomic_store(&c->cancelled,1);
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+static uint32_t execute(bc4_handle p,const bc4_limits *limits,bc4_value value,
+                        bc4_buffer buf,bc4_result *out){
+    bc4_handle h;
+    uint32_t status=start(p,limits,value,0,&h);
+    if(status)return status;
+    do{status=resume(h,4096,buf,out);}while(status==BC4_YIELD);
+    release(h);
+    return status;
+}
+/* One acceptance and publication point per caller window. A replacement
+   can drain an accepted plan but never switch programs between rows. */
+static uint32_t batch(bc4_handle target,const bc4_limits *limits,const bc4_value *inputs,
+                      const bc4_buffer *buffers,size_t count,bc4_result *out){
+    if(!target || (target->kind!=PLAN && target->kind!=ROUTE) || !limits ||
+       !inputs || !buffers || !count || count>BC4_BATCH_MAX || !out)return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    bc4_handle p=retain(target->kind==PLAN?target:target->route.plan);
+    pthread_mutex_unlock(&guard);
+    const bc4_signature sig=p->plan.image->image.desc.signature;
+    const size_t width=sig.output==BC4_I32?4:8;
+    uint32_t status=BC4_OK;
+    for(size_t i=0;i<count;i++){
+        if(!buffers[i].data || inputs[i].reserved || inputs[i].type!=sig.input ||
+           (!inputs[i].data && inputs[i].size) ||
+           (sig.input!=BC4_BYTES && inputs[i].size!=sig.max_bytes)){
+            status=BC4_ARGUMENT;
+            break;
+        }
+        if(inputs[i].size>limits->input_bytes){status=BC4_DENIED;break;}
+        if(buffers[i].capacity<width){status=BC4_NEED_OUTPUT;break;}
+    }
+    bc4_result staged[BC4_BATCH_MAX];
+    uint64_t values[BC4_BATCH_MAX];
+    for(size_t i=0;i<count && !status;i++){
+        bc4_buffer tmp={&values[i],sizeof(values[i])};
+        status=execute(p,limits,inputs[i],tmp,&staged[i]);
+    }
+    if(!status){
+        pthread_mutex_lock(&guard);
+        if(revoked(p))status=BC4_REVOKED;
+        else{
+            for(size_t i=0;i<count;i++){
+                if(!staged[i].error)memcpy(buffers[i].data,&values[i],width);
+            }
+            memcpy(out,staged,count*sizeof(*out));
+        }
+        pthread_mutex_unlock(&guard);
+    }
+    release(p);
+    return status;
+}
+uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
+    if(!out || revision!=BC4_REVISION || capacity<sizeof(*out))return BC4_ARGUMENT;
+    *out=(bc4_api){BC4_REVISION,sizeof(*out),
+        BC4_SCALAR|BC4_BYTE_INPUT|BC4_PROJECT_INPUT|BC4_BLOCK_RESUME|BC4_VARIABLE_TRACE|BC4_ORDERED_BATCH,
+        domain,compile,describe,analyze,approve,revoke,route,replace,execute,submit,resume,cancel,release,batch};
+    return BC4_OK;
+}

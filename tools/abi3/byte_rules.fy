@@ -1,5 +1,7 @@
 module byte_rules;
 
+import sdk_contract as contract;
+
 import std::bytes as bytes;
 import std::vec as vec;
 import errors as errors;
@@ -79,7 +81,7 @@ fn Result<Prepared,errors::Error> prepare(ref programs::Program program,usize de
     var usize allowance=budget::unlimited();
     let captures::Plan recipes=captures::prepare_metered(body,deadline,ref mut allowance)?;
     let layout::Plan compact=layout::prepare(body,ref proof.statics,recipes.frame_depth as usize);
-    let usize entry_cost=meter::input_prepare()+runtime::cost()+work;
+    let usize entry_cost=contract::entry()+meter::input_prepare()+runtime::cost()+work;
     let usize minimum=entry_cost+list.cost+place.cost+if(capacity==0){0}else{1+capacity};
     return .ok(Prepared{.entry_cost=entry_cost,.minimum=minimum,.compact=compact,.proof=proof,.recipes=recipes,.list=list,.place=place,.capacity=capacity,.work=work,.scratch=scratch});
 }
@@ -121,7 +123,7 @@ pub fn Result<Store,errors::Error> compile(ref u8[] framed,usize deadline){
         images::metadata_charge()+images::byte_limit(),ref mut plan,deadline)){
         case .ok(v):{v}case .err(e):{return .err(e.code);}
     };
-    let u8[64] digest=identity(framed)?;
+    let u8[64] digest=contract::identity(identity(framed)?)?;
     let Prepared ready=prepare(ref retained,deadline)?;
     var vec::Vec<Prepared> plans=vec::empty<Prepared>();
     if(!vec::push<Prepared>(ref mut plans,ready).is_ok){return .err(errors::absent(15,0));}
@@ -138,8 +140,9 @@ pub fn ref ir::Program body(ref Store store){
 
 pub fn Result<i64,errors::Error> compact_row(ref Prepared plan,ref ir::Program code,
     ref mut i64[] registers,ref u8[] input,ref mut usize remaining,usize poll_token){
-    if(*remaining<input.len){return .err(errors::absent(8,0));};
-    *remaining-=input.len;
+    let usize admission=contract::input_cost(input.len);
+    if(*remaining<admission){return .err(errors::absent(8,0));};
+    *remaining-=admission;
     if(*remaining<plan.minimum){return .err(errors::absent(8,0));};
     *remaining-=plan.entry_cost;
     return fast::run(ref plan.compact,code,registers,input,remaining,poll_token);
@@ -152,8 +155,9 @@ pub fn Result<i64,errors::Error> evaluate(ref Store store,ref mut i64[] register
     if(reference==0 && plan.compact.ready){
         return compact_row(plan,body(store),registers,input,remaining,poll_token);
     }
-    if(*remaining<input.len){return .err(errors::absent(8,0));};
-    *remaining-=input.len;
+    let usize admission=contract::input_cost(input.len);
+    if(*remaining<admission){return .err(errors::absent(8,0));};
+    *remaining-=admission;
     if(*remaining<plan.minimum){return .err(errors::absent(8,0));}
     let ref programs::Program program=vec::at<programs::Program>(ref store.programs,0);
     let usize preparation=if(plan.capacity==0){0}else{1+plan.capacity};
@@ -174,7 +178,7 @@ fn Result<i64,errors::Error> evaluate_general(ref programs::Program program,ref 
     var bytes::Buffer payload=if(capacity==0){bytes::empty()}else{backing::prepare(capacity)?};
     *remaining-=preparation;
     var views::State windows=views::open(input.len)?;
-    *remaining-=meter::input_prepare();
+    *remaining-=contract::entry()+meter::input_prepare();
     var vec::Vec<i64> cells=lists::prepare_values(ref list)?;
     var bytes::Buffer scratch=lists::prepare_encoded(ref list)?;
     *remaining-=list.cost;

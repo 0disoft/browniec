@@ -25,7 +25,7 @@ HOOKS = {
     'byte_sum_cycles': 'while(stop-cursor>=8){',
     'byte_sum_polls': 'while(cursor<stop){',
     'byte_sum_pairs': 'if(credit>=steps && cursor<stop){',
-    'serial_leaves': 'if(fuel>=length+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){',
+    'serial_leaves': 'if(fuel>=input_cost+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){',
     'forwarded_entries': 'if(plan.mode==2 && *remaining>=layout::cost(plan.blocks[pc])){',
     'direct_exits': 'if(*remaining>=leave){',
     'ordinary_blocks': 'let usize stop=pc+take;',

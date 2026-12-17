@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "previous",
+    "candidate"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.review/3"
+    },
+    "previous": {
+      "$ref": "deployment.schema.json"
+    },
+    "candidate": {
+      "$ref": "deployment.schema.json"
+    }
+  }
+}

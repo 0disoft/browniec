@@ -1,5 +1,7 @@
 module main;
 
+import sdk_contract as contract;
+
 import ir as ir;
 import byte_rules as binary;
 import byte_plan as layout;
@@ -44,7 +46,7 @@ fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
         var usize pc=p.starts[f];
         while(pc<p.ends[f]){
             if(costs[pc]!=0){
-                trace.blocks[pc].cost=costs[pc];
+                trace.blocks[pc].cost=contract::debit(p,pc,costs[pc]);
                 trace.blocks[pc].offset=p.offsets[pc];
                 trace.blocks[pc].function_id=f;
             }
@@ -66,7 +68,7 @@ fn Bound proof(ref ir::Program p,ref usize[] costs,ref mut Trace trace){
             let usize next=start+costs[start];
             let usize at=(next-1)*8;
             let u8 op=p.code[at];
-            var usize charge=costs[start];
+            var usize charge=trace.blocks[start].cost;
             var usize depth=1;
             if(op!=8 && op!=25){
                 let usize target=if(op==19 || op==22){p.code[at+2] as usize}else{next};
@@ -299,6 +301,7 @@ fn Result<usize,errors::Error> seal(ref mut Program program,ref u8[] source,u8 k
         case .ok(d):{sha::hexadecimal(d)}
         case .err(_):{return .err(errors::absent(5,0));}
     };
+    program.digest=contract::identity(program.digest)?;
     return .ok(program.body.count);
 }
 
@@ -329,7 +332,7 @@ fn void begin(ref Program program,ref mut State state,i64 argument,usize fuel){
 }
 
 // Yield only at a leader. The next call never charges a partial block twice.
-fn Result<Option<i64>,errors::Error> execute(ref ir::Program p,ref usize[] costs,
+fn Result<Option<i64>,errors::Error> execute(ref ir::Program p,ref usize[] costs,ref Trace trace,
     ref mut State state,usize deadline,usize quantum){
     var usize pc=state.pc;
     var usize frame=state.frame;
@@ -342,8 +345,9 @@ fn Result<Option<i64>,errors::Error> execute(ref ir::Program p,ref usize[] costs
         if(clock::expired(deadline)){return .err(errors::absent(errors::deadline_kind(),0));}
         let usize cost=costs[pc];
         if(cost==0 || cost>16 || cost>p.count-pc){return .err(errors::make(5,p.offsets[pc]));}
-        if(state.remaining<cost){return .err(errors::make(8,p.offsets[pc]));};
-        state.remaining=state.remaining-cost;
+        let usize debit=trace.blocks[pc].cost;
+        if(state.remaining<debit){return .err(errors::make(8,p.offsets[pc]));};
+        state.remaining=state.remaining-debit;
         let usize base=frame*128;
         var usize left=cost;
         while(left>0){
@@ -368,7 +372,7 @@ fn Result<Option<i64>,errors::Error> execute(ref ir::Program p,ref usize[] costs
 }
 
 fn Event step(ref Program program,ref mut State state,usize fuel,usize deadline,usize quantum){
-    return switch(execute(ref program.body,ref program.costs,state,deadline,quantum)){
+    return switch(execute(ref program.body,ref program.costs,ref program.trace,state,deadline,quantum)){
         case .ok(v):{switch(v){
             case .some(value):{Event{.value=value,.used=fuel-state.remaining,.offset=0,.error=0}}
             case .none:{Event{.value=0,.used=fuel-state.remaining,.offset=0,.error=255}}
@@ -405,7 +409,7 @@ fn Event run_leaf(ref Program program,i64 argument,usize fuel,usize deadline,ref
         if(deadline!=0 && clock::now()>=deadline){return failure(errors::absent(errors::deadline_kind(),0),used);}
         var usize left=program.costs[pc];
         if(left==0){return failure(errors::make(5,p.offsets[pc]),used);}
-        used+=left;
+        used+=program.trace.blocks[pc].cost;
         while(left>0){
             let Decoded inst=program.decoded[pc];
             let u8 op=inst.op;
@@ -478,8 +482,9 @@ fn Event compact_row(ref binary::Prepared plan,ref ir::Program code,ref mut Stat
     let ref layout::Leaf leaf=ref plan.compact.leaf;
     let u8 mode=plan.compact.mode;
     if((mode>=3 || (mode==2 && length<leaf.rhs)) && (mode!=6 || leaf.index<length)){
-        let usize start=length+plan.entry_cost;
-        if(fuel>=length+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){
+        let usize input_cost=contract::input_cost(length);
+        let usize start=input_cost+plan.entry_cost;
+        if(fuel>=input_cost+plan.minimum && fuel>=start+leaf.yes_cost && fuel>=start+leaf.no_cost){
             if(unsafe{bc3_vm_stopped(poll_token)}!=0){
                 return failure(errors::absent(errors::deadline_kind(),0),start);
             }

@@ -27,7 +27,13 @@ typedef struct {
 
 extern _Thread_local const slot *bc3_active;
 
+#ifdef BC_ABI4
+int bc4_cancel_requested(void);
+#endif
 static inline int generation_revoked(const program *p,uint64_t generation){
+#ifdef BC_ABI4
+    if(bc4_cancel_requested())return 1;
+#endif
     return generation<=atomic_load(&p->revoked);
 }
 static inline int plan_revoked(const slot *s){

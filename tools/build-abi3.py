@@ -50,7 +50,10 @@ def package(sdk, version):
 def build():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--optimized', action='store_true')
+    parser.add_argument('--abi', choices=(3, 4), type=int, default=3)
     args = parser.parse_args()
+    abi = args.abi
+    profile = ROOT/f'tools/abi{abi}'
     if platform.system() != 'Linux' or platform.machine() != 'x86_64':
         parser.error('Linux AMD64 required')
     pin = json.loads((ROOT/'toolchain.json').read_bytes())
@@ -62,7 +65,7 @@ def build():
     revision = target['compiler']['revision']
     if revision != contract['linuxCompilerRevision']:
         raise ValueError('Unexpected runtime revision')
-    out = Path(tempfile.mkdtemp(prefix='abi3-', dir=ROOT/'build'))
+    out = Path(tempfile.mkdtemp(prefix=f'abi{abi}-', dir=ROOT/'build'))
     print(out, flush=True)
     engine = out/'engine'
     tools = ROOT/'tools/abi3'
@@ -76,7 +79,8 @@ def build():
     shutil.copyfile(tools/'byte_fast.fy', engine/'src/byte_fast.fy')
     shutil.copyfile(tools/'byte_plan.fy', engine/'src/byte_plan.fy')
     shutil.copyfile(tools/'byte_rules.fy', engine/'src/byte_rules.fy')
-    shutil.copyfile(tools/'fairy.toml', engine/'fairy.toml')
+    shutil.copyfile(profile/'sdk_contract.fy', engine/'src/sdk_contract.fy')
+    shutil.copyfile(profile/'fairy.toml', engine/'fairy.toml')
     source = emit(compiler, engine, out/'generated.c', LINUX_TARGET)
     write(out/'bindings.h', preview_bindings(source, 'bc3_marker', 'V', 15))
     runtime = import_module('build-linux-c-sdk').runtime_source
@@ -85,7 +89,7 @@ def build():
              '-fdata-sections', '-O2' if args.optimized else '-O0', '-I'+str(ROOT/'include'),
              '-I'+str(ROOT/'native/runtime-engine'), '-I'+str(out)]
     for name, path in [('transport', tools/'transport.c'), ('runtime', out/'runtime.c'),
-                       ('registry', tools/'registry.c')]:
+                       ('registry', profile/'registry.c')]:
         extra = ['-Wall', '-Wextra', '-Werror'] if name == 'registry' else []
         # Use dynamic TLS descriptors for late-loaded SDKs. Keep the
         # embedded runtime and unoptimized builds on their existing flags.
@@ -93,21 +97,26 @@ def build():
             extra.extend(['-mtls-dialect=gnu2', '-fno-plt'])
         if name == 'transport' and args.optimized:
             extra.append('-fstack-usage')
+        if abi == 4:
+            extra.extend(['-DBC_ABI4', '-I'+str(tools)])
         if name == 'runtime':
             extra = ['-DBC3_BYTE_HEAP', '-I'+str(tools)]
         linux_stage(f'GCC compile {name}', [*flags,*extra,'-c',path,'-o',out/(name+'.o')],timeout=600)
     sdk = out/'sdk'
     (sdk/'include').mkdir(parents=True)
-    lib = sdk/'libbrownie.so.3'
-    linux_stage('GCC link ABI 3', ['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
-                    '-Wl,-soname,libbrownie.so.3',f'-Wl,--version-script={tools}/exports.map',
+    lib = sdk/f'libbrownie.so.{abi}'
+    linux_stage(f'GCC link ABI {abi}', ['gcc','-shared','-pthread','-Wl,--gc-sections,-z,defs,-z,nodelete',
+                    f'-Wl,-soname,libbrownie.so.{abi}',f'-Wl,--version-script={profile}/exports.map',
                     out/'transport.o',out/'runtime.o',out/'registry.o','-o',lib],timeout=120)
     digest = sha256(lib.read_bytes()).hexdigest()
     version = json.loads((engine/'fairy.lock').read_bytes())
     root = next(p for p in version['packages'] if p['role']=='root')
-    package(sdk, root['version'])
+    if abi == 3:
+        package(sdk, root['version'])
+    else:
+        import_module('abi4.package').package(sdk, root['version'])
     write(sdk/'receipt.json', json.dumps({
-        'version':root['version'], 'abiRevision':3, 'compilerRevision':revision,
+        'version':root['version'], 'abiRevision':abi, 'compilerRevision':revision,
         'sourceDigest':root['sourceDigest'], 'librarySha256':digest,
         'optimized':args.optimized, 'target':LINUX_TARGET,
     },indent=2)+'\n')

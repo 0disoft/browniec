@@ -1,5 +1,7 @@
-- Latest development checkpoint (2026-12-16): [Compact planning and grouped sums in 1.59](docs/embedding/abi3.md#compact-planning-and-grouped-sums-in-159)
-  for pure integer and byte rules on Ubuntu (1.59.0). The root CLI and SDK 2 remain 0.73.
+- Latest development checkpoint (2026-12-18): [Linux AMD64 SDK 2.0.0, ABI 4](docs/embedding/abi4.md).
+  Keep the ABI 3 SDK 1.59.0 and root CLI 0.73 separate. Use explicit
+  `--abi 4` for the new SDK. Preserve the ABI 3 reference and run both
+  verifiers for changes to shared code.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
   for the current Fairy C v2.88.0 lock workflow.
