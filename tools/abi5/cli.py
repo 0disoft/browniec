@@ -128,6 +128,113 @@ def identity(obj):
     ).hexdigest()
 
 
+class Diagnostic(ValueError):
+    def __init__(self, detail):
+        self.detail = detail
+        super().__init__(
+            f"{detail['file']}:{detail['line']}:{detail['column']} "
+            f"{detail['code']} {detail['message']} at byte {detail['offset']}"
+        )
+
+
+def catalog():
+    return load(ROOT / "spec/diagnostics.json")
+
+
+def probe(api, src):
+    im, d, e = V(), Descriptor(), Result()
+    if not src or len(src) > 65536:
+        e.error = 4
+        return e
+    if api.compile(src, len(src), c.byref(im), c.byref(d), c.byref(e)):
+        return e
+    api.drop_image(im)
+    return None
+
+
+def diagnose(api, filename, src, e):
+    at = e.offset
+    before = src[:at]
+    code = f"E{e.error or 4:04d}"
+    found = src[at : at + 1].decode("utf8", "replace")
+    expected = None
+    edit = None
+    if e.error == 2:
+        param = re.match(
+            rb"(i8|i16|i32|i64|u8|u16|u32|u64|index|bytes|bool)[ \t]+([a-zA-Z_]\w*)(?=\s*[,)])",
+            src[at:],
+        )
+        if param and before.rstrip().endswith((b"(", b",")):
+            found = param[0].decode()
+            expected = f"{param[2].decode()}: {param[1].decode()}"
+            code = "E1204"
+        elif found == ";" and re.match(rb";[ \t]*(?:\r?\n|}|$)", src[at:]):
+            expected = ""
+        if expected is not None:
+            end = at + len(found)
+            if probe(api, src[:at] + expected.encode() + src[end:]) is None:
+                edit = {"start": at, "end": end, "replacement": expected}
+    entry = catalog().get(
+        code, {"message": "Compilation failed", "hint": "Review the source."}
+    )
+    return Diagnostic(
+        dict(
+            file=filename,
+            code=code,
+            **entry,
+            offset=at,
+            line=before.count(b"\n") + 1,
+            column=len(before.rsplit(b"\n", 1)[-1]) + 1,
+            found=found,
+            expected=expected,
+            fix=edit,
+        )
+    )
+
+
+def format_source(src):
+    # Preserve lexical tokens and line boundaries. Leave block-comment
+    # sources intact rather than disturbing nested comments.
+    if b"/*" in src:
+        return src
+    out = []
+    depth = 0
+    continuation = 0
+    for line in src.decode().split("\n"):
+        code, mark, comment = line.partition("//")
+        code = code.strip(" \t\r")
+        indent = max(0, depth - int(code.startswith("}")))
+        if continuation and not code.startswith((")", "]")):
+            indent += 1
+        depth += code.count("{") - code.count("}")
+        continuation += (
+            code.count("(") + code.count("[") - code.count(")") - code.count("]")
+        )
+        code = re.sub(r"[ \t]*([,:])[ \t]*(?!=)", r"\1 ", code)
+        code = re.sub(r"[ \t]*:=[ \t]*", " := ", code)
+        code = re.sub(r"[ \t]*\{", " {", code).strip()
+        if mark:
+            code += ("  " if code else "") + mark + comment.rstrip("\r")
+        out.append("    " * indent + code if code else "")
+    return ("\n".join(out).rstrip("\n") + "\n").encode()
+
+
+def edit_source(api, path, command):
+    require(path.suffix == ".brc", "expected .brc source")
+    src = read(path)
+    error = probe(api, src)
+    if error is not None:
+        diag = diagnose(api, path.name, src, error)
+        fix = diag.detail["fix"]
+        if command != "fix" or not fix:
+            raise diag
+        src = src[: fix["start"]] + fix["replacement"].encode() + src[fix["end"] :]
+    if command == "fmt":
+        src = format_source(src)
+    require(probe(api, src) is None, "edited source does not compile")
+    sys.stdout.buffer.write(src)
+
+
 def compile_rule(api, stack, path):
     if path.suffix == ".brc":
         project = {"schema": "brownie.project/4", "source": path.name, "requires": []}
@@ -142,18 +249,7 @@ def compile_rule(api, stack, path):
     im, d, e = V(), Descriptor(), Result()
     status = api.compile(src, len(src), c.byref(im), c.byref(d), c.byref(e))
     if status:
-        before = src[: e.offset]
-        line = before.count(b"\n") + 1
-        col = len(before.rsplit(b"\n", 1)[-1]) + 1
-        reason = {
-            1: "invalid token",
-            2: "syntax",
-            3: "type or binding",
-            4: "limit",
-        }.get(e.error, "compile")
-        raise ValueError(
-            f"{project['source']}:{line}:{col} E{e.error:04d} {reason} at byte {e.offset}"
-        )
+        raise diagnose(api, project["source"], src, e)
     stack.callback(api.drop_image, im)
     require(
         d.size == c.sizeof(d) and d.revision == 5 and d.cost == 4, "descriptor mismatch"
@@ -245,15 +341,21 @@ def input_data(dep, path, limit):
     return b"".join(pack(values[f["name"]], f["type"]) for f in args)
 
 
-def execute(api, plan, limits, dep, data):
+def execute(api, plan, limits, dep, data, *, intermediate=False):
     result = Result()
-    status = api.execute(plan, c.byref(limits), data, len(data), c.byref(result))
+    # Keep the previous result alive until the next native call returns.
+    ptr, size = (c.byref(data), 8) if isinstance(data, Result) else (data, len(data))
+    status = api.execute(plan, c.byref(limits), ptr, size, c.byref(result))
     require(status == 0, f"ABI 5 status {status}")
     kind = dep["output"]
-    value = int.from_bytes(
-        result.value.to_bytes(8, "little"), "little", signed=kind.startswith("i")
+    value = (
+        None
+        if intermediate
+        else int.from_bytes(
+            result.value.to_bytes(8, "little"), "little", signed=kind.startswith("i")
+        )
     )
-    return {
+    event = {
         "outcome": ["return", "fail", "trap"][result.outcome],
         "value": None if result.outcome else (bool(value) if kind == "bool" else value),
         "reason": result.reason.decode() or None,
@@ -262,6 +364,9 @@ def execute(api, plan, limits, dep, data):
         "generation": result.generation,
         "fuel_used": result.fuel,
     }
+    if intermediate:
+        event["value"] = result
+    return event
 
 
 def migrate(api, path):
@@ -323,6 +428,13 @@ class Proof(c.Structure):
 
 
 def invoke(lib, api, stack, args):
+    if args.command == "explain":
+        code = str(args.project)
+        table = catalog()
+        require(code in table, "unknown diagnostic code")
+        return dict(code=code, **table[code])
+    if args.command in ("fix", "fmt"):
+        return edit_source(api, args.project, args.command)
     if args.command == "migrate":
         return migrate(api, args.project)
     if args.command == "pipeline":
@@ -365,7 +477,7 @@ def invoke(lib, api, stack, args):
         data = input_data(jobs[0][2], args.input, jobs[0][1].input_bytes)
         events = []
         until = time.monotonic_ns() + min(l.deadline_ms for _, l, _ in jobs) * 1000000
-        for plan, limits, dep in jobs:
+        for index, (plan, limits, dep) in enumerate(jobs):
             remaining = (until - time.monotonic_ns() + 999999) // 1000000
             require(remaining > 0, "pipeline deadline")
             e = execute(
@@ -376,6 +488,7 @@ def invoke(lib, api, stack, args):
                 ),
                 dep,
                 data,
+                intermediate=index + 1 < len(jobs),
             )
             require(time.monotonic_ns() < until, "pipeline deadline")
             value = e.pop("value")
@@ -386,7 +499,7 @@ def invoke(lib, api, stack, args):
                     "failed_stage": len(events) - 1,
                     "stages": events,
                 }
-            data = pack(value, dep["output"])
+            data = value
         return {"value": value, "failed_stage": None, "stages": events}
     im, d, dep = compile_rule(api, stack, args.project)
     if args.command == "analyze":
@@ -428,9 +541,22 @@ def invoke(lib, api, stack, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("check", "inspect", "analyze", "run", "pipeline", "migrate", "stream"):
+    for name in (
+        "check",
+        "fmt",
+        "fix",
+        "explain",
+        "inspect",
+        "analyze",
+        "run",
+        "pipeline",
+        "migrate",
+        "stream",
+    ):
         cmd = commands.add_parser(name)
         cmd.add_argument("project", type=Path)
+        if name == "check":
+            cmd.add_argument("--json", action="store_true")
         if name == "analyze":
             cmd.add_argument("--input-bytes", type=int)
         if name in ("run", "stream"):
@@ -451,9 +577,19 @@ def main():
         )
         with ExitStack() as stack:
             result = invoke(lib, api, stack, args)
+            if getattr(args, "json", False):
+                result["diagnostics"] = []
             if result is not None:
                 print(json.dumps(result, indent=2))
     except (OSError, ValueError, RecursionError, OverflowError) as exc:
+        if getattr(args, "json", False):
+            detail = (
+                exc.detail
+                if isinstance(exc, Diagnostic)
+                else {"code": "E9000", "message": str(exc), "fix": None}
+            )
+            print(json.dumps({"diagnostics": [detail]}))
+            raise SystemExit(2) from exc
         parser.error(str(exc))
 
 

@@ -1,0 +1,73 @@
+{
+  "scalars": {
+    "i8": {
+      "bits": 8,
+      "signed": true
+    },
+    "u8": {
+      "bits": 8,
+      "signed": false
+    },
+    "i16": {
+      "bits": 16,
+      "signed": true
+    },
+    "u16": {
+      "bits": 16,
+      "signed": false
+    },
+    "i32": {
+      "bits": 32,
+      "signed": true
+    },
+    "u32": {
+      "bits": 32,
+      "signed": false
+    },
+    "i64": {
+      "bits": 64,
+      "signed": true
+    },
+    "u64": {
+      "bits": 64,
+      "signed": false
+    },
+    "index": {
+      "bits": 64,
+      "signed": false
+    },
+    "bool": {
+      "values": [
+        true,
+        false
+      ]
+    }
+  },
+  "entry": "Up to eight scalars or one bytes parameter. Scalar result.",
+  "helper": [
+    "maybe[T]",
+    "result[T,E]",
+    "slice[T]",
+    "edit[T]"
+  ],
+  "local": [
+    "[N]T",
+    "layout view"
+  ],
+  "wire": [
+    "u8",
+    "i8",
+    "i16le",
+    "i16be",
+    "i32le",
+    "i32be",
+    "i64le",
+    "i64be",
+    "u16le",
+    "u16be",
+    "u32le",
+    "u32be",
+    "u64le",
+    "u64be"
+  ]
+}

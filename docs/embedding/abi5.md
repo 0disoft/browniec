@@ -1,4 +1,4 @@
-# Brownie C 3.2.0 rule SDK
+# Brownie C 3.3.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -86,8 +86,8 @@ end the last statement. All paths must return or fail.
   traps with error 41. Invalid indexing traps with error 14.
 - The compiler accepts at most 65536 source bytes, 128 functions, eight
   arguments per function, 512 local bindings per function, 1024 elements
-  per array and 4096 instructions. The implementation currently reserves
-  fixed-capacity instruction and register arrays. There is no external
+  per array and 4096 instructions. The compiler reserves fixed instruction capacity.
+  The VM sizes its registers from the compiled instruction count. There is no external
   bytecode loader.
 
 Fuel 4 charges one admission unit plus one per scalar field or started
@@ -205,6 +205,101 @@ Scheduling and load were uncontrolled. It excludes compilation and CLI I/O.
 The ledger example now uses a span sum for its checksum. Reissue its
 approval after reviewing the new source digest. For rollback keep the
 3.1 source, deployment and SDK together.
+
+## Execution and authoring tools in 3.3
+
+On Linux AMD64 the dispatch record now occupies 24 bytes including a
+precomputed price and a verified pair hint. Source offsets and constants
+have separate PC-indexed arrays. The original 40-byte instruction included
+both. The compiled image still reserves 4096 slots. Only the execution
+workspace scales with actual instruction count. Each invocation uses
+25 bytes per instruction plus eight per function for register and return
+arrays, before alignment. This includes unused helpers. No shared mutable
+scratch state or per-call heap allocator is required.
+
+Comparison plus conditional branch and scalar copy plus return can share
+a dispatch. Both PCs remain addressable. If the second debit cannot fit
+or a poll falls between the instructions the VM runs them separately.
+ABI 5, source identities and Fuel 4 are unchanged. A pipeline now passes
+the previous result's native 64-bit value cell directly to the next stage
+after the existing type check. Each stage still has its own approval,
+budget and outcome.
+
+### Prepared execution measurement
+
+Compile the bundled comparison host in an extracted 3.3 SDK.
+
+```sh
+gcc -O2 -std=c11 -Wall -Wextra -Werror -Iinclude abi5_dispatch.c -Llib -l:libbrownie.so.5 -o dispatch
+LD_LIBRARY_PATH=lib ./dispatch --bench
+```
+
+Repeat with LD_LIBRARY_PATH pointing to the 3.2 SDK lib directory. The
+host checks the archived 3.2 Fuel and source offset traces at every budget
+from one unit to the last insufficient debit before timing. On Ubuntu
+AMD64, Core i5-12450H, these are medians of five alternating runs of
+100000 calls per case. The same executable used each SDK's normal ABI
+table. Compilation, approval and CLI startup are outside the timed region.
+
+| Prepared case | 3.2.0 ns/call | 3.3.0 ns/call |
+| --- | ---: | ---: |
+| Shipping total 29999 | 1844.4 | 99.4 |
+| Shipping total 30000 | 1815.3 | 87.9 |
+| Helper with local result | 1828.6 | 96.9 |
+| Nine additions in a range loop | 2214.5 | 472.2 |
+
+These short rules previously initialized full-capacity arrays. The result
+does not estimate throughput on large packets. CPU frequency and scheduling
+were uncontrolled.
+
+### Source tools
+
+The spec directory includes language.md, grammar.ebnf, five JSON catalogs
+and complete examples. Run these commands from the SDK root.
+
+```sh
+bin/brownie check examples/checkout.brc --json
+bin/brownie explain E1204
+bin/brownie fmt examples/checkout.brc
+bin/brownie fix examples/checkout.brc
+```
+
+Check with --json adds an empty diagnostics list on success. For a compile
+error it reports the first diagnostic on stdout and exits 2. Lines and
+UTF-8 byte columns start at one. Byte offsets and half-open edit ranges
+start at zero. Host input errors use E9000. A fix is offered only if
+the edited unit compiles. Supported repairs cover a reversed simple
+parameter declaration and a single redundant statement terminator.
+Arithmetic policies, type choices and ambiguous edits require review.
+
+Both fmt and fix emit source on stdout and leave files alone. Use a
+different output path to avoid shell truncation. The formatter adjusts
+indentation, binding and delimiter spacing and preserves line comments.
+It passes sources containing a block-comment opener through unchanged.
+Formatting can change the deployment digest. Recheck and approve the
+reviewed source or retain the previous source and approval for rollback.
+
+### Offline generation benchmark
+
+```sh
+python3 -B benchmark.py . --export prompts.jsonl
+python3 -B benchmark.py . --reference
+python3 -B benchmark.py . --answers answers
+```
+
+Each exported JSON line specifies a task ID, prompt and required .brc
+filenames. Submit complete source files in the answers directory. The
+200 independently scored tasks use 25 combinations per category across
+arithmetic, control flow, functions, arrays, records, packets, errors and
+two-stage pipelines. Pipeline answers use two files and both intermediate
+and final outputs are checked. The runner uses the SDK API and a test-only
+local approval with a 100000-unit budget per stage. Use a trusted SDK.
+
+The runner checks signatures, compilation and example-based output or
+named rejection against Python oracles. It does not enforce particular
+implementation techniques. Cases share templates and are not a hidden
+test set. The reference run validates the harness and built-in answers.
+It makes no model calls and gives no model accuracy estimate.
 
 ## Embedding and file contracts
 

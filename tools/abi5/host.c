@@ -59,7 +59,7 @@ static uint32_t compile(const uint8_t *source,size_t size,bc5_image **out,
     memcpy(d->rule,image->source+entry.f_0.f_0,entry.f_0.f_1-entry.f_0.f_0);
     for(size_t i=0;i<d->count;i++){
         const __auto_type field=p->f_5.data[entry.f_1+i];
-        memcpy(d->fields[i].name,image->source+field.f_2,field.f_3-field.f_2);
+        memcpy(d->fields[i].name,image->source+field.f_4,field.f_5-field.f_4);
         d->fields[i].type=field.f_1;
     }
     *desc=*d;
@@ -100,8 +100,21 @@ uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const
     uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
     if(now>=UINT64_MAX-duration)return BC5_DEADLINE;
     static const uint8_t empty=0;
+    // Verified programs concatenate each function's actual register span.
+    // Acyclic calls require at most one active frame per function.
+    const size_t slots=im->desc.instructions, frames=im->desc.functions;
+    int64_t values[slots];
+    uintptr_t bases[slots],lengths[slots],stack[frames];
+    uint8_t tags[slots];
+    memset(values,0,sizeof values);
+    memset(tags,0,sizeof tags);
+    memset(bases,0,sizeof bases);
+    memset(lengths,0,sizeof lengths);
     active=plan;
-    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration,mode);
+    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration,mode,
+        (fy_mut_i64_slice){values,slots},(fy_mut_usize_slice){bases,slots},
+        (fy_mut_usize_slice){lengths,slots},(fy_mut_byte_slice){tags,slots},
+        (fy_mut_usize_slice){stack,frames});
     active=NULL;
     if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     if(e.f_3==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;

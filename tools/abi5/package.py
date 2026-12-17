@@ -19,7 +19,12 @@ def package(sdk):
         ignore=shutil.ignore_patterns("target"),
     )
     shutil.copy(ROOT / "tools/abi5/grammar.ebnf", sdk)
+    shutil.copy(ROOT / "tools/abi5/benchmark.py", sdk)
+    shutil.copytree(ROOT / "tools/abi5/spec", sdk / "spec")
+    shutil.copy(sdk / "grammar.ebnf", sdk / "spec")
+    shutil.copytree(sdk / "examples", sdk / "spec/examples")
     shutil.copyfile(ROOT / "docs/embedding/abi5.md", sdk / "README.md")
     shutil.copy(ROOT / "tests/embed/abi5.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_bulk.c", sdk)
+    shutil.copy(ROOT / "tests/embed/abi5_dispatch.c", sdk)
     (sdk / "lib/libbrownie.so").symlink_to("libbrownie.so.5")

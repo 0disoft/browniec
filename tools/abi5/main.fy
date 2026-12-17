@@ -18,11 +18,13 @@ unsafe extern C fn ptr u8 bc5_witness();
 
 // IDs are part of the typed ABI. Bytes are an immutable external view.
 struct Name { usize start; usize end; }
-struct Inst { u8 op; u8 tag; usize a; usize b; usize offset; i64 value; }
+// The VM fetches operands and price together. Error locations and
+// immediates are indexed by the original PC only when needed.
+struct Inst { u8 op; u8 tag; u8 price; u8 pair; usize a; usize b; }
 struct Function { Name name; usize start; usize count; u8 result; }
 struct Program {
     u8[64] digest; usize count; usize entry; usize functions;
-    Function[128] fnlist; Inst[4096] code;
+    Function[128] fnlist; Inst[4096] code; usize[4096] sites; i64[4096] constants;
     u8[256] success; u8[256] failure; u8 next_type;
 }
 struct Event { i64 value; usize used; usize offset; usize error; usize detail; }
@@ -37,8 +39,8 @@ struct Parser {
 fn Name blank(){return Name{.start=0,.end=0};}
 fn Program empty(){
     let Function f=Function{.name=blank(),.start=0,.count=0,.result=0};
-    let Inst inst=Inst{.op=0,.tag=0,.a=0,.b=0,.offset=0,.value=0};
-    return Program{.digest=[0;64],.count=0,.entry=128,.functions=0,.fnlist=[f;128],.code=[inst;4096],.success=[0;256],.failure=[0;256],.next_type=16};
+    let Inst inst=Inst{.op=0,.tag=0,.price=0,.pair=0,.a=0,.b=0};
+    return Program{.digest=[0;64],.count=0,.entry=128,.functions=0,.fnlist=[f;128],.code=[inst;4096],.sites=[0;4096],.constants=[0;4096],.success=[0;256],.failure=[0;256],.next_type=16};
 }
 fn Event event(i64 value,usize used,usize at,usize error,usize detail){
     return Event{.value=value,.used=used,.offset=at,.error=error,.detail=detail};
@@ -161,7 +163,9 @@ fn Result<Name,errors::Error> name(ref u8[] src,ref mut Parser s){
 fn Result<usize,errors::Error> add(ref mut Program p,u8 op,u8 tag,usize a,usize b,usize at,i64 value){
     let usize pc=p.count;
     if(pc>=4096){return .err(errors::make(4,at));}
-    p.code[pc]=Inst{.op=op,.tag=tag,.a=a,.b=b,.offset=at,.value=value};
+    p.code[pc]=Inst{.op=op,.tag=tag,.price=price_of(op),.pair=0,.a=a,.b=b};
+    p.sites[pc]=at;
+    p.constants[pc]=value;
     p.count+=1;
     return .ok(pc);
 }
@@ -923,12 +927,12 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
             let u8 op=ins.op;
             let usize a=ins.a;
             let usize b=ins.b;
-            let errors::Error bad=errors::make(5,ins.offset);
-            if(ins.offset>=size || (op==0)!=(pc<start)){return .err(bad);}
+            let errors::Error bad=errors::make(5,p.sites[pc]);
+            if(p.sites[pc]>=size || (op==0)!=(pc<start)){return .err(bad);}
             if(op==0){
                 if(f==p.entry && (a>=b || b>size || b-a>64)){return .err(bad);}
             }else if(op==1 || op==30){
-                if(op==1 && !fits(ins.value,ins.tag)){return .err(bad);}
+                if(op==1 && !fits(p.constants[pc],ins.tag)){return .err(bad);}
             }else if(op==9){
                 if(a>=f){return .err(bad);}
                 let Function callee=p.fnlist[a];
@@ -940,7 +944,7 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
                     i+=1;
                 }
             }else if(op==19){
-                if(a<pc && (b<1 || b>4 || ins.value<=0 || (b!=4 && p.code[a].op!=13))){return .err(bad);}
+                if(a<pc && (b<1 || b>4 || p.constants[pc]<=0 || (b!=4 && p.code[a].op!=13))){return .err(bad);}
                 // A terminal then arm can leave an unreachable jump to end.
                 if(a<start || a>end || (a==end && (pc==start || (p.code[pc-1].op!=8 && p.code[pc-1].op!=33)))){
                     return .err(bad);
@@ -971,13 +975,13 @@ fn Result<usize,errors::Error> verify(ref Program p,usize size){
                     if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}
                     let Inst origin=p.code[a];
                     if(op==54 || op==56){
-                        if(origin.tag!=12 || ins.value<1 || ins.value>4096){return .err(bad);}
+                        if(origin.tag!=12 || p.constants[pc]<1 || p.constants[pc]>4096){return .err(bad);}
                         if(op==54 && (ins.tag!=8 || b>=64)){return .err(bad);}
                         if(op==56 && (ins.tag!=0 || b<start || b>=pc || p.code[b].tag!=12)){return .err(bad);}
                     }else{
                         if(!fits(0,ins.tag) || ins.tag==2 || ins.tag==12 || b>4096){return .err(bad);}
                         if(origin.op==54){
-                            if(cells::pack(b+bits(ins.tag)/8,ins.offset)?>origin.value){return .err(bad);}
+                            if(cells::pack(b+bits(ins.tag)/8,p.sites[pc])?>p.constants[a]){return .err(bad);}
                         }else if(origin.tag!=12 || b!=0){return .err(bad);}
                     }
                 }else if(op==20 || op==21){
@@ -1055,6 +1059,22 @@ fn Result<usize,errors::Error> parse(ref u8[] src,ref mut Program p){
     }
     if(p.entry==128){return .err(errors::make(2,src.len));}
     discard verify(p,src.len)?;
+    // Keep both PCs valid as independent jump targets. Fused pairs run
+    // only when both original debits fit before the next polling point.
+    var usize ip=0;
+    while(ip+1<p.count){
+        let Inst first=p.code[ip];
+        let Inst next=p.code[ip+1];
+        if(next.a==ip){
+            if(first.op>=11 && first.op<=16 && (next.op==20 || next.op==21)){
+                p.code[ip].pair=next.op;
+            }
+            if(first.op==17 && first.tag<13 && next.op==8){
+                p.code[ip].pair=8;
+            }
+        }
+        ip+=1;
+    }
     let u8[64] hash=switch(sha::digest(src)){case .ok(v):{sha::hexadecimal(v)}case .err(_):{return .err(errors::make(4,0));}};
     let ref u8[] prefix=b"brownie.program/4|rule/3|pure|fuel/4|";
     var u8[128] framed=[0;128];
@@ -1110,7 +1130,7 @@ fn Result<i64,errors::Error> calc(u8 op,i64 a,i64 b,u8 t,usize at){
     return .ok(if(yes){1}else{0});
 }
 
-fn usize price_of(u8 op){
+fn u8 price_of(u8 op){
     return if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
 }
 // 16000001 exceeds every grant. 16000002 denotes an unknown count.
@@ -1125,10 +1145,11 @@ fn usize times_cost(usize a,usize b){
     if(a>16000000/b){return 16000001;}
     return a*b;
 }
-fn usize iterations(ref Program p,Inst back,usize n){
+fn usize iterations(ref Program p,usize pc,usize n){
+    let Inst back=p.code[pc];
     if(back.b==2){return n;}
     if(back.b==3 || back.b==4){
-        let usize size=switch(cells::unpack(back.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+        let usize size=switch(cells::unpack(p.constants[pc],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
         return if(back.b==3){n/size}else{size+1};
     }
     let Inst cmp=p.code[back.a];
@@ -1136,11 +1157,11 @@ fn usize iterations(ref Program p,Inst back,usize n){
     let Inst lo=p.code[p.code[cmp.a].a];
     var usize stop=n;
     if(hi.op==1){
-        stop=switch(cells::unpack(hi.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+        stop=switch(cells::unpack(p.constants[p.code[cmp.b].a],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
     }else if(hi.op!=30){return 16000002;}
     var usize start=0;
     if(lo.op==1){
-        start=switch(cells::unpack(lo.value,0)){case .ok(x):{x}case .err(_):{return 16000002;}};
+        start=switch(cells::unpack(p.constants[p.code[cmp.a].a],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
     }
     if(stop<=start){return 0;}
     return if(stop-start>16000000){16000001}else{stop-start};
@@ -1157,12 +1178,12 @@ fn usize region_cost(ref Program p,usize start,usize end,usize n,ref usize[] cos
         if(ins.op==19 && ins.a<pc){
             if(ins.a<start){return 16000002;}
             let usize body=region_cost(p,ins.a,pc,n,costs,depth+1);
-            let usize count=iterations(p,ins,n);
+            let usize count=iterations(p,pc,n);
             let usize work=times_cost(count,plus_cost(body,1));
             total=plus_cost(total,plus_cost(work,if(ins.b==4){0}else{2}));
             pc=ins.a;
         }else{
-            total=plus_cost(total,price_of(ins.op));
+            total=plus_cost(total,ins.price as usize);
             if(ins.op==9){total=plus_cost(total,costs[ins.a]);}
             if(ins.op>=60 && ins.op<=68){total=plus_cost(total,n);}
         }
@@ -1204,14 +1225,10 @@ fn Proof analyze(ref Program p,usize n){
     return out;
 }
 
-fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,usize mode){
+fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,usize mode,
+    ref mut i64[] r,ref mut usize[] base,ref mut usize[] lengths,ref mut u8[] present,ref mut usize[] stack){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let Function entry=p.fnlist[p.entry];
-    var i64[4096] r=[0;4096];
-    var usize[4096] base=[0;4096];
-    var usize[4096] lengths=[0;4096];
-    var bool[4096] present=[false;4096];
-    var usize[128] stack=[0;128];
     var usize depth=0;
     let bool binary=entry.count==1 && p.code[entry.start].tag==7;
     if(!binary && length!=entry.count*8){return event(0,0,0,10,0);}
@@ -1232,29 +1249,31 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,u
     while(pc<p.count){
         let Inst ins=p.code[pc];
         let u8 op=ins.op;
-        if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return event(0,used,ins.offset,30,0);}
+        if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return event(0,used,p.sites[pc],30,0);}
         ticks+=1;
-        let usize price=price_of(op);
-        if(fuel-used<price){return event(0,used,ins.offset,8,0);}
+        let usize price=ins.price as usize;
+        if(fuel-used<price){return event(0,used,p.sites[pc],8,0);}
         used+=price;
         let usize a=ins.a;
         let usize b=ins.b;
-        if(op==1){r[pc]=ins.value;}
-        else if(op==8){
+        if(op==1){r[pc]=p.constants[pc];}
+        else if(op==8 || (ins.pair==8 && ticks%16!=0 && used<fuel)){
+            // A scalar copy immediately returned has no live destination.
+            if(op!=8){used+=1;ticks+=1;}
             let i64 result=r[a];
             if(depth==0){return event(result,used,0,0,0);}
             depth-=1;
             pc=stack[depth];
             r[pc]=result;
-            let bool flag=present[a];present[pc]=flag;
+            let u8 flag=present[a];present[pc]=flag;
         }else if(op==9){
-            if(depth>=128){return event(0,used,ins.offset,4,0);}
+            if(depth>=stack.len){return event(0,used,p.sites[pc],4,0);}
             stack[depth]=pc;
             depth+=1;
             pc=p.fnlist[a].start+p.fnlist[a].count;
             continue;
-        }else if(op==17){let i64 x=r[a];r[pc]=x;let bool flag=present[a];present[pc]=flag;}
-        else if(op==18){let i64 x=r[b];r[a]=x;let bool flag=present[b];present[a]=flag;
+        }else if(op==17){let i64 x=r[a];r[pc]=x;let u8 flag=present[a];present[pc]=flag;}
+        else if(op==18){let i64 x=r[b];r[a]=x;let u8 flag=present[b];present[a]=flag;
             if(view(p.code[a].tag)){
                 let usize origin=base[b];let usize n=lengths[b];
                 base[a]=origin;lengths[a]=n;
@@ -1266,46 +1285,46 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,u
         }else if(op==26){
             let i64 x=r[a];
             let bool sign=unsigned_type(p.code[a].tag)!=unsigned_type(ins.tag);
-            if((x<0 && sign) || !fits(x,ins.tag)){return event(0,used,ins.offset,6,0);}
+            if((x<0 && sign) || !fits(x,ins.tag)){return event(0,used,p.sites[pc],6,0);}
             r[pc]=x;
         }else if(op==30){
-            r[pc]=switch(cells::pack(length,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,4,0);}};
+            r[pc]=switch(cells::pack(length,0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],4,0);}};
         }else if(op==31){
-            let usize index=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
-            if(index>=length){return event(0,used,ins.offset,14,0);}
+            let usize index=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],14,0);}};
+            if(index>=length){return event(0,used,p.sites[pc],14,0);}
             r[pc]=input[index] as i64;
         }else if(op==58){
-            let usize lo=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
-            let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
-            if(hi<lo || hi>length){return event(0,used,ins.offset,14,0);}
+            let usize lo=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],14,0);}};
+            let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],14,0);}};
+            if(hi<lo || hi>length){return event(0,used,p.sites[pc],14,0);}
             base[pc]=lo;lengths[pc]=hi-lo;
         }else if(op>=60 && op<=68){
             let usize n=lengths[a];
-            if(((op==61 || op==62) && n==0) || (op>=67 && n%(b/8)!=0)){return event(0,used,ins.offset,14,0);}
-            if(fuel-used<n){return event(0,used,ins.offset,8,0);}
+            if(((op==61 || op==62) && n==0) || (op>=67 && n%(b/8)!=0)){return event(0,used,p.sites[pc],14,0);}
+            if(fuel-used<n){return event(0,used,p.sites[pc],8,0);}
             used+=n;
             var usize arg=0;
             if(op>=67){arg=b;}
             else if(op==66){arg=base[b];}
-            else if(op>=63){arg=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};}
+            else if(op>=63){arg=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],5,0);}};}
             let usize value=if(op==66 && n!=lengths[b]){0}else{bulk::reduce(data,length,base[a],n,op,arg,mode,until)};
-            if(value==18446744073709551615){return event(0,used,ins.offset,30,0);}
-            r[pc]=switch(cells::pack(value,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+            if(value==18446744073709551615){return event(0,used,p.sites[pc],30,0);}
+            r[pc]=switch(cells::pack(value,0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],5,0);}};
         }else if(op>=54 && op<=57){
-            let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
-            if(pos>length){return event(0,used,ins.offset,14,0);}
+            let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],14,0);}};
+            if(pos>length){return event(0,used,p.sites[pc],14,0);}
             if(op==54 || op==56){
-                let usize width=switch(cells::unpack(ins.value,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+                let usize width=switch(cells::unpack(p.constants[pc],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],5,0);}};
                 if(op==54){
-                    if(width>length-pos){return event(0,used,ins.offset,14,0);}
+                    if(width>length-pos){return event(0,used,p.sites[pc],14,0);}
                     let i64 origin=r[a];r[pc]=origin;
                 }else{
-                    let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,14,0);}};
-                    if(hi<pos || hi>length || (hi-pos)%width!=0){return event(0,used,ins.offset,14,0);}
+                    let usize hi=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],14,0);}};
+                    if(hi<pos || hi>length || (hi-pos)%width!=0){return event(0,used,p.sites[pc],14,0);}
                 }
             }else{
                 let usize width=bits(ins.tag)/8;
-                if(b>length-pos || width>length-pos-b){return event(0,used,ins.offset,14,0);}
+                if(b>length-pos || width>length-pos-b){return event(0,used,p.sites[pc],14,0);}
                 let usize start=pos+b;
                 var usize raw=0;
                 var usize j=0;
@@ -1318,46 +1337,51 @@ fn Event execute(ref Program p,ptr u8 data,usize length,usize fuel,usize until,u
                     let usize full=18446744073709551615;
                     raw|=full-(full>>(64-width*8));
                 }
-                r[pc]=switch(cells::pack(raw,0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+                r[pc]=switch(cells::pack(raw,0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],5,0);}};
             }
         }else if(op==32){
-            if(r[a]>=ins.value){return event(0,used,ins.offset,41,0);}
+            if(r[a]>=p.constants[pc]){return event(0,used,p.sites[pc],41,0);}
         }else if(op==33){return event(0,used,a,40,b-a);}
         else if(op==42){
             base[pc]=pc+1;
             lengths[pc]=a;
         }else if(op==43 || op==44){
-            let usize index=switch(cells::unpack(r[b],ins.offset)){case .ok(v):{v}case .err(_):{4096}};
-            if(index>=lengths[a]){return event(0,used,ins.offset,14,0);}
+            let usize index=switch(cells::unpack(r[b],p.sites[pc])){case .ok(v):{v}case .err(_):{4096}};
+            if(index>=lengths[a]){return event(0,used,p.sites[pc],14,0);}
             let usize pos=base[a]+index;
             if(op==43){let i64 v=r[pos];r[pc]=v;}
             else{
-                let usize source=switch(cells::unpack(ins.value,0)){case .ok(v):{v}case .err(_):{4096}};
-                if(source>=p.count){return event(0,used,ins.offset,5,0);}
+                let usize source=switch(cells::unpack(p.constants[pc],0)){case .ok(v):{v}case .err(_):{4096}};
+                if(source>=p.count){return event(0,used,p.sites[pc],5,0);}
                 let i64 v=r[source];r[pos]=v;
             }
         }else if(op==45){
             let usize lo=b/8192;
             let usize hi=if(b%8192==4096){lengths[a]}else{b%8192};
-            if(hi>lengths[a]){return event(0,used,ins.offset,14,0);}
+            if(hi>lengths[a]){return event(0,used,p.sites[pc],14,0);}
             let usize origin=base[a]+lo;
             base[pc]=origin;
             lengths[pc]=hi-lo;
         }else if(op==46){
-            r[pc]=switch(cells::pack(lengths[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,ins.offset,5,0);}};
+            r[pc]=switch(cells::pack(lengths[a],0)){case .ok(x):{x}case .err(_):{return event(0,used,p.sites[pc],5,0);}};
         }
         else if(op==34 || op==35){
             let i64 payload=if(b==0){0}else{r[a]};
             r[pc]=payload;
-            present[pc]=op==34;
-        }else if(op==36){r[pc]=if(present[a]){1}else{0};}
+            present[pc]=if(op==34){1}else{0};
+        }else if(op==36){r[pc]=if(present[a]!=0){1}else{0};}
         else if(op==37){let i64 payload=r[a];r[pc]=payload;}
         else if((op>=2 && op<=7) || (op>=10 && op<=16) || (op>=50 && op<=53)){
-            let i64 value=switch(calc(op,r[a],r[b],p.code[a].tag,ins.offset)){
+            let i64 value=switch(calc(op,r[a],r[b],p.code[a].tag,p.sites[pc])){
                 case .ok(v):{v}case .err(e):{return event(0,used,e.offset,e.kind as usize,0);}
             };
             r[pc]=value;
-        }else{return event(0,used,ins.offset,5,0);}
+            if(ins.pair>=20 && ticks%16!=0 && used<fuel){
+                used+=1;ticks+=1;
+                pc+=1;
+                if((value==0)==(ins.pair==20)){pc=p.code[pc].b;continue;}
+            }
+        }else{return event(0,used,p.sites[pc],5,0);}
         pc+=1;
     }
     return event(0,used,0,5,0);
@@ -1368,8 +1392,18 @@ fn i32 main(){
     let ptr u8 data=unsafe{bc5_witness()};
     unsafe{bc5_marker(2)};
     discard compile(ref mut p,data,1);
+    var i64[1] r=[0;1];
+    var usize[1] base=[0;1];
+    var usize[1] lengths=[0;1];
+    var u8[1] present=[0;1];
+    var usize[1] stack=[0;1];
+    let ref mut i64[] r_view=ref mut r[..];
+    let ref mut usize[] base_view=ref mut base[..];
+    let ref mut usize[] lengths_view=ref mut lengths[..];
+    let ref mut u8[] present_view=ref mut present[..];
+    let ref mut usize[] stack_view=ref mut stack[..];
     unsafe{bc5_marker(3)};
-    discard execute(ref p,data,1,1,1,0);
+    discard execute(ref p,data,1,1,1,0,r_view,base_view,lengths_view,present_view,stack_view);
     unsafe{bc5_marker(4)};
     discard migration::convert(data,1);
     unsafe{bc5_marker(5)};

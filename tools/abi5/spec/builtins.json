@@ -1,0 +1,34 @@
+{
+  "scalar": [
+    "min(T,T) -> T",
+    "max(T,T) -> T",
+    "wrap.add(T,T) -> T",
+    "sat.add(T,T) -> T",
+    "T(x) -> T",
+    "narrow[T](x) -> T"
+  ],
+  "variants": [
+    "some(x)",
+    "none",
+    "ok(x)",
+    "err(e)"
+  ],
+  "binary": [
+    "read.WIRE(bytes,index) -> integer",
+    "read[Layout](bytes,index) -> view",
+    "size[Layout] -> index",
+    "records[Layout](span)",
+    "bytes.len -> index",
+    "view.len -> index (array/slice/edit)"
+  ],
+  "bulk": [
+    "sum(i32|i64,span) -> i32|i64",
+    "sum(i64,records[Layout](span).u16_field) -> i64",
+    "min(span) -> u8",
+    "max(span) -> u8",
+    "count(span,u8) -> index",
+    "find(span,u8) -> index",
+    "all_equal(span,u8) -> bool",
+    "equal(span,span) -> bool"
+  ]
+}

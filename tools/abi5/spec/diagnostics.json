@@ -1,0 +1,30 @@
+{
+  "E0001": {
+    "message": "Invalid token",
+    "hint": "Use UTF-8 source and ASCII identifiers. Check comments and forbidden punctuation."
+  },
+  "E0002": {
+    "message": "Invalid syntax",
+    "hint": "Check delimiters and statement boundaries. Omit semicolons."
+  },
+  "E0003": {
+    "message": "Invalid type, literal or binding",
+    "hint": "Check ranges, declaration order, scopes and explicit conversions."
+  },
+  "E0004": {
+    "message": "Compiler limit exceeded",
+    "hint": "Check source size, nesting, instructions, fields and local counts."
+  },
+  "E0005": {
+    "message": "IR verification failed",
+    "hint": "Keep the source and report the compiler revision."
+  },
+  "E1204": {
+    "message": "Expected a typed parameter",
+    "hint": "Write amount: i32 in the parameter list."
+  },
+  "E9000": {
+    "message": "Invalid host input",
+    "hint": "Check file paths, file sizes and project JSON."
+  }
+}

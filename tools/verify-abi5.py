@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -96,6 +97,67 @@ def exercise(sdk, work):
 
     for path in (sdk / "examples").glob("*.brc"):
         shutil.copy(path, work)
+    spec = sdk / "spec"
+    for entry in ("types", "operators", "builtins", "tokens", "diagnostics"):
+        assert json.loads((spec / f"{entry}.json").read_text())
+    assert (spec / "grammar.ebnf").read_bytes() == (sdk / "grammar.ebnf").read_bytes()
+    assert (spec / "language.md").is_file()
+    assert call("check", spec / "examples/checkout.brc", "--json")["diagnostics"] == []
+
+    def output(*args, rc=0):
+        proc = subprocess.run(
+            [sdk / "bin/brownie", *args],
+            check=False,
+            cwd=work,
+            capture_output=True,
+            timeout=10,
+        )
+        assert proc.returncode == rc, (args, proc.stderr)
+        return proc.stdout
+
+    def issue(source):
+        path = work / "edit.brc"
+        path.write_bytes(source)
+        diag = json.loads(output("check", path, "--json", rc=2))["diagnostics"][0]
+        assert path.read_bytes() == source
+        return diag
+
+    bad = b"// cost\nrule cost(i32 amount): i32 { return amount }"
+    diag = issue(bad)
+    assert (diag["code"], diag["line"], diag["column"]) == ("E1204", 2, 11)
+    assert diag["expected"] == diag["fix"]["replacement"] == "amount: i32"
+    assert call("explain", "E1204")["message"] == diag["message"]
+    assert output("fix", "edit.brc") == bad.replace(b"i32 amount", b"amount: i32")
+    assert (work / "edit.brc").read_bytes() == bad
+    assert issue(b"rule f(): i32 { return 1; }")["fix"]["replacement"] == ""
+    assert output("fix", "edit.brc") == b"rule f(): i32 { return 1 }"
+    assert issue(b"rule f(): i32 { return true }")["fix"] is None
+    assert not output("fix", "edit.brc", rc=2)
+    path = work / "edit.brc"
+    path.write_bytes(b"rule f(x:i32):i32{\ny:=x // keep\nreturn y\n}")
+    fmt = output("fmt", path)
+    assert fmt == b"rule f(x: i32): i32 {\n    y := x  // keep\n    return y\n}\n"
+    path.write_bytes(fmt)
+    assert output("fmt", path) == fmt
+    path.write_bytes(b"/* { } */\n" + fmt)
+    assert output("fmt", path) == path.read_bytes()
+    bank = sdk / "benchmark.py"
+    result = subprocess.check_output([sys.executable, "-B", bank, sdk, "--reference"])
+    assert json.loads(result) == {
+        "total": 200,
+        "compiled": 200,
+        "passed": 200,
+        "failed": {},
+    }
+    prompts = work / "tasks.jsonl"
+    subprocess.run([sys.executable, "-B", bank, sdk, "--export", prompts], check=True)
+    assert (
+        len({json.loads(line)["id"] for line in prompts.read_text().splitlines()})
+        == 200
+    )
+    print(
+        "PASS SDK spec, structured diagnostics, format, safe edits and 200 reference tasks"
+    )
     for legacy in ["shipping-fee", "coupon-checkout", "record-checkout"]:
         converted = subprocess.run(
             [sdk / "bin/brownie", "migrate", ROOT / f"examples/{legacy}.brc"],
@@ -289,6 +351,18 @@ def exercise(sdk, work):
     save("chain.json", manifest)
     (work / "packet").write_bytes(b"abc")
     assert call("pipeline", "chain.json", "--input", "packet")["value"] == 3000
+    for kind, value in [
+        ("i64", -9223372036854775808),
+        ("bool", False),
+        ("u64", 2**64 - 1),
+    ]:
+        (work / "pass.brc").write_text(
+            f"rule identity(x: {kind}): {kind} {{ return x }}"
+        )
+        stage = prepare("pass")
+        save("passchain.json", {"schema": "brownie.pipeline/2", "stages": [stage] * 8})
+        save("scalar", {"x": value})
+        assert call("pipeline", "passchain.json", "--input", "scalar")["value"] == value
     stages.reverse()
     save("chain.json", manifest)
     call("pipeline", "chain.json", "--input", "packet", reject=True)
@@ -420,7 +494,7 @@ def main():
         work = Path(tmp)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
-        for source in ("abi5.c", "abi5_bulk.c"):
+        for source in ("abi5.c", "abi5_bulk.c", "abi5_dispatch.c"):
             subprocess.run(
                 [
                     "gcc",
