@@ -150,6 +150,24 @@ def exercise(sdk, work):
     byte_args = (*record_args[:-1], 'row.bin')
     result = invoke(*byte_args)
     assert result['value'] == sum(range(65)) and result['fuel_used'] == bound
+    # Split a body at the CLI read boundary, then retain a well-formed
+    # prefix when the next frame ends early.
+    stream_args = [sdk/'bin/browniec-sdk', 'stream', *byte_args[1:-1], 'frames.bin']
+    frame = (65).to_bytes(4, 'little') + bytes(range(65))
+    frames = frame*1000 + bytes(4)
+    (work/'frames.bin').write_bytes(frames)
+    proc = subprocess.run(stream_args, cwd=work, text=True, capture_output=True, check=True)
+    rows = [json.loads(line) for line in proc.stdout.splitlines()]
+    assert len(rows) == 1001 and rows[-1]['value'] == 0 and rows[-1]['index'] == 1000
+    assert all(row == dict(result, index=i) for i, row in enumerate(rows[:-1]))
+    (work/'frames.bin').write_bytes(frame + frame[:-1])
+    proc = subprocess.run(stream_args, cwd=work, text=True, capture_output=True)
+    assert proc.returncode == 2 and 'truncated frame 1' in proc.stderr
+    assert json.loads(proc.stdout) == dict(result, index=0)
+    (work/'frames.bin').write_bytes((66).to_bytes(4, 'little'))
+    proc = subprocess.run(stream_args, cwd=work, text=True, capture_output=True)
+    assert proc.returncode == 2 and not proc.stdout and 'frame 0' in proc.stderr
+    print('PASS framed CLI, 1001 ordered rows, chunk boundary, partial EOF and length rejection')
     save('run.json', dict(run, limits=dict(limits, fuel=bound-1)))
     invoke(*byte_args, reject=True)
     project['signature']['input']['max_length'] = 1048576

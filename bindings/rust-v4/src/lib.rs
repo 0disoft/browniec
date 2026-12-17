@@ -139,6 +139,9 @@ struct Api {
         *mut Event,
     ) -> u32,
     layout: unsafe extern "C" fn(Raw, *mut Field) -> u32,
+    stream_open: unsafe extern "C" fn(Raw, *const Limits, *mut Raw) -> u32,
+    stream_feed: unsafe extern "C" fn(Raw, *const u8, usize, *mut usize, Buffer, *mut Event) -> u32,
+    stream_finish: unsafe extern "C" fn(Raw) -> u32,
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -178,7 +181,7 @@ fn api() -> &'static Api {
     API.get_or_init(|| unsafe {
         let mut a = MaybeUninit::uninit();
         assert_eq!(bc_get_api_v4(4, size_of::<Api>(), a.as_mut_ptr()), 0);
-        // A 2.0 library writes only the prefix. Never read the tail in that case.
+        // Older libraries write only a prefix. Never read the tail in that case.
         assert_eq!(
             ptr::addr_of!((*a.as_ptr()).size).read() as usize,
             size_of::<Api>()
@@ -212,6 +215,65 @@ pub struct Domain(Handle);
 pub struct Plan(Handle);
 pub struct Route(Plan);
 pub struct Invocation(Handle);
+/// One framed stream pins a plan and an absolute deadline until completion.
+pub struct Stream(Handle);
+
+#[derive(Debug)]
+pub struct StreamStep {
+    pub consumed: usize,
+    /// None means more input is required. A guest trap has an event but no value.
+    pub row: Option<(Option<i64>, Event)>,
+}
+impl Plan {
+    pub fn stream(&self, limits: &Limits) -> Result<Stream, Error> {
+        let mut h = ptr::null_mut();
+        unsafe {
+            check((api().stream_open)(self.0 .0, limits, &mut h))?;
+        }
+        Ok(Stream(Handle(h)))
+    }
+}
+impl Stream {
+    /// Pass LE u32 length-prefixed input. Advance by consumed, including on traps.
+    pub fn feed(&self, input: &[u8]) -> Result<StreamStep, Error> {
+        let mut consumed = 0;
+        let mut data = [0; 8];
+        let mut event = Event::default();
+        let status = unsafe {
+            (api().stream_feed)(
+                self.0 .0,
+                input.as_ptr(),
+                input.len(),
+                &mut consumed,
+                output(&mut data),
+                &mut event,
+            )
+        };
+        if status == 12 {
+            return Ok(StreamStep {
+                consumed,
+                row: None,
+            });
+        }
+        check(status)?;
+        let value = if event.error == 0 {
+            Some(finish(event, data)?.0)
+        } else {
+            None
+        };
+        Ok(StreamStep {
+            consumed,
+            row: Some((value, event)),
+        })
+    }
+    pub fn finish(&self) -> Result<(), Error> {
+        unsafe { check((api().stream_finish)(self.0 .0)) }
+    }
+    pub fn cancel(&self) -> Result<(), Error> {
+        unsafe { check((api().cancel)(self.0 .0)) }
+    }
+}
+
 impl Program {
     pub fn compile(sig: Signature, src: &[u8]) -> Result<Self, Error> {
         let mut h = ptr::null_mut();
@@ -471,6 +533,15 @@ mod tests {
         };
         let plan = Domain::new().unwrap().approve(&p, &a).unwrap();
         let l = Limits::new(proof.fuel, 1000, 33);
+        let stream = plan.stream(&l).unwrap();
+        assert!(stream.feed(&[0, 0]).unwrap().row.is_none());
+        let first = stream.feed(&[0, 0, 1, 0, 0, 0, 42]).unwrap();
+        assert_eq!(first.consumed, 2);
+        assert_eq!(first.row.unwrap().1.error, 14);
+        let second = stream.feed(&[1, 0, 0, 0, 42]).unwrap();
+        assert_eq!(second.row.unwrap().0, Some(42));
+        stream.finish().unwrap();
+        assert!(matches!(stream.feed(&[]), Err(Error::Host(7))));
         let (value, e) = plan.execute(&l, Input::Bytes(&[255; 33])).unwrap();
         assert_eq!((value, e.fuel_used), (255, proof.fuel));
     }

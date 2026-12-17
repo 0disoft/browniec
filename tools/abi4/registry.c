@@ -7,7 +7,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum kind { DOMAIN, IMAGE, PLAN, ROUTE, CALL };
+enum kind { DOMAIN, IMAGE, PLAN, ROUTE, CALL, STREAM };
+enum input_mode { BORROW, SNAPSHOT, STREAMING };
 typedef struct watermark {
     program key;
     struct watermark *next;
@@ -33,7 +34,10 @@ typedef struct {
     size_t size;
     _Atomic int cancelled;
     int busy, done, owned, leaf;
-    int64_t argument;
+    union {
+        int64_t argument;
+        struct { uint32_t length, header_bytes; };
+    };
 } invocation;
 struct bc4_object {
     enum kind kind;
@@ -90,6 +94,7 @@ static uint32_t release(bc4_handle h){
     case ROUTE:
         release(h->route.plan);
         break;
+    case STREAM:
     case CALL:
         if(h->call.owned)free((void *)h->call.input);
         free(h->call.work.bank);
@@ -357,7 +362,7 @@ static uint32_t load_row(invocation *c,bc4_value value,int copy){
 }
 
 static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value,
-                      int copy,bc4_handle *out){
+                      enum input_mode mode,bc4_handle *out){
     if(!target || (target->kind!=PLAN && target->kind!=ROUTE) || !out || !limits ||
        limits->reserved || !limits->fuel || !limits->deadline_ms || !limits->input_bytes ||
        value.reserved || (value.size && !value.data))return BC4_ARGUMENT;
@@ -369,15 +374,16 @@ static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value
     bc4_signature sig=im->desc.signature;
     uint32_t status=BC4_OK;
     if(revoked(p))status=BC4_REVOKED;
-    else if(value.type!=sig.input || (sig.input!=BC4_BYTES && value.size!=sig.max_bytes))
+    else if(mode!=STREAMING && (value.type!=sig.input || (sig.input!=BC4_BYTES && value.size!=sig.max_bytes)))
         status=BC4_ARGUMENT;
-    else if(limits->input_bytes>a->input_bytes || value.size>limits->input_bytes ||
+    else if((mode==STREAMING && sig.input!=BC4_BYTES && limits->input_bytes!=sig.max_bytes) ||
+            limits->input_bytes>a->input_bytes || value.size>limits->input_bytes ||
             limits->fuel>a->fuel || limits->deadline_ms>a->deadline_ms ||
             ((a->flags&BC4_REQUIRE_PROOF) && limits->fuel<im->proof.fuel))status=BC4_DENIED;
     if(status){release(p);return status;}
     uint64_t now=bc_runtime_engine_monotonic_ticks(), duration=limits->deadline_ms*10000;
     if(now>=UINT64_MAX-duration){release(p);return BC4_DEADLINE;}
-    bc4_handle h=create(CALL);
+    bc4_handle h=create(mode==STREAMING?STREAM:CALL);
     if(!h){release(p);return BC4_LIMIT;}
     invocation *c=&h->call;
     c->plan=p;
@@ -385,7 +391,7 @@ static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value
     c->until=now+duration;
     atomic_init(&c->cancelled,0);
     c->work.reference=!!(a->flags&BC4_REFERENCE);
-    c->leaf=!copy && !c->work.reference && sig.input!=BC4_BYTES &&
+    c->leaf=mode==BORROW && !c->work.reference && sig.input!=BC4_BYTES &&
             bc3_leaf_eligible(im->body,limits->fuel);
     size_t bank=bc3_state_size();
     if(!c->leaf || sig.input==BC4_RECORD){
@@ -396,13 +402,20 @@ static uint32_t start(bc4_handle target,const bc4_limits *limits,bc4_value value
         c->work.arena=(uint8_t *)c->work.bank+bank;
         c->work.capacity=im->scratch;
     }
-    uint32_t loaded=load_row(c,value,copy);
-    if(loaded){release(h);return loaded;}
+    if(mode==STREAMING){
+        c->input=malloc(limits->input_bytes);
+        if(!c->input){release(h);return BC4_LIMIT;}
+        c->owned=1;
+        c->length=c->header_bytes=0;
+    }else{
+        uint32_t loaded=load_row(c,value,mode==SNAPSHOT);
+        if(loaded){release(h);return loaded;}
+    }
     *out=h;
     return BC4_OK;
 }
 static uint32_t submit(bc4_handle p,const bc4_limits *limits,bc4_value value,bc4_handle *out){
-    return start(p,limits,value,1,out);
+    return start(p,limits,value,SNAPSHOT,out);
 }
 static uint32_t check_stop(invocation *c){
     if(atomic_load(&c->cancelled))return BC4_CANCELLED;
@@ -410,6 +423,29 @@ static uint32_t check_stop(invocation *c){
     if(bc_runtime_engine_monotonic_ticks()>=c->until)return BC4_DEADLINE;
     return BC4_OK;
 }
+static bc3_event run_guest(invocation *c,uint32_t quantum,const bc3_serial *serial){
+    plan_data *p=&c->plan->plan;
+    image_data *im=&p->image->image;
+    bc4_signature sig=im->desc.signature;
+    bc3_event e;
+    slot pinned={.p=&p->mark->key,.terms={.generation=p->approval.generation}};
+    bc3_active=&pinned;
+    active_call=c;
+    bc3_current_workspace=&c->work;
+    if(serial)
+        bc3_eval_serial(&e,serial,c->input,c->size,c->until);
+    else if(sig.input==BC4_BYTES)
+        e=bc3_eval_bytes(im->body,c->input,c->size,c->limits.fuel,c->until);
+    else if(c->leaf && sig.input==BC4_RECORD)
+        e=bc4_record_leaf(im->body,c->work.bank,c->limits.fuel,c->until);
+    else if(c->leaf)e=bc3_leaf(im->body,c->argument,c->limits.fuel,c->until);
+    else e=bc3_step(im->body,c->work.bank,c->limits.fuel,c->until,quantum);
+    bc3_current_workspace=NULL;
+    active_call=NULL;
+    bc3_active=NULL;
+    return e;
+}
+
 // Staged results belong to the batch until the guarded publication below.
 // Its private invocation is never exposed to another driver or to cancel.
 static uint32_t drive(invocation *c,uint32_t quantum,bc4_buffer buf,bc4_result *out,
@@ -437,21 +473,7 @@ static uint32_t drive(invocation *c,uint32_t quantum,bc4_buffer buf,bc4_result *
     if(!status){
         c->busy=1;
         if(!staged)pthread_mutex_unlock(&guard);
-        slot pinned={.p=&p->mark->key,.terms={.generation=p->approval.generation}};
-        bc3_active=&pinned;
-        active_call=c;
-        bc3_current_workspace=&c->work;
-        if(serial)
-            bc3_eval_serial(&e,serial,c->input,c->size,c->until);
-        else if(sig.input==BC4_BYTES)
-            e=bc3_eval_bytes(im->body,c->input,c->size,c->limits.fuel,c->until);
-        else if(c->leaf && sig.input==BC4_RECORD)
-            e=bc4_record_leaf(im->body,c->work.bank,c->limits.fuel,c->until);
-        else if(c->leaf)e=bc3_leaf(im->body,c->argument,c->limits.fuel,c->until);
-        else e=bc3_step(im->body,c->work.bank,c->limits.fuel,c->until,quantum);
-        bc3_current_workspace=NULL;
-        active_call=NULL;
-        bc3_active=NULL;
+        e=run_guest(c,quantum,serial);
         if(!staged)pthread_mutex_lock(&guard);
         c->busy=0;
         result.fuel_used=c->used=e.fuel_used;
@@ -483,7 +505,7 @@ static uint32_t resume(bc4_handle h,uint32_t quantum,bc4_buffer buf,bc4_result *
     return drive(c,quantum,buf,out,0,NULL);
 }
 static uint32_t cancel(bc4_handle h){
-    if(!h || h->kind!=CALL)return BC4_ARGUMENT;
+    if(!h || (h->kind!=CALL && h->kind!=STREAM))return BC4_ARGUMENT;
     pthread_mutex_lock(&guard);
     invocation *c=&h->call;
     uint32_t status=c->done?BC4_STALE:BC4_OK;
@@ -494,7 +516,7 @@ static uint32_t cancel(bc4_handle h){
 static uint32_t execute(bc4_handle p,const bc4_limits *limits,bc4_value value,
                         bc4_buffer buf,bc4_result *out){
     bc4_handle h;
-    uint32_t status=start(p,limits,value,0,&h);
+    uint32_t status=start(p,limits,value,BORROW,&h);
     if(status)return status;
     do{status=resume(h,4096,buf,out);}while(status==BC4_YIELD);
     release(h);
@@ -525,7 +547,7 @@ static uint32_t batch(bc4_handle target,const bc4_limits *limits,const bc4_value
     bc4_result staged[BC4_BATCH_MAX];
     uint64_t values[BC4_BATCH_MAX];
     bc4_handle h=NULL;
-    if(!status)status=start(p,limits,inputs[0],0,&h);
+    if(!status)status=start(p,limits,inputs[0],BORROW,&h);
     if(!status){
         invocation *c=&h->call;
         image_data *im=&p->plan.image->image;
@@ -567,6 +589,95 @@ static uint32_t batch(bc4_handle target,const bc4_limits *limits,const bc4_value
     release(p);
     return status;
 }
+// Stream framing is a host codec. One little-endian length and one owned
+// payload are sufficient even if the caller presents many frames at once.
+static uint32_t stream_open(bc4_handle target,const bc4_limits *limits,bc4_handle *out){
+    return start(target,limits,(bc4_value){0},STREAMING,out);
+}
+
+static int complete(const invocation *c){
+    return c->header_bytes==4 && c->size==c->length;
+}
+
+static uint32_t stream_finish(bc4_handle h){
+    if(!h || h->kind!=STREAM)return BC4_ARGUMENT;
+    pthread_mutex_lock(&guard);
+    invocation *c=&h->call;
+    uint32_t status=c->busy?BC4_BUSY:c->done?BC4_STALE:check_stop(c);
+    if(!status && c->header_bytes)status=complete(c)?BC4_NEED_OUTPUT:BC4_TRUNCATED;
+    if(status!=BC4_BUSY && status!=BC4_NEED_OUTPUT)c->done=1;
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
+static uint32_t stream_feed(bc4_handle h,const uint8_t *data,size_t len,size_t *consumed,
+                            bc4_buffer buf,bc4_result *out){
+    if(!h || h->kind!=STREAM || !consumed || !out || (len && !data) ||
+       (buf.capacity && !buf.data))return BC4_ARGUMENT;
+    *consumed=0;
+    invocation *c=&h->call;
+    pthread_mutex_lock(&guard);
+    if(c->busy || c->done){
+        uint32_t status=c->busy?BC4_BUSY:BC4_STALE;
+        pthread_mutex_unlock(&guard);
+        return status;
+    }
+    c->busy=1;
+    pthread_mutex_unlock(&guard);
+    plan_data *p=&c->plan->plan;
+    const bc4_signature sig=p->image->image.desc.signature;
+    size_t width=sig.output==BC4_I32?4:8;
+    uint32_t status=check_stop(c);
+    bc3_event e={0};
+    if(!status){
+        while(c->header_bytes<4 && *consumed<len){
+            c->length|=(uint32_t)data[(*consumed)++]<<(8*c->header_bytes);
+            c->header_bytes++;
+        }
+        if(c->header_bytes<4)status=BC4_NEED_INPUT;
+        else if(c->length>c->limits.input_bytes)status=BC4_DENIED;
+        else if(sig.input!=BC4_BYTES && c->length!=sig.max_bytes)status=BC4_BAD_FRAME;
+        else{
+            size_t n=c->length-c->size;
+            if(n>len-*consumed)n=len-*consumed;
+            if(n)memcpy((uint8_t *)c->input+c->size,data+*consumed,n);
+            c->size+=n;
+            *consumed+=n;
+            if(!complete(c))status=BC4_NEED_INPUT;
+            else if(buf.capacity<width)status=BC4_NEED_OUTPUT;
+        }
+    }
+    if(!status){
+        if(sig.input!=BC4_BYTES)
+            status=load_row(c,(bc4_value){sig.input,0,c->input,c->size},0);
+        while(!status){
+            status=check_stop(c);
+            if(status)break;
+            e=run_guest(c,4096,NULL);
+            if(e.error!=255)break;
+        }
+    }
+    pthread_mutex_lock(&guard);
+    uint32_t stop=check_stop(c);
+    if(stop)status=stop;
+    else if(e.error==30)status=BC4_DEADLINE;
+    if(!status){
+        *out=(bc4_result){.type=sig.output,.generation=p->approval.generation,
+            .fuel_used=e.fuel_used,.error=e.error,.offset=e.offset,
+            .state=e.error?BC4_FAILED:BC4_COMPLETED,.output_bytes=e.error?0:width};
+        if(!e.error)memcpy(buf.data,&e.value,width);
+        c->header_bytes=0;
+        c->length=0;
+        c->size=0;
+    }else if(status==BC4_NEED_OUTPUT){
+        *out=(bc4_result){.type=sig.output,.generation=p->approval.generation,
+                          .state=BC4_WAIT_OUTPUT,.output_bytes=width};
+    }else if(status!=BC4_NEED_INPUT)c->done=1;
+    c->busy=0;
+    pthread_mutex_unlock(&guard);
+    return status;
+}
+
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
     if(!out || revision!=BC4_REVISION || capacity<sizeof(*out))return BC4_ARGUMENT;
     *out=(bc4_api){BC4_REVISION,sizeof(*out),
@@ -577,6 +688,14 @@ uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out){
         extended->layout=layout;
         out->size=sizeof(*extended);
         out->features|=BC4_RECORD_INPUT;
+    }
+    if(capacity>=sizeof(bc4_api_24)){
+        bc4_api_24 *ext=(bc4_api_24 *)out;
+        ext->stream_open=stream_open;
+        ext->stream_feed=stream_feed;
+        ext->stream_finish=stream_finish;
+        out->size=sizeof(*ext);
+        out->features|=BC4_STREAM;
     }
     return BC4_OK;
 }

@@ -17,13 +17,14 @@ extern "C" {
 #define BC4_NO_NODE UINT32_MAX
 enum bc4_status {
     BC4_OK, BC4_ARGUMENT, BC4_LIMIT, BC4_COMPILE, BC4_DENIED, BC4_REVOKED,
-    BC4_BUSY, BC4_STALE, BC4_YIELD, BC4_NEED_OUTPUT, BC4_CANCELLED, BC4_DEADLINE
+    BC4_BUSY, BC4_STALE, BC4_YIELD, BC4_NEED_OUTPUT, BC4_CANCELLED, BC4_DEADLINE,
+    BC4_NEED_INPUT, BC4_TRUNCATED, BC4_BAD_FRAME
 };
 enum bc4_type { BC4_I32=1, BC4_I64, BC4_BYTES, BC4_RECORD };
 enum bc4_format { BC4_SOURCE=1, BC4_PROJECT };
 enum bc4_feature { BC4_SCALAR=1, BC4_BYTE_INPUT=2, BC4_PROJECT_INPUT=4,
                    BC4_BLOCK_RESUME=8, BC4_VARIABLE_TRACE=16, BC4_ORDERED_BATCH=32, BC4_RECORD_INPUT=64,
-                   BC4_BYTE_PROOF=128 };
+                   BC4_BYTE_PROOF=128, BC4_STREAM=256 };
 enum bc4_reason { BC4_FINITE, BC4_CYCLE, BC4_PROOF_LIMIT, BC4_UNSUPPORTED };
 enum bc4_proof { BC4_UNKNOWN, BC4_PROVEN, BC4_EXCEEDS };
 enum bc4_state { BC4_CREATED, BC4_RUNNING, BC4_PAUSED, BC4_WAIT_OUTPUT,
@@ -102,6 +103,19 @@ typedef struct {
     bc4_api base;
     uint32_t (*layout)(bc4_handle program, bc4_field fields[8]);
 } bc4_api_21;
+/* 2.4 stream extension. Each frame is LE u32 length followed by the
+   ordinary typed input bytes. Open pins the generation and one deadline.
+   Fuel resets for each row. Feed consumes at most one frame. Advance by
+   *consumed on OK, NEED_INPUT or NEED_OUTPUT. Retry NEED_OUTPUT with a
+   larger buffer, even with NULL,0 input. Finish rejects partial frames.
+   Cancel and release also accept streams. */
+typedef struct {
+    bc4_api_21 previous;
+    uint32_t (*stream_open)(bc4_handle,const bc4_limits *,bc4_handle *);
+    uint32_t (*stream_feed)(bc4_handle,const uint8_t *,size_t,size_t *consumed,
+                            bc4_buffer,bc4_result *);
+    uint32_t (*stream_finish)(bc4_handle);
+} bc4_api_24;
 uint32_t bc_get_api_v4(uint32_t revision,size_t capacity,bc4_api *out);
 #ifdef __cplusplus
 }

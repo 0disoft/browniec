@@ -1,4 +1,4 @@
-# Brownie C SDK 2.3.0 on Linux AMD64
+# Brownie C SDK 2.4.0 on Linux AMD64
 
 This development SDK targets trusted hosts evaluating pure integer and read-only
 byte rules. Install it under its own prefix. The root CLI stays at 0.73 and
@@ -28,6 +28,64 @@ the status, returned size and feature bits. See the [C API](../../include/browni
 [host example and assertions](../../tests/embed/abi4.c) and
 [Rust crate](../../bindings/rust-v4/src/lib.rs). The build shares private
 Fairy compiler and VM code with ABI 3. The loader needs no ABI 3 library.
+
+## Framed streams in 2.4
+
+Use a stream when a host receives rows in chunks or needs to publish
+one result at a time. A frame contains a little-endian unsigned 32-bit
+payload length followed by the exact ABI input bytes. The four header
+bytes do not count toward input_bytes. Scalars use signed little-endian
+encoding, records use the approved packed field order, and byte rules
+accept lengths from zero through input_bytes.
+
+The SDK pins one generation at open and allocates one payload buffer and
+one VM workspace. Input chunks can end anywhere, including inside a length.
+The stream deadline is absolute from open and includes pauses between calls.
+Fuel resets per complete row. The VM evaluates a complete payload at a time.
+A single byte payload remains limited to 1 MiB. The stream can carry more
+than 64 frames. Hosts control their own I/O timeouts.
+
+### C and Rust
+
+Request bc4_api_24 with sizeof(table) and &table.previous.base. Check the
+returned size and BC4_STREAM. The original and 2.1 tables retain their sizes.
+Open a plan or route with stream_open. Use a single driver per stream.
+Another thread can request cancellation with the base cancel function.
+
+| Feed status | Driver action |
+| --- | --- |
+| BC4_NEED_INPUT | Advance by consumed and supply more bytes. No result is ready. |
+| BC4_NEED_OUTPUT | Advance by consumed. The complete row is retained without charging Fuel. Retry with enough output space and optionally NULL,0 input. |
+| BC4_OK | Advance by consumed and handle exactly one result. A guest error leaves the value buffer untouched. Continue with any unconsumed bytes. |
+| BC4_DENIED or BC4_BAD_FRAME | Stop. The frame exceeded the allowed length or violated the fixed input width. |
+| BC4_CANCELLED, BC4_REVOKED or BC4_DEADLINE | Stop. The current result was discarded. |
+
+At EOF call stream_finish. An empty stream finishes successfully.
+BC4_NEED_OUTPUT requires draining the pending row before finishing again.
+BC4_TRUNCATED indicates a partial header or payload. Completed rows stay
+published. Release the handle after use, including after errors. Rust
+Plan::stream returns a Stream with feed, finish and cancel. StreamStep
+reports consumed and an optional row containing an optional value and event.
+
+### CLI example
+
+Use the approved byte-sum project and its deployment, policy and run files
+from the byte proof example below. The CLI reads regular files in 64 KiB
+chunks and writes one JSON object per completed row, starting at index 0.
+
+```sh
+python3 - <<'PY'
+from pathlib import Path
+rows = [bytes([1, 2, 3]), b'', bytes([255])]
+Path('frames.bin').write_bytes(b''.join(len(r).to_bytes(4, 'little') + r for r in rows))
+PY
+"$sdk/bin/browniec-sdk" stream "$sdk/examples/byte-sum.json" \
+  --deployment deployment.json --policy policy.json --run run.json --input frames.bin
+```
+
+Expected values are 6, 0 and 255. Check the exit code even after receiving
+results. A truncated final frame produces a nonzero exit and preserves the
+preceding JSON lines. Use batch when a window must publish atomically.
 
 ## Single-worker execution in 2.3
 

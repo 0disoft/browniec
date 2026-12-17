@@ -450,6 +450,101 @@ static void windows(void){
            "let u8[2] a=[x[0],3];return a[0] as i32;}",bytes);
     puts("PASS 64-row reference parity, traps, Fuel boundaries and staged publication");
 }
+static void streams(void){
+    bc4_api_24 x;
+    assert(!bc_get_api_v4(4,sizeof x,&x.previous.base));
+    assert(x.previous.base.size==sizeof x && (x.previous.base.features&BC4_STREAM));
+    assert(!(api.features&BC4_STREAM));
+    bc4_descriptor desc;
+    bc4_handle h=compile("module main;pub fn i32 evaluate(ref u8[] x){return x[0] as i32;}",
+                         (bc4_signature){BC4_BYTES,BC4_I32,65,BC4_SOURCE},&desc);
+    bc4_handle domain,p,q,r,s;
+    assert(!api.domain(&domain));
+    bc4_approval a=grant(desc);
+    a.flags=BC4_REQUIRE_PROOF;
+    a.fuel=witness(h).fuel;
+    bc4_limits l={a.fuel,5000,65,0};
+    assert(!api.approve(domain,h,&a,&p) && !api.route(p,&r));
+    uint8_t frame[]={3,0,0,0,42,10,20,0,0,0,0,1,0,0,0,99};
+    int32_t out=0;
+    bc4_buffer b={&out,4};
+    bc4_result e;
+    size_t n;
+    for(size_t split=0;split<7;split++){
+        assert(!x.stream_open(r,&l,&s));
+        assert(x.stream_feed(s,frame,split,&n,b,&e)==BC4_NEED_INPUT && n==split);
+        assert(x.stream_feed(s,frame+split,sizeof frame-split,&n,(bc4_buffer){0},&e)==BC4_NEED_OUTPUT);
+        assert(n==7-split && !e.fuel_used && e.output_bytes==4 && e.state==BC4_WAIT_OUTPUT);
+        frame[4]=0;
+        assert(x.stream_finish(s)==BC4_NEED_OUTPUT);
+        assert(!x.stream_feed(s,frame+7,9,&n,b,&e) && !n && out==42 && e.generation==1);
+        frame[4]=42;
+        assert(!x.stream_feed(s,frame+7,9,&n,b,&e) && n==4 && e.error==14 && out==42);
+        assert(!x.stream_feed(s,frame+11,5,&n,b,&e) && n==5 && !e.error && out==99);
+        assert(!x.stream_finish(s) && x.stream_finish(s)==BC4_STALE);
+        api.release(s);
+    }
+    for(size_t i=1;i<7;i++){
+        assert(!x.stream_open(r,&l,&s));
+        assert(x.stream_feed(s,frame,i,&n,b,&e)==BC4_NEED_INPUT);
+        assert(x.stream_finish(s)==BC4_TRUNCATED && api.cancel(s)==BC4_STALE);
+        api.release(s);
+    }
+    assert(!x.stream_open(r,&l,&s));
+    assert(x.stream_feed(s,(uint8_t[]){66,0,0,0},4,&n,b,&e)==BC4_DENIED && n==4);
+    assert(x.stream_finish(s)==BC4_STALE);
+    api.release(s);
+    assert(!x.stream_open(r,&l,&s));
+    assert(!api.cancel(s) && x.stream_feed(s,frame,7,&n,b,&e)==BC4_CANCELLED && !n);
+    api.release(s);
+    assert(!x.stream_open(r,&l,&s));
+    assert(x.stream_feed(s,frame,4,&n,b,&e)==BC4_NEED_INPUT);
+    uint64_t epoch;
+    a.generation=2;
+    assert(!api.approve(domain,h,&a,&q) && !api.replace(r,1,q,BC4_DRAIN,&epoch));
+    assert(!x.stream_feed(s,frame+4,3,&n,b,&e) && out==42 && e.generation==1);
+    assert(!api.revoke(domain,desc.digest,1));
+    assert(x.stream_feed(s,frame,7,&n,b,&e)==BC4_REVOKED && !n);
+    api.release(s);
+    l.deadline_ms=1;
+    assert(!x.stream_open(r,&l,&s));
+    usleep(10000);
+    assert(x.stream_feed(s,frame,7,&n,b,&e)==BC4_DEADLINE && !n);
+    api.release(s);
+    api.release(q);api.release(p);api.release(r);api.release(h);api.release(domain);
+
+    h=compile("module main;fn i64 evaluate(i32 flag,i64 price){if(flag<0){return price;}return 0;}",
+              (bc4_signature){BC4_RECORD,BC4_I64,12,BC4_SOURCE},&desc);
+    a=grant(desc);
+    l=(bc4_limits){a.fuel,5000,12,0};
+    assert(!api.approve(d,h,&a,&p));
+    assert(!x.stream_open(p,&l,&s));
+    assert(x.stream_feed(s,frame,7,&n,b,&e)==BC4_BAD_FRAME && n==4);
+    api.release(s);
+    assert(!x.stream_open(p,&l,&s));
+    api.release(p);api.release(h);
+    uint8_t row[16]={12,0,0,0,255,255,255,255};
+    row[15]=128;
+    int64_t wide=0;
+    for(size_t i=0;i<16;i++){
+        uint32_t rc=x.stream_feed(s,row+i,1,&n,(bc4_buffer){&wide,8},&e);
+        assert(rc==(i==15?BC4_OK:BC4_NEED_INPUT) && n==1);
+    }
+    assert(wide==INT64_MIN && !x.stream_finish(s));
+    api.release(s);
+    h=compile("module main;fn i32 evaluate(i32 x){while(x>0){}return x;}",
+              (bc4_signature){BC4_I32,BC4_I32,4,BC4_SOURCE},&desc);
+    a=grant(desc);
+    l=(bc4_limits){100000,5000,4,0};
+    assert(!api.approve(d,h,&a,&p) && !x.stream_open(p,&l,&s));
+    uint8_t ints[]={4,0,0,0,1,0,0,0,4,0,0,0,249,255,255,255};
+    out=42;
+    assert(!x.stream_feed(s,ints,16,&n,b,&e) && n==8 && e.error==8 && out==42);
+    assert(!x.stream_feed(s,ints+8,8,&n,b,&e) && n==8 && !e.error && out==-7);
+    assert(!x.stream_finish(s));
+    api.release(s);api.release(p);api.release(h);
+    puts("PASS stream fragmentation, backpressure, frame errors, pinned lifetime, stops and records");
+}
 int main(void){
     assert(bc_get_api_v4(3,sizeof api,&api)==BC4_ARGUMENT);
     assert(bc_get_api_v4(4,sizeof api-1,&api)==BC4_ARGUMENT);
@@ -458,6 +553,7 @@ int main(void){
 #ifdef COMPARE_ABI3
     compare_packets();
 #endif
+    streams();
     windows();
     records();
     scalar();

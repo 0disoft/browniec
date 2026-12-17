@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import stat
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,7 +77,10 @@ class API(c.Structure):
                 ('revoke', V), ('route', V), ('replace', V),
                 ('execute', F(U, V, P(Limits), Value, Buffer, P(Result))),
                 ('submit', V), ('resume', V), ('cancel', V), ('release', F(U, V)), ('batch', V),
-                ('layout', F(U, V, P(Field)))]
+                ('layout', F(U, V, P(Field))),
+                ('stream_open', F(U, V, P(Limits), P(V))),
+                ('stream_feed', F(U, V, V, H, P(H), Buffer, P(Result))),
+                ('stream_finish', F(U, V))]
 
 
 def checked(status):
@@ -211,6 +215,42 @@ def authorize(dep, sig, policy, run):
             Limits(b['fuel'], b['deadline_ms'], b['input_bytes'], 0))
 
 
+def row_result(result, out):
+    return dict(error=result.error, offset=result.offset, generation=result.generation,
+                fuel_used=result.fuel, value=None if result.error else
+                int.from_bytes(out.raw[:result.size], 'little', signed=True))
+
+
+def stream_rows(api, plan, limits, path):
+    stream = V()
+    checked(api.stream_open(plan, c.byref(limits), c.byref(stream)))
+    index = 0
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            require(stat.S_ISREG(os.fstat(fd).st_mode), 'regular file required')
+            while chunk := os.read(fd, 65536):
+                data = c.create_string_buffer(chunk)
+                at = 0
+                while at < len(chunk):
+                    consumed, result, out = H(), Result(), c.create_string_buffer(8)
+                    code = api.stream_feed(stream, c.addressof(data)+at, len(chunk)-at,
+                                           c.byref(consumed), Buffer(c.addressof(out), 8), c.byref(result))
+                    require(code in (0, 12), f'frame {index}: ABI 4 status {code}')
+                    require(0 < consumed.value <= len(chunk)-at, 'invalid stream progress')
+                    at += consumed.value
+                    if code == 0:
+                        print(json.dumps(dict(index=index, **row_result(result, out))), flush=True)
+                        index += 1
+        finally:
+            os.close(fd)
+        code = api.stream_finish(stream)
+        require(code != 13, f'truncated frame {index}')
+        checked(code)
+    finally:
+        api.release(stream)
+
+
 def invoke(args):
     if args.command == 'migrate':
         old, _ = host.snapshot(args.project)
@@ -258,6 +298,8 @@ def invoke(args):
         approval, limits = authorize(dep, sig, load(args.policy), load(args.run))
         checked(api.domain(c.byref(domain)))
         checked(api.approve(domain, prog, c.byref(approval), c.byref(plan)))
+        if args.command == 'stream':
+            return stream_rows(api, plan, limits, args.input)
         if sig.input == 4:
             row = record_row(dep['project']['signature']['fields'], args.input)
         elif sig.input == 3:
@@ -268,9 +310,7 @@ def invoke(args):
         out = c.create_string_buffer(8)
         checked(api.execute(plan, c.byref(limits), Value(sig.input, 0, c.addressof(buf), len(row)),
                             Buffer(c.addressof(out), 8), c.byref(result)))
-        return dict(error=result.error, offset=result.offset, generation=result.generation,
-                    fuel_used=result.fuel, value=None if result.error else
-                    int.from_bytes(out.raw[:result.size], 'little', signed=True))
+        return row_result(result, out)
     finally:
         for h in (plan, domain, prog):
             if h.value:
@@ -280,7 +320,7 @@ def invoke(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('migrate', 'inspect', 'analyze', 'review', 'run'):
+    for name in ('migrate', 'inspect', 'analyze', 'review', 'run', 'stream'):
         cmd = commands.add_parser(name)
         cmd.add_argument('project', type=Path)
         if name == 'analyze':
@@ -288,12 +328,14 @@ def main():
             cmd.add_argument('--trace', action='store_true')
         if name == 'review':
             cmd.add_argument('candidate', type=Path)
-        if name == 'run':
+        if name in ('run', 'stream'):
             for arg in ('deployment', 'policy', 'run'):
                 cmd.add_argument('--'+arg, type=Path, required=True)
             cmd.add_argument('--input', required=True)
     try:
-        print(json.dumps(invoke(parser.parse_args()), indent=2))
+        result = invoke(parser.parse_args())
+        if result is not None:
+            print(json.dumps(result, indent=2))
     except (OSError, ValueError, OverflowError, RecursionError) as exc:
         parser.error(str(exc))
 
