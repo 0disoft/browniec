@@ -12,7 +12,7 @@ receipts are scoped evidence, not an accumulated full-suite pass.
 
 The root `fairy.toml` builds `src/main.fy` into `build/browniec` on Linux
 AMD64. Use GCC, the system C headers and linker, and Python 3.10+.
-The Linux pin is Fairy C v2.88.0 with language 21 and SDK 2.0.0.
+The Linux pin is Fairy C v2.88.1 with language 21 and SDK 2.0.0.
 The previous Windows compiler cannot compile this source revision.
 See [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64).
 

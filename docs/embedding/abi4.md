@@ -7,7 +7,7 @@ the [ABI 3 SDK](abi3.md) stays at 1.59.0.
 ## Build and verify
 
 Follow [toolchain setup](../engineering/toolchain-setup.md#linux-amd64)
-for Fairy C 2.88.0. Both builds print the build directory first.
+for Fairy C 2.88.1. Both builds print the build directory first.
 The verifier uses GCC, Rust, Python jsonschema and referencing.
 
 ```sh

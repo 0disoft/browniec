@@ -2,8 +2,8 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v2.88.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.88.0),
-revision `14e5ad9540407d6b7b78320dba445cc66d3d781f`. The Linux compiler and
+The current source uses the [Fairy C v2.88.1 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.88.1),
+revision `b5a8adad676c4ba2bf03f7ccf0cf0b005fe36a59`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
 ABI 0. Fairy C's new console default (language 22 and SDK 2.2.0) uses
@@ -11,7 +11,7 @@ different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v2.88.0/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/v2.88.1/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -27,10 +27,35 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-The official binary reports `v2.88.0` via `--release-version`. Its Go
-module version in `--version` is `v1.29.3-0.20261217161243-14e5ad954040`.
+The official binary reports `v2.88.1` via `--release-version`. Its Go
+module version in `--version` is `v1.29.3-0.20261218073713-b5a8adad676c`.
 To reproduce this build, setup verifies the release tag separately and
 exposes only the `v1.29.2` module base tag to Go in its isolated checkout.
+
+### v2.88.1 Ubuntu adoption (2026-12-18)
+
+The public Linux AMD64 archive matched the release SHA-256
+`3c29a651e6bcd0abb92ee20d16fed5f00fc9b42ce17b55ac493f5db1277b01f8`.
+The binary and isolated Go 1.27.1 rebuild matched
+`573f626cdc1157de9bbe62d95a6764fdd9bcc60eaee48cc0ce36eb165eca7e18`.
+All 17 provisioning checks passed. Source bootstrap needs the v2.88.1
+and v1.29.2 tags. Verification used a separate bare repository with
+the release tag resolved from the upstream remote.
+
+The ABI 5 SDK 3.3.0 build used the release commit, including the pinned
+runtime sources. Its shared library matched the previous build byte for
+byte (SHA-256
+`b7e51d0504565a83d01f5a4e2ab59db839358f83c25e5cc835a9bb52afc5e54e`).
+The extracted archive passed tools/verify-abi5.py including the native
+dispatch traces, Rust binding, CLI and 200 reference tasks.
+
+The root CLI lock was already stale under v2.88.0 after five source files
+changed in SDK 2.1.0. The all-profile dry run timed out in GCC. Reusing
+completed partitions, the third `fairyc prepare --release --json` attempt
+refreshed source identity and only the release and release-run profiles.
+The locked check passed for 430 files. The locked release build and
+locked release run both returned 77 for examples/answer.brc. Development
+profiles and Windows builds were not validated.
 
 ### v2.88.0 Ubuntu adoption (2026-12-18)
 
@@ -208,9 +233,10 @@ These results do not establish Windows isolation or full broker ordering coverag
 ## Windows release build
 
 The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. The v2.88.0 release supplies a
-Linux AMD64 archive only. The old Windows compiler cannot consume the new
-manifest and lock. Windows needs a compatible compiler before rebuilding.
+language 20 source before this migration. Fairy C v2.88.1 also publishes a
+Windows AMD64 archive. Brownie has only adopted the Linux archive. The
+old Windows compiler cannot consume the new manifest and lock. Updating
+the Windows pin requires separate native validation.
 
 ### Private Windows application bindings
 
