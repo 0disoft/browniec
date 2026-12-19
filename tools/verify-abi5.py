@@ -198,6 +198,18 @@ def exercise(sdk, work):
     assert issue(prefix + b"\xe2\x82")["found"] == "\ufffd"
     assert issue(b"rule f(")["found"] == ""
 
+    for kind, op, right in [
+        ("i32", "1 +", "2"),
+        ("bool", "true &&", "false"),
+        ("i32", "-", "1"),
+        ("bool", "!", "true"),
+    ]:
+        left = f"rule f(): {kind} {{ return {op}"
+        diag = issue(f"{left} // stop\r\n{right} }}".encode())
+        assert diag["code"] == "E0002" and diag["line"] == 1
+    assert custom("rule f(): i32 { return (1 +\n2) }", {})["value"] == 3
+    assert custom("rule f(x: bytes): u8 { return x[0 +\n1] }", b"ab")["value"] == 98
+
     bad = b"// cost\nrule cost(i32 amount): i32 { return amount }"
     diag = issue(bad)
     assert (diag["code"], diag["line"], diag["column"]) == ("E1204", 2, 11)

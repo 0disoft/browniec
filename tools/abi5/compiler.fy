@@ -284,6 +284,7 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut syntax::Parser s,ref mu
     }
     if(k==45 || k==33){
         discard syntax::take(src,s,k)?;
+        if(s.newline){return .err(errors::make(2,at));}
         if(k==45 && s.token.kind==1){
             let u8 t=if(hint==0 || hint==2){1}else{hint};
             let i64 raw=s.token.value;
@@ -313,6 +314,7 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut syntax::Parser s,ref mu
     }
     if(syntax::word(src,s,b"try")){
         discard syntax::take(src,s,2)?;
+        if(s.newline){return .err(errors::make(2,at));}
         if(depth>=48){return .err(errors::make(4,at));}
         let usize x=atom(src,s,p,0,depth+1)?;
         let u8 t=p.code[x].tag;
@@ -458,6 +460,7 @@ fn Result<usize,errors::Error> expression(ref u8[] src,ref mut syntax::Parser s,
         let u8 level=syntax::precedence(op);
         if(level<min){break;}
         let usize at=syntax::take(src,s,k)?;
+        if(s.newline){return .err(errors::make(2,at));}
         let u8 t=p.code[x].tag;
         if(t>=16){return .err(errors::make(3,at));}
         if(op>=20){
