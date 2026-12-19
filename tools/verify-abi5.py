@@ -645,6 +645,7 @@ def main():
             "abi5.c",
             "abi5_bulk.c",
             "abi5_dispatch.c",
+            "abi5_batch.c",
             "abi5_extensions.c",
             "abi5_proof.c",
             "abi5_images.c",

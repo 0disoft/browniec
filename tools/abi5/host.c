@@ -131,40 +131,75 @@ static uint32_t revoke(bc5_image *im,uint64_t through){
     while(old<through && !atomic_compare_exchange_weak(&im->revoked,&old,through)){}
     return BC5_OK;
 }
-uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+static uint32_t admit(uint32_t mode,const bc5_plan *plan,const bc5_limits *l){
     if(mode!=0 && mode!=1 && mode!=16 && !(mode==32 && bc5_width()==32))return BC5_ARGUMENT;
-    if(!plan || !l || (!input && n) || !out)return BC5_ARGUMENT;
+    if(!plan || !l)return BC5_ARGUMENT;
+    const bc5_limits max=plan->grant.limits;
+    if(!valid(&plan->image->desc,*l) || l->fuel<plan->minimum_fuel || l->fuel>max.fuel ||
+       l->deadline_ms>max.deadline_ms || l->input_bytes>max.input_bytes)return BC5_DENIED;
+    return BC5_OK;
+}
+
+// The caller owns the scratch space. Reset all register planes per row.
+// Stack entries are read only after a push in this invocation.
+static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+        const uint8_t *input,size_t n,bc5_result *out,int64_t *values,
+        uintptr_t *bases,uintptr_t *lengths,uint8_t *tags,uintptr_t *stack){
+    if(!input && n)return BC5_ARGUMENT;
+    if(n>l->input_bytes)return BC5_DENIED;
     bc5_image *im=plan->image;
-    bc5_approval a=plan->grant;
-    if(!valid(&im->desc,*l) || l->fuel<plan->minimum_fuel || l->fuel>a.limits.fuel || l->deadline_ms>a.limits.deadline_ms ||
-       l->input_bytes>a.limits.input_bytes || n>l->input_bytes)return BC5_DENIED;
-    if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    const uint64_t generation=plan->grant.generation;
+    if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
     if(now>=UINT64_MAX-duration)return BC5_DEADLINE;
     static const uint8_t empty=0;
-    // Verified programs concatenate each function's actual register span.
-    // Acyclic calls require at most one active frame per function.
     const size_t slots=im->desc.instructions, frames=im->desc.functions;
-    int64_t values[slots];
-    uintptr_t bases[slots],lengths[slots],stack[frames];
-    uint8_t tags[slots];
-    memset(values,0,sizeof values);
-    memset(tags,0,sizeof tags);
-    memset(bases,0,sizeof bases);
-    memset(lengths,0,sizeof lengths);
+    memset(values,0,slots*sizeof *values);
+    memset(tags,0,slots);
+    memset(bases,0,slots*sizeof *bases);
+    memset(lengths,0,slots*sizeof *lengths);
     active=plan;
     __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,now+duration,mode,
         (fy_mut_i64_slice){values,slots},(fy_mut_usize_slice){bases,slots},
         (fy_mut_usize_slice){lengths,slots},(fy_mut_byte_slice){tags,slots},
         (fy_mut_usize_slice){stack,frames});
     active=NULL;
-    if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     if(e.data[ERROR_CODE]==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
     if(e.data[ERROR_CODE]==10)return BC5_ARGUMENT;
     bc5_result result={.value=(uint64_t)e.data[VALUE],.fuel_used=e.data[USED],.offset=e.data[OFFSET],
-        .generation=a.generation,.error=e.data[ERROR_CODE],.outcome=e.data[ERROR_CODE]==40?BC5_FAIL:e.data[ERROR_CODE]?BC5_TRAP:BC5_RETURN};
+        .generation=generation,.error=e.data[ERROR_CODE],.outcome=e.data[ERROR_CODE]==40?BC5_FAIL:e.data[ERROR_CODE]?BC5_TRAP:BC5_RETURN};
     if(e.data[ERROR_CODE]==40)memcpy(result.reason,im->source+e.data[OFFSET],e.data[DETAIL]);
     *out=result;
+    return BC5_OK;
+}
+uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
+    if(!out || (!input && n))return BC5_ARGUMENT;
+    uint32_t status=admit(mode,plan,l);
+    if(status)return status;
+    const size_t slots=plan->image->desc.instructions;
+    int64_t values[slots];
+    uintptr_t bases[slots],lengths[slots],stack[plan->image->desc.functions];
+    uint8_t tags[slots];
+    return run_row(mode,plan,l,input,n,out,values,bases,lengths,tags,stack);
+}
+static uint32_t execute_batch(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+        const bc5_row *rows,size_t count,bc5_result *out,size_t capacity,size_t *completed){
+    if(!completed)return BC5_ARGUMENT;
+    *completed=0;
+    if(count>BC5_BATCH_MAX || count>capacity)return BC5_LIMIT;
+    if(count && (!rows || !out))return BC5_ARGUMENT;
+    uint32_t status=admit(mode,plan,l);
+    if(status || !count)return status;
+    const size_t slots=plan->image->desc.instructions;
+    int64_t values[slots];
+    uintptr_t bases[slots],lengths[slots],stack[plan->image->desc.functions];
+    uint8_t tags[slots];
+    for(size_t i=0;i<count;i++){
+        status=run_row(mode,plan,l,rows[i].data,rows[i].size,out+i,values,bases,lengths,tags,stack);
+        if(status)return status;
+        *completed=i+1;
+    }
     return BC5_OK;
 }
 static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
@@ -276,6 +311,12 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     if(id==BC5_EXT_ANALYSIS && version==2){
         if(capacity<sizeof(bc5_analysis_v2))return BC5_LIMIT;
         const bc5_analysis_v2 ext={{2,sizeof ext,features},bc5_analyze,explain,approve_proven};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_EXECUTION && version==2){
+        if(capacity<sizeof(bc5_execution_v2))return BC5_LIMIT;
+        const bc5_execution_v2 ext={{2,sizeof ext,features},bc5_execute_mode,execute_batch};
         memcpy(out,&ext,sizeof ext);
         return BC5_OK;
     }

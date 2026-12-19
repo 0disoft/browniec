@@ -94,6 +94,18 @@ typedef struct {
     uint32_t (*explain)(const bc5_image *,size_t,bc5_explanation *,bc5_cost_node *,size_t);
     uint32_t (*approve_proven)(bc5_image *,const bc5_approval *,bc5_plan **);
 } bc5_analysis_v2;
+/* SDK 3.7 execution v2. Use disjoint input and output buffers.
+   Each row gets fresh limits. Returns, failures and traps all complete
+   a row. A host error stops before publishing that row. Only the first
+   *completed results are written. Zero rows permit NULL rows and out. */
+#define BC5_BATCH_MAX 4096u
+typedef struct { const uint8_t *data; size_t size; } bc5_row;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*execute_mode)(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
+    uint32_t (*execute_batch)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t count,
+                              bc5_result *out,size_t capacity,size_t *completed);
+} bc5_execution_v2;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

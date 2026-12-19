@@ -1,4 +1,4 @@
-# Brownie C 3.6.0 rule SDK
+# Brownie C 3.7.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,64 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Ordered batches in 3.7
+
+Use execution extension v2 to run up to 4096 rows against one approved
+plan on the calling thread. The host validates the shared limits once
+and reuses one stack workspace. It clears registers before each row and
+checks revocation before and after each execution. Each row has its own
+Fuel, input ceiling and deadline. There is no aggregate time budget.
+Choose smaller batches when the caller needs to regain control sooner.
+
+Given a live plan, valid limits and two eight-byte scalar cells on Linux
+AMD64, a host can submit both rows together.
+
+```c
+bc5_execution_v2 exec;
+uint32_t status = bc5_query_extension(BC5_EXT_EXECUTION, 2, sizeof exec, &exec);
+if (status != BC5_OK) return status;
+int64_t cells[] = {29999, 30000};
+bc5_row rows[] = {
+    {(const uint8_t *)&cells[0], 8},
+    {(const uint8_t *)&cells[1], 8}
+};
+bc5_result events[2];
+size_t completed;
+status = exec.execute_batch(0, plan, &limits, rows, 2, events, 2, &completed);
+```
+
+Mode 0 selects automatic dispatch. The other modes match execute_mode.
+Rows borrow the same wire format as execute, including variable-length
+binary payloads. Keep buffers live and disjoint from output and completed.
+Zero rows permit null arrays. A short result buffer or excessive count
+returns BC5_LIMIT before processing. Guest failures and traps are events
+and do not stop the batch. On host error only events before completed
+are valid. The failed row and suffix remain untouched. Never replay
+the completed prefix implicitly. Older libraries can reject version 2.
+Query it before submitting work and use individual calls if unavailable.
+
+Rust Plan::execute_batch(&limits, &rows) accepts borrowed byte slices.
+It allocates row descriptors and an event vector per batch. On host error
+BatchError carries the error and completed events. The stack workspace
+is never shared between calls. The base ABI 5 table, execution v1, Fuel
+revision 4 and approval identities are unchanged.
+
+Run the comparison from the SDK root. Columns are individual and batched
+nanoseconds per row for the same mix of returns, named failures and
+overflow traps. Each pair alternates order and uses 4096 rows per method.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude abi5_batch.c -Llib -l:libbrownie.so.5 -o batch
+LD_LIBRARY_PATH=lib ./batch --bench
+```
+
+On Ubuntu Linux AMD64 with Fairy C 2.88.1, pinned to CPU 2 with taskset,
+the median of 20 paired reductions in elapsed time per row was 10.6%
+after two warmup pairs. Batching was faster in 18 pairs. Absolute times
+varied with load. This compares the two C paths within 3.7 on this
+specific scalar workload. It excludes compilation, approval, Rust buffer
+allocation and any benefit from parallelism.
 
 ## Compact images in 3.6
 
@@ -200,7 +258,7 @@ Prepare does not issue approvals, persist generations or change live plans.
 ## Optional ABI 5 extensions
 
 The original table and the direct bc5_analyze and bc5_execute_mode symbols
-remain available. New hosts link against the 3.4 library. For the original extensions use
+remain available. Extension queries require SDK 3.4 or later. For the original extensions use
 bc5_query_extension with version 1 and the capacity of the corresponding
 table. The header reports version, size and a mask of supported features
 using BC5_FEATURE(id). IDs 1, 2 and 3 select analysis, execution mode and

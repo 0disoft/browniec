@@ -1,0 +1,104 @@
+#define _POSIX_C_SOURCE 200809L
+#include "brownie_v5.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <time.h>
+
+static bc5_api api;
+static bc5_execution_v2 ext;
+static bc5_result results[BC5_BATCH_MAX];
+static bc5_row rows[BC5_BATCH_MAX];
+
+static bc5_plan *prepare(const char *src,bc5_image **im,bc5_limits limits){
+    bc5_descriptor d;
+    bc5_result e;
+    assert(!api.compile((const uint8_t *)src,strlen(src),im,&d,&e));
+    bc5_approval grant={.generation=7,.limits=limits};
+    memcpy(grant.digest,d.digest,64);
+    bc5_plan *p;
+    assert(!api.approve(*im,&grant,&p));
+    return p;
+}
+static void compare(bc5_plan *p,bc5_limits limits,size_t count){
+    size_t done=0;
+    assert(!ext.execute_batch(0,p,&limits,rows,count,results,count,&done));
+    assert(done==count);
+    for(size_t i=0;i<count;i++){
+        bc5_result e;
+        assert(!api.execute(p,&limits,rows[i].data,rows[i].size,&e));
+        const bc5_result *b=results+i;
+        assert(e.value==b->value && e.fuel_used==b->fuel_used && e.offset==b->offset);
+        assert(e.generation==b->generation && e.outcome==b->outcome && e.error==b->error);
+        assert(!strcmp(e.reason,b->reason));
+    }
+}
+static double elapsed(struct timespec start,struct timespec end){
+    return ((end.tv_sec-start.tv_sec)*1e9+end.tv_nsec-start.tv_nsec)/BC5_BATCH_MAX;
+}
+static void bench(bc5_plan *p,bc5_limits limits){
+    for(int pair=0;pair<22;pair++){
+        double ns[2];
+        for(int k=0;k<2;k++){
+            int batch=(pair+k)%2;
+            struct timespec start,end;
+            clock_gettime(CLOCK_MONOTONIC,&start);
+            if(batch){
+                size_t done;
+                assert(!ext.execute_batch(0,p,&limits,rows,BC5_BATCH_MAX,results,BC5_BATCH_MAX,&done));
+                assert(done==BC5_BATCH_MAX);
+            }else{
+                for(size_t i=0;i<BC5_BATCH_MAX;i++)
+                    assert(!api.execute(p,&limits,rows[i].data,rows[i].size,results+i));
+            }
+            clock_gettime(CLOCK_MONOTONIC,&end);
+            ns[batch]=elapsed(start,end);
+        }
+        if(pair>=2)printf("ns/row %.2f %.2f\n",ns[0],ns[1]);
+    }
+}
+int main(int argc,char **argv){
+    assert(!bc_get_api_v5(5,sizeof api,&api));
+    assert(bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof ext-1,&ext)==BC5_LIMIT);
+    assert(!ext.header.version);
+    assert(!bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof ext,&ext));
+    assert(ext.header.version==2 && ext.header.size==sizeof ext && ext.execute_mode);
+    bc5_image *im;
+    bc5_limits l={100,5000,8};
+    bc5_plan *p=prepare("rule accept(x: i64): i64 { if x < 0 { fail Negative }\nreturn x + 1 }",&im,l);
+    int64_t values[]={41,-1,INT64_MAX,0};
+    for(size_t i=0;i<BC5_BATCH_MAX;i++)rows[i]=(bc5_row){(uint8_t *)&values[i%4],8};
+    size_t done=99;
+    assert(!ext.execute_batch(0,p,&l,NULL,0,NULL,0,&done) && !done);
+    assert(ext.execute_batch(8,p,&l,rows,1,results,1,&done)==BC5_ARGUMENT && !done);
+    assert(ext.execute_batch(0,p,&l,rows,2,results,1,&done)==BC5_LIMIT && !done);
+    assert(ext.execute_batch(0,p,&l,rows,4097,results,4097,&done)==BC5_LIMIT && !done);
+    compare(p,l,BC5_BATCH_MAX);
+    assert(results[0].value==42 && results[1].outcome==BC5_FAIL && results[2].outcome==BC5_TRAP);
+    compare(p,(bc5_limits){1,5000,8},4);
+    assert(results[3].error==8);
+    if(argc==2 && !strcmp(argv[1],"--bench"))bench(p,l);
+    rows[2].size=7;
+    memset(results,0xa5,4*sizeof *results);
+    bc5_result untouched[2];
+    memcpy(untouched,results+2,sizeof untouched);
+    assert(ext.execute_batch(0,p,&l,rows,4,results,4,&done)==BC5_ARGUMENT && done==2);
+    assert(results[0].value==42 && results[1].outcome==BC5_FAIL);
+    assert(!memcmp(untouched,results+2,sizeof untouched));
+    rows[2].size=9;
+    assert(ext.execute_batch(0,p,&l,rows,4,results,4,&done)==BC5_DENIED && done==2);
+    assert(!api.revoke(im,7));
+    assert(ext.execute_batch(0,p,&l,rows,1,results,1,&done)==BC5_REVOKED && !done);
+    api.drop_plan(p);
+    api.drop_image(im);
+
+    uint8_t data[257]={3,4,5};
+    l=(bc5_limits){10000,5000,sizeof data};
+    p=prepare("rule s(x: bytes): i64 { return sum(i64,x[1..x.len]) }",&im,l);
+    api.drop_image(im);
+    for(size_t i=0;i<258;i++)rows[i]=(bc5_row){i?data:NULL,i};
+    compare(p,l,258);
+    assert(results[0].outcome==BC5_TRAP && results[257].value==9);
+    api.drop_plan(p);
+    puts("PASS ordered batches, quota, partial publication, revocation and byte slices");
+}

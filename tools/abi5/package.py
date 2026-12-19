@@ -27,6 +27,7 @@ def package(sdk):
     shutil.copy(ROOT / "tests/embed/abi5.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_bulk.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_dispatch.c", sdk)
+    shutil.copy(ROOT / "tests/embed/abi5_batch.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_extensions.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_proof.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_images.c", sdk)

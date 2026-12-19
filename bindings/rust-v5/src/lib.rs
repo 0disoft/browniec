@@ -263,6 +263,93 @@ impl Program {
     }
 }
 
+pub const BATCH_MAX: usize = 4096;
+
+#[derive(Debug)]
+pub struct BatchError {
+    pub error: Error,
+    pub completed: Vec<Event>,
+}
+
+#[repr(C)]
+struct Row {
+    data: *const u8,
+    size: usize,
+}
+type ExecuteMode =
+    unsafe extern "C" fn(u32, Raw, *const Limits, *const u8, usize, *mut Event) -> u32;
+#[repr(C)]
+struct ExecutionV2 {
+    base: Extension<ExecuteMode>,
+    batch: unsafe extern "C" fn(
+        u32,
+        Raw,
+        *const Limits,
+        *const Row,
+        usize,
+        *mut Event,
+        usize,
+        *mut usize,
+    ) -> u32,
+}
+
+impl Plan {
+    /// Execute in order with independent limits. Guest failures and traps are
+    /// events. A host error retains the successful prefix in BatchError.
+    pub fn execute_batch(&self, limits: &Limits, rows: &[&[u8]]) -> Result<Vec<Event>, BatchError> {
+        let empty = |error| BatchError {
+            error,
+            completed: Vec::new(),
+        };
+        if rows.len() > BATCH_MAX {
+            return Err(empty(Error::Host(2)));
+        }
+        let size = size_of::<ExecutionV2>();
+        let mut ext = MaybeUninit::<ExecutionV2>::uninit();
+        let table = unsafe {
+            check(bc5_query_extension(2, 2, size, ext.as_mut_ptr().cast())).map_err(empty)?;
+            ext.assume_init()
+        };
+        if table.base.version != 2
+            || table.base.size as usize != size
+            || table.base.features & 2 == 0
+        {
+            return Err(empty(Error::Host(1)));
+        }
+        let inputs: Vec<_> = rows
+            .iter()
+            .map(|row| Row {
+                data: row.as_ptr(),
+                size: row.len(),
+            })
+            .collect();
+        let mut events = Vec::with_capacity(inputs.len());
+        let mut completed = 0;
+        let status = unsafe {
+            (table.batch)(
+                0,
+                self.0,
+                limits,
+                inputs.as_ptr(),
+                inputs.len(),
+                events.as_mut_ptr(),
+                inputs.len(),
+                &mut completed,
+            )
+        };
+        assert!(completed <= inputs.len());
+        // Execution v2 initializes exactly the completed prefix, even on error.
+        unsafe { events.set_len(completed) };
+        match check(status) {
+            Ok(()) => Ok(events),
+            Err(error) => Err(BatchError {
+                error,
+                completed: events,
+            }),
+        }
+    }
+}
+
 type Encode = unsafe extern "C" fn(Raw, *const NamedCell, usize, *mut u8, usize) -> u32;
 
 // Only request the function type paired with the ID in brownie_v5.h.
@@ -365,6 +452,41 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn ordered_batch() {
+        let program = Program::compile(b"rule next(x: i64): i64 { return x + 1 }").unwrap();
+        let limits = Limits {
+            fuel: 100,
+            deadline_ms: 5000,
+            input_bytes: 8,
+        };
+        let plan = program
+            .approve(&Approval {
+                digest: program.descriptor().digest,
+                generation: 7,
+                limits,
+            })
+            .unwrap();
+        let row = 41i64.to_le_bytes();
+        assert!(plan.execute_batch(&limits, &[]).unwrap().is_empty());
+        let events = plan
+            .execute_batch(&limits, &[&row, &i64::MAX.to_le_bytes(), &row])
+            .unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(
+            (events[0].bits, events[1].outcome, events[2].bits),
+            (42, 2, 42)
+        );
+        let fail = plan.execute_batch(&limits, &[&row, &[], &row]).unwrap_err();
+        assert!(matches!(fail.error, Error::Host(1)));
+        assert_eq!(fail.completed.len(), 1);
+        assert_eq!(fail.completed[0].bits, 42);
+        program.revoke(7).unwrap();
+        let fail = plan.execute_batch(&limits, &[&row]).unwrap_err();
+        assert!(matches!(fail.error, Error::Host(5)));
+        assert!(fail.completed.is_empty());
+    }
+
     #[test]
     fn outcomes() {
         let program = Program::compile(
