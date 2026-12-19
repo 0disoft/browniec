@@ -724,7 +724,10 @@ fn Result<bool,errors::Error> block(ref u8[] src,ref mut syntax::Parser s,ref mu
 }
 
 fn Result<usize,errors::Error> parse(ref u8[] src,ref mut ir::Workspace p){
-    let ref str valid=switch(text::validate_utf8(src)){case .ok(v):{v}case .err(_):{return .err(errors::make(1,0));}};
+    let ref str valid=switch(text::validate_utf8_detailed(src)){
+        case .ok(v):{v}
+        case .err(e):{return .err(errors::make(1,e.valid_prefix_len));}
+    };
     let syntax::Local unused=syntax::Local{.name=ir::blank(),.reg=0,.writable=false,.live=false};
     let syntax::Layout empty_layout=syntax::Layout{.name=ir::blank(),.first=0,.end=0,.width=0};
     let syntax::Field empty_field=syntax::Field{.name=ir::blank(),.offset=0,.tag=0,.big=false};

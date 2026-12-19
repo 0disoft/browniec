@@ -12,6 +12,12 @@ int main(void){
     bc5_image *im;
     bc5_descriptor d;
     bc5_result e;
+    const uint8_t invalid[]="// \xc3\xa9\n// \xff";
+    const uint8_t truncated[]="// \xe2\x82";
+    assert(api.compile(invalid,sizeof invalid-1,&im,&d,&e)==BC5_COMPILE);
+    assert(e.error==1 && e.offset==9);
+    assert(api.compile(truncated,sizeof truncated-1,&im,&d,&e)==BC5_COMPILE);
+    assert(e.error==1 && e.offset==3);
     assert(!api.compile(src,sizeof src-1,&im,&d,&e));
     assert(d.count==1 && d.fields[0].type==BC5_U64 && d.output==BC5_U64);
     assert(!strcmp(d.rule,"next") && d.cost_revision==4);
