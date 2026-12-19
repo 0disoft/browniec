@@ -2,8 +2,8 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v2.88.1 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.88.1),
-revision `b5a8adad676c4ba2bf03f7ccf0cf0b005fe36a59`. The Linux compiler and
+The current source uses the [Fairy C v2.95.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.95.0),
+revision `abaea5aedca16b2c83bfa76ea7c369b513d2cf9e`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
 ABI 0. Fairy C's new console default (language 22 and SDK 2.2.0) uses
@@ -11,7 +11,7 @@ different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v2.88.1/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/v2.95.0/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -27,10 +27,34 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-The official binary reports `v2.88.1` via `--release-version`. Its Go
-module version in `--version` is `v1.29.3-0.20261218073713-b5a8adad676c`.
+The official binary reports `v2.95.0` via `--release-version`. Its Go
+module version in `--version` is `v1.29.3-0.20261219120509-abaea5aedca1`.
 To reproduce this build, setup verifies the release tag separately and
 exposes only the `v1.29.2` module base tag to Go in its isolated checkout.
+
+### v2.95.0 Ubuntu adoption (2026-12-20)
+
+The official Linux AMD64 archive matched SHA-256
+`65642fac26cd4ffaa5e06027e788ddad2ecbeef379650904cf8d42d8f8b6872d`.
+The executable matched the bundled manifest and the repository pin
+`acf4c168ef29a99185aeefd99e67ead21f2ea5eecc0fd05985af19daa3963880`.
+An isolated Go 1.27.1 source build reproduced the binary byte for byte.
+All 17 provisioning cases passed.
+
+The Brownie 3.14.0 ABI 5 SDK passed tools/verify-abi5.py, including the
+Rust binding and 200 reference tasks. The library matched the v2.88.1
+build (SHA-256
+`69b1499a03a3dd8a47ee2a96cb280d549e6bb3d885d98127a4257eaa37b4570c`).
+Seven example identities and 1,621 execution events matched across builds.
+The extracted SDK archive matched the verified SDK directory.
+
+The root CLI passed `fairyc check --locked` with 430 source files.
+The all-profile dry run timed out during GCC partition compilation.
+After two release preparation timeouts, `fairyc prepare --release --json`
+reused completed partitions and reported matching source, release and
+release-run identities. No change to `fairy.lock` was needed.
+The locked release build passed and its CLI returned 77 for
+`examples/answer.brc`. Development profiles and Windows remain unverified.
 
 ### v2.88.1 Ubuntu adoption (2026-12-18)
 
@@ -233,7 +257,7 @@ These results do not establish Windows isolation or full broker ordering coverag
 ## Windows release build
 
 The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. Fairy C v2.88.1 also publishes a
+language 20 source before this migration. Fairy C v2.95.0 also publishes a
 Windows AMD64 archive. Brownie has only adopted the Linux archive. The
 old Windows compiler cannot consume the new manifest and lock. Updating
 the Windows pin requires separate native validation.

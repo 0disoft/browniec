@@ -5,7 +5,7 @@
   root Fairy manifest separate. Preserve old deployments for rollback.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
   scoped to its original compiler. Follow [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64)
-  for the current Fairy C v2.88.1 lock workflow.
+  for the current Fairy C v2.95.0 lock workflow.
 
 # Brownie C agent guidance
 

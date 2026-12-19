@@ -1,6 +1,6 @@
 {
   "schema": "browniec.private-runtime-engine-transport/v1",
-  "linuxCompilerRevision": "b5a8adad676c4ba2bf03f7ccf0cf0b005fe36a59",
+  "linuxCompilerRevision": "abaea5aedca16b2c83bfa76ea7c369b513d2cf9e",
   "compilerRevision": "f08bfdbc64378eb7de3378a2d11851bd709fa4fe",
   "compilerSha256": "b709d8b0ab0ce399090a7f3468b95b88d0460c42bbae937ad33943b4451ec19a",
   "transportSha256": "24c7da3a7ae5102496c1ea9f0ce068dfca68634864572107aa494e0317b500af",
