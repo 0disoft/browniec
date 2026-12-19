@@ -135,6 +135,31 @@ def exercise(sdk, work):
         return original_unlink(path, *args, **kwargs)
 
     snapshot = {"rule.brc": b"source", "project.json": {}, "deployment.json": {}}
+    def cancel_open(path, *args, **kwargs):
+        if path == target / "deployment.json":
+            raise KeyboardInterrupt
+        return original_open(path, *args, **kwargs)
+
+    with patch.object(Path, "open", cancel_open):
+        try:
+            cli["publish"](target, snapshot)
+        except KeyboardInterrupt:
+            assert not target.exists()
+        else:
+            raise AssertionError("publication swallowed cancellation")
+
+        with patch.object(Path, "unlink", fail_unlink):
+            try:
+                cli["publish"](target, snapshot)
+            except KeyboardInterrupt as exc:
+                assert "unlink failed" in str(exc)
+                assert isinstance(exc.__cause__, KeyboardInterrupt)
+                assert list(target.iterdir()) == [target / "rule.brc"]
+            else:
+                raise AssertionError("partial rollback swallowed cancellation")
+    (target / "rule.brc").unlink()
+    target.rmdir()
+    print("PASS publication cancellation and partial rollback")
     with patch.object(Path, "open", fail_open):
         try:
             cli["publish"](target, snapshot)

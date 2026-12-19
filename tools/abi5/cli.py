@@ -652,7 +652,7 @@ def publish(folder, files):
                     if isinstance(content, bytes)
                     else (json.dumps(content, indent=2) + "\n").encode()
                 )
-    except OSError as original:
+    except (OSError, KeyboardInterrupt) as original:
         failures = []
         for path in created:
             try:
@@ -665,6 +665,8 @@ def publish(folder, files):
             failures.append(str(exc))
         if failures:
             detail = " | ".join(failures)
+            if isinstance(original, KeyboardInterrupt):
+                raise KeyboardInterrupt(f"incomplete rollback: {detail}") from original
             raise OSError(f"{original} (incomplete rollback: {detail})") from original
         raise
 
