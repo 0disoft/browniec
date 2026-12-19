@@ -431,6 +431,22 @@ class ExecutionV3(Extension):
     ]
 
 
+def read_frame_size(source, index, limit):
+    header = source.read(4)
+    if not header:
+        return None
+    require(len(header) == 4, f"truncated header {index}")
+    size = int.from_bytes(header, "little")
+    require(size <= limit, f"oversized frame {index}")
+    return size
+
+
+def read_frame_payload(source, index, size):
+    data = source.read(size)
+    require(len(data) == size, f"truncated row {index}")
+    return data
+
+
 def stream_batch(lib, plan, limits, dep, source, batch_size, until):
     table = ExecutionV3.query(lib)
     pending = []
@@ -463,21 +479,18 @@ def stream_batch(lib, plan, limits, dep, source, batch_size, until):
         require(
             time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100 < until, "stream deadline"
         )
+        index = start + len(pending)
         try:
-            header = source.read(4)
-            if not header:
+            n = read_frame_size(source, index, limits.input_bytes)
+            if n is None:
                 break
-            require(len(header) == 4, f"truncated header {start + len(pending)}")
-            n = int.from_bytes(header, "little")
-            require(n <= limits.input_bytes, f"oversized frame {start + len(pending)}")
         except (ValueError, OSError):
             flush()
             raise
         if payload + n > 1048576:
             flush()
         try:
-            data = source.read(n)
-            require(len(data) == n, f"truncated row {start + len(pending)}")
+            data = read_frame_payload(source, index, n)
         except (ValueError, OSError):
             flush()
             raise
@@ -503,12 +516,8 @@ def stream(lib, api, plan, limits, dep, path, batch_size):
         if batch_size > 1:
             return stream_batch(lib, plan, limits, dep, source, batch_size, until)
         index = 0
-        while header := source.read(4):
-            require(len(header) == 4, f"truncated header {index}")
-            n = int.from_bytes(header, "little")
-            require(n <= limits.input_bytes, f"oversized frame {index}")
-            row = source.read(n)
-            require(len(row) == n, f"truncated row {index}")
+        while (n := read_frame_size(source, index, limits.input_bytes)) is not None:
+            row = read_frame_payload(source, index, n)
             remaining = (until - time.monotonic_ns() + 999999) // 1000000
             require(remaining > 0, "stream deadline")
             result = execute(
