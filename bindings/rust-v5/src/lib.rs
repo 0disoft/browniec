@@ -220,19 +220,7 @@ struct AnalysisV2 {
     approve_proven: unsafe extern "C" fn(Raw, *const Approval, *mut Raw) -> u32,
 }
 fn analysis_v2() -> Result<AnalysisV2, Error> {
-    let size = size_of::<AnalysisV2>();
-    let mut ext = MaybeUninit::<AnalysisV2>::uninit();
-    unsafe {
-        check(bc5_query_extension(1, 2, size, ext.as_mut_ptr().cast()))?;
-        let table = ext.assume_init();
-        if table.base.version != 2
-            || table.base.size as usize != size
-            || table.base.features & 1 == 0
-        {
-            return Err(Error::Host(1));
-        }
-        Ok(table)
-    }
+    unsafe { extension(1, 2, |t: &AnalysisV2| &t.base) }
 }
 impl Program {
     pub fn explain(&self, input_bytes: usize) -> Result<(Explanation, Vec<CostNode>), Error> {
@@ -320,16 +308,7 @@ pub struct BatchDeadline {
 }
 impl BatchDeadline {
     pub fn after_ms(milliseconds: u64) -> Result<Self, Error> {
-        let size = size_of::<ExecutionV3>();
-        let mut ext = MaybeUninit::<ExecutionV3>::uninit();
-        let table = unsafe {
-            check(bc5_query_extension(2, 3, size, ext.as_mut_ptr().cast()))?;
-            ext.assume_init()
-        };
-        let header = &table.base.base;
-        if header.version != 3 || header.size as usize != size || header.features & 2 == 0 {
-            return Err(Error::Host(1));
-        }
+        let table = unsafe { extension(2, 3, |t: &ExecutionV3| &t.base.base)? };
         let ticks = unsafe { (table.deadline_after)(milliseconds) };
         if ticks == 0 {
             return Err(Error::Host(6));
@@ -421,27 +400,32 @@ impl Plan {
 }
 
 fn execution_v2() -> Result<ExecutionV2, Error> {
-    let size = size_of::<ExecutionV2>();
-    let mut ext = MaybeUninit::<ExecutionV2>::uninit();
-    let table = unsafe {
-        check(bc5_query_extension(2, 2, size, ext.as_mut_ptr().cast()))?;
-        ext.assume_init()
-    };
-    if table.base.version != 2 || table.base.size as usize != size || table.base.features & 2 == 0 {
-        return Err(Error::Host(1));
-    }
-    Ok(table)
+    unsafe { extension(2, 2, |t: &ExecutionV2| &t.base) }
 }
 
 type Encode = unsafe extern "C" fn(Raw, *const NamedCell, usize, *mut u8, usize) -> u32;
 
-// Only request the function type paired with the ID in brownie_v5.h.
-unsafe fn extension<F>(id: u32) -> Result<Extension<F>, Error> {
-    let mut table = MaybeUninit::<Extension<F>>::uninit();
-    let size = size_of::<Extension<F>>();
-    check(bc5_query_extension(id, 1, size, table.as_mut_ptr().cast()))?;
-    let table = table.assume_init();
-    if table.version != 1 || table.size as usize != size || table.features & (1 << (id - 1)) == 0 {
+// Safety: T must be the complete C table for this ID and version in brownie_v5.h.
+// The host initializes it only when the query succeeds.
+unsafe fn extension<T, F>(
+    id: u32,
+    version: u32,
+    base: fn(&T) -> &Extension<F>,
+) -> Result<T, Error> {
+    let mut out = MaybeUninit::<T>::uninit();
+    let size = size_of::<T>();
+    check(bc5_query_extension(
+        id,
+        version,
+        size,
+        out.as_mut_ptr().cast(),
+    ))?;
+    let table = out.assume_init();
+    let header = base(&table);
+    if header.version != version
+        || header.size as usize != size
+        || header.features & (1 << (id - 1)) == 0
+    {
         return Err(Error::Host(1));
     }
     Ok(table)
@@ -490,7 +474,7 @@ impl Input<'_> {
 impl Program {
     pub fn analyze(&self, input_bytes: usize) -> Result<Proof, Error> {
         unsafe {
-            let table = extension::<Analyze>(1)?;
+            let table = extension(1, 1, |t: &Extension<Analyze>| t)?;
             let mut proof = MaybeUninit::uninit();
             check((table.function)(self.0, input_bytes, proof.as_mut_ptr()))?;
             Ok(proof.assume_init())
@@ -519,7 +503,7 @@ impl Plan {
         }
         let mut row = [0u8; 64];
         unsafe {
-            let table = extension::<Encode>(3)?;
+            let table = extension(3, 1, |t: &Extension<Encode>| t)?;
             check((table.function)(
                 input.program.0,
                 input.cells.as_ptr(),

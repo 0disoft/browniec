@@ -12,6 +12,7 @@ import sys
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[1]
 U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
@@ -325,7 +326,7 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
     plan = V()
     approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
     approve = (
-        api.approve if strict_lib is None else analysis_v2(strict_lib).approve_proven
+        api.approve if strict_lib is None else AnalysisV2.query(strict_lib).approve_proven
     )
     require(approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
     stack.callback(api.drop_plan, plan)
@@ -398,11 +399,31 @@ class Row(c.Structure):
     _fields_ = [("data", c.c_char_p), ("size", H)]
 
 
-class ExecutionV3(c.Structure):
+class Extension(c.Structure):
+    extension_id: ClassVar[int]
+    revision: ClassVar[int]
+    label: ClassVar[str]
+    _fields_ = [("version", U), ("size", U), ("features", H)]
+
+    @classmethod
+    def query(cls, lib):
+        table = cls()
+        size = c.sizeof(table)
+        lib.bc5_query_extension.argtypes = [U, U, H, V]
+        require(
+            lib.bc5_query_extension(cls.extension_id, cls.revision, size, c.byref(table))
+            == 0
+            and table.version == cls.revision
+            and table.size == size
+            and table.features & (1 << (cls.extension_id - 1)),
+            f"{cls.label} extension v{cls.revision} required",
+        )
+        return table
+
+
+class ExecutionV3(Extension):
+    extension_id, revision, label = 2, 3, "execution"
     _fields_ = [
-        ("version", U),
-        ("size", U),
-        ("features", H),
         ("execute_mode", V),
         ("execute_batch", V),
         ("deadline_after", F(H, H)),
@@ -411,15 +432,7 @@ class ExecutionV3(c.Structure):
 
 
 def stream_batch(lib, plan, limits, dep, source, batch_size, until):
-    table = ExecutionV3()
-    lib.bc5_query_extension.argtypes = [U, U, H, V]
-    require(
-        lib.bc5_query_extension(2, 3, c.sizeof(table), c.byref(table)) == 0
-        and table.version == 3
-        and table.size == c.sizeof(table)
-        and table.features & 2,
-        "execution extension v3 required",
-    )
+    table = ExecutionV3.query(lib)
     pending = []
     events = (Result * batch_size)()
     start = payload = 0
@@ -529,11 +542,9 @@ class Proof(c.Structure):
     ]
 
 
-class Analysis(c.Structure):
+class Analysis(Extension):
+    extension_id, revision, label = 1, 1, "analysis"
     _fields_ = [
-        ("version", U),
-        ("size", U),
-        ("features", H),
         ("analyze", F(U, V, H, P(Proof))),
     ]
 
@@ -554,27 +565,15 @@ class Explanation(c.Structure):
 
 
 class AnalysisV2(Analysis):
+    revision = 2
     _fields_ = [
         ("explain", F(U, V, H, P(Explanation), P(CostNode), H)),
         ("approve_proven", F(U, V, P(Approval), P(V))),
     ]
 
 
-def analysis_v2(lib):
-    table = AnalysisV2()
-    lib.bc5_query_extension.argtypes = [U, U, H, V]
-    require(
-        lib.bc5_query_extension(1, 2, c.sizeof(table), c.byref(table)) == 0
-        and table.version == 2
-        and table.size == c.sizeof(table)
-        and table.features & 1,
-        "analysis extension v2 required",
-    )
-    return table
-
-
 def explain(lib, im, d, report, path, dep):
-    table = analysis_v2(lib)
+    table = AnalysisV2.query(lib)
     details = Explanation()
     nodes = (CostNode * d.instructions)()
     require(
@@ -619,15 +618,7 @@ def analyze(lib, im, d, n):
     if n is None:
         n = 1048576 if d.count and d.fields[0].type == 7 else 8 * d.count
     require(0 <= n <= 1048576, "invalid input size")
-    table = Analysis()
-    lib.bc5_query_extension.argtypes = [U, U, H, V]
-    require(
-        lib.bc5_query_extension(1, 1, c.sizeof(table), c.byref(table)) == 0
-        and table.version == 1
-        and table.size == c.sizeof(table)
-        and table.features & 1,
-        "analysis extension v1 required",
-    )
+    table = Analysis.query(lib)
     proof = Proof()
     require(table.analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
     report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
