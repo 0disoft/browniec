@@ -77,6 +77,7 @@ def build():
             "-D_GNU_SOURCE",
             "-O2",
             "-fPIC",
+            "-pthread",
             "-shared",
             "-ffunction-sections",
             "-fdata-sections",

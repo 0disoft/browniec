@@ -2,7 +2,7 @@
 
 - Status: Reconciled 2026-11-08; M0/M1 checkpoint evidence, substantial public M2 subsets, private Buffer/returned-origin foundations; M3-M5 unavailable.
 
-[Brownie C 3.13 rule SDK](embedding/abi5.md) · [Grammar](../tools/abi5/grammar.ebnf) · [Examples](../examples/v3)
+[Brownie C 3.14 rule SDK](embedding/abi5.md) · [Grammar](../tools/abi5/grammar.ebnf) · [Examples](../examples/v3)
 
 ## Owning documents
 

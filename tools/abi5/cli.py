@@ -366,6 +366,11 @@ def authorize(
 ):
     require(load(deployment) == dep, "stale deployment")
     a, r = load(policy), load(run)
+    validate_policy(d, dep, a, r)
+    return issue_plan(api, stack, im, d, dep, a, r, strict_lib, lib)
+
+
+def validate_policy(d, dep, a, r):
     for name, obj in [("policy", a), ("run", r)]:
         constrained = (
             name == "policy"
@@ -414,6 +419,9 @@ def authorize(
         and all(r["limits"][k] <= v for k, v in a["limits"].items()),
         "policy exceeded",
     )
+
+
+def issue_plan(api, stack, im, d, dep, a, r, strict_lib, lib):
     plan = V()
     approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
     if "ranges" in a:
@@ -448,7 +456,10 @@ def input_data(dep, path, limit):
     args = dep["inputs"]
     if args and args[0]["type"] == "bytes":
         return read(path, limit)
-    values = load(path)
+    return scalar_row(args, load(path))
+
+
+def scalar_row(args, values):
     fields(values, *(f["name"] for f in args))
     return b"".join(pack(values[f["name"]], f["type"]) for f in args)
 
@@ -999,7 +1010,108 @@ def prepare(lib, im, d, dep, args):
     }
 
 
+def prepared(lib, api, stack, folder, execute_rules, strict):
+    im, d, dep = compile_rule(api, stack, folder / "project.json")
+    require(load(folder / "deployment.json") == dep, "stale deployment")
+    run = load(folder / "run.json")
+    try:
+        policy = load(folder / "policy.json")
+        reviewed = True
+    except FileNotFoundError:
+        require(not execute_rules, f"reviewed policy.json required in {folder}")
+        draft = load(folder / "policy.draft.json")
+        fields(draft, "review_required", "policy")
+        require(draft["review_required"] is True, "invalid draft")
+        policy = draft["policy"]
+        reviewed = False
+    validate_policy(d, dep, policy, run)
+    ranges = scalar_ranges(policy["ranges"], dep) if "ranges" in policy else None
+    proof = analyze(lib, im, d, run["limits"]["input_bytes"], ranges)
+    summary = {
+        "program_digest": dep["program_digest"],
+        "deployment_digest": identity(dep),
+        "rule": dep["rule"],
+        "inputs": dep["inputs"],
+        "output": dep["output"],
+        "layouts": describe_layouts(lib, im),
+        "cost_model": dep["cost_model"],
+        "fuel_upper": proof["fuel_upper"],
+        "proof_status": proof["status"],
+        "policy_schema": policy["schema"],
+        "reviewed": reviewed,
+        "generation": policy["generation"],
+        "approval_limits": policy["limits"],
+        "run_limits": run["limits"],
+        "ranges": policy.get("ranges", {}),
+    }
+    if not execute_rules:
+        return summary, None
+    plan, limits = issue_plan(
+        api, stack, im, d, dep, policy, run, lib if strict else None, lib
+    )
+    return summary, (plan, limits, dep)
+
+
+def compare_prepared(lib, api, stack, args):
+    run = args.command == "compare"
+    strict = run and args.require_proof
+    old, left = prepared(lib, api, stack, args.old, run, strict)
+    new, right = prepared(lib, api, stack, args.new, run, strict)
+    changes = {
+        key: {"old": old[key], "new": new[key]} for key in old if old[key] != new[key]
+    }
+    compatible = not ({"inputs", "output"} & changes.keys())
+    report = {
+        "same_interface": compatible,
+        "same_layouts": "layouts" not in changes,
+        "changes": changes,
+    }
+    if left is None or right is None:
+        return report
+
+    def signature(inputs):
+        return {f["name"]: f["type"] for f in inputs}
+
+    old_inputs, new_inputs = old["inputs"], new["inputs"]
+    binary = old_inputs and old_inputs[0]["type"] == "bytes"
+    if binary:
+        require(
+            new_inputs and new_inputs[0]["type"] == "bytes", "incompatible input types"
+        )
+        payload = read(args.input, CAPS["input_bytes"])
+        rows = (payload, payload)
+    else:
+        require(
+            signature(old_inputs) == signature(new_inputs), "incompatible input fields"
+        )
+        values = load(args.input)
+        rows = (scalar_row(old_inputs, values), scalar_row(new_inputs, values))
+
+    def evaluate(job, data):
+        plan, limits, dep = job
+        event = Result()
+        status = api.execute(plan, c.byref(limits), data, len(data), c.byref(event))
+        if status:
+            return {"status": status}
+        return {"status": 0, **describe_result(event, dep)}
+
+    a, b = evaluate(left, rows[0]), evaluate(right, rows[1])
+    keys = ("outcome", "value", "error", "reason")
+    completed = not a["status"] and not b["status"]
+    report.update(
+        old=a,
+        new=b,
+        same_result=old["output"] == new["output"] and all(a[k] == b[k] for k in keys)
+        if completed
+        else None,
+        fuel_delta=b["fuel_used"] - a["fuel_used"] if completed else None,
+    )
+    return report
+
+
 def invoke(lib, api, stack, args):
+    if args.command in ("diff", "compare"):
+        return compare_prepared(lib, api, stack, args)
     if args.command == "init":
         return init_project(api, args.project, args.template)
     if args.command == "explain":
@@ -1091,6 +1203,13 @@ def invoke(lib, api, stack, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    for action in ("diff", "compare"):
+        pair = commands.add_parser(action)
+        pair.add_argument("old", type=Path)
+        pair.add_argument("new", type=Path)
+        if action == "compare":
+            pair.add_argument("--input", required=True, type=Path)
+            pair.add_argument("--require-proof", action="store_true")
     limits = commands.add_parser("limits", help="show SDK limits and input types")
     limits.add_argument("--json", action="store_true")
     for name in (

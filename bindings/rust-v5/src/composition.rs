@@ -1,5 +1,7 @@
 //! Typed pipelines and incremental, length-prefixed input.
+mod route;
 use super::{check, extension, Error, Event, Extension, Limits, Plan, Raw, Row, BATCH_MAX};
+pub use route::{Counters, Revision, Route, RouteInfo};
 use std::{mem::MaybeUninit, ptr};
 
 #[repr(C)]
@@ -47,6 +49,18 @@ pub struct Pipeline {
     api: PipelineApi,
     handle: Raw,
 }
+fn stage_inputs(stages: &[(&Plan, Limits)]) -> Result<Vec<Stage>, Error> {
+    if !(1..=8).contains(&stages.len()) {
+        return Err(Error::Host(1));
+    }
+    Ok(stages
+        .iter()
+        .map(|(p, l)| Stage {
+            plan: p.0,
+            limits: *l,
+        })
+        .collect())
+}
 impl Pipeline {
     /// The native handle retains the plans and snapshots the run limits.
     pub fn open(stages: &[(&Plan, Limits)]) -> Result<Self, Error> {
@@ -54,13 +68,7 @@ impl Pipeline {
             return Err(Error::Host(1));
         }
         let api = unsafe { extension(5, 1, |t: &PipelineApi| &t.base)? };
-        let inputs: Vec<_> = stages
-            .iter()
-            .map(|(p, l)| Stage {
-                plan: p.0,
-                limits: *l,
-            })
-            .collect();
+        let inputs = stage_inputs(stages)?;
         let mut handle = ptr::null_mut();
         unsafe {
             check((api.base.function)(

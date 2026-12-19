@@ -3,6 +3,7 @@
 #include "lanes.h"
 #include <stdlib.h>
 #include <stdatomic.h>
+#include <pthread.h>
 #define main bc5_unused_driver
 #include "generated.c"
 #undef main
@@ -27,6 +28,7 @@ struct bc5_image {
     bc5_workspace_size scratch;
 };
 struct bc5_plan {
+    _Atomic(struct meter *) meter;
     _Atomic size_t refs;
     bc5_image *image;
     bc5_approval grant;
@@ -34,6 +36,7 @@ struct bc5_plan {
     size_t count;
     bc5_range ranges[BC5_PARAM_MAX];
 };
+#include "telemetry.inc"
 static int canonical_cell(uint8_t type,uint64_t value);
 static uint64_t ordered(uint8_t type,uint64_t v){
     return type==BC5_I8 || type==BC5_I16 || type==BC5_I32 || type==BC5_I64 ?
@@ -48,7 +51,7 @@ static void drop_image(bc5_image *image){
     if(image && atomic_fetch_sub(&image->refs,1)==1)free(image);
 }
 static void drop_plan(bc5_plan *plan){
-    if(plan && atomic_fetch_sub(&plan->refs,1)==1){drop_image(plan->image);free(plan);}
+    if(plan && atomic_fetch_sub(&plan->refs,1)==1){meter_drop(atomic_load(&plan->meter));drop_image(plan->image);free(plan);}
 }
 /* Only a verified compiler workspace reaches this boundary. A single
    allocation owns all four immutable slices and the original source. */
@@ -142,6 +145,7 @@ static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     if(!p)return BC5_LIMIT;
     atomic_fetch_add(&image->refs,1);
     atomic_init(&p->refs,1);
+    atomic_init(&p->meter,NULL);
     p->image=image;
     p->grant=*a;
     p->minimum_fuel=0;
@@ -171,7 +175,7 @@ static uint32_t workspace_size(const bc5_plan *plan,bc5_workspace_size *out){
     *out=plan->image->scratch;
     return BC5_OK;
 }
-static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
         const uint8_t *input,size_t n,bc5_result *out,uint64_t *storage,uint64_t deadline){
     if(!input && n)return BC5_ARGUMENT;
     if(n>l->input_bytes)return BC5_DENIED;
@@ -210,6 +214,13 @@ static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
     if(e.data[ERROR_CODE]==40)memcpy(result.reason,im->source+e.data[OFFSET],e.data[DETAIL]);
     *out=result;
     return BC5_OK;
+}
+static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+        const uint8_t *input,size_t n,bc5_result *out,uint64_t *storage,uint64_t deadline){
+    struct meter *m=atomic_load_explicit(&plan->meter,memory_order_acquire);
+    uint32_t status=evaluate_row(mode,plan,l,input,n,out,storage,deadline);
+    if(m)record_event(m,status,out);
+    return status;
 }
 uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
     if(!out || (!input && n))return BC5_ARGUMENT;
@@ -427,12 +438,14 @@ static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
 }
 
 #include "composition.inc"
+#include "route.inc"
 
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
                             BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
-                            BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM);
+                            BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
+                            BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -471,6 +484,20 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         return BC5_OK;
     }
     if(version!=1)return BC5_ARGUMENT;
+    if(id==BC5_EXT_ROUTE){
+        if(capacity<sizeof(bc5_route_v1))return BC5_LIMIT;
+        const bc5_route_v1 ext={{1,sizeof ext,features},route_create,route_stage,route_publish,
+                                route_acquire,route_rollback,route_inspect,route_discard,route_close};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_TELEMETRY){
+        if(capacity<sizeof(bc5_telemetry_v1))return BC5_LIMIT;
+        const bc5_telemetry_v1 ext={{1,sizeof ext,features},telemetry_enable,telemetry_read,
+                                    enable_stage,read_stage};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
     if(id==BC5_EXT_PIPELINE){
         if(capacity<sizeof(bc5_pipeline_v1))return BC5_LIMIT;
         const bc5_pipeline_v1 ext={{1,sizeof ext,features},pipeline_open,pipeline_execute,pipeline_batch,pipeline_close};

@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;
@@ -199,6 +199,41 @@ typedef struct {
                      bc5_result *,size_t,bc5_progress *);
     void (*close)(bc5_stream *);
 } bc5_stream_v1;
+/* SDK 3.14. Each route slot holds one approved stage or a whole chain
+   with a common generation. An acquired pipeline owns a reference.
+   Release it with bc5_pipeline_v1.close even for single-stage routes. */
+typedef struct bc5_route bc5_route;
+typedef struct {
+    uint64_t generation;
+    size_t count;
+    char digests[BC5_STAGE_MAX][64];
+    uint64_t revoked_mask;
+} bc5_revision;
+typedef struct { bc5_revision active,candidate,previous; uint64_t latest; } bc5_route_info;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*create)(const bc5_stage *,size_t,bc5_route **);
+    uint32_t (*stage)(bc5_route *,uint64_t expected,const bc5_stage *,size_t);
+    uint32_t (*publish)(bc5_route *,uint64_t expected,uint64_t candidate);
+    uint32_t (*acquire)(bc5_route *,bc5_pipeline **);
+    uint32_t (*rollback)(bc5_route *,uint64_t expected,const bc5_approval *,size_t);
+    uint32_t (*inspect)(bc5_route *,bc5_route_info *);
+    uint32_t (*discard)(bc5_route *,uint64_t candidate);
+    void (*close)(bc5_route *);
+} bc5_route_v1;
+
+/* Plan-local counters. Enabling is idempotent. Fuel includes published
+   stage events only. Early admission failures do not enter the row path. */
+typedef struct {
+    uint64_t generation,executions,returned,failed,trapped,fuel,deadlines,revoked,rejected;
+} bc5_counters;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*enable)(bc5_plan *);
+    uint32_t (*read)(const bc5_plan *,bc5_counters *);
+    uint32_t (*enable_stage)(const bc5_pipeline *,size_t);
+    uint32_t (*read_stage)(const bc5_pipeline *,size_t,bc5_counters *);
+} bc5_telemetry_v1;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

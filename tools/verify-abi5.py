@@ -258,6 +258,36 @@ def exercise(sdk, work):
             validate(key, json.loads(file.read_text()))
         result = run(files, row)
         assert result["value"] == expected and result["generation"] == 42
+    # Draft inspection never authorizes execution. A comparison reads one
+    # named row and encodes it independently in each descriptor's order.
+    for version, args, expr in [
+        ("left", "x: i32, y: i32", "x - y"),
+        ("right", "y: i32, x: i32", "x - y + 1"),
+    ]:
+        (work / f"{version}.brc").write_text(f"rule price({args}): i32 {{ return {expr} }}")
+        call("prepare", f"{version}.brc", "--generation", "3" if version == "left" else "4")
+    dirs = ("left.prepared", "right.prepared")
+    save("values.json", {"x": 9, "y": 4})
+    assert call("diff", dirs[0], dirs[0])["changes"] == {}
+    changes = call("diff", *dirs)
+    assert not changes["same_interface"] and changes["same_layouts"]
+    assert {"inputs", "generation", "program_digest", "deployment_digest", "fuel_upper"} <= changes["changes"].keys()
+    call("compare", *dirs, "--input", "values.json", reject=True)
+    for folder in dirs:
+        draft = json.loads((work / folder / "policy.draft.json").read_bytes())
+        save(work / folder / "policy.json", draft["policy"])
+    comparison = call("compare", *dirs, "--input", "values.json", "--require-proof")
+    assert not comparison["same_result"] and comparison["fuel_delta"] == 2
+    assert comparison["old"]["value"] == 5 and comparison["new"]["value"] == 6
+    (work / "same.bin").write_bytes(bytes.fromhex("46 42 01 00 89"))
+    ledger_dir = "ledger.prepared"
+    same = call("compare", ledger_dir, ledger_dir, "--input", "same.bin")
+    assert same["same_result"] and same["fuel_delta"] == 0
+    assert not call("diff", ledger_dir, dirs[0])["same_layouts"]
+    call("compare", ledger_dir, dirs[0], "--input", "same.bin", reject=True)
+    (work / dirs[0] / "left.brc").write_text("rule price(): i32 { return 1 }")
+    call("diff", *dirs, reject=True)
+    print("PASS prepared diff, draft separation, reordered inputs and differential events")
     call("init", "bad-name", reject=True)
     call("prepare", "shipping.brc", "--generation", "0", reject=True)
     call("prepare", "shipping.brc", "--input-bytes", "7", reject=True)
@@ -1005,6 +1035,7 @@ def main():
             "abi5_composition.c",
             "abi5_deadline.c",
             "abi5_revoke.c",
+            "abi5_route.c",
             "abi5_extensions.c",
             "abi5_proof.c",
             "abi5_images.c",
@@ -1017,7 +1048,7 @@ def main():
                     "-Wextra",
                     "-Werror",
                     "-I" + str(sdk / "include"),
-                    *(["-pthread"] if source == "abi5_revoke.c" else []),
+                    *(["-pthread"] if source in ("abi5_revoke.c", "abi5_route.c") else []),
                     ROOT / "tests/embed" / source,
                     "-L" + str(sdk / "lib"),
                     "-l:libbrownie.so.5",

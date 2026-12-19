@@ -1,6 +1,7 @@
 /* Host orchestration only. Each stage and frame uses the same approved
    row path, including ranges, revocation, Fuel and absolute deadlines. */
 struct bc5_pipeline {
+    _Atomic size_t refs;
     size_t count,words;
     uint64_t milliseconds;
     bc5_stage stages[BC5_STAGE_MAX];
@@ -11,8 +12,8 @@ static uint32_t stage_status(const bc5_plan *plan,const bc5_limits *limits){
     if(status)return status;
     return plan->grant.generation<=atomic_load(&plan->image->revoked)?BC5_REVOKED:BC5_OK;
 }
-static uint32_t pipeline_open(const bc5_stage *stages,size_t count,bc5_pipeline **out){
-    if(!stages || !out || count<2 || count>BC5_STAGE_MAX)return BC5_ARGUMENT;
+static uint32_t open_stages(const bc5_stage *stages,size_t count,bc5_pipeline **out){
+    if(!stages || !out || !count || count>BC5_STAGE_MAX)return BC5_ARGUMENT;
     bc5_pipeline spec={.count=count,.milliseconds=BC5_MS_MAX};
     uint64_t fuel=0;
     for(size_t i=0;i<count;i++){
@@ -32,12 +33,17 @@ static uint32_t pipeline_open(const bc5_stage *stages,size_t count,bc5_pipeline 
     bc5_pipeline *p=malloc(sizeof *p);
     if(!p)return BC5_LIMIT;
     *p=spec;
+    atomic_init(&p->refs,1);
     for(size_t i=0;i<count;i++)atomic_fetch_add(&p->stages[i].plan->refs,1);
     *out=p;
     return BC5_OK;
 }
+static uint32_t pipeline_open(const bc5_stage *stages,size_t count,bc5_pipeline **out){
+    if(count<2)return BC5_ARGUMENT;
+    return open_stages(stages,count,out);
+}
 static void pipeline_close(bc5_pipeline *p){
-    if(!p)return;
+    if(!p || atomic_fetch_sub(&p->refs,1)!=1)return;
     for(size_t i=0;i<p->count;i++)drop_plan(p->stages[i].plan);
     free(p);
 }

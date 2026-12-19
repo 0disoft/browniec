@@ -1,4 +1,4 @@
-# Brownie C 3.13.0 rule SDK
+# Brownie C 3.14.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,118 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Rule routes and deployment comparison in 3.14
+
+A route owns one active snapshot, at most one staged candidate and one
+previous snapshot. A snapshot holds one approved rule or an entire
+two-to-eight-stage pipeline with one common generation. The public
+pipeline constructor still requires at least two stages. Use the optional
+BC5_EXT_ROUTE extension (7, version 1) and bc5_route_v1.
+
+1. Create a route with approved plans and run limits. The route retains
+   the plans. Compatibility requires identical outer input names, order
+   and scalar IDs, plus the same final output type. Review wire layouts
+   and rule semantics separately.
+2. Stage a candidate against the expected active generation. Use a fresh
+   generation above inspect().latest. A pending candidate must be
+   published or explicitly discarded. Discard consumes its generation.
+3. Publish with both the expected active and candidate generations.
+   Stale updates return BC5_DENIED. An explicitly revoked candidate cannot
+   be published. An acquired snapshot stays on its original generation
+   until released, even during a publication. Revocation still applies.
+4. Acquire once per request or batch. Use the pipeline v1 execute or
+   execute_batch entry point and release with pipeline v1 close.
+   The route mutex covers snapshot acquisition and transitions. It is
+   released before any rule executes. Close the route only after all
+   route API calls have finished. Existing snapshots retain the plans.
+5. To roll back, provide new approvals for the previous stages in order,
+   with their original digests and a shared fresh generation. The host
+   reapplies the prior ranges, proof requirement and run limits. If a
+   grant cannot cover those limits, rollback fails without publication.
+   Rollback never unrevokes or reuses a stale plan. A pending candidate
+   must be resolved first.
+
+Inspect reports active, candidate and previous stage digests, generation
+and revoked_mask (bit zero is the first stage). Zero count denotes an
+empty slot. Route history, approvals and revocations are process-local.
+Persist the generation high-water mark, source and approval decisions in
+the host. A source change still needs review and approval.
+
+```rust
+use brownie_embed::Route;
+
+let route = Route::create(&[(&first, limits)])?;
+let in_flight = route.acquire()?;
+route.stage(1, &[(&replacement, limits)])?;
+route.publish(1, 2)?;
+let current = route.acquire()?;
+```
+
+### Inspect prepared directories
+
+```sh
+./brownie diff old.prepared new.prepared
+./brownie compare old.prepared new.prepared --input records.bin
+```
+
+Diff recompiles both sources and checks their deployment identities.
+It reports changed ordered inputs, result types, layouts, structural
+Fuel bounds, grants, run limits, ranges, review state and generations.
+When policy.json is absent, diff reads policy.draft.json for inspection
+only. The CLI does not verify who reviewed an approval. The trusted host
+controls policy.json. A matching interface does not imply matching layouts.
+
+Compare requires an issued policy.json in both directories. It reads one
+raw byte payload or one JSON object of named scalar inputs once, then
+executes each plan once. A scalar field reorder is encoded for each
+descriptor. Different names or types require separate inputs. Pass
+--require-proof to enforce proof for both sides. Range policies always
+require proof. The report includes both events, the new minus old Fuel
+delta and same_result, which compares result type, outcome, value, error
+and reason. Offsets, generations and Fuel remain visible separately.
+A host rejection returns a status with null equality and delta. The
+comparison never stages, publishes or rolls back a route.
+
+### Optional execution counters
+
+Query BC5_EXT_TELEMETRY (8, version 1) for bc5_telemetry_v1. Enable a
+plan once with enable or a snapshot stage with enable_stage. Read with
+read or read_stage. Rust exposes Plan::enable_telemetry, Plan::counters,
+Pipeline::enable_stage_telemetry and Pipeline::stage_counters. Repeated
+enabling preserves counts. The meter belongs to a plan, so multiple
+references to the same plan share counters. New plans start disabled.
+
+Counters cover rows entering the execution path after enablement,
+including individual pipeline stages. They separate returns, failures,
+traps, deadlines, revocations and other rejected rows. Fuel sums completed
+VM events. Errors before row dispatch, such as truncated framing, are
+excluded. Reads take a consistent snapshot. Disabled execution checks
+one pointer and performs no counter locking. No input or result values
+are recorded. Keep the 3.13 SDK for rollback. Older clients can continue
+to use the original ABI 5 table, file schemas and extensions.
+
+### Local validation on Ubuntu AMD64
+
+Built with the pinned Fairy C 2.88.1 toolchain. The SDK library SHA-256 was
+`69b1499a03a3dd8a47ee2a96cb280d549e6bb3d885d98127a4257eaa37b4570c`.
+The shipped abi5_route.c uses a controlled clock to switch routes during
+an execution. Run it in the extracted SDK with the following commands.
+
+```sh
+gcc -std=c11 -O2 -pthread -Iinclude abi5_route.c -Llib -lbrownie -o route-test
+LD_LIBRARY_PATH=lib ./route-test
+```
+
+A separate local stress run published 10000 updates while four readers
+executed 40000 two-stage snapshots in total. Each row used one generation.
+With counters off, median paired thread CPU changes against 3.13 ranged
+from -0.67% to +0.45% across shipping, checkout, arrays, ratio, ledger
+and checksum. This used two SDK libraries in one process on CPU 2,
+three runs of 40 alternating pairs per example, 4096 single calls per
+block or 64 for the 64 KiB checksum, with the inputs in the 3.11 section.
+These observations cover direct execution only. They do not measure
+route acquisition, enabled telemetry or sustained contention.
 
 ## Native pipelines and resumable streams in 3.13
 
@@ -946,7 +1058,7 @@ manifest and --input. Each stage references sibling project, deployment,
 policy and run JSON files. Two to eight stages run with exact type matches,
 a combined Fuel ceiling and the shortest stage deadline. Fail or trap
 stops the chain. SDK 3.13 adds native pipeline and stream handles.
-Rule routing remains a host responsibility.
+SDK 3.14 adds optional in-process rule routes.
 
 ## Migration and rollback
 
