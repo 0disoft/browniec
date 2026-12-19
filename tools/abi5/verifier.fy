@@ -43,7 +43,7 @@ pub fn Result<usize,errors::Error> verify(ref ir::Workspace p,usize size){
             }else if(op==19){
                 if(a<pc && (b<1 || b>4 || p.constants[pc]<=0 || (b!=4 && p.code[a].op!=13))){return .err(bad);}
                 // A terminal then arm can leave an unreachable jump to end.
-                if(a<start || a>end || (a==end && (pc==start || (p.code[pc-1].op!=8 && p.code[pc-1].op!=33)))){
+                if(a<start || a>end || (a==end && (pc==start || (!ir::terminal(p.code[pc-1].op))))){
                     return .err(bad);
                 }
             }else if(op==33){
@@ -60,20 +60,19 @@ pub fn Result<usize,errors::Error> verify(ref ir::Workspace p,usize size){
                         if(ins.tag!=7 || b<fun.start || b>=pc || p.code[a].tag!=12 || p.code[b].tag!=12){return .err(bad);}
                     }else{
                         if(p.code[a].op!=58){return .err(bad);}
-                        if(op==60 && ins.tag!=1 && ins.tag!=9){return .err(bad);}
-                        if(op!=60 && ins.tag!=ir::reduction_type(op)){return .err(bad);}
+                        if(!ir::reduction_result(op,ins.tag)){return .err(bad);}
                         if(ir::mask(op)){
                             if(b<fun.start || b>=pc){return .err(bad);}
-                            if((op==66 && p.code[b].op!=58) || (op!=66 && p.code[b].tag!=10)){return .err(bad);}
+                            if((ir::span_pair(op) && p.code[b].op!=58) || (!ir::span_pair(op) && p.code[b].tag!=10)){return .err(bad);}
                         }
                         if(ir::projected(op) && !ir::valid_projection(ir::projection_stride(b),ir::projection_offset(b))){
                             return .err(bad);
                         }
                     }
-                }else if(op>=54 && op<=57){
+                }else if(ir::wire_access(op)){
                     if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}
                     let ir::Inst origin=p.code[a];
-                    if(op==54 || op==56){
+                    if(ir::record(op)){
                         if(origin.tag!=12 || p.constants[pc]<1 || p.constants[pc]>4096){return .err(bad);}
                         if(op==54 && (ins.tag!=8 || b>=64)){return .err(bad);}
                         if(op==56 && (ins.tag!=0 || b<start || b>=pc || p.code[b].tag!=12)){return .err(bad);}
@@ -83,13 +82,13 @@ pub fn Result<usize,errors::Error> verify(ref ir::Workspace p,usize size){
                             if(cells::pack(b+scalar::bits(ins.tag)/8,p.sites[pc])?>p.constants[a]){return .err(bad);}
                         }else if(origin.tag!=12 || b!=0){return .err(bad);}
                     }
-                }else if(op==20 || op==21){
+                }else if(ir::branch(op)){
                     if(p.code[a].tag!=2 || b<start || b>=end){return .err(bad);}
-                }else if(op==18 || op==43 || op==44 || ir::binary_numeric(op)){
+                }else if(op==18 || ir::indexed(op) || ir::binary_numeric(op)){
                     if(b<fun.start || b>=pc){return .err(bad);}
-                    if(op!=43 && op!=44 && p.code[a].tag!=p.code[b].tag &&
+                    if(!ir::indexed(op) && p.code[a].tag!=p.code[b].tag &&
                        !(op==18 && scalar::view(p.code[a].tag) && scalar::view(p.code[b].tag))){return .err(bad);}
-                }else if(op!=7 && op!=8 && op!=10 && op!=17 && op!=26 && op!=31 && op!=32 &&
+                }else if(!ir::unary(op) && op!=8 && op!=17 && op!=26 && op!=31 && op!=32 &&
                          op!=34 && op!=35 && op!=36 && op!=37 && op!=45 && op!=46){return .err(bad);}
             }
             pc+=1;

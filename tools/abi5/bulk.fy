@@ -29,14 +29,14 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
     let bool projected=ir::projected(op);
     let usize stride=if(projected){ir::projection_stride(arg)}else{1};
     let usize field=ir::projection_offset(arg);
-    var usize acc=if(op==61){255}else if(op==64){n}else if(op==65 || op==66){1}else{0};
+    var usize acc=if(op==61){255}else if(op==64){n}else if(op==65 || ir::span_pair(op)){1}else{0};
     var usize i=0;
     while(i<n){
         if(i%256==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return 18446744073709551615;}
         let usize pos=start+i;
         if(w>1 && n-i>=w){
             if(op==60){acc+=lane(data,pos,w,0,0);}
-            else if(op==61 || op==62){
+            else if(ir::extrema(op)){
                 let usize v=lane(data,pos,w,if(op==61){1}else{2},0);
                 if((op==61 && v<acc) || (op==62 && v>acc)){acc=v;}
             }else if(op==63){acc+=lane(data,pos,w,7,arg);}
@@ -47,7 +47,7 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
                 let usize b=sums>>16;
                 acc+=if(op==67){a+256*b}else{256*a+b};
             }else{
-                var usize mask=if(op==66){lane(data,pos,w,4,arg+i)}else{lane(data,pos,w,3,arg)};
+                var usize mask=if(ir::span_pair(op)){lane(data,pos,w,4,arg+i)}else{lane(data,pos,w,3,arg)};
                 if(op==64){
                     if(mask!=0){
                         var usize j=0;
@@ -65,7 +65,7 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
             else if(op==63 && x==arg){acc+=1;}
             else if(op==64 && x==arg){return i;}
             else if(op==65 && x!=arg){return 0;}
-            else if(op==66 && x!=src[arg+i] as usize){return 0;}
+            else if(ir::span_pair(op) && x!=src[arg+i] as usize){return 0;}
             else if(projected){
                 let usize a=src[pos+field] as usize;
                 let usize b=src[pos+field+1] as usize;

@@ -10,7 +10,7 @@ pub fn usize pairs(ref mut ir::Workspace p){
         let ir::Inst first=p.code[ip];
         let ir::Inst next=p.code[ip+1];
         if(next.a==ip){
-            if(ir::comparison(first.op) && (next.op==20 || next.op==21)){
+            if(ir::comparison(first.op) && ir::branch(next.op)){
                 p.code[ip].pair=next.op;
             }
             if(first.op==17 && first.tag<13 && next.op==8){

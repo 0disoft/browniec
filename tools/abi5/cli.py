@@ -16,20 +16,102 @@ from typing import ClassVar
 
 ROOT = Path(__file__).resolve().parents[1]
 U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
-SIGNED_INTEGERS = {"i8", "i16", "i32", "i64"}
-TYPES = {
-    1: "i32",
-    2: "bool",
-    3: "i8",
-    4: "i16",
-    5: "u16",
-    6: "u64",
-    7: "bytes",
-    9: "i64",
-    10: "u8",
-    11: "u32",
-    12: "index",
-}
+# Generated from spec/contract.json by contracts.py.
+CONTRACT = json.loads(r'''{
+  "schema": "brownie.limits/1",
+  "abi": 5,
+  "cost_model": "brownie.fuel/4",
+  "profile": "linux-amd64",
+  "language": {
+    "source_bytes": 65536,
+    "functions": 128,
+    "parameters": 8,
+    "locals": 512,
+    "array_elements": 1024,
+    "instructions": 4096,
+    "layouts": 64,
+    "layout_fields": 512
+  },
+  "execution": {
+    "fuel": 16000000,
+    "deadline_ms": 60000,
+    "input_bytes": 1048576
+  },
+  "batch_rows": 4096,
+  "input": {
+    "scalar_cell_bytes": 8,
+    "byte_order": "little",
+    "bytes_parameter": "exclusive",
+    "bytes_limit_min": 1
+  },
+  "types": {
+    "bool": {
+      "id": 2,
+      "bits": 1,
+      "kind": "boolean"
+    },
+    "i8": {
+      "id": 3,
+      "bits": 8,
+      "kind": "signed"
+    },
+    "i16": {
+      "id": 4,
+      "bits": 16,
+      "kind": "signed"
+    },
+    "i32": {
+      "id": 1,
+      "bits": 32,
+      "kind": "signed"
+    },
+    "i64": {
+      "id": 9,
+      "bits": 64,
+      "kind": "signed"
+    },
+    "u8": {
+      "id": 10,
+      "bits": 8,
+      "kind": "unsigned"
+    },
+    "u16": {
+      "id": 5,
+      "bits": 16,
+      "kind": "unsigned"
+    },
+    "u32": {
+      "id": 11,
+      "bits": 32,
+      "kind": "unsigned"
+    },
+    "u64": {
+      "id": 6,
+      "bits": 64,
+      "kind": "unsigned"
+    },
+    "index": {
+      "id": 12,
+      "bits": 64,
+      "kind": "unsigned"
+    },
+    "bytes": {
+      "id": 7,
+      "bits": null,
+      "kind": "view"
+    }
+  }
+}''')
+
+TYPE_INFO = CONTRACT["types"]
+SIGNED_INTEGERS = {k for k, v in TYPE_INFO.items() if v["kind"] == "signed"}
+TYPES = {v["id"]: k for k, v in TYPE_INFO.items()}
+CAPS = CONTRACT["execution"]
+SOURCE_MAX = CONTRACT["language"]["source_bytes"]
+BATCH_MAX = CONTRACT["batch_rows"]
+CELL_BYTES = CONTRACT["input"]["scalar_cell_bytes"]
+OVER_BUDGET = CAPS["fuel"] + 1
+UNKNOWN_BOUND = CAPS["fuel"] + 2
 
 
 class Field(c.Structure):
@@ -47,7 +129,7 @@ class Descriptor(c.Structure):
         ("instructions", U),
         ("functions", U),
         ("cost", U),
-        ("fields", Field * 8),
+        ("fields", Field * CONTRACT["language"]["parameters"]),
     ]
 
 
@@ -90,7 +172,7 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def read(path, cap=65536):
+def read(path, cap=SOURCE_MAX):
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as file:
         require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
@@ -145,7 +227,7 @@ def catalog():
 
 def probe(api, src):
     im, d, e = V(), Descriptor(), Result()
-    if not src or len(src) > 65536:
+    if not src or len(src) > SOURCE_MAX:
         e.error = 4
         return e
     if api.compile(src, len(src), c.byref(im), c.byref(d), c.byref(e)):
@@ -271,7 +353,7 @@ def compile_rule(api, stack, path):
         "program_digest": digest,
         "rule": d.rule.decode(),
         "output": TYPES[d.output],
-        "cost_model": "brownie.fuel/4",
+        "cost_model": CONTRACT["cost_model"],
         "inputs": [
             {"name": f.name.decode(), "type": TYPES[f.type]}
             for f in d.fields[: d.count]
@@ -303,20 +385,22 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
         )
         lim = obj["limits"]
         fields(lim, "fuel", "deadline_ms", "input_bytes")
-        for k, cap in [
-            ("fuel", 16000000),
-            ("deadline_ms", 60000),
-            ("input_bytes", 1048576),
-        ]:
+        for k, cap in CAPS.items():
             require(
                 type(lim[k]) is int
                 and (0 if k == "input_bytes" else 1) <= lim[k] <= cap,
                 f"invalid {k}",
             )
-        if d.count and d.fields[0].type == 7:
-            require(lim["input_bytes"] > 0, "expected positive input limit")
+        if d.count and d.fields[0].type == TYPE_INFO["bytes"]["id"]:
+            require(
+                lim["input_bytes"] >= CONTRACT["input"]["bytes_limit_min"],
+                "expected positive input limit",
+            )
         else:
-            require(lim["input_bytes"] == d.count * 8, "expected 8 bytes per scalar")
+            require(
+                lim["input_bytes"] == d.count * CELL_BYTES,
+                "expected 8 bytes per scalar",
+            )
     require(
         a["capabilities"] == []
         and a["generation"] == r["generation"]
@@ -326,7 +410,9 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
     plan = V()
     approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
     approve = (
-        api.approve if strict_lib is None else AnalysisV2.query(strict_lib).approve_proven
+        api.approve
+        if strict_lib is None
+        else AnalysisV2.query(strict_lib).approve_proven
     )
     require(approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
     stack.callback(api.drop_plan, plan)
@@ -336,9 +422,11 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
 def pack(value, kind):
     if kind == "bool":
         require(type(value) is bool, "expected bool")
-        return int(value).to_bytes(8, "little")
+        return int(value).to_bytes(CELL_BYTES, CONTRACT["input"]["byte_order"])
     require(type(value) is int, f"expected {kind}")
-    return value.to_bytes(8, "little", signed=kind in SIGNED_INTEGERS)
+    return value.to_bytes(
+        CELL_BYTES, CONTRACT["input"]["byte_order"], signed=kind in SIGNED_INTEGERS
+    )
 
 
 def input_data(dep, path, limit):
@@ -365,7 +453,9 @@ def describe_result(result, dep, intermediate=False):
         None
         if intermediate
         else int.from_bytes(
-            result.value.to_bytes(8, "little"), "little", signed=kind in SIGNED_INTEGERS
+            result.value.to_bytes(CELL_BYTES, CONTRACT["input"]["byte_order"]),
+            "little",
+            signed=kind in SIGNED_INTEGERS,
         )
     )
     event = {
@@ -411,7 +501,9 @@ class Extension(c.Structure):
         size = c.sizeof(table)
         lib.bc5_query_extension.argtypes = [U, U, H, V]
         require(
-            lib.bc5_query_extension(cls.extension_id, cls.revision, size, c.byref(table))
+            lib.bc5_query_extension(
+                cls.extension_id, cls.revision, size, c.byref(table)
+            )
             == 0
             and table.version == cls.revision
             and table.size == size
@@ -461,7 +553,15 @@ def stream_batch(lib, plan, limits, dep, source, batch_size, until):
         rows = (Row * count)(*(Row(data, len(data)) for data in pending))
         done = H()
         status = table.execute_until(
-            0, plan, c.byref(limits), rows, count, events, batch_size, c.byref(done), until
+            0,
+            plan,
+            c.byref(limits),
+            rows,
+            count,
+            events,
+            batch_size,
+            c.byref(done),
+            until,
         )
         lines = []
         for i in range(done.value):
@@ -487,7 +587,7 @@ def stream_batch(lib, plan, limits, dep, source, batch_size, until):
         except (ValueError, OSError):
             flush()
             raise
-        if payload + n > 1048576:
+        if payload + n > CAPS["input_bytes"]:
             flush()
         try:
             data = read_frame_payload(source, index, n)
@@ -503,10 +603,11 @@ def stream_batch(lib, plan, limits, dep, source, batch_size, until):
 
 
 def stream(lib, api, plan, limits, dep, path, batch_size):
-    require(1 <= batch_size <= 4096, "batch size must be 1..4096")
+    require(1 <= batch_size <= BATCH_MAX, f"batch size must be 1..{BATCH_MAX}")
     if batch_size > 1:
         until = (
-            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100 + limits.deadline_ms * 10000
+            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100
+            + limits.deadline_ms * 10000
         )
     else:
         until = time.monotonic_ns() + limits.deadline_ms * 1000000
@@ -595,7 +696,7 @@ def explain(lib, im, d, report, path, dep):
         program_digest(src) == dep["program_digest"], "source changed during analysis"
     )
     kinds = ("", "range", "bytes", "records", "while_checks", "reduction_bytes", "call")
-    reasons = {16000001: "FUEL_LIMIT_EXCEEDED", 16000002: "UNPROVEN_RANGE"}
+    reasons = {OVER_BUDGET: "FUEL_LIMIT_EXCEEDED", UNKNOWN_BOUND: "UNPROVEN_RANGE"}
 
     def bound(value):
         return None if value in reasons else value
@@ -625,13 +726,17 @@ def explain(lib, im, d, report, path, dep):
 
 def analyze(lib, im, d, n):
     if n is None:
-        n = 1048576 if d.count and d.fields[0].type == 7 else 8 * d.count
-    require(0 <= n <= 1048576, "invalid input size")
+        n = (
+            CAPS["input_bytes"]
+            if d.count and d.fields[0].type == TYPE_INFO["bytes"]["id"]
+            else CELL_BYTES * d.count
+        )
+    require(0 <= n <= CAPS["input_bytes"], "invalid input size")
     table = Analysis.query(lib)
     proof = Proof()
     require(table.analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
     report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
-    status = {16000001: "over_budget", 16000002: "unknown"}
+    status = {OVER_BUDGET: "over_budget", UNKNOWN_BOUND: "unknown"}
     report["status"] = status.get(proof.fuel_upper, "bounded")
     if proof.fuel_upper in status:
         report["fuel_upper"] = None
@@ -699,7 +804,10 @@ def prepare(lib, im, d, dep, args):
             "proof does not fit fuel budget",
         )
     require(fuel is not None, "unproven budget: supply --fuel for review")
-    require(1 <= fuel <= 16000000 and 1 <= args.deadline_ms <= 60000, "invalid limits")
+    require(
+        1 <= fuel <= CAPS["fuel"] and 1 <= args.deadline_ms <= CAPS["deadline_ms"],
+        "invalid limits",
+    )
     require(1 <= args.generation < 2**64, "invalid generation")
     run = {
         "schema": "brownie.run/4",
@@ -783,7 +891,8 @@ def invoke(lib, api, stack, args):
             )
             jobs.append((plan, limits, dep))
         require(
-            sum(l.fuel for _, l, _ in jobs) <= 16000000, "pipeline exceeds fuel ceiling"
+            sum(l.fuel for _, l, _ in jobs) <= CAPS["fuel"],
+            "pipeline exceeds fuel ceiling",
         )
         data = input_data(jobs[0][2], args.input, jobs[0][1].input_bytes)
         events = []
@@ -852,6 +961,8 @@ def invoke(lib, api, stack, args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    limits = commands.add_parser("limits", help="show SDK limits and input types")
+    limits.add_argument("--json", action="store_true")
     for name in (
         "init",
         "prepare",
@@ -870,7 +981,10 @@ def main():
         cmd.add_argument("project", type=Path)
         if name == "stream":
             cmd.add_argument(
-                "--batch-size", type=int, default=1, help="rows per call (1..4096)"
+                "--batch-size",
+                type=int,
+                default=1,
+                help=f"rows per call (1..{BATCH_MAX})",
             )
         if name == "check":
             cmd.add_argument("--json", action="store_true")
@@ -893,6 +1007,20 @@ def main():
         if name in ("pipeline", "run", "stream"):
             cmd.add_argument("--input", required=True, type=Path)
     args = parser.parse_args()
+    if args.command == "limits":
+        if args.json:
+            print(json.dumps(CONTRACT, indent=2))
+        else:
+            print(
+                f"ABI {CONTRACT['abi']} / {CONTRACT['cost_model']} / {CONTRACT['profile']}"
+            )
+            for section in ("language", "execution", "input"):
+                print(section)
+                for key, value in CONTRACT[section].items():
+                    print(f"  {key} = {value}")
+            print(f"batch_rows = {BATCH_MAX}")
+            print("types = " + ", ".join(TYPE_INFO))
+        return
     try:
         lib = c.CDLL(str(ROOT / "lib/libbrownie.so.5"))
         api = Api()

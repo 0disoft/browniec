@@ -69,7 +69,7 @@ fn u8 reduction(ref u8[] src,ref syntax::Parser s,ref ir::Workspace p){
     var usize f=0;
     while(f<s.function){if(syntax::same(src,n,p.fnlist[f].name)){return 0;}f+=1;}
     if(!follows(src,s,40)){return 0;}
-    if(op==61 || op==62){
+    if(ir::extrema(op)){
         var lex::State t=s.token;
         var usize level=0;
         while(true){
@@ -113,7 +113,7 @@ fn Result<usize,errors::Error> reduce_expr(ref u8[] src,ref mut syntax::Parser s
     var u8 t=ir::reduction_type(op);
     if(op==60){
         t=syntax::read_type(src,s)?;
-        if(t!=1 && t!=9){return .err(errors::make(3,at));}
+        if(!ir::reduction_result(op,t)){return .err(errors::make(3,at));}
         discard syntax::take(src,s,44)?;
         if(syntax::word(src,s,b"records") && syntax::lookup(src,s,ir::Name{.start=s.token.begin,.end=s.token.end})==512){
             discard syntax::take(src,s,2)?;
@@ -139,7 +139,7 @@ fn Result<usize,errors::Error> reduce_expr(ref u8[] src,ref mut syntax::Parser s
     var usize b=0;
     if(ir::mask(op)){
         discard syntax::take(src,s,44)?;
-        if(op==66){b=span(src,s,p,depth)?;}
+        if(ir::span_pair(op)){b=span(src,s,p,depth)?;}
         else{
             b=expression(src,s,p,10,1,depth+1)?;
             if(p.code[b].tag!=10){return .err(errors::make(3,at));}
@@ -338,7 +338,7 @@ pub fn Result<usize,errors::Error> expression(ref u8[] src,ref mut syntax::Parse
         if(s.newline){return .err(errors::make(2,at));}
         let u8 t=p.code[x].tag;
         if(t>=16){return .err(errors::make(3,at));}
-        if(op>=20){
+        if(ir::branch(op)){
             if(t!=2){return .err(errors::make(3,at));}
             let usize tmp=emitter::add(p,17,2,x,0,at,0)?;
             let usize jump=emitter::add(p,op,0,tmp,0,at,0)?;

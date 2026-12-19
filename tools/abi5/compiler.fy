@@ -118,7 +118,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut syntax::Parser s,r
         if(p.code[condition].tag!=2 || !syntax::word(src,s,b"limit")){return .err(errors::make(3,at));}
         discard syntax::take(src,s,2)?;
         let i64 limit=s.token.value;
-        if(limit<1 || limit>16000000){return .err(errors::make(3,s.token.begin));}
+        if(limit<1 || limit>ir::loop_max()){return .err(errors::make(3,s.token.begin));}
         discard syntax::take(src,s,1)?;
         kind=4;bound=limit;
         branch=emitter::add(p,20,0,condition,0,at,0)?;

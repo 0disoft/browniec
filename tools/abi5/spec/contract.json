@@ -1,0 +1,41 @@
+{
+  "schema": "brownie.limits/1",
+  "abi": 5,
+  "cost_model": "brownie.fuel/4",
+  "profile": "linux-amd64",
+  "language": {
+    "source_bytes": 65536,
+    "functions": 128,
+    "parameters": 8,
+    "locals": 512,
+    "array_elements": 1024,
+    "instructions": 4096,
+    "layouts": 64,
+    "layout_fields": 512
+  },
+  "execution": {
+    "fuel": 16000000,
+    "deadline_ms": 60000,
+    "input_bytes": 1048576
+  },
+  "batch_rows": 4096,
+  "input": {
+    "scalar_cell_bytes": 8,
+    "byte_order": "little",
+    "bytes_parameter": "exclusive",
+    "bytes_limit_min": 1
+  },
+  "types": {
+    "bool": {"id": 2, "bits": 1, "kind": "boolean"},
+    "i8": {"id": 3, "bits": 8, "kind": "signed"},
+    "i16": {"id": 4, "bits": 16, "kind": "signed"},
+    "i32": {"id": 1, "bits": 32, "kind": "signed"},
+    "i64": {"id": 9, "bits": 64, "kind": "signed"},
+    "u8": {"id": 10, "bits": 8, "kind": "unsigned"},
+    "u16": {"id": 5, "bits": 16, "kind": "unsigned"},
+    "u32": {"id": 11, "bits": 32, "kind": "unsigned"},
+    "u64": {"id": 6, "bits": 64, "kind": "unsigned"},
+    "index": {"id": 12, "bits": 64, "kind": "unsigned"},
+    "bytes": {"id": 7, "bits": null, "kind": "view"}
+  }
+}

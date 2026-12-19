@@ -1,0 +1,327 @@
+"""Regenerate ABI 5 static definitions or check the committed copies."""
+
+import argparse
+import json
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+SPEC = HERE / "spec"
+
+
+def condition(var, values):
+    ids = sorted(values)
+    tests = []
+    while ids:
+        lo = hi = ids.pop(0)
+        while ids and ids[0] == hi + 1:
+            hi = ids.pop(0)
+        if hi - lo >= 2:
+            tests.append(f"({var}>={lo} && {var}<={hi})")
+        else:
+            tests.extend(f"{var}=={v}" for v in range(lo, hi + 1))
+    if not tests:
+        raise ValueError("empty instruction or type group")
+    return " || ".join(tests)
+
+
+def instructions(rows, types):
+    ops = {r["name"]: r["id"] for r in rows}
+    if len(ops) != len(rows) or len(set(ops.values())) != len(rows):
+        raise ValueError("duplicate instruction")
+    for r in rows:
+        if not 0 <= r["id"] <= 255 or not 1 <= r["fuel"] <= 255:
+            raise ValueError(r)
+
+    # Fused debits in vm.execute and the loop tail in proof.region_cost
+    # assume one unit per return, branch, back edge and final comparison.
+    for r in rows:
+        if (
+            r["name"] in {"return", "if_false", "if_true", "jump", "lt"}
+            and r["fuel"] != 1
+        ):
+            raise ValueError(
+                "Fuel change requires reviewing fused pairs and loop costs"
+            )
+
+    def matches(*groups):
+        return condition("op", [r["id"] for r in rows if r["class"] in groups])
+
+    code = ["pub fn u8 price_of(u8 op){"]
+    for price in sorted({r["fuel"] for r in rows} - {1}, reverse=True):
+        test = condition("op", [r["id"] for r in rows if r["fuel"] == price])
+        code.append(f"    if({test}){{return {price};}}")
+    code.extend(
+        [
+            "    return 1;",
+            "}",
+            "pub fn bool immediate(Inst ins,usize pc){",
+            "    let u8 op=ins.op;",
+        ]
+    )
+    immediates = [r["id"] for r in rows if r["immediate"] not in ("-", "backedge")]
+    back = condition("op", [r["id"] for r in rows if r["immediate"] == "backedge"])
+    code.append(f"    return {condition('op', immediates)} || (({back}) && ins.a<pc);")
+    code.append("}")
+    groups = {
+        "reduction": ("reduce", "mask", "projected"),
+        "binary_numeric": ("binary", "comparison"),
+        "wire_access": ("wire", "record"),
+    }
+    for group in (
+        "comparison",
+        "mask",
+        "projected",
+        "branch",
+        "terminal",
+        "indexed",
+        "unary",
+        "record",
+        "wire",
+    ):
+        groups[group] = (group,)
+    for name, classes in groups.items():
+        code.append(f"pub fn bool {name}(u8 op){{return {matches(*classes)};}}")
+    for name, selected in {
+        "span_pair": [r["id"] for r in rows if r["b"] == "span"],
+        "extrema": [
+            r["id"] for r in rows if r["class"] == "reduce" and r["result"] == "u8"
+        ],
+    }.items():
+        code.append(f"pub fn bool {name}(u8 op){{return {condition('op', selected)};}}")
+    code.append("pub fn u8 reduction_type(u8 op){")
+    for r in rows:
+        if r["class"] in groups["reduction"] and "/" not in r["result"]:
+            code.append(f"    if(op=={r['id']}){{return {types[r['result']]['id']};}}")
+    code.extend(["    return 0;", "}", "pub fn bool reduction_result(u8 op,u8 tag){"])
+    for r in rows:
+        if r["class"] in groups["reduction"] and "/" in r["result"]:
+            test = condition("tag", [types[t]["id"] for t in r["result"].split("/")])
+            code.append(f"    if(op=={r['id']}){{return {test};}}")
+    code.extend(["    return reduction(op) && tag==reduction_type(op);", "}"])
+    return "\n".join(code)
+
+
+def scalar_checks(types):
+    unsigned = condition(
+        "t", [t["id"] for t in types.values() if t["kind"] == "unsigned"]
+    )
+    code = [
+        f"pub fn bool unsigned_type(u8 t){{return {unsigned};}}",
+        "pub fn bool fits(i64 n,u8 t){",
+    ]
+    cases = []
+    for name, t in types.items():
+        width = t["bits"]
+        if not width:
+            continue
+        signed = t["kind"] == "signed"
+        if width < 64:
+            low = -(1 << (width - 1)) if signed else 0
+            high = (1 << (width - int(signed))) - 1
+            code.append(f"    if(t=={t['id']}){{return n>={low} && n<={high};}}")
+        check = "1"
+        if width == 1:
+            check = "value<=1"
+        elif width < 64:
+            check = (
+                f"value<=INT{width}_MAX || value>=(uint64_t)INT{width}_MIN"
+                if signed
+                else f"value<=UINT{width}_MAX"
+            )
+        cases.append(f"    case BC5_{name.upper()}: return {check};")
+    wide = condition("t", [t["id"] for t in types.values() if t["bits"] == 64])
+    code.extend([f"    return {wide};", "}", "pub fn usize bits(u8 t){"])
+    for width in (8, 16, 32):
+        test = condition("t", [t["id"] for t in types.values() if t["bits"] == width])
+        code.append(f"    if({test}){{return {width};}}")
+    code.extend(["    return 64;", "}"])
+    return "\n".join(code), "\n".join(cases)
+
+
+def generate(write=False):
+    contract = json.loads((SPEC / "contract.json").read_text())
+    types = contract["types"]
+    ids = {k: v["id"] for k, v in types.items()}
+    if (
+        len(set(ids.values())) != len(types)
+        or set(ids.values()) & {0, 8}
+        or not all(1 <= i <= 12 for i in ids.values())
+    ):
+        raise ValueError("invalid or duplicate ABI type tag")
+    table = json.loads((SPEC / "instructions.json").read_text())
+    rows = [dict(zip(table[0], row, strict=True)) for row in table[1:]]
+    files = {}
+
+    def block(path, start, end, body):
+        path = HERE / path
+        text = files.get(path) or path.read_text()
+        i = text.index(start)
+        j = text.index(end, i + len(start))
+        files[path] = text[:i] + body.rstrip() + "\n" + text[j:]
+
+    def update_json(path, change):
+        obj = json.loads(path.read_text())
+        change(obj)
+        if obj != json.loads(path.read_text()):
+            files[path] = json.dumps(obj, indent=2) + "\n"
+
+    def deployment(obj):
+        props = obj["properties"]
+        props["output"]["enum"] = [n for n in types if n != "bytes"]
+        props["inputs"]["items"]["properties"]["type"]["enum"] = list(types)
+        props["inputs"]["maxItems"] = lang["parameters"]
+        props["cost_model"]["const"] = contract["cost_model"]
+
+    def limits(obj):
+        for name, cap in caps.items():
+            obj["properties"]["limits"]["properties"][name]["maximum"] = cap
+
+    def scalars(obj):
+        obj["scalars"] = {
+            name: (
+                {"values": [True, False]}
+                if name == "bool"
+                else {"bits": v["bits"], "signed": v["kind"] == "signed"}
+            )
+            for name, v in types.items()
+            if name != "bytes"
+        }
+
+    lang = contract["language"]
+    # Fixed-size Fairy arrays are part of the compiler design. Changing a
+    # capacity needs an explicit review of all stack and workspace budgets.
+    for module, declarations in {
+        "ir": [
+            f"Function[{lang['functions']}] fnlist",
+            f"Inst[{lang['instructions']}] code",
+        ],
+        "syntax": [
+            f"Layout[{lang['layouts']}] layouts",
+            f"Field[{lang['layout_fields']}] fields",
+            f"Local[{lang['locals']}] locals",
+        ],
+        "compiler": [
+            f"s.count>={lang['parameters']}",
+            f"count>{lang['array_elements']}",
+        ],
+    }.items():
+        source = (HERE / f"{module}.fy").read_text()
+        for declaration in declarations:
+            if declaration not in source:
+                raise ValueError(
+                    f"{module}.fy disagrees with contract.json on {declaration}"
+                )
+    caps = contract["execution"]
+    schemas = ROOT / "schemas/v4"
+    update_json(schemas / "deployment.schema.json", deployment)
+    for name in ("policy", "run"):
+        update_json(schemas / f"{name}.schema.json", limits)
+    update_json(SPEC / "types.json", scalars)
+    doc = [
+        "# Internal instructions",
+        "",
+        "Generated by tools/abi5/contracts.py. Fuel is the base price.",
+        "Parameters are not dispatched. Reductions add the first span length in bytes.",
+        "The jump immediate is present only on back edges.",
+        "",
+        " | ".join(table[0]),
+        " | ".join(["---"] * len(table[0])),
+    ]
+    files[SPEC / "instructions.md"] = (
+        "\n".join(doc + [" | ".join(map(str, row)) for row in table[1:]]) + "\n"
+    )
+    builtins = [r for r in rows if r["class"] in ("reduce", "mask")]
+    names = [
+        f'if(syntax::word(src,s,b"{r["name"]}")){{op={r["id"]};}}' for r in builtins
+    ]
+    block(
+        "expressions.fy",
+        "    var u8 op=0;",
+        "    else{return 0;}",
+        "    var u8 op=0;\n    " + "\n    else ".join(names),
+    )
+    block(
+        "ir.fy",
+        "pub fn u8 price_of",
+        "\n// Operand b",
+        instructions(rows, types)
+        + f"\npub fn usize fuel_max(){{return {caps['fuel']};}}\npub fn i64 loop_max(){{return {caps['fuel']};}}\npub fn usize over_budget(){{return {caps['fuel'] + 1};}}\npub fn usize unknown_bound(){{return {caps['fuel'] + 2};}}",
+    )
+    checks, cases = scalar_checks(types)
+    block("scalar.fy", "pub fn bool unsigned_type", "pub fn bool view", checks)
+    block("host.c", "    case BC5_BOOL:", "    default: return 0;", cases)
+    ordered = sorted(ids, key=ids.__getitem__)
+    words = [f'    if(word(src,s,b"{k}")){{return {ids[k]};}}' for k in ordered]
+    block("syntax.fy", '    if(word(src,s,b"i32"))', "    return 0;", "\n".join(words))
+    header = "../../include/brownie_v5.h"
+    macros = {
+        "SOURCE_MAX": lang["source_bytes"],
+        "INPUT_MAX": caps["input_bytes"],
+        "FUEL_MAX": caps["fuel"],
+        "MS_MAX": caps["deadline_ms"],
+        "BATCH_MAX": contract["batch_rows"],
+        "PARAM_MAX": lang["parameters"],
+        "FUNCTION_MAX": lang["functions"],
+        "INSTRUCTION_MAX": lang["instructions"],
+        "CELL_BYTES": contract["input"]["scalar_cell_bytes"],
+        "OVER_BUDGET": caps["fuel"] + 1,
+        "UNKNOWN_BOUND": caps["fuel"] + 2,
+    }
+    enum = ", ".join(f"BC5_{k.upper()}={ids[k]}" for k in ordered)
+    block(
+        header,
+        "#define BC5_SOURCE_MAX",
+        "enum bc5_status",
+        "\n".join(f"#define BC5_{k} {v}u" for k, v in macros.items())
+        + "\nenum bc5_type {"
+        + enum
+        + "};",
+    )
+    rust = "../../bindings/rust-v5/src/lib.rs"
+    setters = []
+    for k in ordered:
+        if k != "bytes":
+            method = "boolean" if k == "bool" else k
+            ty = "u64" if k == "index" else k
+            setters.append(f"        {method}:{ids[k]}=>{ty}")
+    block(
+        rust,
+        "    setters!(",
+        "}",
+        "    setters!(\n" + ",\n".join(setters) + "\n    );",
+    )
+    block(
+        rust,
+        "pub const BATCH_MAX:",
+        "\n#[derive(Debug)]",
+        f"pub const BATCH_MAX: usize = {contract['batch_rows']};",
+    )
+    block(
+        rust,
+        "        match self.fuel_upper {",
+        "            n => Bound::Bounded",
+        "        match self.fuel_upper {\n"
+        + f"            {macros['OVER_BUDGET']:_} => Bound::OverBudget,\n            {macros['UNKNOWN_BOUND']:_} => Bound::Unknown,",
+    )
+    block(
+        "cli.py",
+        "CONTRACT = ",
+        "\nTYPE_INFO =",
+        "CONTRACT = " + "json.loads(r'''" + json.dumps(contract, indent=2) + "''')",
+    )
+    stale = []
+    for path, text in files.items():
+        if not path.exists() or path.read_text() != text:
+            if write:
+                path.write_text(text)
+            else:
+                stale.append(path.name)
+    if stale:
+        raise ValueError(f"Run python3 tools/abi5/contracts.py --write for {stale}")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--write", action="store_true")
+    generate(parser.parse_args().write)

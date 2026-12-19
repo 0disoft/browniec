@@ -38,6 +38,53 @@ def exercise(sdk, work):
         (work / name).write_text(json.dumps(obj))
 
     paths = sdk / "schemas/v4"
+    contract = call("limits", "--json")
+    assert contract == json.loads((sdk / "spec/contract.json").read_bytes())
+    assert contract["schema"] == "brownie.limits/1" and contract["abi"] == 5
+    assert contract["cost_model"] == "brownie.fuel/4"
+    assert contract["batch_rows"] == 4096
+    assert contract["execution"] == {
+        "fuel": 16000000,
+        "deadline_ms": 60000,
+        "input_bytes": 1048576,
+    }
+    assert contract["language"]["parameters"] == 8
+    assert contract["language"]["instructions"] == 4096
+    assert contract["input"]["scalar_cell_bytes"] == 8
+    assert {name: t["id"] for name, t in contract["types"].items()} == {
+        "i32": 1,
+        "bool": 2,
+        "i8": 3,
+        "i16": 4,
+        "u16": 5,
+        "u64": 6,
+        "bytes": 7,
+        "i64": 9,
+        "u8": 10,
+        "u32": 11,
+        "index": 12,
+    }
+    header, *rows = json.loads((sdk / "spec/instructions.json").read_bytes())
+    ops = {row[0]: dict(zip(header, row, strict=True)) for row in rows}
+    assert len(ops) == len(rows)
+    assert {op: r["fuel"] for op, r in ops.items() if r["fuel"] != 1} == {
+        5: 4,
+        6: 4,
+        9: 8,
+        31: 2,
+        55: 2,
+        57: 2,
+    }
+    assert {op for op, r in ops.items() if r["immediate"] != "-"} == {
+        1,
+        19,
+        32,
+        44,
+        54,
+        56,
+    }
+    assert ops[19]["immediate"] == "backedge"
+    print("PASS relocated limits, ABI tags, Fuel prices and immediate classes")
     registry = Registry().with_resources(
         (p.as_uri(), Resource.from_contents(json.loads(p.read_text())))
         for p in paths.glob("*.schema.json")

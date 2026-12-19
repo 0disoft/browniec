@@ -21,6 +21,7 @@ from embed_sdk_build import (
 def build():
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AMD64 required")
+    import_module("abi5.contracts").generate()
     compiler = ROOT / "build/toolchain/fairyc"
     target = json.loads((ROOT / "toolchain.json").read_bytes())["platforms"][
         "linux/amd64"

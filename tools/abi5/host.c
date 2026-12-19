@@ -43,7 +43,7 @@ static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){
     uint8_t digest[64];
     const size_t pool=V6(p,(fy_mut_usize_slice){meta,30},(fy_mut_byte_slice){digest,64});
     const size_t count=meta[0],functions=meta[1];
-    if(!count || count>4096 || !functions || functions>128 || pool>count || meta[2]>8)
+    if(!count || count>BC5_INSTRUCTION_MAX || !functions || functions>BC5_FUNCTION_MAX || pool>count || meta[2]>BC5_PARAM_MAX)
         return NULL;
     size_t bytes=sizeof(bc5_image)+count*(sizeof(instruction)+sizeof(uintptr_t))+
                  functions*sizeof(function_info)+pool*sizeof(int64_t)+size;
@@ -110,7 +110,7 @@ static uint32_t compile(const uint8_t *source,size_t size,bc5_image **out,
 static int valid(const bc5_descriptor *d,bc5_limits l){
     int bytes=d->count && d->fields[0].type==BC5_BYTES;
     return l.fuel && l.fuel<=BC5_FUEL_MAX && l.deadline_ms && l.deadline_ms<=BC5_MS_MAX &&
-        (bytes?(l.input_bytes && l.input_bytes<=BC5_INPUT_MAX):l.input_bytes==8*d->count);
+        (bytes?(l.input_bytes && l.input_bytes<=BC5_INPUT_MAX):l.input_bytes==BC5_CELL_BYTES*d->count);
 }
 static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     if(!image || !a || !out || !a->generation)return BC5_ARGUMENT;
@@ -219,7 +219,7 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
                               bc5_cost_node *nodes,size_t capacity){
     if(!im || !out || n>BC5_INPUT_MAX)return BC5_ARGUMENT;
     const bc5_descriptor *d=&im->desc;
-    if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=8*d->count)return BC5_ARGUMENT;
+    if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=BC5_CELL_BYTES*d->count)return BC5_ARGUMENT;
     if(nodes && capacity<d->instructions)return BC5_LIMIT;
     size_t words=nodes?4*d->instructions:0;
     uintptr_t *scratch=nodes?calloc(words,sizeof *scratch):NULL;
@@ -283,13 +283,15 @@ uint32_t bc_get_api_v5(uint32_t revision,size_t size,bc5_api *api){
 static int canonical_cell(uint8_t type,uint64_t value){
     switch(type){
     case BC5_BOOL: return value<=1;
-    case BC5_U8: return value<=UINT8_MAX;
-    case BC5_U16: return value<=UINT16_MAX;
-    case BC5_U32: return value<=UINT32_MAX;
     case BC5_I8: return value<=INT8_MAX || value>=(uint64_t)INT8_MIN;
     case BC5_I16: return value<=INT16_MAX || value>=(uint64_t)INT16_MIN;
     case BC5_I32: return value<=INT32_MAX || value>=(uint64_t)INT32_MIN;
-    case BC5_I64: case BC5_U64: case BC5_INDEX: return 1;
+    case BC5_I64: return 1;
+    case BC5_U8: return value<=UINT8_MAX;
+    case BC5_U16: return value<=UINT16_MAX;
+    case BC5_U32: return value<=UINT32_MAX;
+    case BC5_U64: return 1;
+    case BC5_INDEX: return 1;
     default: return 0;
     }
 }
@@ -297,8 +299,8 @@ static int canonical_cell(uint8_t type,uint64_t value){
 static uint32_t encode(const bc5_image *im,const bc5_named_cell *cells,size_t count,
                        uint8_t *out,size_t capacity){
     if(!im || count!=im->desc.count || (count && (!out || !cells)))return BC5_ARGUMENT;
-    if(capacity<count*8)return BC5_LIMIT;
-    uint64_t row[8];
+    if(capacity<count*BC5_CELL_BYTES)return BC5_LIMIT;
+    uint64_t row[BC5_PARAM_MAX];
     unsigned seen=0;
     for(size_t i=0;i<count;i++){
         const bc5_field *f=&cells[i].field;
@@ -310,7 +312,7 @@ static uint32_t encode(const bc5_image *im,const bc5_named_cell *cells,size_t co
         row[slot]=cells[i].value;
         seen|=1u<<slot;
     }
-    if(count)memcpy(out,row,count*8); /* Linux AMD64 native cells are LE. */
+    if(count)memcpy(out,row,count*BC5_CELL_BYTES); /* Linux AMD64 native cells are LE. */
     return BC5_OK;
 }
 

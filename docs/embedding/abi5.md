@@ -1,4 +1,4 @@
-# Brownie C 3.8.0 rule SDK
+# Brownie C 3.9.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,25 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Contract discovery in 3.9
+
+Run `./brownie limits` for a summary or `./brownie limits --json` for
+`brownie.limits/1`. No rule, approval or project file is required.
+The `language` object reports compiler capacities. The `execution` values
+are SDK ceilings, never an approval. A scalar input takes exactly eight
+bytes per field, including bool. A sole bytes parameter needs a positive
+approved byte ceiling even when the actual payload is empty. The logical
+type widths in `types` are independent of the input cell width.
+
+The SDK ships `spec/contract.json`, `spec/instructions.json` and a readable
+`spec/instructions.md`. The instruction list describes internal IR only.
+In the repository edit the two JSON sources under `tools/abi5/spec`, run
+`python3 -B tools/abi5/contracts.py --write` and review generated changes.
+The build checks these files without rewriting them. Execution semantics
+and control-flow verification remain separate Fairy C code. ABI 5,
+Fuel 4, v4 files and pipeline/2 remain unchanged. Keep the prior SDK
+alongside the new one for rollback.
 
 ## Shared deadlines and batched streams in 3.8
 

@@ -9,8 +9,14 @@ extern "C" {
 #define BC5_INPUT_MAX 1048576u
 #define BC5_FUEL_MAX 16000000u
 #define BC5_MS_MAX 60000u
-enum bc5_type {BC5_I32=1,BC5_BOOL,BC5_I8,BC5_I16,BC5_U16,BC5_U64,BC5_BYTES,
-               BC5_I64=9,BC5_U8,BC5_U32,BC5_INDEX};
+#define BC5_BATCH_MAX 4096u
+#define BC5_PARAM_MAX 8u
+#define BC5_FUNCTION_MAX 128u
+#define BC5_INSTRUCTION_MAX 4096u
+#define BC5_CELL_BYTES 8u
+#define BC5_OVER_BUDGET 16000001u
+#define BC5_UNKNOWN_BOUND 16000002u
+enum bc5_type {BC5_I32=1, BC5_BOOL=2, BC5_I8=3, BC5_I16=4, BC5_U16=5, BC5_U64=6, BC5_BYTES=7, BC5_I64=9, BC5_U8=10, BC5_U32=11, BC5_INDEX=12};
 enum bc5_status {BC5_OK,BC5_ARGUMENT,BC5_LIMIT,BC5_COMPILE,BC5_DENIED,BC5_REVOKED,BC5_DEADLINE};
 enum bc5_outcome {BC5_RETURN,BC5_FAIL,BC5_TRAP};
 typedef struct bc5_image bc5_image;
@@ -21,7 +27,7 @@ typedef struct {
     char digest[64],rule[65];
     uint8_t output;
     uint32_t count,instructions,functions,cost_revision;
-    bc5_field fields[8];
+    bc5_field fields[BC5_PARAM_MAX];
 } bc5_descriptor;
 typedef struct { uint64_t fuel,deadline_ms,input_bytes; } bc5_limits;
 typedef struct { char digest[64]; uint64_t generation; bc5_limits limits; } bc5_approval;
@@ -46,8 +52,6 @@ typedef struct {
 } bc5_api;
 /* Optional SDK 3.2 symbols. Existing API table and descriptors stay unchanged.
    n is the input byte ceiling. Counts describe the complete source unit. */
-#define BC5_OVER_BUDGET 16000001u
-#define BC5_UNKNOWN_BOUND 16000002u
 typedef struct {
     uint64_t fuel_upper,range_loops,slice_loops,record_loops,bounded_loops;
     uint64_t reductions,compare_masks,field_sums,max_lane_bytes;
@@ -98,7 +102,6 @@ typedef struct {
    Each row gets fresh limits. Returns, failures and traps all complete
    a row. A host error stops before publishing that row. Only the first
    *completed results are written. Zero rows permit NULL rows and out. */
-#define BC5_BATCH_MAX 4096u
 typedef struct { const uint8_t *data; size_t size; } bc5_row;
 typedef struct {
     bc5_extension_header header;

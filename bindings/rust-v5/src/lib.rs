@@ -467,8 +467,18 @@ impl Input<'_> {
         self.len += 1;
         Ok(self)
     }
-    setters!(i32:1=>i32, boolean:2=>bool, i8:3=>i8, i16:4=>i16,
-        u16:5=>u16, u64:6=>u64, i64:9=>i64, u8:10=>u8, u32:11=>u32,index:12=>u64);
+    setters!(
+        i32:1=>i32,
+        boolean:2=>bool,
+        i8:3=>i8,
+        i16:4=>i16,
+        u16:5=>u16,
+        u64:6=>u64,
+        i64:9=>i64,
+        u8:10=>u8,
+        u32:11=>u32,
+        index:12=>u64
+    );
 }
 
 impl Program {

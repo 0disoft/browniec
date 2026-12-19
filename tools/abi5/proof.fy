@@ -4,16 +4,15 @@ import ir as ir;
 import scalar as scalar;
 import cells as cells;
 
-// 16000001 exceeds every grant. 16000002 denotes an unknown count.
 fn usize plus_cost(usize a,usize b){
-    if(a==16000002 || b==16000002){return 16000002;}
-    if(a+b>16000000){return 16000001;}
+    if(a==ir::unknown_bound() || b==ir::unknown_bound()){return ir::unknown_bound();}
+    if(a+b>ir::fuel_max()){return ir::over_budget();}
     return a+b;
 }
 fn usize times_cost(usize a,usize b){
     if(a==0 || b==0){return 0;}
-    if(a==16000002 || b==16000002){return 16000002;}
-    if(a>16000000/b){return 16000001;}
+    if(a==ir::unknown_bound() || b==ir::unknown_bound()){return ir::unknown_bound();}
+    if(a>ir::fuel_max()/b){return ir::over_budget();}
     return a*b;
 }
 // Only unsigned values have an interval. The full domain also represents
@@ -42,7 +41,7 @@ fn bool equivalent(ir::Inst x,ir::Inst y){
     if(x.op==30 && y.op==30){return true;}
     // Record bindings are read-only. Repeated loads must agree on the
     // same record register, wire order, scalar type and field offset.
-    return (x.op==55 || x.op==57) && x.op==y.op && x.tag==y.tag && x.a==y.a && x.b==y.b;
+    return ir::wire(x.op) && x.op==y.op && x.tag==y.tag && x.a==y.a && x.b==y.b;
 }
 fn Interval derive(ref ir::Inst[] code,ref i64[] constants,usize pc,usize n,ref Interval[] facts){
     let ir::Inst x=code[pc];
@@ -112,7 +111,7 @@ fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usi
         var Interval v=domain(x.tag);
         if(!written[pc]){
             v=derive(code,constants,pc,n,facts);
-            if(x.op==30 || ((x.op==55 || x.op==57) && code[x.a].op==54)){
+            if(x.op==30 || (ir::wire(x.op) && code[x.a].op==54)){
                 var usize j=pc;
                 while(j>start){
                     j-=1;
@@ -131,9 +130,9 @@ fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usi
             v.high=if(x.b==3){distance(hi,lo)/magnitude(constants[code[pc].slot as usize])}else{distance(hi,lo)};
         }
         facts[pc]=v;
-        if(x.op==20 || x.op==21){
+        if(ir::branch(x.op)){
             if(pc>=barrier && x.op==20 && x.a+1==pc && x.b<=end &&
-               ((x.b==pc+2 && (code[pc+1].op==33 || code[pc+1].op==8)) ||
+               ((x.b==pc+2 && (ir::terminal(code[pc+1].op))) ||
                 (x.b==pc+3 && code[pc+1].op==1 && code[pc+2].op==8))){
                 let ir::Inst cmp=code[x.a];
                 narrow_guard(code,cmp,facts,written);
@@ -156,8 +155,8 @@ fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usi
 fn usize iterations(ref ir::Inst[] code,ref i64[] constants,usize pc,ref Interval[] facts){
     if(code[pc].b==4){return magnitude(constants[code[pc].slot as usize])+1;}
     let usize count=facts[pc].high;
-    if(count==top()){return 16000002;}
-    return smaller(count,16000001);
+    if(count==top()){return ir::unknown_bound();}
+    return smaller(count,ir::over_budget());
 }
 // One local summary per PC. Loop costs include nested work, so these
 // explanations are not additive. A zero-length buffer requests totals only.
@@ -168,14 +167,14 @@ fn void explain(ref mut usize[] trace,usize pc,usize kind,usize at,usize count,u
 }
 fn usize region_cost(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,usize start,usize end,ref Interval[] facts,
     ref usize[] costs,ref mut usize[] suffix,ref mut usize[] trace,usize depth){
-    if(depth>32){return 16000002;}
+    if(depth>32){return ir::unknown_bound();}
     var usize pc=end;
     var usize total=0;
     while(pc>start){
         pc-=1;
         let ir::Inst ins=code[pc];
         if(ins.op==19 && ins.a<pc){
-            if(ins.a<start){return 16000002;}
+            if(ins.a<start){return ir::unknown_bound();}
             let usize body=region_cost(code,constants,sites,ins.a,pc,facts,costs,suffix,trace,depth+1);
             let usize count=iterations(code,constants,pc,facts);
             let usize work=times_cost(count,plus_cost(body,1));
@@ -184,9 +183,9 @@ fn usize region_cost(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,u
             total=plus_cost(total,cost);
             pc=ins.a;
         }else{
-            if(ins.op==8 || ins.op==33){total=0;}
+            if(ir::terminal(ins.op)){total=0;}
             if(ins.op==19){total=if(ins.a>=end){0}else{suffix[ins.a]};}
-            if((ins.op==20 || ins.op==21) && ins.b<end){total=larger(total,suffix[ins.b]);}
+            if(ir::branch(ins.op) && ins.b<end){total=larger(total,suffix[ins.b]);}
             var usize local_cost=ins.price as usize;
             if(ins.op==9){
                 local_cost=plus_cost(local_cost,costs[ins.a]);

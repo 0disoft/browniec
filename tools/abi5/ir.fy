@@ -39,22 +39,48 @@ pub fn usize admission_cost(bool binary,usize fields,usize length){
     return 1+if(binary){(length+31)/32}else{fields};
 }
 pub fn u8 price_of(u8 op){
-    return if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
+    if(op==9){return 8;}
+    if(op==5 || op==6){return 4;}
+    if(op==31 || op==55 || op==57){return 2;}
+    return 1;
 }
-
-// Only these instructions carry an immediate after verification.
 pub fn bool immediate(Inst ins,usize pc){
     let u8 op=ins.op;
-    return op==1 || (op==19 && ins.a<pc) || op==32 || op==44 || op==54 || op==56;
+    return op==1 || op==32 || op==44 || op==54 || op==56 || ((op==19) && ins.a<pc);
 }
-pub fn bool reduction(u8 op){return op>=60 && op<=68;}
-
-pub fn bool comparison(u8 op){return op>=11 && op<=16;}
-pub fn bool binary_numeric(u8 op){
-    return (op>=2 && op<=6) || comparison(op) || (op>=50 && op<=53);
-}
-pub fn bool mask(u8 op){return op>=63 && op<=66;}
+pub fn bool reduction(u8 op){return (op>=60 && op<=68);}
+pub fn bool binary_numeric(u8 op){return (op>=2 && op<=6) || (op>=11 && op<=16) || (op>=50 && op<=53);}
+pub fn bool wire_access(u8 op){return (op>=54 && op<=57);}
+pub fn bool comparison(u8 op){return (op>=11 && op<=16);}
+pub fn bool mask(u8 op){return (op>=63 && op<=66);}
 pub fn bool projected(u8 op){return op==67 || op==68;}
+pub fn bool branch(u8 op){return op==20 || op==21;}
+pub fn bool terminal(u8 op){return op==8 || op==33;}
+pub fn bool indexed(u8 op){return op==43 || op==44;}
+pub fn bool unary(u8 op){return op==7 || op==10;}
+pub fn bool record(u8 op){return op==54 || op==56;}
+pub fn bool wire(u8 op){return op==55 || op==57;}
+pub fn bool span_pair(u8 op){return op==66;}
+pub fn bool extrema(u8 op){return op==61 || op==62;}
+pub fn u8 reduction_type(u8 op){
+    if(op==61){return 10;}
+    if(op==62){return 10;}
+    if(op==63){return 12;}
+    if(op==64){return 12;}
+    if(op==65){return 2;}
+    if(op==66){return 2;}
+    if(op==67){return 9;}
+    if(op==68){return 9;}
+    return 0;
+}
+pub fn bool reduction_result(u8 op,u8 tag){
+    if(op==60){return tag==1 || tag==9;}
+    return reduction(op) && tag==reduction_type(op);
+}
+pub fn usize fuel_max(){return 16000000;}
+pub fn i64 loop_max(){return 16000000;}
+pub fn usize over_budget(){return 16000001;}
+pub fn usize unknown_bound(){return 16000002;}
 
 // Operand b packs the record stride above a three-bit byte offset.
 fn usize projection_scale(){return 8;}
@@ -66,8 +92,3 @@ pub fn usize pack_projection(usize stride,usize offset){
 }
 pub fn usize projection_stride(usize operand){return operand/projection_scale();}
 pub fn usize projection_offset(usize operand){return operand%projection_scale();}
-
-pub fn u8 reduction_type(u8 op){
-    if(projected(op)){return 9;}
-    return if(op<=62){10}else if(op<=64){12}else{2};
-}
