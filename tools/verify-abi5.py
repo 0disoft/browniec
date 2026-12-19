@@ -294,11 +294,37 @@ def exercise(sdk, work):
         "failed": {},
     }
     prompts = work / "tasks.jsonl"
+    export_args = [bank, sdk, "--export", prompts]
+    limited = subprocess.run(
+        [
+            sys.executable,
+            "-B",
+            "-c",
+            """import resource, runpy, sys
+sys.argv.pop(0)
+resource.setrlimit(resource.RLIMIT_FSIZE, (1024, 1024))
+runpy.run_path(sys.argv[0], run_name='__main__')
+""",
+            *export_args,
+        ],
+        check=False,
+        capture_output=True,
+        timeout=10,
+    )
+    assert limited.returncode != 0 and b"Errno 27" in limited.stderr
+    assert not prompts.exists()
     subprocess.run([sys.executable, "-B", bank, sdk, "--export", prompts], check=True)
     assert (
         len({json.loads(line)["id"] for line in prompts.read_text().splitlines()})
         == 200
     )
+    complete = prompts.read_bytes()
+    duplicate = subprocess.run(
+        [sys.executable, "-B", *export_args], check=False, capture_output=True, timeout=10
+    )
+    assert duplicate.returncode != 0 and b"FileExistsError" in duplicate.stderr
+    assert prompts.read_bytes() == complete
+    print("PASS failed export cleanup, retry and existing file preservation")
     print(
         "PASS SDK spec, structured diagnostics, format, safe edits and 200 reference tasks"
     )

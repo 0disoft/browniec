@@ -284,20 +284,24 @@ def main():
     if len({row[1] for row in bank}) != 200 or len({row[0] for row in bank}) != 200:
         raise ValueError("invalid task bank")
     if args.export:
-        with args.export.open("x") as file:
-            for key, prompt, _, sources, _ in bank:
-                print(
-                    json.dumps(
-                        {
-                            "id": key,
-                            "prompt": prompt,
-                            "files": [
-                                f"{key}-{i + 1}.brc" for i in range(len(sources))
-                            ],
-                        }
-                    ),
-                    file=file,
-                )
+        with ExitStack() as rollback:
+            file = args.export.open("x")
+            rollback.callback(args.export.unlink, missing_ok=True)
+            with file:
+                for key, prompt, _, sources, _ in bank:
+                    print(
+                        json.dumps(
+                            {
+                                "id": key,
+                                "prompt": prompt,
+                                "files": [
+                                    f"{key}-{i + 1}.brc" for i in range(len(sources))
+                                ],
+                            }
+                        ),
+                        file=file,
+                    )
+            rollback.pop_all()
         return
     with TemporaryDirectory() as tmp:
         folder = args.answers or Path(tmp)
