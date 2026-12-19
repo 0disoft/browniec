@@ -32,6 +32,12 @@ pub fn usize[5] event(i64 value,usize used,usize at,usize error,usize detail){
     words[1]=used;words[2]=at;words[3]=error;words[4]=detail;
     return words;
 }
+pub fn bool takes_bytes(ref Inst[] code,Function entry){
+    return entry.count==1 && code[entry.start].tag==7;
+}
+pub fn usize admission_cost(bool binary,usize fields,usize length){
+    return 1+if(binary){(length+31)/32}else{fields};
+}
 pub fn u8 price_of(u8 op){
     return if(op==9){8}else if(op==5 || op==6){4}else if(op==31 || op==55 || op==57){2}else{1};
 }

@@ -16,9 +16,9 @@ pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] site
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let ir::Function entry=functions[(functions.len-1)];
     var usize depth=0;
-    let bool binary=entry.count==1 && code[entry.start].tag==7;
+    let bool binary=ir::takes_bytes(code,entry);
     if(!binary && length!=entry.count*8){return ir::event(0,0,0,10,0);}
-    var usize used=1+if(binary){(length+31)/32}else{entry.count};
+    var usize used=ir::admission_cost(binary,entry.count,length);
     if(used>fuel){return ir::event(0,0,0,8,0);}
     var usize i=0;
     while(!binary && i<entry.count){

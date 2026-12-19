@@ -209,7 +209,10 @@ pub fn usize[12] analyze(ref ir::Inst[] code,ref i64[] constants,ref usize[] sit
     var Interval[4096] facts=[unknown;4096];
     var bool[4096] written=[false;4096];
     var usize[4096] suffix=[0;4096];
-    var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0,.admission=0,.cap=n,.continuation=0,.early=0};
+    let ir::Function entry=functions[(functions.len-1)];
+    let bool binary=ir::takes_bytes(code,entry);
+    let usize admission=ir::admission_cost(binary,entry.count,n);
+    var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0,.admission=admission,.cap=n,.continuation=0,.early=0};
     var usize[128] costs=[0;128];
     var usize f=0;
     while(f<functions.len){
@@ -221,17 +224,13 @@ pub fn usize[12] analyze(ref ir::Inst[] code,ref i64[] constants,ref usize[] sit
         if(f==(functions.len-1) && split.stop!=0){
             out.cap=split.cap;
             let usize prefix=region_cost(code,constants,sites,fun.start+fun.count,split.stop,ref facts[..],ref costs[..],ref mut suffix[..],trace,0);
-            out.early=plus_cost(1+(n+31)/32,prefix);
+            out.early=plus_cost(out.admission,prefix);
         }
         let usize cost=region_cost(code,constants,sites,fun.start+fun.count,end,ref facts[..],ref costs[..],ref mut suffix[..],trace,0);
         costs[f]=cost;
         f+=1;
     }
-    let ir::Function entry=functions[(functions.len-1)];
-    let bool binary=entry.count==1 && code[entry.start].tag==7;
-    let usize admission=1+if(binary){(n+31)/32}else{entry.count};
-    out.admission=admission;
-    let usize entry_fee=if(binary){1+(out.cap+31)/32}else{admission};
+    let usize entry_fee=ir::admission_cost(binary,entry.count,out.cap);
     out.continuation=plus_cost(entry_fee,costs[(functions.len-1)]);
     out.bound=larger(out.early,out.continuation);
     var usize i=0;
