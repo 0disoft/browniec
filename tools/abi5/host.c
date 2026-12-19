@@ -159,3 +159,55 @@ uint32_t bc_get_api_v5(uint32_t revision,size_t size,bc5_api *api){
     *api=(bc5_api){5,sizeof(*api),compile,approve,execute,revoke,drop_image,drop_plan,migrate};
     return BC5_OK;
 }
+
+static int canonical_cell(uint8_t type,uint64_t value){
+    switch(type){
+    case BC5_BOOL: return value<=1;
+    case BC5_U8: return value<=UINT8_MAX;
+    case BC5_U16: return value<=UINT16_MAX;
+    case BC5_U32: return value<=UINT32_MAX;
+    case BC5_I8: return value<=INT8_MAX || value>=(uint64_t)INT8_MIN;
+    case BC5_I16: return value<=INT16_MAX || value>=(uint64_t)INT16_MIN;
+    case BC5_I32: return value<=INT32_MAX || value>=(uint64_t)INT32_MIN;
+    case BC5_I64: case BC5_U64: case BC5_INDEX: return 1;
+    default: return 0;
+    }
+}
+
+static uint32_t encode(const bc5_image *im,const bc5_named_cell *cells,size_t count,
+                       uint8_t *out,size_t capacity){
+    if(!im || count!=im->desc.count || (count && (!out || !cells)))return BC5_ARGUMENT;
+    if(capacity<count*8)return BC5_LIMIT;
+    uint64_t row[8];
+    unsigned seen=0;
+    for(size_t i=0;i<count;i++){
+        const bc5_field *f=&cells[i].field;
+        if(!canonical_cell(f->type,cells[i].value))return BC5_ARGUMENT;
+        size_t slot=0;
+        while(slot<count && strncmp(f->name,im->desc.fields[slot].name,sizeof f->name))slot++;
+        if(slot==count || (seen & (1u<<slot)) || im->desc.fields[slot].type!=f->type)
+            return BC5_ARGUMENT;
+        row[slot]=cells[i].value;
+        seen|=1u<<slot;
+    }
+    if(count)memcpy(out,row,count*8); /* Linux AMD64 native cells are LE. */
+    return BC5_OK;
+}
+
+uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
+    if(!out || version!=1)return BC5_ARGUMENT;
+    const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
+                            BC5_FEATURE(BC5_EXT_INPUT);
+#define PUBLISH(table,fn) do { \
+    if(capacity<sizeof(table))return BC5_LIMIT; \
+    const table ext={{1,sizeof(table),features},fn}; \
+    memcpy(out,&ext,sizeof ext); return BC5_OK; \
+} while(0)
+    switch(id){
+    case BC5_EXT_ANALYSIS: PUBLISH(bc5_analysis_v1,bc5_analyze);
+    case BC5_EXT_EXECUTION: PUBLISH(bc5_execution_v1,bc5_execute_mode);
+    case BC5_EXT_INPUT: PUBLISH(bc5_input_v1,encode);
+    default: return BC5_ARGUMENT;
+    }
+#undef PUBLISH
+}

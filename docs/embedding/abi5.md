@@ -1,4 +1,4 @@
-# Brownie C 3.3.0 rule SDK
+# Brownie C 3.4.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,94 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Project setup and review in 3.4
+
+From a writable directory, set cli to the absolute path of bin/brownie.
+
+```sh
+"$cli" init checkout
+"$cli" prepare checkout/project.json --output review --generation 1
+"$cli" analyze review/project.json
+```
+
+The directory name must be a rule identifier. The names shipping,
+checkout and ledger select bundled rules. Other names create an identity
+rule unless --template shipping, checkout or ledger is specified. A
+template keeps its original rule name. Neither command overwrites an
+existing directory. Prepare also accepts a .brc file and defaults to a
+sibling directory with suffix .prepared.
+
+Review the source snapshot, deployment.json, run.json and policy.draft.json
+in review/. Check the deployment digest, generation and resource limits.
+The policy wrapper cannot authorize execution. Only after approval, the
+trusted reviewer may export its policy member as policy.json. For example,
+for the reviewed checkout example only, run the following in review/.
+
+```sh
+python3 - <<'PY'
+import json
+with open("policy.draft.json") as src, open("policy.json", "x") as out:
+    json.dump(json.load(src)["policy"], out, indent=2)
+PY
+echo '{"subtotal":31000,"member":true,"coupon":2000}' > row.json
+"$cli" run project.json --deployment deployment.json --policy policy.json --run run.json --input row.json
+```
+
+The example returns 32000. The draft uses generation 1, a 1000 ms
+deadline and the analysis bound by default. Choose --generation and
+--deadline-ms for your deployment. Use --input-bytes to limit binary
+inputs. The default is 1 MiB. Scalar rows require exactly eight bytes
+per parameter. Unknown and over-budget analyses require an explicit
+--fuel value within the Fuel 4 limit. A manually chosen budget may trap.
+Prepare does not issue approvals, persist generations or change live plans.
+
+## Optional ABI 5 extensions
+
+The original table and the direct bc5_analyze and bc5_execute_mode symbols
+remain available. New hosts link against the 3.4 library. Use
+bc5_query_extension with version 1 and the capacity of the corresponding
+table. The header reports version, size and a mask of supported features
+using BC5_FEATURE(id). IDs 1, 2 and 3 select analysis, execution mode and
+named scalar input respectively. Unknown versions and IDs return
+BC5_ARGUMENT. A short buffer returns BC5_LIMIT. No failure writes output.
+
+For the checkout rule, given a live image called image, the following
+produces the 24-byte row accepted by the original execute function.
+
+```c
+bc5_input_v1 input;
+bc5_named_cell cells[] = {
+    {{"coupon", BC5_I64}, 2000},
+    {{"subtotal", BC5_I64}, 31000},
+    {{"member", BC5_BOOL}, 1}
+};
+uint8_t row[24];
+uint32_t status = bc5_query_extension(BC5_EXT_INPUT, 1, sizeof input, &input);
+if (!status) status = input.encode(image, cells, 3, row, sizeof row);
+```
+
+Check status before consuming the row. Each name and exact type must
+occur once. Negative signed values convert directly to uint64_t. The
+encoder rejects noncanonical cells. Byte inputs use the existing raw
+execution API. See abi5_extensions.c for a complete executable example.
+
+In Rust, given a compiled checkout program and its approved plan,
+
+```rust
+let proof = program.analyze(24)?;
+let row = program.input()
+    .i64("subtotal", 31000)?
+    .boolean("member", true)?
+    .i64("coupon", 2000)?;
+let result = plan.evaluate(&row)?;
+```
+
+Proof::bound distinguishes Bounded, Unknown and OverBudget. The builder
+borrows its program. Evaluation checks program identity and uses the
+approved limits. Existing Plan::execute accepts raw rows and narrower
+limits as before. For rollback retain the 3.3 library with its matching
+bindings and CLI. Version 4 deployment files need no conversion.
 
 ## Run the shipping example
 

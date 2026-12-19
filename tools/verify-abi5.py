@@ -1,8 +1,10 @@
 """Relocated Ubuntu AMD64 v3 SDK, native host and file contract checks."""
 
 import argparse
+import ctypes
 import json
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -97,6 +99,72 @@ def exercise(sdk, work):
 
     for path in (sdk / "examples").glob("*.brc"):
         shutil.copy(path, work)
+    cli = runpy.run_path(str(sdk / "bin/brownie"))
+    assert ctypes.sizeof(cli["Api"]) == 64
+    assert ctypes.sizeof(cli["Descriptor"]) == 684
+    assert cli["Descriptor"].fields.offset == 156
+    assert ctypes.sizeof(cli["Result"]) == 112
+    assert ctypes.sizeof(cli["Proof"]) == 72
+    assert ctypes.sizeof(cli["Analysis"]) == 24 and cli["Analysis"].analyze.offset == 16
+    assert cli["TYPES"] == {
+        1: "i32",
+        2: "bool",
+        3: "i8",
+        4: "i16",
+        5: "u16",
+        6: "u64",
+        7: "bytes",
+        9: "i64",
+        10: "u8",
+        11: "u32",
+        12: "index",
+    }
+    for template, row, expected in [
+        ("shipping", {"total": 29999}, 3000),
+        ("checkout", {"subtotal": 31000, "member": True, "coupon": 2000}, 32000),
+        ("ledger", bytes.fromhex("46 42 01 00 89"), 0),
+    ]:
+        path = call("init", template)["project"]
+        call("init", template, reject=True)
+        dest = template + ".prepared"
+        report = call("prepare", path, "--output", dest, "--generation", "42")
+        assert (
+            report["review_required"]
+            and report["deployment_digest"]
+            == call("check", template + ".brc")["deployment_digest"]
+        )
+        call("prepare", path, "--output", dest, reject=True)
+        files = {
+            k: work / dest / (k + ".json")
+            for k in ("project", "deployment", "run", "policy")
+        }
+        assert not files["policy"].exists()
+        draft = work / dest / "policy.draft.json"
+        run(dict(files, policy=draft), row, reject=True)
+        policy = json.loads(draft.read_text())["policy"]
+        assert (
+            policy["generation"] == 42
+            and policy["limits"]["fuel"] == report["analysis"]["fuel_upper"]
+        )
+        save(files["policy"], policy)
+        for key, file in files.items():
+            validate(key, json.loads(file.read_text()))
+        result = run(files, row)
+        assert result["value"] == expected and result["generation"] == 42
+    call("init", "bad-name", reject=True)
+    call("prepare", "shipping.brc", "--generation", "0", reject=True)
+    call("prepare", "shipping.brc", "--input-bytes", "7", reject=True)
+    (work / "dynamic.brc").write_text(
+        "rule f(n: index): i32 { for i in 0..n {}\nreturn 1 }"
+    )
+    call("prepare", "dynamic.brc", reject=True)
+    assert (
+        call("prepare", "dynamic.brc", "--fuel", "500")["analysis"]["status"]
+        == "unknown"
+    )
+    print(
+        "PASS C/Rust/Python layouts, project initialization, draft review and deployment identity"
+    )
     spec = sdk / "spec"
     for entry in ("types", "operators", "builtins", "tokens", "diagnostics"):
         assert json.loads((spec / f"{entry}.json").read_text())
@@ -494,7 +562,7 @@ def main():
         work = Path(tmp)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
-        for source in ("abi5.c", "abi5_bulk.c", "abi5_dispatch.c"):
+        for source in ("abi5.c", "abi5_bulk.c", "abi5_dispatch.c", "abi5_extensions.c"):
             subprocess.run(
                 [
                     "gcc",

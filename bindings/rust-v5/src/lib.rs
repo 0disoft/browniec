@@ -69,6 +69,7 @@ struct Api {
 }
 #[link(name = "libbrownie.so.5", kind = "dylib", modifiers = "+verbatim")]
 extern "C" {
+    fn bc5_query_extension(id: u32, version: u32, size: usize, out: Raw) -> u32;
     fn bc_get_api_v5(revision: u32, size: usize, out: *mut Api) -> u32;
 }
 fn api() -> &'static Api {
@@ -91,7 +92,7 @@ fn check(code: u32) -> Result<(), Error> {
     }
 }
 pub struct Program(Raw, Descriptor);
-pub struct Plan(Raw);
+pub struct Plan(Raw, [u8; 64], Limits);
 impl Drop for Program {
     fn drop(&mut self) {
         unsafe { (api().drop_image)(self.0) }
@@ -130,7 +131,7 @@ impl Program {
         unsafe {
             check((api().approve)(self.0, a, &mut h))?;
         }
-        Ok(Plan(h))
+        Ok(Plan(h, a.digest, a.limits))
     }
     pub fn revoke(&self, through: u64) -> Result<(), Error> {
         unsafe { check((api().revoke)(self.0, through)) }
@@ -152,6 +153,147 @@ impl Plan {
         }
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct Proof {
+    pub fuel_upper: u64,
+    pub range_loops: u64,
+    pub slice_loops: u64,
+    pub record_loops: u64,
+    pub bounded_loops: u64,
+    pub reductions: u64,
+    pub compare_masks: u64,
+    pub field_sums: u64,
+    pub max_lane_bytes: u64,
+}
+#[derive(Debug, PartialEq, Eq)]
+pub enum Bound {
+    Bounded(u64),
+    OverBudget,
+    Unknown,
+}
+impl Proof {
+    pub fn bound(&self) -> Bound {
+        match self.fuel_upper {
+            16_000_001 => Bound::OverBudget,
+            16_000_002 => Bound::Unknown,
+            n => Bound::Bounded(n),
+        }
+    }
+}
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct NamedCell {
+    field: Field,
+    value: u64,
+}
+#[repr(C)]
+struct Extension<F> {
+    version: u32,
+    size: u32,
+    features: u64,
+    function: F,
+}
+type Analyze = unsafe extern "C" fn(Raw, usize, *mut Proof) -> u32;
+type Encode = unsafe extern "C" fn(Raw, *const NamedCell, usize, *mut u8, usize) -> u32;
+
+// Only request the function type paired with the ID in brownie_v5.h.
+unsafe fn extension<F>(id: u32) -> Result<Extension<F>, Error> {
+    let mut table = MaybeUninit::<Extension<F>>::uninit();
+    let size = size_of::<Extension<F>>();
+    check(bc5_query_extension(id, 1, size, table.as_mut_ptr().cast()))?;
+    let table = table.assume_init();
+    if table.version != 1 || table.size as usize != size || table.features & (1 << (id - 1)) == 0 {
+        return Err(Error::Host(1));
+    }
+    Ok(table)
+}
+
+pub struct Input<'a> {
+    program: &'a Program,
+    cells: [NamedCell; 8],
+    len: usize,
+}
+macro_rules! setters {
+    ($( $name:ident : $kind:literal => $ty:ty ),*) => {
+        $(pub fn $name(self,name:&str,value:$ty)->Result<Self,Error>{
+            self.add(name,$kind,value as u64)
+        })*
+    };
+}
+impl Input<'_> {
+    fn add(mut self, name: &str, kind: u8, value: u64) -> Result<Self, Error> {
+        if name.is_empty() || name.len() > 64 || name.as_bytes().contains(&0) {
+            return Err(Error::Host(1));
+        }
+        let mut field = Field {
+            name: [0; 65],
+            kind,
+        };
+        field.name[..name.len()].copy_from_slice(name.as_bytes());
+        let d = self.program.descriptor();
+        if !d.fields[..d.count as usize]
+            .iter()
+            .any(|f| f.name == field.name && f.kind == kind)
+            || self.cells[..self.len]
+                .iter()
+                .any(|c| c.field.name == field.name)
+        {
+            return Err(Error::Host(1));
+        }
+        self.cells[self.len] = NamedCell { field, value };
+        self.len += 1;
+        Ok(self)
+    }
+    setters!(i32:1=>i32, boolean:2=>bool, i8:3=>i8, i16:4=>i16,
+        u16:5=>u16, u64:6=>u64, i64:9=>i64, u8:10=>u8, u32:11=>u32,index:12=>u64);
+}
+
+impl Program {
+    pub fn analyze(&self, input_bytes: usize) -> Result<Proof, Error> {
+        unsafe {
+            let table = extension::<Analyze>(1)?;
+            let mut proof = MaybeUninit::uninit();
+            check((table.function)(self.0, input_bytes, proof.as_mut_ptr()))?;
+            Ok(proof.assume_init())
+        }
+    }
+    pub fn input(&self) -> Input<'_> {
+        let empty = NamedCell {
+            field: Field {
+                name: [0; 65],
+                kind: 0,
+            },
+            value: 0,
+        };
+        Input {
+            program: self,
+            cells: [empty; 8],
+            len: 0,
+        }
+    }
+}
+impl Plan {
+    /// Evaluate a named scalar row under the approved limits.
+    pub fn evaluate(&self, input: &Input<'_>) -> Result<Event, Error> {
+        if self.1 != input.program.descriptor().digest {
+            return Err(Error::Host(1));
+        }
+        let mut row = [0u8; 64];
+        unsafe {
+            let table = extension::<Encode>(3)?;
+            check((table.function)(
+                input.program.0,
+                input.cells.as_ptr(),
+                input.len,
+                row.as_mut_ptr(),
+                row.len(),
+            ))?;
+        }
+        self.execute(&self.2, &row[..8 * input.len])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -191,5 +333,59 @@ mod tests {
             plan.execute(&limits, &41i64.to_le_bytes()),
             Err(Error::Host(5))
         ));
+    }
+}
+
+#[cfg(test)]
+mod typed_tests {
+    use super::*;
+    #[test]
+    fn named_input_and_analysis() -> Result<(), Error> {
+        assert_eq!(size_of::<Api>(), 64);
+        assert_eq!(size_of::<Descriptor>(), 684);
+        assert_eq!(size_of::<Event>(), 112);
+        assert_eq!(size_of::<Proof>(), 72);
+        assert_eq!(size_of::<NamedCell>(), 80);
+        assert_eq!(std::mem::offset_of!(Descriptor, fields), 156);
+        assert_eq!(std::mem::offset_of!(NamedCell, value), 72);
+        assert_eq!(std::mem::offset_of!(Extension<Analyze>, function), 16);
+        assert_eq!(size_of::<Extension<Analyze>>(), 24);
+        let p=Program::compile(b"rule price(x: i64, okflag: bool, y: i64): i64 { if okflag { return x - y }\nreturn x }")?;
+        assert!(matches!(p.analyze(24)?.bound(), Bound::Bounded(_)));
+        assert!(p.analyze(16).is_err());
+        let a = Approval {
+            digest: p.descriptor().digest,
+            generation: 1,
+            limits: Limits {
+                fuel: 100,
+                deadline_ms: 1000,
+                input_bytes: 24,
+            },
+        };
+        let plan = p.approve(&a)?;
+        let row = p
+            .input()
+            .boolean("okflag", true)?
+            .i64("y", 2000)?
+            .i64("x", 31000)?;
+        assert_eq!(plan.evaluate(&row)?.bits, 29000);
+        assert!(p.input().i32("x", 1).is_err());
+        assert!(p.input().i64("bad", 1).is_err());
+        assert!(p.input().i64("x", 1)?.i64("x", 2).is_err());
+        assert!(plan.evaluate(&p.input()).is_err());
+        let other =
+            Program::compile(b"rule other(x: i64, okflag: bool, y: i64): i64 { return x }")?;
+        assert!(plan
+            .evaluate(
+                &other
+                    .input()
+                    .i64("x", 2)?
+                    .boolean("okflag", false)?
+                    .i64("y", 1)?
+            )
+            .is_err());
+        p.revoke(1)?;
+        assert!(matches!(plan.evaluate(&row), Err(Error::Host(5))));
+        Ok(())
     }
 }

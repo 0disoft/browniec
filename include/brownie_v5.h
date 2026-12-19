@@ -55,6 +55,31 @@ typedef struct {
 uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 /* 0 auto, 1 reference, 16 SSE2 ceiling, 32 require AVX2 support. */
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
+/* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
+   Unknown IDs/versions and insufficient capacity leave the output untouched. */
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3 };
+#define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
+typedef struct {
+    uint32_t version,size;
+    uint64_t features;
+} bc5_extension_header;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*analyze)(const bc5_image *,size_t,bc5_proof *);
+} bc5_analysis_v1;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*execute_mode)(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
+} bc5_execution_v1;
+/* Use NUL-terminated field names and exact type IDs. Convert signed values
+   directly to uint64_t (modulo 2^64). Encode stages all output before copying. */
+typedef struct { bc5_field field; uint64_t value; } bc5_named_cell;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*encode)(const bc5_image *,const bc5_named_cell *,size_t count,
+                       uint8_t *out,size_t capacity);
+} bc5_input_v1;
+uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus
 }

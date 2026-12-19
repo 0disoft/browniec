@@ -235,6 +235,13 @@ def edit_source(api, path, command):
     sys.stdout.buffer.write(src)
 
 
+def program_digest(src):
+    return hashlib.sha256(
+        b"brownie.program/4|rule/3|pure|fuel/4|"
+        + hashlib.sha256(src).hexdigest().encode()
+    ).hexdigest()
+
+
 def compile_rule(api, stack, path):
     if path.suffix == ".brc":
         project = {"schema": "brownie.project/4", "source": path.name, "requires": []}
@@ -254,10 +261,7 @@ def compile_rule(api, stack, path):
     require(
         d.size == c.sizeof(d) and d.revision == 5 and d.cost == 4, "descriptor mismatch"
     )
-    digest = hashlib.sha256(
-        b"brownie.program/4|rule/3|pure|fuel/4|"
-        + hashlib.sha256(src).hexdigest().encode()
-    ).hexdigest()
+    digest = program_digest(src)
     require(d.digest.decode() == digest, "program identity mismatch")
     dep = {
         "schema": "brownie.deployment/4",
@@ -427,7 +431,121 @@ class Proof(c.Structure):
     ]
 
 
+class Analysis(c.Structure):
+    _fields_ = [
+        ("version", U),
+        ("size", U),
+        ("features", H),
+        ("analyze", F(U, V, H, P(Proof))),
+    ]
+
+
+def analyze(lib, im, d, n):
+    if n is None:
+        n = 1048576 if d.count and d.fields[0].type == 7 else 8 * d.count
+    require(0 <= n <= 1048576, "invalid input size")
+    table = Analysis()
+    lib.bc5_query_extension.argtypes = [U, U, H, V]
+    require(
+        lib.bc5_query_extension(1, 1, c.sizeof(table), c.byref(table)) == 0
+        and table.version == 1
+        and table.size == c.sizeof(table)
+        and table.features & 1,
+        "analysis extension v1 required",
+    )
+    proof = Proof()
+    require(table.analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
+    report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
+    status = {16000001: "over_budget", 16000002: "unknown"}
+    report["status"] = status.get(proof.fuel_upper, "bounded")
+    if proof.fuel_upper in status:
+        report["fuel_upper"] = None
+    report["input_bytes"] = n
+    return report
+
+
+def publish(folder, files):
+    folder.mkdir()
+    created = []
+    try:
+        for name, content in files.items():
+            path = folder / name
+            with path.open("xb") as f:
+                created.append(path)
+                f.write(
+                    content
+                    if isinstance(content, bytes)
+                    else (json.dumps(content, indent=2) + "\n").encode()
+                )
+    except OSError:
+        for path in created:
+            path.unlink(missing_ok=True)
+        folder.rmdir()
+        raise
+
+
+def init_project(api, folder, template):
+    name = folder.name
+    require(
+        re.fullmatch("[A-Za-z_][A-Za-z0-9_]{0,63}", name), "expected a rule identifier"
+    )
+    if template is None and name in ("shipping", "checkout", "ledger"):
+        template = name
+    if template:
+        src = read(ROOT / "examples" / (template + ".brc"))
+    else:
+        src = f"rule {name}(x: i32): i32 {{\n    return x\n}}\n".encode()
+    require(probe(api, src) is None, "invalid rule name or template")
+    project = {"schema": "brownie.project/4", "source": name + ".brc", "requires": []}
+    publish(folder, {name + ".brc": src, "project.json": project})
+    return {"project": str(folder / "project.json"), "template": template or "identity"}
+
+
+def prepare(lib, im, d, dep, args):
+    report = analyze(lib, im, d, args.input_bytes)
+    n = report["input_bytes"]
+    require(n > 0 or not d.count, "expected positive input limit")
+    fuel = args.fuel if args.fuel is not None else report["fuel_upper"]
+    require(fuel is not None, "unproven budget: supply --fuel for review")
+    require(1 <= fuel <= 16000000 and 1 <= args.deadline_ms <= 60000, "invalid limits")
+    require(1 <= args.generation < 2**64, "invalid generation")
+    run = {
+        "schema": "brownie.run/4",
+        "deployment_digest": identity(dep),
+        "generation": args.generation,
+        "limits": {"fuel": fuel, "deadline_ms": args.deadline_ms, "input_bytes": n},
+    }
+    policy = dict(run, schema="brownie.policy/4", capabilities=[])
+    project = dep["project"]
+    name = project["source"]
+    src = read(args.project.parent / name)
+    require(
+        program_digest(src) == dep["program_digest"],
+        "source changed during preparation",
+    )
+    dest = args.output or args.project.with_suffix(".prepared")
+    # A draft is deliberately not a valid policy/4 document.
+    publish(
+        dest,
+        {
+            name: src,
+            "project.json": project,
+            "deployment.json": dep,
+            "run.json": run,
+            "policy.draft.json": {"review_required": True, "policy": policy},
+        },
+    )
+    return {
+        "directory": str(dest),
+        "deployment_digest": identity(dep),
+        "review_required": True,
+        "analysis": report,
+    }
+
+
 def invoke(lib, api, stack, args):
+    if args.command == "init":
+        return init_project(api, args.project, args.template)
     if args.command == "explain":
         code = str(args.project)
         table = catalog()
@@ -502,21 +620,10 @@ def invoke(lib, api, stack, args):
             data = value
         return {"value": value, "failed_stage": None, "stages": events}
     im, d, dep = compile_rule(api, stack, args.project)
+    if args.command == "prepare":
+        return prepare(lib, im, d, dep, args)
     if args.command == "analyze":
-        binary = d.count and d.fields[0].type == 7
-        n = args.input_bytes
-        if n is None:
-            n = 1048576 if binary else 8 * d.count
-        require(0 <= n <= 1048576, "invalid input size")
-        proof = Proof()
-        lib.bc5_analyze.argtypes = [V, H, P(Proof)]
-        require(lib.bc5_analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
-        report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
-        status = {16000001: "over_budget", 16000002: "unknown"}
-        report["status"] = status.get(proof.fuel_upper, "bounded")
-        if proof.fuel_upper in status:
-            report["fuel_upper"] = None
-        return dict(report, input_bytes=n, rule=dep["rule"])
+        return dict(analyze(lib, im, d, args.input_bytes), rule=dep["rule"])
     if args.command == "inspect":
         return dep
     if args.command == "check":
@@ -542,6 +649,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for name in (
+        "init",
+        "prepare",
         "check",
         "fmt",
         "fix",
@@ -557,7 +666,14 @@ def main():
         cmd.add_argument("project", type=Path)
         if name == "check":
             cmd.add_argument("--json", action="store_true")
-        if name == "analyze":
+        if name == "init":
+            cmd.add_argument("--template", choices=("shipping", "checkout", "ledger"))
+        if name == "prepare":
+            cmd.add_argument("--output", type=Path)
+            cmd.add_argument("--fuel", type=int)
+            cmd.add_argument("--generation", type=int, default=1)
+            cmd.add_argument("--deadline-ms", type=int, default=1000)
+        if name in ("prepare", "analyze"):
             cmd.add_argument("--input-bytes", type=int)
         if name in ("run", "stream"):
             for key in ("deployment", "policy", "run"):
