@@ -9,7 +9,6 @@ import os
 import re
 import stat
 import sys
-import time
 from contextlib import ExitStack
 from pathlib import Path
 from typing import ClassVar
@@ -454,27 +453,21 @@ def input_data(dep, path, limit):
     return b"".join(pack(values[f["name"]], f["type"]) for f in args)
 
 
-def execute(api, plan, limits, dep, data, *, intermediate=False):
+def execute(api, plan, limits, dep, data):
     result = Result()
-    # Keep the previous result alive until the next native call returns.
-    ptr, size = (c.byref(data), 8) if isinstance(data, Result) else (data, len(data))
-    status = api.execute(plan, c.byref(limits), ptr, size, c.byref(result))
+    status = api.execute(plan, c.byref(limits), data, len(data), c.byref(result))
     require(status == 0, f"ABI 5 status {status}")
-    return describe_result(result, dep, intermediate)
+    return describe_result(result, dep)
 
 
-def describe_result(result, dep, intermediate=False):
+def describe_result(result, dep):
     kind = dep["output"]
-    value = (
-        None
-        if intermediate
-        else int.from_bytes(
-            result.value.to_bytes(CELL_BYTES, CONTRACT["input"]["byte_order"]),
-            "little",
-            signed=kind in SIGNED_INTEGERS,
-        )
+    value = int.from_bytes(
+        result.value.to_bytes(CELL_BYTES, CONTRACT["input"]["byte_order"]),
+        "little",
+        signed=kind in SIGNED_INTEGERS,
     )
-    event = {
+    return {
         "outcome": ["return", "fail", "trap"][result.outcome],
         "value": None if result.outcome else (bool(value) if kind == "bool" else value),
         "reason": result.reason.decode() or None,
@@ -483,9 +476,6 @@ def describe_result(result, dep, intermediate=False):
         "generation": result.generation,
         "fuel_used": result.fuel,
     }
-    if intermediate:
-        event["value"] = result
-    return event
 
 
 def migrate(api, path):
@@ -499,10 +489,6 @@ def migrate(api, path):
         f"unsupported migration at byte {diag.offset} (status {status}, error {diag.error})",
     )
     sys.stdout.buffer.write(target.raw[: written.value])
-
-
-class Row(c.Structure):
-    _fields_ = [("data", c.c_char_p), ("size", H)]
 
 
 class Extension(c.Structure):
@@ -578,126 +564,121 @@ def describe_layouts(lib, im):
     return layouts
 
 
-class ExecutionV3(Extension):
-    extension_id, revision, label = 2, 3, "execution"
+class Stage(c.Structure):
+    _fields_ = [("plan", V), ("limits", Limits)]
+
+
+class PipelineResult(c.Structure):
+    _fields_ = [("count", H), ("stages", Result * 8)]
+
+
+class Pipeline(Extension):
+    extension_id, revision, label = 5, 1, "pipeline"
     _fields_ = [
-        ("execute_mode", V),
+        ("open", F(U, P(Stage), H, P(V))),
+        ("execute", F(U, V, V, H, P(PipelineResult))),
         ("execute_batch", V),
-        ("deadline_after", F(H, H)),
-        ("execute_until", F(U, U, V, P(Limits), P(Row), H, P(Result), H, P(H), H)),
+        ("close", F(None, V)),
     ]
 
 
-def read_frame_size(source, index, limit):
-    header = source.read(4)
-    if not header:
-        return None
-    require(len(header) == 4, f"truncated header {index}")
-    size = int.from_bytes(header, "little")
-    require(size <= limit, f"oversized frame {index}")
-    return size
+def pipeline(lib, stack, jobs, path):
+    api = Pipeline.query(lib)
+    stages = (Stage * len(jobs))(*(Stage(plan, limits) for plan, limits, _ in jobs))
+    handle = V()
+    status = api.open(stages, len(jobs), c.byref(handle))
+    require(status != 1, "pipeline type mismatch")
+    require(status != 2, "pipeline exceeds fuel ceiling")
+    require(status == 0, f"ABI 5 status {status}")
+    stack.callback(api.close, handle)
+    data = input_data(jobs[0][2], path, jobs[0][1].input_bytes)
+    result = PipelineResult()
+    status = api.execute(handle, data, len(data), c.byref(result))
+    require(status != 6, "pipeline deadline")
+    require(status == 0, f"ABI 5 status {status}")
+    events = []
+    value = None
+    for i in range(result.count):
+        event = describe_result(result.stages[i], jobs[i][2])
+        value = event.pop("value")
+        events.append(event)
+    failed = None if events[-1]["outcome"] == "return" else len(events) - 1
+    return {"value": value, "failed_stage": failed, "stages": events}
 
 
-def read_frame_payload(source, index, size):
-    data = source.read(size)
-    require(len(data) == size, f"truncated row {index}")
-    return data
+class Progress(c.Structure):
+    _fields_ = [
+        ("consumed", H),
+        ("produced", H),
+        ("index", H),
+        ("state", U),
+        ("detail", U),
+    ]
 
 
-def stream_batch(lib, plan, limits, dep, source, batch_size, until):
-    table = ExecutionV3.query(lib)
-    pending = []
-    events = (Result * batch_size)()
-    start = payload = 0
-
-    def flush():
-        nonlocal start, payload
-        count = len(pending)
-        if not count:
-            return
-        rows = (Row * count)(*(Row(data, len(data)) for data in pending))
-        done = H()
-        status = table.execute_until(
-            0,
-            plan,
-            c.byref(limits),
-            rows,
-            count,
-            events,
-            batch_size,
-            c.byref(done),
-            until,
-        )
-        lines = []
-        for i in range(done.value):
-            event = describe_result(events[i], dep)
-            lines.append(json.dumps(dict(index=start + i, **event)))
-        if lines:
-            print("\n".join(lines), flush=True)
-        start += done.value
-        require(status != 6, "stream deadline")
-        require(status == 0, f"ABI 5 status {status} at row {start}")
-        pending.clear()
-        payload = 0
-
-    while True:
-        require(
-            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100 < until, "stream deadline"
-        )
-        index = start + len(pending)
-        try:
-            n = read_frame_size(source, index, limits.input_bytes)
-            if n is None:
-                break
-        except (ValueError, OSError):
-            flush()
-            raise
-        if payload + n > CAPS["input_bytes"]:
-            flush()
-        try:
-            data = read_frame_payload(source, index, n)
-        except (ValueError, OSError):
-            flush()
-            raise
-        pending.append(data)
-        del data
-        payload += n
-        if len(pending) == batch_size:
-            flush()
-    flush()
+class Stream(Extension):
+    extension_id, revision, label = 6, 1, "stream"
+    _fields_ = [
+        ("open", F(U, V, P(Limits), P(V))),
+        ("feed", F(U, V, V, H, U, P(Result), H, P(Progress))),
+        ("close", F(None, V)),
+    ]
 
 
-def stream(lib, api, plan, limits, dep, path, batch_size):
+def stream(lib, stack, plan, limits, dep, path, batch_size):
     require(1 <= batch_size <= BATCH_MAX, f"batch size must be 1..{BATCH_MAX}")
-    if batch_size > 1:
-        until = (
-            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100
-            + limits.deadline_ms * 10000
-        )
-    else:
-        until = time.monotonic_ns() + limits.deadline_ms * 1000000
+    api = Stream.query(lib)
+    handle = V()
+    status = api.open(plan, c.byref(limits), c.byref(handle))
+    require(status == 0, f"ABI 5 status {status}")
+    stack.callback(api.close, handle)
+    events = (Result * batch_size)()
+    progress = Progress()
+    chunk = bytearray(65536)
+    buffer = (c.c_uint8 * len(chunk)).from_buffer(chunk)
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         require(stat.S_ISREG(os.fstat(fd).st_mode), "regular file required")
-        if batch_size > 1:
-            return stream_batch(lib, plan, limits, dep, source, batch_size, until)
-        index = 0
-        while (n := read_frame_size(source, index, limits.input_bytes)) is not None:
-            row = read_frame_payload(source, index, n)
-            remaining = (until - time.monotonic_ns() + 999999) // 1000000
-            require(remaining > 0, "stream deadline")
-            result = execute(
-                api,
-                plan,
-                Limits(
-                    limits.fuel, min(limits.deadline_ms, remaining), limits.input_bytes
-                ),
-                dep,
-                row,
-            )
-            require(time.monotonic_ns() < until, "stream deadline")
-            print(json.dumps(dict(index=index, **result)), flush=True)
-            index += 1
+        while True:
+            size = source.readinto(chunk)
+            offset = 0
+            while True:
+                status = api.feed(
+                    handle,
+                    c.byref(buffer, offset),
+                    size - offset,
+                    not size,
+                    events,
+                    batch_size,
+                    c.byref(progress),
+                )
+                offset += progress.consumed
+                start = progress.index - progress.produced
+                if progress.produced:
+                    lines = [
+                        json.dumps(
+                            dict(index=start + i, **describe_result(events[i], dep))
+                        )
+                        for i in range(progress.produced)
+                    ]
+                    print("\n".join(lines), flush=True)
+                if progress.detail:
+                    error = (
+                        "",
+                        "truncated header",
+                        "truncated row",
+                        "oversized frame",
+                    )[progress.detail]
+                    raise ValueError(f"{error} {progress.index}")
+                require(status != 6, "stream deadline")
+                require(status == 0, f"ABI 5 status {status} at row {progress.index}")
+                if progress.state == 2:
+                    return
+                if progress.state == 0:
+                    break
+                require(
+                    progress.state == 1 and progress.produced, "stream made no progress"
+                )
 
 
 class Proof(c.Structure):
@@ -1047,12 +1028,6 @@ def invoke(lib, api, stack, args):
                 k: member(args.project.parent, v, "json") for k, v in stage.items()
             }
             im, d, dep = compile_rule(api, stack, files["project"])
-            if jobs:
-                require(
-                    len(dep["inputs"]) == 1
-                    and dep["inputs"][0]["type"] == jobs[-1][2]["output"],
-                    "pipeline type mismatch",
-                )
             plan, limits = authorize(
                 api,
                 stack,
@@ -1066,37 +1041,7 @@ def invoke(lib, api, stack, args):
                 lib=lib,
             )
             jobs.append((plan, limits, dep))
-        require(
-            sum(l.fuel for _, l, _ in jobs) <= CAPS["fuel"],
-            "pipeline exceeds fuel ceiling",
-        )
-        data = input_data(jobs[0][2], args.input, jobs[0][1].input_bytes)
-        events = []
-        until = time.monotonic_ns() + min(l.deadline_ms for _, l, _ in jobs) * 1000000
-        for index, (plan, limits, dep) in enumerate(jobs):
-            remaining = (until - time.monotonic_ns() + 999999) // 1000000
-            require(remaining > 0, "pipeline deadline")
-            e = execute(
-                api,
-                plan,
-                Limits(
-                    limits.fuel, min(remaining, limits.deadline_ms), limits.input_bytes
-                ),
-                dep,
-                data,
-                intermediate=index + 1 < len(jobs),
-            )
-            require(time.monotonic_ns() < until, "pipeline deadline")
-            value = e.pop("value")
-            events.append(e)
-            if e["outcome"] != "return":
-                return {
-                    "value": None,
-                    "failed_stage": len(events) - 1,
-                    "stages": events,
-                }
-            data = value
-        return {"value": value, "failed_stage": None, "stages": events}
+        return pipeline(lib, stack, jobs, args.input)
     im, d, dep = compile_rule(api, stack, args.project)
     if args.command == "prepare":
         return prepare(lib, im, d, dep, args)
@@ -1137,7 +1082,7 @@ def invoke(lib, api, stack, args):
         lib=lib,
     )
     if args.command == "stream":
-        return stream(lib, api, plan, limits, dep, args.input, args.batch_size)
+        return stream(lib, stack, plan, limits, dep, args.input, args.batch_size)
     return execute(
         api, plan, limits, dep, input_data(dep, args.input, limits.input_bytes)
     )

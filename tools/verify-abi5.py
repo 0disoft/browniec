@@ -1002,6 +1002,7 @@ def main():
             "abi5_bulk.c",
             "abi5_dispatch.c",
             "abi5_batch.c",
+            "abi5_composition.c",
             "abi5_deadline.c",
             "abi5_revoke.c",
             "abi5_extensions.c",

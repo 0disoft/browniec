@@ -27,6 +27,7 @@ struct bc5_image {
     bc5_workspace_size scratch;
 };
 struct bc5_plan {
+    _Atomic size_t refs;
     bc5_image *image;
     bc5_approval grant;
     uint64_t minimum_fuel;
@@ -47,7 +48,7 @@ static void drop_image(bc5_image *image){
     if(image && atomic_fetch_sub(&image->refs,1)==1)free(image);
 }
 static void drop_plan(bc5_plan *plan){
-    if(plan){drop_image(plan->image);free(plan);}
+    if(plan && atomic_fetch_sub(&plan->refs,1)==1){drop_image(plan->image);free(plan);}
 }
 /* Only a verified compiler workspace reaches this boundary. A single
    allocation owns all four immutable slices and the original source. */
@@ -140,6 +141,7 @@ static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     bc5_plan *p=malloc(sizeof(*p));
     if(!p)return BC5_LIMIT;
     atomic_fetch_add(&image->refs,1);
+    atomic_init(&p->refs,1);
     p->image=image;
     p->grant=*a;
     p->minimum_fuel=0;
@@ -424,10 +426,13 @@ static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
     return BC5_OK;
 }
 
+#include "composition.inc"
+
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
-                            BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS);
+                            BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
+                            BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -466,6 +471,18 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         return BC5_OK;
     }
     if(version!=1)return BC5_ARGUMENT;
+    if(id==BC5_EXT_PIPELINE){
+        if(capacity<sizeof(bc5_pipeline_v1))return BC5_LIMIT;
+        const bc5_pipeline_v1 ext={{1,sizeof ext,features},pipeline_open,pipeline_execute,pipeline_batch,pipeline_close};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_STREAM){
+        if(capacity<sizeof(bc5_stream_v1))return BC5_LIMIT;
+        const bc5_stream_v1 ext={{1,sizeof ext,features},stream_open,stream_feed,stream_close};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
 #define PUBLISH(table,fn) do { \
     if(capacity<sizeof(table))return BC5_LIMIT; \
     const table ext={{1,sizeof(table),features},fn}; \

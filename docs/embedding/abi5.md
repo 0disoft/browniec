@@ -1,4 +1,4 @@
-# Brownie C 3.12.0 rule SDK
+# Brownie C 3.13.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,84 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Native pipelines and resumable streams in 3.13
+
+The Linux AMD64 host now exposes BC5_EXT_PIPELINE (5) and BC5_EXT_STREAM
+(6), both version 1. Both handles retain their approved plans and copy
+the run limits. The host may drop its original references after open.
+Revocation still applies. Close each handle once after the last call.
+The ABI 5 base table, Fuel 4 and pipeline/2 files are unchanged.
+
+### Pipelines
+
+Query bc5_pipeline_v1 and pass an array of two to eight bc5_stage entries
+to open. The first stage takes normal encoded input. Each following stage
+must accept exactly one scalar matching the previous result type. The
+host forwards the native cell directly. No implicit conversions or JSON
+serialization occur between stages. The sum of requested stage Fuel
+limits must fit 16000000 per row. Every stage keeps its own limit.
+
+execute and execute_batch start one boot-clock deadline per call using
+the shortest stage deadline. A batch shares that cutoff across all rows.
+A returned row contains the stage events in order. A guest failure or
+trap terminates that row at the failing stage and the next row may run.
+A host error stops the batch and publishes only the completed rows.
+Never replay this prefix automatically. A batch accepts up to 4096 rows.
+The pipeline is immutable. Each call has its own VM scratch.
+
+```rust
+use brownie_embed::Pipeline;
+
+let chain = Pipeline::open(&[(&first, first_limits), (&second, second_limits)])?;
+let result = chain.execute(&input)?;
+let failed = result.failed_stage();
+let stages = result.stages();
+```
+
+Pipeline::execute_batch returns a vector or a PipelineError containing
+the completed prefix. PipelineResult::value returns the final scalar
+bits on success. Decode according to the last descriptor. The CLI
+continues to expose only the final value and the stage event metadata.
+
+### Streams
+
+Query bc5_stream_v1 and open one stream per input sequence. A stream
+takes one plan and one set of limits. Opening starts the deadline, which
+continues while the host waits for input or output. Use one owner per
+stream. The stream owns one payload buffer up to the approved input
+ceiling plus VM scratch. It never retains caller input pointers.
+
+feed accepts arbitrary chunks of little-endian u32 length-prefixed rows.
+Pass final=1 on the last chunk or send an empty final chunk. Supply
+0 to 4096 event slots. Advance by progress.consumed, publish exactly
+progress.produced events even on error, then inspect the status and state.
+progress.index is the next zero-based row or the row that failed.
+
+| State | Next action |
+| --- | --- |
+| BC5_NEED_INPUT | Supply more bytes. A split header or payload is retained. |
+| BC5_NEED_OUTPUT | Provide output space and only the unconsumed suffix. Preserve the final flag. A complete frame is staged before execution. |
+| BC5_COMPLETE | All frames were delivered and EOF was clean. Close the stream. |
+| BC5_STOPPED | Inspect the status and detail, then close. No completed row is replayed. |
+
+Truncated headers and payloads return BC5_ARGUMENT with BC5_SHORT_HEADER
+or BC5_SHORT_PAYLOAD. Oversized frames return BC5_LIMIT with BC5_OVERSIZED.
+Guest failures and traps are ordinary row events. Invalid feed arguments
+are rejected before consumption. A terminal error is sticky.
+
+Rust Stream::open(&plan, &limits) returns a stream. Call
+stream.feed(chunk, final_chunk, capacity), then read stream.events()
+before feeding again. A StreamError includes progress and the host error.
+Progress::frame_error distinguishes framing failures. Rust drops handles
+automatically.
+
+The CLI pipeline and stream commands use these extensions. Stream reads
+64 KiB chunks and --batch-size caps events published per native call.
+It still accepts regular files only. Blocking file I/O and output writes
+cannot be interrupted by the VM cutoff. Use the matching library and CLI.
+For rollback restore the complete previous SDK. There is no serialized
+stream checkpoint or automatic restart across processes.
 
 ## Record field operations in 3.12
 
@@ -243,8 +321,9 @@ alongside the new one for rollback.
 ## Shared deadlines and batched streams in 3.8
 
 The CLI accepts `stream --batch-size N` for 1 to 4096 rows. The default
-of 1 retains immediate per-row output. Larger values use execution v3,
-grouping up to N frames or 1 MiB of input payload, whichever comes first.
+of 1 retains immediate per-row output. Through 3.12 larger values used execution v3,
+grouping up to N frames or 1 MiB of input payload, whichever came first.
+See the 3.13 section for the incremental reader.
 From an approved project directory with a framed input file, run
 
 ```sh
@@ -252,7 +331,7 @@ brownie stream project.json --deployment deployment.json --policy policy.json \
   --run run.json --input frames --batch-size 256
 ```
 
-The CLI computes one boot-clock deadline before opening the input file.
+The stream opens with one boot-clock deadline before the CLI opens the input file.
 Reading, decoding and earlier batches consume time available for subsequent
 VM work. The deadline applies to VM execution, including a running row.
 The CLI flushes completed events together in order, with zero-based indexes.
@@ -866,8 +945,8 @@ leaves prior lines intact. Pipeline accepts a trusted brownie.pipeline/2
 manifest and --input. Each stage references sibling project, deployment,
 policy and run JSON files. Two to eight stages run with exact type matches,
 a combined Fuel ceiling and the shortest stage deadline. Fail or trap
-stops the chain. These two operations are CLI host adapters. ABI 5 does
-not expose ABI 4's resumable stream or route APIs.
+stops the chain. SDK 3.13 adds native pipeline and stream handles.
+Rule routing remains a host responsibility.
 
 ## Migration and rollback
 

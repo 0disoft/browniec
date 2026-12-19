@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;
@@ -163,6 +163,42 @@ typedef struct {
     bc5_extension_header header;
     uint32_t (*describe)(const bc5_image *,bc5_catalog *);
 } bc5_layouts_v1;
+/* SDK 3.13. Both handles retain their approved plans. Inputs and outputs
+   must be disjoint. Close each handle once, after its final use. */
+#define BC5_STAGE_MAX 8u
+typedef struct bc5_pipeline bc5_pipeline;
+typedef struct { bc5_plan *plan; bc5_limits limits; } bc5_stage;
+typedef struct {
+    size_t count; /* published stages, including the first fail/trap */
+    bc5_result stages[BC5_STAGE_MAX];
+} bc5_pipeline_result;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*open)(const bc5_stage *,size_t,bc5_pipeline **);
+    uint32_t (*execute)(const bc5_pipeline *,const uint8_t *,size_t,bc5_pipeline_result *);
+    uint32_t (*execute_batch)(const bc5_pipeline *,const bc5_row *,size_t,
+                              bc5_pipeline_result *,size_t,size_t *completed);
+    void (*close)(bc5_pipeline *);
+} bc5_pipeline_v1;
+
+typedef struct bc5_stream bc5_stream;
+enum bc5_stream_state { BC5_NEED_INPUT, BC5_NEED_OUTPUT, BC5_COMPLETE, BC5_STOPPED };
+enum bc5_stream_detail { BC5_NO_DETAIL, BC5_SHORT_HEADER, BC5_SHORT_PAYLOAD, BC5_OVERSIZED };
+typedef struct {
+    size_t consumed,produced;
+    uint64_t index; /* next row, or failing row */
+    uint32_t state,detail;
+} bc5_progress;
+/* Single owner. LE uint32 frame length followed by raw payload. Submit
+   only the unconsumed suffix and repeat final=1 on final chunk retries.
+   produced is valid even on a terminal error. No input pointer is kept. */
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*open)(bc5_plan *,const bc5_limits *,bc5_stream **);
+    uint32_t (*feed)(bc5_stream *,const uint8_t *,size_t,uint32_t final,
+                     bc5_result *,size_t,bc5_progress *);
+    void (*close)(bc5_stream *);
+} bc5_stream_v1;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

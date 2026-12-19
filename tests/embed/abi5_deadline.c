@@ -65,6 +65,36 @@ int main(void){
         assert(!api.execute(plan,&limits,rows[1].data,8,&results[1]));
         assert(results[1].outcome==BC5_RETURN && results[1].value==43);
     }
+    bc5_pipeline_v1 pipes;
+    bc5_stream_v1 streams;
+    assert(!bc5_query_extension(BC5_EXT_PIPELINE,1,sizeof pipes,&pipes));
+    assert(!bc5_query_extension(BC5_EXT_STREAM,1,sizeof streams,&streams));
+    bc5_stage stages[2]={{plan,grant.limits},{plan,grant.limits}};
+    stages[1].limits.deadline_ms=1000;
+    bc5_pipeline *pipeline;
+    assert(!pipes.open(stages,2,&pipeline));
+    bc5_pipeline_result events[3]={0};
+    events[1].count=99;
+    completed=second_row_reads=0;
+    controlled=1;
+    assert(pipes.execute_batch(pipeline,rows,3,events,3,&completed)==BC5_DEADLINE);
+    assert(completed==1 && events[0].stages[1].value==43 && events[1].count==99);
+    pipes.close(pipeline);
+
+    // A paused stream retains its original cutoff across feeds.
+    completed=second_row_reads=0;
+    bc5_stream *stream;
+    bc5_progress progress;
+    assert(!streams.open(plan,&stages[1].limits,&stream));
+    const uint8_t frame[12]={8,0,0,0,41};
+    assert(!streams.feed(stream,frame,sizeof frame,1,NULL,0,&progress));
+    assert(progress.state==BC5_NEED_OUTPUT && progress.consumed==sizeof frame);
+    completed=second_row_reads=1;
+    assert(streams.feed(stream,NULL,0,1,&ref,1,&progress)==BC5_DEADLINE);
+    assert(!progress.produced && progress.state==BC5_STOPPED);
+    controlled=0;
+    streams.close(stream);
     api.drop_plan(plan);
+    puts("PASS shortest pipeline and paused stream deadlines");
     puts("PASS in-flight batch deadlines preserve completed prefix and untouched suffix");
 }
