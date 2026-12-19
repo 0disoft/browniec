@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "deployment_digest",
+    "generation",
+    "limits",
+    "capabilities",
+    "ranges"
+  ],
+  "properties": {
+    "schema": {
+      "const": "brownie.policy/5"
+    },
+    "deployment_digest": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "generation": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 18446744073709551615
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "fuel",
+        "deadline_ms",
+        "input_bytes"
+      ],
+      "properties": {
+        "fuel": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 16000000
+        },
+        "deadline_ms": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60000
+        },
+        "input_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1048576
+        }
+      }
+    },
+    "capabilities": {
+      "const": []
+    },
+    "ranges": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 8,
+      "propertyNames": {
+        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "min",
+          "max"
+        ],
+        "properties": {
+          "min": {
+            "type": [
+              "integer",
+              "boolean"
+            ],
+            "minimum": -9223372036854775808,
+            "maximum": 18446744073709551615
+          },
+          "max": {
+            "type": [
+              "integer",
+              "boolean"
+            ],
+            "minimum": -9223372036854775808,
+            "maximum": 18446744073709551615
+          }
+        }
+      }
+    }
+  }
+}

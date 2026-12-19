@@ -1,8 +1,8 @@
-# Brownie C 3.9.0 rule SDK
+# Brownie C 3.10.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
-rule grammar, five JSON schemas and examples. The compiler, structural
+rule grammar, six JSON schemas and examples. The compiler, structural
 verifier and interpreter run in Fairy C. Rule compilation never invokes
 a system compiler.
 
@@ -20,6 +20,55 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Call contexts and scalar ranges in 3.10
+
+The analyzer snapshots the arguments at each helper call. For example,
+a guard on n before walk(n) can bound the loop in walk. A guard after
+the call cannot. Each helper caches its last argument intervals during
+one analysis. After 256 specializations or 32768 specialized instructions,
+new contexts use the conservative, argument-independent helper summary.
+The result can remain unknown. Mutable variables and return values of
+calls do not receive inferred argument bounds.
+
+Run `./brownie analyze rule.brc --explain` for source lines, call paths,
+direct input dependencies, specialization and fallback counts. Each
+node retains a maximum local cost and one representative context.
+`cost_path` follows the largest bounded local nodes through helper calls.
+It is a diagnostic, not a prediction of one execution. Unknown range
+nodes and suggestions are separate from the total Fuel recommendation.
+
+To constrain a scalar entry parameter named n, save the following as
+`ranges.json`. Both endpoints are inclusive and must fit the declared
+type. Use JSON booleans for bool and use --input-bytes for bytes.
+
+```json
+{"n":{"min":1,"max":7}}
+```
+
+```sh
+./brownie analyze rule.brc --ranges ranges.json --explain
+./brownie prepare rule.brc --ranges ranges.json --require-proof
+```
+
+The second command creates a draft containing an optional policy/5
+document. Review its ranges and limits before issuing the policy.
+Deployment, project and run files remain v4. The source digest excludes
+policy. Use a new approval generation when changing the permitted domain.
+A policy/5 grant always requires a proven bound, even without the flag.
+All execution paths check each row before dispatch. Out-of-range rows
+return BC5_DENIED. Batches publish only their completed prefix.
+Old hosts reject policy/5. To roll back, restore the old SDK and its
+reviewed v4 grant. Never strip the ranges from a constrained grant.
+
+Query BC5_EXT_ANALYSIS version 3 with sizeof(bc5_analysis_v3).
+analyze_ranges accepts a nullable context buffer or descriptor.instructions
+entries. Pass NULL and zero ranges for unrestricted inputs. approve_ranges
+copies the endpoints into the plan. In Rust use Program::explain_ranges
+and Program::approve_ranges with ScalarRange. Input fields use zero-based
+indices and canonical 64-bit cells. Context::parameter returns an optional
+zero-based index. Context::call_path returns byte offsets from the entry.
+Analysis v1 and v2 and the base ABI remain available.
 
 ## Contract discovery in 3.9
 
@@ -235,7 +284,7 @@ The analyzer takes the maximum of alternative control-flow paths and
 summarizes nested loops and earlier callees. It bounds partial spans and
 record counts using their endpoints. A bounded while includes one extra
 condition check and may include the whole final body in its upper bound.
-Unbounded range stops stay unknown. Helper summaries are independent of
+Unbounded range stops stay unknown. Before 3.10 helper summaries were independent of
 call arguments. The analysis may overestimate work.
 
 For ledger.brc the one MiB ceiling previously yielded 8945731 Fuel.
@@ -254,7 +303,7 @@ A null early bound with no split means no separate prefix was needed.
 For each loop, reduction or helper call, nodes report a byte offset,
 one-based line, count and local upper cost. Counts are iterations,
 while checks, bytes or calls respectively. The loop's cost includes its
-nested work. Do not sum nodes. Source nodes include uncalled helpers.
+nested work. Do not sum nodes. Analysis v2 includes uncalled helpers. V3 reports visited contexts.
 UNPROVEN_RANGE and FUEL_LIMIT_EXCEEDED distinguish an unknown estimate
 from an estimate above the maximum grant. Neither yields a recommendation.
 

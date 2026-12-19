@@ -98,6 +98,25 @@ typedef struct {
     uint32_t (*explain)(const bc5_image *,size_t,bc5_explanation *,bc5_cost_node *,size_t);
     uint32_t (*approve_proven)(bc5_image *,const bc5_approval *,bc5_plan **);
 } bc5_analysis_v2;
+/* SDK 3.10 analysis v3. Ranges use zero-based descriptor field indices
+   and inclusive canonical cell endpoints (signed cells sign-extended).
+   context.field is one-based, zero for no direct input dependency.
+   calls contains byte offsets from the entry towards this node. */
+typedef struct { uint64_t field,minimum,maximum; } bc5_range;
+typedef struct {
+    bc5_cost_node node;
+    uint64_t field,depth,calls[BC5_FUNCTION_MAX];
+} bc5_context;
+typedef struct {
+    bc5_explanation summary;
+    uint64_t specializations,fallbacks;
+} bc5_report;
+typedef struct {
+    bc5_analysis_v2 base;
+    uint32_t (*analyze_ranges)(const bc5_image *,size_t,const bc5_range *,size_t,
+                               bc5_report *,bc5_context *,size_t);
+    uint32_t (*approve_ranges)(bc5_image *,const bc5_approval *,const bc5_range *,size_t,bc5_plan **);
+} bc5_analysis_v3;
 /* SDK 3.7 execution v2. Use disjoint input and output buffers.
    Each row gets fresh limits. Returns, failures and traps all complete
    a row. A host error stops before publishing that row. Only the first

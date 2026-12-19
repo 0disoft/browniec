@@ -11,6 +11,7 @@ def package(sdk):
     shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
     shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
+    shutil.copytree(ROOT / "schemas/v5", sdk / "schemas/v5")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(ROOT / name, sdk / name)
     shutil.copytree(

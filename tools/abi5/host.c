@@ -24,7 +24,18 @@ struct bc5_image {
     fy_usize_slice sites;
     const uint8_t *source;
 };
-struct bc5_plan { bc5_image *image; bc5_approval grant; uint64_t minimum_fuel; };
+struct bc5_plan {
+    bc5_image *image;
+    bc5_approval grant;
+    uint64_t minimum_fuel;
+    size_t count;
+    bc5_range ranges[BC5_PARAM_MAX];
+};
+static int canonical_cell(uint8_t type,uint64_t value);
+static uint64_t ordered(uint8_t type,uint64_t v){
+    return type==BC5_I8 || type==BC5_I16 || type==BC5_I32 || type==BC5_I64 ?
+           v^(UINT64_C(1)<<63) : v;
+}
 
 static _Thread_local const bc5_plan *active;
 uint32_t bc5_stopped(void){
@@ -122,6 +133,7 @@ static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     p->image=image;
     p->grant=*a;
     p->minimum_fuel=0;
+    p->count=0;
     *out=p;
     return BC5_OK;
 }
@@ -150,6 +162,17 @@ static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
     bc5_image *im=plan->image;
     const uint64_t generation=plan->grant.generation;
     if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    if(plan->count){
+        if(n!=BC5_CELL_BYTES*im->desc.count)return BC5_DENIED;
+        for(size_t j=0;j<plan->count;j++){
+            const bc5_range r=plan->ranges[j];
+            const uint8_t t=im->desc.fields[r.field].type;
+            uint64_t v;
+            memcpy(&v,input+BC5_CELL_BYTES*r.field,sizeof v);
+            if(!canonical_cell(t,v) || ordered(t,v)<ordered(t,r.minimum) ||
+               ordered(t,v)>ordered(t,r.maximum))return BC5_DENIED;
+        }
+    }
     uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
     if(now>=deadline || now>=UINT64_MAX-duration)return BC5_DEADLINE;
     const uint64_t until=now+duration<deadline?now+duration:deadline;
@@ -216,35 +239,84 @@ static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,siz
     return bc5_execute_mode(0,p,l,input,n,out);
 }
 static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
-                              bc5_cost_node *nodes,size_t capacity){
+                              bc5_cost_node *nodes,size_t capacity,const bc5_range *ranges,size_t count,
+                              bc5_report *report,bc5_context *contexts){
     if(!im || !out || n>BC5_INPUT_MAX)return BC5_ARGUMENT;
     const bc5_descriptor *d=&im->desc;
     if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=BC5_CELL_BYTES*d->count)return BC5_ARGUMENT;
-    if(nodes && capacity<d->instructions)return BC5_LIMIT;
-    size_t words=nodes?4*d->instructions:0;
-    uintptr_t *scratch=nodes?calloc(words,sizeof *scratch):NULL;
-    if(nodes && !scratch)return BC5_LIMIT;
-    __auto_type v=V5(im->code,im->constants,im->sites,im->functions,n,(fy_mut_usize_slice){scratch,words});
+    if(count>d->count || (count && !ranges))return BC5_ARGUMENT;
+    uintptr_t bounds[3*BC5_PARAM_MAX]={0};
+    for(size_t i=0;i<count;i++){
+        const bc5_range r=ranges[i];
+        if(r.field>=d->count || bounds[3*r.field])return BC5_ARGUMENT;
+        const uint8_t t=d->fields[r.field].type;
+        if(!canonical_cell(t,r.minimum) || !canonical_cell(t,r.maximum) ||
+           ordered(t,r.minimum)>ordered(t,r.maximum))return BC5_ARGUMENT;
+        bounds[3*r.field]=1;
+        // The interval domain only represents the nonnegative half of signed inputs.
+        const int sign=ordered(t,0)!=0;
+        bounds[3*r.field+1]=sign && r.minimum>INT64_MAX?0:r.minimum;
+        bounds[3*r.field+2]=sign && r.maximum>INT64_MAX?0:r.maximum;
+    }
+    if((nodes || contexts) && capacity<d->instructions)return BC5_LIMIT;
+    const size_t words=(contexts?134:nodes?4:0)*d->instructions;
+    uintptr_t *scratch=words?calloc(words,sizeof *scratch):NULL;
+    if(words && !scratch)return BC5_LIMIT;
+    __auto_type v=V5(im->code,im->constants,im->sites,im->functions,n,
+                     (fy_mut_usize_slice){scratch,words},(fy_usize_slice){bounds,count?3*d->count:0});
     *out=(bc5_explanation){{v.data[0],v.data[1],v.data[2],v.data[3],v.data[4],v.data[5],v.data[6],v.data[7],bc5_width()},
                            v.data[8],v.data[9],v.data[10],v.data[11],0};
-    for(size_t i=0;i<words;i+=4){
-        if(scratch[i])nodes[out->node_count++]=(bc5_cost_node){
-            scratch[i],scratch[i+1],scratch[i+2],scratch[i+3]};
+    for(size_t pc=0;words && pc<d->instructions;pc++){
+        size_t i=4*pc;
+        if(!scratch[i])continue;
+        bc5_cost_node node={scratch[i],scratch[i+1],scratch[i+2],scratch[i+3]};
+        if(nodes)nodes[out->node_count]=node;
+        if(contexts){
+            const uintptr_t *extra=scratch+4*d->instructions+130*pc;
+            bc5_context *c=contexts+out->node_count;
+            *c=(bc5_context){.node=node,.field=extra[0],.depth=extra[1]};
+            memcpy(c->calls,extra+2,c->depth*sizeof(uint64_t));
+        }
+        out->node_count++;
     }
+    if(report)*report=(bc5_report){*out,v.data[12],v.data[13]};
     free(scratch);
     return BC5_OK;
 }
 uint32_t bc5_analyze(const bc5_image *im,size_t n,bc5_proof *out){
     if(!out)return BC5_ARGUMENT;
     bc5_explanation report;
-    uint32_t status=analyze_image(im,n,&report,NULL,0);
+    uint32_t status=analyze_image(im,n,&report,NULL,0,NULL,0,NULL,NULL);
     if(!status)*out=report.proof;
     return status;
 }
 static uint32_t explain(const bc5_image *im,size_t n,bc5_explanation *out,
                         bc5_cost_node *nodes,size_t capacity){
     if(!nodes)return BC5_ARGUMENT;
-    return analyze_image(im,n,out,nodes,capacity);
+    return analyze_image(im,n,out,nodes,capacity,NULL,0,NULL,NULL);
+}
+static uint32_t analyze_ranges(const bc5_image *im,size_t n,const bc5_range *ranges,size_t count,
+                               bc5_report *report,bc5_context *contexts,size_t capacity){
+    if(!report)return BC5_ARGUMENT;
+    bc5_explanation summary;
+    return analyze_image(im,n,&summary,NULL,capacity,ranges,count,report,contexts);
+}
+static uint32_t approve_ranges(bc5_image *im,const bc5_approval *a,const bc5_range *ranges,
+                               size_t count,bc5_plan **out){
+    if(!im || !a || !out || count>BC5_PARAM_MAX || (count && !ranges))return BC5_ARGUMENT;
+    bc5_range snapshot[BC5_PARAM_MAX];
+    if(count)memcpy(snapshot,ranges,count*sizeof(*ranges));
+    bc5_report report;
+    uint32_t status=analyze_ranges(im,a->limits.input_bytes,snapshot,count,&report,NULL,0);
+    if(status)return status;
+    if(report.summary.proof.fuel_upper>a->limits.fuel)return BC5_DENIED;
+    status=approve(im,a,out);
+    if(!status){
+        (*out)->minimum_fuel=report.summary.proof.fuel_upper;
+        (*out)->count=count;
+        if(count)memcpy((*out)->ranges,snapshot,count*sizeof(*ranges));
+    }
+    return status;
 }
 static uint32_t approve_proven(bc5_image *im,const bc5_approval *a,bc5_plan **out){
     if(!im || !a || !out)return BC5_ARGUMENT;
@@ -320,6 +392,14 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     if(!out)return BC5_ARGUMENT;
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
                             BC5_FEATURE(BC5_EXT_INPUT);
+    if(id==BC5_EXT_ANALYSIS && version==3){
+        if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
+        const bc5_analysis_v3 ext={
+            {{3,sizeof ext,features},bc5_analyze,explain,approve_proven},analyze_ranges,approve_ranges
+        };
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
     if(id==BC5_EXT_ANALYSIS && version==2){
         if(capacity<sizeof(bc5_analysis_v2))return BC5_LIMIT;
         const bc5_analysis_v2 ext={{2,sizeof ext,features},bc5_analyze,explain,approve_proven};

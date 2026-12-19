@@ -53,11 +53,72 @@ static void compare(const char *src, int unknown){
     api.drop_image(image);
 }
 
+static void ranges(void){
+    const char *src="fn walk(x: index): index { for i in 0..x {}\nreturn x }\n"
+                    "fn relay(x: index): index { return walk(x) }\n"
+                    "rule f(n: index): index { return relay(n) + relay(3) }";
+    bc5_analysis_v3 v3;
+    assert(bc5_query_extension(BC5_EXT_ANALYSIS,3,sizeof v3-1,&v3)==BC5_LIMIT);
+    assert(!bc5_query_extension(BC5_EXT_ANALYSIS,3,sizeof v3,&v3));
+    bc5_descriptor d;
+    bc5_image *im;
+    bc5_result e;
+    assert(!api.compile((const uint8_t *)src,strlen(src),&im,&d,&e));
+    bc5_range r={0,2,8};
+    bc5_context nodes[64];
+    bc5_report report;
+    assert(v3.analyze_ranges(im,8,&r,1,&report,nodes,d.instructions-1)==BC5_LIMIT);
+    assert(!v3.analyze_ranges(im,8,NULL,0,&report,nodes,64));
+    assert(report.summary.proof.fuel_upper==BC5_UNKNOWN_BOUND);
+    assert(nodes[0].field==1 && nodes[0].depth==2);
+    assert(nodes[0].calls[0]==(size_t)(strstr(src,"relay(n)")-src));
+    assert(nodes[0].calls[1]==(size_t)(strstr(src,"walk(x)")-src));
+    assert(!v3.analyze_ranges(im,8,&r,1,&report,nodes,64));
+    assert(nodes[0].node.count==8 && report.specializations==4 && !report.fallbacks);
+    bc5_approval grant={.generation=3,.limits={report.summary.proof.fuel_upper,1000,8}};
+    memcpy(grant.digest,d.digest,64);
+    bc5_plan *plan;
+    grant.limits.fuel--;
+    assert(v3.approve_ranges(im,&grant,&r,1,&plan)==BC5_DENIED);
+    grant.limits.fuel++;
+    assert(!v3.approve_ranges(im,&grant,&r,1,&plan));
+    r.maximum=1;
+    assert(v3.analyze_ranges(im,8,&r,1,&report,NULL,0)==BC5_ARGUMENT);
+    for(uint64_t n=0;n<=10;n++){
+        uint32_t status=api.execute(plan,&grant.limits,(const uint8_t *)&n,8,&e);
+        if(n<2 || n>8)assert(status==BC5_DENIED);
+        else assert(!status && !e.error && e.value==n+3 && e.fuel_used<=grant.limits.fuel);
+    }
+    bc5_execution_v2 batch;
+    assert(!bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof batch,&batch));
+    const uint64_t values[]={8,9,2};
+    bc5_row inputs[3];
+    for(size_t i=0;i<3;i++)inputs[i]=(bc5_row){(const uint8_t *)&values[i],8};
+    bc5_result outputs[3]={{0},{.value=99},{.value=98}};
+    size_t done=0;
+    assert(batch.execute_batch(0,plan,&grant.limits,inputs,3,outputs,3,&done)==BC5_DENIED);
+    assert(done==1 && outputs[0].value==11 && outputs[1].value==99 && outputs[2].value==98);
+    api.drop_plan(plan);
+    api.drop_image(im);
+}
+
 int main(void){
     assert(!bc_get_api_v5(5,sizeof api,&api));
     assert(!bc5_query_extension(BC5_EXT_ANALYSIS,2,sizeof ext,&ext));
     assert(ext.header.version==2 && ext.header.size==sizeof ext);
+    ranges();
+    const char *walk="fn walk(x: index): index { for i in 0..x {}\nreturn x }\n";
     char src[512];
+    const char *bodies[]={
+        "return walk(7)", "return walk(min(n, 9))",
+        "if n > 12 { fail Limit }\nreturn walk(n)",
+        "return walk(3) + walk(8) + walk(3)",
+        "return walk(n)","x := walk(n)\nif n > 2 { fail Late }\nreturn x",
+    };
+    for(size_t i=0;i<sizeof bodies/sizeof bodies[0];i++){
+        snprintf(src,sizeof src,"%srule f(n: index): index { %s }",walk,bodies[i]);
+        compare(src,i>=4);
+    }
     for(unsigned k=0;k<=64;k+=4){
         for(unsigned variant=0;variant<4;variant++){
             const char *guards[]={"n > %u","n >= %u","cap < n","cap <= n"};

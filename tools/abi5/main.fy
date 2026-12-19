@@ -40,7 +40,7 @@ fn i32 main(){
     var usize[1] trace=[0;1];
     let ref mut usize[] view_trace=ref mut trace[..0];
     unsafe{bc5_marker(5)};
-    discard proof::analyze(code,constants,sites,functions,1,view_trace);
+    discard proof::analyze(code,constants,sites,functions,1,view_trace,sites);
     var usize[32] header=[0;32];
     var u8[64] digest=[0;64];
     let ref mut usize[] h=ref mut header[..];

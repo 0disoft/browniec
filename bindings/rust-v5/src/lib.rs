@@ -219,6 +219,103 @@ struct AnalysisV2 {
     explain: unsafe extern "C" fn(Raw, usize, *mut Explanation, *mut CostNode, usize) -> u32,
     approve_proven: unsafe extern "C" fn(Raw, *const Approval, *mut Raw) -> u32,
 }
+/// Inclusive canonical cells for a zero-based descriptor field.
+/// Sign-extend signed endpoints before casting to u64.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct ScalarRange {
+    pub field: u64,
+    pub minimum: u64,
+    pub maximum: u64,
+}
+#[repr(C)]
+#[derive(Clone, Debug)]
+pub struct Context {
+    pub node: CostNode,
+    field: u64,
+    depth: u64,
+    calls: [u64; 128],
+}
+impl Context {
+    pub fn parameter(&self) -> Option<usize> {
+        self.field.checked_sub(1).map(|i| i as usize)
+    }
+    pub fn call_path(&self) -> &[u64] {
+        &self.calls[..self.depth as usize]
+    }
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct Report {
+    pub summary: Explanation,
+    pub specializations: u64,
+    pub fallbacks: u64,
+}
+#[repr(C)]
+struct AnalysisV3 {
+    base: AnalysisV2,
+    analyze_ranges: unsafe extern "C" fn(
+        Raw,
+        usize,
+        *const ScalarRange,
+        usize,
+        *mut Report,
+        *mut Context,
+        usize,
+    ) -> u32,
+    approve_ranges:
+        unsafe extern "C" fn(Raw, *const Approval, *const ScalarRange, usize, *mut Raw) -> u32,
+}
+fn analysis_v3() -> Result<AnalysisV3, Error> {
+    unsafe { extension(1, 3, |t: &AnalysisV3| &t.base.base) }
+}
+impl Program {
+    pub fn explain_ranges(
+        &self,
+        input_bytes: usize,
+        ranges: &[ScalarRange],
+    ) -> Result<(Report, Vec<Context>), Error> {
+        let table = analysis_v3()?;
+        let mut report = MaybeUninit::uninit();
+        let mut nodes = vec![
+            Context {
+                node: CostNode::default(),
+                field: 0,
+                depth: 0,
+                calls: [0; 128]
+            };
+            self.1.instructions as usize
+        ];
+        let info = unsafe {
+            check((table.analyze_ranges)(
+                self.0,
+                input_bytes,
+                ranges.as_ptr(),
+                ranges.len(),
+                report.as_mut_ptr(),
+                nodes.as_mut_ptr(),
+                nodes.len(),
+            ))?;
+            report.assume_init()
+        };
+        nodes.truncate(info.summary.node_count as usize);
+        Ok((info, nodes))
+    }
+    pub fn approve_ranges(&self, a: &Approval, ranges: &[ScalarRange]) -> Result<Plan, Error> {
+        let table = analysis_v3()?;
+        let mut h = ptr::null_mut();
+        unsafe {
+            check((table.approve_ranges)(
+                self.0,
+                a,
+                ranges.as_ptr(),
+                ranges.len(),
+                &mut h,
+            ))?;
+        }
+        Ok(Plan(h, a.digest, a.limits))
+    }
+}
 fn analysis_v2() -> Result<AnalysisV2, Error> {
     unsafe { extension(1, 2, |t: &AnalysisV2| &t.base) }
 }
@@ -673,6 +770,36 @@ mod typed_tests {
 #[cfg(test)]
 mod proof_tests {
     use super::*;
+    #[test]
+    fn call_path_and_approved_ranges() -> Result<(), Error> {
+        let p=Program::compile(b"fn walk(x: index): index { for i in 0..x {}\nreturn x }\nrule f(n: index): index { return walk(n) }")?;
+        let ranges = [ScalarRange {
+            field: 0,
+            minimum: 1,
+            maximum: 8,
+        }];
+        let (info, nodes) = p.explain_ranges(8, &ranges)?;
+        assert_eq!(nodes[0].parameter(), Some(0));
+        assert_eq!(nodes[0].call_path().len(), 1);
+        assert_eq!(nodes[0].node.count, 8);
+        assert_eq!(p.analyze(8)?.bound(), Bound::Unknown);
+        let a = Approval {
+            digest: p.descriptor().digest,
+            generation: 1,
+            limits: Limits {
+                fuel: info.summary.proof.fuel_upper,
+                deadline_ms: 1000,
+                input_bytes: 8,
+            },
+        };
+        let plan = p.approve_ranges(&a, &ranges)?;
+        assert_eq!(plan.evaluate(&p.input().index("n", 8)?)?.bits, 8);
+        assert!(matches!(
+            plan.evaluate(&p.input().index("n", 9)?),
+            Err(Error::Host(4))
+        ));
+        Ok(())
+    }
     #[test]
     fn guards_and_strict_plan() -> Result<(), Error> {
         let p=Program::compile(b"rule f(n: index): i32 { if n > 7 { fail Limit }\nvar x := 0\nfor j in 0..n { x += 1 }\nreturn x }")?;

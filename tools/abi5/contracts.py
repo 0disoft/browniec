@@ -217,6 +217,7 @@ def generate(write=False):
     update_json(schemas / "deployment.schema.json", deployment)
     for name in ("policy", "run"):
         update_json(schemas / f"{name}.schema.json", limits)
+    update_json(ROOT / "schemas/v5/policy.schema.json", limits)
     update_json(SPEC / "types.json", scalars)
     doc = [
         "# Internal instructions",

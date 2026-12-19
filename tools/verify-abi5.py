@@ -594,6 +594,54 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     )
     dynamic = call("analyze", "dynamic.brc", "--explain")["explanation"]
     assert dynamic["reason"] == "UNPROVEN_RANGE" and dynamic["recommended_fuel"] is None
+    # Call sites use the argument facts available before each call.
+    (work / "walk.brc").write_text(
+        "fn inner(x: index): index { for i in 0..x {}\nreturn x }\n"
+        "fn relay(x: index): index { return inner(x) }\n"
+        "rule walk(n: index): index { return relay(n) + relay(3) }"
+    )
+    dynamic_call = call("analyze", "walk.brc", "--explain")
+    assert dynamic_call["status"] == "unknown"
+    cause = dynamic_call["explanation"]["unbounded_ranges"][0]
+    assert cause["parameter"] == "n" and cause["line"] == 1
+    assert [x["line"] for x in cause["call_path"]] == [4, 3]
+    for invalid in ({}, {"z": {"min": 0, "max": 1}}, {"n": {"min": 2, "max": 1}},
+                    {"n": {"min": False, "max": 4}}, {"n": {"min": -1, "max": 4}}):
+        save("ranges.json", invalid)
+        call("analyze", "walk.brc", "--ranges", "ranges.json", reject=True)
+    save("ranges.json", {"n": {"min": 1, "max": 7}})
+    bounded = call("analyze", "walk.brc", "--ranges", "ranges.json", "--explain")
+    assert bounded["status"] == "bounded" and bounded["fuel_upper"] == 115
+    assert bounded["explanation"]["specializations"] == 4
+    assert len(bounded["explanation"]["cost_path"]) == 3
+    call("prepare", "walk.brc", "--ranges", "ranges.json", "--fuel", "114", reject=True)
+    call("prepare", "walk.brc", "--ranges", "ranges.json")
+    folder = work / "walk.prepared"
+    policy = json.loads((folder / "policy.draft.json").read_text())["policy"]
+    jsonschema.validate(policy, json.loads((sdk / "schemas/v5/policy.schema.json").read_bytes()))
+    save("walk.policy.json", policy)
+    files = {key: folder / f"{key}.json" for key in ("run", "deployment", "project")}
+    files["policy"] = work / "walk.policy.json"
+    for n in (1, 7):
+        event = run(files, {"n": n})
+        assert event["value"] == n + 3 and event["fuel_used"] <= 115
+    for n in (0, 8):
+        run(files, {"n": n}, reject=True)
+    policy["ranges"]["n"]["max"] = 9
+    save("walk.policy.json", policy)
+    run(files, {"n": 1}, reject=True)
+    (work / "fanout.brc").write_text(
+        "fn walk(x: index): index { for i in 0..x {}\nreturn x }\n"
+        "rule many(): index {\n"
+        + "".join(f"x{i} := walk({i})\n" for i in range(260))
+        + "return 1 }"
+    )
+    saturated = call("analyze", "fanout.brc", "--explain")
+    assert saturated["status"] == "unknown"
+    assert saturated["explanation"]["specializations"] == 256
+    assert saturated["explanation"]["fallbacks"] == 4
+    print("PASS helper contexts, call paths, range approval and conservative fallback")
+
     strict = prepare("ledger", full["fuel_upper"])
     (work / "row").write_bytes(maximum)
     args = [

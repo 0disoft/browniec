@@ -362,10 +362,17 @@ def compile_rule(api, stack, path):
     return im, d, dep
 
 
-def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
+def authorize(
+    api, stack, im, d, dep, deployment, policy, run, strict_lib=None, *, lib=None
+):
     require(load(deployment) == dep, "stale deployment")
     a, r = load(policy), load(run)
     for name, obj in [("policy", a), ("run", r)]:
+        constrained = (
+            name == "policy"
+            and isinstance(obj, dict)
+            and obj.get("schema") == "brownie.policy/5"
+        )
         fields(
             obj,
             "schema",
@@ -373,9 +380,10 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
             "generation",
             "limits",
             *(["capabilities"] if name == "policy" else []),
+            *(["ranges"] if constrained else []),
         )
         require(
-            obj["schema"] == f"brownie.{name}/4"
+            obj["schema"] == f"brownie.{name}/{5 if constrained else 4}"
             and obj["deployment_digest"] == identity(dep),
             "deployment identity mismatch",
         )
@@ -409,12 +417,20 @@ def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
     )
     plan = V()
     approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
-    approve = (
-        api.approve
-        if strict_lib is None
-        else AnalysisV2.query(strict_lib).approve_proven
-    )
-    require(approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
+    if "ranges" in a:
+        ranges = scalar_ranges(a["ranges"], dep)
+        table = AnalysisV3.query(lib)
+        status = table.approve_ranges(
+            im, c.byref(approval), ranges, len(ranges), c.byref(plan)
+        )
+    else:
+        approve = (
+            api.approve
+            if strict_lib is None
+            else AnalysisV2.query(strict_lib).approve_proven
+        )
+        status = approve(im, c.byref(approval), c.byref(plan))
+    require(status == 0, "approval denied")
     stack.callback(api.drop_plan, plan)
     return plan, Limits(**r["limits"])
 
@@ -682,15 +698,65 @@ class AnalysisV2(Analysis):
     ]
 
 
-def explain(lib, im, d, report, path, dep):
-    table = AnalysisV2.query(lib)
-    details = Explanation()
-    nodes = (CostNode * d.instructions)()
+class ScalarRange(c.Structure):
+    _fields_ = [(name, H) for name in ("field", "minimum", "maximum")]
+
+
+class Context(c.Structure):
+    _fields_ = [("node", CostNode), ("field", H), ("depth", H), ("calls", H * 128)]
+
+
+class Report(c.Structure):
+    _fields_ = [("summary", Explanation), ("specializations", H), ("fallbacks", H)]
+
+
+class AnalysisV3(AnalysisV2):
+    revision = 3
+    _fields_ = [
+        ("analyze_ranges", F(U, V, H, P(ScalarRange), H, P(Report), P(Context), H)),
+        ("approve_ranges", F(U, V, P(Approval), P(ScalarRange), H, P(V))),
+    ]
+
+
+def scalar_ranges(obj, dep):
     require(
-        table.explain(im, report["input_bytes"], c.byref(details), nodes, len(nodes))
+        isinstance(obj, dict) and 0 < len(obj) <= len(dep["inputs"]),
+        "expected scalar ranges",
+    )
+    indices = {f["name"]: i for i, f in enumerate(dep["inputs"])}
+    ranges = (ScalarRange * len(obj))()
+    for j, (key, pair) in enumerate(obj.items()):
+        require(key in indices, "unknown range field")
+        i = indices[key]
+        kind = dep["inputs"][i]["type"]
+        require(kind != "bytes", "bytes needs --input-bytes")
+        fields(pair, "min", "max")
+        lo, hi = pair["min"], pair["max"]
+        left = int.from_bytes(pack(lo, kind), "little")
+        right = int.from_bytes(pack(hi, kind), "little")
+        require(lo <= hi, "reversed range")
+        ranges[j] = ScalarRange(i, left, right)
+    return ranges
+
+
+def explain(lib, im, d, report, path, dep, ranges=None):
+    table = AnalysisV3.query(lib)
+    result = Report()
+    nodes = (Context * d.instructions)()
+    require(
+        table.analyze_ranges(
+            im,
+            report["input_bytes"],
+            ranges,
+            len(ranges) if ranges is not None else 0,
+            c.byref(result),
+            nodes,
+            len(nodes),
+        )
         == 0,
         "analysis failed",
     )
+    details = result.summary
     src = read(path.parent / dep["project"]["source"])
     require(
         program_digest(src) == dep["program_digest"], "source changed during analysis"
@@ -702,10 +768,18 @@ def explain(lib, im, d, report, path, dep):
         return None if value in reasons else value
 
     entries = []
-    for node in nodes[: details.node_count]:
+    for context in nodes[: details.node_count]:
+        node = context.node
+        field = dep["inputs"][context.field - 1]["name"] if context.field else None
+        calls = [
+            {"offset": off, "line": src.count(b"\n", 0, off) + 1}
+            for off in context.calls[: context.depth]
+        ]
         entries.append(
             {
                 "kind": kinds[node.kind],
+                "parameter": field,
+                "call_path": calls,
                 "offset": node.offset,
                 "line": src.count(b"\n", 0, node.offset) + 1,
                 "count": bound(node.count) if node.kind <= 4 else node.count,
@@ -713,7 +787,42 @@ def explain(lib, im, d, report, path, dep):
                 "reason": reasons.get(node.cost),
             }
         )
+    roots = [
+        e
+        for e in entries
+        if e["kind"] == "range"
+        and e["reason"] == "UNPROVEN_RANGE"
+        and e["count"] is None
+    ]
+    if details.proof.fuel_upper == UNKNOWN_BOUND:
+        advice = "Use a guard before the call or approve a finite scalar range."
+        if result.fallbacks:
+            advice = "Specialization limit reached. Bound loops inside the helper."
+        elif not roots or not roots[0]["parameter"]:
+            advice = "Bound the loop end locally with min or a literal limit."
+    elif details.proof.fuel_upper == OVER_BUDGET:
+        advice = "Reduce the loop or input ceiling to fit the Fuel limit."
+    else:
+        advice = None
+    # A representative expensive call chain. Each PC retains the most
+    # expensive observed context, so never sum overlapping local costs.
+    path = []
+    while True:
+        candidates = [e for e in entries if e["call_path"] == path and e["local_upper"]]
+        hot = max(candidates, key=lambda e: e["local_upper"], default=None)
+        if hot is None:
+            break
+        path.append({"line": hot["line"], "offset": hot["offset"]})
+        if hot["kind"] != "call":
+            break
+    largest = max(entries, key=lambda e: e["local_upper"] or 0, default=None)
     return {
+        "specializations": result.specializations,
+        "fallbacks": result.fallbacks,
+        "unbounded_ranges": roots,
+        "suggestion": advice,
+        "largest_node": largest if largest and largest["local_upper"] else None,
+        "cost_path": path,
         "admission_upper": details.admission,
         "continuation_bytes": details.continuation_bytes,
         "continuation_upper": bound(details.continuation_upper),
@@ -724,7 +833,7 @@ def explain(lib, im, d, report, path, dep):
     }
 
 
-def analyze(lib, im, d, n):
+def analyze(lib, im, d, n, ranges=None):
     if n is None:
         n = (
             CAPS["input_bytes"]
@@ -732,9 +841,22 @@ def analyze(lib, im, d, n):
             else CELL_BYTES * d.count
         )
     require(0 <= n <= CAPS["input_bytes"], "invalid input size")
-    table = Analysis.query(lib)
-    proof = Proof()
-    require(table.analyze(im, n, c.byref(proof)) == 0, "input size mismatch")
+    if ranges is None:
+        proof = Proof()
+        require(
+            Analysis.query(lib).analyze(im, n, c.byref(proof)) == 0,
+            "input size mismatch",
+        )
+    else:
+        result = Report()
+        require(
+            AnalysisV3.query(lib).analyze_ranges(
+                im, n, ranges, len(ranges), c.byref(result), None, 0
+            )
+            == 0,
+            "invalid range or input size",
+        )
+        proof = result.summary.proof
     report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
     status = {OVER_BUDGET: "over_budget", UNKNOWN_BOUND: "unknown"}
     report["status"] = status.get(proof.fuel_upper, "bounded")
@@ -794,11 +916,13 @@ def init_project(api, folder, template):
 
 
 def prepare(lib, im, d, dep, args):
-    report = analyze(lib, im, d, args.input_bytes)
+    constraints = load(args.ranges) if args.ranges else None
+    ranges = scalar_ranges(constraints, dep) if args.ranges else None
+    report = analyze(lib, im, d, args.input_bytes, ranges)
     n = report["input_bytes"]
     require(n > 0 or not d.count, "expected positive input limit")
     fuel = args.fuel if args.fuel is not None else report["fuel_upper"]
-    if args.require_proof:
+    if args.require_proof or args.ranges:
         require(
             report["fuel_upper"] is not None and fuel >= report["fuel_upper"],
             "proof does not fit fuel budget",
@@ -816,6 +940,8 @@ def prepare(lib, im, d, dep, args):
         "limits": {"fuel": fuel, "deadline_ms": args.deadline_ms, "input_bytes": n},
     }
     policy = dict(run, schema="brownie.policy/4", capabilities=[])
+    if args.ranges:
+        policy.update(schema="brownie.policy/5", ranges=constraints)
     project = dep["project"]
     name = project["source"]
     src = read(args.project.parent / name)
@@ -888,6 +1014,7 @@ def invoke(lib, api, stack, args):
                 files["policy"],
                 files["run"],
                 lib if args.require_proof else None,
+                lib=lib,
             )
             jobs.append((plan, limits, dep))
         require(
@@ -925,9 +1052,12 @@ def invoke(lib, api, stack, args):
     if args.command == "prepare":
         return prepare(lib, im, d, dep, args)
     if args.command == "analyze":
-        report = dict(analyze(lib, im, d, args.input_bytes), rule=dep["rule"])
+        ranges = scalar_ranges(load(args.ranges), dep) if args.ranges else None
+        report = dict(analyze(lib, im, d, args.input_bytes, ranges), rule=dep["rule"])
         if args.explain:
-            report["explanation"] = explain(lib, im, d, report, args.project, dep)
+            report["explanation"] = explain(
+                lib, im, d, report, args.project, dep, ranges
+            )
         return report
     if args.command == "inspect":
         return dep
@@ -950,6 +1080,7 @@ def invoke(lib, api, stack, args):
         args.policy,
         args.run,
         lib if args.require_proof else None,
+        lib=lib,
     )
     if args.command == "stream":
         return stream(lib, api, plan, limits, dep, args.input, args.batch_size)
@@ -1001,6 +1132,7 @@ def main():
             cmd.add_argument("--deadline-ms", type=int, default=1000)
         if name in ("prepare", "analyze"):
             cmd.add_argument("--input-bytes", type=int)
+            cmd.add_argument("--ranges", type=Path, help="inclusive scalar ranges JSON")
         if name in ("run", "stream"):
             for key in ("deployment", "policy", "run"):
                 cmd.add_argument("--" + key, required=True, type=Path)
