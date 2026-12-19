@@ -335,6 +335,13 @@ def exercise(sdk, work):
             )["value"]
             == want
         )
+    # The lookahead scans 1023 or 1025 tokens, including both parentheses.
+    for terms in (506, 507):
+        span = "x[0.." + "0+" * terms + "x.len]"
+        for op, expected in [("min", 2), ("max", 9)]:
+            src = f"rule f(x: bytes): u8 {{ return {op}({span}) }}"
+            assert custom(src, bytes([5, 2, 9]))["value"] == expected
+            assert analyze("test", 3)["reductions"] == 1
     assert custom("rule f(x: bytes): u8 { return min(x) }", b"")["error"] == 14
     assert (
         custom("rule f(x: bytes): i32 { return sum(i32,x[1..0]) }", b"x")["error"] == 14

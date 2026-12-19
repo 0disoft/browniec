@@ -197,9 +197,10 @@ fn u8 reduction(ref u8[] src,ref syntax::Parser s,ref ir::Workspace p){
     if(!follows(src,s,40)){return 0;}
     if(op==61 || op==62){
         var lex::State t=s.token;
-        t.tokens=0;
         var usize level=0;
         while(true){
+            // Match syntax::take for each token of the lookahead.
+            t.tokens=0;
             discard switch(lex::next_raw(src,ref mut t)){case .err(_):{return 0;}case .ok(v):{v}};
             if(t.kind==0 || (t.kind==44 && level==1)){return 0;}
             if(t.kind==40 || t.kind==91){level+=1;}
