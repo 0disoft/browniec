@@ -29,6 +29,11 @@ pub fn Result<i64,errors::Error> calc(u8 op,i64 a,i64 b,u8 t,usize at){
         return cells::pack(raw,at);
     }
     if(op>=2 && op<=7){
+        // The shared signed helper checks i32/i64 minima. Narrow remainder
+        // loses the overflowing quotient before the result range check.
+        if(op==6 && b == -1 && ((t==3 && a == -128) || (t==4 && a == -32768))){
+            return .err(errors::make(6,at));
+        }
         let i64 n=if(scalar::unsigned_type(t)){math::unsigned(op,a,b,t,at)?}else{math::signed(op,a,b,t,at)?};
         if(!scalar::fits(n,t)){return .err(errors::make(6,at));}
         return .ok(n);
