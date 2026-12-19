@@ -537,6 +537,7 @@ def exercise(sdk, work):
         ("i64", -9223372036854775808),
         ("bool", False),
         ("u64", 2**64 - 1),
+        ("index", 2**64 - 1),
     ]:
         (work / "pass.brc").write_text(
             f"rule identity(x: {kind}): {kind} {{ return x }}"
@@ -545,6 +546,25 @@ def exercise(sdk, work):
         save("passchain.json", {"schema": "brownie.pipeline/2", "stages": [stage] * 8})
         save("scalar", {"x": value})
         assert call("pipeline", "passchain.json", "--input", "scalar")["value"] == value
+    (work / "idx.brc").write_text("rule identity(x: index): index { return x }")
+    idx = prepare("idx")
+    boundaries = [0, 2**63 - 1, 2**63, 2**64 - 1]
+    for value in boundaries:
+        assert run(idx, {"x": value})["value"] == value
+    for value in (-1, 2**64):
+        run(idx, {"x": value}, reject=True)
+    frames.write_bytes(b"".join(framed(x.to_bytes(8, "little")) for x in boundaries))
+    for size in (1, 3):
+        result = subprocess.run(
+            [
+                sdk / "bin/brownie", "stream", idx["project"],
+                "--deployment", idx["deployment"], "--policy", idx["policy"],
+                "--run", idx["run"], "--input", frames, "--batch-size", str(size),
+            ],
+            cwd=work, capture_output=True, text=True, timeout=10, check=True,
+        )
+        assert [json.loads(line)["value"] for line in result.stdout.splitlines()] == boundaries
+    print("PASS unsigned index limits, scalar and batch streams, pipeline")
     stages.reverse()
     save("chain.json", manifest)
     call("pipeline", "chain.json", "--input", "packet", reject=True)

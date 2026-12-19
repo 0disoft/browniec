@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 U, H, V, P, F = c.c_uint32, c.c_uint64, c.c_void_p, c.POINTER, c.CFUNCTYPE
+SIGNED_INTEGERS = {"i8", "i16", "i32", "i64"}
 TYPES = {
     1: "i32",
     2: "bool",
@@ -336,7 +337,7 @@ def pack(value, kind):
         require(type(value) is bool, "expected bool")
         return int(value).to_bytes(8, "little")
     require(type(value) is int, f"expected {kind}")
-    return value.to_bytes(8, "little", signed=kind.startswith("i"))
+    return value.to_bytes(8, "little", signed=kind in SIGNED_INTEGERS)
 
 
 def input_data(dep, path, limit):
@@ -363,7 +364,7 @@ def describe_result(result, dep, intermediate=False):
         None
         if intermediate
         else int.from_bytes(
-            result.value.to_bytes(8, "little"), "little", signed=kind.startswith("i")
+            result.value.to_bytes(8, "little"), "little", signed=kind in SIGNED_INTEGERS
         )
     )
     event = {
