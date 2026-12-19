@@ -652,10 +652,20 @@ def publish(folder, files):
                     if isinstance(content, bytes)
                     else (json.dumps(content, indent=2) + "\n").encode()
                 )
-    except OSError:
+    except OSError as original:
+        failures = []
         for path in created:
-            path.unlink(missing_ok=True)
-        folder.rmdir()
+            try:
+                path.unlink(missing_ok=True)
+            except OSError as exc:
+                failures.append(str(exc))
+        try:
+            folder.rmdir()
+        except OSError as exc:
+            failures.append(str(exc))
+        if failures:
+            detail = " | ".join(failures)
+            raise OSError(f"{original} (incomplete rollback: {detail})") from original
         raise
 
 

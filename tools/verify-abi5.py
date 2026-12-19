@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 import jsonschema
 from referencing import Registry, Resource
@@ -119,6 +120,38 @@ def exercise(sdk, work):
         11: "u32",
         12: "index",
     }
+    target = work / "interrupted"
+    original_open = Path.open
+    original_unlink = Path.unlink
+
+    def fail_open(path, *args, **kwargs):
+        if path == target / "deployment.json":
+            raise OSError(28, "disk full", str(path))
+        return original_open(path, *args, **kwargs)
+
+    def fail_unlink(path, *args, **kwargs):
+        if path == target / "rule.brc":
+            raise OSError(5, "unlink failed", str(path))
+        return original_unlink(path, *args, **kwargs)
+
+    snapshot = {"rule.brc": b"source", "project.json": {}, "deployment.json": {}}
+    with patch.object(Path, "open", fail_open):
+        try:
+            cli["publish"](target, snapshot)
+        except OSError as exc:
+            assert exc.errno == 28 and not target.exists()
+        else:
+            raise AssertionError("publication unexpectedly succeeded")
+        with patch.object(Path, "unlink", fail_unlink):
+            try:
+                cli["publish"](target, snapshot)
+            except OSError as exc:
+                assert "disk full" in str(exc) and "unlink failed" in str(exc)
+                assert isinstance(exc.__cause__, OSError) and exc.__cause__.errno == 28
+                assert list(target.iterdir()) == [target / "rule.brc"]
+            else:
+                raise AssertionError("partial rollback unexpectedly succeeded")
+    print("PASS publication rollback and original error reporting")
     for template, row, expected in [
         ("shipping", {"total": 29999}, 3000),
         ("checkout", {"subtotal": 31000, "member": True, "coupon": 2000}, 32000),
