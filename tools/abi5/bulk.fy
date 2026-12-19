@@ -10,7 +10,7 @@ unsafe extern C fn usize bc5_lane16(ptr u8 data,usize pos,usize mode,usize arg);
 unsafe extern C fn usize bc5_lane32(ptr u8 data,usize pos,usize mode,usize arg);
 
 // Codec modes: sum, minimum, maximum, byte mask, pair mask,
-// and one selected byte in each two- or four-byte word.
+// selected bytes in two- or four-byte words, and byte match count.
 fn usize lane(ptr u8 data,usize pos,usize width,usize mode,usize arg){
     if(width==32){return unsafe{bc5_lane32(data,pos,mode,arg)};}
     return unsafe{bc5_lane16(data,pos,mode,arg)};
@@ -37,16 +37,15 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
             else if(op==61 || op==62){
                 let usize v=lane(data,pos,w,if(op==61){1}else{2},0);
                 if((op==61 && v<acc) || (op==62 && v>acc)){acc=v;}
-            }else if(op>=67){
+            }else if(op==63){acc+=lane(data,pos,w,7,arg);}
+            else if(op>=67){
                 let usize mode=if(stride==2){5}else{6};
                 let usize a=lane(data,pos,w,mode,field);
                 let usize b=lane(data,pos,w,mode,field+1);
                 acc+=if(op==67){a+256*b}else{256*a+b};
             }else{
                 var usize mask=if(op==66){lane(data,pos,w,4,arg+i)}else{lane(data,pos,w,3,arg)};
-                if(op==63){
-                    while(mask!=0){mask&=mask-1;acc+=1;}
-                }else if(op==64){
+                if(op==64){
                     if(mask!=0){
                         var usize j=0;
                         while((mask&1)==0){j+=1;mask>>=1;}

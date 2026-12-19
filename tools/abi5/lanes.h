@@ -32,6 +32,7 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
         } \
         return (uint8_t)_mm_cvtsi128_si32(a); \
     } \
+    if (mode == 7) return __builtin_popcount((uint32_t)MASK(EQ(x,SPLAT((char)arg)))); \
     if (mode == 3 || mode == 4) { \
         V y = mode == 3 ? SPLAT((char)arg) : LOAD((const V *)(data+arg)); \
         return (uint32_t)MASK(EQ(x,y)); \
