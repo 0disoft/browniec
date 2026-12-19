@@ -1,43 +1,51 @@
 ---
 title: Installation and Setup
-description: Provision the pinned Fairy C toolchain and build browniec.exe on Windows.
+description: Build the Brownie C 3.14.0 (ABI 5) Linux AMD64 rule SDK with Fairy C v2.95.0, or set up the legacy browniec CLI on Windows.
 ---
 
-Brownie C does not ship a prebuilt installer yet. Instead, a helper script provisions the pinned Fairy C compiler inside the repo, and you build `build/browniec.exe` from there.
-
-## Prerequisites
-
-1. **MSVC x64 toolchain + Windows SDK** on Windows 11 x64.
-2. **Python 3.10+** (`python3` or `py -3`) to run `tools/setup-toolchain.py`.
-3. **Go (`go1.27.4`) and Git** if bootstrapping the pinned `fairyc` compiler from source instead of supplying `--compiler-file path/to/fairyc.exe`.
+Brownie C supports two build lines from the same repository: the current **3.14.0 (`ABI 5`)** rule SDK on Linux AMD64 (`./brownie`), and the legacy **`browniec` (`0.73`)** CLI (`fairy.toml`) for Windows and Linux.
 
 ## 1. Clone the Repository
 
-If you do not have the source locally yet, clone the [browniec GitHub repository](https://github.com/0disoft/browniec) and move into the repository root:
+Clone the [browniec GitHub repository](https://github.com/0disoft/browniec) and enter its root directory:
 
-```powershell
+```sh
 git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. Provision `fairyc` and Build `browniec.exe`
+## 2. Build the 3.14.0 (`ABI 5`) SDK on Linux AMD64
 
-From the `browniec` repository root:
+### Prerequisites
+
+1. **Pinned Linux Fairy C `v2.95.0`** under `build/toolchain` (configured in `toolchain.json`).
+2. **Python 3.10+** (`python3`) to run the SDK builder and verifier.
+3. **GCC, Cargo, and Python `jsonschema` / `referencing`** when running the full SDK verifier.
+
+### Build and Verify
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie limits --json
+```
+
+The repository `./brownie` launcher delegates to `build/sdk5/bin/brownie` and uses `libbrownie.so.5`. To run the full verification suite against the built SDK:
+
+```sh
+python3 -B tools/verify-abi5.py build/sdk5
+```
+
+## 3. Legacy `browniec` CLI (`0.73` / `ABI 2`)
+
+Prebuilt Windows AMD64 and Linux AMD64 ZIP archives with `SHA256SUMS.txt` are published on [GitHub Releases](https://github.com/0disoft/browniec/releases).
+
+To build the legacy Windows `browniec.exe` from source, install the **MSVC x64 toolchain + Windows SDK**, **Python 3.10+**, and **Go + Git** (if bootstrapping `fairyc` from source instead of supplying `--compiler-file path/to/fairyc.exe`), then run:
 
 ```powershell
 python3 tools/setup-toolchain.py
 ./build/toolchain/fairyc.exe build
-```
-
-This prepares `build/toolchain/fairyc.exe` and compiles `./build/browniec.exe`.
-
-> **Note:** Linux toolchain hashes exist in `toolchain.json`, but native Linux builds and execution of `browniec` remain unverified.
-
-## 3. Verify the Binary
-
-```powershell
-./build/browniec.exe --version
 ./build/browniec.exe --version --json
 ```
 
-`restricted_scalar: true` identifies Windows single-file scalar isolation. The broader restricted profile and C embedding are still pending. Version JSON also reports `"fuel_default": 256` and `"fuel_limit": 16000000`.
+Version JSON reports `"fuel_default": 256` and `"fuel_limit": 16000000`, along with the CLI's active capability flags.

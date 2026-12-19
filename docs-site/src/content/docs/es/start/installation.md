@@ -1,43 +1,51 @@
 ---
 title: Instalación y configuración
-description: Prepara la cadena de herramientas fijada de Fairy C y compila browniec.exe en Windows.
+description: Compila el SDK de reglas Brownie C 3.14.0 (ABI 5) para Linux AMD64 con Fairy C v2.95.0 o prepara la CLI heredada browniec en Windows.
 ---
 
-Brownie C todavía no distribuye un instalador precompilado. En su lugar, un script auxiliar prepara el compilador fijado de Fairy C dentro del repositorio y, a partir de ahí, compilas `build/browniec.exe`.
-
-## Requisitos previos
-
-1. **Cadena de herramientas MSVC x64 + Windows SDK** en Windows 11 x64.
-2. **Python 3.10+** (`python3` o `py -3`) para ejecutar `tools/setup-toolchain.py`.
-3. **Go (`go1.27.4`) y Git** si vas a compilar desde el código fuente el compilador fijado `fairyc` en lugar de pasar `--compiler-file path/to/fairyc.exe`.
+El mismo repositorio ofrece dos líneas de compilación: el SDK de reglas actual **3.14.0 (`ABI 5`)** para Linux AMD64 (`./brownie`) y la CLI heredada **`browniec` (`0.73`)** (`fairy.toml`) para Windows y Linux.
 
 ## 1. Clonar el repositorio
 
-Si aún no tienes el código fuente en local, clona el [repositorio de browniec en GitHub](https://github.com/0disoft/browniec) y entra en la raíz del proyecto:
+Clona el [repositorio de browniec en GitHub](https://github.com/0disoft/browniec) y entra en su directorio raíz:
 
-```powershell
+```sh
 git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. Preparar `fairyc` y compilar `browniec.exe`
+## 2. Compilar el SDK 3.14.0 (`ABI 5`) en Linux AMD64
 
-Desde la raíz del repositorio `browniec`:
+### Requisitos previos
+
+1. **Fairy C `v2.95.0` fijado para Linux** en `build/toolchain` (configurado en `toolchain.json`).
+2. **Python 3.10+** (`python3`) para ejecutar los scripts de compilación y verificación del SDK.
+3. **GCC, Cargo y `jsonschema` / `referencing` en Python** para ejecutar la verificación completa del SDK.
+
+### Compilación y verificación
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie limits --json
+```
+
+El lanzador `./brownie` del repositorio invoca `build/sdk5/bin/brownie` y `libbrownie.so.5`. Para ejecutar la verificación completa del SDK compilado:
+
+```sh
+python3 -B tools/verify-abi5.py build/sdk5
+```
+
+## 3. CLI heredada `browniec` (`0.73` / `ABI 2`)
+
+Los archivos ZIP precompilados para Windows AMD64 y Linux AMD64 junto con `SHA256SUMS.txt` se publican en [GitHub Releases](https://github.com/0disoft/browniec/releases).
+
+Para compilar la CLI heredada `browniec.exe` desde el código fuente en Windows, instala la **cadena de herramientas MSVC x64 + Windows SDK**, **Python 3.10+** y **Go + Git** (si compilas `fairyc` desde el código fuente en lugar de usar `--compiler-file`), y ejecuta:
 
 ```powershell
 python3 tools/setup-toolchain.py
 ./build/toolchain/fairyc.exe build
-```
-
-Esto prepara `build/toolchain/fairyc.exe` y compila `./build/browniec.exe`.
-
-> **Nota:** En `toolchain.json` existen hashes de la cadena de herramientas para Linux, pero la compilación y ejecución nativas de `browniec` en Linux aún no están verificadas.
-
-## 3. Verificar el binario
-
-```powershell
-./build/browniec.exe --version
 ./build/browniec.exe --version --json
 ```
 
-`restricted_scalar: true` identifica el aislamiento escalar de un solo archivo en Windows. El perfil restringido ampliado y la incrustación en C están pendientes. La versión JSON también indica `"fuel_default": 256` y `"fuel_limit": 16000000`.
+El JSON de versión muestra `"fuel_default": 256`, `"fuel_limit": 16000000` y las banderas de capacidad activas de esa CLI.

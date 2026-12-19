@@ -2,14 +2,91 @@
 
 [English](README.md) | [한국어](README.ko.md) | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | **हिन्दी**
 
-Brownie C (`.brc`) Fairy C में कार्यान्वित एक सीमित बाइटकोड VM के साथ एम्बेडेड नियम और बाइट-रूपांतरण भाषा है। प्रोग्राम निष्पादन से पहले स्टैटिक जाँच से गुजरते हैं और गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणित या डिफ़ॉल्ट फ़ाइल/नेटवर्क एक्सेस के बिना स्पष्ट `--fuel` ऑपरेशन बजट के अंतर्गत चलते हैं।
+Brownie C (`.brc`) Fairy C में कार्यान्वित एक सीमित बाइटकोड VM के साथ एम्बेडेड नियम और बाइट-रूपांतरण भाषा है। प्रोग्राम निष्पादन से पहले स्टैटिक जाँच से गुजरते हैं और गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणित या डिफ़ॉल्ट फ़ाइल/नेटवर्क एक्सेस के बिना स्पष्ट Fuel ऑपरेशन बजट के अंतर्गत चलते हैं।
 
-[दस्तावेज़](docs-site/src/content/docs/en/index.md) ·
-[CLI अनुबंध](docs/cli/command-contract.md) ·
-[v0.39.0 रिलीज़ नोट्स](docs/ops/releases/v0.39.0.md) ·
+[3.14.0 SDK गाइड (ABI 5)](docs/embedding/abi5.md) ·
+[भाषा गाइड](tools/abi5/spec/language.md) ·
+[व्याकरण](tools/abi5/grammar.ebnf) ·
+[दस्तावेज़ (EN)](docs-site/src/content/docs/en/index.md) ·
 [रिलीज़](https://github.com/0disoft/browniec/releases)
 
-## एक नज़र में
+## वर्तमान संस्करण: Brownie C 3.14.0 (ABI 5)
+
+वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.14.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **`v2.95.0`** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+
+- **नियम रूट और परिनियोजन तुलना (3.14)**: नियम स्नैपशॉट को स्टेज, प्रकाशित और पुनः अनुमोदित रोलबैक करें, तथा तैयार परिनियोजन पर `diff` / `compare` चलाएँ ([विवरण](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
+- **नेटिव पाइपलाइन और पुनः शुरू करने योग्य स्ट्रीम (3.13)**: 2–8 चरणों की टाइप्ड पाइपलाइन और वैकल्पिक साझा डेडलाइन (3.8) के साथ फ्रेम्ड स्ट्रीम चलाएँ ([विवरण](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
+- **पैक्ड रिकॉर्ड और SIMD बाइट ऑपरेशन (3.12)**: पैक्ड लेआउट (`le`/`be`) देखें और टाइप्ड रिकॉर्ड फ़ील्ड एकत्र (`sum`, `min`, `max`, `count`, `find`) करें ([विवरण](docs/embedding/abi5.md#record-field-operations-in-312)).
+- **पुनः प्रयोज्य कार्यक्षेत्र और क्रमबद्ध बैच (3.7, 3.11)**: प्रति कॉल अधिकतम `4,096` पंक्तियों के लिए VM स्क्रैच और बैच बफ़र का पुनः उपयोग करें ([विवरण](docs/embedding/abi5.md#reusable-execution-workspace-in-311)).
+- **स्टैटिक Fuel सीमाएँ और कॉम्पैक्ट इमेज (3.5, 3.6, 3.10)**: पाथ-संवेदनशील Fuel सीमाएँ समझें, हेल्पर कॉल संदर्भ विशेषज्ञता और स्वीकृत स्केलर रेंज लागू करें, और कॉम्पैक्ट इमेज बनाएँ ([विवरण](docs/embedding/abi5.md#call-contexts-and-scalar-ranges-in-310)).
+- **अनुबंध खोज और वैकल्पिक टेलीमेट्री (3.9, 3.14)**: `./brownie limits --json` से SDK सीमाएँ और प्रकार देखें, तथा `BC5_EXT_TELEMETRY` से प्रति प्लान/चरण काउंटर सक्रिय करें।
+
+उदाहरण नियम (`examples/v3/checkout.brc`):
+
+```text
+rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
+    if subtotal < 0 {
+        fail InvalidSubtotal
+    }
+    if coupon < 0 {
+        fail InvalidCoupon
+    }
+    var total := subtotal
+    if member && subtotal >= 30000 {
+        if coupon > subtotal {
+            total = 0
+        } else {
+            total -= coupon
+        }
+    }
+    if total < 30000 {
+        total += 3000
+    }
+    return total
+}
+```
+
+### त्वरित शुरुआत (ABI 5 / Linux AMD64)
+
+`build/toolchain` में पिन किए गए Fairy C `v2.95.0` टूलचेन के साथ:
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie analyze examples/v3/ledger.brc --explain
+./brownie limits --json
+```
+
+[examples/v3](examples/v3), [भाषा गाइड](tools/abi5/spec/language.md), [व्याकरण](tools/abi5/grammar.ebnf) और [ABI 5 सत्यापन](docs/embedding/abi5.md#build-and-verify-in-the-repository) देखें। बिल्ड किए गए SDK की जाँच `python3 -B tools/verify-abi5.py build/sdk5` से करें।
+
+### `brownie` CLI कमांड (ABI 5)
+
+| कमांड | उद्देश्य |
+| --- | --- |
+| `brownie init PROJECT [--template ...]` | नियम प्रोजेक्ट बनाएँ (`shipping`, `checkout` या `ledger`) |
+| `brownie prepare PROJECT [विकल्प]` | सीमाओं और नीतियों के साथ परिनियोजन निर्देशिका तैयार करें |
+| `brownie check PROJECT [--json]` | निष्पादन के बिना v3 नियम की स्टैटिक जाँच करें |
+| `brownie run PROJECT --deployment ... --policy ... --run ... --input ...` | अनुमोदित नियम को JSON स्केलर या बाइट इनपुट पर चलाएँ |
+| `brownie pipeline PROJECT --input ...` | बहु-चरणीय टाइप्ड नियम पाइपलाइन चलाएँ |
+| `brownie stream PROJECT --deployment ... --policy ... --run ... --input ...` | फ्रेम्ड पंक्ति स्ट्रीम चलाएँ (वैकल्पिक `--batch-size`) |
+| `brownie analyze PROJECT [--explain] [--input-bytes N] [--ranges ...]` | संरचनात्मक Fuel ऊपरी सीमा और लागत पथ निकालें |
+| `brownie inspect PROJECT [--layouts]` | संकलित मेटाडेटा और पैक्ड रिकॉर्ड लेआउट देखें |
+| `brownie fmt` / `brownie fix` / `brownie explain` | कोड फ़ॉर्मेट करें, सुरक्षित सुधार करें या डायग्नोस्टिक कोड समझें |
+| `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | तैयार परिनियोजन मेटाडेटा या निष्पादन परिणाम और Fuel अंतर की तुलना करें |
+| `brownie migrate PROJECT` | पुराने प्रोजेक्ट मेनिफ़ेस्ट को माइग्रेट करें |
+| `brownie limits [--json]` | ABI 5 सीमाएँ (`65,536` सोर्स बाइट्स, `128` फ़ंक्शन, `4,096` बैच पंक्तियाँ, `1,048,576` इनपुट बाइट्स) और प्रकार दिखाएँ |
+
+## पिछले SDK (ABI 4 / ABI 3)
+
+- **[Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md)**: एक पाइपलाइन में आठ तक [नियम जोड़ता](docs/embedding/abi4.md#rule-pipelines-in-25) है, [फ्रेम्ड स्ट्रीम](docs/embedding/abi4.md#framed-streams-in-24) का समर्थन करता है, [समर्थित बाइट नियमों](docs/embedding/abi4.md#byte-rule-proofs-in-22) के लिए Fuel सीमा प्रमाणित करता है और आठ इंटीजर फ़ील्ड तक रिकॉर्ड स्वीकार करता है। [एकल-वर्कर मापन](docs/embedding/abi4.md#single-worker-execution-in-23) और [checkout उदाहरण](examples/record-checkout.brc) देखें। रोलबैक के लिए ABI 3 SDK रखें और माइग्रेट किए गए प्रोजेक्ट्स को पुनः अनुमोदित करें।
+- **[Linux AMD64 विकास SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk)**: एकल और बैच इंटीजर व रीड-ओनली बाइट नियमों के लिए `browniec-sdk`, CMake, pkg-config और Rust प्रदान करता है। [पैकेट बेंचमार्क](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [स्वचालित शेड्यूलिंग और ट्यूनिंग](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
+
+## लेगेसी CLI और भाषा (`browniec` 0.73 / ABI 2)
+
+> [!NOTE]
+> रूट `fairy.toml` मेनिफ़ेस्ट, पुराने उदाहरण (`examples/*.brc`) और `browniec` CLI अलग लेगेसी `brownie.safe/0.3` / `0.73` लाइन पर रहते हैं (`brownie` 3.14.0 / ABI 5 से अलग)। [दस्तावेज़ साइट (EN)](docs-site/src/content/docs/en/index.md) में अब v3 (ABI 5) और लेगेसी दोनों भाग शामिल हैं।
+
+### एक नज़र में
 
 - **निष्पादन से पहले स्टैटिक जाँच**: टाइप असंगति, अधूरी `switch` शाखाएँ और परस्पर विरोधी `ref` / `ref mut` स्लाइस बॉरो VM चलने से पहले ही अस्वीकार कर दिए जाते हैं।
 - **नियतात्मक `--fuel` मापन**: प्रत्येक VM ऑपरेशन Fuel खर्च करता है (डिफ़ॉल्ट `256`, अधिकतम `16,000,000`), जिससे अनंत लूप सुरक्षित रूप से रुक जाते हैं; इंटीजर ओवरफ़्लो, शून्य से भाग और सीमा से बाहर एक्सेस भी स्पष्ट रूप से ट्रैप करते हैं।
@@ -17,7 +94,7 @@ Brownie C (`.brc`) Fairy C में कार्यान्वित एक �
 - **आइसोलेटेड निष्पादन और होस्ट नीतियाँ**: `--isolated` निष्पादन (Windows AppContainer/Job वर्कर या Linux चाइल्ड वर्कर) तथा संरचित होस्ट एक्सेस के लिए स्पष्ट नीति/कैटलॉग अनुमतियों का समर्थन करता है।
 - **एम्बेड करने योग्य C SDK (संशोधन 2)**: विश्वसनीय नेटिव होस्ट एप्लिकेशन के लिए अलग [Windows](docs/embedding/windows-c-sdk.md) और [Linux](docs/embedding/linux-c-sdk.md) C SDK पैकेज।
 
-उदाहरण नियम (`examples/shipping-fee.brc`):
+लेगेसी उदाहरण (`examples/shipping-fee.brc`):
 
 ```c
 module main;
@@ -30,21 +107,21 @@ fn i32 evaluate(i32 order_total) {
 }
 ```
 
-## त्वरित शुरुआत
+### त्वरित शुरुआत (लेगेसी `browniec` रिलीज़)
 
 Windows AMD64 या Linux AMD64 का CLI ZIP और उसी रिलीज़ की
 `SHA256SUMS.txt` फ़ाइल एक ही फ़ोल्डर में डाउनलोड करें। त्वरित शुरुआत गाइड
 में चेकसम जाँचने, ZIP खोलने और `check`, `run` व `eval-i32` चलाने के निर्देश हैं।
-[नवीनतम रिलीज़](https://github.com/0disoft/browniec/releases/latest) · [त्वरित शुरुआत गाइड](README.md#quickstart)
+[रिलीज़](https://github.com/0disoft/browniec/releases) · [प्लेटफ़ॉर्म गाइड](README.md#quickstart-legacy-browniec-releases)
 
 C प्रोग्राम में Brownie C जोड़ने के लिए अपने प्लेटफ़ॉर्म का SDK डाउनलोड करें।
 [Windows C SDK](docs/embedding/windows-c-sdk.md) · [Linux C SDK](docs/embedding/linux-c-sdk.md)
 
 स्रोत से बिल्ड करने के लिए [डेवलपमेंट गाइड](DEVELOPMENT.md) देखें।
 
-### नियम और उदाहरण चलाएँ
+### लेगेसी नियम और उदाहरण चलाएँ
 
-नीचे के उदाहरण स्रोत चेकआउट और उसमें बिल्ड किए गए CLI का उपयोग करते हैं।
+नीचे के उदाहरण स्रोत चेकआउट और उसमें बिल्ड किए गए `browniec` CLI का उपयोग करते हैं।
 
 - **एकल स्केलर नियम और CSV टेस्ट बैच**:
   ```powershell
@@ -60,7 +137,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
   ```
   mod-251 चेकसम वाले फ्रेम्ड बाइनरी लेजर को सत्यापित करता है और `return_i32: 6` (या अमान्य पैकेट पर `-1` से `-5`) लौटाता है। [रिग्रेशन कमांड](VALIDATION.md#binary-order-ledger-regression) देखें।
 
-## CLI कमांड्स
+### लेगेसी `browniec` CLI कमांड्स
 
 | कमांड | उद्देश्य |
 | --- | --- |
@@ -73,7 +150,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 
 मशीन-पठनीय आउटपुट के लिए `--json` (`browniec.result/v1`) या `--json-v2` (`browniec.result/v2`) पास करें। सिंगल-फ़ाइल CLI इनपुट अधिकतम `4,096` UTF-8 बाइट्स तक सीमित है; सामान्य प्रोजेक्ट्स समान `4,096`-बाइट सोर्स बजट में डिफ़ॉल्ट रूप से `16` सोर्स (`--project-32` के साथ `32`) स्वीकार करते हैं। [CLI अनुबंध](docs/cli/command-contract.md) और [कॉन्फ़िगरेशन](docs/cli/configuration.md) देखें।
 
-## भाषा प्रोफ़ाइल और डिलीवरी सीमा
+### लेगेसी भाषा प्रोफ़ाइल और डिलीवरी सीमा
 
 `brownie.safe/0.3` प्रोफ़ाइल एप्लिकेशन डेटा सत्यापन, बाइट कोडेक और नियम मूल्यांकन के लिए है:
 
@@ -84,7 +161,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 | --- | --- | --- |
 | `core` | सोर्स कंपाइलर और सीमित VM CLI | सक्रिय प्रयोगात्मक उपसमुच्चय (`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, ऐरे, सादे struct, स्लाइस, `?`, `--project`, `eval-i32`) |
 | `restricted` | आइसोलेटेड वर्कर + ब्रोकर | स्केलर नियम, सिंगल-फ़ाइल और कॉन्फ़िगर किए गए प्रोजेक्ट्स के लिए Windows AppContainer/Job वर्कर; बाइट इनपुट व प्रोजेक्ट्स के लिए Linux वर्कर रूट |
-| `embed` | C ABI के माध्यम से नेटिव होस्ट एम्बेडिंग | Windows और Linux पर विश्वसनीय नेटिव होस्ट्स के लिए अलग संशोधन 2 C SDK पैकेज ([Windows गाइड](docs/embedding/windows-c-sdk.md), [Linux गाइड](docs/embedding/linux-c-sdk.md)) |
+| `embed` | C ABI के माध्यम से नेटिव होस्ट एम्बेडिंग | Windows और Linux पर संशोधन 2 C SDK पैकेज ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 के लिए ABI 3/4/5 SDK |
 
 सामान्य CLI रन केवल **विश्वसनीय स्थानीय सोर्स** के लिए हैं; अविश्वसनीय कोड के लिए OS-आइसोलेटेड वर्कर (`--isolated`) आवश्यक है। VM जाँच पास होना किसी नियम की व्यावसायिक सत्यता या बाहरी होस्ट एडॉप्टर की सुरक्षा को प्रमाणित नहीं करता।
 
@@ -92,9 +169,11 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 
 | विषय | दस्तावेज़ |
 | --- | --- |
-| उपयोगकर्ता गाइड और भाषा परिचय | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 रिलीज़ नोट्स](docs/ops/releases/v0.39.0.md) |
+| वर्तमान 3.14.0 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
+| पिछले SDK | [ABI 4 गाइड](docs/embedding/abi4.md) · [ABI 3 गाइड](docs/embedding/abi3.md) |
+| दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 नोट्स](docs/ops/releases/v0.39.0.md) |
 | आर्किटेक्चर और ट्रस्ट सीमाएँ | [ARCHITECTURE.md](ARCHITECTURE.md) · [उत्पाद विनिर्देश](docs/product/02-spec.md) · [डिज़ाइन बेसलाइन](docs/design-baseline.md) |
-| CLI और एम्बेडिंग अनुबंध | [कमांड अनुबंध](docs/cli/command-contract.md) · [आउटपुट और एग्ज़िट कोड](docs/cli/output-and-exit-codes.md) · [Linux CLI नोट्स](docs/engineering/linux-native-cli.md) |
+| लेगेसी CLI और एम्बेडिंग अनुबंध | [कमांड अनुबंध](docs/cli/command-contract.md) · [आउटपुट और एग्ज़िट कोड](docs/cli/output-and-exit-codes.md) · [Linux CLI नोट्स](docs/engineering/linux-native-cli.md) |
 | इंजीनियरिंग इंडेक्स और स्थिति | [docs/README.md](docs/README.md) · [रोडमैप](docs/product/01-roadmap.md) · [शेष कार्य](docs/product/04-remaining-work.md) |
 | विकास और सत्यापन | [DEVELOPMENT.md](DEVELOPMENT.md) · [VALIDATION.md](VALIDATION.md) · [M0 प्रोब्स](probes/m0/README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

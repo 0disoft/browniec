@@ -23,8 +23,8 @@ Brownie C 正是为这类受控求值场景而生的，它是一门用 Fairy C �
 - <strong>原生内置 Fuel 计量</strong>：在 Lua/Python 中限制死循环通常需要自行配置调试钩子或看门狗，而 Brownie C VM 会在每一步操作中扣除 `--fuel` 并在预算耗尽时安全停机（需注意 Fuel 是操作计数而非真实时间超时或 OS 沙箱）。
 - <strong>定位与成熟度</strong>：Lua 和 Python 拥有成熟生态与丰富的第三方库，而 Brownie C 目前仍是专注于单文件（最大 4096 字节）小规模规则与字节校验的早期实现，Windows 支持单文件标量隔离。
 
-## 公开 CLI 与内部/规划功能对比
+## 当前规则 SDK 与遗留 CLI
 
-目前的公开 `browniec` CLI 支持通过 `check`、`run [--fuel N]` 和 `inspect --ir` 处理单个 `.brc` 文件（最大 4096 个 UTF-8 字节），涵盖标量运算、带 `?` 的 `Option`/`Result`、定长数组、普通结构体、字节/文本字面量以及切片（`ref u8[]`、`ref mut T[]`）。
+当前 **Brownie C 3.14.0（`ABI 5`）** Linux AMD64 规则 SDK（`./brownie`、`libbrownie.so.5`）通过 C 与 Rust 绑定封装编译器、验证器与受限 VM，支持 v3 规则语法、紧凑布局、原生流水线、可恢复流与快照路由。请从[第一个 v3 规则](../../v3/first-rule/)开始使用。
 
-Windows 支持对单文件标量 `check` 和 `run` 使用 AppContainer/Job 隔离。 `restricted: false` 和 `embed: false` 分别表示更广泛的受限执行和 C 嵌入仍待实现。
+遗留 `browniec`（`0.73`）CLI 仍用于单文件（最大 `4,096` 个 UTF-8 字节）与项目（默认 `16` 个源文件，`--project-32` 为 `32` 个），支持 Windows AppContainer/Job 隔离、Linux seccomp 单文件字节工作进程及第 2 版 C ABI SDK 包。

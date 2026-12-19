@@ -1,22 +1,38 @@
 ---
 title: 当前支持范围与限制
-description: 公开容量上限、Windows 与 Linux 支持现状，以及永久超出 Brownie C 范围的特性。
+description: 已验证的 Brownie C 3.14.0(ABI 5) 规则 SDK 上限、遗留 browniec CLI 容量限制、平台状态与范围外特性。
 ---
 
-Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 代码的求值保持小巧且可预测。以下是当前公开 CLI 的支持范围。
+Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保持小巧且可预测。本页同时列出当前 **Brownie C 3.14.0 (`ABI 5`)** 规则 SDK 与独立遗留 `browniec` (`0.73`) CLI 的限制。
 
-> <strong>验证基线</strong>：`2026-11-16` · 提交 [`f5e13f9`](https://github.com/0disoft/browniec/commit/f5e13f9)
+> **验证基线**：`2026-12-20` · 提交 [`7876ce9e`](https://github.com/0disoft/browniec/commit/7876ce9e)
 
-## 当前可用功能
+## 当前主线：Brownie C 3.14.0 (`ABI 5`)
 
-在 `browniec --version --json` 的输出中，`"core": true` 表示当前已启用的公开实验性子集（标量、定长数组、普通结构体、字节/文本字面量以及受检切片），并不代表语言功能已全部完成。
+Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、6 个 JSON Schema 以及 `brownie.fuel/4` 成本模型，使用锁定的 Linux Fairy C `v2.95.0` 工具链（`toolchain.json`）构建。运行 `./brownie limits --json` 可查看实时限制。
 
-## 公开 CLI 容量上限
-
-| 项目 | 当前上限 |
+| 项目 | ABI 5 上限 |
 | --- | --- |
-| 源码输入 | 1 个 UTF-8 编码的 `.brc` 文件，最大 `4,096` 字节（`1,024` 个 token） |
-| 入口函数 | 无参数的 `fn i32 main()`（暂不支持 CLI `--input` 参数） |
+| 源码大小 | `65,536` UTF-8 字节 |
+| 函数数量 | `128` |
+| 规则参数 | `8` |
+| 局部绑定 | `512` |
+| 数组元素 | `1,024` |
+| VM 指令 | `4,096` |
+| 紧凑布局 / 字段 | `64` 个布局，`512` 个字段 |
+| 输入字节 | `1,048,576` 字节 |
+| 有序批处理行数 | 每次调用 `4,096` 行 |
+| Fuel 预算 | `16,000,000` |
+| 超时限制（deadline） | `60,000` ms |
+
+## 遗留 CLI 容量上限（`browniec` 0.73 / `ABI 2`）
+
+根目录 `fairy.toml`、早期示例（`examples/*.brc`）与 `browniec` CLI 仍保留在独立的 `brownie.safe/0.3` / `0.73` 分支。
+
+| 项目 | 遗留上限 |
+| --- | --- |
+| 源码输入 | `1` 个 UTF-8 `.brc` 文件，最大 `4,096` 字节（`1,024` 个 token）；项目在同一 `4,096` 字节预算内默认支持 `16` 个源文件（`--project-32` 为 `32` 个） |
+| 入口函数 | `fn i32 main()`（`run`）、`fn i32 evaluate(i32)`（`eval-i32`），或配合 `--input` / `--stdin` 的字节规则 |
 | 函数与 IR | `16` 个函数、`128` 个全局寄存器、`256` 条指令 |
 | 调用栈帧 | `32` 层嵌套栈帧 |
 | 数组与结构体 | `16` 个聚合分配点、每个数组最多 `4,096` 个元素、`64 KiB` 内存池 |
@@ -24,7 +40,7 @@ Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 代码的
 
 ## 平台与特性状态
 
-- <strong>Windows 11 x64（`MSVC`）</strong>：主要开发与运行环境。
-- <strong>Linux</strong>：`toolchain.json` 中包含锁定的交叉构建元数据，但原生 Linux 下的构建与运行尚未经过验证。
-- Windows 支持对单文件标量 `check` 和 `run` 使用 AppContainer/Job 隔离。 `restricted: false` 和 `embed: false` 分别表示更广泛的受限执行和 C 嵌入仍待实现。
-- <strong>不在规划范围内</strong>：JIT、GC、浮点数（`f32`/`f64`）、原始指针（`ptr`）、任意 C FFI 以及线程。
+- **Linux AMD64**：`3.14.0`（`ABI 5`）规则 SDK（`libbrownie.so.5`、C/Rust 绑定、Fairy C `v2.95.0`）的主要目标环境。遗留 `browniec` 也支持在 seccomp 隔离工作进程（`--isolated`）中运行单文件字节规则。
+- **Windows 11 x64（`MSVC`）**：支持遗留 `browniec` CLI（含 AppContainer/Job `--isolated` 工作进程）和 C ABI 第 2 版 SDK 包。
+- **旧版 Linux SDK**：为回滚与既有部署保留 `ABI 4`（`2.5.0`）和 `ABI 3`（`1.59.0`）文档。
+- **不在规划范围内**：JIT、GC、浮点数（`f32`/`f64`）、原始指针（`ptr`）、任意 C FFI 以及 Guest 线程。

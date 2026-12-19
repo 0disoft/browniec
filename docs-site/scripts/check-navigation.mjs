@@ -132,10 +132,20 @@ const validateSupportStatusDocuments = () => {
 			failures.push(`${relPath}: missing verified baseline commit "${supportStatus.baseline.commit}"`);
 		}
 
-		for (const [key, value] of Object.entries(supportStatus.limits ?? {})) {
-			const numberPattern = new RegExp(`(?:^|[^0-9])${escapeRegExp(value)}(?:$|[^0-9])`);
-			if (!numberPattern.test(normalizedNumbers)) {
-				failures.push(`${relPath}: missing or mismatched support limit ${key}=${value}`);
+		const limitGroups = [
+			['abi5Limits', supportStatus.abi5Limits],
+			['legacyLimits', supportStatus.legacyLimits],
+			['limits', supportStatus.limits],
+		];
+
+		for (const [groupName, groupLimits] of limitGroups) {
+			for (const [key, value] of Object.entries(groupLimits ?? {})) {
+				const numberPattern = new RegExp(`(?:^|[^0-9])${escapeRegExp(value)}(?:$|[^0-9])`);
+				if (!numberPattern.test(normalizedNumbers)) {
+					failures.push(
+						`${relPath}: missing or mismatched support limit ${groupName}.${key}=${value}`
+					);
+				}
 			}
 		}
 

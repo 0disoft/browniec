@@ -2,20 +2,91 @@
 
 [English](README.md) | **한국어** | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 `--fuel` 연산 예산 안에서 실행됩니다.
+Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 Fuel 연산 예산 안에서 실행됩니다.
 
-[문서](docs-site/src/content/docs/ko/index.md) ·
-[CLI 계약](docs/cli/command-contract.md) ·
-[v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) ·
+[3.14.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
+[언어 요약 명세](tools/abi5/spec/language.md) ·
+[문법](tools/abi5/grammar.ebnf) ·
+[문서 사이트](docs-site/src/content/docs/ko/index.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
-[Brownie C 3.14.0 규칙 SDK (ABI 5)](docs/embedding/abi5.md)는 C·Rust에서 이름과 타입으로 값을 전달할 수 있습니다. [규칙 세대 교체·롤백과 배포본 비교](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)를 지원합니다. [네이티브 파이프라인과 재개 가능한 스트림](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)을 제공합니다. [레코드 필드 집계와 레이아웃 조회](docs/embedding/abi5.md#record-field-operations-in-312)를 지원합니다. [VM 작업 공간과 일괄 실행 버퍼](docs/embedding/abi5.md#reusable-execution-workspace-in-311)를 재사용할 수 있습니다. [함수 호출별 Fuel 분석과 입력 범위 승인](docs/embedding/abi5.md#call-contexts-and-scalar-ranges-in-310)을 지원합니다. `./brownie limits --json`으로 SDK 제한과 입력 타입을 확인할 수 있습니다. [스트림 전체 시간 제한](docs/embedding/abi5.md#shared-deadlines-and-batched-streams-in-38)을 적용하고 [일괄 실행](docs/embedding/abi5.md#ordered-batches-in-37)으로 한 번에 최대 4,096행을 처리할 수 있습니다. [컴파일 이미지](docs/embedding/abi5.md#compact-images-in-36)는 규칙마다 실제로 쓰는 명령과 상수만 저장합니다. [프로젝트 생성과 배포 준비](docs/embedding/abi5.md#project-setup-and-review-in-34)를 참고하세요. SDK는 [언어 요약 명세](tools/abi5/spec/language.md), JSON 진단, fmt·fix 명령과 코드 생성 평가 도구를 제공합니다. 빌드 후 `./brownie analyze examples/v3/ledger.brc --explain`으로 확인할 수 있습니다. [원장 예제](examples/v3/ledger.brc)에서 확인할 수 있습니다. `python3 -B tools/build-abi5.py`로 빌드한 뒤 `./brownie check examples/v3/checkout.brc`로 확인하세요. [새 문법](tools/abi5/grammar.ebnf)과 [v3 예제](examples/v3)는 기존 Fairy 매니페스트와 구문법 예제에서 분리했습니다.
+## 최신 버전: Brownie C 3.14.0 (ABI 5)
 
-[Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md)은 [최대 8단계 규칙 파이프라인](docs/embedding/abi4.md#rule-pipelines-in-25), [스트림 실행](docs/embedding/abi4.md#framed-streams-in-24), [바이트 규칙의 실행 비용 상한 증명](docs/embedding/abi4.md#byte-rule-proofs-in-22)과 최대 8개 정수 필드의 레코드 입력을 지원합니다. [단일 작업자 실측 결과](docs/embedding/abi4.md#single-worker-execution-in-23)와 [쿠폰 적용 예제](examples/record-checkout.brc)를 참고하세요. 전환 전 ABI 3 SDK를 보관하고 새 프로젝트는 재승인 후 실행하세요.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.14.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.95.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
 
-[Linux AMD64 개발 SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk)은 정수 규칙과 읽기 전용 바이트 규칙의 단건·일괄 실행을 위한 `browniec-sdk` 명령과 CMake, pkg-config, Rust 연동을 제공합니다. 루트 CLI와 SDK 2는 0.73을 유지합니다. [패킷 벤치마크](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [자동 작업자 선택과 실측 튜닝](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
+- **규칙 세대 교체와 배포본 비교 (3.14)**: 규칙 스냅샷의 스테이징·발행·재승인 롤백을 지원하고, `diff` / `compare`로 준비된 배포본을 비교합니다 ([자세히](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
+- **네이티브 파이프라인과 재개 가능한 스트림 (3.13)**: 타입이 지정된 2~8단계 파이프라인과 재개 가능한 프레이밍 스트림을 실행하며, 스트림 전체 시간 제한(3.8)을 지정할 수 있습니다 ([자세히](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
+- **패킹 레코드와 SIMD 바이트 연산 (3.12)**: 패킹 레이아웃(`le`/`be`)을 조회하고 레코드 필드를 집계(`sum`, `min`, `max`, `count`, `find`)합니다 ([자세히](docs/embedding/abi5.md#record-field-operations-in-312)).
+- **재사용 작업 공간과 일괄 실행 (3.7, 3.11)**: 호출자가 소유한 VM 작업 공간과 일괄 버퍼를 재사용해 한 번에 최대 `4,096`행을 평가합니다 ([자세히](docs/embedding/abi5.md#reusable-execution-workspace-in-311)).
+- **정적 Fuel 상한 분석과 경량 이미지 (3.5, 3.6, 3.10)**: 경로별 Fuel 상한을 설명하고, 헬퍼 호출 문맥별 특화·승인 스칼라 범위 강제·실제 사용 명령/상수만 담은 경량 이미지를 지원합니다 ([자세히](docs/embedding/abi5.md#call-contexts-and-scalar-ranges-in-310)).
+- **계약 조회와 선택형 실행 카운터 (3.9, 3.14)**: `./brownie limits --json`으로 SDK 제한과 입력 타입을 조회하고, `BC5_EXT_TELEMETRY`로 플랜·단계별 실행 카운터를 선택적으로 활성화합니다.
 
-## 한눈에 보기
+규칙 예제(`examples/v3/checkout.brc`):
+
+```text
+rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
+    if subtotal < 0 {
+        fail InvalidSubtotal
+    }
+    if coupon < 0 {
+        fail InvalidCoupon
+    }
+    var total := subtotal
+    if member && subtotal >= 30000 {
+        if coupon > subtotal {
+            total = 0
+        } else {
+            total -= coupon
+        }
+    }
+    if total < 30000 {
+        total += 3000
+    }
+    return total
+}
+```
+
+### 빠른 시작 (ABI 5 / Linux AMD64)
+
+`build/toolchain`에 고정된 Fairy C `v2.95.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie analyze examples/v3/ledger.brc --explain
+./brownie limits --json
+```
+
+[v3 예제](examples/v3), [언어 요약 명세](tools/abi5/spec/language.md), [문법](tools/abi5/grammar.ebnf), [ABI 5 빌드·검증 안내](docs/embedding/abi5.md#build-and-verify-in-the-repository)를 참고하세요. 빌드한 SDK 검증은 `python3 -B tools/verify-abi5.py build/sdk5`로 실행합니다.
+
+### `brownie` CLI 명령어 (ABI 5)
+
+| 명령어 | 용도 |
+| --- | --- |
+| `brownie init PROJECT [--template ...]` | 규칙 프로젝트 생성 (`shipping`, `checkout`, `ledger`) |
+| `brownie prepare PROJECT [옵션]` | 상한·실행 제한·정책(초안/승인)을 포함한 배포 디렉터리 준비 |
+| `brownie check PROJECT [--json]` | v3 규칙을 실행하지 않고 컴파일 및 정적 검증 |
+| `brownie run PROJECT --deployment ... --policy ... --run ... --input ...` | 승인된 규칙을 JSON 스칼라 또는 바이트 입력으로 실행 |
+| `brownie pipeline PROJECT --input ...` | 다단계 타입 규칙 파이프라인 실행 |
+| `brownie stream PROJECT --deployment ... --policy ... --run ... --input ...` | 프레이밍된 행 스트림 실행 (`--batch-size` 지정 가능) |
+| `brownie analyze PROJECT [--explain] [--input-bytes N] [--ranges ...]` | 구조적 Fuel 상한 계산 및 비용 경로 설명 |
+| `brownie inspect PROJECT [--layouts]` | 컴파일된 규칙 메타데이터 및 패킹 레코드 레이아웃 조회 |
+| `brownie fmt` / `brownie fix` / `brownie explain` | 소스 포맷, 안전한 자동 수정, 진단 코드 설명 |
+| `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | 준비된 배포본 메타데이터 비교 또는 실행 결과·Fuel 차이 비교 |
+| `brownie migrate PROJECT` | 이전 프로젝트 매니페스트 마이그레이션 |
+| `brownie limits [--json]` | ABI 5 제한(`65,536` 소스 바이트, `128` 함수, `4,096` 배치 행, `1,048,576` 입력 바이트)과 입력 타입 조회 |
+
+## 이전 SDK (ABI 4 / ABI 3)
+
+- **[Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md)**: [최대 8단계 규칙 파이프라인](docs/embedding/abi4.md#rule-pipelines-in-25), [스트림 실행](docs/embedding/abi4.md#framed-streams-in-24), [바이트 규칙의 실행 비용 상한 증명](docs/embedding/abi4.md#byte-rule-proofs-in-22), 최대 8개 정수 필드의 레코드 입력을 지원합니다. [단일 작업자 실측 결과](docs/embedding/abi4.md#single-worker-execution-in-23)와 [쿠폰 적용 예제](examples/record-checkout.brc)를 참고하세요. 전환 전 ABI 3 SDK를 보관하고 마이그레이션한 프로젝트는 재승인 후 실행하세요.
+- **[Linux AMD64 개발 SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk)**: 정수 규칙과 읽기 전용 바이트 규칙의 단건·일괄 실행을 위한 `browniec-sdk` 명령과 CMake, pkg-config, Rust 연동을 제공합니다. [패킷 벤치마크](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [자동 작업자 선택과 실측 튜닝](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
+
+## 레거시 CLI 및 언어 (`browniec` 0.73 / ABI 2)
+
+> [!NOTE]
+> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.14.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
+
+### 한눈에 보기
 
 - **실행 전 정적 검사**: 타입 불일치, 누락된 `switch` 분기, 충돌하는 `ref` / `ref mut` 슬라이스 빌림을 VM 실행 전에 차단합니다.
 - **결정적 `--fuel` 계량**: 모든 VM 연산은 Fuel(기본 `256`, 최대 `16,000,000`)을 소모해 무한 루프를 안전하게 중단하며, 정수 오버플로·0으로 나누기·범위 초과 접근도 즉시 트랩됩니다.
@@ -23,7 +94,7 @@ Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베
 - **격리 실행과 호스트 정책**: `--isolated` 실행(Windows AppContainer/Job 워커 또는 Linux 자식 워커)과 구조화된 호스트 접근을 위한 명시적 정책/카탈로그 권한 부여를 지원합니다.
 - **임베딩용 C SDK(리비전 2)**: 신뢰할 수 있는 네이티브 호스트 애플리케이션을 위한 별도의 [Windows](docs/embedding/windows-c-sdk.md) 및 [Linux](docs/embedding/linux-c-sdk.md) C SDK 패키지를 제공합니다.
 
-규칙 예제(`examples/shipping-fee.brc`):
+레거시 규칙 예제(`examples/shipping-fee.brc`):
 
 ```c
 module main;
@@ -36,21 +107,21 @@ fn i32 evaluate(i32 order_total) {
 }
 ```
 
-## 빠른 시작
+### 빠른 시작 (레거시 `browniec` 릴리스)
 
-최신 릴리스에서 플랫폼에 맞는 Windows AMD64 또는 Linux AMD64 CLI ZIP과
+릴리스에서 플랫폼에 맞는 Windows AMD64 또는 Linux AMD64 CLI ZIP과
 `SHA256SUMS.txt`를 같은 폴더에 내려받으세요. 체크섬 검증, 압축 해제와
 `check`·`run`·`eval-i32` 실행 명령을 안내합니다.
-[최신 배포본](https://github.com/0disoft/browniec/releases/latest) · [플랫폼별 빠른 시작](README.md#quickstart)
+[릴리스 목록](https://github.com/0disoft/browniec/releases) · [플랫폼별 빠른 시작](README.md#quickstart-legacy-browniec-releases)
 
 C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
 [Windows C SDK](docs/embedding/windows-c-sdk.md) · [Linux C SDK](docs/embedding/linux-c-sdk.md)
 
 소스에서 빌드하려면 [개발 가이드](DEVELOPMENT.md)를 참고하세요.
 
-### 규칙 평가 및 예제 실행
+### 레거시 규칙 평가 및 예제 실행
 
-아래 추가 예제는 소스 체크아웃과 그곳에서 빌드한 CLI를 사용합니다.
+아래 추가 예제는 소스 체크아웃과 그곳에서 빌드한 `browniec` CLI를 사용합니다.
 
 [Linux SDK 통합 C 예제](docs/embedding/linux-c-sdk.md#commerce-host)는 한 엔진에서 배송비와 쿠폰을 계산하고 바이너리 원장을 검사합니다.
 실행 예산 소진과 파일 읽기 권한 거부도 재현합니다. 권한을 허용한 대조 사례는 메모리에서 모의 응답을 돌려줍니다.
@@ -62,7 +133,7 @@ C 임베딩에는 플랫폼별 C SDK 압축 파일을 사용하세요.
   ./build/browniec.exe test-i32 examples/shipping-fee.brc examples/shipping-fee.csv
   ```
   `eval-i32`는 각각 `3000`과 `0`을 반환하며, `test-i32`는 한 번만 컴파일해 `test-i32: 2 cases passed`를 출력합니다.
-- **Linux에서 쿠폰과 배송비 경계값 확인**
+- **Linux에서 쿠폰과 배송비 경계값 확인**:
   ```sh
   ./build/browniec test-i32 examples/coupon-checkout.brc examples/coupon-checkout.csv --json
   ```
@@ -87,7 +158,7 @@ Brownie C와 Lua 5.4의 규칙 준비 시간, 1만 회 호출 시간, 메모리 
 Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 64개까지 평가](docs/embedding/scalar-entry.md#ordered-scalar-batches)할 수 있습니다.
 [v0.73 Ubuntu 측정 결과](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)에서 준비 시간과 쿠폰 규칙 1만 회 평가 비용을 비교할 수 있습니다.
 
-## CLI 명령어
+### 레거시 `browniec` CLI 명령어
 
 | 명령어 | 용도 |
 | --- | --- |
@@ -100,7 +171,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 기계 판독용 출력이 필요하면 `--json`(`browniec.result/v1`) 또는 `--json-v2`(`browniec.result/v2`)를 전달하세요. 단일 파일 CLI 입력은 최대 `4,096` UTF-8 바이트까지 허용되며, 일반 프로젝트는 동일한 `4,096`바이트 소스 예산 내에서 기본 `16`개 소스(`--project-32`로 `32`개)를 허용합니다. 자세한 내용은 [CLI 계약](docs/cli/command-contract.md)과 [CLI 구성](docs/cli/configuration.md)을 참고하세요.
 
-## 언어 프로필과 제공 범위
+### 레거시 언어 프로필과 제공 범위
 
 `brownie.safe/0.3` 프로필은 애플리케이션 데이터 검증, 바이트 코덱, 규칙 평가를 목표로 합니다.
 
@@ -111,7 +182,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 | --- | --- | --- |
 | `core` | 소스 컴파일러 및 제한된 VM CLI | 실험적 부분집합 활성(`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, 배열, 일반 구조체, 슬라이스, `?`, `--project`, `eval-i32`) |
 | `restricted` | 격리 워커 + 브로커 | 스칼라 규칙·단일 파일·구성 프로젝트를 위한 Windows AppContainer/Job 워커; 바이트 입력 및 구성 프로젝트용 Linux 워커 경로 |
-| `embed` | C ABI 기반 네이티브 호스트 임베딩 | Windows 및 Linux용 신뢰할 수 있는 네이티브 호스트 전용 리비전 2 C SDK 패키지([Windows 가이드](docs/embedding/windows-c-sdk.md), [Linux 가이드](docs/embedding/linux-c-sdk.md)) |
+| `embed` | C ABI 기반 네이티브 호스트 임베딩 | Windows·Linux 리비전 2 C SDK 패키지([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); 최신 규칙 라인용 Linux AMD64 ABI 3/4/5 SDK |
 
 일반 CLI 실행은 **신뢰할 수 있는 로컬 소스** 전용이며, 신뢰할 수 없는 소스에는 OS 격리 워커(`--isolated`)가 필요합니다. VM 검사를 통과했다고 해서 규칙의 비즈니스 타당성이나 외부 호스트 어댑터의 안전성이 보장되지는 않습니다.
 
@@ -119,9 +190,11 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 | 주제 | 문서 |
 | --- | --- |
-| 사용자 가이드 및 언어 둘러보기 | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
+| 최신 3.14.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
+| 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
+| 튜토리얼 사이트 (레거시 기준선) | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |
-| CLI 및 임베딩 계약 | [명령어 계약](docs/cli/command-contract.md) · [출력 및 종료 코드](docs/cli/output-and-exit-codes.md) · [Linux CLI 참고](docs/engineering/linux-native-cli.md) |
+| 레거시 CLI 및 임베딩 계약 | [명령어 계약](docs/cli/command-contract.md) · [출력 및 종료 코드](docs/cli/output-and-exit-codes.md) · [Linux CLI 참고](docs/engineering/linux-native-cli.md) |
 | 엔지니어링 색인 및 현황 | [docs/README.md](docs/README.md) · [로드맵](docs/product/01-roadmap.md) · [남은 작업](docs/product/04-remaining-work.md) |
 | 개발 및 검증 | [DEVELOPMENT.md](DEVELOPMENT.md) · [VALIDATION.md](VALIDATION.md) · [M0 프로브](probes/m0/README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

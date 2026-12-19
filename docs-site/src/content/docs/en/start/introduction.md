@@ -23,8 +23,8 @@ While Lua and Python are also used to run embedded scripts inside a host applica
 - **Built-in Fuel metering**: Instead of wiring custom interpreter hooks or watchdogs for infinite loops, Brownie C deducts `--fuel` on every VM operation and stops cleanly when the budget hits zero (while keeping in mind that Fuel is an operation counter, not a wall-clock timeout or OS sandbox).
 - **Scope and maturity**: Lua and Python are mature ecosystems with rich libraries and host APIs, while Brownie C is an early single-file (up to 4096-byte) rule/byte-checking language with Windows single-file scalar isolation.
 
-## Public CLI vs. What Is Still Internal or Planned
+## Current Rule SDK vs. Legacy CLI
 
-Today's public `browniec` CLI works on single `.brc` files (up to 4096 UTF-8 bytes) via `check`, `run [--fuel N]`, and `inspect --ir`, supporting scalars, `Option`/`Result` with `?`, fixed arrays, plain structs, byte/text literals, and slices (`ref u8[]`, `ref mut T[]`).
+The current **Brownie C 3.14.0 (`ABI 5`)** Linux AMD64 rule SDK (`./brownie`, `libbrownie.so.5`) embeds the compiler, verifier, and bounded VM with C and Rust bindings, v3 rule syntax, packed layouts, native pipelines, resumable streams, and snapshot routes. See [First v3 Rule](../../v3/first-rule/) to start on that line.
 
-Windows supports AppContainer/Job isolation for single-file scalar `check` and `run`. Broader isolation and C embedding are tracked by `restricted: false` and `embed: false`.
+The legacy `browniec` (`0.73`) CLI remains documented here for single `.brc` files (up to `4,096` UTF-8 bytes) and projects (`16` sources by default, `32` with `--project-32`), with Windows AppContainer/Job isolation, Linux seccomp single-source byte workers, and C ABI revision 2 SDK packages.

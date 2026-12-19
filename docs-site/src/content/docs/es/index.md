@@ -9,9 +9,10 @@ Con la CLI pública de `browniec` actual, puedes verificar un único archivo `.b
 
 ## Por dónde empezar
 
-- **Primeros pasos**: [Introducción](./start/introduction/) · [Instalación y configuración](./start/installation/) · [Primer programa](./start/first-program/)
-- **Aprende el lenguaje**: [Variables, tipos y funciones](./language/basics/) · [Control de flujo y switch](./language/control-flow-and-switch/) · [Structs, Option/Result y ?](./language/structs-and-error-handling/) · [Arrays, slices y UTF-8](./language/arrays-slices-and-utf8/) · [Préstamos, représtamos y tiempos de vida](./language/memory-and-resources/)
-- **Ejemplos**: [Ejemplos de la CLI pública](./examples/cli-examples/)
+- **Brownie C 3.14 (ABI 5, recomendado)**: [Primera regla v3](./v3/first-rule/) · [Guía del lenguaje v3](./v3/language-guide/) · [Flujo CLI de brownie](./v3/cli-workflow/) · [Rutas, pipelines y telemetría](./v3/routes-and-telemetry/)
+- **Primeros pasos**: [Introducción](./start/introduction/) · [Instalación y configuración](./start/installation/) · [Primer programa (heredado)](./start/first-program/)
+- **Aprende el lenguaje (`browniec` heredado)**: [Variables, tipos y funciones](./language/basics/) · [Control de flujo y switch](./language/control-flow-and-switch/) · [Structs, Option/Result y ?](./language/structs-and-error-handling/) · [Arrays, slices y UTF-8](./language/arrays-slices-and-utf8/) · [Préstamos, représtamos y tiempos de vida](./language/memory-and-resources/)
+- **Ejemplos (heredado)**: [Ejemplos de la CLI pública](./examples/cli-examples/)
 - **Runtime, CLI y estado**: [Fuel y límites de ejecución](./runtime/fuel-and-limits/) · [Integración con el host, aislamiento e incrustación](./runtime/host-isolation-embedding/) · [Uso de la CLI y errores frecuentes](./cli/commands-and-errors/) · [Soporte actual y limitaciones](./support/status-and-limits/)
 
 ## En qué se diferencia de Fairy C

@@ -2,20 +2,91 @@
 
 **English** | [한국어](README.ko.md) | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C (`.brc`) is an embedded rule and byte-transformation language with a bounded bytecode VM implemented in Fairy C. Programs are statically checked before execution and run under an explicit `--fuel` operation budget without garbage collection, floating-point math, or ambient file and network access.
+Brownie C (`.brc`) is an embedded rule and byte-transformation language with a bounded bytecode VM implemented in Fairy C. Programs are statically checked before execution and run under an explicit Fuel operation budget without garbage collection, floating-point math, or ambient file and network access.
 
-[Documentation](docs-site/src/content/docs/en/index.md) ·
-[CLI Contract](docs/cli/command-contract.md) ·
-[v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) ·
+[3.14.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
+[Language Guide](tools/abi5/spec/language.md) ·
+[Grammar](tools/abi5/grammar.ebnf) ·
+[Docs Site](docs-site/src/content/docs/en/index.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
-[Brownie C 3.14.0 rule SDK (ABI 5)](docs/embedding/abi5.md) supports named scalar inputs in C and Rust. [Switch rule generations and compare prepared deployments](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314). [Run native pipelines and resume framed streams](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313). [Aggregate record fields and inspect layouts](docs/embedding/abi5.md#record-field-operations-in-312). [Reuse VM scratch and batch buffers](docs/embedding/abi5.md#reusable-execution-workspace-in-311). [Analyze helper calls and approve scalar ranges](docs/embedding/abi5.md#call-contexts-and-scalar-ranges-in-310). Use `./brownie limits --json` to inspect SDK limits and input types. Use [shared deadlines](docs/embedding/abi5.md#shared-deadlines-and-batched-streams-in-38) for streams and [ordered batches](docs/embedding/abi5.md#ordered-batches-in-37) to evaluate up to 4096 rows per call. [Compact images](docs/embedding/abi5.md#compact-images-in-36) store only the instructions and constants each rule uses. Start with [init and prepare](docs/embedding/abi5.md#project-setup-and-review-in-34). The SDK includes [a compact language guide](tools/abi5/spec/language.md), JSON diagnostics, fmt, fix and an offline generation benchmark. It supports packed records, SIMD byte operations and structural Fuel bounds. Try `./brownie analyze examples/v3/ledger.brc --explain` after building. See the [ledger rule](examples/v3/ledger.brc). Build with `python3 -B tools/build-abi5.py` and run `./brownie check examples/v3/checkout.brc`. See the [grammar](tools/abi5/grammar.ebnf) and [v3 examples](examples/v3). Older examples and the original Fairy manifest use the legacy language.
+## Current Release: Brownie C 3.14.0 (ABI 5)
 
-[Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md) connects up to eight [rules in a pipeline](docs/embedding/abi4.md#rule-pipelines-in-25), supports [framed streams](docs/embedding/abi4.md#framed-streams-in-24), proves Fuel bounds for [supported byte rules](docs/embedding/abi4.md#byte-rule-proofs-in-22), and accepts named records with up to eight integer fields. See [single-worker measurements](docs/embedding/abi4.md#single-worker-execution-in-23) and the [checkout example](examples/record-checkout.brc). Keep the ABI 3 SDK for rollback. Reapprove migrated projects before running them.
+The current development line is the Linux AMD64 **Brownie C 3.14.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **`v2.95.0`** toolchain (`toolchain.json`).
 
-[Linux AMD64 development SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk) provides `browniec-sdk`, CMake, pkg-config and Rust for single and batched integer and read-only byte rules. The root CLI and SDK 2 stay on 0.73. [Packet benchmark](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [Automatic scheduling and tuning](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
+- **Rule routes & deployment comparison (3.14)**: Stage, publish, and reapprove rollbacks for rule snapshots, and run `diff` / `compare` across prepared deployments ([details](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
+- **Native pipelines & resumable streams (3.13)**: Execute typed 2–8 stage pipelines and resumable framed streams with optional shared deadlines (3.8) ([details](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
+- **Packed records & SIMD byte ops (3.12)**: Inspect packed layouts (`le`/`be`) and aggregate typed record fields (`sum`, `min`, `max`, `count`, `find`) ([details](docs/embedding/abi5.md#record-field-operations-in-312)).
+- **Reusable workspaces & ordered batches (3.7, 3.11)**: Reuse caller-owned VM scratch and batch buffers to evaluate up to `4,096` rows per call ([details](docs/embedding/abi5.md#reusable-execution-workspace-in-311)).
+- **Static Fuel bounds & compact images (3.5, 3.6, 3.10)**: Explain path-sensitive Fuel bounds, specialize helper call contexts, enforce approved scalar ranges, and emit compact rule images ([details](docs/embedding/abi5.md#call-contexts-and-scalar-ranges-in-310)).
+- **Contract discovery & optional telemetry (3.9, 3.14)**: Query SDK limits and input types with `./brownie limits --json`, and opt into per-plan/stage execution counters (`BC5_EXT_TELEMETRY`).
 
-## At a Glance
+Example rule (`examples/v3/checkout.brc`):
+
+```text
+rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
+    if subtotal < 0 {
+        fail InvalidSubtotal
+    }
+    if coupon < 0 {
+        fail InvalidCoupon
+    }
+    var total := subtotal
+    if member && subtotal >= 30000 {
+        if coupon > subtotal {
+            total = 0
+        } else {
+            total -= coupon
+        }
+    }
+    if total < 30000 {
+        total += 3000
+    }
+    return total
+}
+```
+
+### Quickstart (ABI 5 / Linux AMD64)
+
+Build the SDK from this repository (requires the pinned Fairy C `v2.95.0` toolchain under `build/toolchain`):
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie analyze examples/v3/ledger.brc --explain
+./brownie limits --json
+```
+
+See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/language.md), [grammar](tools/abi5/grammar.ebnf), and [ABI 5 verification commands](docs/embedding/abi5.md#build-and-verify-in-the-repository). Run `python3 -B tools/verify-abi5.py build/sdk5` to verify the built SDK.
+
+### `brownie` CLI Commands (ABI 5)
+
+| Command | Purpose |
+| --- | --- |
+| `brownie init PROJECT [--template ...]` | Scaffold a rule project (`shipping`, `checkout`, or `ledger`) |
+| `brownie prepare PROJECT [options]` | Compile and prepare a deployment directory with bounds, limits, and draft/issued policies |
+| `brownie check PROJECT [--json]` | Compile and statically verify a v3 rule without executing it |
+| `brownie run PROJECT --deployment ... --policy ... --run ... --input ...` | Execute an approved rule on a JSON scalar or raw byte input |
+| `brownie pipeline PROJECT --input ...` | Run a multi-stage typed rule pipeline |
+| `brownie stream PROJECT --deployment ... --policy ... --run ... --input ...` | Stream framed rows with optional `--batch-size` |
+| `brownie analyze PROJECT [--explain] [--input-bytes N] [--ranges ...]` | Compute structural Fuel upper bounds and explain cost paths |
+| `brownie inspect PROJECT [--layouts]` | Inspect compiled rule metadata and packed record layouts |
+| `brownie fmt` / `brownie fix` / `brownie explain` | Format source, apply safe fixes, or explain diagnostic codes |
+| `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | Diff prepared deployment metadata or compare execution results and Fuel deltas |
+| `brownie migrate PROJECT` | Migrate older project manifests |
+| `brownie limits [--json]` | Show ABI 5 limits (`65,536` source bytes, `128` functions, `4,096` batch rows, `1,048,576` input bytes) and input types |
+
+## Previous SDKs (ABI 4 / ABI 3)
+
+- **[Linux AMD64 SDK 2.5.0 (ABI 4)](docs/embedding/abi4.md)**: Connects up to eight [rules in a pipeline](docs/embedding/abi4.md#rule-pipelines-in-25), supports [framed streams](docs/embedding/abi4.md#framed-streams-in-24), proves Fuel bounds for [supported byte rules](docs/embedding/abi4.md#byte-rule-proofs-in-22), and accepts named records with up to eight integer fields. See [single-worker measurements](docs/embedding/abi4.md#single-worker-execution-in-23) and the [checkout example](examples/record-checkout.brc). Keep the ABI 3 SDK for rollback and reapprove migrated projects before running them.
+- **[Linux AMD64 development SDK 1.59.0 (ABI 3)](docs/embedding/abi3.md#relocatable-sdk)**: Provides `browniec-sdk`, CMake, pkg-config, and Rust for single and batched integer and read-only byte rules. [Packet benchmark](docs/embedding/abi3.md#prepared-byte-calls-and-benchmarking-in-115) · [Automatic scheduling and tuning](docs/embedding/abi3.md#adaptive-byte-batches-in-119)
+
+## Legacy CLI and Language (`browniec` 0.73 / ABI 2)
+
+> [!NOTE]
+> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.14.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
+
+### At a Glance
 
 - **Static checks before execution**: Type mismatches, missing `switch` cases, and conflicting `ref` / `ref mut` slice borrows are rejected before the VM runs.
 - **Deterministic `--fuel` metering**: Every VM operation consumes Fuel (default `256`, max `16,000,000`), stopping infinite loops cleanly; integer overflow, division by zero, and out-of-bounds accesses also trap cleanly.
@@ -23,7 +94,7 @@ Brownie C (`.brc`) is an embedded rule and byte-transformation language with a b
 - **Isolated execution and host policies**: Supports `--isolated` execution (Windows AppContainer/Job workers or Linux child workers) and explicit policy/catalog grants for structured host access.
 - **Embeddable C SDK (revision 2)**: Separate [Windows](docs/embedding/windows-c-sdk.md) and [Linux](docs/embedding/linux-c-sdk.md) C SDK packages for trusted native host applications.
 
-Example rule (`examples/shipping-fee.brc`):
+Legacy example (`examples/shipping-fee.brc`):
 
 ```c
 module main;
@@ -36,13 +107,13 @@ fn i32 evaluate(i32 order_total) {
 }
 ```
 
-## Quickstart
+### Quickstart (Legacy `browniec` Releases)
 
 Download the CLI ZIP for Windows AMD64 or Linux AMD64 and the matching
 `SHA256SUMS.txt` into the same directory. The ZIP includes the answer and shipping-fee
-examples used here. The CLI runs with the platform's system libraries. [Download the latest release](https://github.com/0disoft/browniec/releases/latest)
+examples used here. The CLI runs with the platform's system libraries. [Download releases](https://github.com/0disoft/browniec/releases)
 
-### Windows AMD64
+#### Windows AMD64
 
 ```powershell
 $archives = @(Get-Item .\browniec-*-windows-amd64-????????.zip -ErrorAction SilentlyContinue)
@@ -59,7 +130,7 @@ Set-Location .\browniec-cli -ErrorAction Stop
 .\browniec.exe eval-i32 examples/shipping-fee.brc 29999 --json
 ```
 
-### Linux AMD64
+#### Linux AMD64
 
 The Linux commands use SHA-256 verification and ZIP extraction tools
 (`sha256sum` and `unzip`).
@@ -97,9 +168,9 @@ runs shipping and coupon CSVs, validates binary records and demonstrates
 overflow, Fuel exhaustion and a denied file capability. It uses one in-process
 Engine. The granted control uses an in-memory reply.
 
-### Evaluate Rules and Examples
+### Evaluate Legacy Rules and Examples
 
-These additional examples use a source checkout and its built CLI.
+These additional examples use a source checkout and its built `browniec` CLI.
 
 - **Single scalar rule & CSV test batch**:
   ```powershell
@@ -108,7 +179,7 @@ These additional examples use a source checkout and its built CLI.
   ./build/browniec.exe test-i32 examples/shipping-fee.brc examples/shipping-fee.csv
   ```
   `eval-i32` returns `3000` and `0` respectively; `test-i32` compiles once and reports `test-i32: 2 cases passed`.
-- **Coupon and shipping thresholds on Linux**
+- **Coupon and shipping thresholds on Linux**:
   ```sh
   ./build/browniec test-i32 examples/coupon-checkout.brc examples/coupon-checkout.csv --json
   ```
@@ -136,7 +207,7 @@ The Linux SDK can [evaluate a prepared rule in batches](docs/embedding/scalar-en
 of up to 64 i32 or i64 inputs. See the [v0.73 Ubuntu measurements](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)
 for the cost of preparation and 10,000 coupon evaluations.
 
-## CLI Commands
+### Legacy `browniec` CLI Commands
 
 | Command | Purpose |
 | --- | --- |
@@ -149,7 +220,7 @@ for the cost of preparation and 10,000 coupon evaluations.
 
 Pass `--json` (`browniec.result/v1`) or `--json-v2` (`browniec.result/v2`) for machine-readable output. Single-file CLI inputs allow up to `4,096` UTF-8 bytes; ordinary projects accept `16` sources by default (`32` with `--project-32`) within the same `4,096`-byte source budget. See [CLI Contract](docs/cli/command-contract.md) and [Configuration](docs/cli/configuration.md).
 
-## Language Profile and Delivery Boundary
+### Legacy Language Profile and Delivery Boundary
 
 The `brownie.safe/0.3` profile targets application validation, byte codecs, and rule evaluation:
 
@@ -160,7 +231,7 @@ The `brownie.safe/0.3` profile targets application validation, byte codecs, and 
 | --- | --- | --- |
 | `core` | Source compiler & bounded VM CLI | Active experimental subsets (`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, arrays, plain structs, slices, `?`, `--project`, `eval-i32`) |
 | `restricted` | Isolated worker + broker | Windows AppContainer/Job workers for scalar rules, single-file sources, and configured projects; Linux worker routes for byte inputs and configured projects |
-| `embed` | Native host embedding via C ABI | Separate revision 2 C SDK packages for trusted native hosts on Windows and Linux ([Windows guide](docs/embedding/windows-c-sdk.md), [Linux guide](docs/embedding/linux-c-sdk.md)) |
+| `embed` | Native host embedding via C ABI | Revision 2 C SDK packages on Windows and Linux ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 ABI 3/4/5 SDKs for newer rule lines |
 
 Ordinary CLI runs are for **trusted local source** only; untrusted source requires an OS-isolated worker (`--isolated`). Passing a VM check does not validate the business truth of a rule or the safety of external host adapters.
 
@@ -168,9 +239,11 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 | Topic | Document |
 | --- | --- |
-| User guide & language tour | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) |
+| Current 3.14.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
+| Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
+| Tutorial site (legacy baseline) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |
-| CLI & embedding contracts | [Command Contract](docs/cli/command-contract.md) · [Output & Exit Codes](docs/cli/output-and-exit-codes.md) · [Linux CLI Notes](docs/engineering/linux-native-cli.md) |
+| Legacy CLI & embedding contracts | [Command Contract](docs/cli/command-contract.md) · [Output & Exit Codes](docs/cli/output-and-exit-codes.md) · [Linux CLI Notes](docs/engineering/linux-native-cli.md) |
 | Engineering index & status | [docs/README.md](docs/README.md) · [Roadmap](docs/product/01-roadmap.md) · [Remaining Work](docs/product/04-remaining-work.md) |
 | Development & validation | [DEVELOPMENT.md](DEVELOPMENT.md) · [VALIDATION.md](VALIDATION.md) · [M0 Probes](probes/m0/README.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

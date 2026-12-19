@@ -9,9 +9,10 @@ Brownie C 是一门小巧的<strong>嵌入式规则与字节转换语言及受�
 
 ## 从哪里开始
 
-- <strong>快速入门</strong>：[简介](./start/introduction/) · [安装与环境配置](./start/installation/) · [第一个程序](./start/first-program/)
-- <strong>学习语言</strong>：[变量、类型与函数](./language/basics/) · [控制流与 switch](./language/control-flow-and-switch/) · [结构体、Option/Result 与 ?](./language/structs-and-error-handling/) · [数组、切片与 UTF-8](./language/arrays-slices-and-utf8/) · [借用、重借用与生命周期](./language/memory-and-resources/)
-- <strong>示例</strong>：[公开 CLI 示例](./examples/cli-examples/)
+- <strong>Brownie C 3.14（ABI 5，推荐）</strong>：[第一个 v3 规则](./v3/first-rule/) · [v3 语言指南](./v3/language-guide/) · [brownie CLI 工作流](./v3/cli-workflow/) · [路由、流水线与遥测](./v3/routes-and-telemetry/)
+- <strong>快速入门</strong>：[简介](./start/introduction/) · [安装与环境配置](./start/installation/) · [第一个程序（遗留）](./start/first-program/)
+- <strong>学习语言（遗留 `browniec`）</strong>：[变量、类型与函数](./language/basics/) · [控制流与 switch](./language/control-flow-and-switch/) · [结构体、Option/Result 与 ?](./language/structs-and-error-handling/) · [数组、切片与 UTF-8](./language/arrays-slices-and-utf8/) · [借用、重借用与生命周期](./language/memory-and-resources/)
+- <strong>示例（遗留）</strong>：[公开 CLI 示例](./examples/cli-examples/)
 - <strong>运行时、CLI 与支持状态</strong>：[Fuel 与执行限制](./runtime/fuel-and-limits/) · [宿主集成、隔离与嵌入](./runtime/host-isolation-embedding/) · [CLI 用法与常见错误](./cli/commands-and-errors/) · [当前支持范围与限制](./support/status-and-limits/)
 
 ## 它与 Fairy C 有什么区别

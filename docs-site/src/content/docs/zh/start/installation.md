@@ -1,43 +1,51 @@
 ---
-title: 安装与环境配置
-description: 在 Windows 上配置锁定的 Fairy C 工具链并构建 browniec.exe。
+title: 安装与环境准备
+description: 使用 Fairy C v2.95.0 构建 Brownie C 3.14.0(ABI 5) Linux AMD64 规则 SDK，或在 Windows 上准备遗留 browniec CLI。
 ---
 
-Brownie C 目前尚未提供预编译安装包。你可以通过仓库内置的辅助脚本配置锁定版本的 Fairy C 编译器，然后从源码构建 `build/browniec.exe`。
+同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.14.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
 
-## 前置条件
+## 1. 克隆仓库
 
-1. Windows 11 x64 上的 <strong>MSVC x64 工具链 + Windows SDK</strong>。
-2. <strong>Python 3.10+</strong>（`python3` 或 `py -3`），用于运行 `tools/setup-toolchain.py`。
-3. <strong>Go（`go1.27.4`）和 Git</strong>：如果你选择从源码引导编译锁定版本的 `fairyc` 编译器，而不是通过 `--compiler-file path/to/fairyc.exe` 直接指定已有二进制文件，则需要安装它们。
+克隆 [browniec GitHub 仓库](https://github.com/0disoft/browniec)并进入根目录：
 
-## 1. 克隆并进入源码仓库
-
-如果本地尚未获取源码，请先从 [browniec GitHub 仓库](https://github.com/0disoft/browniec)克隆并进入仓库根目录：
-
-```powershell
+```sh
 git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. 配置 `fairyc` 并构建 `browniec.exe`
+## 2. 在 Linux AMD64 上构建 3.14.0（`ABI 5`）SDK
 
-在 `browniec` 仓库根目录下执行：
+### 前置条件
+
+1. **锁定的 Linux Fairy C `v2.95.0`**：位于 `build/toolchain`（配置见 `toolchain.json`）。
+2. **Python 3.10+**（`python3`）：用于运行 SDK 构建与验证脚本。
+3. **GCC、Cargo 以及 Python `jsonschema` / `referencing`**：运行完整 SDK 验证套件时需要。
+
+### 构建与验证
+
+```sh
+python3 -B tools/build-abi5.py
+./brownie check examples/v3/checkout.brc
+./brownie limits --json
+```
+
+仓库根目录的 `./brownie` 启动器会调用 `build/sdk5/bin/brownie` 与 `libbrownie.so.5`。如需对构建出的 SDK 运行完整验证：
+
+```sh
+python3 -B tools/verify-abi5.py build/sdk5
+```
+
+## 3. 遗留 `browniec` CLI（`0.73` / `ABI 2`）
+
+预编译的 Windows AMD64 与 Linux AMD64 ZIP 压缩包及 `SHA256SUMS.txt` 发布在 [GitHub Releases](https://github.com/0disoft/browniec/releases)。
+
+如需在 Windows 上从源码构建遗留 `browniec.exe`，请先准备 **MSVC x64 工具链 + Windows SDK**、**Python 3.10+**，以及在不使用 `--compiler-file` 直接指定编译器时所需的 **Go 和 Git**，然后执行：
 
 ```powershell
 python3 tools/setup-toolchain.py
 ./build/toolchain/fairyc.exe build
-```
-
-该步骤会准备好 `build/toolchain/fairyc.exe`，并编译生成 `./build/browniec.exe`。
-
-> <strong>注意：</strong>`toolchain.json` 中包含 Linux 工具链的哈希配置，但原生 Linux 下的构建与运行尚未经过验证。
-
-## 3. 验证可执行文件
-
-```powershell
-./build/browniec.exe --version
 ./build/browniec.exe --version --json
 ```
 
-`restricted_scalar: true` 表示 Windows 单文件标量隔离。更广泛的受限执行和 C 嵌入仍待实现。 版本 JSON 还会报告 `"fuel_default": 256` 和 `"fuel_limit": 16000000`。
+版本 JSON 会输出 `"fuel_default": 256`、`"fuel_limit": 16000000` 以及该 CLI 的能力标志。
