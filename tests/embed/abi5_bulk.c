@@ -84,6 +84,10 @@ int main(int argc,char **argv){
     check("rule s(x: bytes): bool { return equal(x[0..32],x[1..33]) }",0);
     check("layout P { v: u16le } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
     check("layout P { a: u8\nv: u16be\nb: u8 } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
+    check("layout P { a: u16be\nv: u16le } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
+    check("layout P { v: u16be\nb: u16le } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
+    memset(data,255,sizeof data);
+    check("layout P { v: u16be } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
     memset(data,73,sizeof data);
     check("rule s(x: bytes): bool { return all_equal(x,73) }",0);
     check("rule s(x: bytes): index { return count(x,73) }",0);

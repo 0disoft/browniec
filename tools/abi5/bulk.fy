@@ -10,7 +10,7 @@ unsafe extern C fn usize bc5_lane16(ptr u8 data,usize pos,usize mode,usize arg);
 unsafe extern C fn usize bc5_lane32(ptr u8 data,usize pos,usize mode,usize arg);
 
 // Codec modes: sum, minimum, maximum, byte mask, pair mask,
-// selected bytes in two- or four-byte words, and byte match count.
+// paired byte sums in two- or four-byte words, and byte match count.
 fn usize lane(ptr u8 data,usize pos,usize width,usize mode,usize arg){
     if(width==32){return unsafe{bc5_lane32(data,pos,mode,arg)};}
     return unsafe{bc5_lane16(data,pos,mode,arg)};
@@ -40,8 +40,9 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
             }else if(op==63){acc+=lane(data,pos,w,7,arg);}
             else if(op>=67){
                 let usize mode=if(stride==2){5}else{6};
-                let usize a=lane(data,pos,w,mode,field);
-                let usize b=lane(data,pos,w,mode,field+1);
+                let usize sums=lane(data,pos,w,mode,field);
+                let usize a=sums&65535;
+                let usize b=sums>>16;
                 acc+=if(op==67){a+256*b}else{256*a+b};
             }else{
                 var usize mask=if(op==66){lane(data,pos,w,4,arg+i)}else{lane(data,pos,w,3,arg)};

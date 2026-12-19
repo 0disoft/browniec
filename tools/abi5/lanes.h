@@ -7,7 +7,7 @@ uint32_t bc5_width(void) {
     return __builtin_cpu_supports("avx2") ? 32 : 16;
 }
 
-#define DEFINE_LANE(N, V, FN, LOAD, SAD, EQ, MASK, SPLAT, WORD, AND, ZERO) \
+#define DEFINE_LANE(N, V, FN, LOAD, SAD, EQ, MASK, SPLAT, WORD, AND, ZERO, SHIFT, OR) \
 uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) { \
     V x = LOAD((const V *)(data + pos)); \
     if (mode == 1 || mode == 2) { \
@@ -37,11 +37,17 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
         V y = mode == 3 ? SPLAT((char)arg) : LOAD((const V *)(data+arg)); \
         return (uint32_t)MASK(EQ(x,y)); \
     } \
-    if (mode >= 5) { \
+    V sums; \
+    if (mode == 5 || mode == 6) { \
+        /* Each byte column totals at most 16 * 255, so the final \
+           horizontal add cannot carry between the two 16-bit sums. */ \
         uint32_t mask = (mode == 5 ? 0x00ff00ffu : 0xffu) << (8*arg); \
-        x = AND(x,WORD((int)mask)); \
+        V first = SAD(AND(x,WORD((int)mask)),ZERO()); \
+        V second = SAD(AND(x,WORD((int)(mask<<8))),ZERO()); \
+        sums = OR(first,SHIFT(second,16)); \
+    } else { \
+        sums = SAD(x,ZERO()); \
     } \
-    V sums = SAD(x,ZERO()); \
     uint64_t parts[N/8]; \
     memcpy(parts,&sums,N); \
     uintptr_t total=0; \
@@ -50,8 +56,10 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
 }
 DEFINE_LANE(16,__m128i,bc5_lane16,_mm_loadu_si128,_mm_sad_epu8,
             _mm_cmpeq_epi8,_mm_movemask_epi8,_mm_set1_epi8,
-            _mm_set1_epi32,_mm_and_si128,_mm_setzero_si128)
+            _mm_set1_epi32,_mm_and_si128,_mm_setzero_si128,
+            _mm_slli_epi64,_mm_or_si128)
 __attribute__((target("avx2")))
 DEFINE_LANE(32,__m256i,bc5_lane32,_mm256_loadu_si256,_mm256_sad_epu8,
             _mm256_cmpeq_epi8,_mm256_movemask_epi8,_mm256_set1_epi8,
-            _mm256_set1_epi32,_mm256_and_si256,_mm256_setzero_si256)
+            _mm256_set1_epi32,_mm256_and_si256,_mm256_setzero_si256,
+            _mm256_slli_epi64,_mm256_or_si256)
