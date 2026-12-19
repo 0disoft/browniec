@@ -200,4 +200,4 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 ## 라이선스
 
-[Apache-2.0](LICENSE) — 제3자 고지는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요.
+[Apache-2.0 WITH LLVM-exception](LICENSE) (`Copyright 2026 0disoft`) — [LICENSE-LLVM-EXCEPTION](LICENSE-LLVM-EXCEPTION), [NOTICE](NOTICE), [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)를 참고하세요. `editors/vscode` 패키지는 `Apache-2.0`을 유지합니다.

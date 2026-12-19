@@ -1,0 +1,13 @@
+Brownie C
+Copyright 2026 0disoft
+
+This product includes software developed by 0disoft
+(https://github.com/0disoft/browniec).
+
+Project-owned portions of Brownie C are licensed under the Apache License,
+Version 2.0 with the LLVM Exceptions (SPDX: Apache-2.0 WITH LLVM-exception).
+See LICENSE and LICENSE-LLVM-EXCEPTION for details.
+
+The VS Code editor extension package under editors/vscode retains Apache-2.0.
+For third-party components and Fairy C runtime notices included in
+distributions, see THIRD_PARTY_NOTICES.md.

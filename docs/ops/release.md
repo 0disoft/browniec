@@ -29,10 +29,15 @@ the kernel and filesystem features described in the
 [Linux CLI notes](../engineering/linux-native-cli.md). Native distributions
 remain scoped to the tested runtime environments.
 
-The owner approved Apache-2.0 for project-owned Brownie C material.
-Each new native distribution carries the root [license](../../LICENSE) and
+The owner approved `Apache-2.0 WITH LLVM-exception` (`Copyright 2026 0disoft`)
+for project-owned Brownie C material (with `editors/vscode` remaining
+`Apache-2.0`). New source and SDK distributions carry the root
+[license](../../LICENSE), [LLVM exception](../../LICENSE-LLVM-EXCEPTION),
+[notice](../../NOTICE), and
 [third-party notices](../../THIRD_PARTY_NOTICES.md), which identify the Fairy C
-runtime and SDK incorporated into the binaries.
+runtime and SDK incorporated into the binaries. Earlier published CLI archives
+retain the `LICENSE` and `THIRD_PARTY_NOTICES.md` file list recorded at release
+time.
 
 For v0.43.0 and later, release packaging checks that the Fairy C version,
 revision, SDK, and upstream license link in the notices match the selected

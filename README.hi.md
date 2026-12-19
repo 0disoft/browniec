@@ -179,4 +179,4 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 
 ## लाइसेंस
 
-[Apache-2.0](LICENSE) — तृतीय-पक्ष सूचनाओं के लिए [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) देखें।
+[Apache-2.0 WITH LLVM-exception](LICENSE) (`Copyright 2026 0disoft`) — [LICENSE-LLVM-EXCEPTION](LICENSE-LLVM-EXCEPTION), [NOTICE](NOTICE) और [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) देखें। `editors/vscode` पैकेज `Apache-2.0` ही रखता है।

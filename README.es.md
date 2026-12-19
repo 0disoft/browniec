@@ -179,4 +179,4 @@ Las ejecuciones CLI ordinarias son solo para **código fuente local de confianza
 
 ## Licencia
 
-[Apache-2.0](LICENSE) — consulta [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) para los avisos de terceros.
+[Apache-2.0 WITH LLVM-exception](LICENSE) (`Copyright 2026 0disoft`) — consulta [LICENSE-LLVM-EXCEPTION](LICENSE-LLVM-EXCEPTION), [NOTICE](NOTICE) y [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). El paquete `editors/vscode` conserva `Apache-2.0`.

@@ -249,4 +249,4 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 ## License
 
-[Apache-2.0](LICENSE) — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for third-party notices.
+[Apache-2.0 WITH LLVM-exception](LICENSE) (`Copyright 2026 0disoft`) — see [LICENSE-LLVM-EXCEPTION](LICENSE-LLVM-EXCEPTION), [NOTICE](NOTICE), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The `editors/vscode` package retains `Apache-2.0`.

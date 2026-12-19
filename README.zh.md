@@ -179,4 +179,4 @@ fn i32 evaluate(i32 order_total) {
 
 ## 许可证
 
-[Apache-2.0](LICENSE) — 第三方声明请参阅 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[Apache-2.0 WITH LLVM-exception](LICENSE) (`Copyright 2026 0disoft`) — 请参阅 [LICENSE-LLVM-EXCEPTION](LICENSE-LLVM-EXCEPTION)、[NOTICE](NOTICE) 与 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。`editors/vscode` 扩展包保留 `Apache-2.0`。
