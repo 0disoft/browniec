@@ -210,6 +210,29 @@ def exercise(sdk, work):
     assert custom("rule f(): i32 { return (1 +\n2) }", {})["value"] == 3
     assert custom("rule f(x: bytes): u8 { return x[0 +\n1] }", b"ab")["value"] == 98
 
+    for binding in [
+        "var\nx := 1",
+        "x\n:= 1",
+        "x := // stop\r\n1",
+        "x:\ni32 = 1",
+        "x: i32\n= 1",
+        "x: i32 =\n1",
+        "var x := 0\nx =\n2",
+        "var x := 0\nx\n+= 2",
+        "var x := 0\nx +=\n2",
+        "a: [1]\ni32 = [1]",
+        "a: [1]i32 =\n[1]",
+        "var a: [1]i32 = [1]\na[0]\n= 2",
+        "var a: [1]i32 = [1]\na[0] =\n2",
+    ]:
+        diag = issue(f"rule f(): i32 {{\n{binding}\nreturn 0\n}}".encode())
+        assert diag["code"] == "E0002"
+    grouped = (
+        "rule f(): i32 {\nvar a: [1]i32 = [\n1\n]\n"
+        "x := (\n2\n)\na[\n0\n] = (a[0] +\nx)\nreturn a[0]\n}"
+    )
+    assert custom(grouped, {})["value"] == 3
+
     bad = b"// cost\nrule cost(i32 amount): i32 { return amount }"
     diag = issue(bad)
     assert (diag["code"], diag["line"], diag["column"]) == ("E1204", 2, 11)

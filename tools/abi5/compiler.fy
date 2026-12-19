@@ -717,7 +717,14 @@ fn Result<bool,errors::Error> block(ref u8[] src,ref mut syntax::Parser s,ref mu
             }else{let usize target=p.count;p.code[jump].b=target;}
         }else if(syntax::word(src,s,b"for") || syntax::word(src,s,b"while")){
             discard loop_body(src,s,p,depth)?;
-        }else{discard local(src,s,p)?;}
+        }else{
+            // The first token starts a new statement. A later ungrouped
+            // newline may be observed as lookahead but never consumed.
+            s.newline=false;
+            s.in_local=true;
+            discard local(src,s,p)?;
+            s.in_local=false;
+        }
         if(s.token.kind!=125 && !s.newline){return .err(errors::make(2,s.token.begin));}
     }
     discard syntax::take(src,s,125)?;
@@ -734,7 +741,7 @@ fn Result<usize,errors::Error> parse(ref u8[] src,ref mut ir::Workspace p){
     let syntax::Local unused=syntax::Local{.name=ir::blank(),.reg=0,.writable=false,.live=false};
     let syntax::Layout empty_layout=syntax::Layout{.name=ir::blank(),.first=0,.end=0,.width=0};
     let syntax::Field empty_field=syntax::Field{.name=ir::blank(),.offset=0,.tag=0,.big=false};
-    var syntax::Parser s=syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
+    var syntax::Parser s=syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.in_local=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
     discard syntax::take(src,ref mut s,0)?;
     while(syntax::word(src,ref s,b"layout")){discard layout_decl(src,ref mut s)?;}
     while(s.token.kind!=0){

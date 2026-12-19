@@ -10,7 +10,7 @@ pub struct Layout { ir::Name name; usize first; usize end; usize width; }
 pub struct Field { ir::Name name; usize offset; u8 tag; bool big; }
 pub struct Parser {
     Layout[64] layouts; usize types; Field[512] fields; usize fields_used;
-    lex::State token; bool newline; usize nesting;
+    lex::State token; bool newline; bool in_local; usize nesting;
     Local[512] locals; usize count; usize function; bool rule;
 }
 pub fn bool same(ref u8[] src,ir::Name a,ir::Name b){
@@ -21,7 +21,7 @@ pub fn bool word(ref u8[] src,ref Parser s,ref u8[] key){
 }
 pub fn Result<usize,errors::Error> take(ref u8[] src,ref mut Parser s,u8 kind){
     let usize at=s.token.begin;
-    if(s.token.kind!=kind){return .err(errors::make(2,at));}
+    if(s.token.kind!=kind || (s.in_local && s.newline)){return .err(errors::make(2,at));}
     if(kind==40 || kind==91){s.nesting+=1;}
     if(kind==41 || kind==93){
         if(s.nesting==0){return .err(errors::make(2,at));}
