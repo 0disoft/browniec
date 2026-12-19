@@ -397,6 +397,130 @@ struct ExecutionV3 {
     execute_until: ExecuteUntil,
 }
 
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug)]
+pub struct WorkspaceSize {
+    pub words: usize,
+    pub values: usize,
+    pub views: usize,
+    pub flags: usize,
+    pub frames: usize,
+}
+#[repr(C)]
+struct ExecutionV4 {
+    base: ExecutionV3,
+    workspace_size: unsafe extern "C" fn(Raw, *mut WorkspaceSize) -> u32,
+    execute_into: unsafe extern "C" fn(
+        u32,
+        Raw,
+        *const Limits,
+        *const Row,
+        usize,
+        *mut Event,
+        usize,
+        *mut usize,
+        u64,
+        *mut u64,
+        usize,
+    ) -> u32,
+}
+
+/// Reusable row descriptors, VM scratch and output. Each call replaces
+/// the previous results, including on errors with a completed prefix.
+pub struct BatchWorkspace {
+    api: ExecutionV4,
+    capacity: usize,
+    words: Vec<u64>,
+    rows: Vec<Row>,
+    events: Vec<Event>,
+}
+impl BatchWorkspace {
+    pub fn completed(&self) -> &[Event] {
+        &self.events
+    }
+}
+fn execution_v4() -> Result<ExecutionV4, Error> {
+    unsafe { extension(2, 4, |t: &ExecutionV4| &t.base.base.base) }
+}
+impl Plan {
+    pub fn workspace_size(&self) -> Result<WorkspaceSize, Error> {
+        let mut size = WorkspaceSize::default();
+        unsafe {
+            check((execution_v4()?.workspace_size)(self.0, &mut size))?;
+        }
+        Ok(size)
+    }
+    pub fn batch_workspace(&self, capacity: usize) -> Result<BatchWorkspace, Error> {
+        if capacity > BATCH_MAX {
+            return Err(Error::Host(2));
+        }
+        let size = self.workspace_size()?;
+        Ok(BatchWorkspace {
+            api: execution_v4()?,
+            capacity,
+            words: vec![0; size.words],
+            rows: Vec::with_capacity(capacity),
+            events: Vec::with_capacity(capacity),
+        })
+    }
+    /// No allocation after workspace construction. On error inspect
+    /// workspace.completed() before reusing the workspace.
+    pub fn execute_batch_into<'w>(
+        &self,
+        limits: &Limits,
+        rows: &[&[u8]],
+        workspace: &'w mut BatchWorkspace,
+    ) -> Result<&'w [Event], Error> {
+        self.execute_batch_into_until(limits, rows, workspace, None)
+    }
+    pub fn execute_batch_into_until<'w>(
+        &self,
+        limits: &Limits,
+        rows: &[&[u8]],
+        workspace: &'w mut BatchWorkspace,
+        deadline: Option<BatchDeadline>,
+    ) -> Result<&'w [Event], Error> {
+        workspace.events.clear();
+        if rows.len() > workspace.capacity {
+            return Err(Error::Host(2));
+        }
+        workspace.rows.clear();
+        for row in rows {
+            workspace.rows.push(Row {
+                data: row.as_ptr(),
+                size: row.len(),
+            });
+        }
+        let mut done = 0;
+        // The input borrows last through this synchronous call. The v4
+        // table publishes exactly the first done events even on failure.
+        let status = unsafe {
+            (workspace.api.execute_into)(
+                0,
+                self.0,
+                limits,
+                workspace.rows.as_ptr(),
+                rows.len(),
+                workspace.events.as_mut_ptr(),
+                workspace.capacity,
+                &mut done,
+                deadline.map_or(u64::MAX, |d| d.ticks),
+                workspace.words.as_mut_ptr(),
+                workspace.words.len(),
+            )
+        };
+        workspace.rows.clear();
+        if done > rows.len() {
+            return Err(Error::Host(1));
+        }
+        unsafe {
+            workspace.events.set_len(done);
+        }
+        check(status)?;
+        Ok(workspace.completed())
+    }
+}
+
 /// Absolute boot-clock cutoff. Copy it to share one budget across calls.
 #[derive(Clone, Copy)]
 pub struct BatchDeadline {
@@ -663,6 +787,42 @@ mod tests {
         assert_eq!(
             (events[0].bits, events[1].outcome, events[2].bits),
             (42, 2, 42)
+        );
+        let mut work = plan.batch_workspace(3).unwrap();
+        let words = work.words.as_ptr();
+        let outputs = work.events.as_ptr();
+        let inputs = work.rows.as_ptr();
+        for _ in 0..10 {
+            let values = plan
+                .execute_batch_into(&limits, &[&row, &row], &mut work)
+                .unwrap();
+            assert_eq!(values.len(), 2);
+            assert_eq!(values[1].bits, 42);
+            assert_eq!(values.as_ptr(), outputs);
+            assert_eq!(work.words.as_ptr(), words);
+            assert_eq!(work.rows.as_ptr(), inputs);
+        }
+        assert!(matches!(
+            plan.execute_batch_into(&limits, &[&row, &[], &row], &mut work),
+            Err(Error::Host(1))
+        ));
+        assert_eq!(work.completed().len(), 1);
+        assert_eq!(work.completed()[0].bits, 42);
+        assert!(matches!(
+            plan.execute_batch_into(&limits, &[row.as_slice(); 4], &mut work),
+            Err(Error::Host(2))
+        ));
+        assert!(work.completed().is_empty());
+        assert_eq!(
+            plan.execute_batch_into_until(
+                &limits,
+                &[&row],
+                &mut work,
+                Some(BatchDeadline::after_ms(5000).unwrap())
+            )
+            .unwrap()[0]
+                .bits,
+            42
         );
         let fail = plan.execute_batch(&limits, &[&row, &[], &row]).unwrap_err();
         assert!(matches!(fail.error, Error::Host(1)));

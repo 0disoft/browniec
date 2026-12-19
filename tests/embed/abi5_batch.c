@@ -57,8 +57,67 @@ static void bench(bc5_plan *p,bc5_limits limits){
         if(pair>=2)printf("ns/row %.2f %.2f\n",ns[0],ns[1]);
     }
 }
+static void reuse(void){
+    bc5_execution_v4 v4={0};
+    assert(bc5_query_extension(BC5_EXT_EXECUTION,4,sizeof v4-1,&v4)==BC5_LIMIT);
+    assert(!v4.workspace_size && !v4.execute_into);
+    assert(!bc5_query_extension(BC5_EXT_EXECUTION,4,sizeof v4,&v4));
+    assert(v4.base.base.header.version==4 && v4.base.base.header.size==sizeof v4);
+    bc5_image *im;
+    bc5_limits l={10000,5000,8};
+    const char *src="rule nested(n: index): index { var total: index = 0\n"
+        "for i in 0..n { v := i + n\nfor j in 0..3 { total += v + j } }\nreturn total }";
+    bc5_plan *p=prepare(src,&im,l);
+    bc5_workspace_size size;
+    assert(!v4.workspace_size(p,&size));
+    assert(size.words==size.values && size.values<20 && !size.frames && !size.views && !size.flags);
+    uint64_t cells[]={5,0,2,1};
+    for(size_t i=0;i<4;i++)rows[i]=(bc5_row){(const uint8_t *)&cells[i],8};
+    uint64_t storage[128];
+    size_t done=99;
+    results[0].value=12;
+    assert(v4.execute_into(0,p,&l,rows,4,results,4,&done,UINT64_MAX,storage,size.words-1)==BC5_LIMIT);
+    assert(!done && results[0].value==12);
+    assert(v4.execute_into(0,p,&l,rows,4,results,4,&done,0,storage,size.words)==BC5_DEADLINE);
+    assert(!done && results[0].value==12);
+    for(size_t pass=0;pass<3;pass++){
+        memset(storage,pass?0xff:0x55,sizeof storage);
+        const uint64_t canary=storage[size.words];
+        assert(!v4.execute_into(0,p,&l,rows,4,results,4,&done,UINT64_MAX,storage,size.words));
+        assert(done==4 && storage[size.words]==canary);
+        for(size_t i=0;i<4;i++){
+            uint64_t n=cells[i];
+            assert(!results[i].error && results[i].value==3*n*(3*n+1)/2);
+        }
+    }
+    rows[2].size=7;
+    results[2].value=555;
+    assert(v4.execute_into(0,p,&l,rows,4,results,4,&done,UINT64_MAX,storage,size.words)==BC5_ARGUMENT);
+    assert(done==2 && results[2].value==555);
+    api.drop_plan(p);
+    api.drop_image(im);
+    src="fn change(a: edit[index], x: index): maybe[index] { if x == 0 { return none }\n"
+        "a[0] = x + a[1]\nreturn some(a[0]) }\n"
+        "rule edit_array(n: index): index { var a: [3]index = [1, 2, 3]\n"
+        "match change(edit a[1..3], n) { some(x) { return x + a[1] } none { return a[1] } } }";
+    p=prepare(src,&im,l);
+    assert(!v4.workspace_size(p,&size));
+    assert(size.words<=128 && size.frames==1 && size.views && size.flags);
+    rows[2].size=8;
+    memset(storage,0xff,sizeof storage);
+    assert(!v4.execute_into(0,p,&l,rows,4,results,4,&done,UINT64_MAX,storage,size.words));
+    assert(done==4);
+    for(size_t i=0;i<4;i++){
+        assert(!results[i].error && results[i].value==(cells[i]?2*(cells[i]+3):2));
+    }
+    api.drop_plan(p);
+    api.drop_image(im);
+    puts("PASS caller-owned scratch, nested lifetimes, array aliases and wrapper flags");
+}
+
 int main(int argc,char **argv){
     assert(!bc_get_api_v5(5,sizeof api,&api));
+    reuse();
     assert(bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof ext-1,&ext)==BC5_LIMIT);
     assert(!ext.header.version);
     assert(!bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof ext,&ext));

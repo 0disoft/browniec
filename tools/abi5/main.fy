@@ -53,8 +53,10 @@ fn i32 main(){
     let ref mut ir::Function[] fn_view=ref mut fun[..];
     let ref mut usize[] dest=ref mut header[..];
     let ref mut i64[] pool=ref mut r[..];
+    var usize[3] sizes=[0;3];
+    let ref mut usize[] shape=ref mut sizes[..];
     unsafe{bc5_marker(7)};
-    discard bridge::freeze(ref p,op_view,pool,dest,fn_view);
+    discard bridge::freeze(ref p,op_view,pool,dest,fn_view,shape);
     unsafe{bc5_marker(8)};
     discard ir::instruction();
     unsafe{bc5_marker(9)};

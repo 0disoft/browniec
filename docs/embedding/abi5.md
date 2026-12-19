@@ -1,4 +1,4 @@
-# Brownie C 3.10.0 rule SDK
+# Brownie C 3.11.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,86 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Reusable execution workspace in 3.11
+
+After verification, registers.fy computes last uses within each function.
+Back edges extend the lifetime of values needed across iterations. Active
+functions occupy disjoint banks and array elements stay in contiguous
+pinned slots. The dispatch record still occupies 24 bytes. Its high
+operand halves retain logical operands for analysis. The proof pass
+materializes a temporary logical instruction array, adding up to 96 KiB
+of analysis stack. Source PCs, branch targets, error offsets, approval
+identities and Fuel debits are unchanged.
+
+The VM reads initialized values only. View descriptors use base and
+length planes, wrappers use presence flags, and calls push return PCs.
+Unused planes take no space. Scratch contents are unspecified after a
+call. Clear them separately if the host requires erasure.
+
+Query BC5_EXT_EXECUTION version 4. Given an approved plan and a batch,
+allocate the returned number of uint64_t words once. Keep the buffer
+exclusive and separate from all input and output memory during a call.
+
+```c
+bc5_execution_v4 exec;
+bc5_workspace_size size;
+if (bc5_query_extension(BC5_EXT_EXECUTION, 4, sizeof exec, &exec) ||
+    exec.workspace_size(plan, &size)) return BC5_ARGUMENT;
+uint64_t *work = malloc(size.words * sizeof *work);
+if (!work) return BC5_LIMIT;
+size_t completed = 0;
+uint32_t status = exec.execute_into(0, plan, &limits, rows, count,
+    events, count, &completed, UINT64_MAX, work, size.words);
+free(work);
+```
+
+Reuse the allocation across batches. Supply an absolute deadline from
+exec.base.deadline_after instead of UINT64_MAX to share one time budget.
+Insufficient space returns BC5_LIMIT before publishing a row. The v3
+prefix and deadline semantics still apply. Older hosts can keep using
+the stack-backed entry points. Keep the previous SDK for rollback.
+
+Rust allocates row descriptors, output events and VM scratch at setup.
+The returned slice borrows the workspace. After an error read the prefix
+through work.completed() before the next call.
+
+```rust
+let mut work = plan.batch_workspace(256)?;
+let events = plan.execute_batch_into(&limits, &rows, &mut work)?;
+```
+
+Plan::execute_batch_into_until also accepts an optional BatchDeadline.
+Plan::execute_batch and execute_batch_until retain their Vec interfaces.
+
+### Local workspace measurements
+
+Ubuntu AMD64, Fairy C 2.88.1, libbrownie.so.5 SHA-256
+`1647789fd8e19b5758ae2a6da6576bfa681e3a87e4f07406c298820bd0607c53`.
+Old bytes are 25 per instruction plus eight per function before alignment.
+New bytes are workspace_size.words times eight. These exclude input,
+results, retained images, compiler and proof scratch.
+
+| Rule | 3.10 bytes | 3.11 bytes | Paired CPU time reduction |
+| --- | ---: | ---: | ---: |
+| shipping | 208 | 24 | 3.5% |
+| checkout | 808 | 48 | 3.8% |
+| arrays | 1149 | 368 | 1.2% |
+| ratio | 949 | 112 | 9.6% |
+| ledger | 2058 | 80 | 3.4% |
+| checksum | 208 | 72 | 1.0% |
+| 1300 increments | 97583 | 24 | 5.6% |
+
+Local comparison against 3.10.0 used two libraries in one process on
+CPU 2, alternating order, CLOCK_THREAD_CPUTIME_ID and the median of
+paired percentage reductions. Two runs of 40 measured pairs followed
+four warm-up pairs each. Blocks used 4096 single executions, or 64 for
+the 64 KiB checksum and the 3903-instruction increment fixture (one run).
+Scalar rows used the required prefix of [41000, 1, 50]. Ledger used
+46 42 01 00 89 in hex. Checksum used that prefix followed by zeroes.
+Results vary with load. Small timing differences are inconclusive.
+The 15–30% scalar CPU target remains open. The Rust allocation test
+counts Rust allocations only, after workspace setup.
 
 ## Call contexts and scalar ranges in 3.10
 
@@ -137,7 +217,7 @@ together and does not establish an interpreter speedup.
 
 Use execution extension v2 to run up to 4096 rows against one approved
 plan on the calling thread. The host validates the shared limits once
-and reuses one stack workspace. It clears registers before each row and
+and reuses one stack workspace. It isolates the register state of each row and
 checks revocation before and after each execution. Each row has its own
 Fuel, input ceiling and deadline. Execution v2 has no aggregate time budget.
 Choose smaller batches when the caller needs to regain control sooner.
@@ -480,7 +560,7 @@ end the last statement. All paths must return or fail.
 - The compiler accepts at most 65536 source bytes, 128 functions, eight
   arguments per function, 512 local bindings per function, 1024 elements
   per array and 4096 instructions. The compiler reserves fixed instruction capacity.
-  The VM sizes its registers from the compiled instruction count. There is no external
+  The VM sizes its registers from the compiled slot allocation. There is no external
   bytecode loader.
 
 Fuel 4 charges one admission unit plus one per scalar field or started
@@ -603,7 +683,7 @@ On Linux AMD64 the dispatch record now occupies 24 bytes including a
 precomputed price and a verified pair hint. In 3.3 source offsets and constants
 had separate PC-indexed arrays. The original 40-byte instruction included
 both. Through 3.5 the compiled image still reserved 4096 slots.
-Since 3.6 both image and execution workspace scale with instruction count. Each invocation uses
+From 3.6 through 3.10 each invocation used
 25 bytes per instruction plus eight per function for register and return
 arrays, before alignment. This includes unused helpers. No shared mutable
 scratch state or per-call heap allocator is required.

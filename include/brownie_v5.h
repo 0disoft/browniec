@@ -138,6 +138,18 @@ typedef struct {
     uint32_t (*execute_until)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t count,
                               bc5_result *out,size_t capacity,size_t *completed,uint64_t deadline);
 } bc5_execution_v3;
+/* SDK 3.11 execution v4. Allocate words uint64_t cells, exclusively
+   writable for the call and disjoint from rows, results and completed.
+   No initialization required. UINT64_MAX disables the shared cutoff. */
+typedef struct {
+    size_t words,values,views,flags,frames;
+} bc5_workspace_size;
+typedef struct {
+    bc5_execution_v3 base;
+    uint32_t (*workspace_size)(const bc5_plan *,bc5_workspace_size *);
+    uint32_t (*execute_into)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t,
+                             bc5_result *,size_t,size_t *,uint64_t,uint64_t *,size_t);
+} bc5_execution_v4;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

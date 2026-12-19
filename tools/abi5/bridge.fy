@@ -1,5 +1,7 @@
 module bridge;
 
+import registers as registers;
+
 import ir as ir;
 
 // Private transfer contract. The host sees counts and source ranges,
@@ -32,7 +34,9 @@ pub fn usize describe(ref ir::Workspace p,ref mut usize[] header,ref mut u8[] di
 }
 
 pub fn bool freeze(ref ir::Workspace p,ref mut ir::Inst[] code,ref mut i64[] constants,
-    ref mut usize[] sites,ref mut ir::Function[] functions){
+    ref mut usize[] sites,ref mut ir::Function[] functions,ref mut usize[] sizes){
+    var usize[4096] reg=[0;4096];
+    sizes[0]=registers::assign(p,ref mut reg[..]);
     if(code.len!=p.count || sites.len!=p.count || functions.len!=p.functions){return false;}
     var usize i=0;
     while(i<p.functions){functions[i]=p.fnlist[i];i+=1;}
@@ -46,7 +50,7 @@ pub fn bool freeze(ref ir::Workspace p,ref mut ir::Inst[] code,ref mut i64[] con
             ins.slot=slot;
             slot+=1;
         }
-        code[i]=ins;
+        code[i]=registers::lower(p,ref reg[..],i,ins,sizes);
         sites[i]=p.sites[i];
         i+=1;
     }

@@ -286,7 +286,18 @@ fn usize specialize(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,re
     cache.last[f]=cost;
     return cost;
 }
-pub fn usize[14] analyze(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
+pub fn usize[14] analyze(ref ir::Inst[] packed,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
+    var ir::Inst[4096] logical=[ir::instruction();4096];
+    var usize pc=0;
+    while(pc<packed.len){
+        var ir::Inst x=packed[pc];
+        x.a=x.a>>32;x.b=x.b>>32;
+        logical[pc]=x;
+        pc+=1;
+    }
+    return analyze_logical(ref logical[..packed.len],constants,sites,functions,n,trace,bounds);
+}
+fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
     let Interval unknown=domain(0);
     var Interval[4096] facts=[unknown;4096];
     var bool[4096] written=[false;4096];
