@@ -273,6 +273,18 @@ def exercise(sdk, work):
     assert measured["value"] == sum(data) % 251
     assert proof["reductions"] == 1 and measured["fuel_used"] == proof["fuel_upper"]
     assert analyze("sum", 256)["slice_loops"] == 1
+    for start, shift in [("data.len", 0), ("data.len + 1", 1)]:
+        (work / "gap.brc").write_text(
+            "rule gap(data: bytes): i32 { var n := 0\n"
+            f"for i in {start}..5 {{ n += 1 }}\nreturn n }}"
+        )
+        gap = prepare("gap")
+        bounds = analyze("gap", 6)
+        assert bounds["range_loops"] == 1 and bounds["slice_loops"] == 0
+        for length in (0, 2, 5 - shift, 6):
+            event = run(gap, bytes(length))
+            assert event["value"] == max(0, 5 - length - shift)
+            assert event["fuel_used"] <= bounds["fuel_upper"]
     assert analyze("ledger", 128)["record_loops"] == 1
     assert analyze("ledger", 128)["status"] == "bounded"
     call("analyze", "sum.brc", "--input-bytes", "1048577", reject=True)

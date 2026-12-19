@@ -571,7 +571,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut syntax::Parser s,r
         var bool bytes=false;
         if(s.token.kind==2){
             let usize id=syntax::lookup(src,s,ir::Name{.start=s.token.begin,.end=s.token.end});
-            bytes=id<512 && s.locals[id].live && p.code[s.locals[id].reg].tag==7;
+            bytes=id<512 && s.locals[id].live && p.code[s.locals[id].reg].tag==7 && follows(src,s,123);
         }
         var usize stop=0;
         var usize layout=64;
