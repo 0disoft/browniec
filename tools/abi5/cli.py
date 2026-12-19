@@ -157,7 +157,7 @@ def diagnose(api, filename, src, e):
     at = e.offset
     before = src[:at]
     code = f"E{e.error or 4:04d}"
-    found = src[at : at + 1].decode("utf8", "replace")
+    found = src[at : at + 4].decode("utf8", "replace")[:1]
     expected = None
     edit = None
     if e.error == 2:

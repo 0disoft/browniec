@@ -190,6 +190,14 @@ def exercise(sdk, work):
         assert path.read_bytes() == source
         return diag
 
+    prefix = "// 가격\nrule fee(".encode()
+    for char in ("é", "금", "𐐀"):
+        diag = issue(prefix + char.encode() + b": i32): i32 { return 0 }")
+        assert diag["code"] == "E0001" and diag["found"] == char
+        assert (diag["offset"], diag["line"], diag["column"]) == (len(prefix), 2, 10)
+    assert issue(prefix + b"\xe2\x82")["found"] == "\ufffd"
+    assert issue(b"rule f(")["found"] == ""
+
     bad = b"// cost\nrule cost(i32 amount): i32 { return amount }"
     diag = issue(bad)
     assert (diag["code"], diag["line"], diag["column"]) == ("E1204", 2, 11)
