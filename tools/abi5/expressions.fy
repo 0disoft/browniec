@@ -115,25 +115,32 @@ fn Result<usize,errors::Error> reduce_expr(ref u8[] src,ref mut syntax::Parser s
         t=syntax::read_type(src,s)?;
         if(!ir::reduction_result(op,t)){return .err(errors::make(3,at));}
         discard syntax::take(src,s,44)?;
-        if(syntax::word(src,s,b"records") && syntax::lookup(src,s,ir::Name{.start=s.token.begin,.end=s.token.end})==512){
-            discard syntax::take(src,s,2)?;
-            let usize id=layouts::layout_arg(src,s)?;
-            let syntax::Layout layout=s.layouts[id];
-            discard syntax::take(src,s,40)?;
-            let usize x=span(src,s,p,depth)?;
+    }
+    if(op<=64 && syntax::word(src,s,b"records") && syntax::lookup(src,s,ir::Name{.start=s.token.begin,.end=s.token.end})==512){
+        discard syntax::take(src,s,2)?;
+        let usize id=layouts::layout_arg(src,s)?;
+        let syntax::Layout layout=s.layouts[id];
+        discard syntax::take(src,s,40)?;
+        let usize x=span(src,s,p,depth)?;
+        discard syntax::take(src,s,41)?;
+        discard syntax::take(src,s,46)?;
+        let ir::Name key=syntax::name(src,s)?;
+        var usize i=layout.first;
+        while(i<layout.end && !syntax::same(src,key,s.fields[i].name)){i+=1;}
+        if(i==layout.end || layout.width>64){return .err(errors::make(3,key.start));}
+        let syntax::Field field=s.fields[i];
+        let usize word=ir::pack_projection(layout.width,field.offset,field.tag,field.big);
+        if(!ir::valid_projection(word) || (op==60 && t!=9)){return .err(errors::make(3,key.start));}
+        if(op==63 || op==64){
+            discard syntax::take(src,s,44)?;
+            let usize needle=expression(src,s,p,field.tag,1,depth+1)?;
+            if(p.code[needle].tag!=field.tag){return .err(errors::make(3,key.start));}
             discard syntax::take(src,s,41)?;
-            discard syntax::take(src,s,46)?;
-            let ir::Name key=syntax::name(src,s)?;
-            discard syntax::take(src,s,41)?;
-            var usize i=layout.first;
-            while(i<layout.end && !syntax::same(src,key,s.fields[i].name)){i+=1;}
-            if(t!=9 || i==layout.end || s.fields[i].tag!=5 ||
-               !ir::valid_projection(layout.width,s.fields[i].offset)){
-                return .err(errors::make(3,key.start));
-            }
-            let syntax::Field field=s.fields[i];
-            return emitter::add(p,if(field.big){68}else{67},9,x,ir::pack_projection(layout.width,field.offset),at,0);
+            return emitter::add(p,if(op==63){71}else{72},12,x,needle,at,cells::pack(word,at)?);
         }
+        discard syntax::take(src,s,41)?;
+        if(op==60){return emitter::add(p,if(field.big){68}else{67},9,x,word,at,0);}
+        return emitter::add(p,if(op==61){69}else{70},field.tag,x,word,at,0);
     }
     let usize a=span(src,s,p,depth)?;
     var usize b=0;

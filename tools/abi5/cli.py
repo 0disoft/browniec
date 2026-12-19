@@ -529,6 +529,55 @@ class Extension(c.Structure):
         return table
 
 
+class Layout(c.Structure):
+    _fields_ = [("name", c.c_char * 65), ("width", U), ("first", U), ("count", U)]
+
+
+class WireField(c.Structure):
+    _fields_ = [("name", c.c_char * 65), ("offset", U), ("type", U), ("big", U)]
+
+
+class Catalog(c.Structure):
+    _fields_ = [
+        ("count", U),
+        ("field_count", U),
+        ("layouts", Layout * CONTRACT["language"]["layouts"]),
+        ("fields", WireField * CONTRACT["language"]["layout_fields"]),
+    ]
+
+
+class Layouts(Extension):
+    extension_id, revision, label = 4, 1, "layouts"
+    _fields_ = [("describe", F(U, V, P(Catalog)))]
+
+
+def describe_layouts(lib, im):
+    catalog = Catalog()
+    require(
+        Layouts.query(lib).describe(im, c.byref(catalog)) == 0,
+        "layout inspection failed",
+    )
+    layouts = []
+    for item in catalog.layouts[: catalog.count]:
+        members = []
+        for field in catalog.fields[item.first : item.first + item.count]:
+            kind = TYPES[field.type]
+            width = TYPE_INFO[kind]["bits"] // 8
+            order = ("be" if field.big else "le") if width > 1 else ""
+            members.append(
+                {
+                    "name": field.name.decode(),
+                    "offset": field.offset,
+                    "size": width,
+                    "wire": kind + order,
+                }
+            )
+        layouts.append(
+            {"name": item.name.decode(), "size": item.width, "fields": members}
+        )
+    return layouts
+
+
 class ExecutionV3(Extension):
     extension_id, revision, label = 2, 3, "execution"
     _fields_ = [
@@ -1060,6 +1109,11 @@ def invoke(lib, api, stack, args):
             )
         return report
     if args.command == "inspect":
+        if args.layouts:
+            return {
+                "deployment_digest": identity(dep),
+                "layouts": describe_layouts(lib, im),
+            }
         return dep
     if args.command == "check":
         return {
@@ -1117,6 +1171,8 @@ def main():
                 default=1,
                 help=f"rows per call (1..{BATCH_MAX})",
             )
+        if name == "inspect":
+            cmd.add_argument("--layouts", action="store_true")
         if name == "check":
             cmd.add_argument("--json", action="store_true")
         if name == "init":

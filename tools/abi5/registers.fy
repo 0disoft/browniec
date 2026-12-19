@@ -11,7 +11,7 @@ fn bool reads_a(ir::Inst x){
     return op!=0 && op!=1 && op!=9 && op!=19 && op!=30 && op!=33 && op!=42 && !(op==35 && x.b==0);
 }
 fn bool reads_b(u8 op){
-    return ir::binary_numeric(op) || op==18 || ir::indexed(op) || op==56 || op==58 || ir::mask(op);
+    return ir::binary_numeric(op) || op==18 || ir::indexed(op) || op==56 || op==58 || ir::mask(op) || ir::field_search(op);
 }
 fn void lifetimes(ref ir::Workspace p,usize start,usize end,usize params,ref mut usize[] last){
     var usize i=start;

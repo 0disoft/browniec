@@ -82,6 +82,8 @@ def exercise(sdk, work):
         44,
         54,
         56,
+        71,
+        72,
     }
     assert ops[19]["immediate"] == "backedge"
     print("PASS relocated limits, ABI tags, Fuel prices and immediate classes")
@@ -531,6 +533,17 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         == 9
     )
     print("PASS structural Fuel bounds, nested calls, reductions and compare masks")
+    wide_sum = "layout P { x: u32le } rule t(b: bytes): i64 { return sum(i64, records[P](b).x) }"
+    assert custom(wide_sum, bytes([255] * 36))["value"] == 9 * (2**32 - 1)
+    catalog = call("inspect", "ledger.brc", "--layouts")
+    assert catalog["deployment_digest"] == call("check", "ledger.brc")["deployment_digest"]
+    assert [x["name"] for x in catalog["layouts"]] == ["Header", "Item"]
+    assert catalog["layouts"][0]["fields"][0]["wire"] == "u16be"
+    assert catalog["layouts"][1]["size"] == 4
+    assert catalog["layouts"][1]["fields"][2] == {
+        "name": "price", "offset": 2, "wire": "u16le", "size": 2
+    }
+    assert call("inspect", "shipping.brc", "--layouts")["layouts"] == []
     ledger = prepare("ledger")
 
     def packet(items):
@@ -925,7 +938,11 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         "rule t(b: bytes): index { return count(b, 256) }",
         "rule t(b: bytes): index { return find(b, true) }",
         "rule t(x: i32): i32 { return sum(i32, x) }",
-        "layout P { x: u32le } rule t(b: bytes): i64 { return sum(i64, records[P](b).x) }",
+        "layout P { x: u64le } rule t(b: bytes): i64 { return sum(i64, records[P](b).x) }",
+        "layout P { x: i8 } rule t(b: bytes): i32 { return sum(i32, records[P](b).x) }",
+        "layout P { x: i8 } rule t(b: bytes): index { return count(records[P](b).x, u8(1)) }",
+        "layout P { x: u16le } rule t(b: bytes): u8 { return max(records[P](b).x) }",
+        "layout P { x: u8 } rule t(b: bytes): index { return find(records[P](b).y, 1) }",
         "layout Wide {\n" + fields + "extra: u8 }\nrule f(): i32 { return 1 }",
         declarations + "layout Extra { v: i8 }\nrule f(): i32 { return 1 }",
         "layout P {} rule f(): i32 { return 1 }",

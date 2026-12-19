@@ -357,8 +357,8 @@ fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[]
         }
         if(ir::reduction(ins.op)){
             out.reductions+=1;
-            if(ir::mask(ins.op)){out.masks+=1;}
-            if(ir::projected(ins.op)){out.fields+=1;}
+            if(ir::mask(ins.op) || ir::field_search(ins.op)){out.masks+=1;}
+            if(ins.op==67 || ins.op==68){out.fields+=1;}
         }
         i+=1;
     }

@@ -2,6 +2,8 @@ module bulk;
 
 import runtime_clock as clock;
 import ir as ir;
+import cells as cells;
+import errors as errors;
 
 unsafe extern C fn u32 bc5_width();
 unsafe extern C fn u32 bc5_stopped();
@@ -26,7 +28,7 @@ pub fn usize width(usize requested,usize n){
 pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg,usize requested,usize until){
     let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let usize w=width(requested,n);
-    let bool projected=ir::projected(op);
+    let bool projected=op==67 || op==68;
     let usize stride=if(projected){ir::projection_stride(arg)}else{1};
     let usize field=ir::projection_offset(arg);
     var usize acc=if(op==61){255}else if(op==64){n}else if(op==65 || ir::span_pair(op)){1}else{0};
@@ -75,4 +77,66 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
         }
     }
     return acc;
+}
+
+// A signed field may legitimately equal -1, so cancellation cannot use
+// the byte reducer's all-ones sentinel. The 1 MiB input cap bounds every
+// sum to less than 2^51 even with unsigned 32-bit payloads.
+pub fn Result<i64,errors::Error> fields(ptr u8 data,usize length,usize start,usize n,u8 op,usize word,i64 needle,usize requested,usize until){
+    let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    let usize stride=ir::projection_stride(word);
+    let usize offset=ir::projection_offset(word);
+    let usize size=ir::projection_width(word);
+    let usize tag=ir::projection_tag(word);
+    let bool signed=tag==1 || tag==3 || tag==4;
+    let bool big=(word&1)!=0;
+    let bool sum=op==67 || op==68;
+    if(sum && tag==5 && (stride==2 || stride==4)){
+        let usize total=reduce(data,length,start,n,op,word,requested,until);
+        if(total==18446744073709551615){return .err(errors::make(30,0));}
+        return cells::pack(total,0);
+    }
+    if(stride==1 && ir::field_search(op)){
+        let usize key=cells::unpack(needle,0)?&255;
+        let usize result=reduce(data,length,start,n,if(op==71){63}else{64},key,requested,until);
+        if(result==18446744073709551615){return .err(errors::make(30,0));}
+        return cells::pack(result,0);
+    }
+    let usize sign=1<<(8*size-1);
+    let usize w=if(sum && size==stride){width(requested,n)}else{1};
+    let usize mode=if(size==1 && !signed){0}else{8};
+    let usize format=size+if(signed){8}else{0}+if(big){16}else{0};
+    let i64 bias=if(signed && w>1){cells::pack(sign*(w/size),0)?}else{0};
+    var usize i=0;
+    var usize poll=0;
+    var i64 acc=0;
+    while(i<n){
+        if(i>=poll){
+            if(clock::now()>=until || unsafe{bc5_stopped()}!=0){return .err(errors::make(30,0));}
+            poll=i+256-256%stride;
+        }
+        if(w>1 && n-i>=w){
+            let usize part=lane(data,start+i,w,mode,format);
+            acc+=cells::pack(part,0)?-bias;
+            i+=w;
+        }else{
+            let usize pos=start+i+offset;
+            var usize raw=0;
+            var usize j=0;
+            while(j<size){
+                let usize k=if(big){j}else{size-1-j};
+                raw=(raw<<8)|(src[pos+k] as usize);
+                j+=1;
+            }
+            let i64 value=if(signed && raw>=sign){cells::pack(raw,0)?-cells::pack(sign*2,0)?}else{cells::pack(raw,0)?};
+            if(sum){acc+=value;}
+            else if(op==69 && (i==0 || value<acc)){acc=value;}
+            else if(op==70 && (i==0 || value>acc)){acc=value;}
+            else if(op==71 && value==needle){acc+=1;}
+            else if(op==72 && value==needle){return cells::pack(i/stride,0);}
+            i+=stride;
+        }
+    }
+    if(op==72){return cells::pack(n/stride,0);}
+    return .ok(acc);
 }

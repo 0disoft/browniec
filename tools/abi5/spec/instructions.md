@@ -60,3 +60,7 @@ id | name | class | fuel | immediate | a | b | result
 66 | equal | mask | 1 | - | span | span | bool
 67 | sum_le | projected | 1 | - | span | projection | i64
 68 | sum_be | projected | 1 | - | span | projection | i64
+69 | field_min | projected | 1 | - | span | projection | i8/u8/i16/u16/i32/u32
+70 | field_max | projected | 1 | - | span | projection | i8/u8/i16/u16/i32/u32
+71 | field_count | projected | 1 | projection | span | needle | index
+72 | field_find | projected | 1 | projection | span | needle | index

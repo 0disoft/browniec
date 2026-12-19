@@ -83,6 +83,7 @@ def instructions(rows, types):
     for name, classes in groups.items():
         code.append(f"pub fn bool {name}(u8 op){{return {matches(*classes)};}}")
     for name, selected in {
+        "field_search": [r["id"] for r in rows if r["b"]=="needle"],
         "span_pair": [r["id"] for r in rows if r["b"] == "span"],
         "extrema": [
             r["id"] for r in rows if r["class"] == "reduce" and r["result"] == "u8"

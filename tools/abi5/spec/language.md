@@ -31,8 +31,11 @@ bytes. Packed fields wider than one byte require le or be. Bind a whole
 record with `header := read[Header](packet, 0)`. Partial records trap
 before iteration. Guard lengths explicitly for a named rejection.
 A span is the bytes input or a half-open subrange. find returns the span
-length on a miss. Empty min and max trap. Projected sums require u16
-fields in two- or four-byte layouts.
+length on a miss. Empty min and max trap. Use records[P](span).field in sum(i64, ...), min, max, count and find.
+Select an 8-, 16- or 32-bit integer field in a 1–64 byte packed layout.
+Min and max preserve the field type. Match the needle type exactly.
+Projected find returns a relative record index or the record count on
+a miss. Partial records trap even on an early match.
 
 Use grammar.ebnf for syntax and examples/ for complete rules. Run
 `brownie check file.brc --json`, then `brownie explain E1204` for a

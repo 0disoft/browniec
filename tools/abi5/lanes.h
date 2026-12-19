@@ -37,6 +37,21 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
         V y = mode == 3 ? SPLAT((char)arg) : LOAD((const V *)(data+arg)); \
         return (uint32_t)MASK(EQ(x,y)); \
     } \
+    /* Dense fields. Flip the sign bit to make the lane unsigned. \
+       Fairy subtracts the bias and handles the tail. */ \
+    if (mode == 8) { \
+        unsigned width=arg&7, big=arg&16; \
+        uint32_t mask=width==1?0xffffffffu:width==2?0x00ff00ffu:0xffu; \
+        if (arg&8) x ^= WORD((int)((mask & 0x80808080u) << (big?0:8*(width-1)))); \
+        uintptr_t total=0; \
+        for (unsigned j=0;j<width;j++) { \
+            V column=SAD(AND(x,WORD((int)(mask<<(8*j)))),ZERO()); \
+            uint64_t parts[N/8]; \
+            memcpy(parts,&column,N); \
+            for (unsigned k=0;k<N/8;k++) total+=parts[k]<<(8*(big?width-1-j:j)); \
+        } \
+        return total; \
+    } \
     V sums; \
     if (mode == 5 || mode == 6) { \
         /* Each byte column totals at most 16 * 255, so the final \

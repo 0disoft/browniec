@@ -70,8 +70,89 @@ static void check(const char *src,int benchmark){
     api.drop_image(im);
 }
 
+/* Independent packed-field oracle, including non-aligned slices, signed
+   extrema, dense SIMD lanes, scalar tails and incomplete records. */
+static void projection(const char *wire,const char *kind,unsigned width,int big,int sign,unsigned pad){
+    const char *ops[]={"sum","min","max","count","find"};
+    const int64_t high=(INT64_C(1)<<(8*width-sign))-1;
+    const int64_t low=sign?-high-1:0;
+    const int64_t needle=sign?-1:7;
+    const int64_t samples[]={high,low,needle,needle,0,1};
+    const unsigned stride=width+pad;
+    uint8_t packet[1+65*64]={0};
+    for(unsigned j=0;j<65;j++){
+        uint64_t value=(uint64_t)samples[j%6];
+        for(unsigned k=0;k<width;k++)
+            packet[1+j*stride+pad+k]=(uint8_t)(value>>(8*(big?width-1-k:k)));
+    }
+    char prefix[1024]="layout P {\n";
+    for(unsigned j=0;j<pad;j++)sprintf(prefix+strlen(prefix),"a%u: u8\n",j);
+    for(unsigned op=0;op<5;op++){
+        char src[1400];
+        snprintf(src,sizeof src,"%sv: %s }\nrule agg(x: bytes): %s { return %s(%srecords[P](x[1..x.len]).v%s) }",
+            prefix,wire,op==0?"i64":op<3?kind:"index",ops[op],op==0?"i64, ":"",
+            op<3?"":sign?", -1":", 7");
+        bc5_descriptor d;
+        bc5_image *im;
+        bc5_result e;
+        uint32_t status=api.compile((const uint8_t *)src,strlen(src),&im,&d,&e);
+        if(status)fprintf(stderr,"error %u at %lu in %s\n",e.error,e.offset,src);
+        assert(!status);
+        bc5_approval grant={.generation=1,.limits={BC5_FUEL_MAX,5000,sizeof packet}};
+        memcpy(grant.digest,d.digest,64);
+        bc5_plan *plan;
+        assert(!api.approve(im,&grant,&plan));
+        for(unsigned n=0;n<=65;n++){
+            size_t length=1+n*stride;
+            int64_t expected=op==1?high:op==2?low:op==4?n:0;
+            for(unsigned j=0;j<n;j++){
+                int64_t x=samples[j%6];
+                if(op==0)expected+=x;
+                if(op==1 && x<expected)expected=x;
+                if(op==2 && x>expected)expected=x;
+                if(op==3 && x==needle)expected++;
+                if(op==4 && x==needle){expected=j;break;}
+            }
+            bc5_proof proof;
+            assert(!bc5_analyze(im,length,&proof));
+            assert(proof.reductions==1 && proof.field_sums==(op==0) && proof.compare_masks==(op>=3));
+            assert(!bc5_execute_mode(1,plan,&grant.limits,packet,length,&e));
+            if(!n && (op==1 || op==2))assert(e.error==14);
+            else assert(!e.outcome && e.value==(uint64_t)expected);
+            assert(e.fuel_used<=proof.fuel_upper);
+            for(unsigned k=1;k<4;k++){
+                if(modes[k]>proof.max_lane_bytes)continue;
+                bc5_result got;
+                assert(!bc5_execute_mode(modes[k],plan,&grant.limits,packet,length,&got));
+                same(e,got);
+            }
+            if(stride>1 && n){
+                assert(!api.execute(plan,&grant.limits,packet,length-1,&e));
+                assert(e.error==14);
+            }
+        }
+        api.drop_plan(plan);
+        api.drop_image(im);
+    }
+}
+
 int main(int argc,char **argv){
     assert(!bc_get_api_v5(5,sizeof api,&api));
+    for(unsigned w=1;w<=4;w*=2){
+        for(int sign=0;sign<=1;sign++){
+            for(int big=0;big<=(w>1);big++){
+                char kind[8],wire[16];
+                snprintf(kind,sizeof kind,"%c%u",sign?'i':'u',8*w);
+                snprintf(wire,sizeof wire,"%s%s",kind,w==1?"":big?"be":"le");
+                projection(wire,kind,w,big,sign,0);
+                projection(wire,kind,w,big,sign,1);
+                projection(wire,kind,w,big,sign,64-w);
+            }
+        }
+    }
+    puts("PASS projected field oracle across 9900 type, stride, operation and length cases");
+    check("layout P { v: i16be } rule s(x: bytes): index { return find(records[P](x).v, -1) }",0);
+    check("layout P { v: i32le } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
     for(size_t i=0;i<sizeof data;i++)data[i]=(uint8_t)(i*73);
     check("rule s(x: bytes): i32 { return sum(i32,x) }",argc==2 && !strcmp(argv[1],"--bench"));
     check("rule s(x: bytes): i64 { return sum(i64,x[1..x.len]) }",0);

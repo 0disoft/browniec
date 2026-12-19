@@ -54,7 +54,7 @@ def build():
         shutil.copyfile(path, engine / "src" / path.name)
     shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
     source = emit(compiler, engine, out / "generated.c", LINUX_TARGET)
-    write(out / "bindings.h", preview_bindings(source, "bc5_marker", "V", 9))
+    write(out / "bindings.h", preview_bindings(source, "bc5_marker", "V", 10))
     contract = json.loads((ROOT / "native/runtime-engine/transport.json").read_bytes())
     pin = json.loads((ROOT / "toolchain.json").read_bytes())
     runtime = import_module("build-linux-c-sdk").runtime_source

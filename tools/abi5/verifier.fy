@@ -65,8 +65,15 @@ pub fn Result<usize,errors::Error> verify(ref ir::Workspace p,usize size){
                             if(b<fun.start || b>=pc){return .err(bad);}
                             if((ir::span_pair(op) && p.code[b].op!=58) || (!ir::span_pair(op) && p.code[b].tag!=10)){return .err(bad);}
                         }
-                        if(ir::projected(op) && !ir::valid_projection(ir::projection_stride(b),ir::projection_offset(b))){
-                            return .err(bad);
+                        if(ir::projected(op)){
+                            var usize word=b;
+                            if(ir::field_search(op)){
+                                word=cells::unpack(p.constants[pc],p.sites[pc])?;
+                                if(b<fun.start || b>=pc || (p.code[b].tag as usize)!=ir::projection_tag(word)){return .err(bad);}
+                            }
+                            if(!ir::valid_projection(word)){return .err(bad);}
+                            if((op==69 || op==70) && (ins.tag as usize)!=ir::projection_tag(word)){return .err(bad);}
+                            if(op<=68 && (op==68)!=((word&1)!=0)){return .err(bad);}
                         }
                     }
                 }else if(ir::wire_access(op)){

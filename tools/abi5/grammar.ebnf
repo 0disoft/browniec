@@ -37,13 +37,15 @@ compare    = sum, { ("==" | "!=" | "<" | "<=" | ">" | ">="), sum } ;
 sum        = product, { ("+" | "-"), product } ;
 product    = atom, { ("*" | "/" | "%"), atom } ;
 span       = name, [ "[", expr, "..", expr, "]" ] ;
+projection = records, ".", name ;
 bulk       = "sum", "(", ( "i32" | "i64" ), ",", span, ")"
-           | "sum", "(", "i64", ",", records, ".", name, ")"
-           | ( "min" | "max" ), "(", span, ")"
+           | "sum", "(", "i64", ",", projection, ")"
+           | ( "min" | "max" ), "(", ( span | projection ), ")"
+           | ( "count" | "find" ), "(", projection, ",", expr, ")"
            | ( "count" | "find" | "all_equal" ), "(", span, ",", expr, ")"
            | "equal", "(", span, ",", span, ")" ;
-(* Bulk spans refer to the entry bytes input. A projected sum accepts
-   u16le/u16be fields in two- or four-byte records. *)
+(* Bulk spans refer to the entry bytes input. Projections accept i8/u8, i16/u16
+   and i32/u32 fields in packed records of 1 to 64 bytes. *)
 atom       = bulk | number | "size", layout_ref | name, ".", name
            | "read", ".", wire, "(", name, ",", expr, ")"
            | "true" | "false" | "(", expr, ")" | ("-" | "!" | "try"), atom

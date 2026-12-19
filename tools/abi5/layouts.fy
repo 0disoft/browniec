@@ -32,7 +32,7 @@ fn usize layout_id(ref u8[] src,ref syntax::Parser s,ir::Name n){
     while(i<s.types && !syntax::same(src,n,s.layouts[i].name)){i+=1;}
     return i;
 }
-pub fn Result<usize,errors::Error> layout_decl(ref u8[] src,ref mut syntax::Parser s){
+fn Result<usize,errors::Error> layout_decl(ref u8[] src,ref mut syntax::Parser s){
     discard syntax::take(src,s,2)?;
     let ir::Name n=syntax::name(src,s)?;
     if(s.types>=64){return .err(errors::make(4,n.start));}
@@ -98,4 +98,42 @@ pub fn Result<usize,errors::Error> member(ref u8[] src,ref mut syntax::Parser s,
 pub fn Result<usize,errors::Error> record(ref mut ir::Workspace p,ref syntax::Parser s,usize id,usize offset,usize at){
     let i64 width=cells::pack(s.layouts[id].width,at)?;
     return emitter::add(p,54,8,offset,id,at,width);
+}
+
+pub fn syntax::Parser parser(){
+    let syntax::Local unused=syntax::Local{.name=ir::blank(),.reg=0,.writable=false,.live=false};
+    let syntax::Layout empty_layout=syntax::Layout{.name=ir::blank(),.first=0,.end=0,.width=0};
+    let syntax::Field empty_field=syntax::Field{.name=ir::blank(),.offset=0,.tag=0,.big=false};
+    return syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.in_local=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
+}
+pub fn Result<usize,errors::Error> prefix(ref u8[] src,ref mut syntax::Parser s){
+    discard syntax::take(src,s,0)?;
+    while(syntax::word(src,s,b"layout")){discard layout_decl(src,s)?;}
+    return .ok(s.types);
+}
+
+// Reuse the verified image's source on demand. No field table is retained
+// during execution. Each row carries a name span and three numeric values.
+pub fn usize describe(ptr u8 data,usize length,ref mut usize[] words){
+    let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
+    var syntax::Parser s=parser();
+    let usize count=switch(prefix(src,ref mut s)){case .ok(n):{n}case .err(_):{return 0;}};
+    if(words.len<2+5*(count+s.fields_used)){return 0;}
+    words[0]=count;words[1]=s.fields_used;
+    var usize i=0;
+    var usize pos=2;
+    while(i<count){
+        let syntax::Layout item=s.layouts[i];
+        words[pos]=item.name.start;words[pos+1]=item.name.end;
+        words[pos+2]=item.width;words[pos+3]=item.first;words[pos+4]=item.end-item.first;
+        pos+=5;i+=1;
+    }
+    i=0;
+    while(i<s.fields_used){
+        let syntax::Field field=s.fields[i];
+        words[pos]=field.name.start;words[pos+1]=field.name.end;
+        words[pos+2]=field.offset;words[pos+3]=field.tag as usize;words[pos+4]=if(field.big){1}else{0};
+        pos+=5;i+=1;
+    }
+    return pos;
 }

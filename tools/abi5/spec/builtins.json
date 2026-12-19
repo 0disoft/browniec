@@ -23,7 +23,11 @@
   ],
   "bulk": [
     "sum(i32|i64,span) -> i32|i64",
-    "sum(i64,records[Layout](span).u16_field) -> i64",
+    "sum(i64,records[Layout](span).field) -> i64",
+    "min(records[Layout](span).field) -> field type",
+    "max(records[Layout](span).field) -> field type",
+    "count(records[Layout](span).field,field type) -> index",
+    "find(records[Layout](span).field,field type) -> index",
     "min(span) -> u8",
     "max(span) -> u8",
     "count(span,u8) -> index",

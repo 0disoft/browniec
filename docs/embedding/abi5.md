@@ -1,4 +1,4 @@
-# Brownie C 3.11.0 rule SDK
+# Brownie C 3.12.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,77 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Record field operations in 3.12
+
+Select a field directly from a packed record span. The record size must
+be 1 to 64 bytes. Fields may be i8, u8, i16, u16, i32 or u32. Specify
+le or be on every multibyte wire type. Wider layouts and 64-bit fields
+remain available through ordinary record iteration.
+
+```text
+layout Reading {
+    id: u16le
+    delta: i32be
+    flags: u16le
+}
+rule total(packet: bytes): i64 {
+    return sum(i64, records[Reading](packet).delta)
+}
+```
+
+| Expression on records[Reading](packet).delta | Result |
+| --- | --- |
+| sum(i64, ...) | i64, zero if empty |
+| min(...) or max(...) | i32 here, matching the selected field, trap 14 if empty |
+| count(..., -1) | index, number of matching records |
+| find(..., -1) | index, first matching record or record count on a miss |
+
+The search value must match the field type. Subranges such as
+`find(records[Reading](packet[8..packet.len]).delta, -1)` return a
+zero-based index relative to the selected records. An incomplete final
+record traps with error 14 even if the first record matches. Fuel 4
+charges one unit per byte in the selected span, including other fields
+and bytes after a match. Analysis counts every operation in reductions,
+only sums in field_sums, and count/find in compare_masks.
+
+Use `./brownie inspect examples/v3/ledger.brc --layouts` after building
+or `bin/brownie inspect examples/ledger.brc --layouts` in the SDK.
+The response contains the deployment digest and layouts in declaration
+order. Each layout reports its name, byte size and fields with byte
+offset, size and wire type. Plain inspect still returns deployment/4.
+C hosts query BC5_EXT_LAYOUTS version 1 with sizeof(bc5_layouts_v1).
+Pass an image and caller-owned bc5_catalog to describe. The SDK parses
+the declaration prefix of the retained source on demand. Field names
+and metadata are copied to the catalog. No layout table is retained per
+image. Keep the 3.11 SDK and previous rule source for rollback. Rules
+using the new projections require a 3.12 compiler.
+
+### Local projection timings
+
+Ubuntu AMD64, Intel Core i5-12450H, Fairy C 2.88.1, libbrownie.so.5
+SHA-256 `5c05f10014bd5a8411bb8e18a4d78eca896b7f69ebfa34912ce51cff0ff0edaf`.
+The comparison used prepared plans in one process pinned to CPU 2,
+alternating two calls per method over 64 KiB per call, four warm-up
+pairs and ten measured pairs. The table shows median thread CPU
+microseconds per invocation. Both implementations used 3.12 and
+produced equal sums. The loop used an i64 accumulator and explicit
+i64 conversion. Its per-instruction Fuel differs from the bulk debit.
+
+| Field | Record size | Ordinary loop | Projected sum |
+| --- | ---: | ---: | ---: |
+| i16be | 2 | 5619.6 | 55.7 |
+| i32le | 4 | 2989.2 | 65.2 |
+| u32be | 4 | 2812.1 | 64.8 |
+| i32le at offset 2 | 8 | 1419.4 | 135.1 |
+
+Dense sums use full SSE2 or AVX2 lanes when available. Packed u16 sums
+also retain the two- and four-byte stride paths. Byte searches can use
+the byte mask kernels. Other projections and incomplete lanes use
+scalar decoding. In a separate 40-pair comparison of the original u16
+sums against 3.11 (64 calls per block), median paired CPU time fell by
+3.2–3.8% on the tested two- and four-byte layouts. Timings vary with
+load and do not include compilation, I/O or approval.
 
 ## Reusable execution workspace in 3.11
 
@@ -454,7 +525,7 @@ remain available. Extension queries require SDK 3.4 or later. For the original e
 bc5_query_extension with version 1 and the capacity of the corresponding
 table. The header reports version, size and a mask of supported features
 using BC5_FEATURE(id). IDs 1, 2 and 3 select analysis, execution mode and
-named scalar input respectively. Unknown versions and IDs return
+named scalar input respectively. ID 4 adds layout inspection in 3.12. Unknown versions and IDs return
 BC5_ARGUMENT. A short buffer returns BC5_LIMIT. No failure writes output.
 
 For the checkout rule, given a live image called image, the following
@@ -647,7 +718,7 @@ for the following operations. Existing scalar loops remain scalar.
 | `find(data, 7)` | First relative index or span length if absent |
 | `all_equal(data, 7)` | bool, true for empty input |
 | `equal(data[0..4], data[4..8])` | bool, false for differing lengths |
-| `sum(i64, records[Item](data).price)` | Sum of u16le or u16be fields in two- or four-byte records |
+| `sum(i64, records[Item](data).price)` | Originally u16le or u16be in two- or four-byte records, extended in 3.12 |
 
 A partial record or invalid range traps with error 14. Existing helper
 names take precedence. Each reduction costs one instruction plus an

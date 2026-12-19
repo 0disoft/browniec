@@ -46,20 +46,21 @@ pub fn u8 price_of(u8 op){
 }
 pub fn bool immediate(Inst ins,usize pc){
     let u8 op=ins.op;
-    return op==1 || op==32 || op==44 || op==54 || op==56 || ((op==19) && ins.a<pc);
+    return op==1 || op==32 || op==44 || op==54 || op==56 || op==71 || op==72 || ((op==19) && ins.a<pc);
 }
-pub fn bool reduction(u8 op){return (op>=60 && op<=68);}
+pub fn bool reduction(u8 op){return (op>=60 && op<=72);}
 pub fn bool binary_numeric(u8 op){return (op>=2 && op<=6) || (op>=11 && op<=16) || (op>=50 && op<=53);}
 pub fn bool wire_access(u8 op){return (op>=54 && op<=57);}
 pub fn bool comparison(u8 op){return (op>=11 && op<=16);}
 pub fn bool mask(u8 op){return (op>=63 && op<=66);}
-pub fn bool projected(u8 op){return op==67 || op==68;}
+pub fn bool projected(u8 op){return (op>=67 && op<=72);}
 pub fn bool branch(u8 op){return op==20 || op==21;}
 pub fn bool terminal(u8 op){return op==8 || op==33;}
 pub fn bool indexed(u8 op){return op==43 || op==44;}
 pub fn bool unary(u8 op){return op==7 || op==10;}
 pub fn bool record(u8 op){return op==54 || op==56;}
 pub fn bool wire(u8 op){return op==55 || op==57;}
+pub fn bool field_search(u8 op){return op==71 || op==72;}
 pub fn bool span_pair(u8 op){return op==66;}
 pub fn bool extrema(u8 op){return op==61 || op==62;}
 pub fn u8 reduction_type(u8 op){
@@ -71,10 +72,14 @@ pub fn u8 reduction_type(u8 op){
     if(op==66){return 2;}
     if(op==67){return 9;}
     if(op==68){return 9;}
+    if(op==71){return 12;}
+    if(op==72){return 12;}
     return 0;
 }
 pub fn bool reduction_result(u8 op,u8 tag){
     if(op==60){return tag==1 || tag==9;}
+    if(op==69){return tag==1 || (tag>=3 && tag<=5) || tag==10 || tag==11;}
+    if(op==70){return tag==1 || (tag>=3 && tag<=5) || tag==10 || tag==11;}
     return reduction(op) && tag==reduction_type(op);
 }
 pub fn usize fuel_max(){return 16000000;}
@@ -82,13 +87,21 @@ pub fn i64 loop_max(){return 16000000;}
 pub fn usize over_budget(){return 16000001;}
 pub fn usize unknown_bound(){return 16000002;}
 
-// Operand b packs the record stride above a three-bit byte offset.
-fn usize projection_scale(){return 8;}
-pub fn bool valid_projection(usize stride,usize offset){
-    return (stride==2 || stride==4) && offset<=stride-2;
+// Operand b (or the immediate for field searches) contains the stride,
+// six-bit byte offset, scalar tag and byte order. Layouts are packed.
+pub fn usize projection_stride(usize word){return word>>11;}
+pub fn usize projection_offset(usize word){return (word>>5)&63;}
+pub fn usize projection_tag(usize word){return (word>>1)&15;}
+pub fn usize projection_width(usize word){
+    let usize t=projection_tag(word);
+    return if(t==3 || t==10){1}else if(t==4 || t==5){2}else{4};
 }
-pub fn usize pack_projection(usize stride,usize offset){
-    return stride*projection_scale()+offset;
+pub fn bool valid_projection(usize word){
+    let usize stride=projection_stride(word);
+    let usize t=projection_tag(word);
+    return stride<=64 && projection_offset(word)+projection_width(word)<=stride &&
+        (t==1 || t==3 || t==4 || t==5 || t==10 || t==11);
 }
-pub fn usize projection_stride(usize operand){return operand/projection_scale();}
-pub fn usize projection_offset(usize operand){return operand%projection_scale();}
+pub fn usize pack_projection(usize stride,usize offset,u8 tag,bool big){
+    return (stride<<11)|(offset<<5)|((tag as usize)<<1)|if(big){1}else{0};
+}

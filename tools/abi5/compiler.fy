@@ -4,7 +4,6 @@ import ir as ir;
 import syntax as syntax;
 import verifier as verifier;
 import scalar as scalar;
-import lexer as lex;
 import errors as errors;
 import cells as cells;
 import std::text as text;
@@ -293,12 +292,8 @@ fn Result<usize,errors::Error> parse(ref u8[] src,ref mut ir::Workspace p){
         case .ok(v):{v}
         case .err(e):{return .err(errors::make(1,e.valid_prefix_len));}
     };
-    let syntax::Local unused=syntax::Local{.name=ir::blank(),.reg=0,.writable=false,.live=false};
-    let syntax::Layout empty_layout=syntax::Layout{.name=ir::blank(),.first=0,.end=0,.width=0};
-    let syntax::Field empty_field=syntax::Field{.name=ir::blank(),.offset=0,.tag=0,.big=false};
-    var syntax::Parser s=syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.in_local=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
-    discard syntax::take(src,ref mut s,0)?;
-    while(syntax::word(src,ref s,b"layout")){discard layouts::layout_decl(src,ref mut s)?;}
+    var syntax::Parser s=layouts::parser();
+    discard layouts::prefix(src,ref mut s)?;
     while(s.token.kind!=0){
         let usize f=p.functions;
         if(f>=128 || p.entry!=128){return .err(errors::make(4,s.token.begin));}

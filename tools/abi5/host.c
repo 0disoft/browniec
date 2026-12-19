@@ -23,6 +23,7 @@ struct bc5_image {
     fy_i64_slice constants;
     fy_usize_slice sites;
     const uint8_t *source;
+    size_t source_size;
     bc5_workspace_size scratch;
 };
 struct bc5_plan {
@@ -86,6 +87,7 @@ static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){
     image->sites=(fy_usize_slice){sites,count};
     memcpy(src,source,size);
     image->source=src;
+    image->source_size=size;
     bc5_descriptor *d=&image->desc;
     d->size=sizeof(*d);
     d->revision=5;
@@ -400,10 +402,32 @@ static uint32_t encode(const bc5_image *im,const bc5_named_cell *cells,size_t co
     return BC5_OK;
 }
 
+static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
+    if(!im || !out)return BC5_ARGUMENT;
+    uintptr_t words[2+5*(64+512)];
+    size_t used=V10(im->source,im->source_size,(fy_mut_usize_slice){words,sizeof words/sizeof *words});
+    if(!used || words[0]>64 || words[1]>512 || used!=2+5*(words[0]+words[1]))return BC5_COMPILE;
+    memset(out,0,sizeof *out);
+    out->count=words[0];
+    out->field_count=words[1];
+    const uintptr_t *row=words+2;
+    for(size_t i=0;i<out->count;i++,row+=5){
+        bc5_layout *layout=out->layouts+i;
+        memcpy(layout->name,im->source+row[0],row[1]-row[0]);
+        layout->width=row[2];layout->first=row[3];layout->count=row[4];
+    }
+    for(size_t i=0;i<out->field_count;i++,row+=5){
+        bc5_wire_field *field=out->fields+i;
+        memcpy(field->name,im->source+row[0],row[1]-row[0]);
+        field->offset=row[2];field->type=row[3];field->big_endian=row[4];
+    }
+    return BC5_OK;
+}
+
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
-                            BC5_FEATURE(BC5_EXT_INPUT);
+                            BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -450,6 +474,7 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     switch(id){
     case BC5_EXT_ANALYSIS: PUBLISH(bc5_analysis_v1,bc5_analyze);
     case BC5_EXT_EXECUTION: PUBLISH(bc5_execution_v1,bc5_execute_mode);
+    case BC5_EXT_LAYOUTS: PUBLISH(bc5_layouts_v1,describe_layouts);
     case BC5_EXT_INPUT: PUBLISH(bc5_input_v1,encode);
     default: return BC5_ARGUMENT;
     }

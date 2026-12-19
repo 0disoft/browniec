@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;
@@ -150,6 +150,19 @@ typedef struct {
     uint32_t (*execute_into)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t,
                              bc5_result *,size_t,size_t *,uint64_t,uint64_t *,size_t);
 } bc5_execution_v4;
+/* SDK 3.12. Fields are stored in declaration order. The caller owns
+   the catalog and may keep it after the image has been dropped. */
+typedef struct { char name[65]; uint32_t width,first,count; } bc5_layout;
+typedef struct { char name[65]; uint32_t offset,type,big_endian; } bc5_wire_field;
+typedef struct {
+    uint32_t count,field_count;
+    bc5_layout layouts[64];
+    bc5_wire_field fields[512];
+} bc5_catalog;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*describe)(const bc5_image *,bc5_catalog *);
+} bc5_layouts_v1;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

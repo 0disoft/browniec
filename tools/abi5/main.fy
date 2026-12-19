@@ -6,6 +6,7 @@ import vm as vm;
 import proof as proof;
 import migration as migration;
 import bridge as bridge;
+import layouts as layouts;
 
 unsafe extern C fn void bc5_marker(u32 index);
 @ffi_borrow(Result)
@@ -61,5 +62,8 @@ fn i32 main(){
     discard ir::instruction();
     unsafe{bc5_marker(9)};
     discard ir::function();
+    let ref mut usize[] info=ref mut header[..];
+    unsafe{bc5_marker(10)};
+    discard layouts::describe(data,1,info);
     return 0;
 }

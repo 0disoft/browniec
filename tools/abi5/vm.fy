@@ -92,12 +92,26 @@ pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] site
             base[dst]=lo;lengths[dst]=hi-lo;
         }else if(ir::reduction(op)){
             let usize n=lengths[a];
-            if(((ir::extrema(op)) && n==0) || (ir::projected(op) && n%ir::projection_stride(b)!=0)){return ir::event(0,used,sites[pc],14,0);}
+            var usize word=b;
+            var i64 needle=0;
+            if(ir::field_search(op)){
+                word=switch(cells::unpack(constants[ins.slot as usize],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
+                needle=r[b];
+            }
+            if(((ir::extrema(op) || op==69 || op==70) && n==0) ||
+               (ir::projected(op) && n%ir::projection_stride(word)!=0)){return ir::event(0,used,sites[pc],14,0);}
             if(fuel-used<n){return ir::event(0,used,sites[pc],8,0);}
             used+=n;
+            if(ir::projected(op)){
+                r[dst]=switch(bulk::fields(data,length,base[a],n,op,word,needle,mode,until)){
+                    case .ok(v):{v}
+                    case .err(e):{return ir::event(0,used,sites[pc],e.kind as usize,0);}
+                };
+                pc+=1;
+                continue;
+            }
             var usize arg=0;
-            if(ir::projected(op)){arg=b;}
-            else if(ir::span_pair(op)){arg=base[b];}
+            if(ir::span_pair(op)){arg=base[b];}
             else if(ir::mask(op)){arg=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};}
             let usize value=if(ir::span_pair(op) && n!=lengths[b]){0}else{bulk::reduce(data,length,base[a],n,op,arg,mode,until)};
             if(value==18446744073709551615){return ir::event(0,used,sites[pc],30,0);}
