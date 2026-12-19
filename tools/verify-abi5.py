@@ -679,6 +679,36 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     save("chain.json", manifest)
     (work / "packet").write_bytes(b"abc")
     assert call("pipeline", "chain.json", "--input", "packet")["value"] == 3000
+    gate = "rule gate(x: i32): i32 { if x < 0 { fail Negative }\nreturn 12 / x }"
+    pipeline = []
+    for name, source in [
+        ("shift", "rule shift(x: i32): i32 { return x + 1 }"),
+        ("gate", gate),
+        ("finish", "rule finish(x: i32): i32 { return x + 100 }"),
+    ]:
+        (work / f"{name}.brc").write_text(source)
+        pipeline.append(prepare(name))
+    save("guarded.json", {"schema": "brownie.pipeline/2", "stages": pipeline})
+    for x, outcome, error, reason, offset in [
+        (-2, "fail", 40, "Negative", gate.index("Negative")),
+        (-1, "trap", 7, None, gate.index("/")),
+    ]:
+        save("scalar", {"x": x})
+        chain = call("pipeline", "guarded.json", "--input", "scalar")
+        assert chain["failed_stage"] == 1 and chain["value"] is None
+        first, failed = chain["stages"]
+        assert first["outcome"] == "return" and first["error"] == 0
+        assert failed["outcome"] == outcome and failed["error"] == error
+        assert failed["reason"] == reason and failed["offset"] == offset
+        for event, stage, arg in [(first, pipeline[0], x), (failed, pipeline[1], x + 1)]:
+            single = run(stage, {"x": arg})
+            del single["value"]
+            assert event == single
+    save("scalar", {"x": 2})
+    chain = call("pipeline", "guarded.json", "--input", "scalar")
+    assert chain["failed_stage"] is None and chain["value"] == 104
+    assert [event["outcome"] for event in chain["stages"]] == ["return"] * 3
+    print("PASS pipeline stops at named failures and traps with exact stage events")
     for kind, value in [
         ("i64", -9223372036854775808),
         ("bool", False),
