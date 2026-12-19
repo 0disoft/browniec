@@ -66,7 +66,9 @@ pub fn Result<usize,errors::Error> verify(ref ir::Workspace p,usize size){
                             if(b<fun.start || b>=pc){return .err(bad);}
                             if((op==66 && p.code[b].op!=58) || (op!=66 && p.code[b].tag!=10)){return .err(bad);}
                         }
-                        if(ir::projected(op) && b!=16 && (b<32 || b>34)){return .err(bad);}
+                        if(ir::projected(op) && !ir::valid_projection(ir::projection_stride(b),ir::projection_offset(b))){
+                            return .err(bad);
+                        }
                     }
                 }else if(op>=54 && op<=57){
                     if(f!=p.entry || fun.count!=1 || p.code[fun.start].tag!=7){return .err(bad);}

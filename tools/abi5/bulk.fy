@@ -1,6 +1,7 @@
 module bulk;
 
 import runtime_clock as clock;
+import ir as ir;
 
 unsafe extern C fn u32 bc5_width();
 unsafe extern C fn u32 bc5_stopped();
@@ -25,8 +26,9 @@ pub fn usize width(usize requested,usize n){
 pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg,usize requested,usize until){
     let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let usize w=width(requested,n);
-    let usize stride=if(op>=67){arg/8}else{1};
-    let usize field=arg%8;
+    let bool projected=ir::projected(op);
+    let usize stride=if(projected){ir::projection_stride(arg)}else{1};
+    let usize field=ir::projection_offset(arg);
     var usize acc=if(op==61){255}else if(op==64){n}else if(op==65 || op==66){1}else{0};
     var usize i=0;
     while(i<n){
@@ -38,7 +40,7 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
                 let usize v=lane(data,pos,w,if(op==61){1}else{2},0);
                 if((op==61 && v<acc) || (op==62 && v>acc)){acc=v;}
             }else if(op==63){acc+=lane(data,pos,w,7,arg);}
-            else if(op>=67){
+            else if(projected){
                 let usize mode=if(stride==2){5}else{6};
                 let usize sums=lane(data,pos,w,mode,field);
                 let usize a=sums&65535;
@@ -64,7 +66,7 @@ pub fn usize reduce(ptr u8 data,usize length,usize start,usize n,u8 op,usize arg
             else if(op==64 && x==arg){return i;}
             else if(op==65 && x!=arg){return 0;}
             else if(op==66 && x!=src[arg+i] as usize){return 0;}
-            else if(op>=67){
+            else if(projected){
                 let usize a=src[pos+field] as usize;
                 let usize b=src[pos+field+1] as usize;
                 acc+=if(op==67){a+256*b}else{256*a+b};

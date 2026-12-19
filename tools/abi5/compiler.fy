@@ -253,11 +253,12 @@ fn Result<usize,errors::Error> reduce_expr(ref u8[] src,ref mut syntax::Parser s
             discard syntax::take(src,s,41)?;
             var usize i=layout.first;
             while(i<layout.end && !syntax::same(src,key,s.fields[i].name)){i+=1;}
-            if(t!=9 || i==layout.end || s.fields[i].tag!=5 || (layout.width!=2 && layout.width!=4)){
+            if(t!=9 || i==layout.end || s.fields[i].tag!=5 ||
+               !ir::valid_projection(layout.width,s.fields[i].offset)){
                 return .err(errors::make(3,key.start));
             }
             let syntax::Field field=s.fields[i];
-            return add(p,if(field.big){68}else{67},9,x,layout.width*8+field.offset,at,0);
+            return add(p,if(field.big){68}else{67},9,x,ir::pack_projection(layout.width,field.offset),at,0);
         }
     }
     let usize a=span(src,s,p,depth)?;

@@ -55,6 +55,18 @@ pub fn bool binary_numeric(u8 op){
 }
 pub fn bool mask(u8 op){return op>=63 && op<=66;}
 pub fn bool projected(u8 op){return op==67 || op==68;}
+
+// Operand b packs the record stride above a three-bit byte offset.
+fn usize projection_scale(){return 8;}
+pub fn bool valid_projection(usize stride,usize offset){
+    return (stride==2 || stride==4) && offset<=stride-2;
+}
+pub fn usize pack_projection(usize stride,usize offset){
+    return stride*projection_scale()+offset;
+}
+pub fn usize projection_stride(usize operand){return operand/projection_scale();}
+pub fn usize projection_offset(usize operand){return operand%projection_scale();}
+
 pub fn u8 reduction_type(u8 op){
     if(projected(op)){return 9;}
     return if(op<=62){10}else if(op<=64){12}else{2};

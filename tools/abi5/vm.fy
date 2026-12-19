@@ -86,7 +86,7 @@ pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] site
             base[pc]=lo;lengths[pc]=hi-lo;
         }else if(ir::reduction(op)){
             let usize n=lengths[a];
-            if(((op==61 || op==62) && n==0) || (ir::projected(op) && n%(b/8)!=0)){return ir::event(0,used,sites[pc],14,0);}
+            if(((op==61 || op==62) && n==0) || (ir::projected(op) && n%ir::projection_stride(b)!=0)){return ir::event(0,used,sites[pc],14,0);}
             if(fuel-used<n){return ir::event(0,used,sites[pc],8,0);}
             used+=n;
             var usize arg=0;
