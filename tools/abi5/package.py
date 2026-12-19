@@ -29,4 +29,5 @@ def package(sdk):
     shutil.copy(ROOT / "tests/embed/abi5_dispatch.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_extensions.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_proof.c", sdk)
+    shutil.copy(ROOT / "tests/embed/abi5_images.c", sdk)
     (sdk / "lib/libbrownie.so").symlink_to("libbrownie.so.5")

@@ -99,12 +99,18 @@ fn Result<usize,errors::Error> rewrite(ref u8[] src,ref mut Candidate out){
     }
     return .ok(out.used);
 }
-pub fn Candidate convert(ptr u8 data,usize length){
+pub fn usize[3] convert(ptr u8 data,usize length,ref mut u8[] target){
     let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     var Candidate out=Candidate{.buffer=[0;4096],.used=0,.error=0,.offset=0};
     switch(rewrite(src,ref mut out)){
         case .ok(_):{}
         case .err(e):{out.error=e.kind as usize;out.offset=e.offset;}
     };
-    return out;
+    var usize[3] status=[0;3];
+    status[0]=out.used;status[1]=out.error;status[2]=out.offset;
+    if(out.error==0 && out.used<=target.len){
+        var usize i=0;
+        while(i<out.used){target[i]=out.buffer[i];i+=1;}
+    }
+    return status;
 }

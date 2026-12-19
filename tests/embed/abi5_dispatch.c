@@ -40,13 +40,16 @@ static void sample(const char *source,int64_t x,int64_t want,int timed,const uns
         assert(result.fuel_used==used && result.offset==at);
     }
     if(timed){
-        struct timespec a,b;
+        struct timespec a,b,cpu_start,cpu_stop;
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID,&cpu_start);
         clock_gettime(CLOCK_MONOTONIC,&a);
         for(unsigned i=0;i<100000;i++){
             assert(!api.execute(plan,&grant.limits,row,8,&result));
             assert(!result.outcome && result.fuel_used==fuel && result.value==(uint64_t)want);
         }
         clock_gettime(CLOCK_MONOTONIC,&b);
+        clock_gettime(CLOCK_THREAD_CPUTIME_ID,&cpu_stop);
+        printf("cpu_ns %.1f\n",((cpu_stop.tv_sec-cpu_start.tv_sec)*1e9+cpu_stop.tv_nsec-cpu_start.tv_nsec)/100000);
         printf("ns %.1f\n",((b.tv_sec-a.tv_sec)*1e9+b.tv_nsec-a.tv_nsec)/100000);
     }
     api.drop_plan(plan);

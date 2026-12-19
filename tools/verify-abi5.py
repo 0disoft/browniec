@@ -647,6 +647,7 @@ def main():
             "abi5_dispatch.c",
             "abi5_extensions.c",
             "abi5_proof.c",
+            "abi5_images.c",
         ):
             subprocess.run(
                 [
@@ -664,6 +665,21 @@ def main():
                 ],
                 check=True,
             )
+            if source == "abi5_images.c":
+                for name, limit in [
+                    ("shipping", 4096),
+                    ("checkout", 8192),
+                    ("ledger", 16384),
+                ]:
+                    row = subprocess.check_output(
+                        [work / "test", sdk / "examples" / (name + ".brc"), "128"],
+                        env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
+                        text=True,
+                    )
+                    stats = dict(item.split("=") for item in row.split())
+                    assert 0 < int(stats["bytes/image"]) <= limit, row
+                    print("PASS", name, row.strip())
+                continue
             subprocess.run(
                 [work / "test"],
                 env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),

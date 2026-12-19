@@ -9,13 +9,20 @@
 #include "bindings.h"
 #include "clock.inc"
 
-typedef __typeof__(V1()) program;
+// ir::event transfers these five words in both compile and execute.
+enum { VALUE, USED, OFFSET, ERROR_CODE, DETAIL };
+typedef __typeof__(V1()) workspace;
+typedef __typeof__(V8()) instruction;
+typedef __typeof__(V9()) function_info;
+_Static_assert(sizeof(instruction)==24 && sizeof(function_info)%8==0,"image alignment");
 struct bc5_image {
     _Atomic size_t refs;
     _Atomic uint64_t revoked;
     bc5_descriptor desc;
-    program body;
-    uint8_t source[];
+    fy_struct_slice code,functions;
+    fy_i64_slice constants;
+    fy_usize_slice sites;
+    const uint8_t *source;
 };
 struct bc5_plan { bc5_image *image; bc5_approval grant; uint64_t minimum_fuel; };
 
@@ -29,40 +36,74 @@ static void drop_image(bc5_image *image){
 static void drop_plan(bc5_plan *plan){
     if(plan){drop_image(plan->image);free(plan);}
 }
-static uint32_t compile(const uint8_t *source,size_t size,bc5_image **out,
-                        bc5_descriptor *desc,bc5_result *error){
-    if(!source || !size || !out || !desc || !error)return BC5_ARGUMENT;
-    if(size>BC5_SOURCE_MAX)return BC5_LIMIT;
-    bc5_image *image=calloc(1,sizeof(*image)+size);
-    if(!image)return BC5_LIMIT;
+/* Only a verified compiler workspace reaches this boundary. A single
+   allocation owns all four immutable slices and the original source. */
+static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){
+    uintptr_t meta[30]={0};
+    uint8_t digest[64];
+    const size_t pool=V6(p,(fy_mut_usize_slice){meta,30},(fy_mut_byte_slice){digest,64});
+    const size_t count=meta[0],functions=meta[1];
+    if(!count || count>4096 || !functions || functions>128 || pool>count || meta[2]>8)
+        return NULL;
+    size_t bytes=sizeof(bc5_image)+count*(sizeof(instruction)+sizeof(uintptr_t))+
+                 functions*sizeof(function_info)+pool*sizeof(int64_t)+size;
+    bc5_image *image=calloc(1,bytes);
+    if(!image)return NULL;
     atomic_init(&image->refs,1);
     atomic_init(&image->revoked,0);
-    memcpy(image->source,source,size);
-    program *p=&image->body;
-    *p=V1();
-    __auto_type e=V2(p,image->source,size);
-    if(e.f_3){
-        *error=(bc5_result){.offset=e.f_2,.error=e.f_3,.outcome=BC5_TRAP};
-        drop_image(image);
-        return BC5_COMPILE;
+    instruction *code=(instruction *)(image+1);
+    function_info *fn=(function_info *)(code+count);
+    int64_t *values=(int64_t *)(fn+functions);
+    uintptr_t *sites=(uintptr_t *)(values+pool);
+    uint8_t *src=(uint8_t *)(sites+count);
+    if(!V7(p,(fy_mut_struct_slice){code,count},(fy_mut_i64_slice){values,pool},
+           (fy_mut_usize_slice){sites,count},(fy_mut_struct_slice){fn,functions})){
+        free(image);
+        return NULL;
     }
-    const __auto_type entry=p->f_4.data[p->f_2];
+    image->code=(fy_struct_slice){code,count};
+    image->functions=(fy_struct_slice){fn,functions};
+    image->constants=(fy_i64_slice){values,pool};
+    image->sites=(fy_usize_slice){sites,count};
+    memcpy(src,source,size);
+    image->source=src;
     bc5_descriptor *d=&image->desc;
     d->size=sizeof(*d);
     d->revision=5;
     d->cost_revision=4;
-    d->instructions=p->f_1;
-    d->functions=p->f_3;
-    d->output=entry.f_3;
-    d->count=entry.f_2;
-    memcpy(d->digest,p->f_0.data,64);
-    memcpy(d->rule,image->source+entry.f_0.f_0,entry.f_0.f_1-entry.f_0.f_0);
+    d->instructions=count;
+    d->functions=functions;
+    d->count=meta[2];
+    d->output=meta[3];
+    memcpy(d->digest,digest,sizeof digest);
+    memcpy(d->rule,src+meta[4],meta[5]-meta[4]);
     for(size_t i=0;i<d->count;i++){
-        const __auto_type field=p->f_5.data[entry.f_1+i];
-        memcpy(d->fields[i].name,image->source+field.f_4,field.f_5-field.f_4);
-        d->fields[i].type=field.f_1;
+        const uintptr_t *field=meta+6+3*i;
+        d->fields[i].type=field[0];
+        memcpy(d->fields[i].name,src+field[1],field[2]-field[1]);
     }
-    *desc=*d;
+    return image;
+}
+
+static uint32_t compile(const uint8_t *source,size_t size,bc5_image **out,
+                        bc5_descriptor *desc,bc5_result *error){
+    if(!source || !size || !out || !desc || !error)return BC5_ARGUMENT;
+    if(size>BC5_SOURCE_MAX)return BC5_LIMIT;
+    workspace *p=malloc(sizeof(*p)+size);
+    if(!p)return BC5_LIMIT;
+    uint8_t *src=(uint8_t *)(p+1);
+    memcpy(src,source,size);
+    *p=V1();
+    __auto_type e=V2(p,src,size);
+    if(e.data[ERROR_CODE]){
+        *error=(bc5_result){.offset=e.data[OFFSET],.error=e.data[ERROR_CODE],.outcome=BC5_TRAP};
+        free(p);
+        return BC5_COMPILE;
+    }
+    bc5_image *image=freeze(p,src,size);
+    free(p);
+    if(!image)return BC5_LIMIT;
+    *desc=image->desc;
     *out=image;
     return BC5_OK;
 }
@@ -112,17 +153,17 @@ uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const
     memset(bases,0,sizeof bases);
     memset(lengths,0,sizeof lengths);
     active=plan;
-    __auto_type e=V3(&im->body,n?input:&empty,n,l->fuel,now+duration,mode,
+    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,now+duration,mode,
         (fy_mut_i64_slice){values,slots},(fy_mut_usize_slice){bases,slots},
         (fy_mut_usize_slice){lengths,slots},(fy_mut_byte_slice){tags,slots},
         (fy_mut_usize_slice){stack,frames});
     active=NULL;
     if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
-    if(e.f_3==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
-    if(e.f_3==10)return BC5_ARGUMENT;
-    bc5_result result={.value=(uint64_t)e.f_0,.fuel_used=e.f_1,.offset=e.f_2,
-        .generation=a.generation,.error=e.f_3,.outcome=e.f_3==40?BC5_FAIL:e.f_3?BC5_TRAP:BC5_RETURN};
-    if(e.f_3==40)memcpy(result.reason,im->source+e.f_2,e.f_4);
+    if(e.data[ERROR_CODE]==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
+    if(e.data[ERROR_CODE]==10)return BC5_ARGUMENT;
+    bc5_result result={.value=(uint64_t)e.data[VALUE],.fuel_used=e.data[USED],.offset=e.data[OFFSET],
+        .generation=a.generation,.error=e.data[ERROR_CODE],.outcome=e.data[ERROR_CODE]==40?BC5_FAIL:e.data[ERROR_CODE]?BC5_TRAP:BC5_RETURN};
+    if(e.data[ERROR_CODE]==40)memcpy(result.reason,im->source+e.data[OFFSET],e.data[DETAIL]);
     *out=result;
     return BC5_OK;
 }
@@ -138,9 +179,9 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
     size_t words=nodes?4*d->instructions:0;
     uintptr_t *scratch=nodes?calloc(words,sizeof *scratch):NULL;
     if(nodes && !scratch)return BC5_LIMIT;
-    __auto_type v=V5(&im->body,n,(fy_mut_usize_slice){scratch,words});
-    *out=(bc5_explanation){{v.f_0,v.f_1,v.f_2,v.f_3,v.f_4,v.f_5,v.f_6,v.f_7,bc5_width()},
-                           v.f_8,v.f_9,v.f_10,v.f_11,0};
+    __auto_type v=V5(im->code,im->constants,im->sites,im->functions,n,(fy_mut_usize_slice){scratch,words});
+    *out=(bc5_explanation){{v.data[0],v.data[1],v.data[2],v.data[3],v.data[4],v.data[5],v.data[6],v.data[7],bc5_width()},
+                           v.data[8],v.data[9],v.data[10],v.data[11],0};
     for(size_t i=0;i<words;i+=4){
         if(scratch[i])nodes[out->node_count++]=(bc5_cost_node){
             scratch[i],scratch[i+1],scratch[i+2],scratch[i+3]};
@@ -172,19 +213,20 @@ static uint32_t approve_proven(bc5_image *im,const bc5_approval *a,bc5_plan **ou
 static uint32_t migrate(const uint8_t *src,size_t n,uint8_t *out,size_t cap,size_t *written,bc5_result *diag){
     if(!src || !n || !out || !written || !diag)return BC5_ARGUMENT;
     if(n>4096)return BC5_LIMIT;
-    __auto_type candidate=V4(src,n);
-    if(candidate.f_2){
-        *diag=(bc5_result){.error=candidate.f_2,.offset=candidate.f_3};
+    uint8_t converted[4096];
+    __auto_type candidate=V4(src,n,(fy_mut_byte_slice){converted,sizeof converted});
+    if(candidate.data[1]){
+        *diag=(bc5_result){.error=candidate.data[1],.offset=candidate.data[2]};
         return BC5_COMPILE;
     }
-    if(candidate.f_1>cap)return BC5_LIMIT;
+    if(candidate.data[0]>cap)return BC5_LIMIT;
     bc5_image *image;
     bc5_descriptor descriptor;
-    uint32_t status=compile(candidate.f_0.data,candidate.f_1,&image,&descriptor,diag);
+    uint32_t status=compile(converted,candidate.data[0],&image,&descriptor,diag);
     if(status)return status;
     drop_image(image);
-    memcpy(out,candidate.f_0.data,candidate.f_1);
-    *written=candidate.f_1;
+    memcpy(out,converted,candidate.data[0]);
+    *written=candidate.data[0];
     return BC5_OK;
 }
 uint32_t bc_get_api_v5(uint32_t revision,size_t size,bc5_api *api){

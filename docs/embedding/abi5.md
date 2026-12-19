@@ -1,4 +1,4 @@
-# Brownie C 3.5.0 rule SDK
+# Brownie C 3.6.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,79 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Compact images in 3.6
+
+The compiler keeps its fixed workspace only until verification and
+publication finish. The C host owns a single immutable allocation per
+compiled image with a descriptor, instructions, function records,
+an immediate pool, source offsets and the source snapshot used for
+named failures. Plans retain this allocation through the existing image
+reference count. The workspace is discarded on success and failure.
+Execution and analysis consume slices directly. Neither path rebuilds
+the compiler workspace. This changes retained memory, not the 4096
+instruction limit, per-call register count or proof scratch space.
+
+The compiler uses syntax.fy for tokens and bindings, scalar.fy for types,
+compiler.fy for lowering and verifier.fy for structural validation.
+ir.fy defines the workspace, operand categories, immediate-bearing
+instructions and prices. bridge.fy exports descriptor metadata and copies
+verified spans. The host no longer indexes generated structure fields.
+vm.fy and numeric.fy execute the image. proof.fy analyzes the same
+instructions and constants. The build still relies on the pinned
+compiler's slice ABI and private binding markers. Images stay in memory.
+Keep the previous SDK and original approval files for rollback.
+
+### Retained memory on Ubuntu AMD64
+
+From the SDK root use the same host against each library.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude abi5_images.c -Llib -l:libbrownie.so.5 -o images
+for rule in shipping checkout ledger; do
+    LD_LIBRARY_PATH=lib ./images examples/$rule.brc 1000
+done
+LD_LIBRARY_PATH=lib ./images examples/shipping.brc 10000
+```
+
+The probe warms up once and appends a different ten-byte comment to
+each source. It measures glibc mallinfo2 allocated plus mapped bytes
+while all images are live, excluding the host pointer array. Each process
+uses one rule shape. This measures retained allocation, not peak compiler
+memory. The 3.5 and 3.6 builds used Fairy C 2.88.1.
+
+| Fixture at 1000 images | Instructions | 3.5 bytes/image | 3.6 bytes/image |
+| --- | ---: | ---: | ---: |
+| shipping | 8 | 170400 | 1216 |
+| checkout | 32 | 170720 | 2336 |
+| ledger | 82 | 171328 | 4656 |
+
+For 10000 shipping images the allocation delta fell from 1704000000
+to 12160000 bytes. Linux resident memory grew by 1704062976 and
+12394496 bytes respectively. The host also checks that two approved
+plans remain usable after releasing the image and overwriting the input.
+The CLI reports from check, inspect and analyze --explain matched 3.5
+for all seven examples. All 260 ledger comparisons matched, including
+rejections, offsets and Fuel.
+
+### Dispatch timing
+
+Run abi5_dispatch.c with --bench against both libraries on the same CPU.
+Each sample checks 100000 executions per case. The following wall times
+are medians in ns per execution over 20 alternating pairs after one
+warmup pair. The two runs had very different host loads.
+
+| Case | Busy 3.5 | Busy 3.6 | Repeat 3.5 | Repeat 3.6 |
+| --- | ---: | ---: | ---: | ---: |
+| Fee below threshold | 700.95 | 674.75 | 264.5 | 260.45 |
+| Fee at threshold | 658.5 | 664.4 | 265.8 | 268.35 |
+| Helper call | 661.3 | 759.3 | 300.5 | 274.95 |
+| Loop | 4145.45 | 4227.7 | 1446.5 | 1227.5 |
+
+The busy helper case also rose from 639.05 to 731.9 ns in thread CPU
+time. A separate same-process probe alternating 2000-call blocks
+stayed within 5% on median wall time for all four cases, as did the
+repeat above. The 5% regression target remains unconfirmed under load.
 
 ## Path-sensitive Fuel analysis in 3.5
 
@@ -357,10 +430,10 @@ approval after reviewing the new source digest. For rollback keep the
 ## Execution and authoring tools in 3.3
 
 On Linux AMD64 the dispatch record now occupies 24 bytes including a
-precomputed price and a verified pair hint. Source offsets and constants
-have separate PC-indexed arrays. The original 40-byte instruction included
-both. The compiled image still reserves 4096 slots. Only the execution
-workspace scales with actual instruction count. Each invocation uses
+precomputed price and a verified pair hint. In 3.3 source offsets and constants
+had separate PC-indexed arrays. The original 40-byte instruction included
+both. Through 3.5 the compiled image still reserved 4096 slots.
+Since 3.6 both image and execution workspace scale with instruction count. Each invocation uses
 25 bytes per instruction plus eight per function for register and return
 arrays, before alignment. This includes unused helpers. No shared mutable
 scratch state or per-call heap allocator is required.
